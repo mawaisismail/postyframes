@@ -1564,6 +1564,7 @@ pub fn inside(dir: &Path, src: &str) -> Result<PathBuf, String> {
 
 pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem>), String> {
     let src = std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    let src = src.replace("\r\n", "\n");
     let mut bad = vec![];
     let src = reshape(&src, shape);
     let wide = src.contains("data-shape=\"wide\"");

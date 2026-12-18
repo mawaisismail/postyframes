@@ -76,4 +76,6 @@ cargo build --release
 cargo test --release
 ```
 
+On Linux, building needs `pkg-config` and the fontconfig headers first (`sudo apt-get install pkg-config libfontconfig1-dev` on Debian and Ubuntu).
+
 Apache-2.0. The icons are Lucide (ISC and MIT, see `assets/icons`). The fonts in `assets/fonts` are under the SIL Open Font License.
