@@ -1,0 +1,19 @@
+<scene id="chart" class="chart" duration="3.8s">
+  <style>
+    .chart { background: var(--accent); color: #fff; gap: 8fu; padding: 8fu }
+    .chart h1 { font-size: 16fu }
+    .chart .plot { position: relative; width: 84fu; height: 74fu }
+    .chart .plot svg { position: absolute; inset: 0px; width: 84fu; height: 74fu }
+    .chart .days { display: flex; justify-content: space-between; width: 84fu; font-size: 4.4fu; font-weight: 600; color: #fff }
+    .chart .tip { position: absolute; right: -2.6fu; top: -0.4fu; width: 9fu; height: 9fu; border-radius: 50%; background: #fff; animation: pop 0.5s 1.9s spring }
+    [data-shape="wide"] .chart { padding: 0px 24fu; gap: 5fu }
+    [data-shape="wide"] .chart .plot, [data-shape="wide"] .chart .plot svg { height: 74fu }
+  </style>
+  <h1 split="words" style="animation: reveal 0.6s">Show up every week</h1>
+  <div class="plot">
+    <svg viewBox="0 0 84 74" decorative fill="none" stroke="#7d70ff" stroke-width="0.5"><path d="M0 18h84M0 36h84M0 54h84M0 73h84"/></svg>
+    <svg viewBox="0 0 84 74" decorative fill="none" stroke="#d8ff5f" stroke-width="3" stroke-linecap="round" style="animation: draw 1.7s 0.4s snap"><path d="M2 66C14 64 16 52 28 52S42 44 50 34S66 24 80 5"/></svg>
+    <div class="tip" decorative></div>
+  </div>
+  <div class="days" style="animation: fade 0.5s 0.4s"><p>Week 1</p><p>Week 2</p><p>Week 3</p><p>Week 4</p></div>
+</scene>

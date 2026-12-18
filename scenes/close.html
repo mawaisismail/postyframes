@@ -1,0 +1,14 @@
+<scene id="close" class="close" duration="3.2s">
+  <style>
+    .close { background: var(--ink); color: #fff; align-items: center; text-align: center; gap: 6fu }
+    .close .logo { width: 42fu; height: 42fu }
+    .close h1 { font-size: 21fu }
+    .close .where { font-size: 8fu; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); background: var(--glow); border-radius: 20fu; padding: 4.5fu 9fu }
+    .close .light { position: absolute; left: 50%; top: 50%; width: 160fu; height: 160fu; margin-left: -80fu; margin-top: -100fu; background: radial-gradient(circle, #5b4bff88, #5b4bff00 60%); animation: zoom 3.2s linear }
+    [data-shape="wide"] .close h1 { font-size: 25fu }
+  </style>
+  <div class="light" decorative></div>
+  <svg class="logo" viewBox="6 2 58 58" style="animation: pop 0.7s spring"><path d="M18 10h28a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10H28l-10 10V50a10 10 0 0 1-10-10V20a10 10 0 0 1 10-10z" fill="#818cf8"/><circle cx="50" cy="15.5" r="14" fill="#1f1d4a"/><path d="M50 4c1.4 7.6 3.9 10.1 11.5 11.5C53.9 16.9 51.4 19.4 50 27c-1.4-7.6-3.9-10.1-11.5-11.5C46.1 14.1 48.6 11.6 50 4z" fill="#ffffff"/></svg>
+  <h1 split="words" style="animation: reveal 0.6s 0.2s">Say it once</h1>
+  <p class="where" style="animation: pop 0.6s 0.7s spring, pulse 0.7s 1.9s">inposty.com</p>
+</scene>

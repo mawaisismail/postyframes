@@ -1,0 +1,17 @@
+<scene id="chat" class="chat" duration="4.2s">
+  <style>
+    .chat { background: var(--ink); color: #fff; gap: 6fu; padding: 7fu }
+    .chat .bubble { padding: 6fu 7fu; border-radius: 9fu; font-size: 8fu; line-height: 1.18; letter-spacing: -0.02em; font-weight: 600; max-width: 82fu }
+    .chat .me { align-self: flex-end; background: var(--accent); border-radius: 9fu 9fu 2fu 9fu; transform-origin: right bottom }
+    .chat .it { align-self: flex-start; background: #262838; border-radius: 9fu 9fu 9fu 2fu; transform-origin: left bottom }
+    .chat .done { display: flex; align-items: center; gap: 4fu }
+    .chat .done svg { width: 15fu; height: 15fu; flex-shrink: 0 }
+    [data-shape="wide"] .chat { padding: 0px 50fu }
+  </style>
+  <p class="bubble me" style="animation: pop 0.5s 0.05s spring">Post this on Thursday at nine</p>
+  <div class="bubble it done" style="animation: pop 0.5s 1.3s spring">
+    <svg viewBox="0 0 24 24" decorative fill="none" stroke="#d8ff5f" stroke-width="2.4" stroke-linecap="round" stagger="0.25s" style="animation: draw 0.5s 1.6s soft"><circle cx="12" cy="12" r="10"/><path d="M8 12.4l2.8 2.8L16.2 9.4"/></svg>
+    <p>Scheduled</p>
+  </div>
+  <div class="bubble it" style="animation: pop 0.5s 2.1s spring"><p split="words" stagger="0.05s" style="animation: rise 0.4s 2.2s">LinkedIn and Instagram, Thursday 9:00</p></div>
+</scene>

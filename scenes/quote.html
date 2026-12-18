@@ -1,0 +1,12 @@
+<scene id="quote" class="quote" duration="3.6s">
+  <style>
+    .quote { background: var(--glow); color: var(--ink); gap: 8fu; padding: 8fu }
+    .quote .says { font-family: "Instrument Serif"; font-size: 23fu; line-height: 0.98; letter-spacing: -0.03em }
+    .quote .who { display: flex; align-items: center; gap: 3fu; font-size: 5fu; font-weight: 600 }
+    .quote .dash { width: 12fu; height: 0.8fu; background: var(--ink); transform-origin: left center; animation: stretch 0.5s 1.3s }
+    [data-shape="wide"] .quote { padding: 0px 24fu }
+    [data-shape="wide"] .quote .says { font-size: 34fu }
+  </style>
+  <p class="says" split="words" stagger="0.14s" style="animation: focus 0.7s">Well begun is <i>half done</i></p>
+  <div class="who"><div class="dash" decorative></div><p style="animation: fade 0.5s 1.5s">An old Greek proverb</p></div>
+</scene>

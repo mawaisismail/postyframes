@@ -1,0 +1,17 @@
+<film width="1080" height="1920" fps="30">
+  <style>film { background: #fff; color: #111 }</style>
+  <scene id="a" duration="3s">
+    <p style="position: absolute; left: 100px; top: 300px; font-size: 90px">First line here</p>
+    <p style="position: absolute; left: 160px; top: 330px; font-size: 90px">Second line here</p>
+    <p style="position: absolute; left: 800px; top: 700px; font-size: 90px; white-space: nowrap">Runs off the side</p>
+    <div style="position: absolute; left: 100px; top: 900px; width: 300px; height: 80px; background: #eee"><p style="font-size: 80px; white-space: nowrap">Too wide for it</p></div>
+    <p style="position: absolute; left: 100px; top: 1100px; font-size: 80px">Hidden words</p>
+    <div style="position: absolute; left: 90px; top: 1090px; width: 400px; height: 140px; background: #cde"></div>
+    <p style="position: absolute; left: 100px; top: 1300px; font-size: 18px">tiny text</p>
+    <p style="position: absolute; left: 100px; top: 1400px; font-size: 80px; color: #eee">Pale words</p>
+    <p style="position: absolute; left: 100px; top: 1550px; font-size: 80px; animation: show 0.5s 1s">Jumps in</p>
+    <p style="position: absolute; left: 100px; top: 1700px; font-size: 60px; animation: rise 0.5s 2.6s">This one has many words and no time to read them</p>
+  </scene>
+  <scene id="b" duration="4s"><p style="font-size: 100px">Frozen</p></scene>
+  <style>@keyframes show { from { opacity: 0 } to { opacity: 1 } }</style>
+</film>

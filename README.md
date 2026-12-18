@@ -1,0 +1,79 @@
+# PostyFrames
+
+A video engine that AI agents can question. By [Inposty](https://inposty.com).
+
+Write a film in plain HTML and CSS. Ask what is wrong with it, what is on screen and what your last edit changed. The answers take milliseconds, because nothing has to be rendered first. Make the video last.
+
+```
+postyframes check  film.html
+postyframes facts  film.html --at 2.5
+postyframes sheet  film.html -o sheet.png
+postyframes still  film.html --at 2.5 -o look.png
+postyframes diff   old.html film.html
+postyframes render film.html -o film.mp4
+postyframes preview film.html
+```
+
+There is no browser inside. `render` needs `ffmpeg`.
+
+How to write a film: [GUIDE.md](GUIDE.md), or `postyframes guide`.
+
+## What it does
+
+- Voice, music and effects. Things can appear on the exact word that is spoken.
+- Motion blur by itself, blur, glow, reveals, icons that draw themselves, video clips.
+- Captions from the film's own voice, or from any recording or talking video.
+- See-through videos (WebM, ProRes), Lottie files, cards and phones that tilt in depth.
+- One film in tall, square and wide.
+- Three finished films to learn from: `postyframes style`. Ten ready-made scenes: `postyframes scene`. Charts, dials, funnels, phones and endings in one line: `postyframes parts`.
+- An object can travel from one scene into the next (`join`), and drawings follow formulas, so a number and its bar always agree.
+- Over 2,100 built-in icons, and every part of a drawing can move by itself.
+- `check` also warns about empty frames, half-empty scenes, text that is too small or too fast, and weak contrast.
+- Only the seconds you changed are drawn again.
+- Anything it does not support is an error with a reason. Nothing is skipped silently.
+
+## Examples
+
+- `examples/inposty/film.html`: voice, music and effects, timed to the words
+- `examples/library.html`: a year in numbers
+- `examples/kite.html`: a sale with a deadline
+
+## Films from other people
+
+A film can only read files from its own folder, never runs code and never opens the internet. Video and sound files are opened by `ffmpeg`, so keep that up to date.
+
+## Use it from an AI agent
+
+```
+claude mcp add postyframes -- /path/to/postyframes mcp
+```
+
+Or copy `skills/postyframes` into your agent's skills folder.
+
+Any MCP client works. An agent with a shell can also use the commands directly.
+
+## Voice
+
+The built-in voice is Kokoro. It runs on your computer and needs [uv](https://docs.astral.sh/uv/). The first use downloads it, which can take a while. Your own recordings need nothing extra.
+
+## Not there yet
+
+JavaScript, full 3D scenes, backdrop blur and blend modes. On Windows it is experimental.
+
+## On a server
+
+```
+docker build -t postyframes .
+docker run --rm -v "$PWD:/films" postyframes render film.html -o film.mp4
+```
+
+Nothing else is needed: no browser, no Node. A long film can be shared between machines that see the same folder: `--part 1/4` to `--part 4/4`, then the same command without `--part` joins it. The voice and the listening need the internet once, and keep what they download in `/cache`.
+
+## Build
+
+```
+cargo build --release
+cargo test --release
+```
+
+Apache-2.0. The icons are Lucide (ISC and MIT, see `assets/icons`). The fonts in `assets/fonts` are under the SIL Open Font License.

@@ -1,0 +1,23 @@
+<scene id="compare" class="compare" duration="3.8s">
+  <style>
+    .compare { padding: 0px; gap: 0px }
+    .compare .half { flex: 1; padding: 9fu; display: flex; flex-direction: column; justify-content: center; gap: 3fu }
+    .compare .old { background: #e4dfd3; color: #5d5a52 }
+    .compare .new { background: var(--accent); color: #fff; animation: wipe-up 0.7s 1.3s snap }
+    .compare .tag { font-size: 5fu; font-weight: 600 }
+    .compare .huge { font-size: 20fu }
+    .compare .line { position: relative; align-self: flex-start }
+    .compare .cut { position: absolute; left: -2fu; right: -2fu; top: 52%; height: 2fu; border-radius: 1fu; background: var(--pop); transform-origin: left center; animation: stretch 0.4s 0.9s snap }
+    [data-shape="wide"] .compare { flex-direction: row }
+    [data-shape="wide"] .compare .half { padding: 0px 14fu }
+    [data-shape="wide"] .compare .huge { font-size: 24fu }
+  </style>
+  <div class="half old">
+    <p class="tag" style="animation: rise 0.5s">Before</p>
+    <div class="line"><p class="huge" style="animation: reveal 0.6s 0.1s">Nine tabs</p><div class="cut" decorative></div></div>
+  </div>
+  <div class="half new">
+    <p class="tag" style="animation: rise 0.5s 1.6s">Now</p>
+    <p class="huge" split="words" style="animation: reveal 0.6s 1.65s">One message</p>
+  </div>
+</scene>

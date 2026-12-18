@@ -1,0 +1,18 @@
+<scene id="steps" class="steps" duration="4.4s">
+  <style>
+    .steps { gap: 5fu; padding: 7fu }
+    .steps h1 { font-size: 15fu }
+    .steps .step { display: flex; align-items: center; gap: 5fu; padding: 6fu; border-radius: 6fu; background: #fff; box-shadow: 0px 2fu 6fu #12131c1c }
+    .steps .n { width: 17fu; height: 17fu; flex-shrink: 0; border-radius: 50%; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; font-family: "Bricolage Grotesque"; font-weight: 800; font-size: 9fu }
+    .steps .say { font-size: 6.6fu; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15 }
+    .steps .two .n { background: var(--pop) }
+    .steps .three { background: var(--ink); color: #fff }
+    .steps .three .n { background: var(--glow); color: var(--ink) }
+    [data-shape="wide"] .steps { padding: 0px 24fu }
+    [data-shape="wide"] .steps h1 { font-size: 18fu }
+  </style>
+  <h1 split="words" style="animation: reveal 0.6s">Three steps. That is all.</h1>
+  <div class="step" style="animation: rise 0.6s 0.5s"><p class="n">1</p><p class="say">Tell your agent what to post</p></div>
+  <div class="step two" style="animation: rise 0.6s 1.2s"><p class="n">2</p><p class="say">Read the draft it made</p></div>
+  <div class="step three" style="animation: rise 0.6s 1.9s, pulse 0.6s 2.9s"><p class="n">3</p><p class="say">Say yes, and it goes out</p></div>
+</scene>

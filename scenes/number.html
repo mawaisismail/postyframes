@@ -1,0 +1,18 @@
+<scene id="number" class="number" duration="3.4s">
+  <style>
+    .number { background: var(--ink); color: #fff; align-items: center; text-align: center; gap: 7fu }
+    .number .dial { position: relative; width: 78fu; height: 78fu; display: flex; align-items: center; justify-content: center }
+    .number svg { position: absolute; inset: 0px; width: 78fu; height: 78fu }
+    .number .huge { font-size: 46fu; color: var(--glow); font-variant-numeric: tabular-nums }
+    .number h2 { font-size: 10.5fu; line-height: 1.04 }
+    [data-shape="wide"] .number { flex-direction: row; text-align: left; gap: 16fu; padding: 0px 18fu }
+    [data-shape="wide"] .number h2 { font-size: 18fu; width: 120fu }
+    [data-shape="wide"] .number .dial { flex-shrink: 0 }
+  </style>
+  <div class="dial" style="animation: zoom 3.4s linear">
+    <svg viewBox="0 0 100 100" decorative fill="none" stroke="#2b2d40" stroke-width="5"><circle cx="50" cy="50" r="46"/></svg>
+    <svg viewBox="0 0 100 100" decorative fill="none" stroke="#d8ff5f" stroke-width="5" stroke-linecap="round" style="animation: draw 1.6s 0.15s snap"><path d="M50 4a46 46 0 1 1 0 92a46 46 0 1 1 0 -92"/></svg>
+    <p class="huge" count-from="0" count-duration="1.5s" count-delay="0.15s">7</p>
+  </div>
+  <h2 split="words" stagger="0.06s" style="animation: rise 0.6s 0.5s">days of posts, planned in one sitting</h2>
+</scene>

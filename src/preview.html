@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PostyFrames preview</title>
+<style>
+  :root { color-scheme: light dark; --body: light-dark(#f3f3f1, #131316); --card: light-dark(#fff, #1c1c21); --ink: light-dark(#17181c, #f2f2f3); --quiet: light-dark(#63656d, #a0a2ab); --line: light-dark(#e2e2df, #303037); --bad: light-dark(#b3261e, #ff8a80); --warn: light-dark(#8a5a00, #f0bd5a) }
+  * { box-sizing: border-box; margin: 0 }
+  body { height: 100dvh; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 340px; background: var(--body); color: var(--ink); font: 14px/20px system-ui, sans-serif }
+  main { display: grid; place-items: center; padding: 24px; min-height: 0 }
+  img { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 8px; box-shadow: 0 8px 32px #0003 }
+  aside { grid-row: 1 / 3; grid-column: 2; background: var(--card); border-left: 1px solid var(--line); padding: 20px; overflow: auto }
+  h1 { font-size: 14px; font-weight: 600; margin-bottom: 12px }
+  li { list-style: none; padding: 12px 0; border-top: 1px solid var(--line) }
+  ul { padding: 0 }
+  li button { all: unset; cursor: pointer; display: block }
+  li button:focus-visible, footer button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px }
+  .where { font-size: 12px; line-height: 16px; color: var(--quiet) }
+  .error .where { color: var(--bad) } .warning .where { color: var(--warn) }
+  footer { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 12px 24px 20px }
+  footer button { height: 36px; min-width: 76px; border: 0; border-radius: 8px; background: var(--ink); color: var(--body); font: 600 14px system-ui; cursor: pointer }
+  input { width: 100%; accent-color: var(--ink) }
+  output { font-variant-numeric: tabular-nums; color: var(--quiet) }
+  @media (max-width: 760px) { body { grid-template: minmax(0, 1fr) auto auto / 1fr } aside { grid-row: 3; grid-column: 1; max-height: 34dvh; border-left: 0; border-top: 1px solid var(--line) } }
+</style>
+<main><img id="picture" alt="The film at the chosen time"></main>
+<footer><button id="play">Play</button><input id="time" type="range" min="0" max="1" step="0.01" value="0" aria-label="Time"><output id="clock">0.00 s</output></footer>
+<aside><h1 id="title">Reading the film</h1><ul id="list"></ul></aside>
+<audio id="audio"></audio>
+<script>
+  const $ = id => document.getElementById(id)
+  let info = {}, playing = false, from = 0, at = 0, busy = false, want = null
+  const draw = async t => {
+    if (busy) return void (want = t)
+    busy = true
+    const r = await fetch(`/frame?t=${t.toFixed(3)}&max=${playing ? 640 : 1400}`).catch(() => null)
+    if (r?.ok) {
+      const url = URL.createObjectURL(await r.blob()), old = $('picture').src
+      $('picture').src = url
+      await $('picture').decode().catch(() => {})
+      if (old.startsWith('blob:')) URL.revokeObjectURL(old)
+    }
+    busy = false
+    if (want !== null) { const t = want; want = null; draw(t) }
+  }
+  const show = t => { $('time').value = t; $('clock').textContent = `${t.toFixed(2)} of ${(info.duration || 0).toFixed(2)} s`; draw(t) }
+  const now = () => info.sound && !$('audio').paused ? $('audio').currentTime : at + (performance.now() - from) / 1000
+  const tick = () => {
+    if (!playing) return
+    const t = now()
+    if (t >= info.duration) return stop(0)
+    show(t)
+    requestAnimationFrame(tick)
+  }
+  const stop = t => { at = t ?? now(); playing = false; $('audio').pause(); $('play').textContent = 'Play'; show(at) }
+  const play = async () => {
+    at = +$('time').value; playing = true; $('play').textContent = 'Pause'
+    if (info.sound) { $('audio').currentTime = at; await $('audio').play().catch(() => {}) }
+    from = performance.now(); tick()
+  }
+  $('play').onclick = () => playing ? stop() : play()
+  $('time').oninput = e => { if (playing) stop(+e.target.value); else show(+e.target.value) }
+  document.onkeydown = e => {
+    if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('play').click() }
+  }
+  const read = async () => {
+    const next = await fetch('/info').then(r => r.json()).catch(() => null)
+    if (!next || next.version === info.version) return
+    info = next
+    $('time').max = info.duration || 1
+    if (info.sound) $('audio').src = `/sound?v=${info.version}`
+    const bad = info.problems.filter(p => p.error).length, n = info.problems.length
+    $('title').textContent = n ? `${bad} error${bad === 1 ? '' : 's'}, ${n - bad} warning${n - bad === 1 ? '' : 's'}` : 'No mistakes found'
+    $('list').replaceChildren(...info.problems.map(p => {
+      const li = document.createElement('li'), b = document.createElement('button'), w = document.createElement('div'), t = document.createElement('div')
+      li.className = p.error ? 'error' : 'warning'
+      w.className = 'where'; w.textContent = p.place + (p.at == null ? '' : `, ${p.at.toFixed(2)} s`); t.textContent = p.text
+      b.append(w, t); li.append(b)
+      if (p.at != null) b.onclick = () => { if (playing) stop(p.at); else show(p.at) }
+      return li
+    }))
+    if (info.duration) show(Math.min(+$('time').value, info.duration))
+  }
+  read(); setInterval(read, 700)
+</script>
+</html>

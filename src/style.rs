@@ -1,0 +1,805 @@
+use crate::{
+    css::{BUILT_IN_NAMES, split_top},
+    vector::{Ink, Pen},
+};
+use std::{collections::HashMap, sync::Arc};
+use taffy::prelude::*;
+use vello_cpu::color::{AlphaColor, Srgb, parse_color};
+
+pub type Color = AlphaColor<Srgb>;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Len {
+    Px(f64),
+    Pct(f64),
+}
+
+impl Len {
+    pub fn of(self, full: f64) -> f64 {
+        match self {
+            Len::Px(v) => v,
+            Len::Pct(p) => p * full,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fill {
+    Solid(Color),
+    Linear(f64, Vec<(f32, Color)>),
+    Radial(bool, Len, Len, Vec<(f32, Color)>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tf {
+    Move(Len, Len),
+    Scale(f64, f64),
+    Rotate(f64),
+    Tilt(f64, f64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ease {
+    Linear,
+    Bezier(f64, f64, f64, f64),
+    Spring,
+}
+
+impl Ease {
+    pub fn at(self, x: f64) -> f64 {
+        let x = x.clamp(0.0, 1.0);
+        match self {
+            _ if x <= 0.0 => 0.0,
+            Ease::Linear => x,
+            Ease::Spring if x >= 1.0 => 1.0,
+            Ease::Spring => 1.0 - (-7.5 * x).exp() * ((10.0 * x).cos() + 0.75 * (10.0 * x).sin()),
+            Ease::Bezier(a, b, c, d) => {
+                let f = |p: f64, q: f64, t: f64| 3.0 * p * t * (1.0 - t).powi(2) + 3.0 * q * t * t * (1.0 - t) + t.powi(3);
+                let (mut lo, mut hi) = (0.0, 1.0);
+                for _ in 0..40 {
+                    let m = (lo + hi) / 2.0;
+                    if f(a, c, m) < x { lo = m } else { hi = m }
+                }
+                f(b, d, (lo + hi) / 2.0)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Anim {
+    pub name: String,
+    pub dur: f64,
+    pub delay: f64,
+    pub ease: Ease,
+    pub count: f64,
+    pub alternate: bool,
+    pub reverse: bool,
+    pub before: bool,
+    pub after: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Align {
+    Start,
+    Center,
+    End,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cut {
+    Inset([Len; 4], Len),
+    Circle(Len, Len, Len),
+}
+
+#[derive(Clone, Debug)]
+pub struct Style {
+    pub color: Color,
+    pub fills: Vec<Fill>,
+    pub clip_text: bool,
+    pub radius: [Len; 4],
+    pub border: (f64, Color),
+    pub edges: [(f64, Color); 4],
+    pub shadows: Vec<([f64; 4], Color)>,
+    pub opacity: f64,
+    pub blur: f64,
+    pub glow: Vec<([f64; 3], Color)>,
+    pub cut: Option<Cut>,
+    pub draw: f64,
+    pub pen: Pen,
+    pub clip: bool,
+    pub z: i32,
+    pub still: bool,
+    pub family: String,
+    pub size: f64,
+    pub weight: f32,
+    pub italic: bool,
+    pub underline: bool,
+    pub struck: bool,
+    pub line: f32,
+    pub spacing: f32,
+    pub align: Align,
+    pub case: u8,
+    pub nowrap: bool,
+    pub balance: bool,
+    pub tabular: bool,
+    pub cover: bool,
+    pub tf: Vec<Tf>,
+    pub origin: (Len, Len),
+    pub anims: Vec<Anim>,
+    pub vars: Arc<HashMap<String, String>>,
+}
+
+impl Style {
+    pub fn root(w: f64) -> Style {
+        Style {
+            color: Color::from_rgb8(17, 20, 24),
+            fills: vec![],
+            clip_text: false,
+            radius: [Len::Px(0.0); 4],
+            border: (0.0, Color::TRANSPARENT),
+            edges: [(0.0, Color::TRANSPARENT); 4],
+            shadows: vec![],
+            opacity: 1.0,
+            blur: 0.0,
+            glow: vec![],
+            cut: None,
+            draw: 1.0,
+            pen: Pen::default(),
+            clip: false,
+            z: 0,
+            still: false,
+            family: "Inter, system-ui, sans-serif".into(),
+            size: (w * 0.04).round(),
+            weight: 400.0,
+            italic: false,
+            underline: false,
+            struck: false,
+            line: 1.3,
+            spacing: 0.0,
+            align: Align::Start,
+            case: 0,
+            nowrap: false,
+            balance: false,
+            tabular: false,
+            cover: true,
+            tf: vec![],
+            origin: (Len::Pct(0.5), Len::Pct(0.5)),
+            anims: vec![],
+            vars: Arc::default(),
+        }
+    }
+    pub fn child(&self) -> Style {
+        Style {
+            fills: vec![],
+            clip_text: false,
+            radius: [Len::Px(0.0); 4],
+            border: (0.0, Color::TRANSPARENT),
+            edges: [(0.0, Color::TRANSPARENT); 4],
+            shadows: vec![],
+            opacity: 1.0,
+            blur: 0.0,
+            glow: vec![],
+            cut: None,
+            draw: 1.0,
+            pen: Pen::default(),
+            clip: false,
+            still: false,
+            z: 0,
+            underline: false,
+            struck: false,
+            cover: true,
+            tf: vec![],
+            origin: (Len::Pct(0.5), Len::Pct(0.5)),
+            anims: vec![],
+            ..self.clone()
+        }
+    }
+}
+
+pub fn base_layout() -> taffy::Style {
+    taffy::Style { display: Display::Block, box_sizing: BoxSizing::BorderBox, ..Default::default() }
+}
+
+pub struct Units {
+    pub em: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+fn number(s: &str) -> Result<f64, String> {
+    s.parse().map_err(|_| format!("\"{s}\" is not a number"))
+}
+
+impl Units {
+    pub fn len(&self, s: &str) -> Result<Len, String> {
+        let s = s.trim();
+        for (u, k) in [("rem", 16.0), ("em", self.em), ("px", 1.0), ("vw", self.w / 100.0), ("vh", self.h / 100.0), ("fu", (self.w / 100.0).min(self.h / 148.0)), ("vmin", self.w.min(self.h) / 100.0), ("vmax", self.w.max(self.h) / 100.0)] {
+            if let Some(n) = s.strip_suffix(u) {
+                return Ok(Len::Px(number(n)? * k));
+            }
+        }
+        if let Some(n) = s.strip_suffix('%') {
+            return Ok(Len::Pct(number(n)? / 100.0));
+        }
+        if s.starts_with("calc(") || s.starts_with("clamp(") || s.starts_with("min(") || s.starts_with("max(") {
+            return Err(format!("\"{s}\": calc(), min(), max() and clamp() are not supported. The film size is fixed, so write the final size"));
+        }
+        match number(s) {
+            Ok(0.0) => Ok(Len::Px(0.0)),
+            _ => Err(format!("\"{s}\" is not a size. Use px, %, em, rem, vw or vh")),
+        }
+    }
+    fn px(&self, s: &str) -> Result<f64, String> {
+        match self.len(s)? {
+            Len::Px(v) => Ok(v),
+            Len::Pct(_) => Err(format!("\"{s}\" can't be a percentage here")),
+        }
+    }
+    fn normal(&self, value: &str) -> String {
+        let (mut out, mut tok) = (String::new(), String::new());
+        for c in value.chars().chain([' ']) {
+            if c.is_alphanumeric() || ".-%_".contains(c) {
+                tok.push(c);
+            } else {
+                match self.len(&tok) {
+                    Ok(Len::Px(_)) if tok == "0" => out += "0px",
+                    Ok(Len::Px(v)) if tok.ends_with(char::is_alphabetic) => out += &format!("{v}px"),
+                    _ => out += &tok,
+                }
+                tok.clear();
+                out.push(c);
+            }
+        }
+        out.trim().to_string()
+    }
+}
+
+pub fn seconds(s: &str) -> Result<f64, String> {
+    if let Some(n) = s.strip_suffix("ms") {
+        return Ok(number(n)? / 1000.0);
+    }
+    s.strip_suffix('s').ok_or(format!("\"{s}\" is not a time. Use s or ms")).and_then(number)
+}
+
+pub fn color(s: &str) -> Result<Color, String> {
+    parse_color(s.trim()).map(|c| c.to_alpha_color::<Srgb>()).map_err(|_| format!("\"{s}\" is not a colour"))
+}
+
+fn args<'a>(s: &'a str, name: &str) -> Option<&'a str> {
+    s.strip_prefix(name)?.trim_start().strip_prefix('(')?.strip_suffix(')')
+}
+
+fn degrees(s: &str) -> Result<f64, String> {
+    if let Some(n) = s.strip_suffix("deg") {
+        return number(n);
+    }
+    if let Some(n) = s.strip_suffix("turn") {
+        return Ok(number(n)? * 360.0);
+    }
+    if s == "0" { Ok(0.0) } else { Err(format!("\"{s}\" is not an angle. Use deg")) }
+}
+
+fn stops(parts: &[String]) -> Result<Vec<(f32, Color)>, String> {
+    let mut out: Vec<(Option<f32>, Color)> = vec![];
+    for p in parts {
+        let bits = split_top(p, ' ');
+        let c = color(&bits[0])?;
+        if bits.len() == 1 {
+            out.push((None, c));
+        }
+        for b in &bits[1..] {
+            let n = b.strip_suffix('%').ok_or(format!("gradient stop \"{b}\" must be a percentage"))?;
+            out.push((Some(number(n)? as f32 / 100.0), c));
+        }
+    }
+    if out.len() < 2 {
+        return Err("a gradient needs at least two colours".into());
+    }
+    let last = out.len() - 1;
+    out[0].0.get_or_insert(0.0);
+    out[last].0.get_or_insert(1.0);
+    let mut i = 0;
+    while i < last {
+        let j = (i + 1..=last).find(|&j| out[j].0.is_some()).unwrap_or(last);
+        let (a, b) = (out[i].0.unwrap_or(0.0), out[j].0.unwrap_or(1.0));
+        for k in i + 1..j {
+            out[k].0 = Some(a + (b - a) * (k - i) as f32 / (j - i) as f32);
+        }
+        i = j;
+    }
+    Ok(out.into_iter().map(|(p, c)| (p.unwrap_or(0.0), c)).collect())
+}
+
+fn place(s: &str, u: &Units) -> Result<Len, String> {
+    Ok(match s {
+        "left" | "top" => Len::Pct(0.0),
+        "center" => Len::Pct(0.5),
+        "right" | "bottom" => Len::Pct(1.0),
+        s => u.len(s)?,
+    })
+}
+
+fn position(words: &[String], u: &Units) -> Result<(Len, Len), String> {
+    let flip = matches!(words.first().map(String::as_str), Some("top" | "bottom"));
+    let a = words.first().map_or(Ok(Len::Pct(0.5)), |s| place(s, u))?;
+    let b = words.get(1).map_or(Ok(Len::Pct(0.5)), |s| place(s, u))?;
+    Ok(if flip { (b, a) } else { (a, b) })
+}
+
+fn fill(s: &str, u: &Units) -> Result<Fill, String> {
+    if s.starts_with("repeating-") || s.starts_with("conic-") {
+        return Err("repeating and conic gradients are not supported. Draw the pattern with an <svg>".into());
+    }
+    if let Some(a) = args(s, "linear-gradient") {
+        let mut p = split_top(a, ',');
+        let first = p.first().cloned().unwrap_or_default();
+        let angle = if let Some(d) = first.strip_prefix("to ") {
+            let mut d: Vec<_> = d.split_whitespace().collect();
+            d.sort();
+            Some(match d.as_slice() {
+                ["top"] => 0.0,
+                ["right"] => 90.0,
+                ["bottom"] => 180.0,
+                ["left"] => 270.0,
+                ["right", "top"] => 45.0,
+                ["bottom", "right"] => 135.0,
+                ["bottom", "left"] => 225.0,
+                ["left", "top"] => 315.0,
+                _ => return Err(format!("\"{first}\" is not a gradient direction")),
+            })
+        } else {
+            degrees(&first).ok()
+        };
+        if angle.is_some() {
+            p.remove(0);
+        }
+        return Ok(Fill::Linear(angle.unwrap_or(180.0), stops(&p)?));
+    }
+    if let Some(a) = args(s, "radial-gradient") {
+        let mut p = split_top(a, ',');
+        let first = p.first().cloned().unwrap_or_default();
+        let (mut circle, mut at) = (false, (Len::Pct(0.5), Len::Pct(0.5)));
+        if first.starts_with("circle") || first.starts_with("ellipse") || first.starts_with("at ") {
+            circle = first.starts_with("circle");
+            let (shape, pos) = first.split_once("at ").unwrap_or((&first, "center"));
+            if !matches!(shape.trim(), "" | "circle" | "ellipse" | "circle farthest-corner" | "ellipse farthest-corner") {
+                return Err(format!("\"{}\": only circle or ellipse, without a size, is supported", shape.trim()));
+            }
+            at = position(&split_top(pos, ' '), u)?;
+            p.remove(0);
+        }
+        return Ok(Fill::Radial(circle, at.0, at.1, stops(&p)?));
+    }
+    if s.contains("url(") {
+        return Err("background images are not supported. Use an <img> with position: absolute".into());
+    }
+    Ok(Fill::Solid(color(s)?))
+}
+
+pub fn transform(v: &str, u: &Units) -> Result<Vec<Tf>, String> {
+    if v == "none" {
+        return Ok(vec![]);
+    }
+    let mut out = vec![];
+    for f in v.split_inclusive(')').map(str::trim).filter(|f| !f.is_empty()) {
+        let (name, inner) = f.strip_suffix(')').and_then(|x| x.split_once('(')).ok_or(format!("\"{f}\" is not a transform"))?;
+        let a = split_top(inner, ',');
+        let first = a.first().ok_or(format!("{name}() is empty"))?;
+        let zero = Len::Px(0.0);
+        let ratio = |s: &String| s.strip_suffix('%').map_or_else(|| number(s), |p| Ok(number(p)? / 100.0));
+        out.push(match name.trim() {
+            "translate" => Tf::Move(u.len(first)?, a.get(1).map_or(Ok(zero), |s| u.len(s))?),
+            "translateX" => Tf::Move(u.len(first)?, zero),
+            "translateY" => Tf::Move(zero, u.len(first)?),
+            "scale" => Tf::Scale(ratio(first)?, a.get(1).map_or_else(|| ratio(first), ratio)?),
+            "scaleX" => Tf::Scale(ratio(first)?, 1.0),
+            "scaleY" => Tf::Scale(1.0, ratio(first)?),
+            "rotate" | "rotateZ" => Tf::Rotate(degrees(first)?),
+            "rotateX" | "rotateY" => {
+                let d = degrees(first)?;
+                if d.abs() > 80.0 {
+                    return Err(format!("{f} is too far. Tilt by up to 80deg"));
+                }
+                if name.trim() == "rotateX" { Tf::Tilt(d, 0.0) } else { Tf::Tilt(0.0, d) }
+            }
+            "perspective" => continue,
+            n => return Err(format!("{n}() is not supported. Use translate, scale, rotate, rotateX or rotateY")),
+        });
+    }
+    Ok(out)
+}
+
+pub fn ease(s: &str) -> Option<Ease> {
+    Some(match s {
+        "linear" => Ease::Linear,
+        "ease" => Ease::Bezier(0.25, 0.1, 0.25, 1.0),
+        "ease-in" => Ease::Bezier(0.42, 0.0, 1.0, 1.0),
+        "ease-out" => Ease::Bezier(0.0, 0.0, 0.58, 1.0),
+        "ease-in-out" => Ease::Bezier(0.42, 0.0, 0.58, 1.0),
+        "soft" => Ease::Bezier(0.16, 1.0, 0.3, 1.0),
+        "snap" => Ease::Bezier(0.6, 0.0, 0.1, 1.0),
+        "spring" => Ease::Spring,
+        s => {
+            let v: Vec<f64> = split_top(args(s, "cubic-bezier")?, ',').iter().filter_map(|x| x.parse().ok()).collect();
+            match v[..] {
+                [a, b, c, d] if (0.0..=1.0).contains(&a) && (0.0..=1.0).contains(&c) => Ease::Bezier(a, b, c, d),
+                _ => return None,
+            }
+        }
+    })
+}
+
+fn animation(v: &str) -> Result<Vec<Anim>, String> {
+    if v == "none" {
+        return Ok(vec![]);
+    }
+    split_top(v, ',')
+        .iter()
+        .map(|one| {
+            let mut a = Anim { name: String::new(), dur: 0.0, delay: 0.0, ease: Ease::Bezier(0.25, 0.1, 0.25, 1.0), count: 1.0, alternate: false, reverse: false, before: false, after: false };
+            let (mut times, mut eased) = (0, false);
+            for w in split_top(one, ' ') {
+                match w.as_str() {
+                    "both" => (a.before, a.after) = (true, true),
+                    "forwards" => a.after = true,
+                    "backwards" => a.before = true,
+                    "alternate" => a.alternate = true,
+                    "alternate-reverse" => (a.alternate, a.reverse) = (true, true),
+                    "reverse" => a.reverse = true,
+                    "infinite" => a.count = f64::INFINITY,
+                    "normal" | "running" => {}
+                    w if ease(w).is_some() => (a.ease, eased) = (ease(w).unwrap_or(a.ease), true),
+                    w if seconds(w).is_ok() => {
+                        if times == 0 { a.dur = seconds(w)? } else { a.delay = seconds(w)? }
+                        times += 1;
+                    }
+                    w if w.parse::<f64>().is_ok() => a.count = number(w)?,
+                    w if a.name.is_empty() && !w.contains('(') => a.name = w.to_string(),
+                    w => return Err(format!("\"{w}\" is not understood in animation")),
+                }
+            }
+            if a.name.is_empty() || a.dur <= 0.0 {
+                return Err(format!("\"{one}\" needs a name and a duration, like \"rise 0.7s soft\""));
+            }
+            if BUILT_IN_NAMES.contains(&a.name.as_str()) {
+                a.after = true;
+                a.before = a.name != "leave";
+                if !eased {
+                    a.ease = Ease::Bezier(0.16, 1.0, 0.3, 1.0);
+                }
+            }
+            Ok(a)
+        })
+        .collect()
+}
+
+fn sides<T: Clone>(v: &str, f: impl Fn(&str) -> Result<T, String>) -> Result<[T; 4], String> {
+    let p = split_top(v, ' ').iter().map(|s| f(s)).collect::<Result<Vec<_>, _>>()?;
+    let g = |i: usize| p[i].clone();
+    Ok(match p.len() {
+        1 => [g(0), g(0), g(0), g(0)],
+        2 => [g(0), g(1), g(0), g(1)],
+        3 => [g(0), g(1), g(2), g(1)],
+        4 => [g(0), g(1), g(2), g(3)],
+        _ => return Err(format!("\"{v}\" needs one to four sizes")),
+    })
+}
+
+fn layout<T: std::str::FromStr>(v: &str, u: &Units) -> Result<T, String> {
+    u.normal(v).parse().map_err(|_| u.len(v).err().filter(|m| m.contains("calc()")).unwrap_or(format!("\"{v}\" is not a supported value")))
+}
+
+pub const ANIMATED: &str = "opacity, transform, color, background-color, filter: blur(), clip-path and draw";
+
+pub fn filter(v: &str, u: &Units) -> Result<(f64, Vec<([f64; 3], Color)>), String> {
+    let (mut blur, mut glow) = (0.0, vec![]);
+    for f in split_top(v, ' ').iter().filter(|f| *f != "none") {
+        if let Some(a) = args(f, "blur") {
+            blur = u.px(a)?;
+        } else if let Some(a) = args(f, "drop-shadow") {
+            let (mut n, mut c) = (vec![], Color::from_rgba8(0, 0, 0, 120));
+            for p in split_top(a, ' ') {
+                match u.px(&p) {
+                    Ok(x) => n.push(x),
+                    Err(_) => c = color(&p)?,
+                }
+            }
+            n.resize(3, 0.0);
+            glow.push(([n[0], n[1], n[2]], c));
+        } else {
+            return Err(format!("\"{f}\" is not supported. Use blur() or drop-shadow()"));
+        }
+    }
+    Ok((blur, glow))
+}
+
+pub fn cut(v: &str, u: &Units) -> Result<Option<Cut>, String> {
+    if v == "none" {
+        return Ok(None);
+    }
+    if let Some(a) = args(v, "inset") {
+        let (a, r) = a.split_once("round").unwrap_or((a, "0px"));
+        return Ok(Some(Cut::Inset(sides(a.trim(), |x| u.len(x))?, u.len(r)?)));
+    }
+    if let Some(a) = args(v, "circle") {
+        let (r, at) = a.split_once("at ").unwrap_or((a, "center"));
+        let at = position(&split_top(at, ' '), u)?;
+        return Ok(Some(Cut::Circle(u.len(r)?, at.0, at.1)));
+    }
+    Err(format!("\"{v}\" is not supported. Use inset() or circle()"))
+}
+
+pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units) -> Result<(), String> {
+    match name {
+        "display" => match v {
+            "inline" | "inline-block" => {}
+            "inline-flex" => l.display = Display::Flex,
+            _ => l.display = layout(v, u)?,
+        },
+        "position" => match v {
+            "static" | "relative" => (l.position, s.still) = (Position::Relative, v == "static"),
+            "absolute" => (l.position, s.still) = (Position::Absolute, false),
+            _ => return Err(format!("position: {v} is not supported. Use relative or absolute")),
+        },
+        "box-sizing" => l.box_sizing = layout(v, u)?,
+        "width" => l.size.width = layout(v, u)?,
+        "height" => l.size.height = layout(v, u)?,
+        "min-width" => l.min_size.width = layout(v, u)?,
+        "min-height" => l.min_size.height = layout(v, u)?,
+        "max-width" => l.max_size.width = if v == "none" { taffy::prelude::auto() } else { layout(v, u)? },
+        "max-height" => l.max_size.height = if v == "none" { taffy::prelude::auto() } else { layout(v, u)? },
+        "aspect-ratio" => {
+            let p: Vec<f64> = v.split('/').map(|x| number(x.trim())).collect::<Result<_, _>>()?;
+            l.aspect_ratio = Some((p[0] / p.get(1).copied().unwrap_or(1.0)) as f32);
+        }
+        "top" => l.inset.top = layout(v, u)?,
+        "right" => l.inset.right = layout(v, u)?,
+        "bottom" => l.inset.bottom = layout(v, u)?,
+        "left" => l.inset.left = layout(v, u)?,
+        "inset" => [l.inset.top, l.inset.right, l.inset.bottom, l.inset.left] = sides(v, |x| layout(x, u))?,
+        "margin" => [l.margin.top, l.margin.right, l.margin.bottom, l.margin.left] = sides(v, |x| layout(x, u))?,
+        "margin-top" => l.margin.top = layout(v, u)?,
+        "margin-right" => l.margin.right = layout(v, u)?,
+        "margin-bottom" => l.margin.bottom = layout(v, u)?,
+        "margin-left" => l.margin.left = layout(v, u)?,
+        "padding" => [l.padding.top, l.padding.right, l.padding.bottom, l.padding.left] = sides(v, |x| layout(x, u))?,
+        "padding-top" => l.padding.top = layout(v, u)?,
+        "padding-right" => l.padding.right = layout(v, u)?,
+        "padding-bottom" => l.padding.bottom = layout(v, u)?,
+        "padding-left" => l.padding.left = layout(v, u)?,
+        "gap" => {
+            let p = split_top(v, ' ');
+            l.gap.height = layout(&p[0], u)?;
+            l.gap.width = layout(p.get(1).unwrap_or(&p[0]), u)?;
+        }
+        "row-gap" => l.gap.height = layout(v, u)?,
+        "column-gap" => l.gap.width = layout(v, u)?,
+        "flex-direction" => l.flex_direction = layout(v, u)?,
+        "flex-wrap" => l.flex_wrap = layout(v, u)?,
+        "flex-grow" => l.flex_grow = number(v)? as f32,
+        "flex-shrink" => l.flex_shrink = number(v)? as f32,
+        "flex-basis" => l.flex_basis = layout(v, u)?,
+        "flex" => {
+            let p = split_top(v, ' ');
+            if v == "none" {
+                (l.flex_grow, l.flex_shrink) = (0.0, 0.0);
+            } else {
+                l.flex_grow = number(&p[0])? as f32;
+                l.flex_shrink = p.get(1).map_or(Ok(1.0), |x| number(x))? as f32;
+                l.flex_basis = p.get(2).map_or(Ok(taffy::prelude::length(0.0)), |x| layout(x, u))?;
+            }
+        }
+        "align-items" => l.align_items = layout(v, u)?,
+        "align-self" => l.align_self = if v == "auto" { None } else { Some(layout(v, u)?) },
+        "align-content" => l.align_content = layout(v, u)?,
+        "justify-content" => l.justify_content = layout(v, u)?,
+        "justify-items" => l.justify_items = layout(v, u)?,
+        "justify-self" => l.justify_self = if v == "auto" { None } else { Some(layout(v, u)?) },
+        "place-items" => {
+            l.align_items = layout(v, u)?;
+            l.justify_items = layout(v, u)?;
+        }
+        "place-content" => {
+            l.align_content = layout(v, u)?;
+            l.justify_content = layout(v, u)?;
+        }
+        "grid-template-columns" => {
+            l.grid_template_columns = tracks(v, u)?;
+        }
+        "grid-template-rows" => {
+            l.grid_template_rows = tracks(v, u)?;
+        }
+        "grid-column" => l.grid_column = span(v)?,
+        "grid-row" => l.grid_row = span(v)?,
+        "overflow" => {
+            s.clip = match v {
+                "hidden" | "clip" => true,
+                "visible" => false,
+                _ => return Err(format!("overflow: {v} is not supported. A film can't scroll")),
+            }
+        }
+        "z-index" => s.z = v.parse().map_err(|_| format!("\"{v}\" is not a whole number"))?,
+        "opacity" => s.opacity = number(v)?.clamp(0.0, 1.0),
+        "color" => s.color = color(v)?,
+        "background" | "background-color" | "background-image" => s.fills = if v == "none" { vec![] } else { split_top(v, ',').iter().map(|x| fill(x, u)).collect::<Result<_, _>>()? },
+        "background-clip" | "-webkit-background-clip" => s.clip_text = v == "text",
+        "-webkit-text-fill-color" => s.color = color(v)?,
+        "border-radius" => s.radius = sides(v, |x| u.len(x))?,
+        "border-color" => s.border.1 = if v.eq_ignore_ascii_case("currentcolor") { s.color } else { color(v)? },
+        "border" => {
+            if v == "none" {
+                s.border.0 = 0.0;
+            }
+            for p in split_top(v, ' ') {
+                match p.as_str() {
+                    "solid" | "none" => {}
+                    "dashed" | "dotted" | "double" => return Err(format!("border style {p} is not supported. Use solid")),
+                    p => match u.px(p) {
+                        Ok(w) => s.border.0 = w,
+                        Err(_) if p.eq_ignore_ascii_case("currentcolor") => s.border.1 = s.color,
+                        Err(_) => s.border.1 = color(p)?,
+                    },
+                }
+            }
+            let b = taffy::prelude::length(s.border.0 as f32);
+            l.border = taffy::Rect { left: b, right: b, top: b, bottom: b };
+        }
+        "border-top" | "border-right" | "border-bottom" | "border-left" => {
+            let (mut w, mut c) = (0.0, s.color);
+            for p in split_top(v, ' ') {
+                match p.as_str() {
+                    "solid" | "none" => {}
+                    "dashed" | "dotted" | "double" => return Err(format!("border style {p} is not supported. Use solid")),
+                    p => match u.px(p) {
+                        Ok(x) => w = x,
+                        Err(_) => c = color(p)?,
+                    },
+                }
+            }
+            let (i, side) = match name {
+                "border-top" => (0, &mut l.border.top),
+                "border-right" => (1, &mut l.border.right),
+                "border-bottom" => (2, &mut l.border.bottom),
+                _ => (3, &mut l.border.left),
+            };
+            *side = taffy::prelude::length(w as f32);
+            s.edges[i] = (w, c);
+        }
+        "box-shadow" => {
+            s.shadows.clear();
+            for one in split_top(v, ',').iter().filter(|x| *x != "none") {
+                let (mut n, mut c) = (vec![], Color::from_rgba8(0, 0, 0, 80));
+                for p in split_top(one, ' ') {
+                    match p.as_str() {
+                        "inset" => return Err("inset shadows are not supported".into()),
+                        p => match u.px(p) {
+                            Ok(x) => n.push(x),
+                            Err(_) => c = color(p)?,
+                        },
+                    }
+                }
+                n.resize(4, 0.0);
+                s.shadows.push(([n[0], n[1], n[2], n[3]], c));
+            }
+        }
+        "font-family" => s.family = v.into(),
+        "font-size" => s.size = u.len(v)?.of(u.em),
+        "font-weight" => {
+            s.weight = match v {
+                "normal" => 400.0,
+                "bold" => 700.0,
+                _ => number(v)? as f32,
+            }
+        }
+        "font-style" => s.italic = v != "normal",
+        "font-variant-numeric" => s.tabular = v.contains("tabular-nums"),
+        "line-height" => {
+            s.line = match number(v) {
+                Ok(n) => n as f32,
+                Err(_) if v == "normal" => 1.2,
+                Err(_) => (u.len(v)?.of(s.size) / s.size) as f32,
+            }
+        }
+        "letter-spacing" => s.spacing = if v == "normal" { 0.0 } else { (u.px(v)? / s.size) as f32 },
+        "text-align" => {
+            s.align = match v {
+                "left" | "start" => Align::Start,
+                "center" => Align::Center,
+                "right" | "end" => Align::End,
+                _ => return Err(format!("text-align: {v} is not supported")),
+            }
+        }
+        "text-transform" => {
+            s.case = match v {
+                "none" => 0,
+                "uppercase" => 1,
+                "lowercase" => 2,
+                _ => return Err(format!("text-transform: {v} is not supported")),
+            }
+        }
+        "text-decoration" | "text-decoration-line" => {
+            s.underline = v.contains("underline");
+            s.struck = v.contains("line-through");
+        }
+        "white-space" => s.nowrap = v == "nowrap",
+        "text-wrap" => {
+            s.balance = v == "balance";
+            s.nowrap = v == "nowrap";
+        }
+        "object-fit" => {
+            s.cover = match v {
+                "cover" => true,
+                "contain" => false,
+                _ => return Err(format!("object-fit: {v} is not supported. Use cover or contain")),
+            }
+        }
+        "transform" => s.tf = transform(v, u)?,
+        "transform-origin" => s.origin = position(&split_top(v, ' '), u)?,
+        "animation" => s.anims = animation(v)?,
+        "animation-delay" => {
+            let d = seconds(v)?;
+            s.anims.iter_mut().for_each(|a| a.delay = d);
+        }
+        "animation-duration" => {
+            let d = seconds(v)?;
+            s.anims.iter_mut().for_each(|a| a.dur = d);
+        }
+        "filter" => (s.blur, s.glow) = filter(v, u)?,
+        "clip-path" => s.cut = cut(v, u)?,
+        "fill" | "stroke" => {
+            let ink = match v {
+                "none" => Ink::None,
+                "currentcolor" | "currentColor" => Ink::Current,
+                v => Ink::Own(color(v)?),
+            };
+            if name == "fill" { s.pen.fill = Some(ink) } else { s.pen.stroke = Some(ink) }
+        }
+        "stroke-width" => s.pen.width = Some(number(v.trim_end_matches("px"))?),
+        "stroke-linecap" | "stroke-linejoin" => s.pen.round = Some(v == "round"),
+        "draw" => s.draw = number(v)?.clamp(0.0, 1.0),
+        "backdrop-filter" => return Err("backdrop-filter is not supported. Use a half clear background colour".into()),
+        "transition" => return Err("transition does nothing in a film. Use animation".into()),
+        _ => return Err(format!("\"{name}\" is not supported")),
+    }
+    Ok(())
+}
+
+fn span(v: &str) -> Result<taffy::Line<GridPlacement>, String> {
+    let one = |p: &str| -> Result<GridPlacement, String> {
+        let bad = |_| format!("\"{v}\" is not a grid position. Use numbers, like \"1 / 3\" or \"span 2\"");
+        Ok(match p.trim() {
+            "auto" => taffy::prelude::auto(),
+            p => match p.strip_prefix("span ") {
+                Some(n) => taffy::prelude::span(n.trim().parse().map_err(bad)?),
+                None => taffy::prelude::line(p.parse().map_err(bad)?),
+            },
+        })
+    };
+    let (a, b) = v.split_once('/').unwrap_or((v, "auto"));
+    Ok(taffy::Line { start: one(a)?, end: one(b)? })
+}
+
+fn tracks(v: &str, u: &Units) -> Result<Vec<GridTemplateComponent<String>>, String> {
+    let mut out = vec![];
+    for p in split_top(v, ' ') {
+        if let Some(a) = args(&p, "repeat") {
+            let a = split_top(a, ',');
+            let n: usize = a[0].parse().map_err(|_| format!("\"{p}\": repeat needs a number"))?;
+            let inner = tracks(a.get(1).ok_or(format!("\"{p}\" is missing a size"))?, u)?;
+            for _ in 0..n {
+                out.extend(inner.iter().cloned());
+            }
+        } else if let Some(n) = p.strip_suffix("fr") {
+            out.push(taffy::prelude::fr(number(n)?));
+        } else if p == "auto" {
+            out.push(taffy::prelude::auto());
+        } else {
+            out.push(match u.len(&p)? {
+                Len::Px(x) => taffy::prelude::length(x),
+                Len::Pct(x) => taffy::prelude::percent(x),
+            });
+        }
+    }
+    Ok(out)
+}

@@ -1,0 +1,7 @@
+target
+out
+.git
+.idea
+.postyframes
+**/.postyframes
+*.mp4

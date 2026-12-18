@@ -1,0 +1,49 @@
+<film width="1080" height="1920" fps="30" grain="2">
+  <style>
+    film { background: #2ea8ff; color: #fff; font-family: "Inter", sans-serif }
+    .s { padding: 0; gap: 0; background: linear-gradient(180deg, #1479d6 0%, #66c4ff 100%) }
+    .layer { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px }
+    .t { position: absolute; left: 70px; right: 70px; top: 120px; margin: 0 }
+    .kick { font-size: 60px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; margin: 0 0 24px }
+    .hl { font-family: "Bricolage Grotesque"; font-weight: 800; letter-spacing: -6px; line-height: 0.92; margin: 0 }
+    .kite { position: absolute; left: 270px; top: 880px; width: 540px; height: 1080px; animation: sway 10s ease-in-out both }
+    @keyframes sway { 0% { transform: translate(0px,60px) rotate(-4deg) } 25% { transform: translate(-60px,-10px) rotate(5deg) } 50% { transform: translate(60px,20px) rotate(-6deg) } 75% { transform: translate(-40px,-10px) rotate(4deg) } 100% { transform: translate(0px,10px) rotate(-2deg) } }
+    .tag { position: absolute; left: 70px; top: 520px; background: #fff; color: #13214a; border-radius: 40px; padding: 30px 60px 40px; transform: rotate(-3deg); box-shadow: 0 30px 60px rgba(19,33,74,0.25) }
+    .was { font-size: 100px; font-weight: 600; margin: 0; text-decoration: line-through; color: #7b86a6 }
+    .now { font-family: "Bricolage Grotesque"; font-weight: 800; font-size: 210px; line-height: 1; letter-spacing: -7px; margin: 0; color: #d93225; white-space: nowrap }
+    .url { font-size: 92px; font-weight: 700; color: #ffd23f; margin: 36px 0 0; letter-spacing: -1px }
+  </style>
+  <scene id="all" class="s" duration="10s">
+    <div class="layer" style="background: #ff5a4d; animation: fade 0.5s 2.3s both"></div>
+    <div class="layer" style="background: #ffd23f; animation: fade 0.5s 4.6s both"></div>
+    <div class="layer" style="background: #fff3d6; animation: fade 0.5s 6.4s both"></div>
+    <div class="layer" style="background: #13214a; animation: fade 0.5s 8.3s both"></div>
+
+    <div class="t" style="animation: leave 0.3s 2.1s"><p class="kick">Kite &amp; Co.</p><p class="hl" style="font-size: 300px">Spring sale.</p></div>
+
+    <div class="t" style="animation: leave 0.3s 4.4s"><p class="hl" style="font-size: 420px; animation: pop 0.6s 2.6s both">30%</p><p class="hl" style="font-size: 190px; margin-top: 36px; animation: rise 0.6s 2.9s both">off everything.</p></div>
+
+    <div class="t" style="color:#13214a; animation: leave 0.3s 6.2s"><p class="hl" style="font-size: 280px; animation: rise 0.6s 4.9s both">Ends Sunday.</p></div>
+
+    <div class="t" style="color:#13214a; animation: leave 0.3s 8.1s"><p class="was" style="animation: rise 0.5s 6.7s both">Was $60</p></div>
+    <div class="tag" style="animation: pop 0.6s 7.1s both, leave 0.3s 8.1s; top: 330px"><p class="now">Now $42</p></div>
+
+    <div class="t" style="animation: rise 0.7s 8.6s both"><p class="hl" style="font-size: 230px">Kite &amp; Co.</p><p class="url">kiteandco.example</p></div>
+
+    <div class="kite">
+      <svg viewBox="0 0 100 200" style="width: 540px; height: 1080px">
+        <path d="M50 105 C60 125 40 140 50 158 C58 172 44 182 50 198" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" style="animation: draw 1s 0.2s both"/>
+        <path d="M50 105 C60 125 40 140 50 158 C58 172 44 182 50 198" fill="none" stroke="#13214a" stroke-width="1.4" stroke-linecap="round" style="animation: draw 1s 0.2s both"/>
+        <g style="animation: float 1.6s ease-in-out infinite alternate"><path d="M50 132 l-8 -5 v10z M50 132 l8 -5 v10z" fill="#ffd23f" stroke="#13214a" stroke-width="1" stroke-linejoin="round"/></g>
+        <g style="animation: float 1.9s ease-in-out infinite alternate"><path d="M48 158 l-8 -5 v10z M48 158 l8 -5 v10z" fill="#ffffff" stroke="#13214a" stroke-width="1" stroke-linejoin="round"/></g>
+        <g style="animation: float 1.4s ease-in-out infinite alternate"><path d="M50 184 l-8 -5 v10z M50 184 l8 -5 v10z" fill="#ff5a4d" stroke="#13214a" stroke-width="1" stroke-linejoin="round"/></g>
+        <path d="M50 4 L86 50 L50 50Z" fill="#ffffff"/>
+        <path d="M50 4 L14 50 L50 50Z" fill="#ffd23f"/>
+        <path d="M50 106 L86 50 L50 50Z" fill="#ff5a4d"/>
+        <path d="M50 106 L14 50 L50 50Z" fill="#1b8fe8"/>
+        <path d="M50 4 L86 50 L50 106 L14 50Z" fill="none" stroke="#13214a" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M50 4 V106 M14 50 H86" stroke="#13214a" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+    </div>
+  </scene>
+</film>

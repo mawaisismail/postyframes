@@ -1,0 +1,18 @@
+<scene id="hook" class="hook" duration="2.6s">
+  <style>
+    .hook { background: var(--accent); color: #fff; justify-content: center; gap: 0px; padding: 8fu }
+    .hook .huge { font-size: 25fu; white-space: nowrap; line-height: 1.02 }
+    .hook .mark { position: relative; align-self: flex-start; margin-top: 2fu }
+    .hook .bar { position: absolute; inset: 1fu -3fu -1fu -3fu; background: var(--glow); border-radius: 3fu; transform-origin: left center; animation: stretch 0.45s 0.55s snap }
+    .hook .mark .huge { color: var(--ink); position: relative }
+    .hook .ring { position: absolute; right: -30fu; top: -26fu; width: 92fu; height: 92fu; border-radius: 50%; background: #6f61ff; animation: zoom 2.6s linear }
+    [data-shape="wide"] .hook { padding: 0px 20fu }
+  </style>
+  <div class="ring" decorative></div>
+  <p class="huge" style="animation: reveal 0.6s">Stop</p>
+  <p class="huge" style="animation: reveal 0.6s 0.1s">posting</p>
+  <div class="mark">
+    <div class="bar" decorative></div>
+    <p class="huge" style="animation: reveal 0.6s 0.6s">by hand</p>
+  </div>
+</scene>

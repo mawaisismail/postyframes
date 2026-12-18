@@ -1,0 +1,1844 @@
+use crate::{
+    formula::{self, Live, Names, Now},
+    sound::{self, Cue, EFFECTS, Source, Speech},
+    css::{self, Decl, Sheet},
+    clip::{self, Clip, Wish},
+    vector::{self, Attrs, Drawing, Group, Ink, Pen, Piece},
+    style::{self, ANIMATED, Align, Anim, Color, Cut, Ease, Style, Tf, Units, apply, base_layout, seconds, transform},
+};
+use parley::{
+    AlignmentOptions, FontContext, FontFamily, FontFeatures, FontStyle, FontWeight, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty, TextWrapMode,
+    fontique::{Blob, FamilyId},
+};
+use scraper::{ElementRef, Html, Selector, node::Node as Dom};
+use std::{
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use taffy::{AvailableSpace, TaffyTree};
+use vello_cpu::{Pixmap, color::PremulRgba8, kurbo::{Affine, Rect, Shape}, peniko::FontData};
+
+#[derive(Clone, Debug)]
+pub struct Problem {
+    pub error: bool,
+    pub code: &'static str,
+    pub text: String,
+    pub place: String,
+    pub time: Option<(f64, f64)>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Frame {
+    pub at: f64,
+    pub opacity: Option<f64>,
+    pub tf: Option<Vec<Tf>>,
+    pub color: Option<Color>,
+    pub ground: Option<Color>,
+    pub blur: Option<f64>,
+    pub cut: Option<Cut>,
+    pub draw: Option<f64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Frames(pub Vec<Frame>);
+
+#[derive(Clone, Debug)]
+pub struct Move {
+    pub anim: Anim,
+    pub frames: Arc<Frames>,
+}
+
+#[derive(Clone)]
+pub struct Glyphs {
+    pub foot: f64,
+    pub font: FontData,
+    pub tag: u64,
+    pub size: f32,
+    pub coords: Vec<i16>,
+    pub skew: bool,
+    pub bold: bool,
+    pub glyphs: Vec<vello_cpu::Glyph>,
+    pub rect: Rect,
+    pub span: usize,
+    pub part: usize,
+    pub underline: Option<Rect>,
+    pub struck: Option<Rect>,
+}
+
+pub struct Span {
+    pub style: Style,
+    pub moves: Vec<Move>,
+}
+
+pub struct Count {
+    pub delay: f64,
+    pub steps: Vec<Vec<Glyphs>>,
+}
+
+pub struct Text {
+    pub words: String,
+    pub glyphs: Vec<Glyphs>,
+    pub spans: Vec<Span>,
+    pub stagger: Vec<f64>,
+    pub split: bool,
+    pub count: Option<Count>,
+}
+
+pub enum Kind {
+    Lottie(crate::lottie::Lottie),
+    Box,
+    Text(Text),
+    Image(Arc<Pixmap>, u64),
+    Drawing(Drawing),
+    Clip(Clip),
+}
+
+pub struct Node {
+    pub key: String,
+    pub label: String,
+    pub style: Style,
+    pub moves: Vec<Move>,
+    pub rect: Rect,
+    pub kids: Vec<usize>,
+    pub parents: Vec<usize>,
+    pub kind: Kind,
+    pub quiet: bool,
+    pub join: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Enter {
+    Cut,
+    Fade,
+    Push,
+    Lift,
+    Zoom,
+    Wipe,
+    Open,
+}
+
+pub struct Scene {
+    pub id: String,
+    pub start: f64,
+    pub dur: f64,
+    pub enter: Enter,
+    pub over: f64,
+    pub nodes: Vec<Node>,
+}
+
+pub struct Film {
+    pub w: u16,
+    pub h: u16,
+    pub fps: u32,
+    pub dur: f64,
+    pub scenes: Vec<Scene>,
+    pub cues: Vec<Cue>,
+    pub grain: f64,
+    pub clear: bool,
+}
+
+const PACKED: [&[u8]; 5] = [
+    include_bytes!("../assets/fonts/Inter.ttf"),
+    include_bytes!("../assets/fonts/BricolageGrotesque.ttf"),
+    include_bytes!("../assets/fonts/InstrumentSerif-Regular.ttf"),
+    include_bytes!("../assets/fonts/InstrumentSerif-Italic.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono.ttf"),
+];
+
+const SILENT: [&str; 4] = ["style", "voice", "audio", "sound"];
+const INLINE: [&str; 12] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small"];
+const BLOCK: [&str; 25] = ["lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video"];
+
+fn defaults(tag: &str) -> &'static str {
+    match tag {
+        "scene" => "position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; gap:0.8em; padding:9vw; overflow:hidden",
+        "h1" => "font-size:2.5em; font-weight:800; line-height:1.04; letter-spacing:-0.025em; text-wrap:balance",
+        "h2" => "font-size:1.7em; font-weight:700; line-height:1.1; letter-spacing:-0.02em; text-wrap:balance",
+        "h3" => "font-size:1.25em; font-weight:700; line-height:1.2; letter-spacing:-0.01em; text-wrap:balance",
+        "b" | "strong" => "font-weight:700",
+        "em" | "i" => "font-style:italic",
+        "u" => "text-decoration:underline",
+        "s" | "del" => "text-decoration:line-through",
+        "small" | "figcaption" => "font-size:0.75em",
+        _ => "",
+    }
+}
+
+struct Fonts {
+    cx: FontContext,
+    lx: LayoutContext<[u32; 2]>,
+    tags: HashMap<u64, u64>,
+    known: HashMap<String, bool>,
+}
+
+struct Loader<'a> {
+    dir: &'a Path,
+    w: f64,
+    h: f64,
+    fps: u32,
+    sheet: Sheet,
+    fonts: Fonts,
+    problems: Vec<Problem>,
+    tree: TaffyTree<usize>,
+    nodes: Vec<Node>,
+    ids: Vec<taffy::NodeId>,
+    texts: HashMap<usize, Draft>,
+    images: HashMap<PathBuf, Option<(Arc<Pixmap>, u64)>>,
+    total: f64,
+    said: Vec<(String, f64, f64)>,
+    names: Names,
+    scene: (f64, f64),
+    cues: Vec<Cue>,
+}
+
+struct Draft {
+    text: String,
+    runs: Vec<(std::ops::Range<usize>, usize, usize)>,
+    spans: Vec<Span>,
+    stagger: Vec<f64>,
+    split: bool,
+    count: Option<(f64, f64, f64, f64, String, String, usize, bool, Ease)>,
+    fit: usize,
+}
+
+fn attr_seconds(e: ElementRef, name: &str) -> Result<Option<f64>, String> {
+    e.value().attr(name).map(|v| v.trim().parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.0).map_or_else(|| seconds(v), Ok).map_err(|m| format!("{name}: {m}"))).transpose()
+}
+
+fn bare(e: ElementRef) -> String {
+    let v = e.value();
+    v.id().map(|i| format!("#{i}")).or_else(|| v.classes().next().map(|c| format!(".{c}"))).unwrap_or_else(|| v.name().to_string())
+}
+
+fn short(s: &str) -> String {
+    let t = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.chars().count() > 32 { t.chars().take(30).collect::<String>().trim_end().to_string() + "…" } else { t }
+}
+
+fn weight_key(d: &Decl) -> u8 {
+    match d.name.as_str() {
+        "font-size" => 0,
+        _ => 1,
+    }
+}
+
+pub fn hash(bytes: &[u8]) -> u64 {
+    let mut h = DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
+impl Loader<'_> {
+    fn fail(&mut self, code: &'static str, place: impl Into<String>, text: impl Into<String>) {
+        let p = Problem { error: true, code, text: text.into(), place: place.into(), time: None };
+        if !self.problems.iter().any(|q| q.text == p.text && q.place == p.place) {
+            self.problems.push(p);
+        }
+    }
+
+    fn vars(&self, v: &str, vars: &HashMap<String, String>, depth: u8) -> Result<String, String> {
+        let Some(a) = v.find("var(") else { return Ok(v.into()) };
+        let mut level = 0;
+        let end = v[a..].char_indices().find(|(_, c)| {
+            level += (*c == '(') as i32 - (*c == ')') as i32;
+            *c == ')' && level == 0
+        });
+        let b = a + end.ok_or(format!("\"{v}\" is missing a bracket"))?.0;
+        let (name, fallback) = v[a + 4..b].split_once(',').map_or((&v[a + 4..b], None), |(n, f)| (n, Some(f)));
+        let value = vars.get(name.trim()).map(String::as_str).or(fallback).ok_or(format!("{} is not defined", name.trim()))?;
+        if depth > 20 {
+            return Err(format!("{} refers to itself", name.trim()));
+        }
+        self.vars(&format!("{}{}{}", &v[..a], value.trim(), &v[b + 1..]), vars, depth + 1)
+    }
+
+    fn style(&mut self, e: ElementRef, parent: &Style, place: &str) -> (Style, taffy::Style) {
+        let mut lay = base_layout();
+        let mut s = parent.child();
+        let tag = e.value().name();
+        let mut hits: Vec<(_, usize, &[Decl])> = vec![];
+        for (i, r) in self.sheet.rules.iter().enumerate() {
+            if r.selector.matches(&e) {
+                hits.push((r.weight, i, &r.decls));
+            }
+        }
+        hits.sort_by_key(|x| (x.0, x.1));
+        let mut all: Vec<(Decl, u8)> = css::decls(defaults(tag), 0).unwrap_or_default().into_iter().map(|d| (d, 0)).collect();
+        all.extend(hits.iter().flat_map(|x| x.2.iter().cloned().map(|d| (d, 1))));
+        match css::decls(e.value().attr("style").unwrap_or(""), 0) {
+            Ok(d) => all.extend(d.into_iter().map(|d| (d, 2))),
+            Err((_, m)) => self.fail("style", place, m),
+        }
+        all.sort_by_key(|(d, _)| d.strong);
+        if all.iter().any(|(d, _)| d.name.starts_with("--")) {
+            let mut v = (*s.vars).clone();
+            v.extend(all.iter().filter(|(d, _)| d.name.starts_with("--")).map(|(d, _)| (d.name.clone(), d.value.clone())));
+            s.vars = Arc::new(v);
+        }
+        all.sort_by_key(|(d, _)| weight_key(d));
+        for (d, from) in all.iter().filter(|(d, _)| !d.name.starts_with("--")) {
+            let em = if d.name == "font-size" { parent.size } else { s.size };
+            let u = Units { em, w: self.w, h: self.h };
+            let vars = s.vars.clone();
+            let done = self.vars(&d.value, &vars, 0).and_then(|v| if v == "inherit" { Ok(()) } else { apply(&mut s, &mut lay, &d.name, &v, &u) });
+            if let Err(m) = done {
+                let place = if *from == 1 { format!("line {}", d.line) } else { place.to_string() };
+                self.fail("style", place, format!("{}: {m}", d.name));
+            }
+        }
+        self.family(&s.family.clone(), place);
+        (s, lay)
+    }
+
+    fn family(&mut self, list: &str, place: &str) {
+        let first = list.split(',').next().unwrap_or("").trim().trim_matches(['"', '\'']).to_string();
+        let generic = ["system-ui", "sans-serif", "serif", "monospace", "ui-monospace", "-apple-system", "inherit"].contains(&first.as_str());
+        let known = generic || *self.fonts.known.entry(first.clone()).or_insert_with(|| self.fonts.cx.collection.family_id(&first).is_some());
+        if !known && !self.problems.iter().any(|p| p.code == "font" && p.text.contains(&format!("\"{first}\""))) {
+            self.fail("font", place, format!("the font \"{first}\" was not found. Put its .ttf or .otf file in a \"fonts\" folder beside the film"));
+        }
+    }
+
+    fn timing(&mut self, e: ElementRef, s: &mut Style, place: &str) -> f64 {
+        let mut at = 0.0;
+        if let Some(words) = e.value().attr("at") {
+            let found = if words.ends_with('s') && seconds(words).is_ok() { seconds(words).ok() } else { sound::find(&self.said, words).map(|t| (t - 0.1).max(0.0)) };
+            match found {
+                Some(t) => at = t,
+                None if self.said.is_empty() => self.fail("timing", place, format!("at=\"{words}\" needs a <voice> in this scene, or a time like at=\"1.2s\"")),
+                None => self.fail("timing", place, format!("at=\"{words}\": the voice in this scene never says that")),
+            }
+            if s.anims.iter().all(|a| a.name == "leave") && e.value().attr("count-from").is_none() && e.value().attr("level").is_none() && e.value().attr("morph").is_none() {
+                let u = Units { em: s.size, w: self.w, h: self.h };
+                let leaves = std::mem::take(&mut s.anims);
+                let _ = apply(s, &mut base_layout(), "animation", "rise 0.6s", &u);
+                s.anims.extend(leaves);
+            }
+            s.anims.iter_mut().filter(|a| a.name != "leave").for_each(|a| (a.delay, a.before) = (a.delay + at, true));
+        }
+        let by_voice = e.value().attr("split") == Some("voice");
+        if by_voice && e.value().attr("at").is_some() {
+            self.fail("timing", place, "split=\"voice\" already starts each word when it is said, so leave out at");
+        }
+        if let Some(words) = e.value().attr("until") {
+            match if words.ends_with('s') && seconds(words).is_ok() { seconds(words).ok() } else { sound::find(&self.said, words) } {
+                Some(t) => {
+                    let u = Units { em: s.size, w: self.w, h: self.h };
+                    let before = std::mem::take(&mut s.anims);
+                    let _ = apply(s, &mut base_layout(), "animation", &format!("leave 0.22s ease-in {:.3}s", (t - 0.22).max(0.0)), &u);
+                    s.anims = before.into_iter().chain(std::mem::take(&mut s.anims)).collect();
+                }
+                None => self.fail("timing", place, format!("until=\"{words}\" is not a time like until=\"2.4s\", and the voice in this scene never says it")),
+            }
+        }
+        if by_voice {
+            if s.anims.iter().all(|a| a.name == "leave") {
+                let u = Units { em: s.size, w: self.w, h: self.h };
+                let leaves = std::mem::take(&mut s.anims);
+                let _ = apply(s, &mut base_layout(), "animation", "rise 0.42s", &u);
+                s.anims.extend(leaves);
+            }
+            s.anims.iter_mut().filter(|a| a.name != "leave").for_each(|a| a.before = true);
+        }
+        if let Some(v) = e.value().attr("sound") {
+            let start = self.scene.0 + s.anims.first().map_or(at, |a| a.delay);
+            let (name, volume) = v.split_once(' ').map_or((v, 0.5), |(n, g)| (n, g.trim().parse().unwrap_or(0.5)));
+            self.effect(name, start, volume, place);
+        }
+        at
+    }
+
+    fn effect(&mut self, name: &str, start: f64, volume: f64, place: &str) {
+        if !EFFECTS.contains(&name) {
+            self.fail("sound", place, format!("there is no sound called \"{name}\". Use {}", EFFECTS.join(", ")));
+            return;
+        }
+        self.cues.push(Cue { source: Source::Effect(name.into()), start, end: start + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false });
+    }
+
+    fn hear(&mut self, e: ElementRef, start: f64, end: f64) {
+        let place = bare(e);
+        let time = |l: &mut Self, n: &str, d: f64| match attr_seconds(e, n) {
+            Ok(v) => v.unwrap_or(d),
+            Err(m) => {
+                l.fail("attribute", &place, m);
+                d
+            }
+        };
+        let gain = |l: &mut Self, d: f64| match e.value().attr("volume").map(str::parse::<f64>) {
+            None => d,
+            Some(Ok(v)) if (0.0..=4.0).contains(&v) => v,
+            _ => {
+                l.fail("attribute", &place, "volume must be a number from 0 to 4");
+                d
+            }
+        };
+        if e.value().name() == "sound" {
+            let mut at = time(self, "start", 0.0);
+            if let Some(w) = e.value().attr("at") {
+                match sound::find(&self.said, w) {
+                    Some(t) => at = t,
+                    None => self.fail("timing", &place, format!("at=\"{w}\": the voice in this scene never says that")),
+                }
+            }
+            let g = gain(self, 0.5);
+            return self.effect(e.value().attr("name").unwrap_or(""), start + at, g, &place);
+        }
+        let src = e.value().attr("src").unwrap_or("");
+        let path = match inside(self.dir, src) {
+            Ok(p) => p,
+            Err(m) => return self.fail("sound", &place, format!("the sound {m}")),
+        };
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            _ => return self.fail("sound", &place, format!("the sound \"{src}\" can't be read")),
+        };
+        let (at, skip) = (time(self, "start", 0.0), time(self, "skip", 0.0));
+        let fade = (time(self, "fade-in", 0.0), time(self, "fade-out", 1.0));
+        let repeat = e.value().attr("loop").is_some();
+        let long = sound::length(&path).unwrap_or(0.0) - skip;
+        if long <= 0.0 {
+            return self.fail("sound", &place, format!("\"{src}\" has no sound to play"));
+        }
+        let end = if repeat { end } else { end.min(start + at + long) };
+        let volume = gain(self, 0.35);
+        self.cues.push(Cue { source: Source::File(path, hash(&bytes)), start: start + at, end, skip, volume, fade, speech: false, repeat });
+    }
+
+    fn moves(&mut self, s: &Style, place: &str) -> Vec<Move> {
+        let u = Units { em: s.size, w: self.w, h: self.h };
+        let mut out = vec![];
+        for a in &s.anims {
+            let Some(raw) = self.sheet.keyframes.get(&a.name).cloned() else {
+                self.fail("animation", place, format!("there are no @keyframes named \"{}\". Built in: {}", a.name, css::BUILT_IN_NAMES.join(", ")));
+                continue;
+            };
+            let mut frames = vec![];
+            for (p, ds) in raw {
+                let mut f = Frame { at: p, ..Default::default() };
+                for d in ds {
+                    let v = match self.vars(&d.value, &s.vars, 0) {
+                        Ok(v) => v,
+                        Err(m) => {
+                            self.fail("animation", format!("line {}", d.line), m);
+                            continue;
+                        }
+                    };
+                    let r = match d.name.as_str() {
+                        "opacity" => v.parse().map(|x: f64| f.opacity = Some(x.clamp(0.0, 1.0))).map_err(|_| format!("\"{v}\" is not an opacity")),
+                        "transform" => transform(&v, &u).map(|x| f.tf = Some(x)),
+                        "color" => style::color(&v).map(|x| f.color = Some(x)),
+                        "background-color" | "background" => style::color(&v).map(|x| f.ground = Some(x)),
+                        "filter" => style::filter(&v, &u).map(|x| f.blur = Some(x.0)),
+                        "clip-path" => style::cut(&v, &u).map(|x| f.cut = x),
+                        "draw" => v.parse().map(|x: f64| f.draw = Some(x.clamp(0.0, 1.0))).map_err(|_| format!("\"{v}\" is not a number from 0 to 1")),
+                        n => Err(format!("\"{n}\" can't be animated. Use {}. To grow a bar, use scaleX or scaleY with transform-origin", ANIMATED)),
+                    };
+                    if let Err(m) = r {
+                        self.fail("animation", format!("line {}", d.line), m);
+                    }
+                }
+                frames.push(f);
+            }
+            let hidden = frames.first().is_some_and(|f| f.opacity == Some(0.0) || f.draw == Some(0.0));
+            out.push(Move { anim: Anim { before: a.before || hidden && !a.reverse, ..a.clone() }, frames: Arc::new(Frames(frames)) });
+        }
+        out
+    }
+
+    fn image(&mut self, src: &str, place: &str) -> Option<(Arc<Pixmap>, u64)> {
+        if src.contains("://") {
+            self.fail("image", place, "pictures must be local files, so the film always renders the same");
+            return None;
+        }
+        let path = self.dir.join(src);
+        if let Some(x) = self.images.get(&path) {
+            return x.clone();
+        }
+        let made = inside(self.dir, src).map_err(|m| format!("the picture {m}")).and_then(|p| std::fs::read(p).map_err(|_| format!("the picture \"{src}\" can't be read"))).and_then(|b| {
+            let bad = || format!("the picture \"{src}\" can't be read. Use PNG, JPEG or WebP, up to 12000 pixels a side");
+            let mut open = image::ImageReader::new(std::io::Cursor::new(&b)).with_guessed_format().map_err(|_| bad())?;
+            let mut most = image::Limits::default();
+            (most.max_image_width, most.max_image_height) = (Some(12000), Some(12000));
+            open.limits(most);
+            let i = open.decode().map_err(|_| bad())?.to_rgba8();
+            let (w, h) = (u16::try_from(i.width()), u16::try_from(i.height()));
+            let (Ok(w), Ok(h)) = (w, h) else { return Err(format!("the picture \"{src}\" is too large")) };
+            let px = i.pixels().map(|p| {
+                let a = p[3] as u16;
+                let m = |c: u8| ((c as u16 * a + 127) / 255) as u8;
+                PremulRgba8 { r: m(p[0]), g: m(p[1]), b: m(p[2]), a: p[3] }
+            });
+            let mut map = Pixmap::new(w, h);
+            map.data_mut().iter_mut().zip(px).for_each(|(a, b)| *a = b);
+            map.recompute_may_have_transparency();
+            Ok((Arc::new(map), hash(&b)))
+        });
+        let made = made.map_err(|m| self.fail("image", place, m)).ok();
+        self.images.insert(path, made.clone());
+        made
+    }
+
+    fn clip(&mut self, e: ElementRef, place: &str) -> Option<Clip> {
+        let src = e.value().attr("src").unwrap_or("");
+        if src.is_empty() || src.contains("://") {
+            self.fail("video", place, "the <video> needs src with a local file");
+            return None;
+        }
+        let mut time = |n: &str| attr_seconds(e, n).unwrap_or_else(|m| {
+            self.fail("attribute", place, m);
+            None
+        });
+        let (skip, start) = (time("skip").unwrap_or(0.0), time("start").unwrap_or(0.0));
+        let length = (self.scene.1 - start).max(0.1);
+        let speed = e.value().attr("speed").map_or(Some(1.0), |v| v.parse().ok()).filter(|v: &f64| (0.1..=8.0).contains(v));
+        if speed.is_none() {
+            self.fail("attribute", place, "speed must be a number from 0.1 to 8");
+        }
+        let repeat = e.value().attr("loop").is_some();
+        let wish = Wish { skip, start, length, speed: speed.unwrap_or(1.0), repeat, most: (self.w as u32, self.h as u32), fps: self.fps };
+        let file = match inside(self.dir, src) {
+            Ok(p) => p,
+            Err(m) => {
+                self.fail("video", place, format!("the video {m}"));
+                return None;
+            }
+        };
+        match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
+            Ok(c) => {
+                if let Some(end) = c.runs_out(self.scene.1) {
+                    self.fail("video", place, format!("the video ends after {end:.1} s but the scene lasts {:.1} s. Add loop, or make the scene shorter", self.scene.1));
+                }
+                if let Some(v) = e.value().attr("volume") {
+                    match v.parse::<f64>() {
+                        Ok(v) if (0.0..=4.0).contains(&v) && wish.speed == 1.0 => {
+                            let from = self.scene.0 + start;
+                            self.cues.push(Cue { source: Source::File(file, c.tag), start: from, end: self.scene.0 + self.scene.1, skip, volume: v, fade: (0.05, 0.2), speech: false, repeat });
+                        }
+                        Ok(_) if wish.speed != 1.0 => self.fail("video", place, "a video with a changed speed can't keep its sound"),
+                        _ => self.fail("attribute", place, "volume must be a number from 0 to 4"),
+                    }
+                }
+                Some(c)
+            }
+            Err(m) => {
+                self.fail("video", place, m);
+                None
+            }
+        }
+    }
+
+    fn drawing(&mut self, e: ElementRef, style: &Style, place: &str) -> Drawing {
+        let n: Vec<f64> = e.value().attr("viewbox").or(e.value().attr("viewBox")).unwrap_or("").split(|c: char| c == ',' || c.is_whitespace()).filter_map(|x| x.parse().ok()).collect();
+        let view = match n[..] {
+            [x, y, w, h] if w > 0.0 && h > 0.0 => Rect::new(x, y, x + w, y + h),
+            _ => {
+                self.fail("svg", place, "the <svg> needs a viewBox, like viewBox=\"0 0 24 24\"");
+                Rect::new(0.0, 0.0, 24.0, 24.0)
+            }
+        };
+        let stagger = attr_seconds(e, "stagger").unwrap_or_else(|m| {
+            self.fail("attribute", place, m);
+            None
+        });
+        let mut out = Drawing { view, pieces: vec![], groups: vec![], shades: vec![], stagger: stagger.unwrap_or(0.0), labels: vec![], lets: vec![] };
+        self.names.clear();
+        let mut root = style.clone();
+        root.pen = style.pen;
+        self.pieces(e, &root, &Attrs::new(), &[], &mut out, place);
+        out
+    }
+
+    fn used(&mut self, e: ElementRef, own: &Attrs, place: &str) -> Affine {
+        let mut n = |k: &str| own.get(k).and_then(|v| match v.trim_end_matches("px").parse::<f64>() {
+            Ok(x) => Some(x),
+            Err(_) => {
+                self.fail("svg", place, format!("{k}=\"{v}\" is not a number"));
+                None
+            }
+        });
+        let (x, y, w, h) = (n("x").unwrap_or(0.0), n("y").unwrap_or(0.0), n("width"), n("height"));
+        let id = own.get("href").or(own.get("xlink:href")).map_or("", |v| v.trim_start_matches('#'));
+        let target = e.tree().nodes().filter_map(ElementRef::wrap).find(|t| t.value().id() == Some(id) && t.value().name() == "symbol");
+        let view: Vec<f64> = target.and_then(|t| t.value().attr("viewbox").or(t.value().attr("viewBox"))).unwrap_or("").split(|c: char| c == ',' || c.is_whitespace()).filter_map(|v| v.parse().ok()).collect();
+        let Some(v) = (view.len() == 4 && view[2] > 0.0 && view[3] > 0.0).then_some(view) else { return Affine::translate((x, y)) };
+        let k = match (w, h) {
+            (Some(w), Some(h)) => (w / v[2]).min(h / v[3]),
+            (Some(w), None) => w / v[2],
+            (None, Some(h)) => h / v[3],
+            _ => 1.0,
+        };
+        Affine::translate((x, y)) * Affine::scale(k) * Affine::translate((-v[0], -v[1]))
+    }
+
+    fn shade(&self, e: ElementRef, v: &str, out: &mut Drawing) -> Result<Ink, String> {
+        let id = v.trim_start_matches("url(").trim_end_matches(')').trim_matches(['"', '\'', ' ']).trim_start_matches('#');
+        let g = e.tree().nodes().filter_map(ElementRef::wrap).find(|x| x.value().id() == Some(id)).ok_or(format!("no gradient has id=\"{id}\""))?;
+        let round = match g.value().name().to_ascii_lowercase().as_str() {
+            "lineargradient" => false,
+            "radialgradient" => true,
+            t => return Err(format!("<{t}> can't be used as a colour. Use linearGradient or radialGradient")),
+        };
+        let attrs = |x: ElementRef| -> Attrs { x.value().attrs().map(|(k, v)| (k.to_string(), v.to_string())).collect() };
+        let stops: Vec<Attrs> = g.child_elements().filter(|x| x.value().name() == "stop").map(attrs).collect();
+        out.shades.push(vector::shade(round, &attrs(g), &stops)?);
+        Ok(Ink::Shade(out.shades.len() - 1))
+    }
+
+    fn pieces(&mut self, e: ElementRef, up: &Style, above: &Attrs, chain: &[usize], out: &mut Drawing, place: &str) {
+        let tag = e.value().name();
+        let own: Attrs = e.value().attrs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let mut a = above.clone();
+        for k in ["fill", "stroke", "stroke-width", "stroke-linecap", "fill-opacity", "stroke-opacity"] {
+            if let Some(v) = own.get(k) {
+                a.insert(k.into(), v.clone());
+            }
+        }
+        let mut style = up.clone();
+        let mut chain = chain.to_vec();
+        let first = out.pieces.len();
+        let mut group = None;
+        if tag != "svg" {
+            let name = format!("{place} {}", bare(e));
+            style = self.style(e, up, &name).0;
+            let p = style.pen;
+            style.pen = Pen { fill: p.fill.or(up.pen.fill.filter(|_| !own.contains_key("fill"))), stroke: p.stroke.or(up.pen.stroke.filter(|_| !own.contains_key("stroke"))), width: p.width.or(up.pen.width.filter(|_| !own.contains_key("stroke-width"))), round: p.round.or(up.pen.round) };
+            if let Some(v) = own.get("opacity").filter(|v| !v.contains('{')) {
+                match v.parse::<f64>() {
+                    Ok(x) if style.opacity == 1.0 => style.opacity = x,
+                    Ok(_) => {}
+                    Err(_) => self.fail("svg", &name, format!("opacity=\"{v}\" is not a number")),
+                }
+            }
+            self.timing(e, &mut style, &name);
+            let moves = self.moves(&style, &name);
+            let leans = |t: &[Tf]| t.iter().any(|t| matches!(t, Tf::Tilt(..)));
+            if leans(&style.tf) || moves.iter().any(|m| m.frames.0.iter().any(|f| f.tf.as_ref().is_some_and(|t| leans(t)))) {
+                self.fail("svg", &name, "rotateX and rotateY work on the whole <svg>, not on a part inside it");
+            }
+            let live = Live::read(&own, &["transform", "opacity"], &self.names).unwrap_or_else(|m| {
+                self.fail("formula", &name, m);
+                None
+            });
+            let first_look = live.as_ref().map(|l| l.at(&Now { t: 0.0, u: 0.0, slots: &out.slots(0.0) }));
+            let spot = first_look.as_ref().and_then(|a| a.get("transform")).or(own.get("transform"));
+            let at = spot.map_or(Ok(Affine::IDENTITY), |v| vector::transform(v)).unwrap_or_else(|m| {
+                self.fail("svg", &name, m);
+                Affine::IDENTITY
+            });
+            let at = if tag == "use" { at * self.used(e, &own, &name) } else { at };
+            if !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() {
+                group = Some(out.groups.len());
+                chain.push(out.groups.len());
+                out.groups.push(Group { style: style.clone(), moves, place: at, area: Rect::ZERO, live });
+            }
+        }
+        if tag == "use" {
+            let id = own.get("href").or(own.get("xlink:href")).map_or("", |v| v.trim_start_matches('#'));
+            let found = e.tree().nodes().filter_map(ElementRef::wrap).find(|x| x.value().id() == Some(id));
+            match found {
+                _ if chain.len() > 12 => self.fail("svg", place, format!("<use href=\"#{id}\"> repeats itself")),
+                Some(t) if t.value().name() == "symbol" => {
+                    for c in t.child_elements() {
+                        self.pieces(c, &style, &a, &chain, out, place);
+                    }
+                }
+                Some(t) => self.pieces(t, &style, &a, &chain, out, place),
+                None => self.fail("svg", place, format!("<use> needs href=\"#id\" of a drawing in this film. \"{id}\" was not found")),
+            }
+        } else if tag == "svg" || tag == "g" {
+            let outer = self.names.clone();
+            for c in e.child_elements().filter(|c| !matches!(c.value().name(), "title" | "desc" | "style" | "defs" | "symbol")) {
+                if c.value().name() == "let" {
+                    if c.child_elements().next().is_some() {
+                        self.fail("formula", place, "<let> holds only values, so what is inside it would not be drawn. Close it at once, <let a=\"1\"/>, and write the shapes after it");
+                    }
+                    self.known(c, out, place);
+                    continue;
+                }
+                self.pieces(c, &style, &a, &chain, out, place);
+            }
+            self.names = outer;
+        } else {
+            let mut ink = |l: &mut Self, k: &str, css: Option<Ink>, d: Ink| css.unwrap_or_else(|| match a.get(k).map(|v| v.to_ascii_lowercase()).as_deref() {
+                None => d,
+                Some("none") => Ink::None,
+                Some("currentcolor") => Ink::Current,
+                Some(v) => if v.starts_with("url(") { l.shade(e, a.get(k).map_or("", String::as_str), out) } else { style::color(v).map(Ink::Own) }.unwrap_or_else(|m| {
+                    l.fail("svg", place, format!("{k}: {m}"));
+                    d
+                }),
+            });
+            let (fill, stroke) = (ink(self, "fill", style.pen.fill, Ink::Own(Color::BLACK)), ink(self, "stroke", style.pen.stroke, Ink::None));
+            let pen = Live::read(&a, &["stroke-width", "fill-opacity", "stroke-opacity"], &self.names).unwrap_or_else(|m| {
+                self.fail("formula", place, m);
+                None
+            });
+            let width = style.pen.width.or_else(|| a.get("stroke-width").and_then(|v| v.trim_end_matches("px").parse().ok())).unwrap_or(1.0);
+            let round = style.pen.round.unwrap_or_else(|| a.get("stroke-linecap").is_some_and(|v| v == "round"));
+            let see = |k: &str| a.get(k).and_then(|v| v.parse::<f64>().ok()).map_or(1.0, |v| v.clamp(0.0, 1.0));
+            let level = own.get("level").and_then(|v| self.level(e, v, place));
+            let alive = if tag == "text" { self.written(e, &style, &own, out).map(Some) } else { self.alive(e, tag, &own, place) };
+            let made = match &alive {
+                Err(m) => Err(m.clone()),
+                Ok(Some(l)) => {
+                    let slots = out.slots(0.0);
+                    l.path(0.0, &slots, &crate::formula::Now { t: 0.0, u: 0.0, slots: &slots })
+                }
+                Ok(None) => vector::shape(tag, &own),
+            };
+            let live = alive.ok().flatten().filter(|l| !matches!(l, vector::Alive::Text { words: None, at: None, .. }));
+            match made {
+                Ok(path) => out.pieces.push(Piece { path, fill, stroke, width, round, opacity: (see("fill-opacity"), see("stroke-opacity")), groups: chain.clone(), level, live, pen }),
+                Err(m) => self.fail("svg", place, m),
+            }
+        }
+        if let Some(g) = group {
+            let area = out.pieces[first..].iter().map(|p| p.groups.iter().skip_while(|k| **k != g).skip(1).fold(Affine::IDENTITY, |m, k| m * out.groups[*k].place).transform_rect_bbox(p.path.bounding_box())).reduce(|a, b| a.union(b));
+            let area = area.unwrap_or(Rect::ZERO);
+            out.groups[g].area = area;
+            let o = &mut out.groups[g].style.origin;
+            if let style::Len::Px(x) = o.0 {
+                o.0 = style::Len::Px(x - area.x0);
+            }
+            if let style::Len::Px(y) = o.1 {
+                o.1 = style::Len::Px(y - area.y0);
+            }
+        }
+    }
+
+    fn known(&mut self, e: ElementRef, out: &mut Drawing, place: &str) {
+        let mut left: Vec<(String, String)> = e.value().attrs().map(|(k, v)| (k.to_string(), v.trim().trim_start_matches('{').trim_end_matches('}').to_string())).collect();
+        while !left.is_empty() {
+            let names: Vec<String> = left.iter().map(|x| x.0.clone()).collect();
+            let word = |v: &str, n: &str| v.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|w| w == n);
+            let Some(i) = left.iter().position(|(_, v)| !names.iter().any(|n| word(v, n))) else {
+                self.fail("formula", place, format!("<let> {} depend on each other", names.join(", ")));
+                return;
+            };
+            let (name, v) = left.remove(i);
+            match formula::read(&v, &self.names, false) {
+                Ok(x) => {
+                    self.names.insert(name, formula::Name::Slot(out.lets.len()));
+                    out.lets.push(x);
+                }
+                Err(m) => {
+                    self.fail("formula", place, format!("<let {name}>: {m}"));
+                    return;
+                }
+            }
+        }
+    }
+
+    fn alive(&mut self, e: ElementRef, tag: &str, own: &Attrs, place: &str) -> Result<Option<vector::Alive>, String> {
+        const SHAPE: [&str; 16] = ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points", "morph"];
+        if let Some((k, _)) = own.iter().find(|(k, v)| v.contains('{') && !SHAPE.contains(&k.as_str()) && !matches!(k.as_str(), "transform" | "opacity" | "stroke-width" | "fill-opacity" | "stroke-opacity")) {
+            return Err(format!("{k} can't hold a formula with t. Formulas work in the numbers of a shape, in transform, opacity and stroke-width, and in the words of <text>"));
+        }
+        if tag == "curve" {
+            let take = |k: &str| own.get(k).map(|v| v.trim().trim_start_matches('{').trim_end_matches('}')).ok_or(format!("<curve> needs {k}. Write <curve u=\"0 1\" x=\"100 * u\" y=\"50 + 10 * sin(u * 9 + t)\"/>"));
+            let u: Vec<f64> = own.get("u").map_or("0 1", String::as_str).split_whitespace().filter_map(|v| v.parse().ok()).collect();
+            let [from, to] = u[..] else { return Err("<curve u> needs two numbers, like u=\"0 1\"".into()) };
+            let steps = own.get("steps").map_or(Ok(80), |v| v.parse::<usize>()).ok().filter(|n| (2..=1000).contains(n)).ok_or("<curve steps> must be from 2 to 1000")?;
+            return Ok(Some(vector::Alive::Curve { x: formula::read(take("x")?, &self.names, true)?, y: formula::read(take("y")?, &self.names, true)?, from, to, steps, close: own.contains_key("close") }));
+        }
+        if let Some(v) = own.get("morph") {
+            let start = match own.get("at") {
+                None => 0.0,
+                Some(w) => seconds(w).ok().or_else(|| sound::find(&self.said, w)).ok_or(format!("at=\"{w}\" is not a time"))?,
+            };
+            let each = attr_seconds(e, "each")?.unwrap_or(1.5).max(0.01);
+            let first = own.get("d").map_or(String::new(), |d| format!("{d} | "));
+            return vector::morph(&(first + v), start, each).map(Some);
+        }
+        let _ = place;
+        Ok(Live::read(own, &SHAPE, &self.names)?.map(|l| vector::Alive::Shape(tag.into(), l)))
+    }
+
+    fn level(&mut self, e: ElementRef, v: &str, place: &str) -> Option<vector::Level> {
+        let part = |x: &str| x.trim().strip_suffix('%').and_then(|n| n.parse::<f64>().ok()).filter(|n| (0.0..=100.0).contains(n)).map(|n| n / 100.0);
+        let (a, b) = v.trim().split_once(' ').unwrap_or(("0%", v));
+        let color = style::color(e.value().attr("liquid").unwrap_or("#3b82f6"));
+        let time = attr_seconds(e, "level-time").map(|t| t.unwrap_or(2.0).max(0.01));
+        let start = e.value().attr("at").map_or(Some(0.0), |w| seconds(w).ok().or_else(|| sound::find(&self.said, w)));
+        match (part(a), part(b), color, time, start) {
+            (Some(from), Some(to), Ok(color), Ok(time), Some(start)) => Some(vector::Level { from, to, start, time, color }),
+            _ => {
+                self.fail("svg", place, format!("level=\"{v}\" can't be read. Write level=\"0% 70%\" liquid=\"#5a3a22\" at=\"1s\" level-time=\"2s\""));
+                None
+            }
+        }
+    }
+
+    fn written(&mut self, e: ElementRef, style: &Style, own: &Attrs, out: &mut Drawing) -> Result<vector::Alive, String> {
+        if let Some((k, _)) = own.iter().find(|(k, v)| v.contains('{') && !matches!(k.as_str(), "x" | "y" | "transform" | "opacity" | "stroke-width" | "fill-opacity" | "stroke-opacity")) {
+            return Err(format!("{k} of <text> can't hold a formula with t. Use transform=\"scale({{...}})\" to change its size"));
+        }
+        let at = Live::read(&own.iter().filter(|(k, v)| matches!(k.as_str(), "x" | "y") && v.contains('{')).map(|(k, v)| (k.clone(), v.clone())).collect(), &["x", "y"], &self.names)?;
+        let mut calm = own.clone();
+        for k in ["x", "y"] {
+            if calm.get(k).is_some_and(|v| v.contains('{')) {
+                calm.insert(k.into(), "0".into());
+                if e.child_elements().any(|c| c.value().attr(k).is_some()) {
+                    return Err(format!("<tspan {k}> does not follow a <text {k}> with a formula. Move the whole text with transform=\"translate({{...}} 0)\""));
+                }
+            }
+        }
+        let text = e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        if !text.contains('{') {
+            return Ok(vector::Alive::Text { still: self.lettering(e, style, &calm, out), words: None, at });
+        }
+        if e.child_elements().next().is_some() {
+            return Err("a <text> with a formula in its words can't hold <tspan>. Write two <text>".into());
+        }
+        let (base, zoom, anchor, (x, y), drop) = Self::letters(style, &calm);
+        let mut words = vector::Words { parts: vec![], signs: Default::default(), anchor, place: Affine::translate((x, y)) * Affine::scale(1.0 / zoom) * Affine::translate((0.0, drop)) };
+        let mut sample = String::new();
+        let one = self.line("0", &base).1;
+        let gap = self.line("0 0", &base).1 - 2.0 * one;
+        for (text, sum) in formula::sentence(&text, &self.names)? {
+            if !text.is_empty() {
+                let (path, wide) = self.line(text.trim(), &base);
+                let (before, after) = (text.starts_with(' ') as u8 as f64 * gap, (text.ends_with(' ') && text != " ") as u8 as f64 * gap);
+                words.parts.push(vector::Word::Still(Affine::translate((before, 0.0)) * path, before + wide + after));
+            }
+            sample += &text;
+            if let Some((e, dec)) = sum {
+                words.parts.push(vector::Word::Sum(e, dec));
+                sample.push('0');
+            }
+        }
+        for c in "0123456789-.,".chars() {
+            words.signs.insert(c, self.line(&c.to_string(), &base));
+        }
+        out.labels.push((sample, 100.0 / zoom));
+        Ok(vector::Alive::Text { still: Default::default(), words: Some(words), at })
+    }
+
+    fn line(&mut self, text: &str, base: &Style) -> (vello_cpu::kurbo::BezPath, f64) {
+        let mut path = vello_cpu::kurbo::BezPath::new();
+        let d = Draft { runs: vec![(0..text.len(), 0, 0)], text: text.into(), spans: vec![Span { style: base.clone(), moves: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
+        let made = self.fonts.bake(text, &d, base, Rect::new(0.0, 0.0, 1e5, 1e3), 1.0);
+        let Some(all) = made.iter().map(|g| g.rect).reduce(|a, b| a.union(b)) else { return (path, 0.0) };
+        made.iter().for_each(|g| path.extend(outlines(g).into_iter().map(|el| Affine::translate((-all.x0, -all.y0 - 74.0)) * el)));
+        (path, all.width())
+    }
+
+    fn letters(style: &Style, own: &Attrs) -> (Style, f64, f64, (f64, f64), f64) {
+        let num = |a: &Attrs, k: &str| a.get(k).and_then(|v| v.split_whitespace().next()).and_then(|v| v.trim_end_matches("px").parse::<f64>().ok());
+        let mut base = style.clone();
+        (base.nowrap, base.align) = (true, Align::Start);
+        if let Some(v) = num(own, "font-size") {
+            base.size = v;
+        } else if !own.contains_key("style") && own.get("class").is_none() {
+            base.size = 16.0;
+        }
+        if let Some(v) = own.get("font-family") {
+            base.family = v.clone();
+        }
+        match own.get("font-weight").map(String::as_str) {
+            Some("bold") => base.weight = 700.0,
+            Some(v) => base.weight = v.parse().unwrap_or(base.weight),
+            None => {}
+        }
+        let anchor = match own.get("text-anchor").map(String::as_str) {
+            Some("middle") => 0.5,
+            Some("end") => 1.0,
+            _ => 0.0,
+        };
+        let drop = if own.get("dominant-baseline").is_some_and(|v| v == "middle" || v == "central") { 35.0 } else { 0.0 };
+        let at = (num(own, "x").unwrap_or(0.0) + num(own, "dx").unwrap_or(0.0), num(own, "y").unwrap_or(0.0) + num(own, "dy").unwrap_or(0.0));
+        let zoom = 100.0 / base.size.max(0.01);
+        base.size = 100.0;
+        (base, zoom, anchor, at, drop)
+    }
+
+    fn lettering(&mut self, e: ElementRef, style: &Style, own: &Attrs, out: &mut Drawing) -> vello_cpu::kurbo::BezPath {
+        let num = |a: &Attrs, k: &str| a.get(k).and_then(|v| v.split_whitespace().next()).and_then(|v| v.trim_end_matches("px").parse::<f64>().ok());
+        let (base, zoom, anchor, (x, mut y), drop) = Self::letters(style, own);
+        let clean = |s: String| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut lines: Vec<(String, f64, f64)> = vec![];
+        for c in e.children() {
+            let (text, at) = match c.value() {
+                Dom::Text(t) => (clean(t.to_string()), None),
+                Dom::Element(_) => {
+                    let Some(k) = ElementRef::wrap(c) else { continue };
+                    let a: Attrs = k.value().attrs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+                    let em = |v: &str| v.strip_suffix("em").and_then(|n| n.parse::<f64>().ok()).map(|n| n * 100.0 / zoom);
+                    let down = a.get("dy").and_then(|v| em(v)).or(num(&a, "dy"));
+                    (clean(k.text().collect()), (a.contains_key("x") || a.contains_key("y") || down.is_some()).then(|| (num(&a, "x").unwrap_or(x), num(&a, "y"), down.unwrap_or(0.0))))
+                }
+                _ => continue,
+            };
+            if text.is_empty() {
+                continue;
+            }
+            match (at, lines.last_mut()) {
+                (None, Some(l)) => l.0 += &format!(" {text}"),
+                (None, None) => lines.push((text, x, y)),
+                (Some((nx, ny, down)), _) => {
+                    y = ny.unwrap_or(y) + down;
+                    lines.push((text, nx, y));
+                }
+            }
+        }
+        let mut path = vello_cpu::kurbo::BezPath::new();
+        for (text, x, y) in lines {
+            out.labels.push((text.clone(), 100.0 / zoom));
+            let (made, wide) = self.line(&text, &base);
+            let place = Affine::translate((x, y)) * Affine::scale(1.0 / zoom) * Affine::translate((-wide * anchor, drop));
+            path.extend(made.iter().map(|el| place * el));
+        }
+        path
+    }
+
+    fn gather(&mut self, e: ElementRef, span: usize, d: &mut Draft, place: &str) {
+        for c in e.children() {
+            match c.value() {
+                Dom::Text(t) => {
+                    let case = d.spans[span].style.case;
+                    for ch in t.chars() {
+                        let ch = if ch.is_whitespace() { ' ' } else { ch };
+                        if ch == ' ' && (d.text.is_empty() || d.text.ends_with([' ', '\n'])) {
+                            continue;
+                        }
+                        let at = d.text.len();
+                        match case {
+                            1 => d.text.extend(ch.to_uppercase()),
+                            2 => d.text.extend(ch.to_lowercase()),
+                            _ => d.text.push(ch),
+                        }
+                        match d.runs.last_mut() {
+                            Some((r, s, _)) if *s == span && r.end == at => r.end = d.text.len(),
+                            _ => d.runs.push((at..d.text.len(), span, 0)),
+                        }
+                    }
+                }
+                Dom::Element(x) if x.name() == "br" => {
+                    while d.text.ends_with(' ') {
+                        d.text.pop();
+                    }
+                    d.text.push('\n');
+                }
+                Dom::Element(_) => {
+                    let Some(k) = ElementRef::wrap(c) else { continue };
+                    let name = k.value().name();
+                    if !INLINE.contains(&name) {
+                        self.fail("element", place, format!("<{name}> can't sit inside a line of text. Put the text in its own element"));
+                        continue;
+                    }
+                    let place = format!("{place} {}", bare(k));
+                    let parent = d.spans[span].style.clone();
+                    let mut style = self.style(k, &parent, &place).0;
+                    self.timing(k, &mut style, &place);
+                    let moves = self.moves(&style, &place);
+                    if style.tf.iter().any(|t| matches!(t, Tf::Tilt(..))) {
+                        self.fail("style", &place, "rotateX and rotateY work on a whole block, not on words inside a line");
+                    }
+                    d.spans.push(Span { style, moves });
+                    self.gather(k, d.spans.len() - 1, d, &place);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn spoken(&mut self, text: &str, place: &str) -> Vec<f64> {
+        let same = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+        let want: Vec<String> = text.split_whitespace().map(same).collect();
+        let said: Vec<(String, f64)> = self.said.iter().map(|w| (same(&w.0), w.1)).filter(|w| !w.0.is_empty()).collect();
+        let follow = |from: usize| {
+            let mut next = from;
+            want.iter().map(|w| {
+                let hit = (next..said.len().min(next + 5)).find(|i| said[*i].0 == *w)?;
+                next = hit + 1;
+                Some((said[hit].1 - 0.08).max(0.0))
+            }).collect::<Vec<_>>()
+        };
+        let count = |v: &[Option<f64>]| v.iter().flatten().count();
+        let best = (0..said.len()).map(follow).fold(vec![None; want.len()], |a, b| if count(&b) > count(&a) { b } else { a });
+        if count(&best) * 2 < want.len().max(1) {
+            self.fail("timing", place, if self.said.is_empty() { "split=\"voice\" needs a <voice> in this scene".to_string() } else { format!("split=\"voice\": the voice in this scene does not say \"{text}\"") });
+        }
+        let first = best.iter().flatten().next().copied().unwrap_or(0.0);
+        let mut last = first - 0.12;
+        best.into_iter().map(|t| {
+            last = t.unwrap_or(last + 0.12).max(last);
+            last
+        }).collect()
+    }
+
+    fn draft(&mut self, e: ElementRef, style: &Style, moves: Vec<Move>, place: &str, at: f64) -> Draft {
+        let (mut split, mut count) = (false, None);
+        let mode = e.value().attr("split");
+        let mut d = Draft { text: String::new(), runs: vec![], spans: vec![], stagger: vec![], split: false, count: None, fit: 0 };
+        let inner = style.clone();
+        d.spans.push(Span { style: inner, moves: if mode.is_some() { moves.into_iter().filter(|m| m.anim.name != "leave").collect() } else { vec![] } });
+        self.gather(e, 0, &mut d, place);
+        while d.text.ends_with([' ', '\n']) {
+            d.text.pop();
+        }
+        let len = d.text.len();
+        d.runs.retain_mut(|r| {
+            r.0.end = r.0.end.min(len);
+            r.0.start < r.0.end
+        });
+        if let Some(mode) = mode {
+            split = true;
+            let stagger = match attr_seconds(e, "stagger") {
+                Ok(v) => v.unwrap_or(if mode == "letters" { 0.03 } else { 0.08 }),
+                Err(m) => {
+                    self.fail("attribute", place, m);
+                    0.0
+                }
+            };
+            if !matches!(mode, "words" | "letters" | "voice") {
+                self.fail("attribute", place, format!("split=\"{mode}\" is not supported. Use words, letters or voice"));
+            }
+            let (mut part, mut out) = (0, vec![]);
+            for (r, s, _) in std::mem::take(&mut d.runs) {
+                let mut at = r.start;
+                let text = &d.text[r.clone()];
+                for (i, c) in text.char_indices() {
+                    let p = r.start + i;
+                    let fresh = if mode == "letters" { !c.is_whitespace() } else { !c.is_whitespace() && (p == 0 || d.text[..p].ends_with(char::is_whitespace)) };
+                    if fresh && p > 0 {
+                        if p > at {
+                            out.push((at..p, s, part));
+                        }
+                        (at, part) = (p, part + 1);
+                    }
+                }
+                out.push((at..r.end, s, part));
+            }
+            d.runs = out;
+            d.stagger = if mode == "voice" { self.spoken(&d.text, place) } else { (0..=part).map(|i| i as f64 * stagger).collect() };
+        }
+        if let Some(from) = e.value().attr("count-from") {
+            let t = d.text.clone();
+            let digits = |c: char| c.is_ascii_digit();
+            let parsed = t.find(digits).zip(t.rfind(digits)).and_then(|(a, b)| {
+                let body = &t[a..=b];
+                let plain = body.replace(',', "");
+                let dec = plain.split_once('.').map_or(0, |x| x.1.len());
+                Some((from.replace(',', "").parse().ok()?, plain.parse::<f64>().ok()?, t[..a].to_string(), t[b + 1..].to_string(), dec, body.contains(',')))
+            });
+            let times = attr_seconds(e, "count-duration").and_then(|a| attr_seconds(e, "count-delay").map(|b| (a.unwrap_or(1.2), b.map_or_else(|| style.anims.iter().filter(|a| a.name != "leave").map(|a| a.delay).reduce(f64::min).unwrap_or(at), |b| at + b))));
+            let pace = e.value().attr("count-ease").map_or(Some(Ease::Bezier(0.16, 1.0, 0.3, 1.0)), |v| style::ease(v.trim()));
+            if pace.is_none() {
+                self.fail("attribute", place, "count-ease takes an easing, like \"linear\", \"soft\" or \"ease-in-out\"");
+            }
+            match (parsed, times) {
+                (Some((a, b, pre, post, dec, group)), Ok((dur, delay))) if d.spans.len() == 1 && !split => count = Some((a, b, dur, delay, pre, post, dec, group, pace.unwrap_or(Ease::Linear))),
+                (_, Err(m)) => self.fail("attribute", place, m),
+                _ => self.fail("attribute", place, "count-from needs plain text with one number in it, like \"$48,250\""),
+            }
+        }
+        if let Some(v) = e.value().attr("fit") {
+            match v.trim().parse::<usize>() {
+                Ok(n) if (1..=8).contains(&n) => d.fit = n,
+                _ => self.fail("attribute", place, format!("fit=\"{v}\" must be the most lines the text may take, like fit=\"2\"")),
+            }
+        }
+        (d.split, d.count) = (split, count);
+        d
+    }
+
+    fn captions(&mut self, e: ElementRef, place: &str) -> Option<String> {
+        let look = e.value().attr("look").unwrap_or("box");
+        if !["box", "plain", "karaoke", "word"].contains(&look) {
+            self.fail("captions", place, format!("look=\"{look}\" is not a caption style. Use box, plain, karaoke or word"));
+            return None;
+        }
+        let start = attr_seconds(e, "start").ok().flatten().unwrap_or(0.0);
+        let told = match (e.value().attr("words"), e.value().attr("src")) {
+            (Some(w), _) => Some(sound::words(self.dir, w)),
+            (_, Some(s)) => Some(sound::heard(self.dir, &self.dir.join(".postyframes"), s)),
+            _ => None,
+        };
+        let skip = attr_seconds(e, "skip").ok().flatten().unwrap_or(0.0);
+        let words: Vec<(String, f64, f64)> = match told {
+            Some(Ok(s)) => s.words.into_iter().filter(|w| w.1 >= skip).map(|w| (w.0, w.1 - skip + start, w.2 - skip + start)).collect(),
+            Some(Err(m)) => {
+                self.fail("captions", place, m);
+                return None;
+            }
+            None => self.said.clone(),
+        };
+        let pairs: Vec<(String, String)> = e.value().attr("fix").unwrap_or("").split('|').filter_map(|p| p.split_once(':')).map(|(a, b)| (a.trim().into(), b.trim().into())).collect();
+        let words: Vec<_> = sound::corrected(words, &pairs).into_iter().filter(|w| w.1 < self.scene.1).collect();
+        if words.is_empty() {
+            self.fail("captions", place, "there are no words to show. Put a <voice> in this scene, or use <captions src=\"clip.mp4\"/> or <captions words=\"me.json\"/>");
+            return None;
+        }
+        let most = match (look, self.w > self.h) {
+            ("word", _) => 1,
+            (_, true) => 42,
+            _ => 24,
+        };
+        let mut groups: Vec<Vec<(String, f64, f64)>> = vec![];
+        for w in words {
+            let fresh = groups.last().is_none_or(|g: &Vec<(String, f64, f64)>| {
+                let long: usize = g.iter().map(|x| x.0.chars().count() + 1).sum::<usize>() + w.0.chars().count();
+                long > most || g.last().is_some_and(|x| x.0.ends_with(['.', '!', '?', ',', ':', ';']) && (long > most / 2 || !x.0.ends_with(',')) || w.1 - x.2 > 0.6)
+            });
+            if fresh { groups.push(vec![w]) } else if let Some(g) = groups.last_mut() { g.push(w) }
+        }
+        let wide = |g: &[(String, f64, f64)]| g.iter().map(|x| x.0.chars().count() + 1).sum::<usize>();
+        for i in 1..groups.len() {
+            let near = groups[i - 1].last().is_some_and(|x| !x.0.ends_with(['.', '!', '?', ',', ':', ';']) && groups[i][0].1 - x.2 <= 0.6);
+            while near && most > 1 && groups[i - 1].len() > 1 {
+                let size = groups[i - 1].last().map_or(0, |x| x.0.chars().count() + 1);
+                if wide(&groups[i]) + size > wide(&groups[i - 1]) - size {
+                    break;
+                }
+                if let Some(w) = groups[i - 1].pop() {
+                    groups[i].insert(0, w);
+                }
+            }
+        }
+        let safe = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let style = e.value().attr("style").map_or(String::new(), |s| format!(" style=\"{}\"", s.replace('"', "&quot;")));
+        let mut out = format!("<div class=\"pf-caps\"{style}>");
+        for (i, g) in groups.iter().enumerate() {
+            let from = g[0].1.max(0.0);
+            let last = g[g.len() - 1].2;
+            let until = groups.get(i + 1).map_or((last + 0.5).min(self.scene.1), |n| if n[0].1 - last < 0.6 { n[0].1 } else { last + 0.4 });
+            out += &format!("<div class=\"pf-cap pf-{look}\" style=\"animation: pf-in 0.001s {from:.3}s both, pf-out 0.001s {until:.3}s forwards\"><p>");
+            for w in g {
+                let t = safe(&w.0);
+                out += &match look {
+                    "word" => format!("<span style=\"animation: pop 0.16s {:.3}s both\">{t}</span> ", w.1.max(0.0)),
+                    "karaoke" => format!("<span style=\"animation: pf-say 0.08s {:.3}s forwards\">{t}</span> ", w.1.max(0.0)),
+                    _ => format!("<span style=\"animation: pf-say 0.06s {:.3}s forwards, pf-hush 0.1s {:.3}s forwards\">{t}</span> ", w.1.max(0.0), w.2.max(w.1 + 0.08)),
+                };
+            }
+            out += "</p></div>";
+        }
+        Some(out + "</div>")
+    }
+
+    fn loose(&mut self, words: &str, up: &Style, me: usize, key: &str, quiet: bool) -> Option<taffy::NodeId> {
+        let style = up.child();
+        let text = match style.case {
+            1 => words.to_uppercase(),
+            2 => words.to_lowercase(),
+            _ => words.to_string(),
+        };
+        let mut parents = self.nodes[me].parents.clone();
+        parents.push(me);
+        let kid = self.nodes.len();
+        let label = format!("{} \"{}\"", self.nodes[me].label, short(&text));
+        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, join: None });
+        self.texts.insert(kid, Draft { runs: vec![(0..text.len(), 0, 0)], text, spans: vec![Span { style, moves: vec![] }], stagger: vec![], split: false, count: None, fit: 0 });
+        let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
+        self.ids.push(leaf);
+        self.nodes[me].kids.push(kid);
+        Some(leaf)
+    }
+
+    fn add(&mut self, e: ElementRef, parent: &Style, up: Option<usize>, key: String) -> Option<usize> {
+        let tag = e.value().name();
+        let label = bare(e);
+        if tag == "captions" {
+            let made = self.captions(e, &label)?;
+            let dom = Html::parse_fragment(&made);
+            let top = dom.root_element().descendants().filter_map(ElementRef::wrap).find(|x| x.value().name() == "div")?;
+            return self.add(top, parent, up, key);
+        }
+        if !BLOCK.contains(&tag) && !INLINE.contains(&tag) {
+            let why = match tag {
+                "script" | "canvas" => "is not supported. Use elements, CSS and @keyframes",
+                _ => "is not a known element",
+            };
+            self.fail("element", &label, format!("<{tag}> {why}"));
+            return None;
+        }
+        let (mut style, mut lay) = self.style(e, parent, &label);
+        let at = self.timing(e, &mut style, &label);
+        if lay.display == taffy::Display::None {
+            return None;
+        }
+        let moves = self.moves(&style, &label);
+        let flex = lay.display != taffy::Display::Block;
+        let blocky = |c: ElementRef| BLOCK.contains(&c.value().name()) || c.value().attr("style").is_some_and(|s| s.contains("position") || s.contains("display:"));
+        let has_text = e.children().any(|c| c.value().as_text().is_some_and(|t| !t.trim().is_empty()));
+        let has_blocks = e.child_elements().any(blocky);
+        let is_text = !["img", "svg", "video", "lottie"].contains(&tag) && !has_blocks && (has_text || (!flex && e.child_elements().any(|c| c.value().name() != "br" && !SILENT.contains(&c.value().name()))));
+        let me = self.nodes.len();
+        let mut parents = up.map_or(vec![], |u| self.nodes[u].parents.clone());
+        parents.extend(up);
+        let mut kind = Kind::Box;
+        if tag == "img" {
+            let src = e.value().attr("src").unwrap_or("");
+            let (p, t) = self.image(src, &label)?;
+            kind = Kind::Image(p, t);
+        }
+        if tag == "video" {
+            kind = Kind::Clip(self.clip(e, &label)?);
+        }
+        if tag == "lottie" {
+            let src = e.value().attr("src").unwrap_or("");
+            let made = inside(self.dir, src).and_then(|f| crate::lottie::open(&f).map_err(|m| format!("\"{src}\" can't be used: {m}")));
+            let speed = e.value().attr("speed").map_or(Some(1.0), |v| v.parse::<f64>().ok()).filter(|v| (0.1..=10.0).contains(v));
+            let start = attr_seconds(e, "start").ok().flatten().unwrap_or(0.0) + at;
+            match (made, speed) {
+                (Ok(made), Some(speed)) => kind = Kind::Lottie(crate::lottie::Lottie { made, speed, start, repeat: e.value().attr("loop").is_some() }),
+                (Err(m), _) => {
+                    self.fail("lottie", &label, m);
+                    return None;
+                }
+                _ => {
+                    self.fail("lottie", &label, "speed must be a number from 0.1 to 10");
+                    return None;
+                }
+            }
+        }
+        if e.value().attr("data-missing").is_some() {
+            let name = e.value().attr("name").unwrap_or("");
+            let near = crate::icons::search(name, 6);
+            let help = if near.is_empty() { "Search with: postyframes icons <word>".to_string() } else { format!("Close ones: {}", near.join(", ")) };
+            self.fail("icon", &label, format!("there is no icon called \"{name}\". {help}"));
+        }
+        if tag == "svg" {
+            kind = Kind::Drawing(self.drawing(e, &style, &label));
+        }
+        let natural = match &kind {
+            Kind::Image(p, _) => Some((p.width() as f32, p.height() as f32)),
+            Kind::Clip(c) => Some((c.size.0 as f32, c.size.1 as f32)),
+            Kind::Drawing(d) => Some((d.view.width() as f32, d.view.height() as f32)),
+            Kind::Lottie(l) => Some((l.made.width as f32, l.made.height as f32)),
+            _ => None,
+        };
+        if let Some((w, h)) = natural.filter(|_| lay.aspect_ratio.is_none()) {
+            lay.aspect_ratio = Some(w / h);
+        }
+        if style.still {
+            lay.inset = base_layout().inset;
+        }
+        if tag == "scene" {
+            let fill = base_layout();
+            lay.position = taffy::Position::Absolute;
+            lay.inset = taffy::Rect { left: taffy::prelude::zero(), right: taffy::prelude::zero(), top: taffy::prelude::zero(), bottom: taffy::prelude::zero() };
+            (lay.size, lay.min_size, lay.max_size, lay.margin) = (fill.size, fill.min_size, fill.max_size, fill.margin);
+        }
+        let quiet = e.value().attr("decorative").is_some() || up.is_some_and(|u| self.nodes[u].quiet);
+        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, join: e.value().attr("join").map(str::to_string) });
+        let id = self.tree.new_leaf_with_context(lay, me).ok()?;
+        self.ids.push(id);
+        let split = e.value().attr("split").is_some();
+        if is_text && flex {
+            let inner = style.child();
+            let mut parents = self.nodes[me].parents.clone();
+            parents.push(me);
+            let d = self.draft(e, &inner, moves.clone(), &label, at);
+            let kid = self.nodes.len();
+            let label = format!("{label} \"{}\"", short(&d.text));
+            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, join: None });
+            self.texts.insert(kid, d);
+            let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
+            self.ids.push(leaf);
+            self.nodes[me].kids.push(kid);
+            let _ = self.tree.set_children(id, &[leaf]);
+        } else if matches!(tag, "svg" | "video" | "lottie") {
+        } else if is_text {
+            let d = self.draft(e, &style, moves.clone(), &label, at);
+            self.nodes[me].label = format!("{label} \"{}\"", short(&d.text));
+            self.texts.insert(me, d);
+        } else {
+            let mut seen: HashMap<String, usize> = HashMap::new();
+            let mut ids = vec![];
+            for c in e.children() {
+                if let Dom::Text(t) = c.value() {
+                    let words = t.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if !words.is_empty() {
+                        ids.push(self.loose(&words, &style, me, &key, quiet)?);
+                    }
+                    continue;
+                }
+                let Some(c) = ElementRef::wrap(c).filter(|c| !SILENT.contains(&c.value().name())) else { continue };
+                let n = bare(c);
+                let i = seen.entry(n.clone()).and_modify(|x| *x += 1).or_insert(0);
+                let k = format!("{key} > {n}{}", if *i > 0 { format!("[{i}]") } else { String::new() });
+                if let Some(kid) = self.add(c, &style, Some(me), k) {
+                    ids.push(self.ids[kid]);
+                    self.nodes[me].kids.push(kid);
+                }
+            }
+            let _ = self.tree.set_children(id, &ids);
+            let mut kids = std::mem::take(&mut self.nodes[me].kids);
+            kids.sort_by_key(|k| self.nodes[*k].style.z);
+            self.nodes[me].kids = kids;
+        }
+        self.nodes[me].moves = if is_text && split { moves.into_iter().filter(|m| m.anim.name == "leave").collect() } else { moves };
+        Some(me)
+    }
+}
+
+struct Trace(vello_cpu::kurbo::BezPath, f64, f64, f64);
+
+impl skrifa::outline::OutlinePen for Trace {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to(self.at(x, y));
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to(self.at(x, y));
+    }
+    fn quad_to(&mut self, a: f32, b: f32, x: f32, y: f32) {
+        self.0.quad_to(self.at(a, b), self.at(x, y));
+    }
+    fn curve_to(&mut self, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) {
+        self.0.curve_to(self.at(a, b), self.at(c, d), self.at(x, y));
+    }
+    fn close(&mut self) {
+        self.0.close_path();
+    }
+}
+
+impl Trace {
+    fn at(&self, x: f32, y: f32) -> (f64, f64) {
+        (self.1 + x as f64 + y as f64 * self.3, self.2 - y as f64)
+    }
+}
+
+fn blank(g: &Glyphs) -> bool {
+    use skrifa::MetadataProvider;
+    let space = skrifa::FontRef::from_index(g.font.data.data(), g.font.index).ok().and_then(|f| f.charmap().map(' '));
+    space.is_some_and(|s| g.glyphs.iter().all(|x| x.id == s.to_u32()))
+}
+
+fn outlines(g: &Glyphs) -> vello_cpu::kurbo::BezPath {
+    use skrifa::MetadataProvider;
+    let mut pen = Trace(Default::default(), 0.0, 0.0, if g.skew { 0.25 } else { 0.0 });
+    let Ok(font) = skrifa::FontRef::from_index(g.font.data.data(), g.font.index) else { return pen.0 };
+    let coords: Vec<_> = g.coords.iter().map(|c| skrifa::instance::NormalizedCoord::from_bits(*c)).collect();
+    let all = font.outline_glyphs();
+    for x in &g.glyphs {
+        (pen.1, pen.2) = (x.x as f64, x.y as f64);
+        if let Some(o) = all.get(skrifa::GlyphId::new(x.id)) {
+            let _ = o.draw(skrifa::outline::DrawSettings::unhinted(skrifa::instance::Size::new(g.size), skrifa::instance::LocationRef::new(&coords)), &mut pen);
+        }
+    }
+    pen.0
+}
+
+impl Fonts {
+    fn fit(&mut self, d: &Draft, base: &Style, (width, tall): (f64, Option<f64>), film: (f64, f64)) -> f32 {
+        if d.fit == 0 || width < 8.0 {
+            return 1.0;
+        }
+        let cap = (film.0.max(film.1) * 0.16).max(film.1 * 0.2) / base.size;
+        let (mut lo, mut hi) = (0.0, cap);
+        for _ in 0..11 {
+            let m = (lo + hi) / 2.0;
+            let mut l = self.shape(&d.text, d, base, m as f32);
+            l.break_all_lines(Some(width as f32));
+            if l.len() <= d.fit && l.width() as f64 <= width && tall.is_none_or(|t| l.height() as f64 <= t + 0.5) { lo = m } else { hi = m }
+        }
+        lo as f32
+    }
+
+    fn shape(&mut self, text: &str, d: &Draft, base: &Style, k: f32) -> parley::Layout<[u32; 2]> {
+        let mut b = self.lx.ranged_builder(&mut self.cx, text, 1.0, false);
+        let put = |s: &Style| {
+            vec![
+                StyleProperty::FontFamily(FontFamily::Source(s.family.clone().into())),
+                StyleProperty::FontSize(s.size as f32 * k),
+                StyleProperty::FontWeight(FontWeight::new(s.weight)),
+                StyleProperty::FontStyle(if s.italic { FontStyle::Italic } else { FontStyle::Normal }),
+                StyleProperty::LineHeight(LineHeight::FontSizeRelative(s.line)),
+                StyleProperty::LetterSpacing(s.spacing * s.size as f32 * k),
+                StyleProperty::Underline(s.underline),
+                StyleProperty::FontFeatures(FontFeatures::Source(if s.tabular { "\"tnum\" 1" } else { "" }.into())),
+            ]
+        };
+        put(base).into_iter().for_each(|p| b.push_default(p));
+        if base.nowrap {
+            b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
+        }
+        for (r, s, part) in &d.runs {
+            let r = r.start.min(text.len())..r.end.min(text.len());
+            if r.is_empty() {
+                continue;
+            }
+            if *s > 0 {
+                put(&d.spans[*s].style).into_iter().for_each(|p| b.push(p, r.clone()));
+            }
+            b.push(StyleProperty::Brush([*s as u32, *part as u32]), r);
+        }
+        b.build(text)
+    }
+
+    fn wrap(l: &mut parley::Layout<[u32; 2]>, width: Option<f32>, balance: bool) -> f32 {
+        l.break_all_lines(width);
+        let (n, Some(w)) = (l.len(), width) else { return l.width() };
+        if !balance || !(2..=6).contains(&n) {
+            return w;
+        }
+        let (mut lo, mut hi) = (w * 0.4, w);
+        for _ in 0..12 {
+            let m = (lo + hi) / 2.0;
+            l.break_all_lines(Some(m));
+            if l.len() > n || l.width() > m + 0.5 { lo = m } else { hi = m }
+        }
+        l.break_all_lines(Some(hi));
+        hi
+    }
+
+    fn bake(&mut self, text: &str, d: &Draft, base: &Style, area: Rect, k: f32) -> Vec<Glyphs> {
+        let mut l = self.shape(text, d, base, k);
+        let full = area.width() as f32 + 0.5;
+        let align = match base.align {
+            Align::Start => parley::Alignment::Start,
+            Align::Center => parley::Alignment::Center,
+            Align::End => parley::Alignment::End,
+        };
+        l.set_alignment(align, AlignmentOptions { align_when_overflowing: true, ..Default::default() });
+        let used = Self::wrap(&mut l, Some(full), base.balance);
+        let shift = match base.align {
+            Align::Start if !l.is_rtl() => 0.0,
+            Align::Center => (full - used) / 2.0,
+            _ => full - used,
+        };
+        let (dx, dy) = (area.x0 + shift as f64, area.y0);
+        let mut out = vec![];
+        for line in l.lines() {
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(g) = item else { continue };
+                let run = g.run();
+                let font = run.font();
+                let tag = *self.tags.entry(font.data.id()).or_insert_with(|| hash(font.data.data()));
+                let [span, part] = g.style().brush;
+                let size = run.font_size() as f64;
+                let base_y = dy + g.baseline() as f64;
+                let x = dx + g.offset() as f64;
+                let glyphs: Vec<_> = g.positioned_glyphs().map(|p| vello_cpu::Glyph { id: p.id, x: p.x + dx as f32, y: p.y + dy as f32 }).collect();
+                let range = line.text_range();
+                let ends = g.positioned_glyphs().last().map_or(0.0, |p| p.advance as f64);
+                let close = line.metrics().offset + line.metrics().advance;
+                let space = text[range].ends_with(' ') && g.offset() + g.advance() >= close - 0.5;
+                let wide = g.advance() as f64 - if space { ends } else { 0.0 };
+                if glyphs.is_empty() || wide <= 0.0 {
+                    continue;
+                }
+                let mut made = Glyphs {
+                    foot: 0.0,
+                    font: font.clone(),
+                    tag,
+                    size: run.font_size(),
+                    coords: run.normalized_coords().iter().map(|c| c.to_bits()).collect(),
+                    skew: run.synthesis().skew().is_some(),
+                    bold: run.synthesis().embolden(),
+                    glyphs,
+                    rect: Rect::new(x, base_y - size * 0.74, x + wide, base_y + size * 0.2),
+                    span: span as usize,
+                    part: part as usize,
+                    struck: d.spans[span as usize].style.struck.then(|| Rect::new(x - size * 0.04, base_y - size * 0.31, x + wide + size * 0.04, base_y - size * 0.23)),
+                    underline: d.spans[span as usize].style.underline.then(|| Rect::new(x, base_y + size * 0.1, x + wide, base_y + size * 0.16)),
+                };
+                if made.underline.is_some() || made.struck.is_some() || !blank(&made) {
+                    made.foot = (base_y + size * 0.2 - outlines(&made).bounding_box().y1.max(base_y)).clamp(0.0, size * 0.2);
+                    out.push(made);
+                }
+            }
+        }
+        out
+    }
+}
+
+pub fn number(v: f64, dec: usize, group: bool) -> String {
+    let s = format!("{v:.dec$}");
+    if !group {
+        return s;
+    }
+    let (a, b) = s.split_once('.').map_or((s.as_str(), None), |(a, b)| (a, Some(b)));
+    let (sign, a) = a.strip_prefix('-').map_or(("", a), |x| ("-", x));
+    let mut out = String::new();
+    for (i, c) in a.chars().enumerate() {
+        if i > 0 && (a.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("{sign}{out}{}", b.map_or(String::new(), |b| format!(".{b}")))
+}
+
+pub const COUNT_RATE: f64 = 60.0;
+
+type Voice = (ego_tree::NodeId, f64, Speech);
+
+fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, String> {
+    let pick = Selector::parse("scene voice").map_err(|_| "internal selector".to_string())?;
+    let base = root.value().attr("voice").unwrap_or("af_heart");
+    let listen = root.descendants().filter_map(ElementRef::wrap).any(|x| x.value().name() == "captions" || ["at", "until"].iter().any(|k| x.value().attr(k).is_some_and(|v| seconds(v).is_err())) || x.value().attr("split") == Some("voice"));
+    let (mut out, mut jobs, mut slots) = (vec![], vec![], vec![]);
+    for (i, e) in root.select(&pick).enumerate() {
+        let text = e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        let wait = match attr_seconds(e, "start") {
+            Ok(v) => v.unwrap_or(0.15),
+            Err(m) => {
+                l.fail("voice", "voice", m);
+                0.0
+            }
+        };
+        let mut speech = Speech::default();
+        if let Some(src) = e.value().attr("src") {
+            let told = e.value().attr("words");
+            let made = if told.is_none() && listen { sound::heard(l.dir, cache, src) } else { sound::own(l.dir, src, told) };
+            match made {
+                Ok(s) => speech = s,
+                Err(m) => l.fail("voice", "voice", m),
+            }
+        } else if text.is_empty() {
+            l.fail("voice", "voice", "a <voice> needs words to say, or src=\"recording.wav\"");
+        } else {
+            let speed = e.value().attr("speed").map_or(Ok(1.0), str::parse::<f64>).ok().filter(|v| (0.5..=2.0).contains(v));
+            if speed.is_none() {
+                l.fail("voice", "voice", "speed must be a number from 0.5 to 2");
+            }
+            jobs.push((e.value().attr("speaker").unwrap_or(base).to_string(), text, speed.unwrap_or(1.0)));
+            slots.push(i);
+        }
+        out.push((e.id(), wait, speech));
+    }
+    if !jobs.is_empty() {
+        match sound::speak(cache, &jobs) {
+            Ok(made) => made.into_iter().zip(slots).zip(&jobs).for_each(|((mut s, i), job)| {
+                sound::as_written(&mut s.words, &job.1);
+                out[i].2 = s;
+            }),
+            Err(m) => l.fail("voice", "voice", m),
+        }
+    }
+    Ok(out)
+}
+
+fn close_tags(src: &str) -> String {
+    let mut out = String::with_capacity(src.len() + 64);
+    let mut rest = src;
+    while let Some(i) = rest.find("/>") {
+        let head = &rest[..i];
+        let tag = head.rfind('<').map(|a| &head[a + 1..]).filter(|t| t.starts_with(|c: char| c.is_ascii_alphabetic()) && !t.contains('>') && t.matches('"').count() % 2 == 0).and_then(|t| t.split(|c: char| c.is_whitespace()).next());
+        out.push_str(head);
+        match tag {
+            Some(t) if !matches!(t, "img" | "br") => out += &format!("></{t}>"),
+            _ => out.push_str("/>"),
+        }
+        rest = &rest[i + 2..];
+    }
+    out + rest
+}
+
+fn reshape(src: &str, size: Option<(u32, u32)>) -> String {
+    let Some(a) = src.find("<film") else { return src.into() };
+    let Some(b) = src[a..].find('>').map(|b| a + b) else { return src.into() };
+    let mut tag = src[a..b].to_string();
+    let read = |t: &str, n: &str, d: u32| t.split(&format!("{n}=\"")).nth(1).and_then(|x| x.split('"').next()).and_then(|x| x.parse().ok()).unwrap_or(d);
+    let was = (read(&tag, " width", 1080), read(&tag, " height", 1920));
+    let (w, h) = size.unwrap_or(was);
+    if size.is_some() {
+        for (n, v) in [(" width", was.0), (" height", was.1)] {
+            tag = tag.replace(&format!("{n}=\"{v}\""), "");
+        }
+        tag += &format!(" width=\"{w}\" height=\"{h}\"");
+    }
+    let shape = if w as f64 > h as f64 * 1.2 { "wide" } else if h as f64 > w as f64 * 1.3 { "tall" } else { "square" };
+    format!("{}{tag} data-shape=\"{shape}\"{}", &src[..a], &src[b..])
+}
+
+pub fn inside(dir: &Path, src: &str) -> Result<PathBuf, String> {
+    let home = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+    let file = home.join(src);
+    let real = file.canonicalize().map_err(|_| format!("\"{src}\" was not found"))?;
+    let home = home.canonicalize().map_err(|e| format!("can't open the film's folder: {e}"))?;
+    if !real.starts_with(&home) {
+        return Err(format!("\"{src}\" is outside the film's folder. Copy it next to the film"));
+    }
+    if !real.is_file() {
+        return Err(format!("\"{src}\" is not a file"));
+    }
+    Ok(file)
+}
+
+pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem>), String> {
+    let src = std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    let mut bad = vec![];
+    let src = reshape(&src, shape);
+    let wide = src.contains("data-shape=\"wide\"");
+    let src = crate::formula::repeat(&formula::tidy(&src), &Names::new(), &mut 20_000_000)?;
+    let src = crate::parts::expand(&src, &mut bad, &mut 0, wide);
+    let src = close_tags(&crate::icons::expand(&src));
+    let dom = Html::parse_document(&src);
+    let pick = |s: &str| Selector::parse(s).map_err(|_| "internal selector".to_string());
+    let root = dom.select(&pick("film")?).next().ok_or("there is no <film> element. Start with <film width=\"1080\" height=\"1920\" fps=\"30\">")?;
+    let size = |n: &str, d: u32| root.value().attr(n).map_or(Ok(d), |v| v.parse().map_err(|_| format!("<film {n}=\"{v}\"> is not a whole number")));
+    let (w, h, fps) = (size("width", 1080)?, size("height", 1920)?, size("fps", 30)?);
+    if !(64..=4096).contains(&w) || !(64..=4096).contains(&h) || w % 2 + h % 2 > 0 || !(10..=120).contains(&fps) {
+        return Err(format!("{w}×{h} at {fps} fps is not supported. Sizes must be even and up to 4096, fps from 10 to 120"));
+    }
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let grain = root.value().attr("grain").map_or(Ok(0.0), str::parse::<f64>).ok().filter(|g| (0.0..=20.0).contains(g)).ok_or("<film grain> must be a number from 0 to 20")?;
+    let mut cx = FontContext::new();
+    for data in PACKED {
+        cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
+    }
+    if let Ok(files) = std::fs::read_dir(dir.join("fonts")) {
+        let mut files: Vec<_> = files.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "ttf" || e == "otf" || e == "ttc")).collect();
+        files.sort();
+        for f in files {
+            let data = std::fs::read(&f).map_err(|e| format!("can't read {}: {e}", f.display()))?;
+            let _: Vec<(FamilyId, _)> = cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
+        }
+    }
+    let mut sheet = Sheet::default();
+    css::parse(css::BUILT_IN, 0, &mut sheet).map_err(|e| e.1)?;
+    let mut l = Loader {
+        dir,
+        w: w as f64,
+        h: h as f64,
+        fps,
+        sheet,
+        fonts: Fonts { cx, lx: LayoutContext::new(), tags: HashMap::new(), known: HashMap::new() },
+        problems: vec![],
+        tree: TaffyTree::new(),
+        nodes: vec![],
+        ids: vec![],
+        texts: HashMap::new(),
+        images: HashMap::new(),
+        total: 0.0,
+        said: vec![],
+        names: Names::new(),
+        scene: (0.0, 0.0),
+        cues: vec![],
+    };
+    bad.into_iter().for_each(|(p, m)| l.fail("part", p, m));
+    for s in dom.select(&pick("style")?) {
+        let text: String = s.text().collect();
+        let line = src.find(&text).map_or(1, |i| src[..i].matches('\n').count() + 1);
+        if let Err((n, m)) = css::parse(&text, line, &mut l.sheet) {
+            l.fail("style", format!("line {n}"), m);
+        }
+    }
+    let mut base = Style::root(w as f64);
+    for e in [Some(dom.root_element()), root.parent().and_then(ElementRef::wrap), Some(root)].into_iter().flatten() {
+        let s = l.style(e, &base, "film").0;
+        base = Style { fills: if s.fills.is_empty() { base.fills.clone() } else { s.fills.clone() }, ..s };
+    }
+    let ground = if base.fills.is_empty() { vec![crate::style::Fill::Solid(vello_cpu::color::AlphaColor::WHITE)] } else { base.fills.clone() };
+    let clear = ground.iter().all(|f| matches!(f, crate::style::Fill::Solid(c) if c.components[3] < 0.999));
+    let cache = dir.join(".postyframes");
+    let voices = voices(&mut l, root, &cache)?;
+    let mut scenes: Vec<Scene> = vec![];
+    for (i, e) in root.child_elements().filter(|e| !SILENT.contains(&e.value().name())).enumerate() {
+        let name = e.value().id().map_or(format!("scene{}", i + 1), str::to_string);
+        if e.value().name() != "scene" {
+            l.fail("element", bare(e), "only <scene> and <style> can sit directly inside <film>");
+            continue;
+        }
+        let talk: Vec<&(ego_tree::NodeId, f64, Speech)> = voices.iter().filter(|v| e.descendants().any(|d| d.id() == v.0)).collect();
+        l.said.clear();
+        let mut mouth: f64 = 0.0;
+        let mut turns = vec![];
+        for (_, wait, s) in talk {
+            let from = mouth + wait;
+            l.said.extend(s.words.iter().map(|w| (w.0.clone(), w.1 + from, w.2 + from)));
+            turns.push((from, s));
+            mouth = from + s.length;
+        }
+        let by_voice = e.value().attr("duration") == Some("voice");
+        if by_voice && turns.is_empty() {
+            l.fail("attribute", &name, "duration=\"voice\" needs a <voice> in this scene");
+        }
+        let dur = match if by_voice { Ok(Some(mouth.max(0.5) + 0.6)) } else { attr_seconds(e, "duration") } {
+            Ok(Some(d)) if d > 0.0 => d,
+            Ok(_) => {
+                l.fail("attribute", &name, "the scene needs a duration, like duration=\"4s\"");
+                3.0
+            }
+            Err(m) => {
+                l.fail("attribute", &name, m);
+                3.0
+            }
+        };
+        let (mut enter, mut over) = (Enter::Cut, 0.0);
+        if let Some(v) = e.value().attr("enter") {
+            let mut p = v.split_whitespace();
+            enter = match p.next() {
+                Some("fade") => Enter::Fade,
+                Some("push") => Enter::Push,
+                Some("lift") => Enter::Lift,
+                Some("zoom") => Enter::Zoom,
+                Some("wipe") => Enter::Wipe,
+                Some("open") => Enter::Open,
+                Some("cut") => Enter::Cut,
+                _ => {
+                    l.fail("attribute", &name, format!("enter=\"{v}\" is not supported. Use cut, fade, push, lift, zoom, wipe or open"));
+                    Enter::Cut
+                }
+            };
+            over = p.next().and_then(|t| seconds(t).ok()).unwrap_or(0.5);
+            let before = scenes.last().map_or(0.0, |s| s.dur);
+            if enter == Enter::Cut || i == 0 {
+                (enter, over) = (Enter::Cut, 0.0);
+            } else if over > dur.min(before) / 2.0 {
+                l.fail("attribute", &name, "the scene change is longer than half of a scene beside it");
+                over = dur.min(before) / 2.0;
+            }
+        }
+        l.scene = (l.total - over, dur);
+        for (from, s) in &turns {
+            let start = l.scene.0 + from;
+            let tag = std::fs::read(&s.wav).map_or(0, |b| hash(&b));
+            l.cues.push(Cue { source: Source::File(s.wav.clone(), tag), start, end: start + s.length, skip: 0.0, volume: 1.0, fade: (0.0, 0.0), speech: true, repeat: false });
+        }
+        for c in e.child_elements().filter(|c| matches!(c.value().name(), "audio" | "sound")) {
+            l.hear(c, l.scene.0, l.scene.0 + dur);
+        }
+        if mouth > dur + 0.05 {
+            l.fail("voice", &name, format!("the voice lasts {mouth:.1} s but the scene only {dur:.1} s. Use duration=\"voice\", or say less"));
+        }
+        (l.nodes, l.ids, l.tree) = (vec![], vec![], TaffyTree::new());
+        l.texts.clear();
+        l.tree.disable_rounding();
+        let Some(top) = l.add(e, &base, None, name.clone()) else { continue };
+        if l.nodes[top].style.fills.is_empty() {
+            l.nodes[top].style.fills = ground.clone();
+        }
+        let area = taffy::Size { width: AvailableSpace::Definite(w as f32), height: AvailableSpace::Definite(h as f32) };
+        let root_style = taffy::Style { size: taffy::Size { width: taffy::prelude::length(w as f32), height: taffy::prelude::length(h as f32) }, ..Default::default() };
+        let holder = l.tree.new_with_children(root_style, &[l.ids[top]]).map_err(|e| e.to_string())?;
+        let mut less = 1.0f32;
+        let held: std::collections::HashSet<usize> = l.texts.keys().copied().filter(|i| l.tree.style(l.ids[*i]).is_ok_and(|s| !s.size.height.is_auto())).collect();
+        loop {
+        let (texts, nodes, fonts) = (&l.texts, &l.nodes, &mut l.fonts);
+        let mut shaped: HashMap<usize, parley::Layout<[u32; 2]>> = HashMap::new();
+        l.tree
+            .compute_layout_with_measure(holder, area, |input, _, ctx, style| {
+                taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, free| {
+                    let zero = taffy::Size { width: 0.0, height: 0.0 };
+                    let Some(&mut i) = ctx else { return zero };
+                    let own = match &nodes[i].kind {
+                        Kind::Image(p, _) => Some((p.width() as f32, p.height() as f32)),
+                        Kind::Clip(c) => Some((c.size.0 as f32, c.size.1 as f32)),
+                        Kind::Drawing(d) => Some((d.view.width() as f32, d.view.height() as f32)),
+                        Kind::Lottie(l) => Some((l.made.width as f32, l.made.height as f32)),
+                        _ => None,
+                    };
+                    if let Some((iw, ih)) = own {
+                        return match (known.width, known.height) {
+                            (Some(w), Some(h)) => taffy::Size { width: w, height: h },
+                            (Some(w), None) => taffy::Size { width: w, height: w * ih / iw },
+                            (None, Some(h)) => taffy::Size { width: h * iw / ih, height: h },
+                            _ => taffy::Size { width: iw, height: ih },
+                        };
+                    }
+                    let Some(d) = texts.get(&i) else { return zero };
+                    if d.fit > 0 {
+                        let space = match free.width {
+                            AvailableSpace::Definite(v) => v as f64,
+                            AvailableSpace::MinContent => 8.0,
+                            AvailableSpace::MaxContent => known.width.map_or(w as f64, |v| v as f64),
+                        };
+                        let k = fonts.fit(d, &nodes[i].style, (space, known.height.filter(|_| held.contains(&i)).map(|v| v as f64)), (w as f64, h as f64)) * less;
+                        let mut t = fonts.shape(&d.text, d, &nodes[i].style, k);
+                        t.break_all_lines(Some(space as f32 + 0.5));
+                        return taffy::Size { width: known.width.unwrap_or(t.width().ceil()), height: known.height.unwrap_or(t.height()) };
+                    }
+                    let t = shaped.entry(i).or_insert_with(|| fonts.shape(&d.text, d, &nodes[i].style, 1.0));
+                    let width = match free.width {
+                        AvailableSpace::Definite(w) => Some(w),
+                        _ if known.width.is_some() => known.width,
+                        AvailableSpace::MinContent => Some(0.0),
+                        AvailableSpace::MaxContent => None,
+                    };
+                    t.break_all_lines(width.map(|w| w + 0.5));
+                    taffy::Size { width: known.width.unwrap_or(t.width().ceil()), height: known.height.unwrap_or(t.height()) }
+                })
+            })
+            .map_err(|e| e.to_string())?;
+            let fits: Vec<usize> = l.texts.iter().filter(|x| x.1.fit > 0).map(|x| *x.0).collect();
+            let lay = *l.tree.layout(l.ids[top]).map_err(|e| e.to_string())?;
+            let room = lay.size.height - lay.padding.top - lay.padding.bottom;
+            let (a, b) = l.nodes[top].kids.iter().filter(|k| l.tree.style(l.ids[**k]).is_ok_and(|s| s.position != taffy::Position::Absolute)).filter_map(|k| l.tree.layout(l.ids[*k]).ok()).fold((f32::MAX, f32::MIN), |a, x| (a.0.min(x.location.y), a.1.max(x.location.y + x.size.height)));
+            if fits.is_empty() || b - a <= room + 1.0 || less < 0.35 {
+                break;
+            }
+            less *= 0.92;
+            fits.iter().for_each(|i| {
+                let _ = l.tree.mark_dirty(l.ids[*i]);
+            });
+        }
+        for i in 0..l.nodes.len() {
+            let lay = *l.tree.layout(l.ids[i]).map_err(|e| e.to_string())?;
+            let up = l.nodes[i].parents.last().map_or((0.0, 0.0), |p| (l.nodes[*p].rect.x0, l.nodes[*p].rect.y0));
+            let (x, y) = (up.0 + lay.location.x as f64, up.1 + lay.location.y as f64);
+            l.nodes[i].rect = Rect::new(x, y, x + lay.size.width as f64, y + lay.size.height as f64);
+            let Some(d) = l.texts.remove(&i) else { continue };
+            let (b, p) = (lay.border, lay.padding);
+            let inner = Rect::new(x + (b.left + p.left) as f64, y + (b.top + p.top) as f64, x + (lay.size.width - b.right - p.right) as f64, y + (lay.size.height - b.bottom - p.bottom) as f64);
+            let style = l.nodes[i].style.clone();
+            let k = l.fonts.fit(&d, &style, (inner.width(), held.contains(&i).then(|| inner.height())), (w as f64, h as f64)) * if d.fit > 0 { less } else { 1.0 };
+            let glyphs = l.fonts.bake(&d.text, &d, &style, inner, k);
+            let count = d.count.clone().map(|(from, to, dur, delay, pre, post, dec, group, pace)| {
+                let n = (dur * COUNT_RATE).ceil() as usize;
+                let steps = (0..n)
+                    .map(|q| {
+                        let v = from + (to - from) * pace.at(q as f64 / n as f64);
+                        let t = format!("{pre}{}{post}", number(v, dec, group));
+                        let one = Draft { runs: vec![(0..t.len(), 0, 0)], text: t.clone(), spans: vec![Span { style: style.clone(), moves: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
+                        l.fonts.bake(&t, &one, &Style { nowrap: true, ..style.clone() }, inner, k)
+                    })
+                    .collect();
+                Count { delay, steps }
+            });
+            l.nodes[i].kind = Kind::Text(Text { words: d.text, glyphs, spans: d.spans, stagger: d.stagger, split: d.split, count });
+        }
+        let start = l.total - over;
+        l.total = start + dur;
+        scenes.push(Scene { id: name, start, dur, enter, over, nodes: std::mem::take(&mut l.nodes) });
+    }
+    if scenes.is_empty() {
+        return Err("the film has no <scene>".into());
+    }
+    for e in root.child_elements() {
+        match e.value().name() {
+            "audio" | "sound" => l.hear(e, 0.0, l.total),
+            "voice" => l.fail("voice", "film", "a <voice> must sit inside the <scene> where it is heard"),
+            _ => {}
+        }
+    }
+    let mut film = Film { w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, grain, clear };
+    for i in 0..film.scenes.len() {
+        for j in 0..film.scenes[i].nodes.len() {
+            let Some(name) = film.scenes[i].nodes[j].join.clone() else { continue };
+            let Some(before) = i.checked_sub(1).and_then(|b| film.scenes[b].nodes.iter().position(|n| n.join.as_ref() == Some(&name))) else {
+                let later = film.scenes.get(i + 1).is_some_and(|s| s.nodes.iter().any(|n| n.join.as_ref() == Some(&name)));
+                if !later {
+                    l.problems.push(Problem { error: true, code: "attribute", text: format!("join=\"{name}\" needs the same join on an element of the scene before or after this one"), place: film.scenes[i].id.clone(), time: None });
+                }
+                continue;
+            };
+            let start = film.scenes[i].start;
+            let last = crate::draw::shot(&film, start - 0.5 / fps as f64);
+            let Some(old) = last.facts.iter().find(|f| (f.scene, f.node) == (i - 1, before) && f.opacity > 0.05).map(|f| f.rect) else {
+                l.problems.push(Problem { error: true, code: "attribute", text: format!("join=\"{name}\": it is already gone when the scene before ends, so nothing can be carried over"), place: film.scenes[i].id.clone(), time: Some((start, start)) });
+                continue;
+            };
+            let n = &mut film.scenes[i].nodes[j];
+            let r = n.rect;
+            let (mut kx, mut ky) = (old.width() / r.width().max(0.01), old.height() / r.height().max(0.01));
+            if !matches!(n.kind, Kind::Box) || !n.kids.is_empty() {
+                (kx, ky) = (ky.min(kx), ky.min(kx));
+            }
+            let (ox, oy) = (r.x0 + n.style.origin.0.of(r.width()), r.y0 + n.style.origin.1.of(r.height()));
+            let (cx, cy) = (old.center().x - ox - kx * (r.center().x - ox), old.center().y - oy - ky * (r.center().y - oy));
+            let from = Frame { at: 0.0, tf: Some(vec![Tf::Move(style::Len::Px(cx), style::Len::Px(cy)), Tf::Scale(kx, ky)]), ..Default::default() };
+            let to = Frame { at: 1.0, tf: Some(vec![Tf::Move(style::Len::Px(0.0), style::Len::Px(0.0)), Tf::Scale(1.0, 1.0)]), ..Default::default() };
+            let anim = Anim { name: "fade".into(), dur: 0.65, delay: 0.0, ease: Ease::Bezier(0.6, 0.0, 0.1, 1.0), count: 1.0, alternate: false, reverse: false, before: true, after: true };
+            n.moves.push(Move { anim, frames: Arc::new(Frames(vec![from, to])) });
+        }
+    }
+    Ok((film, l.problems))
+}

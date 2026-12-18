@@ -1,0 +1,51 @@
+<film width="1080" height="1920" fps="30">
+  <style>
+    film { background: #fff; color: #0d1122; --accent: #2443e6; --on: #fff; --bad: #ff9fae }
+    h1, h2 { position: absolute; left: 70px; width: 940px; text-align: center; font-weight: 800; letter-spacing: -0.045em; line-height: 1.04 }
+    h1 { top: 190px; font-size: 168px }
+    h2 { top: 190px; font-size: 128px }
+    b { color: var(--accent) }
+    .loud { background: #2443e6; color: #fff; --accent: #fff; --on: #2443e6 }
+    .art { position: absolute; left: 90px; width: 900px }
+    .tile { position: absolute; width: 190px; height: 190px; border-radius: 48px; background: #fff; box-shadow: 0px 24px 60px #0d112226; display: flex; align-items: center; justify-content: center }
+  </style>
+  <scene id="hook" duration="2.9s">
+    <h1>Every seat<br><b>has a story.</b></h1>
+    <svg class="art" viewBox="0 0 900 900" style="top: 760px">
+      <circle cx="450" cy="450" r="{330 + 12*sin(t*3)}" fill="#2443e6" opacity="0.07"/>
+      <circle cx="450" cy="450" r="330" fill="none" stroke="#dfe3ef" stroke-width="5"/>
+    </svg>
+    <div style="position: absolute; left: 390px; top: 1060px; width: 300px; height: 300px"><svg viewBox="0 0 300 300" style="width: 300px"><circle cx="150" cy="150" r="150" fill="#2443e6"/><circle cx="150" cy="112" r="46" fill="#fff"/><path d="M66 238C66 132 234 132 234 238C194 268 106 268 66 238Z" fill="#fff"/></svg></div>
+    <div class="tile" at="0.7s" style="left: 190px; top: 890px; animation: pop 0.4s spring"><icon name="ticket" style="width: 104px; color: #2443e6"/></div>
+    <div class="tile" at="1.2s" style="left: 710px; top: 1290px; animation: pop 0.4s spring"><icon name="popcorn" style="width: 104px; color: #e25c74"/></div>
+  </scene>
+  <scene id="problem" class="loud" duration="3.7s" enter="open 0.5s">
+    <swarm icon="person" n="130" bad="26" out="2.2s"/>
+    <h2 split="words" stagger="0.16s" at="0.4s" style="top: 830px; left: 200px; width: 680px; font-size: 112px">But one in five never shows up.</h2>
+  </scene>
+  <scene id="product" duration="3.3s" enter="wipe 0.5s">
+    <h2>Harbor sells the seat <b>again.</b></h2>
+    <svg class="art" viewBox="0 0 900 960" style="top: 680px">
+      <repeat n="30" as="i">
+        <let x="floor(i % 6)*146 + 85" y="floor(i/6)*184 + 70" free="(i == 8 || i == 15 || i == 19) ? 1 : 0" back="ramp(t, 1.5 + i*0.03, 1.8 + i*0.03)" gone="ramp(t, 0.5 + i*0.02, 0.8 + i*0.02)"/>
+        <g transform="translate({x} {y + 900*(1 - ramp(t, i*0.02, 0.4 + i*0.02))}) scale({1 + 0.22*free*sin(3.1416*back)})">
+          <rect x="-56" y="-66" width="112" height="104" rx="26" fill="#2443e6" opacity="{1 - 0.86*free*gone*(1 - back)}"/>
+          <rect x="-64" y="20" width="128" height="46" rx="20" fill="#162ba8" opacity="{1 - 0.86*free*gone*(1 - back)}"/>
+        </g>
+      </repeat>
+    </svg>
+  </scene>
+  <scene id="proof" class="loud" duration="3.3s" enter="open 0.5s">
+    <h2 at="0.3s" style="top: 270px">Empty seats, filled</h2>
+    <svg class="art" viewBox="0 0 900 900" style="top: 560px">
+      <let p="0.94*ramp(t, 0.3, 1.8)"/>
+      <text x="450" y="{430 + 60*(1 - ramp(t, 0.1, 0.5))}" text-anchor="middle" font-size="400" font-weight="800" letter-spacing="-18" fill="#fff" opacity="{ramp(t, 0.1, 0.4)}">{round(100*p)}%</text>
+      <rect y="620" width="900" height="130" rx="65" fill="#fff" opacity="0.22"/><rect y="620" width="{max(130, 900*p)}" height="130" rx="65" fill="#fff"/>
+    </svg>
+  </scene>
+  <scene id="end" duration="2.6s" enter="wipe 0.5s">
+    <div style="position: absolute; left: 400px; top: 520px; width: 280px; height: 280px; border-radius: 76px; background: #2443e6; display: flex; align-items: center; justify-content: center; animation: pop 0.5s spring 0.1s both"><icon name="anchor" stroke-width="2.4" style="width: 168px; color: #fff; animation: draw 0.7s 0.3s both"/></div>
+    <h1 at="0.3s" style="top: 880px; font-size: 220px">Harbor</h1>
+    <h2 at="0.6s" style="top: 1150px; font-size: 92px; font-weight: 600; letter-spacing: -0.03em">Fill every seat, every night.</h2>
+  </scene>
+</film>

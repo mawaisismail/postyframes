@@ -1,0 +1,51 @@
+<film width="1080" height="1920" fps="30" grain="1">
+  <style>
+    film { background: #f4ead7; color: #2b1a10; --accent: #b8431c; font-family: "Bricolage Grotesque" }
+    h1 { position: absolute; left: 70px; top: 130px; width: 940px; font-size: 176px; font-weight: 700; letter-spacing: -0.04em; line-height: 0.96 }
+    .by { position: absolute; left: 76px; top: 520px; font-family: "Instrument Serif"; font-style: italic; font-size: 86px }
+    .jar { position: absolute; left: 190px; top: 760px; width: 700px }
+    .note { position: absolute; width: 400px; font-size: 64px; font-weight: 600; line-height: 1.05 }
+    .end { background: #b8431c; color: #fff3df }
+  </style>
+  <scene id="grind" duration="3.4s">
+    <h1>Cold brew, no machine</h1>
+    <p class="by" at="0.6s">One jar. One night.</p>
+    <div class="jar" join="jar"><svg viewBox="0 0 700 1000" style="width: 700px">
+      <defs><linearGradient id="glass" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.75"/><stop offset="0.35" stop-color="#fff" stop-opacity="0.15"/><stop offset="1" stop-color="#cbb995" stop-opacity="0.5"/></linearGradient></defs>
+      <let h="ramp(t, 0.5, 2.4)"/>
+      <ellipse cx="350" cy="952" rx="290" ry="34" fill="#2b1a10" opacity="0.14"/>
+      <path d="M110 240C110 180 590 180 590 240V850C590 950 110 950 110 850Z" fill="#fffaf0"/>
+      <path d="M126 {880 - 190*h}C220 {850 - 214*h} 470 {850 - 214*h} 574 {880 - 190*h}L574 852C574 936 126 936 126 852Z" fill="#5a2f17"/>
+      <path d="M126 {880 - 190*h}C220 {850 - 214*h} 470 {850 - 214*h} 574 {880 - 190*h}C470 {890 - 176*h} 220 {890 - 176*h} 126 {880 - 190*h}Z" fill="#7a4524"/>
+      <repeat n="34" as="i"><let q="(t*1.1 + random(i)) % 1" x="350 + (random(i + 40) - 0.5)*210"/><circle cx="{x}" cy="{-40 + q*(700 + 160*(1 - h))}" r="{7 + 6*random(i + 9)}" fill="#6b3a1d" opacity="{t > 0.15 + random(i)*0.4 && t < 2.5 ? 1 : 0}"/></repeat>
+      <path d="M110 240C110 180 590 180 590 240V850C590 950 110 950 110 850Z" fill="url(#glass)" stroke="#2b1a10" stroke-width="9"/>
+      <path d="M150 300V800" fill="none" stroke="#fff" stroke-width="20" stroke-linecap="round" opacity="0.85"/>
+      <ellipse cx="350" cy="222" rx="236" ry="40" fill="none" stroke="#2b1a10" stroke-width="9"/>
+    </svg></div>
+    <p class="note" at="1.5s" style="left: 700px; top: 690px; width: 330px; color: #b8431c">80 g coffee, ground coarse</p>
+  </scene>
+  <scene id="wait" duration="4.2s">
+    <h1 at="0.1s" style="font-size: 150px; animation: rise 0.45s">Cold water, then leave it</h1>
+    <div class="jar" join="jar" style="left: 60px; top: 800px; width: 560px"><svg viewBox="0 0 700 1000" style="width: 560px">
+      <defs><linearGradient id="glass2" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.6"/><stop offset="0.35" stop-color="#fff" stop-opacity="0.08"/><stop offset="1" stop-color="#cbb995" stop-opacity="0.4"/></linearGradient></defs>
+      <let fill="ramp(t, 0.5, 1.7)" y="690 - 360*fill" dark="ramp(t, 1.7, 3.6)"/>
+      <ellipse cx="350" cy="952" rx="290" ry="34" fill="#2b1a10" opacity="0.14"/>
+      <path d="M110 240C110 180 590 180 590 240V850C590 950 110 950 110 850Z" fill="#fffaf0"/>
+      <curve u="0 1" x="345 + 8*sin(u*9 + t*12)" y="mix(-60, 690 - 360*ramp(t, 0.5, 1.7), u)" fill="none" stroke="#8fc3d6" stroke-width="34" stroke-linecap="round" opacity="{t > 0.45 && t < 1.7 ? 1 : 0}"/>
+      <path d="M126 {y}H574V852C574 936 126 936 126 852Z" fill="#a9d3e0" opacity="{1 - dark}"/>
+      <path d="M126 {y}H574V852C574 936 126 936 126 852Z" fill="#4a2412" opacity="{dark*0.94}"/>
+      <ellipse cx="350" cy="{y}" rx="224" ry="26" fill="#c5e4ec" opacity="{(1 - dark)*(fill > 0.02 ? 1 : 0)}"/>
+      <ellipse cx="350" cy="{y}" rx="224" ry="26" fill="#7a4524" opacity="{dark}"/>
+      <path d="M126 {690 + 80*dark}C220 666 470 666 574 {690 + 80*dark}L574 852C574 936 126 936 126 852Z" fill="#3a1b0c"/>
+      <path d="M110 240C110 180 590 180 590 240V850C590 950 110 950 110 850Z" fill="url(#glass2)" stroke="#2b1a10" stroke-width="9"/>
+      <path d="M150 300V800" fill="none" stroke="#fff" stroke-width="20" stroke-linecap="round" opacity="0.7"/>
+      <ellipse cx="350" cy="222" rx="236" ry="40" fill="none" stroke="#2b1a10" stroke-width="9"/>
+    </svg></div>
+    <div at="0.5s" style="position: absolute; left: 590px; top: 1010px; animation: fade 0.3s"><dial value="12" unit="hours" at="1.7s" time="1.9" style="font-size: 27px"/></div>
+    <p class="note" at="0.6s" style="left: 660px; top: 800px">1 litre of cold water</p>
+  </scene>
+  <scene id="end" class="end" duration="2.6s" enter="open 0.5s">
+    <h1 at="0.2s" style="top: 640px; font-size: 250px; text-align: center; animation: pop 0.5s soft">Good morning.</h1>
+    <p class="by" at="0.6s" style="left: 70px; top: 1200px; width: 940px; text-align: center; font-size: 110px">Pour it over ice.</p>
+  </scene>
+</film>

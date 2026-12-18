@@ -1,0 +1,473 @@
+use crate::vector::Attrs;
+use std::{collections::HashMap, f64::consts::PI};
+
+#[derive(Clone, Debug)]
+pub enum Expr {
+    Num(f64),
+    Time,
+    Along,
+    Slot(usize),
+    Neg(Box<Expr>),
+    Two(char, Box<Expr>, Box<Expr>),
+    If(Box<Expr>, Box<Expr>, Box<Expr>),
+    Call(&'static str, Vec<Expr>),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Name {
+    Fixed(f64),
+    Slot(usize),
+}
+
+pub type Names = HashMap<String, Name>;
+
+pub struct Now<'a> {
+    pub t: f64,
+    pub u: f64,
+    pub slots: &'a [f64],
+}
+
+const CALLS: [(&str, usize, usize); 20] = [
+    ("sin", 1, 1), ("cos", 1, 1), ("tan", 1, 1), ("atan2", 2, 2), ("sqrt", 1, 1), ("abs", 1, 1), ("exp", 1, 1), ("floor", 1, 1), ("ceil", 1, 1), ("round", 1, 1),
+    ("sign", 1, 1), ("min", 2, 9), ("max", 2, 9), ("pow", 2, 2), ("clamp", 3, 3), ("mix", 3, 3), ("ramp", 3, 3), ("line", 3, 3), ("hit", 3, 3), ("random", 1, 1),
+];
+
+fn soft(p: f64) -> f64 {
+    p * p * (3.0 - 2.0 * p)
+}
+
+impl Expr {
+    pub fn at(&self, n: &Now) -> f64 {
+        match self {
+            Expr::Num(x) => *x,
+            Expr::Time => n.t,
+            Expr::Along => n.u,
+            Expr::Slot(i) => n.slots.get(*i).copied().unwrap_or(0.0),
+            Expr::Neg(a) => -a.at(n),
+            Expr::If(c, a, b) => if c.at(n) != 0.0 { a.at(n) } else { b.at(n) },
+            Expr::Two(o, a, b) => {
+                let (a, b) = (a.at(n), b.at(n));
+                let yes = |v: bool| if v { 1.0 } else { 0.0 };
+                match o {
+                    '+' => a + b,
+                    '-' => a - b,
+                    '*' => a * b,
+                    '/' => if b == 0.0 { 0.0 } else { a / b },
+                    '%' => if b == 0.0 { 0.0 } else { a.rem_euclid(b) },
+                    '^' => a.powf(b),
+                    '<' => yes(a < b),
+                    '>' => yes(a > b),
+                    'l' => yes(a <= b),
+                    'g' => yes(a >= b),
+                    '&' => yes(a != 0.0 && b != 0.0),
+                    '|' => yes(a != 0.0 || b != 0.0),
+                    _ => yes(a == b),
+                }
+            }
+            Expr::Call(f, a) => {
+                let v = |i: usize| a.get(i).map_or(0.0, |x| x.at(n));
+                let part = || ((v(0) - v(1)) / (v(2) - v(1)).max(1e-6)).clamp(0.0, 1.0);
+                match *f {
+                    "sin" => v(0).sin(),
+                    "cos" => v(0).cos(),
+                    "tan" => v(0).tan(),
+                    "atan2" => v(0).atan2(v(1)),
+                    "sqrt" => v(0).max(0.0).sqrt(),
+                    "abs" => v(0).abs(),
+                    "exp" => v(0).exp(),
+                    "floor" => v(0).floor(),
+                    "ceil" => v(0).ceil(),
+                    "round" => v(0).round(),
+                    "sign" => if v(0) > 0.0 { 1.0 } else if v(0) < 0.0 { -1.0 } else { 0.0 },
+                    "min" => a.iter().map(|x| x.at(n)).fold(f64::INFINITY, f64::min),
+                    "max" => a.iter().map(|x| x.at(n)).fold(f64::NEG_INFINITY, f64::max),
+                    "pow" => v(0).powf(v(1)),
+                    "clamp" => v(0).max(v(1)).min(v(2)),
+                    "mix" => v(0) + (v(1) - v(0)) * v(2),
+                    "ramp" => soft(part()),
+                    "line" => part(),
+                    "hit" => {
+                        let p = part();
+                        if p <= 0.0 || p >= 1.0 { p } else { 1.0 - (-6.0 * p).exp() * (p * 14.0).cos() }
+                    }
+                    _ => {
+                        let x = (v(0) * 127.1 + 311.7).sin() * 43758.5453;
+                        x - x.floor()
+                    }
+                }
+            }
+        }
+    }
+
+    fn fixed(&self) -> bool {
+        match self {
+            Expr::Num(_) => true,
+            Expr::Time | Expr::Along | Expr::Slot(_) => false,
+            Expr::Neg(a) => a.fixed(),
+            Expr::Two(_, a, b) => a.fixed() && b.fixed(),
+            Expr::If(a, b, c) => a.fixed() && b.fixed() && c.fixed(),
+            Expr::Call(_, a) => a.iter().all(Expr::fixed),
+        }
+    }
+}
+
+struct Reader<'a> {
+    s: Vec<char>,
+    i: usize,
+    deep: usize,
+    names: &'a Names,
+    u: bool,
+}
+
+pub fn read(s: &str, names: &Names, u: bool) -> Result<Expr, String> {
+    let mut r = Reader { s: s.chars().collect(), i: 0, deep: 0, names, u };
+    if r.s.len() > 2000 {
+        return Err("the formula is too long".into());
+    }
+    let e = r.pick()?;
+    r.space();
+    if r.i < r.s.len() {
+        return Err(format!("the formula \"{s}\" can't be read at \"{}\"", r.s[r.i..].iter().collect::<String>()));
+    }
+    Ok(e)
+}
+
+impl Reader<'_> {
+    fn space(&mut self) {
+        while self.s.get(self.i).is_some_and(|c| c.is_whitespace()) {
+            self.i += 1;
+        }
+    }
+
+    fn take(&mut self, w: &str) -> bool {
+        self.space();
+        let n = w.chars().count();
+        let hit = self.s.len() >= self.i + n && self.s[self.i..self.i + n].iter().copied().eq(w.chars());
+        if hit {
+            self.i += n;
+        }
+        hit
+    }
+
+    fn pick(&mut self) -> Result<Expr, String> {
+        self.deep += 1;
+        if self.deep > 60 {
+            return Err("the formula has too many brackets".into());
+        }
+        let c = self.rank(0)?;
+        let out = if self.take("?") {
+            let a = self.pick()?;
+            if !self.take(":") {
+                return Err("\"a ? b : c\" needs the \":\" part".into());
+            }
+            Expr::If(Box::new(c), Box::new(a), Box::new(self.pick()?))
+        } else {
+            c
+        };
+        self.deep -= 1;
+        Ok(out)
+    }
+
+    fn rank(&mut self, k: usize) -> Result<Expr, String> {
+        const RANKS: [&[(&str, char)]; 5] = [&[("||", '|')], &[("&&", '&')], &[("<=", 'l'), (">=", 'g'), ("==", '='), ("<", '<'), (">", '>')], &[("+", '+'), ("-", '-')], &[("*", '*'), ("/", '/'), ("%", '%')]];
+        if k == RANKS.len() {
+            return self.minus();
+        }
+        let mut a = self.rank(k + 1)?;
+        while let Some((_, o)) = RANKS[k].iter().find(|(w, _)| self.take(w)) {
+            a = Expr::Two(*o, Box::new(a), Box::new(self.rank(k + 1)?));
+        }
+        Ok(a)
+    }
+
+    fn minus(&mut self) -> Result<Expr, String> {
+        if self.take("-") {
+            self.deep += 1;
+            if self.deep > 60 {
+                return Err("the formula has too many signs".into());
+            }
+            let e = Expr::Neg(Box::new(self.minus()?));
+            self.deep -= 1;
+            return Ok(e);
+        }
+        let a = self.one()?;
+        if self.take("^") { Ok(Expr::Two('^', Box::new(a), Box::new(self.minus()?))) } else { Ok(a) }
+    }
+
+    fn one(&mut self) -> Result<Expr, String> {
+        if self.take("(") {
+            let e = self.pick()?;
+            return if self.take(")") { Ok(e) } else { Err("a \")\" is missing in a formula".into()) };
+        }
+        self.space();
+        let from = self.i;
+        let word = |r: &mut Self, f: fn(&char) -> bool| {
+            while r.s.get(r.i).is_some_and(f) {
+                r.i += 1;
+            }
+            r.s[from..r.i].iter().collect::<String>()
+        };
+        let n = word(self, |c| c.is_ascii_digit() || *c == '.');
+        if !n.is_empty() {
+            return n.parse().map(Expr::Num).map_err(|_| format!("\"{n}\" is not a number"));
+        }
+        let w = word(self, |c| c.is_ascii_alphanumeric() || *c == '_').to_ascii_lowercase();
+        if w.is_empty() {
+            return Err("a number or a name is missing in a formula".into());
+        }
+        if self.take("(") {
+            let (f, least, most) = CALLS.iter().find(|c| c.0 == w).ok_or(format!("{w}() is not known. Use {}", CALLS.map(|c| c.0).join(", ")))?;
+            let mut a = vec![self.pick()?];
+            while self.take(",") {
+                a.push(self.pick()?);
+            }
+            if !self.take(")") {
+                return Err(format!("{w}( has no \")\""));
+            }
+            if a.len() < *least || a.len() > *most {
+                return Err(format!("{w}() needs {least} values and has {}", a.len()));
+            }
+            return Ok(Expr::Call(f, a));
+        }
+        match (w.as_str(), self.names.get(&w)) {
+            (_, Some(Name::Fixed(x))) => Ok(Expr::Num(*x)),
+            (_, Some(Name::Slot(i))) => Ok(Expr::Slot(*i)),
+            ("t", _) => Ok(Expr::Time),
+            ("pi", _) => Ok(Expr::Num(PI)),
+            ("u", _) if self.u => Ok(Expr::Along),
+            _ => Err(format!("\"{w}\" is not known in this formula. There is t (seconds in the scene), pi, the names of <let> and the counter of <repeat>")),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Bit {
+    Text(String),
+    Sum(Expr),
+}
+
+#[derive(Clone, Debug)]
+pub struct Live {
+    attrs: Vec<(String, Vec<Bit>)>,
+}
+
+pub fn says(x: f64) -> String {
+    let x = if x.is_finite() { x.clamp(-1e6, 1e6) } else { 0.0 };
+    format!("{}", (x * 1000.0).round() / 1000.0 + 0.0)
+}
+
+fn cut(v: &str) -> Result<Vec<(String, Option<String>)>, String> {
+    let mut out = vec![];
+    let mut rest = v;
+    while let Some(a) = rest.find('{') {
+        let b = rest[a..].find('}').ok_or(format!("\"{v}\" has a {{ without its }}"))? + a;
+        out.push((rest[..a].to_string(), Some(rest[a + 1..b].to_string())));
+        rest = &rest[b + 1..];
+    }
+    out.push((rest.to_string(), None));
+    Ok(out)
+}
+
+impl Live {
+    pub fn read(attrs: &Attrs, keys: &[&str], names: &Names) -> Result<Option<Live>, String> {
+        let mut out = vec![];
+        let mut moves = false;
+        for k in keys {
+            let Some(v) = attrs.get(*k) else { continue };
+            let mut bits = vec![];
+            for (text, sum) in cut(v)? {
+                bits.push(Bit::Text(text));
+                if let Some(s) = sum {
+                    bits.push(Bit::Sum(read(&s, names, false)?));
+                    moves = true;
+                }
+            }
+            out.push((k.to_string(), bits));
+        }
+        Ok(moves.then_some(Live { attrs: out }))
+    }
+
+    pub fn at(&self, n: &Now) -> Attrs {
+        self.attrs.iter().map(|(k, b)| (k.clone(), b.iter().map(|b| match b {
+            Bit::Text(t) => t.clone(),
+            Bit::Sum(e) => says(e.at(n)),
+        }).collect())).collect()
+    }
+}
+
+pub fn styled(inner: &str) -> (&str, Option<usize>) {
+    match inner.rsplit_once(":,") {
+        Some((sum, "")) => (sum, Some(0)),
+        Some((sum, dec)) => dec.strip_prefix('.').and_then(|d| d.parse().ok()).filter(|d| *d < 7).map_or((inner, None), |d| (sum, Some(d))),
+        None => (inner, None),
+    }
+}
+
+pub fn spoken(x: f64, dec: Option<usize>) -> String {
+    dec.map_or_else(|| says(x), |d| crate::film::number(if x.is_finite() { x } else { 0.0 }, d, true))
+}
+
+pub fn sentence(v: &str, names: &Names) -> Result<Vec<(String, Option<(Expr, Option<usize>)>)>, String> {
+    cut(v)?
+        .into_iter()
+        .map(|(text, sum)| {
+            let Some(sum) = sum else { return Ok((text, None)) };
+            let (sum, dec) = styled(&sum);
+            Ok((text, Some((read(sum, names, false)?, dec))))
+        })
+        .collect()
+}
+
+fn fill(body: &str, names: &Names) -> Result<String, String> {
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(a) = rest.find('{') {
+        let Some(b) = rest[a..].find('}').map(|b| a + b) else { break };
+        out.push_str(&rest[..a]);
+        let (inner, dec) = styled(&rest[a + 1..b]);
+        let mut known = names.clone();
+        let mut word = String::new();
+        for c in inner.chars().chain([' ']) {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                word.push(c);
+                continue;
+            }
+            let w = std::mem::take(&mut word).to_ascii_lowercase();
+            if !w.is_empty() && !w.starts_with(|c: char| c.is_ascii_digit()) && w != "pi" && !CALLS.iter().any(|c| c.0 == w) {
+                known.entry(w).or_insert(Name::Slot(0));
+            }
+        }
+        let e = read(inner, &known, false)?;
+        if e.fixed() {
+            out += &spoken(e.at(&Now { t: 0.0, u: 0.0, slots: &[] }), dec);
+        } else {
+            let mut text = String::new();
+            let mut word = String::new();
+            for c in inner.chars().chain(['\0']) {
+                if c.is_ascii_alphanumeric() || c == '_' {
+                    word.push(c);
+                    continue;
+                }
+                text += &match names.get(&word.to_ascii_lowercase()) {
+                    Some(Name::Fixed(x)) => format!("({})", says(*x)),
+                    _ => word.clone(),
+                };
+                word.clear();
+                if c != '\0' {
+                    text.push(c);
+                }
+            }
+            let tail = dec.map_or(String::new(), |d| format!(":,.{d}"));
+            out += &format!("{{{text}{tail}}}");
+        }
+        rest = &rest[b + 1..];
+    }
+    Ok(out + rest)
+}
+
+pub fn tidy(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut rest = src;
+    while let Some(i) = ["<let", "<curve"].iter().filter_map(|t| rest.match_indices(t).find(|m| rest[m.0 + t.len()..].starts_with(|c: char| c.is_whitespace())).map(|m| m.0)).min() {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let all = rest.starts_with("<let");
+        let (mut quote, mut name, mut value, mut end) = (None, String::new(), String::new(), rest.len());
+        for (k, c) in rest.char_indices() {
+            match quote {
+                Some(q) if q == c => {
+                    let word = name.trim_end_matches('=').split_whitespace().last().unwrap_or("").to_string();
+                    let sum = value.trim().strip_prefix('{').and_then(|v| v.strip_suffix('}')).filter(|v| !v.contains('{')).unwrap_or(&value).replace('{', "(").replace('}', ")");
+                    out += &if all || word == "x" || word == "y" { format!("{{{sum}}}") } else { value.clone() };
+                    out.push(c);
+                    (quote, name, value) = (None, String::new(), String::new());
+                }
+                Some(_) => value.push(c),
+                None => {
+                    out.push(c);
+                    name.push(c);
+                    if c == '"' || c == '\'' {
+                        (quote, name) = (Some(c), name.trim_end_matches(c).to_string());
+                    } else if c == '>' {
+                        end = k + 1;
+                        break;
+                    }
+                }
+            }
+        }
+        rest = &rest[end..];
+    }
+    out + rest
+}
+
+pub fn repeat(src: &str, names: &Names, left: &mut usize) -> Result<String, String> {
+    let mut out = String::with_capacity(src.len());
+    let mut rest = src;
+    while let Some(i) = rest.find("<repeat") {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        let end = tail.find('>').ok_or("<repeat> is not closed")?;
+        let (mut deep, mut at) = (1, end + 1);
+        while deep > 0 {
+            let (a, b) = (tail[at..].find("<repeat"), tail[at..].find("</repeat>").ok_or("<repeat> needs its </repeat>")?);
+            match a {
+                Some(a) if a < b => (deep, at) = (deep + 1, at + a + 7),
+                _ => (deep, at) = (deep - 1, at + b + 9),
+            }
+        }
+        let body = &tail[end + 1..at - 9];
+        let attrs: HashMap<String, String> = crate::parts::attrs(&tail[7..end]).into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let n = attrs.get("n").ok_or("<repeat> needs n=\"12\", and as=\"i\" for the counter")?;
+        let n = read(n.trim_matches(['{', '}']), names, false)?.at(&Now { t: 0.0, u: 0.0, slots: &[] });
+        if !(1.0..=500.0).contains(&n) {
+            return Err("<repeat n> must be from 1 to 500".into());
+        }
+        let counter = attrs.get("as").map_or("i", String::as_str).to_ascii_lowercase();
+        for k in 0..n as usize {
+            let mut own = names.clone();
+            own.insert(counter.clone(), Name::Fixed(k as f64));
+            let inner = repeat(body, &own, left)?;
+            let made = fill(&inner, &own)?;
+            *left = left.checked_sub(made.len() + 1).ok_or("<repeat> makes the film too big")?;
+            out += &made;
+        }
+        out.push_str(&"\n".repeat(tail[..end].matches('\n').count()));
+        rest = &tail[at..];
+    }
+    Ok(out + rest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sum(s: &str) -> f64 {
+        let names = Names::from([("i".into(), Name::Fixed(3.0))]);
+        read(s, &names, false).unwrap().at(&Now { t: 2.0, u: 0.0, slots: &[] })
+    }
+
+    #[test]
+    fn sums_follow_the_usual_order() {
+        for (s, want) in [("1 + 2 * 3", 7.0), ("-2 ^ 2", -4.0), ("(1 + 2) * i", 9.0), ("t > 1 ? 5 : 6", 5.0), ("10 - 3 - 2", 5.0), ("ramp(t, 1, 3)", 0.5), ("mix(10, 20, line(t, 0, 4))", 15.0), ("min(4, i, 9) % 2", 1.0), ("t >= 2 && i < 3", 0.0)] {
+            assert!((sum(s) - want).abs() < 1e-9, "{s} {}", sum(s));
+        }
+        for s in ["1 +", "foo(2)", "(1", "bar", "sin(1, 2)"] {
+            assert!(read(s, &Names::new(), false).is_err(), "{s}");
+        }
+        assert!(read(&"(".repeat(900), &Names::new(), false).is_err());
+    }
+
+    #[test]
+    fn names_may_use_the_counter() {
+        let made = repeat(&tidy(r#"<repeat n="2"><let y="400 + i*48" far="({10 * i} - s) > 2"/><curve u="0 1" x="{u*i}" y="u"/></repeat>"#), &Names::new(), &mut 9999).unwrap();
+        assert!(made.ends_with(r#"<let y="448" far="{((10 * (1)) - s) > 2}"/><curve u="0 1" x="{u*(1)}" y="{u}"/>"#), "{made}");
+        assert_eq!(tidy("<letter a=\"{\"><let"), "<letter a=\"{\"><let");
+    }
+
+    #[test]
+    fn rows_are_written_out() {
+        let made = repeat(r#"<repeat n="2" as="i"><b x="{i*10}" y="{i + sin(t)}"/></repeat>"#, &Names::new(), &mut 9999).unwrap();
+        assert_eq!(made, r#"<b x="0" y="{(0) + sin(t)}"/><b x="10" y="{(1) + sin(t)}"/>"#);
+        assert!(repeat(&format!("{}x{}", r#"<repeat n="500">"#.repeat(4), "</repeat>".repeat(4)), &Names::new(), &mut 100_000).is_err());
+    }
+}

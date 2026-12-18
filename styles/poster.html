@@ -1,0 +1,35 @@
+<film width="1080" height="1920" fps="30">
+  <style>
+    film { background: #ff5436; color: #1b1033; --accent: #1b1033; --on: #ffd93d; font-family: "Bricolage Grotesque" }
+    .big { position: absolute; left: 50px; width: 980px; font-weight: 800; letter-spacing: -0.05em; line-height: 0.84; white-space: nowrap }
+    .say { position: absolute; left: 60px; width: 960px; font-size: 92px; font-weight: 700; letter-spacing: -0.03em; line-height: 1 }
+    .pic { position: absolute; left: 0px; top: 0px; width: 1080px }
+  </style>
+  <scene id="hook" duration="2.4s">
+    <svg class="pic" decorative viewBox="0 0 1080 1920"><let turn="t*24"/>
+      <g transform="translate(700 1260) rotate({turn})"><circle r="{520*hit(t, -0.3, 0.3)}" cx="0" cy="0" fill="#1b1033"/><repeat n="9" as="i"><circle cx="0" cy="0" r="{470 - i*34}" fill="none" stroke="#39265f" stroke-width="5"/></repeat><path d="M0 0L-470 -90A480 480 0 0 1 -380 -290Z" fill="#fff" opacity="0.09"/><path d="M0 0L470 90A480 480 0 0 1 380 290Z" fill="#fff" opacity="0.09"/><circle cx="0" cy="0" r="165" fill="#ffd93d"/><path d="M-110 -20H60M-110 22H10" fill="none" stroke="#1b1033" stroke-width="14"/><circle cx="0" cy="0" r="20" fill="#ff5436"/></g>
+      <g transform="translate(990 620) rotate({mix(-34, -4, ramp(t, 0.1, 0.8)) + 1.5*sin(t*9)})"><circle cx="0" cy="0" r="62" fill="#fff"/><path d="M0 0L-40 560L-110 690" fill="none" stroke="#fff" stroke-width="30" stroke-linejoin="round"/><rect x="-150" y="668" width="76" height="110" rx="14" fill="#ffd93d" transform="rotate(26 -112 720)"/></g>
+    </svg>
+    <p class="big" style="top: 110px; font-size: 380px">Vinyl</p>
+    <p class="big" style="top: 500px; font-size: 250px; color: #fff; animation: from-left 0.4s soft 0.25s both">night.</p>
+  </scene>
+  <scene id="when" duration="2.7s" enter="push 0.35s" style="background: #ffd93d">
+    <p class="big" style="top: 170px; font-size: 330px; animation: from-right 0.4s soft 0.1s both">Friday</p>
+    <svg class="pic" decorative viewBox="0 0 1080 1920"><g transform="translate(540 1130)"><circle cx="0" cy="0" r="430" fill="#1b1033"/><repeat n="12" as="i"><path transform="rotate({i*30})" d="M0 -385V-335" stroke="#ffd93d" stroke-width="20" stroke-linecap="round"/></repeat><path transform="rotate({mix(90, 240, ramp(t, 0.3, 1.3))})" d="M0 30V-215" stroke="#ff5436" stroke-width="38" stroke-linecap="round"/><path transform="rotate({mix(0, 1800, ramp(t, 0.3, 1.3))})" d="M0 40V-320" stroke="#fff" stroke-width="22" stroke-linecap="round"/><circle cx="0" cy="0" r="28" fill="#fff"/></g></svg>
+    <p class="say" at="1s" style="top: 1640px; font-size: 150px">8 pm till late</p>
+  </scene>
+  <scene id="what" duration="2.6s" enter="lift 0.35s" style="background: #1b1033; color: #fff">
+    <p class="say" style="top: 170px; font-size: 190px; animation: rise 0.4s 0.1s both">Bring one record.</p>
+    <svg class="pic" decorative viewBox="0 0 1080 1920">
+      <g transform="translate({240 + 8*sin(t*1.6 + 0)} {2560 - 1184*hit(t, 0.20, 0.62)}) rotate(-24)"><rect x="-240" y="-240" width="480" height="480" rx="12" fill="#ff5436"/><circle cx="0" cy="0" r="130" fill="#ffd93d"/></g>
+      <g transform="translate({390 + 8*sin(t*1.6 + 1)} {2560 - 1222*hit(t, 0.32, 0.74)}) rotate(-12)"><rect x="-240" y="-240" width="480" height="480" rx="12" fill="#8fd6c2"/><path d="M-150 150L0 -150L150 150Z" fill="#1b1033"/></g>
+      <g transform="translate({540 + 8*sin(t*1.6 + 2)} {2560 - 1260*hit(t, 0.44, 0.86)}) rotate(0)"><rect x="-240" y="-240" width="480" height="480" rx="12" fill="#ffd93d"/><path d="M-240 60C-120 -60 120 180 240 40V228A12 12 0 0 1 228 240H-228A12 12 0 0 1 -240 228Z" fill="#ff5436"/></g>
+      <g transform="translate({690 + 8*sin(t*1.6 + 3)} {2560 - 1222*hit(t, 0.56, 0.98)}) rotate(12)"><rect x="-240" y="-240" width="480" height="480" rx="12" fill="#b79cff"/><path d="M-150 -150H150M-150 -50H150M-150 50H150M-150 150H150" stroke="#1b1033" stroke-width="44"/></g>
+      <g transform="translate({840 + 8*sin(t*1.6 + 4)} {2560 - 1184*hit(t, 0.68, 1.10)}) rotate(24)"><rect x="-240" y="-240" width="480" height="480" rx="12" fill="#fff"/><circle cx="-60" cy="30" r="110" fill="#ff5436"/><circle cx="70" cy="-30" r="110" fill="#1b1033"/></g>
+    </svg>
+  </scene>
+  <scene id="end" duration="2.4s" enter="wipe 0.4s" style="background: #ffd93d">
+    <p class="big" style="top: 560px; font-size: 290px; animation: pop 0.45s soft 0.1s both">Free<br>entry.</p>
+    <p class="say" at="0.5s" style="top: 1130px; font-size: 120px">The Needle<br>Dock Street</p>
+  </scene>
+</film>
