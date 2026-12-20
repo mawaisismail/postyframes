@@ -327,6 +327,47 @@ pub fn mix(cues: &[Cue], seconds: f64) -> Result<Vec<[f32; 2]>, String> {
     Ok(out)
 }
 
+pub fn bands(cues: &[Cue], seconds: f64, cache: &Path) -> Result<Vec<[f32; 4]>, String> {
+    let file = cache.join(format!("heard-{:016x}.bin", hash(format!("1|{seconds}|{cues:?}").as_bytes())));
+    if let Ok(b) = fs::read(&file) {
+        return Ok(b.as_chunks::<16>().0.iter().map(|c| std::array::from_fn(|i| f32::from_le_bytes([c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]]))).collect());
+    }
+    let data = mix(cues, seconds)?;
+    let step = (RATE / 100.0) as usize;
+    let pole = |hz: f64| (1.0 - (-std::f64::consts::TAU * hz / RATE).exp()) as f32;
+    let (a, b) = (pole(160.0), pole(2200.0));
+    let (mut low, mut wide) = (0f32, 0f32);
+    let mut out: Vec<[f32; 4]> = data
+        .chunks(step)
+        .map(|part| {
+            let mut sum = [0f32; 4];
+            for s in part {
+                let x = (s[0] + s[1]) / 2.0;
+                low += a * (x - low);
+                wide += b * (x - wide);
+                for (k, v) in [x, low, wide - low, x - wide].into_iter().enumerate() {
+                    sum[k] += v * v;
+                }
+            }
+            sum.map(|v| (v / part.len().max(1) as f32).sqrt())
+        })
+        .collect();
+    for k in 0..4 {
+        let mut sorted: Vec<f32> = out.iter().map(|s| s[k]).collect();
+        sorted.sort_by(f32::total_cmp);
+        let top = sorted.get(sorted.len() * 97 / 100).copied().unwrap_or(0.0).max(1e-5);
+        let mut held = 0f32;
+        for s in &mut out {
+            let v = (s[k] / top).min(1.0);
+            held = if v > held { held + (v - held) * 0.7 } else { held + (v - held) * 0.16 };
+            s[k] = held;
+        }
+    }
+    fs::create_dir_all(cache).map_err(|e| e.to_string())?;
+    fs::write(&file, out.iter().flat_map(|s| s.iter().flat_map(|v| v.to_le_bytes())).collect::<Vec<u8>>()).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
 fn loudness(format: &[&str], file: &Path) -> Result<f64, String> {
     let o = Command::new("ffmpeg").arg("-hide_banner").args(format).arg("-i").arg(file).args(["-af", "loudnorm=print_format=json", "-f", "null", "-"]).output().map_err(|_| "ffmpeg was not found")?;
     let text = String::from_utf8_lossy(&o.stderr).to_string();

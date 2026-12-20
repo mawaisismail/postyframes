@@ -201,6 +201,13 @@ captions { display: none }
 @keyframes draw { from { draw: 0 } to { draw: 1 } }
 @keyframes float { from { transform: translateY(0.25em) } to { transform: translateY(-0.25em) } }
 @keyframes pulse { 0% { transform: scale(1) } 50% { transform: scale(1.05) } 100% { transform: scale(1) } }
+@keyframes shake { 0% { transform: translateX(0em) } 14% { transform: translateX(-0.32em) } 28% { transform: translateX(0.26em) } 42% { transform: translateX(-0.2em) } 57% { transform: translateX(0.13em) } 71% { transform: translateX(-0.08em) } 85% { transform: translateX(0.04em) } 100% { transform: translateX(0em) } }
+@keyframes wobble { 0% { transform: rotate(0deg) } 18% { transform: rotate(-8deg) } 36% { transform: rotate(6deg) } 54% { transform: rotate(-4deg) } 72% { transform: rotate(2deg) } 100% { transform: rotate(0deg) } }
+@keyframes swing { from { transform: rotate(-6deg) } to { transform: rotate(6deg) } }
+@keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }
+@keyframes slam { 0% { opacity: 0; transform: scale(2.4) } 55% { opacity: 1; transform: scale(0.95) } 78% { transform: scale(1.03) } 100% { opacity: 1; transform: scale(1) } }
+@keyframes drift { 0% { transform: translate(0em, 0em) } 22% { transform: translate(0.22em, -0.16em) } 47% { transform: translate(-0.1em, 0.2em) } 74% { transform: translate(-0.24em, -0.08em) } 100% { transform: translate(0em, 0em) } }
+@keyframes type { from { opacity: 0 } to { opacity: 1 } }
 @keyframes leave { from { opacity: 1; transform: translateY(0px) } to { opacity: 0; transform: translateY(-0.7em) } }
 ";
-pub const BUILT_IN_NAMES: [&str; 18] = ["fade", "rise", "drop", "pop", "from-left", "from-right", "grow", "stretch", "zoom", "focus", "reveal", "wipe", "wipe-up", "open", "draw", "float", "pulse", "leave"];
+pub const BUILT_IN_NAMES: [&str; 25] = ["fade", "rise", "drop", "pop", "from-left", "from-right", "grow", "stretch", "zoom", "focus", "reveal", "wipe", "wipe-up", "open", "draw", "float", "pulse", "leave", "shake", "wobble", "swing", "spin", "slam", "drift", "type"];

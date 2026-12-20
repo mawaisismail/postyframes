@@ -41,6 +41,7 @@ A film with background: transparent becomes a see-through video with -o film.web
 --format webm does that for several films. --part 1/4 draws a quarter of a film, to share it between machines.
 --size 1080x1080 makes the same film in another shape.
 look, check and render take several films. Then render's -o is a folder.
+{{name}} in a film is a value: --set name=Ada fills it, --data rows.csv renders one video for each row (-o out/{name}.mp4), --row 2 picks one.
 check exits with 1 when it finds errors.";
 
 const SCENES: [(&str, &str, &str); 10] = [
@@ -78,10 +79,13 @@ struct Args {
     size: Option<(u32, u32)>,
     format: String,
     part: Option<(usize, usize)>,
+    set: Vec<(String, String)>,
+    data: Option<String>,
+    row: Option<usize>,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { files: vec![], json: false, big: false, draft: false, blur: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None };
+    let mut a = Args { files: vec![], json: false, big: false, draft: false, blur: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None };
     let mut it = std::env::args().skip(2);
     while let Some(x) = it.next() {
         match x.as_str() {
@@ -107,12 +111,53 @@ fn args() -> Result<Args, String> {
                 let v = it.next().ok_or("--part needs a share of the work, like --part 1/4")?;
                 a.part = Some(v.split_once('/').and_then(|(k, n)| Some((k.parse().ok()?, n.parse().ok()?))).filter(|(k, n): &(usize, usize)| *k >= 1 && k <= n).ok_or(format!("\"{v}\" is not a share. Use --part 1/4"))?);
             }
+            "--set" => {
+                let v = it.next().ok_or("--set needs name=value, like --set city=Lahore")?;
+                let (k, v) = v.split_once('=').ok_or(format!("\"{v}\" has no =. Use --set city=Lahore"))?;
+                a.set.push((k.trim().to_string(), v.to_string()));
+            }
+            "--data" => a.data = Some(it.next().ok_or("--data needs a .csv or .json file with one row for each film")?),
+            "--row" => a.row = Some(it.next().and_then(|v| v.parse().ok()).filter(|n| *n >= 1).ok_or("--row needs the number of a row, from 1")?),
             "-o" | "--out" => a.out = Some(it.next().ok_or("-o needs a file name")?),
             x if x.starts_with('-') => return Err(format!("{x} is not an option\n\n{HELP}")),
             _ => a.files.push(x),
         }
     }
     Ok(a)
+}
+
+fn rows(file: &str) -> Result<Vec<Vec<(String, String)>>, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("can't read {file}: {e}"))?;
+    if file.to_ascii_lowercase().ends_with(".json") {
+        let all: Vec<serde_json::Map<String, serde_json::Value>> = serde_json::from_str(&text).map_err(|e| format!("{file} must be a list of objects, like [{{\"name\": \"Ada\"}}]: {e}"))?;
+        return Ok(all.into_iter().map(|o| o.into_iter().map(|(k, v)| (k, v.as_str().map_or(v.to_string(), str::to_string))).collect()).collect());
+    }
+    let mut lines: Vec<Vec<String>> = vec![];
+    let (mut cell, mut line, mut quoted) = (String::new(), vec![], false);
+    let mut it = text.trim_start_matches('\u{feff}').chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '"' if quoted && it.peek() == Some(&'"') => {
+                cell.push('"');
+                it.next();
+            }
+            '"' => quoted = !quoted,
+            ',' if !quoted => line.push(std::mem::take(&mut cell)),
+            '\r' if !quoted => {}
+            '\n' if !quoted => {
+                line.push(std::mem::take(&mut cell));
+                lines.push(std::mem::take(&mut line));
+            }
+            _ => cell.push(c),
+        }
+    }
+    if !cell.is_empty() || !line.is_empty() {
+        line.push(cell);
+        lines.push(line);
+    }
+    lines.retain(|l| l.iter().any(|c| !c.trim().is_empty()));
+    let head = lines.first().cloned().ok_or(format!("{file} is empty. The first line names the columns"))?;
+    Ok(lines[1..].iter().map(|l| head.iter().zip(l).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect()).collect())
 }
 
 fn show(p: &Problem) -> String {
@@ -330,6 +375,45 @@ fn run() -> Result<bool, String> {
         }
         return Ok(fine);
     }
+    *film::VALUES.write().map_err(|_| "values")? = a.set.clone();
+    if let Some(data) = &a.data {
+        let all = rows(data)?;
+        if all.is_empty() {
+            return Err(format!("{data} has no rows under its first line"));
+        }
+        let pick = |n: usize| -> Result<(), String> {
+            let row = all.get(n).ok_or(format!("{data} has {} rows, so there is no row {}", all.len(), n + 1))?;
+            *film::VALUES.write().map_err(|_| "values")? = row.iter().cloned().chain(a.set.clone()).collect();
+            Ok(())
+        };
+        if command == "render" && a.row.is_none() {
+            let file = a.files.first().ok_or("which film? Give the .html file")?;
+            let to = a.out.clone().unwrap_or(".".into());
+            let stem = Path::new(file).file_stem().map_or("film".to_string(), |s| s.to_string_lossy().to_string());
+            let mut fine = true;
+            for (n, row) in all.iter().enumerate() {
+                pick(n)?;
+                let Some(film) = open(file, a.json, a.size)? else {
+                    fine = false;
+                    continue;
+                };
+                let out = if to.contains('{') {
+                    row.iter().fold(to.clone(), |o, (k, v)| o.replace(&format!("{{{k}}}"), &v.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect::<String>()))
+                } else {
+                    if Path::new(&to).extension().is_some() {
+                        return Err("with --data, -o is a folder, or a name with a column in it like -o out/{name}.mp4".into());
+                    }
+                    Path::new(&to).join(format!("{stem}-{}.{}", n + 1, a.format)).to_string_lossy().to_string()
+                };
+                if let Some(dir) = Path::new(&out).parent().filter(|d| !d.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
+                }
+                render_one(&film, file, &out, &a)?;
+            }
+            return Ok(fine);
+        }
+        pick(a.row.unwrap_or(1) - 1)?;
+    }
     if a.files.len() > 1 && command == "render" {
         let dir = std::path::PathBuf::from(a.out.as_deref().unwrap_or("."));
         if dir.extension().is_some() {
@@ -366,6 +450,11 @@ fn run() -> Result<bool, String> {
             let now = draw::shot(&film, t);
             let soon = draw::shot(&film, t + 0.02);
             let mut items = vec![];
+            let scene = film.scenes.iter().rev().find(|s| t >= s.start - 1e-9).unwrap_or(&film.scenes[0]);
+            let on = scene.looks.iter().rev().find(|l| t - scene.start >= l.at && l.aim.is_some()).map_or("", |l| l.name.as_str());
+            if let Some((z, c)) = now.lens.filter(|_| !a.json) {
+                println!("camera  zoom {z:.2}  centre {:.0},{:.0}{}", c.x, c.y, if on.is_empty() { String::new() } else { format!("  on {on}") });
+            }
             for f in &now.facts {
                 let n = &film.scenes[f.scene].nodes[f.node];
                 let r = f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(f.rect);
@@ -382,7 +471,8 @@ fn run() -> Result<bool, String> {
                 }
             }
             if a.json {
-                println!("{}", json!({"time": t, "elements": items}));
+                let camera = now.lens.map(|(z, c)| json!({"zoom": (z * 100.0).round() / 100.0, "x": c.x.round(), "y": c.y.round(), "on": on}));
+                println!("{}", json!({"time": t, "camera": camera, "elements": items}));
             }
             Ok(true)
         }

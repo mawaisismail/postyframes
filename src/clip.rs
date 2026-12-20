@@ -42,15 +42,18 @@ pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
     if !done.exists() {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let shape = format!("fps={},scale=w='min(iw,{})':h='min(ih,{})':force_original_aspect_ratio=increase:flags=lanczos,format=yuvj444p", w.fps, w.most.0, w.most.1);
-        let o = Command::new("ffmpeg").args(["-v", "error", "-y", "-protocol_whitelist", "file", "-format_whitelist", crate::sound::MEDIA, "-ss", &w.skip.to_string(), "-i"]).arg(file).args(["-t", &take.to_string(), "-an", "-vf", &shape, "-q:v", "2"]).arg(dir.join("%06d.jpg")).output().map_err(|_| "ffmpeg was not found")?;
-        if !o.status.success() || !dir.join("000001.jpg").exists() {
+        let clear = file.extension().and_then(|e| e.to_str()).is_some_and(|e| ["gif", "apng", "png"].contains(&e.to_ascii_lowercase().as_str()));
+        let (kind, look, allowed) = if clear { ("png", "rgba", format!("{},gif,apng", crate::sound::MEDIA)) } else { ("jpg", "yuvj444p", crate::sound::MEDIA.to_string()) };
+        let shape = format!("fps={},scale=w='min(iw,{})':h='min(ih,{})':force_original_aspect_ratio=increase:flags=lanczos,format={look}", w.fps, w.most.0, w.most.1);
+        let o = Command::new("ffmpeg").args(["-v", "error", "-y", "-protocol_whitelist", "file", "-format_whitelist", &allowed, "-ss", &w.skip.to_string(), "-i"]).arg(file).args(["-t", &take.to_string(), "-an", "-vf", &shape, "-q:v", "2"]).arg(dir.join(format!("%06d.{kind}"))).output().map_err(|_| "ffmpeg was not found")?;
+        if !o.status.success() || !dir.join(format!("000001.{kind}")).exists() {
             return Err(format!("the video \"{}\" can't be read, or has nothing after {} s", file.display(), w.skip));
         }
         fs::write(&done, "").map_err(|e| e.to_string())?;
     }
-    let frames = fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "jpg")).count();
-    let size = image::image_dimensions(dir.join("000001.jpg")).map_err(|e| e.to_string())?;
+    let frames = fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "jpg" || e == "png")).count();
+    let first = ["jpg", "png"].map(|k| dir.join(format!("000001.{k}"))).into_iter().find(|p| p.exists()).ok_or("the video has no pictures")?;
+    let size = image::image_dimensions(first).map_err(|e| e.to_string())?;
     Ok(Clip { dir, tag, frames, size: (size.0 as u16, size.1 as u16), fps: w.fps as f64, start: w.start, speed: w.speed, repeat: w.repeat })
 }
 
@@ -71,11 +74,12 @@ pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
     if let Some(x) = RECENT.lock().ok().and_then(|r| r.iter().find(|x| x.0 == key).map(|x| x.1.clone())) {
         return x;
     }
-    let made = match image::open(dir.join(format!("{:06}.jpg", i + 1))) {
+    let made = match image::open(dir.join(format!("{:06}.jpg", i + 1))).or_else(|_| image::open(dir.join(format!("{:06}.png", i + 1)))) {
         Ok(p) => {
-            let p = p.to_rgb8();
+            let p = p.to_rgba8();
             let mut map = Pixmap::new(p.width() as u16, p.height() as u16);
-            map.data_mut().iter_mut().zip(p.pixels()).for_each(|(a, b)| *a = PremulRgba8 { r: b[0], g: b[1], b: b[2], a: 255 });
+            let pre = |v: u8, a: u8| ((v as u16 * a as u16 + 127) / 255) as u8;
+            map.data_mut().iter_mut().zip(p.pixels()).for_each(|(a, b)| *a = PremulRgba8 { r: pre(b[0], b[3]), g: pre(b[1], b[3]), b: pre(b[2], b[3]), a: b[3] });
             map.recompute_may_have_transparency();
             Arc::new(map)
         }

@@ -1,6 +1,6 @@
 use crate::{
     formula::Now,
-    film::{COUNT_RATE, Enter, Film, Frame, Frames, Glyphs, Kind, Move, Node, Scene},
+    film::{Aim, COUNT_RATE, Enter, Film, Frame, Frames, Glyphs, Kind, Move, Node, Scene},
     style::{Cut, Fill, Len, Style, Tf},
     vector::{Ink, fit, trim},
 };
@@ -38,6 +38,9 @@ pub enum Op {
     Glow([f64; 3], AlphaColor<Srgb>, Affine),
     Clip(BezPath, Affine),
     Blend(vello_cpu::peniko::BlendMode, f32, BezPath, Affine),
+    Frost(BezPath, f32, Affine),
+    Mix(vello_cpu::peniko::Mix),
+    Fx(u8, f32, f32, f32),
     Tilt([f64; 9]),
     Pop,
     Draw(Shape2, Paint, Affine, f32),
@@ -60,13 +63,63 @@ pub struct Fact {
     pub shown: Rect,
     pub drawn: Vec<Rect>,
     pub buried: Option<usize>,
+    pub hidden: Option<(usize, f64)>,
 }
 
 #[derive(Default)]
 pub struct Shot {
     pub ops: Vec<Op>,
     pub facts: Vec<Fact>,
+    pub lens: Option<(f64, Point)>,
     covers: Vec<(usize, BezPath)>,
+}
+
+fn carried(n: &Node, t: f64) -> Affine {
+    let Some(f) = &n.flight else { return Affine::IDENTITY };
+    let (x, y, turn) = f.spot(t);
+    let c = n.rect.center();
+    Affine::translate((x - c.x, y - c.y)) * if f.turn { Affine::rotate_about(turn.to_radians(), c) } else { Affine::IDENTITY }
+}
+
+fn spot(s: &Scene, i: usize, t: f64) -> Point {
+    let n = &s.nodes[i];
+    n.parents.iter().chain([&i]).fold(Affine::IDENTITY, |m, p| m * carried(&s.nodes[*p], t) * pose(&s.nodes[*p].style, &s.nodes[*p].moves, t, s.nodes[*p].rect).at) * n.rect.center()
+}
+
+pub fn lens(s: &Scene, t: f64, (w, h): (f64, f64)) -> Option<(f64, Point)> {
+    if s.looks.is_empty() && s.drift == 1.0 {
+        return None;
+    }
+    let (mut z, mut f, mut jolt) = (1.0f64, Point::new(w / 2.0, h / 2.0), Vec2::ZERO);
+    for k in s.looks.iter().take_while(|k| t >= k.at) {
+        let x = if k.time > 0.0 && k.at > 0.0 { ((t - k.at) / k.time).min(1.0) } else { 1.0 };
+        let p = k.ease.at(x);
+        if let Some(to) = k.zoom {
+            z = (z.ln() + (to.ln() - z.ln()) * p).exp().max(1.0);
+        }
+        if let Some(a) = k.aim {
+            let to = match a {
+                Aim::Spot(x, y) => Point::new(x, y),
+                Aim::Node(i) => spot(s, i, t),
+            };
+            f += (to - f) * p;
+        }
+        if k.shake > 0.0 && x < 1.0 {
+            let a = k.shake * (1.0 - x).powi(2);
+            z *= 1.0 + 2.0 * a / w.min(h);
+            jolt += Vec2::new((t * 83.0).sin() * 0.7 + (t * 131.0).sin() * 0.3, (t * 71.0).cos() * 0.7 + (t * 113.0).sin() * 0.3) * a;
+        }
+    }
+    z *= 1.0 + (s.drift - 1.0) * (t / s.dur).clamp(0.0, 1.0);
+    let (x, y) = (w / (2.0 * z), h / (2.0 * z));
+    let f = Point::new(f.x.clamp(x, w - x), f.y.clamp(y, h - y)) + jolt / z;
+    (z > 1.0005 || (f - Point::new(w / 2.0, h / 2.0)).hypot() > 0.3).then_some((z, f))
+}
+
+fn through(lens: Option<(f64, Point)>, depth: f64, (w, h): (f64, f64)) -> Affine {
+    let Some((z, f)) = lens else { return Affine::IDENTITY };
+    let c = Point::new(w / 2.0, h / 2.0);
+    Affine::translate(c.to_vec2()) * Affine::scale(1.0 + (z - 1.0) * depth) * Affine::translate(-(c + (f - c) * depth).to_vec2())
 }
 
 fn matrix(tf: &[Tf], size: (f64, f64)) -> Affine {
@@ -310,6 +363,16 @@ impl Op {
                 f(&c.components.map(f64::from));
             }
             Op::Pop => f(&[3.0]),
+            Op::Fx(k, a, x, y) => f(&[16.0, *k as f64, *a as f64, *x as f64, *y as f64]),
+            Op::Mix(m) => {
+                f(&[15.0]);
+                format!("{m:?}").hash(h);
+            }
+            Op::Frost(p, k, t) => {
+                f(&t.as_coeffs());
+                way(p, &mut f);
+                f(&[14.0, *k as f64]);
+            }
             Op::Tilt(m) => m.iter().for_each(|x| x.to_bits().hash(h)),
             Op::Blend(b, a, p, t) => {
                 f(&t.as_coeffs());
@@ -377,6 +440,9 @@ struct Walk<'a> {
     shot: &'a mut Shot,
     view: Rect,
     cuts: usize,
+    lens: Option<(f64, Point)>,
+    base: Affine,
+    size: (f64, f64),
 }
 
 impl Walk<'_> {
@@ -388,7 +454,11 @@ impl Walk<'_> {
         if o <= 0.001 {
             return;
         }
-        let m = up * now.at;
+        let up = match n.depth.filter(|_| self.lens.is_some()) {
+            Some(d) => self.base * through(self.lens, d, self.size) * through(self.lens, 1.0, self.size).inverse() * self.base.inverse() * up,
+            None => up,
+        };
+        let m = up * carried(n, self.t) * now.at;
         let c = m.as_coeffs();
         let scale = (c[0] * c[3] - c[1] * c[2]).abs().sqrt();
         if now.cut.as_ref().is_some_and(|p| p.bounding_box().area() < 1.0) {
@@ -407,6 +477,10 @@ impl Walk<'_> {
         let held = now.held.then(|| up.transform_rect_bbox(n.rect.inflate(s.size * 0.1, s.size * 0.12)));
         if let Some(h) = held {
             self.shot.ops.push(Op::Clip(h.to_path(0.1), Affine::IDENTITY));
+            wraps += 1;
+        }
+        if let Some(b) = s.blend {
+            self.shot.ops.push(Op::Mix(b));
             wraps += 1;
         }
         for (k, c) in &s.glow {
@@ -431,7 +505,7 @@ impl Walk<'_> {
         };
         let whole = self.cuts == 0 && tilt.is_none() && now.cut.is_none() && !now.held && o * seen > 0.98;
         let solid = s.fills.iter().any(|f| matches!(f, Fill::Solid(c) if c.components[3] > 0.9) || matches!(f, Fill::Linear(_, s) if s.iter().all(|x| x.1.components[3] > 0.9)));
-        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(n.rect), |h| h.intersect(m.transform_rect_bbox(n.rect))), ink: vec![], tight: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], buried: None, solid: solid && !s.clip_text || matches!(n.kind, Kind::Image(..) | Kind::Clip(_)), scale });
+        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(n.rect), |h| h.intersect(m.transform_rect_bbox(n.rect))), ink: vec![], tight: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], buried: None, hidden: None, solid: solid && !s.clip_text || matches!(n.kind, Kind::Image(..) | Kind::Clip(_)), scale });
         let mut shown = self.shot.facts[order].rect.intersect(self.view);
         if let Some(p) = &now.cut {
             shown = shown.intersect(m.transform_rect_bbox(p.bounding_box()));
@@ -446,6 +520,9 @@ impl Walk<'_> {
             self.shot.ops.push(Op::Draw(Shape2::Shadow(r, corner as f32, (b[2] / 2.0).max(0.01) as f32), Paint::Solid(*c), m, a));
         }
         let outline = round(s, n.rect, 0.0).to_path(0.1);
+        if s.frost > 0.05 && o > 0.02 {
+            self.shot.ops.push(Op::Frost(outline.clone(), (s.frost * scale * (o as f64).min(1.0)) as f32, m));
+        }
         if !s.clip_text {
             if let Some(c) = now.ground.filter(|_| ground(s).is_none()) {
                 self.shot.ops.push(Op::Draw(Shape2::Path(outline.clone()), Paint::Solid(c), m, a));
@@ -686,42 +763,123 @@ fn shot_at(film: &Film, t: f64, frame: f64) -> Shot {
     let s = &film.scenes[i];
     let p = if s.over > 0.0 { crate::style::Ease::Bezier(0.6, 0.0, 0.1, 1.0).at((t - s.start) / s.over) } else { 1.0 };
     let (w, h) = (film.w as f64, film.h as f64);
-    let grown = |k: f64| Affine::translate((w / 2.0, h / 2.0)) * Affine::scale(k) * Affine::translate((-w / 2.0, -h / 2.0));
-    if p < 1.0 && i > 0 {
-        let b = &film.scenes[i - 1];
-        let m = match s.enter {
-            Enter::Push => Affine::translate((-w * p, 0.0)),
-            Enter::Lift => Affine::translate((0.0, -h * 0.18 * p)),
-            Enter::Zoom => grown(1.0 + 0.5 * p),
-            Enter::Wipe => Affine::translate((-w * 0.12 * p, 0.0)),
-            _ => Affine::IDENTITY,
-        };
-        Walk { scene: b, index: i - 1, t: t - b.start, held: frame - b.start, far: w.max(h) * 1.1, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0 }.node(0, m, if matches!(s.enter, Enter::Fade | Enter::Zoom) { 1.0 - p } else { 1.0 });
+    let full = Rect::new(0.0, 0.0, w, h);
+    let mid = full.center();
+    let c = s.spot.map_or(mid, |p| Point::new(p.0, p.1));
+    let about = |c: Point, k: f64| Affine::translate(c.to_vec2()) * Affine::scale(k) * Affine::translate(-c.to_vec2());
+    let step = Vec2::new(s.way.0 * w, s.way.1 * h);
+    let far = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].iter().map(|q| (Point::new(q.0, q.1) - c).hypot()).fold(0.0, f64::max);
+    let mixing = p < 1.0 && i > 0;
+    let (mut a, mut b): ((Affine, f64, Vec<Op>), (Affine, f64, Vec<Op>)) = ((Affine::IDENTITY, 1.0, vec![]), (Affine::IDENTITY, 1.0, vec![]));
+    let (mut old, mut new, mut top) = (mixing, true, false);
+    let mut veil: Option<(Tint, f32)> = None;
+    let ring = |k: f64| Op::Clip(Circle::new(c, (far * k).max(0.5)).to_path(0.1), Affine::IDENTITY);
+    if mixing {
+        match s.enter {
+            Enter::Cut => {}
+            Enter::Fade => (a.1, b.1, b.2) = (1.0 - p, p, vec![Op::Layer(p as f32)]),
+            Enter::Push => (a.0, b.0) = (Affine::translate(step * p), Affine::translate(-step * (1.0 - p))),
+            Enter::Slide => (a.0, b.0) = (Affine::translate(step * 0.12 * p), Affine::translate(-step * (1.0 - p))),
+            Enter::Lift => (a.0, b.0) = (Affine::translate((0.0, -h * 0.18 * p)), Affine::translate((0.0, h * (1.0 - p)))),
+            Enter::Zoom => (a.0, a.1, b.0, b.1, b.2) = (about(c, 1.0 + if s.spot.is_some() { 2.5 } else { 0.5 } * p), 1.0 - p, about(mid, 1.3 - 0.3 * p), p, vec![Op::Layer(p as f32)]),
+            Enter::Wipe => {
+                a.0 = Affine::translate(step * 0.12 * p);
+                let r = match s.way {
+                    (x, _) if x < 0.0 => Rect::new(w * (1.0 - p), 0.0, w, h),
+                    (x, _) if x > 0.0 => Rect::new(0.0, 0.0, w * p, h),
+                    (_, y) if y < 0.0 => Rect::new(0.0, h * (1.0 - p), w, h),
+                    _ => Rect::new(0.0, 0.0, w, h * p),
+                };
+                b.2 = vec![Op::Clip(r.to_path(0.1), Affine::IDENTITY)];
+            }
+            Enter::Open => b.2 = vec![ring(p)],
+            Enter::Close => (top, a.2) = (true, vec![ring(1.0 - p)]),
+            Enter::Clock => {
+                let mut pie = BezPath::new();
+                pie.move_to(mid);
+                let n = (p * 90.0).ceil().max(1.0) as usize;
+                (0..=n).for_each(|k| {
+                    let v = (p * 360.0 * k as f64 / n as f64 - 90.0).to_radians();
+                    pie.line_to(mid + Vec2::new(v.cos(), v.sin()) * w.hypot(h));
+                });
+                pie.close_path();
+                b.2 = vec![Op::Clip(pie, Affine::IDENTITY)];
+            }
+            Enter::Blinds => {
+                let mut bars = BezPath::new();
+                for k in 0..8 {
+                    let r = if s.way.0 != 0.0 { Rect::new(w * k as f64 / 8.0, 0.0, w * (k as f64 + p) / 8.0, h) } else { Rect::new(0.0, h * k as f64 / 8.0, w, h * (k as f64 + p) / 8.0) };
+                    bars.extend(r.to_path(0.1));
+                }
+                b.2 = vec![Op::Clip(bars, Affine::IDENTITY)];
+            }
+            Enter::Flip => {
+                let side = if s.way.1 != 0.0 { (-s.way.1 * 180.0, 0.0) } else { (0.0, -s.way.0 * 180.0) };
+                (old, new) = (p < 0.5, p >= 0.5);
+                let turn = if p < 0.5 { (side.0 * p, side.1 * p) } else { (-side.0 * (1.0 - p), -side.1 * (1.0 - p)) };
+                let lean = Op::Tilt(plane((turn.0.clamp(-88.0, 88.0), turn.1.clamp(-88.0, 88.0)), mid, w.max(h) * 1.6));
+                if old { a.2 = vec![lean] } else { b.2 = vec![lean] }
+                if !film.clear {
+                    let g = ground(&s.nodes[0].style).unwrap_or(AlphaColor::BLACK).components;
+                    veil = Some((AlphaColor::new([g[0] * 0.45, g[1] * 0.45, g[2] * 0.45, 1.0]), -1.0));
+                }
+            }
+            Enter::Flash => {
+                (old, new) = (p < 0.5, p >= 0.5);
+                veil = Some((s.tint.unwrap_or(AlphaColor::WHITE), (1.0 - (2.0 * p - 1.0).abs()).powf(0.6) as f32));
+            }
+            Enter::Glitch => {
+                (old, new) = (p < 0.5, p >= 0.5);
+                let fx = Op::Fx(0, (1.0 - (2.0 * p - 1.0).abs()) as f32, (t * 20.0).floor() as f32, 0.0);
+                if old { a.2 = vec![fx] } else { b.2 = vec![fx] }
+            }
+            Enter::Split | Enter::Ripple => {
+                let k = (p * std::f64::consts::PI).sin() as f32;
+                let fx = || if s.enter == Enter::Split { Op::Fx(1, k, 0.0, 0.0) } else { Op::Fx(2, k, c.x as f32, c.y as f32) };
+                (a.1, b.1) = (1.0 - p, p);
+                a.2 = vec![fx()];
+                b.2 = vec![Op::Layer(p as f32), fx()];
+            }
+            Enter::Whip => {
+                let k = (p * std::f64::consts::PI).sin() as f32;
+                (a.0, b.0) = (Affine::translate(step * p), Affine::translate(-step * (1.0 - p)));
+                a.2 = vec![Op::Fx(3, k, s.way.0 as f32, s.way.1 as f32)];
+                b.2 = vec![Op::Fx(3, k, s.way.0 as f32, s.way.1 as f32)];
+            }
+            Enter::Dissolve => b.2 = vec![Op::Fx(4, p as f32, 0.0, 0.0)],
+            Enter::Blur => {
+                let k = w.min(h) * 0.05;
+                (a.1, b.1) = (1.0 - p, p);
+                a.2 = vec![Op::Blur((k * p).max(0.01) as f32, Affine::IDENTITY)];
+                b.2 = vec![Op::Layer(p as f32), Op::Blur((k * (1.0 - p)).max(0.01) as f32, Affine::IDENTITY)];
+            }
+        }
     }
-    let m = match s.enter {
-        Enter::Push => Affine::translate((w * (1.0 - p), 0.0)),
-        Enter::Lift => Affine::translate((0.0, h * (1.0 - p))),
-        Enter::Zoom => grown(1.3 - 0.3 * p),
-        _ => Affine::IDENTITY,
+    if let Some((c, _)) = veil.filter(|v| v.1 < 0.0) {
+        out.ops.push(Op::Draw(Shape2::Path(full.to_path(0.1)), Paint::Solid(c), Affine::IDENTITY, 1.0));
+    }
+    let scene = |out: &mut Shot, k: usize, set: &mut (Affine, f64, Vec<Op>), main: bool| {
+        let x = &film.scenes[k];
+        let wraps = set.2.len();
+        out.ops.append(&mut set.2);
+        let lens = lens(x, t - x.start, (w, h));
+        if main {
+            out.lens = lens;
+        }
+        Walk { scene: x, index: k, t: t - x.start, held: frame - x.start, far: w.max(h) * 1.1, shot: out, view: full, cuts: 0, lens, base: set.0, size: (w, h) }.node(0, set.0 * through(lens, 1.0, (w, h)), set.1);
+        (0..wraps).for_each(|_| out.ops.push(Op::Pop));
     };
-    let wipe = s.enter == Enter::Wipe && p < 1.0;
-    if wipe {
-        out.ops.push(Op::Clip(Rect::new(w * (1.0 - p), 0.0, w, h).to_path(0.1), Affine::IDENTITY));
+    if old && !top {
+        scene(&mut out, i - 1, &mut a, false);
     }
-    let wipe = wipe || s.enter == Enter::Open && p < 1.0;
-    if s.enter == Enter::Open && p < 1.0 {
-        out.ops.push(Op::Clip(Circle::new((w / 2.0, h / 2.0), w.hypot(h) / 2.0 * p.max(0.001)).to_path(0.1), Affine::IDENTITY));
+    if new {
+        scene(&mut out, i, &mut b, true);
     }
-    let fade = matches!(s.enter, Enter::Fade | Enter::Zoom) && p < 1.0;
-    if fade {
-        out.ops.push(Op::Layer(p as f32));
+    if old && top {
+        scene(&mut out, i - 1, &mut a, false);
     }
-    Walk { scene: s, index: i, t: t - s.start, held: frame - s.start, far: w.max(h) * 1.1, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0 }.node(0, m, if fade { p } else { 1.0 });
-    if fade {
-        out.ops.push(Op::Pop);
-    }
-    if wipe {
-        out.ops.push(Op::Pop);
+    if let Some((c, k)) = veil.filter(|v| v.1 > 0.0) {
+        out.ops.push(Op::Draw(Shape2::Path(full.to_path(0.1)), Paint::Solid(c), Affine::IDENTITY, k));
     }
     out.bury();
     out
@@ -737,6 +895,15 @@ impl Shot {
             let r = all.inflate(-0.5, -0.5);
             let spots: Vec<Point> = (0..5).flat_map(|i| (0..3).map(move |j| Point::new(r.x0 + r.width() * i as f64 / 4.0, r.y0 + r.height() * j as f64 / 2.0))).collect();
             f.buried = self.covers.iter().rev().take_while(|c| c.0 > f.order).find(|c| spots.iter().all(|p| c.1.contains(*p))).map(|c| c.0);
+            if f.buried.is_none() {
+                let over: Vec<&(usize, BezPath)> = self.covers.iter().rev().take_while(|c| c.0 > f.order).collect();
+                let worst = f.ink.iter().filter(|l| l.width() > 1.0 && l.height() > 1.0).map(|l| {
+                    let dots: Vec<Point> = (0..9).flat_map(|i| (0..5).map(move |j| Point::new(l.x0 + l.width() * (i as f64 + 0.5) / 9.0, l.y0 + l.height() * (0.14 + 0.18 * j as f64)))).collect();
+                    let by = over.iter().map(|c| (dots.iter().filter(|p| c.1.contains(**p)).count(), c.0)).max().unwrap_or((0, 0));
+                    (dots.iter().filter(|p| over.iter().any(|c| c.1.contains(**p))).count() as f64 * 100.0 / dots.len() as f64, by.1)
+                }).max_by(|a, b| a.0.total_cmp(&b.0));
+                f.hidden = worst.filter(|w| w.0 >= 40.0).map(|w| (w.1, w.0));
+            }
         }
     }
 }
@@ -815,8 +982,72 @@ impl Canvas {
     pub fn draw(&mut self, ops: &[Op], text: bool) -> &[u8] {
         self.cx.reset();
         let mut skip = 0;
+        let mut open = 0usize;
         for (i, op) in ops.iter().enumerate() {
             if i < skip {
+                continue;
+            }
+            if let Op::Frost(p, k, t) = op {
+                let back = Arc::new(self.behind(&ops[..i], text));
+                let full = Rect::new(0.0, 0.0, back.width() as f64, back.height() as f64).to_path(0.1);
+                self.cx.set_transform(*t);
+                self.cx.push_clip_layer(p);
+                self.cx.set_transform(Affine::IDENTITY);
+                self.cx.push_filter_layer(Filter::from_primitive(FilterPrimitive::gaussian_blur(*k, EdgeMode::None)));
+                self.cx.set_paint(Image { image: ImageSource::Pixmap(back), sampler: ImageSampler { quality: ImageQuality::Low, ..Default::default() } });
+                self.cx.set_paint_transform(Affine::IDENTITY);
+                self.cx.fill_path(&full);
+                self.cx.reset_paint_transform();
+                self.cx.pop_layer();
+                self.cx.pop_layer();
+                continue;
+            }
+            match op {
+                Op::Pop => open = open.saturating_sub(1),
+                Op::Draw(..) | Op::Tilt(_) | Op::Frost(..) | Op::Mix(_) | Op::Fx(..) => {}
+                _ => open += 1,
+            }
+            if let Op::Fx(kind, k, x, y) = op {
+                let mut deep = 0;
+                let end = ops[i..].iter().position(|o| {
+                    deep += match o {
+                        Op::Pop => -1,
+                        Op::Draw(..) | Op::Frost(..) => 0,
+                        _ => 1,
+                    };
+                    deep == 0
+                }).map_or(ops.len(), |n| i + n);
+                let inner = self.behind(&ops[i + 1..end], text);
+                let p = Arc::new(fx(&inner, *kind, *k, *x, *y));
+                let full = Rect::new(0.0, 0.0, p.width() as f64, p.height() as f64).to_path(0.1);
+                self.cx.set_transform(Affine::IDENTITY);
+                self.cx.set_paint(Image { image: ImageSource::Pixmap(p), sampler: ImageSampler { quality: ImageQuality::Low, ..Default::default() } });
+                self.cx.set_paint_transform(Affine::IDENTITY);
+                self.cx.fill_path(&full);
+                self.cx.reset_paint_transform();
+                skip = end + 1;
+                continue;
+            }
+            if let Op::Mix(mode) = op {
+                let mut deep = 0;
+                let end = ops[i..].iter().position(|o| {
+                    deep += match o {
+                        Op::Pop => -1,
+                        Op::Draw(..) | Op::Frost(..) => 0,
+                        _ => 1,
+                    };
+                    deep == 0
+                }).map_or(ops.len(), |n| i + n);
+                let back = self.behind(&ops[..i], text);
+                let top = self.behind(&ops[i + 1..end], text);
+                let p = Arc::new(mixed(&back, &top, *mode));
+                let full = Rect::new(0.0, 0.0, p.width() as f64, p.height() as f64).to_path(0.1);
+                self.cx.set_transform(Affine::IDENTITY);
+                self.cx.set_paint(Image { image: ImageSource::Pixmap(p), sampler: ImageSampler { quality: ImageQuality::Low, ..Default::default() } });
+                self.cx.set_paint_transform(Affine::IDENTITY);
+                self.cx.fill_path(&full);
+                self.cx.reset_paint_transform();
+                skip = end + 1;
                 continue;
             }
             if let Op::Tilt(m) = op {
@@ -824,7 +1055,7 @@ impl Canvas {
                 let end = ops[i..].iter().position(|o| {
                     deep += match o {
                         Op::Pop => -1,
-                        Op::Draw(..) => 0,
+                        Op::Draw(..) | Op::Frost(..) => 0,
                         _ => 1,
                     };
                     deep == 0
@@ -857,7 +1088,7 @@ impl Canvas {
                     self.cx.set_transform(*t);
                     self.cx.push_layer(Some(p), Some(*b), Some(*a), None, None);
                 }
-                Op::Tilt(_) => {}
+                Op::Tilt(_) | Op::Frost(..) | Op::Mix(_) | Op::Fx(..) => {}
                 Op::Pop => self.cx.pop_layer(),
                 Op::Draw(s, p, t, a) => {
                     self.cx.set_transform(*t);
@@ -908,9 +1139,22 @@ impl Canvas {
                 }
             }
         }
+        (0..open).for_each(|_| self.cx.pop_layer());
         self.cx.flush();
         self.cx.render(&mut self.map, &mut self.res);
         self.map.data_as_u8_slice()
+    }
+
+    fn behind(&mut self, ops: &[Op], text: bool) -> Pixmap {
+        let (w, h) = (self.map.width(), self.map.height());
+        let mut side = self.side.take().unwrap_or_else(|| {
+            let set = RenderSettings { num_threads: 0, ..Default::default() };
+            Box::new(Canvas { cx: RenderContext::new_with(w, h, set), res: Resources::new(), map: Pixmap::new(w, h), sum: vec![], grain: vec![], side: None })
+        });
+        side.draw(ops, text);
+        let out = side.map.clone();
+        self.side = Some(side);
+        out
     }
 
     pub fn average(&mut self, film: &Film, t: f64, n: usize, open: f64) -> Vec<u8> {
@@ -952,7 +1196,144 @@ impl Canvas {
     }
 }
 
+fn fx(src: &Pixmap, kind: u8, k: f32, x: f32, y: f32) -> Pixmap {
+    use vello_cpu::color::PremulRgba8 as Px;
+    let (w, h) = (src.width() as i32, src.height() as i32);
+    let data = src.data();
+    let at = |px: i32, py: i32| data[(py.clamp(0, h - 1) * w + px.clamp(0, w - 1)) as usize];
+    let rnd = |a: i32, b: i32| {
+        let v = ((a as f32 * 127.1 + b as f32 * 311.7 + x * 74.7).sin() * 43758.547).fract();
+        v.abs()
+    };
+    let mut out = Pixmap::new(w as u16, h as u16);
+    out.data_mut().chunks_mut(w as usize).enumerate().for_each(|(row, line)| {
+        let py = row as i32;
+        match kind {
+            0 => {
+                let band = py / (h / 22).max(8);
+                let shift = if rnd(band, 1) < 0.5 { ((rnd(band, 2) - 0.5) * 2.0 * k * w as f32 * 0.14) as i32 } else { 0 };
+                let part = (k * w as f32 * 0.014) as i32;
+                for (px, o) in line.iter_mut().enumerate() {
+                    let px = px as i32 + shift;
+                    let (r, g, b) = (at(px + part, py), at(px, py), at(px - part, py));
+                    *o = Px { r: r.r, g: g.g, b: b.b, a: g.a.max(r.a).max(b.a) };
+                }
+            }
+            1 => {
+                let part = (k * w as f32 * 0.035) as i32;
+                for (px, o) in line.iter_mut().enumerate() {
+                    let px = px as i32;
+                    let (r, g, b) = (at(px + part, py), at(px, py), at(px - part, py));
+                    *o = Px { r: r.r, g: g.g, b: b.b, a: g.a.max(r.a).max(b.a) };
+                }
+            }
+            2 => {
+                let reach = w.max(h) as f32;
+                for (px, o) in line.iter_mut().enumerate() {
+                    let (dx, dy) = (px as f32 - x, py as f32 - y);
+                    let d = (dx * dx + dy * dy).sqrt().max(1.0);
+                    let push = (d / reach * 34.0 - k * 9.0).sin() * k * reach * 0.022;
+                    *o = at((px as f32 + dx / d * push) as i32, (py as f32 + dy / d * push) as i32);
+                }
+            }
+            3 => {
+                let long = k * w.max(h) as f32 * 0.22;
+                for (px, o) in line.iter_mut().enumerate() {
+                    let mut sum = [0u32; 4];
+                    for i in 0..16 {
+                        let f = (i as f32 / 15.0 - 0.5) * long;
+                        let c = at((px as f32 + x * f) as i32, (py as f32 + y * f) as i32);
+                        sum = [sum[0] + c.r as u32, sum[1] + c.g as u32, sum[2] + c.b as u32, sum[3] + c.a as u32];
+                    }
+                    *o = Px { r: (sum[0] / 16) as u8, g: (sum[1] / 16) as u8, b: (sum[2] / 16) as u8, a: (sum[3] / 16) as u8 };
+                }
+            }
+            _ => {
+                let cell = (w.min(h) / 26).max(4);
+                for (px, o) in line.iter_mut().enumerate() {
+                    let (cx, cy) = (px as i32 / cell, py / cell);
+                    let (fx, fy) = ((px as i32 % cell) as f32 / cell as f32, (py % cell) as f32 / cell as f32);
+                    let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
+                    let n = (rnd(cx, cy) * (1.0 - sx) + rnd(cx + 1, cy) * sx) * (1.0 - sy) + (rnd(cx, cy + 1) * (1.0 - sx) + rnd(cx + 1, cy + 1) * sx) * sy;
+                    let far = n * 0.7 + 0.3 * (py as f32 / h as f32);
+                    let m = ((k * 1.2 - far) / 0.1).clamp(0.0, 1.0);
+                    let c = at(px as i32, py);
+                    let s = |v: u8| (v as f32 * m) as u8;
+                    *o = Px { r: s(c.r), g: s(c.g), b: s(c.b), a: s(c.a) };
+                }
+            }
+        }
+    });
+    out.recompute_may_have_transparency();
+    out
+}
+
+fn mixed(back: &Pixmap, top: &Pixmap, mode: vello_cpu::peniko::Mix) -> Pixmap {
+    use vello_cpu::peniko::Mix;
+    let mut out = Pixmap::new(top.width(), top.height());
+    let lum = |c: [f32; 3]| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    let clip = |c: [f32; 3]| {
+        let (l, n, x) = (lum(c), c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+        let mut c = c;
+        if n < 0.0 {
+            c = c.map(|v| l + (v - l) * l / (l - n));
+        }
+        if x > 1.0 {
+            c = c.map(|v| l + (v - l) * (1.0 - l) / (x - l));
+        }
+        c
+    };
+    let set_lum = |c: [f32; 3], l: f32| {
+        let d = l - lum(c);
+        clip(c.map(|v| v + d))
+    };
+    let sat = |c: [f32; 3]| c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]);
+    let set_sat = |c: [f32; 3], s: f32| {
+        let (n, x) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+        if x > n { c.map(|v| (v - n) * s / (x - n)) } else { [0.0; 3] }
+    };
+    let one = |b: f32, s: f32| match mode {
+        Mix::Multiply => b * s,
+        Mix::Screen => b + s - b * s,
+        Mix::Overlay => if b <= 0.5 { 2.0 * b * s } else { 1.0 - 2.0 * (1.0 - b) * (1.0 - s) },
+        Mix::Darken => b.min(s),
+        Mix::Lighten => b.max(s),
+        Mix::ColorDodge => if b <= 0.0 { 0.0 } else if s >= 1.0 { 1.0 } else { (b / (1.0 - s)).min(1.0) },
+        Mix::ColorBurn => if b >= 1.0 { 1.0 } else if s <= 0.0 { 0.0 } else { 1.0 - ((1.0 - b) / s).min(1.0) },
+        Mix::HardLight => if s <= 0.5 { 2.0 * b * s } else { 1.0 - 2.0 * (1.0 - b) * (1.0 - s) },
+        Mix::SoftLight => {
+            let d = if b <= 0.25 { ((16.0 * b - 12.0) * b + 4.0) * b } else { b.sqrt() };
+            if s <= 0.5 { b - (1.0 - 2.0 * s) * b * (1.0 - b) } else { b + (2.0 * s - 1.0) * (d - b) }
+        }
+        Mix::Difference => (b - s).abs(),
+        Mix::Exclusion => b + s - 2.0 * b * s,
+        _ => s,
+    };
+    for ((o, b), s) in out.data_mut().iter_mut().zip(back.data()).zip(top.data()) {
+        if s.a == 0 {
+            continue;
+        }
+        let (sa, ba) = (s.a as f32 / 255.0, b.a as f32 / 255.0);
+        let cs = [s.r, s.g, s.b].map(|v| v as f32 / 255.0 / sa);
+        let cb = if b.a == 0 { [0.0; 3] } else { [b.r, b.g, b.b].map(|v| v as f32 / 255.0 / ba) };
+        let m = match mode {
+            Mix::Hue => set_lum(set_sat(cs, sat(cb)), lum(cb)),
+            Mix::Saturation => set_lum(set_sat(cb, sat(cs)), lum(cb)),
+            Mix::Color => set_lum(cs, lum(cb)),
+            Mix::Luminosity => set_lum(cb, lum(cs)),
+            _ => std::array::from_fn(|i| one(cb[i], cs[i])),
+        };
+        let c: [u8; 3] = std::array::from_fn(|i| (((1.0 - ba) * cs[i] + ba * m[i]) * sa * 255.0).round().clamp(0.0, 255.0) as u8);
+        *o = vello_cpu::color::PremulRgba8 { r: c[0], g: c[1], b: c[2], a: s.a };
+    }
+    out.recompute_may_have_transparency();
+    out
+}
+
 pub fn samples(a: &Shot, b: &Shot) -> usize {
+    if a.ops.iter().any(|o| matches!(o, Op::Fx(..))) {
+        return 1;
+    }
     let mut far: f64 = 0.0;
     let gap = |p: Rect, q: Rect| [(p.x0 - q.x0).abs(), (p.y0 - q.y0).abs(), (p.x1 - q.x1).abs(), (p.y1 - q.y1).abs()].into_iter().fold(0.0, f64::max);
     for x in &a.facts {

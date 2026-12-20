@@ -12,9 +12,11 @@ type Id = (usize, usize);
 pub struct Moment {
     pub t: f64,
     pub mixing: bool,
+    pub lens: bool,
     pub facts: Vec<Fact>,
     pub look: u64,
     pub buried: Vec<(Id, Id)>,
+    pub hidden: Vec<(Id, Id, f64)>,
 }
 
 pub fn moments(film: &Film) -> Vec<Moment> {
@@ -27,7 +29,8 @@ pub fn moments(film: &Film) -> Vec<Moment> {
             let i = film.scenes.iter().rposition(|s| t >= s.start - 1e-9).unwrap_or(0);
             let mixing = t < film.scenes[i].start + film.scenes[i].over;
             let buried = s.facts.iter().filter_map(|f| f.buried.and_then(|b| s.facts.get(b)).map(|g| ((f.scene, f.node), (g.scene, g.node)))).collect();
-            Moment { t, mixing, look: crate::draw::fingerprint(&s.ops), buried, facts: s.facts.into_iter().filter(|f| f.buried.is_none()).collect() }
+            let hidden = s.facts.iter().filter_map(|f| f.hidden.and_then(|(b, p)| s.facts.get(b).map(|g| ((f.scene, f.node), (g.scene, g.node), p)))).collect();
+            Moment { t, mixing, lens: s.lens.is_some(), look: crate::draw::fingerprint(&s.ops), buried, hidden, facts: s.facts.into_iter().filter(|f| f.buried.is_none()).collect() }
         })
         .collect()
 }
@@ -84,6 +87,16 @@ pub fn check(film: &Film) -> Vec<Problem> {
     };
     for (i, m) in all.iter().enumerate() {
         let next = all.get(i + 1);
+        if m.lens && !m.mixing {
+            for (si, s) in film.scenes.iter().enumerate() {
+                let Some(crate::film::Aim::Node(n)) = s.looks.iter().take_while(|k| m.t - s.start >= k.at + k.time).last().and_then(|k| k.aim) else { continue };
+                let Some(f) = m.facts.iter().find(|f| f.scene == si && f.node == n && f.opacity > 0.4) else { continue };
+                let cut = (-f.rect.x0).max(-f.rect.y0).max(f.rect.x1 - w).max(f.rect.y1 - h);
+                if cut > 4.0 && f.rect.width() < w && f.rect.height() < h {
+                    hit(9, (si, n), (si, n), m.t, cut);
+                }
+            }
+        }
         for f in &m.facts {
             let id = (f.scene, f.node);
             let Kind::Text(x) = &node(id).kind else { continue };
@@ -104,6 +117,9 @@ pub fn check(film: &Film) -> Vec<Problem> {
             }
             if m.mixing || node(id).quiet {
                 continue;
+            }
+            if let Some(h) = m.hidden.iter().find(|h| h.0 == id && rest) {
+                hit(4, id, h.1, m.t, h.2);
             }
             let line = f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
             let s = &film.scenes[f.scene];
@@ -133,7 +149,8 @@ pub fn check(film: &Film) -> Vec<Problem> {
             }
             let ink = f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
             let cut = (-ink.x0).max(-ink.y0).max(ink.x1 - w).max(ink.y1 - h);
-            if rest && cut > 2.0 {
+            if m.lens {
+            } else if rest && cut > 2.0 {
                 hit(1, id, id, m.t, cut);
             } else if rest && (ink.x0 < w * 0.035 || ink.x1 > w * 0.965 || ink.y0 < h * 0.03 || ink.y1 > h * 0.97) {
                 hit(5, id, id, m.t, 0.0);
@@ -205,7 +222,8 @@ pub fn check(film: &Film) -> Vec<Problem> {
             2 => (true, "overflow", format!("{} sticks out of {} by {:.0} px. Make the text shorter or smaller, or the box bigger", name(*a), name(*b), s.size)),
             3 => (!brief, "overlap", format!("{} and {} are on top of each other by {:.0} px", name(*a), name(*b), s.size)),
             4 => (!brief, "covered", format!("{} is covered by {} ({:.0}%)", name(*a), name(*b), s.size)),
-            7 | 8 if s.to - s.from < 0.4 => continue,
+            7 | 8 | 9 if s.to - s.from < 0.4 => continue,
+            9 => (true, "off-screen", format!("the camera follows {} but the edge of the film cuts it off by {:.0} px, because it is too close to the edge of the scene. Move it and its path further in, or use a smaller zoom", name(*a), s.size)),
             7 => (true, "spills", format!("{} sticks out of the panel {} behind it by {:.0} px. Put the text inside the panel and centre it with flex, or make the panel bigger", name(*a), name(*b), s.size)),
             8 => (false, "crowded", format!("{} and {} almost touch. Leave at least half a line between them", name(*a), name(*b))),
             6 if s.frames as f64 * step < 0.6 => continue,
@@ -231,6 +249,21 @@ pub fn check(film: &Film) -> Vec<Problem> {
         if size.is_finite() && *size < w.min(h) * least {
             let text = format!("{} is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", name(*id), (w.min(h) * (least + 0.004)).ceil());
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
+        }
+    }
+    for (i, s) in film.scenes.iter().enumerate().skip(1) {
+        if s.over <= 0.0 {
+            continue;
+        }
+        let at = s.start + s.over * 0.8;
+        let Some(m) = all.iter().find(|m| m.t >= at) else { continue };
+        let there = m.facts.iter().filter(|f| f.scene == i && f.opacity > 0.5).any(|f| {
+            let inked: f64 = f.ink.iter().chain(&f.drawn).map(|r| area(r.intersect(Rect::new(0.0, 0.0, w, h)))).sum();
+            inked > w * h * 0.01 || f.solid && f.node != 0 && area(f.shown) > w * h * 0.01 && area(f.shown) < w * h * 0.9
+        });
+        if !there {
+            let text = format!("the scene opens empty: when the change into it is nearly over ({:.1} s), nothing is there yet. Let its main thing be there from 0 s, and bring in only the smaller things after", s.over * 0.8);
+            out.push(Problem { error: false, code: "opens-empty", text, place: s.id.clone(), time: Some((s.start, s.start + s.over)) });
         }
     }
     for (i, s) in film.scenes.iter().enumerate() {

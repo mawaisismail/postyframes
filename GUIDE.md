@@ -47,6 +47,8 @@ Notice: one price is far larger than the rest, the ground is plain, the bowl is 
 4. Write down everything that is wrong in all films, fix it in one command, and `look` again at the films you changed. Stop when the first frame, the drawings and the last frame are strong. Most films need two looks.
 5. `postyframes render 1.html 2.html -o out` makes the videos. What `look` shows is what the video holds, so there is nothing to check afterwards. Only changed seconds are drawn again.
 
+One film, many versions: write `{{name}}` or `{{city | Lahore}}` (with a fallback) anywhere in the film, in words, colours, numbers or file names. `--set name=Ada` fills it. `postyframes render film.html --data people.csv -o "out/{name}.mp4"` makes one video for each row of a CSV (first line names the columns) or of a JSON list. `--row 3` checks or shows one row with any command.
+
 Fix every error. Think about a warning. One moment, large: `postyframes still film.html --at 3.2 -o a.png`. Exact positions: `postyframes facts film.html --at 2.5`. Proof that an edit changed nothing else: `postyframes diff old.html new.html`.
 
 ## Sizes
@@ -87,19 +89,39 @@ Change a part with its variables, `style` and `look`. Use a part for a plain fac
 
 ## Scenes
 
-`duration` is required. `enter`: `cut` (default), `fade 0.4s`, `push 0.5s`, `lift 0.5s`, `wipe 0.6s`, `zoom 0.6s`, `open 0.5s` (a growing circle). Two scenes overlap during the change, so the film gets that much shorter. A scene is a centred column with a gap and side padding. Animation times start at the beginning of the scene.
+`duration` is required. `enter` is how the scene arrives: `cut` (default), `fade`, `push` (both move), `slide` (the new one covers the old), `lift`, `wipe`, `zoom`, `open` (a growing circle), `close` (the old one shrinks away in a circle), `flip` (the frame turns over like a card), `clock`, `blinds`, `flash` (through one colour), `blur`, and five that work on the pixels: `glitch` (torn rows and split colours), `split` (the colours part and meet again), `ripple` (rings from a point), `whip` (a fast smeared pan), `dissolve` (the new one eats through in grains). After the name, in any order: a time (`0.5s` is the default), a direction for push, slide, wipe, flip and blinds (`left`, `right`, `up`, `down`), a place for open, close and zoom (`#id` of an element in this scene or the one before, or `"50% 30%"`), a colour for flash. So `enter="open #button 0.6s"` opens the next scene out of the button, and `enter="push up"` moves on like a feed. Two scenes overlap during the change, so the film gets that much shorter. A scene is a centred column with a gap and side padding. Animation times start at the beginning of the scene.
 
 **Carry an object over.** Give an element of one scene and an element of the next the same `join="jar"`, and cut between them. The second one starts exactly where the first one was, at its size, and travels to its own place in 0.65 s. This is the best change there is: the thing stays, everything around it is new. Draw it in its last state of the scene before.
+
+**Camera.** The whole picture can move like a camera, so one scene shows several things one after another, each large.
+
+```html
+<scene duration="7s" camera="1.1">                    pushes in slowly by 10% while the scene lasts
+  <camera to="#plan" at="1s"/>                        goes to that element and fills the frame with it
+  <camera to="#ship" at="3s" time="0.6s" zoom="2"/>   your own zoom (1 to 8) and travel time (default 0.8s)
+  <camera follow="#car" at="4s"/>                     stays on an element while it moves
+  <camera shake="20" at="5s" time="0.4s"/>            a hit: shakes by 20 px and settles
+  <camera to="all" at="6s"/>                          back to the whole scene
+</scene>
+```
+
+- `to` takes `#id`, `.class`, `all`, or a place like `"50% 30%"`. `at` takes seconds or words of the voice. `ease` as for animations.
+- The camera never shows anything outside the scene, so a thing at the edge stays near that edge.
+- `depth` on any element sets how much it follows the camera: `depth="0"` stays fixed on the screen (a logo, a badge; captions do this already), `depth="0.4"` is far away and moves less, `depth="1.5"` is near and moves more. Use two or three depths for a feeling of space.
+- Lay the scene out so it reads well as a whole first: `check` judges the text sizes there, and the camera only makes things larger.
+- `facts --at 2` shows where the camera is.
 
 ## Movement
 
 `animation: name duration [easing] [delay]`. Animated: `opacity`, `transform`, `color`, `background-color`, `filter: blur()`, `clip-path`, `draw`.
 
-- Built in: `fade`, `rise`, `drop`, `pop`, `from-left`, `from-right`, `grow` (scaleY), `stretch` (scaleX), `zoom` (slow), `reveal` (from behind a line), `focus`, `wipe`, `wipe-up`, `open` (a growing circle), `draw` (svg lines), `float`, `pulse`, `leave`. Easings: `soft`, `snap`, `spring` and the CSS ones.
+- Built in: `fade`, `rise`, `drop`, `pop`, `from-left`, `from-right`, `grow` (scaleY), `stretch` (scaleX), `zoom` (slow), `reveal` (from behind a line), `focus`, `wipe`, `wipe-up`, `open` (a growing circle), `draw` (svg lines), `float`, `pulse`, `leave`, `slam` (lands large and hard), `shake`, `wobble` (rocks and settles), `swing`, `spin`, `drift` (wanders slowly), `type`. Easings: `soft`, `snap`, `spring`, `bounce`, `elastic`, `overshoot`, `anticipate` and the CSS ones.
+- For life while a scene holds, loop a slow one: `animation: drift 4s infinite`, `swing 2s infinite alternate`, `spin 6s infinite`. A typed line: `<h1 split="letters" stagger="0.05s" style="animation: type 0.01s">`.
 - Several on one element add up: `pop 0.5s, zoom 4s linear`. Enter and exit: `rise 0.6s, leave 0.4s 2.5s`.
 - `at="1.2s"` starts an element at that time, with `rise` when it has no animation. Your own `@keyframes` work. Add `both` when there is a delay.
 - `until="2.4s"`: it is gone at that time. So one line with `until="2.4s"` and the next with `at="2.4s"` change places cleanly.
 - `split="words"` or `"letters"` plays it on each in turn, `stagger="0.08s"` sets the gap. `count-from="0" count-duration="1.5s"` counts up to the number in the text, starting when the element enters. `count-ease="linear"` counts evenly.
+- **Along a way.** `path` moves an element's middle along a line, from `at` for `time` (default 1s): `<div class="coin" path="#you #shop" at="1.4s" time="1s"/>` flies in an arc from one element to another. Stops are `#id`, `here` (its own place) or `50%,30%`; three or more stops make one smooth curve. `arc="0.5"` bends more, `arc="0"` is straight, a negative one bends the other way. Or follow a line you drew: give a `<path id="route">` in an `<svg>` and write `path="#route"`, so a van drives along the road while the road draws itself (`animation: draw` with the same time), and `<camera follow="#van"/>` stays on it. Or give the exact line in px of the film: `path="M 100 700 C 300 300 800 1100 980 600"`. `turn` points it along the way, `loop` repeats, `ease="bounce"`. Position it with `position: absolute`. It waits at the first stop before `at` and stays at the last one after.
 - A card, phone or picture can tilt in depth: `transform: rotateY(-25deg) rotateX(10deg)`, also in `@keyframes`, up to 80deg.
 - Motion blur is automatic.
 
@@ -112,7 +134,7 @@ Change a part with its variables, `style` and `look`. Use a part for a plain fac
 - Words in a drawing: `<text x="50" y="20" text-anchor="middle" font-size="9">8 am</text>`. Its x, y and words take formulas: `<text ...>{round(100*p)}%</text>`, `${n:,}` for 12,400 and `{n:,.2}` for 12.50. So a number and its bar follow the same value.
 - Liquid that rises or falls inside any shape, with a moving surface: `<path d="..." fill="#fff" level="0% 70%" liquid="#6b3a1e" at="0.5s" level-time="3s"/>`.
 - `<lottie src="party.json" loop style="width: 60fu"/>` plays a Lottie file (`speed`, `start`). Text layers, pictures, 3D and expressions inside it give an error.
-- `<img src="photo.jpg">` and `<video src="clip.mp4">` (`skip`, `start`, `speed`, `loop`, `volume`) are local files.
+- `<img src="photo.jpg">` and `<video src="clip.mp4">` (`skip`, `start`, `speed`, `loop`, `volume`) are local files. A GIF plays and repeats by itself, with its clear parts kept clear: `<img src="sticker.gif">` (it takes `start` and `speed` too).
 
 ## Things that move together
 
@@ -133,7 +155,7 @@ Inside `<svg>`, any number of a shape, its `transform`, `opacity` and `stroke-wi
 
 - `<let>` names a value for everything after it. `<repeat>` copies its content, also outside `<svg>`, and the counter works everywhere in it: `style="animation: pop 0.4s {i*0.1}s both"`, `{i+1}`. So you never need a script to write a film.
 - `<curve>` draws a line through x and y while `u` runs (`close` makes it a shape). `morph` changes a path into the next one, several split by `|`.
-- `ramp(t, 1, 3)` goes softly from 0 to 1 between second 1 and 3, `line` evenly, `hit` with a bounce. Also `mix(a, b, p)`, `clamp(x, low, high)`, `min`, `max`, `abs`, `sin`, `cos`, `sqrt`, `floor`, `round`, `random(i)`, `+ - * / % ^`, `< > == && ||`, `a ? b : c`.
+- `ramp(t, 1, 3)` goes softly from 0 to 1 between second 1 and 3, `line` evenly, `hit` with a bounce. Also `mix(a, b, p)`, `clamp(x, low, high)`, `min`, `max`, `abs`, `sin`, `cos`, `sqrt`, `floor`, `round`, `random(i)`, `noise(t)` (wanders smoothly between -1 and 1; `noise(t, i)` differs for each i), `+ - * / % ^`, `< > == && ||`, `a ? b : c`.
 
 ## Sound
 
@@ -149,11 +171,13 @@ Inside `<svg>`, any number of a shape, its `transform`, `opacity` and `stroke-wi
 
 `duration="voice"` makes the scene as long as the speech, and `at="words"` starts something when they are said, also on parts, and `until="words"` ends it. `<h1 split="voice">Order ahead</h1>` shows each word at the moment the voice says it. Use it for every main line of a film with a voice. Speakers: `af_heart`, `af_bella`, `am_michael`, `am_fenrir`, `bf_emma`, `bm_george`. Your own recording: `<voice src="me.wav" words="me.json">` with `{"words": [["Order", 0.0, 0.3]], "length": 2.4}`. Effects: `sound="pop"` on an element or `<sound name="whoosh" start="0.2s"/>`: `pop`, `tick`, `click`, `whoosh`, `swell`, `hit`, `ding`. Loudness is set by itself.
 
+Pictures can follow the sound. In any formula, `loud(t)`, `bass(t)`, `mid(t)` and `high(t)` give 0 to 1 for the film's own sound at that moment (music, voice and effects together; `t - 0.1` looks a little back): `<circle r="{40 + 30*bass(t)}"/>` beats with the drum. Ready-made: `<meter/>` (bars that spread from the middle), `<meter look="wave"/>`, `<meter look="ring" n="36" of="bass"/>`.
+
 Captions: `<captions/>` in a scene shows what its `<voice>` says, word by word. `look="box"` (default), `plain`, `karaoke` (the spoken word lights up), `word` (one big word at a time). For a recording or a talking video: `<captions src="talk.mp4"/>`, which listens to it. Correct names it mishears: `fix="in posty: Inposty | post frames: PostyFrames"`. `postyframes hear talk.mp4` prints the words.
 
 ## CSS that works
 
-Flex, grid, `position`, `inset`, sizes, `margin`, `padding`, `gap`, `overflow: hidden`, `z-index`, `aspect-ratio`. `background` with colours and `linear-gradient` or `radial-gradient`, `background-clip: text`, solid `border`, `border-radius`, `box-shadow`, `opacity`, `filter: blur()` and `drop-shadow()`, `clip-path: inset()` and `circle()`. All text properties. Units `px % em rem vw vh vmin vmax fu`. `--name` and `var()`. No `calc()`.
+Flex, grid, `position`, `inset`, sizes, `margin`, `padding`, `gap`, `overflow: hidden`, `z-index`, `aspect-ratio`. `background` with colours and `linear-gradient` or `radial-gradient`, `background-clip: text`, solid `border`, `border-radius`, `box-shadow`, `opacity`, `filter: blur()` and `drop-shadow()`, `clip-path: inset()` and `circle()`, `backdrop-filter: blur(30px)` (frosted glass: give the card a half clear background and a thin light border), `mix-blend-mode` (`multiply`, `screen`, `overlay` and the other CSS ones; a soft `screen` gradient that drifts across is a light leak). All text properties. Units `px % em rem vw vh vmin vmax fu`. `--name` and `var()`. No `calc()`.
 
 Fonts inside: Inter (default), Bricolage Grotesque, Instrument Serif, JetBrains Mono. Others go in a `fonts` folder beside the film. `<film grain="2">` adds fine grain. `film { background: transparent }` with `-o film.webm` (web) or `film.mov` (editors) gives a see-through video to lay over other footage. Anything unknown gives an error with its line. Nothing is skipped silently.
 
@@ -166,9 +190,12 @@ Before you write, answer in one line each: what is the one object of this film, 
 **Pictures, one after another**
 - Give every idea its own full picture: one line of words and one drawing that shows it. 2 to 4 seconds each, then the next. Do not pile up facts until the frame is full.
 - A short film has three to five pictures. They differ clearly: white, then a full ground in the accent, then white again; a drawing, then one giant number, then a drawing.
-- Join them. Carry the object over (`join`), let a circle open (`enter="open 0.5s"`), or wipe. Never fade one slide into the next.
+- Join them. Carry the object over (`join`), let a circle open out of the thing the eye is on (`enter="open #button 0.5s"`), push on like a feed (`enter="push up"`), or wipe. Change the kind of change within a film. Never fade one slide into the next.
 - A how-to, or a thing that changes, keeps one object through all pictures, with `join`. Between two pictures something about it has changed.
-- Frame 0 is already a picture: the object and the first words are there at 0 s, without an entrance.
+- Frame 0 is already a picture: the object and the first words are there at 0 s, sharp, without an entrance.
+- One stage, when the eye must travel: steps in a row, a route, a chart that turns into something else are ONE scene. Everything stays where it is, and one thing after another lights up, moves (`path`), changes shape, while `<camera>` goes from one to the next. Start a new scene only when the whole picture has to change. Swapping panels where a ring should travel reads as slides.
+- No change passes through an empty or one-colour frame, and no moment shows only a drawing with no words for longer than a second.
+- What the brief says moves, moves that way: slams use `slam` and `<camera shake>`, numbers count up, lines draw themselves (`draw`), a thing that becomes another morphs.
 
 **Size and place**
 - The line of words: 1 to 3 short lines at the top or in the middle, 120 to 190 px on a 1080 px wide film, tight (`letter-spacing: -0.04em`, `line-height: 1`). Colour the one word that matters.
@@ -183,7 +210,8 @@ Before you write, answer in one line each: what is the one object of this film, 
 - Draw the thing itself, in the way a poster would: flat, large, 10 to 60 shapes, two or three tones of each colour, with the small parts that make it real (a seam, a handle, a screw). Draw things as they are in life: the inside is inside, what lies behind is hidden, hands of a clock show the time you name.
 - Show how it works, not only that it is there: things fall, fill, turn, sort, open, connect. The drawing does what the words say, at that moment. If it stands still while the words change, it is only decoration.
 - An `<icon>` is for side marks. Each picture must show its own line.
-- Something always moves, at least slowly. One movement leads.
+- Something always moves, at least slowly. One movement leads. `camera="1.07"` on a scene is the cheapest way: the whole picture pushes in slowly while it holds.
+- When one picture holds several things (steps, cards, a map), lay them all out large and let the `<camera>` go from one to the next as the words name them. That is one scene, not four.
 - The ground is plain: one colour. No glow, rings, rays or dots behind a drawing, they make it look cheap.
 
 **Words, numbers, time**

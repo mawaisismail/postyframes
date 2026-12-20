@@ -1,5 +1,13 @@
 use crate::vector::Attrs;
-use std::{collections::HashMap, f64::consts::PI};
+use std::{cell::RefCell, collections::HashMap, f64::consts::PI, sync::{Arc, OnceLock}};
+
+pub type Heard = Arc<OnceLock<Vec<[f32; 4]>>>;
+
+thread_local! {
+    pub static HEARD: RefCell<Option<(f64, Heard)>> = const { RefCell::new(None) };
+}
+
+const BANDS: [&str; 4] = ["loud", "bass", "mid", "high"];
 
 #[derive(Clone, Debug)]
 pub enum Expr {
@@ -11,6 +19,7 @@ pub enum Expr {
     Two(char, Box<Expr>, Box<Expr>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     Call(&'static str, Vec<Expr>),
+    Heard(usize, Box<Expr>, f64, Heard),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -27,9 +36,9 @@ pub struct Now<'a> {
     pub slots: &'a [f64],
 }
 
-const CALLS: [(&str, usize, usize); 20] = [
+const CALLS: [(&str, usize, usize); 25] = [
     ("sin", 1, 1), ("cos", 1, 1), ("tan", 1, 1), ("atan2", 2, 2), ("sqrt", 1, 1), ("abs", 1, 1), ("exp", 1, 1), ("floor", 1, 1), ("ceil", 1, 1), ("round", 1, 1),
-    ("sign", 1, 1), ("min", 2, 9), ("max", 2, 9), ("pow", 2, 2), ("clamp", 3, 3), ("mix", 3, 3), ("ramp", 3, 3), ("line", 3, 3), ("hit", 3, 3), ("random", 1, 1),
+    ("sign", 1, 1), ("min", 2, 9), ("max", 2, 9), ("pow", 2, 2), ("clamp", 3, 3), ("mix", 3, 3), ("ramp", 3, 3), ("line", 3, 3), ("hit", 3, 3), ("random", 1, 1), ("noise", 1, 2), ("loud", 1, 1), ("bass", 1, 1), ("mid", 1, 1), ("high", 1, 1),
 ];
 
 fn soft(p: f64) -> f64 {
@@ -64,6 +73,10 @@ impl Expr {
                     _ => yes(a == b),
                 }
             }
+            Expr::Heard(band, x, start, all) => all.get().map_or(0.0, |v| {
+                let i = ((x.at(n) + start) * 100.0).round();
+                if i < 0.0 { 0.0 } else { v.get(i as usize).map_or(0.0, |s| s[*band] as f64) }
+            }),
             Expr::Call(f, a) => {
                 let v = |i: usize| a.get(i).map_or(0.0, |x| x.at(n));
                 let part = || ((v(0) - v(1)) / (v(2) - v(1)).max(1e-6)).clamp(0.0, 1.0);
@@ -86,6 +99,16 @@ impl Expr {
                     "mix" => v(0) + (v(1) - v(0)) * v(2),
                     "ramp" => soft(part()),
                     "line" => part(),
+                    "noise" => {
+                        let x = v(0) + v(1) * 57.31;
+                        let at = |i: f64| {
+                            let r = (i * 127.1 + 311.7).sin() * 43758.5453;
+                            (r - r.floor()) * 2.0 - 1.0
+                        };
+                        let (i, f) = (x.floor(), x - x.floor());
+                        let k = f * f * (3.0 - 2.0 * f);
+                        at(i) + (at(i + 1.0) - at(i)) * k
+                    }
                     "hit" => {
                         let p = part();
                         if p <= 0.0 || p >= 1.0 { p } else { 1.0 - (-6.0 * p).exp() * (p * 14.0).cos() }
@@ -107,6 +130,7 @@ impl Expr {
             Expr::Two(_, a, b) => a.fixed() && b.fixed(),
             Expr::If(a, b, c) => a.fixed() && b.fixed() && c.fixed(),
             Expr::Call(_, a) => a.iter().all(Expr::fixed),
+            Expr::Heard(..) => false,
         }
     }
 }
@@ -226,6 +250,10 @@ impl Reader<'_> {
             }
             if a.len() < *least || a.len() > *most {
                 return Err(format!("{w}() needs {least} values and has {}", a.len()));
+            }
+            if let Some(band) = BANDS.iter().position(|b| b == f) {
+                let (start, all) = HEARD.with_borrow(|h| h.clone()).ok_or(format!("{w}() follows the sound of a film, and there is no film here"))?;
+                return Ok(Expr::Heard(band, Box::new(a.remove(0)), start, all));
             }
             return Ok(Expr::Call(f, a));
         }

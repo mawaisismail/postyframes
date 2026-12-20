@@ -106,6 +106,48 @@ pub struct Node {
     pub kind: Kind,
     pub quiet: bool,
     pub join: Option<String>,
+    pub depth: Option<f64>,
+    pub flight: Option<Flight>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Flight {
+    pub line: Vec<(f64, f64, f64, f64)>,
+    pub at: f64,
+    pub time: f64,
+    pub ease: Ease,
+    pub turn: bool,
+    pub repeat: bool,
+}
+
+impl Flight {
+    pub fn spot(&self, t: f64) -> (f64, f64, f64) {
+        let x = (t - self.at) / self.time.max(1e-6);
+        let x = if self.repeat && x > 0.0 { x.fract() } else { x.clamp(0.0, 1.0) };
+        let p = self.ease.at(x).clamp(0.0, 1.0);
+        let i = self.line.partition_point(|s| s.0 < p).clamp(1, self.line.len() - 1);
+        let (a, b) = (self.line[i - 1], self.line[i]);
+        let k = if b.0 > a.0 { (p - a.0) / (b.0 - a.0) } else { 0.0 };
+        let turn = (b.3 - a.3 + 540.0).rem_euclid(360.0) - 180.0;
+        (a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k, a.3 + turn * k)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Aim {
+    Spot(f64, f64),
+    Node(usize),
+}
+
+#[derive(Clone, Debug)]
+pub struct Look {
+    pub at: f64,
+    pub time: f64,
+    pub zoom: Option<f64>,
+    pub aim: Option<Aim>,
+    pub ease: Ease,
+    pub shake: f64,
+    pub name: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -117,7 +159,21 @@ pub enum Enter {
     Zoom,
     Wipe,
     Open,
+    Slide,
+    Close,
+    Flip,
+    Clock,
+    Blinds,
+    Flash,
+    Blur,
+    Glitch,
+    Split,
+    Ripple,
+    Whip,
+    Dissolve,
 }
+
+const CHANGES: &str = "cut, fade, push, slide, lift, wipe, zoom, open, close, flip, clock, blinds, flash, blur, glitch, split, ripple, whip or dissolve";
 
 pub struct Scene {
     pub id: String,
@@ -126,6 +182,11 @@ pub struct Scene {
     pub enter: Enter,
     pub over: f64,
     pub nodes: Vec<Node>,
+    pub drift: f64,
+    pub looks: Vec<Look>,
+    pub way: (f64, f64),
+    pub spot: Option<(f64, f64)>,
+    pub tint: Option<Color>,
 }
 
 pub struct Film {
@@ -147,7 +208,7 @@ const PACKED: [&[u8]; 5] = [
     include_bytes!("../assets/fonts/JetBrainsMono.ttf"),
 ];
 
-const SILENT: [&str; 4] = ["style", "voice", "audio", "sound"];
+const SILENT: [&str; 5] = ["style", "voice", "audio", "sound", "camera"];
 const INLINE: [&str; 12] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small"];
 const BLOCK: [&str; 25] = ["lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video"];
 
@@ -191,6 +252,9 @@ struct Loader<'a> {
     names: Names,
     scene: (f64, f64),
     cues: Vec<Cue>,
+    named: Vec<(String, usize)>,
+    before: Vec<(String, Rect)>,
+    flights: Vec<(usize, String, f64, [Option<String>; 3], bool, bool)>,
 }
 
 struct Draft {
@@ -310,7 +374,7 @@ impl Loader<'_> {
                 None if self.said.is_empty() => self.fail("timing", place, format!("at=\"{words}\" needs a <voice> in this scene, or a time like at=\"1.2s\"")),
                 None => self.fail("timing", place, format!("at=\"{words}\": the voice in this scene never says that")),
             }
-            if s.anims.iter().all(|a| a.name == "leave") && e.value().attr("count-from").is_none() && e.value().attr("level").is_none() && e.value().attr("morph").is_none() {
+            if s.anims.iter().all(|a| a.name == "leave") && e.value().attr("count-from").is_none() && e.value().attr("level").is_none() && e.value().attr("morph").is_none() && e.value().attr("path").is_none() {
                 let u = Units { em: s.size, w: self.w, h: self.h };
                 let leaves = std::mem::take(&mut s.anims);
                 let _ = apply(s, &mut base_layout(), "animation", "rise 0.6s", &u);
@@ -348,6 +412,209 @@ impl Loader<'_> {
             self.effect(name, start, volume, place);
         }
         at
+    }
+
+    fn fly(&mut self) {
+        use vello_cpu::kurbo::{BezPath, ParamCurve, ParamCurveDeriv, Point, Vec2};
+        for (i, spec, at, [time, ease, arc], turn, repeat) in std::mem::take(&mut self.flights) {
+            let label = self.nodes[i].label.clone();
+            let own = self.nodes[i].rect.center();
+            let time = match time.as_deref().map(seconds) {
+                None => 1.0,
+                Some(Ok(t)) if t > 0.0 => t,
+                Some(_) => {
+                    self.fail("path", &label, "time is how long the way takes, like time=\"1.5s\"");
+                    1.0
+                }
+            };
+            let ease = match ease.as_deref() {
+                None => Ease::Bezier(0.45, 0.0, 0.2, 1.0),
+                Some(v) => crate::style::ease(v).unwrap_or_else(|| {
+                    self.fail("path", &label, format!("ease=\"{v}\" is not an easing. Use soft, snap, spring, bounce, linear or a CSS one"));
+                    Ease::Linear
+                }),
+            };
+            let arc = match arc.as_deref().map(str::parse::<f64>) {
+                None => 0.2,
+                Some(Ok(v)) if (-1.0..=1.0).contains(&v) => v,
+                Some(_) => {
+                    self.fail("path", &label, "arc is how much the way bends, from -1 to 1. 0 is a straight line");
+                    0.2
+                }
+            };
+            let drawn = self.nodes.iter().find_map(|n| {
+                let Kind::Drawing(d) = &n.kind else { return None };
+                let p = &d.pieces[d.ids.iter().find(|x| x.0 == spec.trim())?.1];
+                Some(p.groups.iter().fold(vector::fit(d.view, n.rect), |m, g| m * d.groups[*g].place) * p.path.clone())
+            });
+            let path = if let Some(p) = drawn.filter(|p| p.segments().count() > 0) {
+                p
+            } else if spec.trim_start().starts_with(['M', 'm']) {
+                match BezPath::from_svg(&spec) {
+                    Ok(p) if p.segments().count() > 0 => p,
+                    _ => {
+                        self.fail("path", &label, format!("path=\"{spec}\" is not a path. Write it like an SVG path in px of the film, \"M 100 900 C 300 400 700 400 900 900\", or name the stops: path=\"#from #to\""));
+                        continue;
+                    }
+                }
+            } else {
+                let mut stops: Vec<Point> = vec![];
+                let mut bad = None;
+                for w in spec.split_whitespace() {
+                    let pair: Vec<f64> = w.split(',').filter_map(|x| x.strip_suffix('%').and_then(|n| n.parse().ok())).collect();
+                    match (w, self.named.iter().find(|n| n.0 == w)) {
+                        ("here", _) => stops.push(own),
+                        (_, Some(n)) => stops.push(self.nodes[n.1].rect.center()),
+                        _ if pair.len() == 2 && w.split(',').count() == 2 => stops.push(Point::new(self.w * pair[0] / 100.0, self.h * pair[1] / 100.0)),
+                        _ => bad = Some(w.to_string()),
+                    }
+                }
+                if let Some(w) = bad {
+                    let known: Vec<&str> = self.named.iter().filter(|n| n.1 > 0 && n.0.starts_with('#')).map(|n| n.0.as_str()).take(8).collect();
+                    self.fail("path", &label, format!("path: \"{w}\" is not a stop. Use the #id of an element in this scene, here (its own place), or a place like 50%,30%{}", if known.is_empty() { String::new() } else { format!(". Known: {}", known.join(", ")) }));
+                    continue;
+                }
+                if stops.len() < 2 {
+                    self.fail("path", &label, "a path needs two stops or more, like path=\"#from #to\" or path=\"here 80%,20%\"");
+                    continue;
+                }
+                let mut p = BezPath::new();
+                p.move_to(stops[0]);
+                if stops.len() == 2 {
+                    let d = stops[1] - stops[0];
+                    let mut side = Vec2::new(d.y, -d.x) * arc;
+                    if side.y > 0.0 {
+                        side = -side;
+                    }
+                    p.quad_to(stops[0] + d / 2.0 + side, stops[1]);
+                } else {
+                    for k in 0..stops.len() - 1 {
+                        let at = |j: isize| stops[(k as isize + j).clamp(0, stops.len() as isize - 1) as usize];
+                        p.curve_to(at(0) + (at(1) - at(-1)) / 6.0, at(1) - (at(2) - at(0)) / 6.0, at(1));
+                    }
+                }
+                p
+            };
+            let mut line: Vec<(f64, f64, f64, f64)> = vec![];
+            let mut far = 0.0;
+            for s in path.segments() {
+                for k in 0..=24 {
+                    let u = k as f64 / 24.0;
+                    let (p, d) = (s.eval(u), match s {
+                        vello_cpu::kurbo::PathSeg::Line(l) => l.p1 - l.p0,
+                        vello_cpu::kurbo::PathSeg::Quad(q) => q.deriv().eval(u).to_vec2(),
+                        vello_cpu::kurbo::PathSeg::Cubic(c) => c.deriv().eval(u).to_vec2(),
+                    });
+                    if let Some(l) = line.last() {
+                        far += (p - Point::new(l.1, l.2)).hypot();
+                    }
+                    let turn = if d.hypot() > 1e-6 { d.y.atan2(d.x).to_degrees() } else { line.last().map_or(0.0, |l| l.3) };
+                    line.push((far, p.x, p.y, turn));
+                }
+            }
+            if far < 1.0 {
+                self.fail("path", &label, "the path has no length: its stops are in the same place");
+                continue;
+            }
+            line.iter_mut().for_each(|l| l.0 /= far);
+            self.nodes[i].flight = Some(Flight { line, at, time, ease, turn, repeat });
+        }
+    }
+
+    fn camera(&mut self, e: ElementRef, place: &str, dur: f64) -> (f64, Vec<Look>) {
+        let drift = match e.value().attr("camera").map(str::parse::<f64>) {
+            None => 1.0,
+            Some(Ok(k)) if (1.0..=2.0).contains(&k) => k,
+            Some(_) => {
+                self.fail("camera", place, "camera on a scene is how far it slowly pushes in, from 1 to 2, like camera=\"1.1\". For moves, put <camera to=\"#id\" at=\"2s\"/> inside the scene");
+                1.0
+            }
+        };
+        let mut looks = vec![];
+        for c in e.descendants().filter_map(ElementRef::wrap).filter(|c| c.value().name() == "camera") {
+            let label = bare(c);
+            let bad = |l: &mut Self, m: String| l.fail("camera", format!("{place} {label}"), m);
+            for k in c.value().attrs().map(|a| a.0).filter(|k| !["to", "follow", "zoom", "at", "time", "ease", "shake"].contains(k)) {
+                bad(self, format!("{k} is not known on <camera>. Use to, follow, zoom, at, time, ease and shake"));
+            }
+            let at = match c.value().attr("at") {
+                None => 0.0,
+                Some(v) => match if v.ends_with('s') && seconds(v).is_ok() { seconds(v).ok() } else { sound::find(&self.said, v).map(|t| (t - 0.1).max(0.0)) } {
+                    Some(t) => t,
+                    None => {
+                        bad(self, format!("at=\"{v}\" is not a time like at=\"2s\", and the voice in this scene never says it"));
+                        continue;
+                    }
+                },
+            };
+            if at >= dur {
+                bad(self, format!("it starts at {at:.1} s but the scene ends at {dur:.1} s"));
+                continue;
+            }
+            let time = match attr_seconds(c, "time") {
+                Ok(t) => t.unwrap_or(0.8),
+                Err(m) => {
+                    bad(self, m);
+                    0.8
+                }
+            };
+            let ease = match c.value().attr("ease") {
+                None => Ease::Bezier(0.6, 0.0, 0.1, 1.0),
+                Some(v) => crate::style::ease(v).unwrap_or_else(|| {
+                    bad(self, format!("ease=\"{v}\" is not an easing. Use soft, snap, spring, linear or a CSS one"));
+                    Ease::Linear
+                }),
+            };
+            let shake = match c.value().attr("shake").map(str::parse::<f64>) {
+                None => 0.0,
+                Some(Ok(v)) if (0.0..=80.0).contains(&v) => v,
+                Some(_) => {
+                    bad(self, "shake is how many px the picture shakes, from 0 to 80".into());
+                    0.0
+                }
+            };
+            let mut zoom = match c.value().attr("zoom").map(str::parse::<f64>) {
+                None => None,
+                Some(Ok(v)) if (1.0..=8.0).contains(&v) => Some(v),
+                Some(_) => {
+                    bad(self, "zoom must be a number from 1 to 8. 1 shows the whole scene".into());
+                    None
+                }
+            };
+            let (to, follow) = (c.value().attr("to"), c.value().attr("follow"));
+            if to.is_some() && follow.is_some() {
+                bad(self, "use to or follow, not both".into());
+            }
+            let mut aim = None;
+            if let Some(v) = to.or(follow) {
+                let spot: Vec<f64> = v.split_whitespace().filter_map(|x| x.strip_suffix('%').and_then(|n| n.parse::<f64>().ok())).collect();
+                if v == "all" {
+                    (aim, zoom) = (Some(Aim::Spot(self.w / 2.0, self.h / 2.0)), Some(zoom.unwrap_or(1.0)));
+                } else if spot.len() == 2 && v.split_whitespace().count() == 2 && follow.is_none() {
+                    (aim, zoom) = (Some(Aim::Spot(self.w * spot[0] / 100.0, self.h * spot[1] / 100.0)), Some(zoom.unwrap_or(1.5)));
+                } else if let Some(i) = self.named.iter().find(|n| n.0 == v).map(|n| n.1) {
+                    let r = self.nodes[i].rect;
+                    let most = (self.w / r.width().max(1.0)).min(self.h / r.height().max(1.0));
+                    match zoom {
+                        Some(z) if z > most * 1.02 => bad(self, format!("{v} is {:.0}×{:.0} px, so at zoom {z} it does not fit in the frame. Use zoom up to {:.1}, or leave zoom out", r.width(), r.height(), (most * 10.0).floor() / 10.0)),
+                        None => zoom = Some((most * 0.8).clamp(1.0, 4.0)),
+                        _ => {}
+                    }
+                    aim = Some(if follow.is_some() { Aim::Node(i) } else { Aim::Spot(r.center().x, r.center().y) });
+                } else {
+                    let known: Vec<&str> = self.named.iter().filter(|n| n.1 > 0 && n.0.starts_with('#')).map(|n| n.0.as_str()).take(8).collect();
+                    bad(self, format!("\"{v}\" is not in this scene. Use all, a place like \"50% 30%\", or the #id or .class of an element{}", if known.is_empty() { String::new() } else { format!(": {}", known.join(", ")) }));
+                    continue;
+                }
+            }
+            if aim.is_none() && zoom.is_none() && shake == 0.0 {
+                bad(self, "it does nothing. Give it to, follow, zoom or shake".into());
+                continue;
+            }
+            looks.push(Look { at, time, zoom, aim, ease, shake, name: to.or(follow).unwrap_or("").to_string() });
+        }
+        looks.sort_by(|a, b| a.at.total_cmp(&b.at));
+        (drift, looks)
     }
 
     fn effect(&mut self, name: &str, start: f64, volume: f64, place: &str) {
@@ -481,7 +748,7 @@ impl Loader<'_> {
         made
     }
 
-    fn clip(&mut self, e: ElementRef, place: &str) -> Option<Clip> {
+    fn clip(&mut self, e: ElementRef, place: &str, moving: bool) -> Option<Clip> {
         let src = e.value().attr("src").unwrap_or("");
         if src.is_empty() || src.contains("://") {
             self.fail("video", place, "the <video> needs src with a local file");
@@ -497,7 +764,7 @@ impl Loader<'_> {
         if speed.is_none() {
             self.fail("attribute", place, "speed must be a number from 0.1 to 8");
         }
-        let repeat = e.value().attr("loop").is_some();
+        let repeat = moving || e.value().attr("loop").is_some();
         let wish = Wish { skip, start, length, speed: speed.unwrap_or(1.0), repeat, most: (self.w as u32, self.h as u32), fps: self.fps };
         let file = match inside(self.dir, src) {
             Ok(p) => p,
@@ -543,7 +810,7 @@ impl Loader<'_> {
             self.fail("attribute", place, m);
             None
         });
-        let mut out = Drawing { view, pieces: vec![], groups: vec![], shades: vec![], stagger: stagger.unwrap_or(0.0), labels: vec![], lets: vec![] };
+        let mut out = Drawing { view, pieces: vec![], groups: vec![], shades: vec![], stagger: stagger.unwrap_or(0.0), labels: vec![], lets: vec![], ids: vec![] };
         self.names.clear();
         let mut root = style.clone();
         root.pen = style.pen;
@@ -691,7 +958,12 @@ impl Loader<'_> {
             };
             let live = alive.ok().flatten().filter(|l| !matches!(l, vector::Alive::Text { words: None, at: None, .. }));
             match made {
-                Ok(path) => out.pieces.push(Piece { path, fill, stroke, width, round, opacity: (see("fill-opacity"), see("stroke-opacity")), groups: chain.clone(), level, live, pen }),
+                Ok(path) => {
+                    if let Some(id) = own.get("id") {
+                        out.ids.push((format!("#{id}"), out.pieces.len()));
+                    }
+                    out.pieces.push(Piece { path, fill, stroke, width, round, opacity: (see("fill-opacity"), see("stroke-opacity")), groups: chain.clone(), level, live, pen })
+                }
                 Err(m) => self.fail("svg", place, m),
             }
         }
@@ -1131,7 +1403,7 @@ impl Loader<'_> {
         parents.push(me);
         let kid = self.nodes.len();
         let label = format!("{} \"{}\"", self.nodes[me].label, short(&text));
-        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, join: None });
+        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, join: None, depth: None, flight: None });
         self.texts.insert(kid, Draft { runs: vec![(0..text.len(), 0, 0)], text, spans: vec![Span { style, moves: vec![] }], stagger: vec![], split: false, count: None, fit: 0 });
         let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
         self.ids.push(leaf);
@@ -1171,13 +1443,14 @@ impl Loader<'_> {
         let mut parents = up.map_or(vec![], |u| self.nodes[u].parents.clone());
         parents.extend(up);
         let mut kind = Kind::Box;
-        if tag == "img" {
+        let moving = tag == "img" && e.value().attr("src").is_some_and(|s| s.to_ascii_lowercase().ends_with(".gif"));
+        if tag == "img" && !moving {
             let src = e.value().attr("src").unwrap_or("");
             let (p, t) = self.image(src, &label)?;
             kind = Kind::Image(p, t);
         }
-        if tag == "video" {
-            kind = Kind::Clip(self.clip(e, &label)?);
+        if tag == "video" || moving {
+            kind = Kind::Clip(self.clip(e, &label, moving)?);
         }
         if tag == "lottie" {
             let src = e.value().attr("src").unwrap_or("");
@@ -1225,7 +1498,23 @@ impl Loader<'_> {
             (lay.size, lay.min_size, lay.max_size, lay.margin) = (fill.size, fill.min_size, fill.max_size, fill.margin);
         }
         let quiet = e.value().attr("decorative").is_some() || up.is_some_and(|u| self.nodes[u].quiet);
-        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, join: e.value().attr("join").map(str::to_string) });
+        let depth = match e.value().attr("depth").map(str::parse::<f64>) {
+            None => (label == ".pf-caps").then_some(0.0),
+            Some(Ok(d)) if (0.0..=3.0).contains(&d) => Some(d),
+            Some(_) => {
+                self.fail("attribute", &label, "depth must be a number from 0 to 3. 0 stays fixed on the screen, 1 moves with the camera, less is far away, more is near");
+                None
+            }
+        };
+        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, join: e.value().attr("join").map(str::to_string), depth, flight: None });
+        if let Some(p) = e.value().attr("path") {
+            let own = |k: &str| e.value().attr(k).map(str::to_string);
+            self.flights.push((me, p.to_string(), at, [own("time"), own("ease"), own("arc")], e.value().attr("turn").is_some(), e.value().attr("loop").is_some()));
+        }
+        if let Some(id) = e.value().id() {
+            self.named.push((format!("#{id}"), me));
+        }
+        e.value().classes().for_each(|c| self.named.push((format!(".{c}"), me)));
         let id = self.tree.new_leaf_with_context(lay, me).ok()?;
         self.ids.push(id);
         let split = e.value().attr("split").is_some();
@@ -1236,7 +1525,7 @@ impl Loader<'_> {
             let d = self.draft(e, &inner, moves.clone(), &label, at);
             let kid = self.nodes.len();
             let label = format!("{label} \"{}\"", short(&d.text));
-            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, join: None });
+            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, join: None, depth: None, flight: None });
             self.texts.insert(kid, d);
             let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
             self.ids.push(leaf);
@@ -1562,12 +1851,36 @@ pub fn inside(dir: &Path, src: &str) -> Result<PathBuf, String> {
     Ok(file)
 }
 
+pub static VALUES: std::sync::RwLock<Vec<(String, String)>> = std::sync::RwLock::new(vec![]);
+
+fn filled(src: &str) -> Result<String, String> {
+    let given = VALUES.read().map_err(|_| "values")?;
+    let (mut out, mut rest) = (String::with_capacity(src.len()), src);
+    while let Some(i) = rest.find("{{") {
+        let Some(j) = rest[i..].find("}}").map(|j| i + j) else { break };
+        let inner = &rest[i + 2..j];
+        let (name, default) = inner.split_once('|').map_or((inner.trim(), None), |(n, d)| (n.trim(), Some(d.trim())));
+        if name.is_empty() || name.len() > 40 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') || name.starts_with(|c: char| c.is_ascii_digit()) {
+            out += &rest[..i + 2];
+            rest = &rest[i + 2..];
+            continue;
+        }
+        let value = given.iter().rev().find(|v| v.0.eq_ignore_ascii_case(name)).map(|v| v.1.as_str()).filter(|v| !v.trim().is_empty()).or(default).ok_or(format!("this film needs a value for {{{{{name}}}}}. Give --set {name}=\"...\", or --data with a column called {name}, or write a fallback: {{{{{name} | fallback}}}}"))?;
+        out += &rest[..i];
+        out += &value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+        rest = &rest[j + 2..];
+    }
+    Ok(out + rest)
+}
+
 pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem>), String> {
     let src = std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
-    let src = src.replace("\r\n", "\n");
+    let src = filled(&src.replace("\r\n", "\n"))?;
     let mut bad = vec![];
     let src = reshape(&src, shape);
     let wide = src.contains("data-shape=\"wide\"");
+    let heard: formula::Heard = Default::default();
+    formula::HEARD.set(Some((0.0, heard.clone())));
     let src = crate::formula::repeat(&formula::tidy(&src), &Names::new(), &mut 20_000_000)?;
     let src = crate::parts::expand(&src, &mut bad, &mut 0, wide);
     let src = close_tags(&crate::icons::expand(&src));
@@ -1613,6 +1926,9 @@ pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem
         names: Names::new(),
         scene: (0.0, 0.0),
         cues: vec![],
+        named: vec![],
+        before: vec![],
+        flights: vec![],
     };
     bad.into_iter().for_each(|(p, m)| l.fail("part", p, m));
     for s in dom.select(&pick("style")?) {
@@ -1663,23 +1979,54 @@ pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem
                 3.0
             }
         };
-        let (mut enter, mut over) = (Enter::Cut, 0.0);
+        let (mut enter, mut over, mut way, mut tint, mut from, mut spot) = (Enter::Cut, 0.0, (-1.0, 0.0), None, None::<String>, None);
         if let Some(v) = e.value().attr("enter") {
             let mut p = v.split_whitespace();
             enter = match p.next() {
                 Some("fade") => Enter::Fade,
                 Some("push") => Enter::Push,
+                Some("slide") => Enter::Slide,
                 Some("lift") => Enter::Lift,
                 Some("zoom") => Enter::Zoom,
                 Some("wipe") => Enter::Wipe,
                 Some("open") => Enter::Open,
+                Some("close") => Enter::Close,
+                Some("flip") => Enter::Flip,
+                Some("clock") => Enter::Clock,
+                Some("blinds") => Enter::Blinds,
+                Some("flash") => Enter::Flash,
+                Some("blur") => Enter::Blur,
+                Some("glitch") => Enter::Glitch,
+                Some("split") => Enter::Split,
+                Some("ripple") => Enter::Ripple,
+                Some("whip") => Enter::Whip,
+                Some("dissolve") => Enter::Dissolve,
                 Some("cut") => Enter::Cut,
                 _ => {
-                    l.fail("attribute", &name, format!("enter=\"{v}\" is not supported. Use cut, fade, push, lift, zoom, wipe or open"));
+                    l.fail("attribute", &name, format!("enter=\"{v}\" is not supported. Use {CHANGES}"));
                     Enter::Cut
                 }
             };
-            over = p.next().and_then(|t| seconds(t).ok()).unwrap_or(0.5);
+            over = 0.5;
+            let mut place = vec![];
+            for x in p {
+                match x {
+                    "left" => way = (-1.0, 0.0),
+                    "right" => way = (1.0, 0.0),
+                    "up" => way = (0.0, -1.0),
+                    "down" => way = (0.0, 1.0),
+                    x if x.ends_with('s') && seconds(x).is_ok() => over = seconds(x).unwrap_or(0.5),
+                    x if x.strip_suffix('%').is_some_and(|n| n.parse::<f64>().is_ok()) => place.push(x.trim_end_matches('%').parse::<f64>().unwrap_or(50.0)),
+                    x if enter != Enter::Flash && (x.starts_with('#') || x.starts_with('.')) => from = Some(x.to_string()),
+                    x => match style::color(x) {
+                        Ok(c) if enter == Enter::Flash => tint = Some(c),
+                        _ => l.fail("attribute", &name, format!("enter=\"{v}\": \"{x}\" is not understood. After the name come a time like 0.5s, a direction (left, right, up, down), a place (#id or \"50% 30%\") for open, close and zoom, or a colour for flash")),
+                    },
+                }
+            }
+            if place.len() == 2 {
+                spot = Some((l.w * place[0] / 100.0, l.h * place[1] / 100.0));
+            }
             let before = scenes.last().map_or(0.0, |s| s.dur);
             if enter == Enter::Cut || i == 0 {
                 (enter, over) = (Enter::Cut, 0.0);
@@ -1689,6 +2036,7 @@ pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem
             }
         }
         l.scene = (l.total - over, dur);
+        formula::HEARD.set(Some((l.scene.0, heard.clone())));
         for (from, s) in &turns {
             let start = l.scene.0 + from;
             let tag = std::fs::read(&s.wav).map_or(0, |b| hash(&b));
@@ -1701,6 +2049,8 @@ pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem
             l.fail("voice", &name, format!("the voice lasts {mouth:.1} s but the scene only {dur:.1} s. Use duration=\"voice\", or say less"));
         }
         (l.nodes, l.ids, l.tree) = (vec![], vec![], TaffyTree::new());
+        l.named.clear();
+        l.flights.clear();
         l.texts.clear();
         l.tree.disable_rounding();
         let Some(top) = l.add(e, &base, None, name.clone()) else { continue };
@@ -1798,7 +2148,17 @@ pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem
         }
         let start = l.total - over;
         l.total = start + dur;
-        scenes.push(Scene { id: name, start, dur, enter, over, nodes: std::mem::take(&mut l.nodes) });
+        l.fly();
+        let (drift, looks) = l.camera(e, &name, dur);
+        let here: Vec<(String, Rect)> = l.named.iter().map(|n| (n.0.clone(), l.nodes[n.1].rect)).collect();
+        if let Some(f) = from {
+            match l.before.iter().chain(&here).find(|n| n.0 == f) {
+                Some(n) => spot = Some((n.1.center().x, n.1.center().y)),
+                None => l.fail("attribute", &name, format!("enter: \"{f}\" is not an element of this scene or the one before")),
+            }
+        }
+        l.before = here;
+        scenes.push(Scene { id: name, start, dur, enter, over, nodes: std::mem::take(&mut l.nodes), drift, looks, way, spot, tint });
     }
     if scenes.is_empty() {
         return Err("the film has no <scene>".into());
@@ -1808,6 +2168,13 @@ pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem
             "audio" | "sound" => l.hear(e, 0.0, l.total),
             "voice" => l.fail("voice", "film", "a <voice> must sit inside the <scene> where it is heard"),
             _ => {}
+        }
+    }
+    formula::HEARD.set(None);
+    if std::sync::Arc::strong_count(&heard) > 1 {
+        match sound::bands(&l.cues, l.total, &cache) {
+            Ok(v) => drop(heard.set(v)),
+            Err(m) => l.problems.push(Problem { error: true, code: "sound", text: format!("loud(), bass(), mid() and high() need the sound of the film: {m}"), place: "film".into(), time: None }),
         }
     }
     let mut film = Film { w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, grain, clear };

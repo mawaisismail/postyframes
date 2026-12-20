@@ -43,6 +43,8 @@ pub enum Ease {
     Linear,
     Bezier(f64, f64, f64, f64),
     Spring,
+    Bounce,
+    Elastic,
 }
 
 impl Ease {
@@ -53,6 +55,13 @@ impl Ease {
             Ease::Linear => x,
             Ease::Spring if x >= 1.0 => 1.0,
             Ease::Spring => 1.0 - (-7.5 * x).exp() * ((10.0 * x).cos() + 0.75 * (10.0 * x).sin()),
+            Ease::Bounce | Ease::Elastic if x >= 1.0 => 1.0,
+            Ease::Elastic => 1.0 + 2f64.powf(-10.0 * x) * ((x * 10.0 - 0.75) * std::f64::consts::TAU / 3.0).sin(),
+            Ease::Bounce => {
+                let (n, d) = (7.5625, 2.75);
+                let part = |x: f64, add: f64| n * x * x + add;
+                if x < 1.0 / d { part(x, 0.0) } else if x < 2.0 / d { part(x - 1.5 / d, 0.75) } else if x < 2.5 / d { part(x - 2.25 / d, 0.9375) } else { part(x - 2.625 / d, 0.984375) }
+            }
             Ease::Bezier(a, b, c, d) => {
                 let f = |p: f64, q: f64, t: f64| 3.0 * p * t * (1.0 - t).powi(2) + 3.0 * q * t * t * (1.0 - t) + t.powi(3);
                 let (mut lo, mut hi) = (0.0, 1.0);
@@ -104,6 +113,8 @@ pub struct Style {
     pub opacity: f64,
     pub blur: f64,
     pub glow: Vec<([f64; 3], Color)>,
+    pub frost: f64,
+    pub blend: Option<vello_cpu::peniko::Mix>,
     pub cut: Option<Cut>,
     pub draw: f64,
     pub pen: Pen,
@@ -143,6 +154,8 @@ impl Style {
             opacity: 1.0,
             blur: 0.0,
             glow: vec![],
+            frost: 0.0,
+            blend: None,
             cut: None,
             draw: 1.0,
             pen: Pen::default(),
@@ -180,6 +193,8 @@ impl Style {
             opacity: 1.0,
             blur: 0.0,
             glow: vec![],
+            frost: 0.0,
+            blend: None,
             cut: None,
             draw: 1.0,
             pen: Pen::default(),
@@ -420,6 +435,10 @@ pub fn ease(s: &str) -> Option<Ease> {
         "soft" => Ease::Bezier(0.16, 1.0, 0.3, 1.0),
         "snap" => Ease::Bezier(0.6, 0.0, 0.1, 1.0),
         "spring" => Ease::Spring,
+        "bounce" => Ease::Bounce,
+        "elastic" => Ease::Elastic,
+        "overshoot" => Ease::Bezier(0.34, 1.56, 0.64, 1.0),
+        "anticipate" => Ease::Bezier(0.36, 0.0, 0.66, -0.56),
         s => {
             let v: Vec<f64> = split_top(args(s, "cubic-bezier")?, ',').iter().filter_map(|x| x.parse().ok()).collect();
             match v[..] {
@@ -466,7 +485,11 @@ fn animation(v: &str) -> Result<Vec<Anim>, String> {
                 a.after = true;
                 a.before = a.name != "leave";
                 if !eased {
-                    a.ease = Ease::Bezier(0.16, 1.0, 0.3, 1.0);
+                    a.ease = match a.name.as_str() {
+                        "spin" | "shake" | "wobble" | "drift" | "type" => Ease::Linear,
+                        "swing" => Ease::Bezier(0.42, 0.0, 0.58, 1.0),
+                        _ => Ease::Bezier(0.16, 1.0, 0.3, 1.0),
+                    };
                 }
             }
             Ok(a)
@@ -746,6 +769,35 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
             s.anims.iter_mut().for_each(|a| a.dur = d);
         }
         "filter" => (s.blur, s.glow) = filter(v, u)?,
+        "backdrop-filter" => {
+            s.frost = match (v, args(v, "blur")) {
+                ("none", _) => 0.0,
+                (_, Some(a)) if v.trim_end().ends_with(')') && v.matches('(').count() == 1 => u.px(a)?.clamp(0.0, 200.0),
+                _ => return Err(format!("backdrop-filter: {v} is not supported. Use blur(), like backdrop-filter: blur(24px)")),
+            }
+        }
+        "mix-blend-mode" => {
+            use vello_cpu::peniko::Mix;
+            s.blend = Some(match v {
+                "normal" => Mix::Normal,
+                "multiply" => Mix::Multiply,
+                "screen" => Mix::Screen,
+                "overlay" => Mix::Overlay,
+                "darken" => Mix::Darken,
+                "lighten" => Mix::Lighten,
+                "color-dodge" => Mix::ColorDodge,
+                "color-burn" => Mix::ColorBurn,
+                "hard-light" => Mix::HardLight,
+                "soft-light" => Mix::SoftLight,
+                "difference" => Mix::Difference,
+                "exclusion" => Mix::Exclusion,
+                "hue" => Mix::Hue,
+                "saturation" => Mix::Saturation,
+                "color" => Mix::Color,
+                "luminosity" => Mix::Luminosity,
+                _ => return Err(format!("mix-blend-mode: {v} is not supported. Use multiply, screen, overlay, darken, lighten, color-dodge, color-burn, hard-light, soft-light, difference, exclusion, hue, saturation, color or luminosity")),
+            }).filter(|m| *m != Mix::Normal);
+        }
         "clip-path" => s.cut = cut(v, u)?,
         "fill" | "stroke" => {
             let ink = match v {
@@ -758,7 +810,6 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
         "stroke-width" => s.pen.width = Some(number(v.trim_end_matches("px"))?),
         "stroke-linecap" | "stroke-linejoin" => s.pen.round = Some(v == "round"),
         "draw" => s.draw = number(v)?.clamp(0.0, 1.0),
-        "backdrop-filter" => return Err("backdrop-filter is not supported. Use a half clear background colour".into()),
         "transition" => return Err("transition does nothing in a film. Use animation".into()),
         _ => return Err(format!("\"{name}\" is not supported")),
     }

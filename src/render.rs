@@ -111,7 +111,10 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         .collect();
     let (made, drawn) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(cores).build().map_err(|e| e.to_string())?;
+    let lanes = cores.div_ceil(2);
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(lanes).build().map_err(|e| e.to_string())?;
+    let hands = rayon::ThreadPoolBuilder::new().num_threads(cores).build().map_err(|e| e.to_string())?;
+    let enc_threads = if cores >= 4 { "4" } else { "2" };
     let size = format!("{}x{}", film.w, film.h);
     let rate = fps.to_string();
     let quality: &[&str] = if set.draft { &["-preset", "ultrafast", "-crf", "20"] } else { &["-preset", "veryfast", "-crf", "16"] };
@@ -131,15 +134,15 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                 let name = part.to_string_lossy().to_string();
                 let mut enc = ffmpeg(&["-f", "rawvideo", "-pix_fmt", input, "-s", &size, "-r", &rate, "-i", "-"])
                     .args(&coding)
-                    .args(["-threads", "2", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", &name])
+                    .args(["-threads", enc_threads, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", &name])
                     .stdin(Stdio::piped())
                     .spawn()
                     .map_err(|_| "ffmpeg was not found. Install it to make video files".to_string())?;
                 let mut pipe = enc.stdin.take().ok_or("ffmpeg did not start")?;
                 let jobs: Vec<(usize, usize)> = frames.iter().enumerate().filter(|(k, key)| *k == 0 || frames[k - 1] != **key).map(|(k, key)| (k, key.1)).collect();
                 for group in jobs.chunks(6) {
-                    let images: Vec<Vec<u8>> = group.par_iter().with_max_len(1).map(|&(k, n)| CANVAS.with_borrow_mut(|c| c.get_or_insert_with(|| Canvas::new(film)).average(film, (a + k) as f64 / fps as f64, n, open)))
-                        .map(|rgba| if input == "rgba" { straight(rgba) } else { yuv(&rgba, film.w as usize, film.h as usize) }).collect();
+                    let images: Vec<Vec<u8>> = hands.install(|| group.par_iter().with_max_len(1).map(|&(k, n)| CANVAS.with_borrow_mut(|c| c.get_or_insert_with(|| Canvas::new(film)).average(film, (a + k) as f64 / fps as f64, n, open)))
+                        .map(|rgba| if input == "rgba" { straight(rgba) } else { yuv(&rgba, film.w as usize, film.h as usize) }).collect());
                     for (&(k, _), image) in group.iter().zip(&images) {
                         let same = frames[k..].iter().take_while(|x| **x == frames[k]).count();
                         for _ in 0..same {

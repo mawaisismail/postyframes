@@ -125,6 +125,7 @@ pub struct Drawing {
     pub stagger: f64,
     pub labels: Vec<(String, f64)>,
     pub lets: Vec<Expr>,
+    pub ids: Vec<(String, usize)>,
 }
 
 impl Drawing {

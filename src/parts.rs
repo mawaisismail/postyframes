@@ -18,6 +18,8 @@ pub const LIST: &str = "Parts: one line of code, already drawn and moving. Use t
   <dial value=\"90\" unit=\"days\" label=\"it counts for\"/>  a round scale that lights up step by step. names=\"Jan | Feb | ...\" labels up to 12
   <share value=\"30%\" n=\"12\" names=\"Jan | Feb\"/>       a row of columns, the same part of each is yours
   <goal from=\"$0\" to=\"$50\" label=\"Your balance\"/>    a card whose total fills up, then turns into the accent
+  <burst at=\"2s\"/>                                 confetti that flies out from the middle and leaves it clear. n, hole=\"30\", colors=\"#f00, #fc0\"
+  <meter/>                                          bars that follow the film's sound. look=\"wave\" or \"ring\", of=\"bass\"
   <swarm n=\"120\" bad=\"20\" out=\"2s\"/>                 a field of marks around an empty middle, the bad ones are thrown out
   <phone> ... </phone>   <browser title=\"harbor.app\"> ... </browser>   frames that hold your own HTML
   <row> left side <next/> right side </row>          side by side in a wide film, stacked in a tall one
@@ -28,7 +30,7 @@ All take at=\"1.2s\" (or words of the voice), and style. font-size in style make
 Colours come from variables on film or scene: --accent, --on (text on the accent), --card, --card-ink, --soft, --round.
 ";
 
-const NAMES: [&str; 22] = ["funnel", "dial", "share", "goal", "swarm", "bars", "levels", "ring", "trend", "crowd", "steps", "ticks", "reorder", "chat", "price", "stars", "week", "phone", "browser", "backdrop", "ending", "row"];
+const NAMES: [&str; 24] = ["burst", "meter", "funnel", "dial", "share", "goal", "swarm", "bars", "levels", "ring", "trend", "crowd", "steps", "ticks", "reorder", "chat", "price", "stars", "week", "phone", "browser", "backdrop", "ending", "row"];
 
 const ACCENT: &str = "var(--accent, #5b4bff)";
 const ON: &str = "var(--on, #ffffff)";
@@ -313,6 +315,52 @@ impl<'a> Part<'a> {
         Ok(self.root("font-size: 34fu; display: flex; flex-direction: column; align-items: center; align-self: center; gap: 0.06em", &inner))
     }
 
+    fn burst(&self) -> Result<String, String> {
+        let n = self.get("n").and_then(amount).unwrap_or(48.0).clamp(6.0, 160.0) as usize;
+        let hole = self.secs("hole", 30.0)?.clamp(0.0, 80.0);
+        let colours: Vec<&str> = self.get("colors").map_or(vec!["var(--accent, inherit)", "inherit"], |c| c.split(',').map(str::trim).filter(|c| !c.is_empty()).collect());
+        let at = self.get("at").unwrap_or("0s");
+        let (mut css, mut all) = (String::new(), String::new());
+        for i in 0..n {
+            let r = |k: usize| (((i * 7 + k * 13) as f64 * 12.9898).sin() * 43758.5453).rem_euclid(1.0);
+            let a = (i as f64 + r(1) * 0.8) / n as f64 * std::f64::consts::TAU;
+            let far = hole + 28.0 + r(2) * 62.0;
+            let (x0, y0, x1, y1) = (a.cos() * hole * 1.5, a.sin() * hole * 0.7, a.cos() * far * 1.15, a.sin() * far * 1.5);
+            let turn = (r(3) - 0.5) * 900.0;
+            let name = format!("pf-burst{}-{i}", self.n);
+            css += &format!("@keyframes {name} {{ 0% {{ opacity: 0; transform: translate({x0:.1}px, {y0:.1}px) rotate(0deg) scale(0.3) }} 8% {{ opacity: 1 }} 45% {{ opacity: 1; transform: translate({x1:.1}px, {y1:.1}px) rotate({:.0}deg) scale(1) }} 100% {{ opacity: 0; transform: translate({:.1}px, {:.1}px) rotate({turn:.0}deg) scale(0.8) }} }} ", turn * 0.6, x1 * 1.06, y1 * 1.06 + 16.0 + r(4) * 22.0);
+            let shape = match i % 3 {
+                0 => "<rect x=\"-4.4\" y=\"-2.2\" width=\"8.8\" height=\"4.4\" rx=\"1\"",
+                1 => "<circle r=\"3\"",
+                _ => "<path d=\"M0 -5L1.4 -1.4L5 0L1.4 1.4L0 5L-1.4 1.4L-5 0L-1.4 -1.4Z\"",
+            };
+            all += &format!("<g style=\"color: {}\">{shape} fill=\"currentColor\" at=\"{at}\" style=\"animation: {name} {:.2}s cubic-bezier(0.1, 0.7, 0.3, 1) {:.2}s both\"/></g>", colours[i % colours.len()], 1.1 + r(5) * 0.6, r(6) * 0.12);
+        }
+        Ok(format!("<style>{css}</style>") + &self.root("position: absolute; inset: 0px", &format!("<svg decorative viewBox=\"-100 -100 200 200\" style=\"position: absolute; inset: 0px; width: 100%; height: 100%\"><g>{all}</g></svg>")))
+    }
+
+    fn meter(&self) -> Result<String, String> {
+        let n = self.get("n").and_then(amount).unwrap_or(24.0).clamp(3.0, 96.0) as usize;
+        let band = self.get("of").unwrap_or("loud");
+        if !["loud", "bass", "mid", "high"].contains(&band) {
+            return Err(format!("of=\"{band}\" is not a part of the sound. Use loud, bass, mid or high"));
+        }
+        let body = match self.get("look").unwrap_or("bars") {
+            "bars" => {
+                let mid = (n as f64 - 1.0) / 2.0;
+                let all: String = (0..n).map(|i| format!("<rect x=\"{}\" y=\"{{47 - 47*{band}(t - {d:.3})}}\" width=\"6\" height=\"{{6 + 94*{band}(t - {d:.3})}}\" rx=\"3\" fill=\"currentColor\"/>", i * 10 + 2, d = (i as f64 - mid).abs() * 0.035)).collect();
+                format!("<svg decorative viewBox=\"0 0 {} 100\" style=\"width: 100%; color: var(--accent, inherit)\">{all}</svg>", n * 10)
+            }
+            "wave" => format!("<svg decorative viewBox=\"0 0 400 100\" style=\"width: 100%; color: var(--accent, inherit)\"><curve u=\"0 1\" x=\"400*u\" y=\"50 + 44*{band}(t - abs(u - 0.5)*0.5)*sin(u*{n} + t*6)\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg>"),
+            "ring" => {
+                let all: String = (0..n).map(|i| format!("<g transform=\"rotate({:.2})\"><rect x=\"-3\" y=\"{{-60 - 38*{band}(t - {d:.3})}}\" width=\"6\" height=\"{{8 + 38*{band}(t - {d:.3})}}\" rx=\"3\" fill=\"currentColor\"/></g>", i as f64 * 360.0 / n as f64, d = (i % 6) as f64 * 0.03)).collect();
+                format!("<svg decorative viewBox=\"-100 -100 200 200\" style=\"width: 100%; color: var(--accent, inherit)\">{all}</svg>")
+            }
+            x => return Err(format!("look=\"{x}\" is not a look of meter. Use bars, wave or ring")),
+        };
+        Ok(self.root("width: 100%", &body))
+    }
+
     fn stars(&self) -> Result<String, String> {
         let n = self.get("n").and_then(amount).unwrap_or(5.0).clamp(0.0, 10.0) as usize;
         let of = self.get("of").and_then(amount).unwrap_or(n.max(5) as f64) as usize;
@@ -552,6 +600,8 @@ impl<'a> Part<'a> {
             "chat" => self.chat(),
             "price" => self.price(),
             "stars" => self.stars(),
+            "meter" => self.meter(),
+            "burst" => self.burst(),
             "week" => self.week(),
             "phone" => self.phone(),
             "browser" => self.browser(),
