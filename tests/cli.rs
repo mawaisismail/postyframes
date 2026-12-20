@@ -922,6 +922,20 @@ fn a_first_film_is_written_from_the_brief() {
 }
 
 #[test]
+fn an_empty_frame_at_a_scene_change_is_found() {
+    let d = temp("blank");
+    let f = d.join("f.html");
+    let film = |at: &str| format!(r##"<film width="400" height="400"><style>film {{ background: #102040; color: #ffffff }}</style><scene id="one" duration="2s"><div style="position: absolute; left: 50px; top: 50px; width: 300px; height: 300px; background: #f2a541; animation: spin 2s linear"></div></scene><scene id="two" duration="3s"><div {at} style="position: absolute; left: 50px; top: 50px; width: 300px; height: 300px; background: #19e3c1; animation: pop 0.4s"></div></scene></film>"##);
+    std::fs::write(&f, film(r#"at="1s""#)).unwrap();
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(text.contains("blank [two") && text.contains("completely empty"), "{text}");
+    std::fs::write(&f, film("").replace("animation: pop 0.4s", "animation: spin 3s linear")).unwrap();
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(!text.contains("blank ["), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_drawing_clips_and_dashes() {
     let d = temp("clip");
     let (f, png) = (d.join("f.html"), d.join("f.png"));

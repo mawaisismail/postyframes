@@ -106,8 +106,12 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         }
         all.sort_by(|a, b| (a.0 / 20.0).round().total_cmp(&(b.0 / 20.0).round()).then(a.1.total_cmp(&b.1)));
         let joined = format!(" {} ", all.iter().map(|a| a.2.as_str()).collect::<Vec<_>>().join(" "));
-        let tight = joined.replace(' ', "");
         for (i, k) in keys.iter().enumerate() {
+            let mut joined = joined.clone();
+            for o in keys.iter().filter(|o| o.len() > k.len() && format!(" {o} ").contains(&format!(" {k} "))) {
+                joined = joined.replace(&format!(" {o} "), "  ");
+            }
+            let tight = joined.replace(' ', "");
             if joined.contains(&format!(" {k} ")) || (k.len() >= 3 && tight.contains(&k.replace(' ', ""))) {
                 seen[i].0.get_or_insert(t);
                 seen[i].1 += step;

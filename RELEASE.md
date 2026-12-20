@@ -1,3 +1,5 @@
+- v0.5.3: `check` reports a completely empty frame at a scene change as an error. A short word that is part of a longer phrase of the brief is no longer counted as shown too early.
+
 Cheaper for an agent to use.
 
 - **`still` writes a 960 px picture** by default: enough to judge a frame, at about a third of the cost for an agent that reads it. `--big` gives every pixel.

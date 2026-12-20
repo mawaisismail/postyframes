@@ -270,6 +270,19 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>) -> Result<Option<
             .par_iter()
             .map_init(|| draw::Canvas::new(&film), |c, t| image::RgbaImage::from_raw(film.w as u32, film.h as u32, render::over_grey(c.average(&film, *t, 1, 0.0))).map_or(1.0, |i| used(&i)))
             .collect();
+        let seams: Vec<(f64, &str)> = film.scenes.iter().skip(1).flat_map(|s| [-0.1, 0.0, 0.1, 0.2, 0.3].map(|d| (s.start + d, s.id.as_str()))).filter(|x| x.0 > 0.3 && x.0 < film.dur - 0.2).collect();
+        let bare: Vec<f64> = seams
+            .par_iter()
+            .map_init(|| draw::Canvas::new(&film), |c, x| image::RgbaImage::from_raw(film.w as u32, film.h as u32, render::over_grey(c.average(&film, x.0, 1, 0.0))).map_or(1.0, |i| used(&i)))
+            .collect();
+        let mut told: Vec<&str> = vec![];
+        for ((t, id), _) in seams.iter().zip(&bare).filter(|x| *x.1 < 0.02) {
+            if !told.contains(id) {
+                told.push(id);
+                let text = format!("the frame is completely empty at {t:.1} s, where {id} begins. Have its main thing there from its first frame, or keep the picture before it until the next has arrived");
+                list.push(Problem { error: true, code: "blank", text, place: id.to_string(), time: Some((*t, *t)) });
+            }
+        }
         let mut spans: Vec<(f64, f64, f64)> = vec![];
         for (t, f) in at.iter().zip(&fill).filter(|x| *x.1 < 0.2) {
             match spans.last_mut() {
