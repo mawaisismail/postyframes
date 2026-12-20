@@ -794,7 +794,7 @@ fn a_film_becomes_a_page_the_browser_draws() {
     let f = d.join("f.html");
     std::fs::create_dir_all(d.join("art")).unwrap();
     image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 60, 30, 255])).save(d.join("art/p.png")).unwrap();
-    std::fs::write(&f, r##"<film width="320" height="180" fps="30"><style>film { background: #fff }</style><scene duration="1s"><img src="art/p.png" style="width: 60px"/><h1 style="animation: pop 0.5s">{{name|Hello}}</h1></scene></film>"##).unwrap();
+    std::fs::write(&f, r##"<film width="320" height="180" fps="30"><style>film { background: #fff }</style><scene duration="1s"><img src="art/p.png" style="width: 60px"/><h1 sound="pop" style="animation: pop 0.5s">{{name|Hello}}</h1></scene></film>"##).unwrap();
     let to = d.join("web");
     let (code, text) = run(&["embed", f.to_str().unwrap(), "--live", "--set", "name=Ada", "-o", to.to_str().unwrap()]);
     let engine = std::path::Path::new(env!("CARGO_BIN_EXE_postyframes")).parent().unwrap().join("../wasm32-unknown-unknown/release/postyframes_web.wasm");
@@ -805,7 +805,8 @@ fn a_film_becomes_a_page_the_browser_draws() {
     }
     assert_eq!(code, 0, "{text}");
     let page = std::fs::read_to_string(to.join("index.html")).unwrap();
-    assert!(page.contains(r#"files: ["art/p.png"]"#) && page.contains("fps: 30, dur: 1") && !page.contains("__") && !page.contains("<video"), "{page}");
+    assert!(page.contains(r#"files: ["art/p.png"]"#) && page.contains("fps: 30, dur: 1") && page.contains("facts: false, sound: true") && !page.contains("__") && !page.contains("<video"), "{page}");
+    assert!(std::fs::metadata(to.join("sound.m4a")).unwrap().len() > 500);
     assert!(std::fs::read_to_string(to.join("film.html")).unwrap().contains(">Ada<"));
     assert!(to.join("art/p.png").is_file() && std::fs::read(to.join("postyframes.wasm")).unwrap().starts_with(b"\0asm") && std::fs::metadata(to.join("poster.jpg")).unwrap().len() > 500);
     assert!(text.contains("<iframe src=\"web/index.html\"") && !to.join("film.mp4").exists(), "{text}");

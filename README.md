@@ -16,7 +16,7 @@ postyframes embed  film.html --live -o folder
 postyframes preview film.html
 ```
 
-There is no browser inside. `render` needs `ffmpeg`. `embed` writes the video with a small web player (play, scrub, repeat, sound, full screen, keyboard) and prints the `<iframe>` line for your site. With `--live` there is no video file at all: the folder holds the film's source and the engine as one WebAssembly file (about 3 MB over the wire, fetched on the first play), and the browser draws every frame itself, sharp at any size. A 1080 × 1080 frame takes about 5 ms in Chrome on a laptop. Live films have no sound or video clips yet.
+There is no browser inside. `render` needs `ffmpeg`. `embed` writes the video with a small web player (play, scrub, repeat, sound, full screen, keyboard) and prints the `<iframe>` line for your site. With `--live` there is no video file at all: the folder holds the film's source and the engine as one WebAssembly file (about 3 MB over the wire, fetched on the first play), and the browser draws every frame itself, sharp at any size. A 1080 × 1080 frame takes about 5 ms in Chrome on a laptop. Sound plays from one small track beside it. Live films have no video clips yet.
 
 How to write a film: [GUIDE.md](GUIDE.md), or `postyframes guide`.
 

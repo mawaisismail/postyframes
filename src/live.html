@@ -34,13 +34,17 @@
     <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position">
     <time id="clock">0:00 / 0:00</time>
     <button id="loop" aria-label="Repeat" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg></button>
+    <button id="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
     <button id="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></svg></button>
   </div>
 </div>
 <script>
   const q = (id) => document.getElementById(id);
   const c = q("c"), box = q("pf"), seek = q("seek"), clock = q("clock"), icon = q("icon"), g = c.getContext("2d");
-  const film = { w: __W__, h: __H__, fps: __FPS__, dur: __DUR__, files: __FILES__ };
+  const film = { w: __W__, h: __H__, fps: __FPS__, dur: __DUR__, files: __FILES__, facts: __FACTS__, sound: __SOUND__ };
+  const tune = film.sound ? new Audio("sound.m4a") : null;
+  q("sound").hidden = !tune;
+  if (!tune) q("sound").style.display = "none";
   const v = { paused: true, at: 0, loop: true, drawn: -1 };
   let engine = null, opening = null, last = 0;
   const show = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
@@ -58,6 +62,11 @@
       x.pf_free(a, n.length);
       x.pf_free(b, d.length);
     });
+    if (film.facts) {
+      const known = new Uint8Array(await fetch("sound.json").then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error("sound.json is missing"))))), k = put(known);
+      x.pf_facts(k, known.length);
+      x.pf_free(k, known.length);
+    }
     const src = new Uint8Array(got[1]), at = put(src), ok = x.pf_load(at, src.length);
     x.pf_free(at, src.length);
     if (!ok) throw new Error(new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.pf_text(), x.pf_text_len())));
@@ -82,11 +91,12 @@
   };
   const tick = (now) => {
     if (v.paused) return;
-    v.at += Math.min((now - last) / 1000, 0.25);
+    const live = tune && !tune.paused && !tune.ended;
+    v.at = live ? tune.currentTime : v.at + Math.min((now - last) / 1000, 0.25);
     last = now;
-    if (v.at >= film.dur) {
-      if (v.loop) v.at %= film.dur;
-      else { v.at = film.dur - 1 / film.fps; v.paused = true; state(); }
+    if (v.at >= film.dur || (tune && tune.ended)) {
+      if (v.loop) { v.at = tune ? 0 : v.at % film.dur; if (tune) { tune.currentTime = 0; tune.play().catch(() => {}); } }
+      else { v.at = film.dur - 1 / film.fps; v.paused = true; if (tune) tune.pause(); state(); }
     }
     draw();
     paint();
@@ -94,14 +104,16 @@
   };
   const go = (t) => {
     v.at = Math.max(0, Math.min(film.dur - 1 / film.fps, t));
+    if (tune) tune.currentTime = v.at;
     paint();
     open().then(draw, () => {});
   };
   const toggle = () => {
-    if (!v.paused) { v.paused = true; state(); return; }
+    if (!v.paused) { v.paused = true; if (tune) tune.pause(); state(); return; }
     open().then(() => {
       if (v.at >= film.dur - 1.5 / film.fps) v.at = 0;
       v.paused = false;
+      if (tune) { tune.currentTime = v.at; tune.play().catch(() => { tune.muted = true; q("sound").setAttribute("aria-pressed", "false"); tune.play().catch(() => {}); }); }
       last = performance.now();
       state();
       requestAnimationFrame(tick);
@@ -114,6 +126,11 @@
     v.loop = !v.loop;
     e.currentTarget.setAttribute("aria-pressed", v.loop);
   });
+  q("sound").addEventListener("click", (e) => {
+    if (!tune) return;
+    tune.muted = !tune.muted;
+    e.currentTarget.setAttribute("aria-pressed", !tune.muted);
+  });
   q("full").addEventListener("click", () => (document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen && box.requestFullscreen()));
   document.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
@@ -123,7 +140,10 @@
   });
   document.addEventListener("visibilitychange", () => { last = performance.now(); });
   paint();
-  if (new URLSearchParams(location.search).has("autoplay")) toggle();
+  if (new URLSearchParams(location.search).has("autoplay")) {
+    if (tune) { tune.muted = true; q("sound").setAttribute("aria-pressed", "false"); }
+    toggle();
+  }
 </script>
 </body>
 </html>

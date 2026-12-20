@@ -524,9 +524,10 @@ fn run() -> Result<bool, String> {
             if a.live {
                 let files = film::TAKEN.with_borrow(|t| t.clone());
                 let src = film::source(Path::new(file), a.size)?;
-                if !film.cues.is_empty() || src.contains("<video") || film.clear {
-                    return Err("a live player draws the film in the browser, and it has no sound, video clips or see-through ground yet. Leave --live away for this film".into());
+                if src.contains("<video") || film.clear {
+                    return Err("a live player draws the film in the browser, and it has no video clips or see-through ground yet. Leave --live away for this film".into());
                 }
+                let facts = sound::KEPT.with_borrow(|k| k.clone());
                 let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
                 let engine = [exe.join("postyframes.wasm"), exe.join("../wasm32-unknown-unknown/release/postyframes_web.wasm")].into_iter().find(|p| p.is_file()).ok_or("postyframes.wasm was not found beside the postyframes program. It comes in the same download")?;
                 let home = Path::new(file).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -541,10 +542,19 @@ fn run() -> Result<bool, String> {
                 }
                 std::fs::copy(&engine, dir.join("postyframes.wasm")).map_err(|e| format!("can't copy the engine: {e}"))?;
                 std::fs::write(dir.join("film.html"), src).map_err(|e| format!("can't write the film: {e}"))?;
+                if !facts.is_empty() {
+                    std::fs::write(dir.join("sound.json"), json!(facts).to_string()).map_err(|e| format!("can't write the sound facts: {e}"))?;
+                }
+                if !film.cues.is_empty() {
+                    let cache = home.join(".postyframes");
+                    std::fs::create_dir_all(&cache).map_err(|e| format!("can't make {}: {e}", cache.display()))?;
+                    let track = sound::track(&film.cues, film.dur, &cache)?;
+                    std::fs::copy(&track, dir.join("sound.m4a")).map_err(|e| format!("can't copy the sound: {e}"))?;
+                }
                 let px = render::over_grey(draw::Canvas::new(&film).average(&film, (film.dur * 0.6).min(film.dur - 0.01), 1, 0.0));
                 let poster = image::RgbaImage::from_raw(film.w as u32, film.h as u32, px).ok_or("the picture could not be made")?;
                 image::DynamicImage::ImageRgba8(poster).to_rgb8().save(dir.join("poster.jpg")).map_err(|e| format!("can't write the poster: {e}"))?;
-                let page = include_str!("live.html").replace("__TITLE__", &title).replace("__W__", &film.w.to_string()).replace("__H__", &film.h.to_string()).replace("__FPS__", &film.fps.to_string()).replace("__DUR__", &film.dur.to_string()).replace("__POSTER__", "poster.jpg").replace("__FILES__", &json!(names).to_string());
+                let page = include_str!("live.html").replace("__TITLE__", &title).replace("__W__", &film.w.to_string()).replace("__H__", &film.h.to_string()).replace("__FPS__", &film.fps.to_string()).replace("__DUR__", &film.dur.to_string()).replace("__POSTER__", "poster.jpg").replace("__FILES__", &json!(names).to_string()).replace("__FACTS__", &(!facts.is_empty()).to_string()).replace("__SOUND__", &(!film.cues.is_empty()).to_string());
                 std::fs::write(dir.join("index.html"), page).map_err(|e| format!("can't write the page: {e}"))?;
                 let weight: u64 = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter_map(|f| f.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum();
                 println!("{}  the live player: the film is drawn in the browser from film.html, with no video file ({:.1} MB in the folder, the engine is fetched on the first play). Put the folder on your site, then:", dir.join("index.html").display(), weight as f64 / 1e6);

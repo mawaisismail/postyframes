@@ -1,5 +1,6 @@
 use crate::film::inside;
 use crate::film::hash;
+use serde_json::{Value, json};
 use std::{
     f64::consts::TAU,
     fs,
@@ -46,22 +47,93 @@ fn read(json: &Path, wav: PathBuf) -> Result<Speech, String> {
     Ok(Speech { wav, words, length })
 }
 
-pub const MEDIA: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,wav,mp3,ogg,flac,aac,aiff";
+thread_local! {
+    pub static TOLD: std::cell::RefCell<Option<std::collections::VecDeque<Value>>> = const { std::cell::RefCell::new(None) };
+    pub static KEPT: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
-pub fn own(dir: &Path, src: &str, words: Option<&str>) -> Result<Speech, String> {
-    let wav = inside(dir, src).map_err(|m| format!("the recording {m}"))?;
-    match words {
-        Some(w) => read(&inside(dir, w).map_err(|m| format!("the word list {m}"))?, wav),
-        None => Ok(Speech { length: length(&wav)?, wav, words: vec![] }),
+fn known<T>(make: impl FnOnce() -> Result<T, String>, out: impl Fn(&T) -> Value, back: impl Fn(&Value) -> Option<T>) -> Result<T, String> {
+    if let Some(next) = TOLD.with_borrow_mut(|t| t.as_mut().map(|t| t.pop_front())) {
+        let v = next.ok_or("this film has sound, and what is known about its sound did not come along")?;
+        return match v["error"].as_str() {
+            Some(m) => Err(m.into()),
+            None => back(&v["ok"]).ok_or("what is known about this film's sound can't be read".into()),
+        };
     }
+    let made = make();
+    KEPT.with_borrow_mut(|k| k.push(match &made {
+        Ok(x) => json!({ "ok": out(x) }),
+        Err(m) => json!({ "error": m }),
+    }));
+    made
+}
+
+fn said(s: &Speech) -> Value {
+    json!({ "words": s.words, "length": s.length })
+}
+
+fn told(v: &Value) -> Option<Speech> {
+    let words: Option<Vec<_>> = v["words"].as_array()?.iter().map(|w| Some((w[0].as_str()?.to_string(), w[1].as_f64()?, w[2].as_f64()?))).collect();
+    Some(Speech { wav: PathBuf::new(), words: words?, length: v["length"].as_f64()? })
 }
 
 pub fn length(path: &Path) -> Result<f64, String> {
+    known(|| measure(path), |x| json!(x), Value::as_f64)
+}
+
+pub fn file(dir: &Path, src: &str) -> Result<(PathBuf, u64, f64), String> {
+    let found = known(
+        || {
+            let path = inside(dir, src).map_err(|m| format!("the sound {m}"))?;
+            let bytes = fs::read(&path).map_err(|_| format!("the sound \"{src}\" can't be read"))?;
+            Ok((path.clone(), hash(&bytes), measure(&path).unwrap_or(0.0)))
+        },
+        |x| json!([x.1.to_string(), x.2]),
+        |v| Some((dir.join(src), v[0].as_str()?.parse().ok()?, v[1].as_f64()?)),
+    )?;
+    Ok(found)
+}
+
+pub fn own(dir: &Path, src: &str, words: Option<&str>) -> Result<Speech, String> {
+    known(|| own_now(dir, src, words), said, told)
+}
+
+pub fn speak(cache: &Path, jobs: &[(String, String, f64)]) -> Result<Vec<Speech>, String> {
+    known(|| speak_now(cache, jobs), |x| json!(x.iter().map(said).collect::<Vec<_>>()), |v| v.as_array()?.iter().map(told).collect())
+}
+
+pub fn heard(dir: &Path, cache: &Path, src: &str) -> Result<Speech, String> {
+    known(|| heard_now(dir, cache, src), said, told)
+}
+
+pub fn words(dir: &Path, file: &str) -> Result<Speech, String> {
+    known(|| words_now(dir, file), said, told)
+}
+
+pub fn bands(cues: &[Cue], seconds: f64, cache: &Path) -> Result<Vec<[f32; 4]>, String> {
+    known(
+        || bands_now(cues, seconds, cache),
+        |x| json!(x),
+        |v| v.as_array()?.iter().map(|b| Some(std::array::from_fn(|i| b[i].as_f64().unwrap_or(0.0) as f32))).collect(),
+    )
+}
+
+pub const MEDIA: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,wav,mp3,ogg,flac,aac,aiff";
+
+fn own_now(dir: &Path, src: &str, words: Option<&str>) -> Result<Speech, String> {
+    let wav = inside(dir, src).map_err(|m| format!("the recording {m}"))?;
+    match words {
+        Some(w) => read(&inside(dir, w).map_err(|m| format!("the word list {m}"))?, wav),
+        None => Ok(Speech { length: measure(&wav)?, wav, words: vec![] }),
+    }
+}
+
+fn measure(path: &Path) -> Result<f64, String> {
     let out = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", MEDIA, "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(path).output().map_err(|_| "ffprobe was not found. It comes with ffmpeg")?;
     String::from_utf8_lossy(&out.stdout).trim().parse().map_err(|_| format!("{} is not a sound file", path.display()))
 }
 
-pub fn speak(cache: &Path, jobs: &[(String, String, f64)]) -> Result<Vec<Speech>, String> {
+fn speak_now(cache: &Path, jobs: &[(String, String, f64)]) -> Result<Vec<Speech>, String> {
     let dir = cache.join("voice");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let files: Vec<(PathBuf, PathBuf)> = jobs
@@ -113,15 +185,15 @@ pub fn hear(sound: &Path, json: &Path, tools: &Path, model: Option<&str>) -> Res
     read(json, sound.to_path_buf())
 }
 
-pub fn heard(dir: &Path, cache: &Path, src: &str) -> Result<Speech, String> {
+fn heard_now(dir: &Path, cache: &Path, src: &str) -> Result<Speech, String> {
     let file = inside(dir, src).map_err(|m| format!("the recording {m}"))?;
-    length(&file)?;
+    measure(&file)?;
     let tag = hash(&fs::read(&file).map_err(|e| e.to_string())?);
     let home = cache.join("voice");
     hear(&file, &home.join(format!("heard-{tag:016x}.json")), &home, None)
 }
 
-pub fn words(dir: &Path, file: &str) -> Result<Speech, String> {
+fn words_now(dir: &Path, file: &str) -> Result<Speech, String> {
     read(&inside(dir, file).map_err(|m| format!("the word list {m}"))?, PathBuf::new())
 }
 
@@ -327,7 +399,7 @@ pub fn mix(cues: &[Cue], seconds: f64) -> Result<Vec<[f32; 2]>, String> {
     Ok(out)
 }
 
-pub fn bands(cues: &[Cue], seconds: f64, cache: &Path) -> Result<Vec<[f32; 4]>, String> {
+fn bands_now(cues: &[Cue], seconds: f64, cache: &Path) -> Result<Vec<[f32; 4]>, String> {
     let file = cache.join(format!("heard-{:016x}.bin", hash(format!("1|{seconds}|{cues:?}").as_bytes())));
     if let Ok(b) = fs::read(&file) {
         return Ok(b.as_chunks::<16>().0.iter().map(|c| std::array::from_fn(|i| f32::from_le_bytes([c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]]))).collect());

@@ -654,24 +654,20 @@ impl Loader<'_> {
             return self.effect(e.value().attr("name").unwrap_or(""), start + at, g, &place);
         }
         let src = e.value().attr("src").unwrap_or("");
-        let path = match inside(self.dir, src) {
-            Ok(p) => p,
-            Err(m) => return self.fail("sound", &place, format!("the sound {m}")),
-        };
-        let bytes = match std::fs::read(&path) {
-            Ok(b) => b,
-            _ => return self.fail("sound", &place, format!("the sound \"{src}\" can't be read")),
+        let (path, tag, long) = match sound::file(self.dir, src) {
+            Ok(f) => f,
+            Err(m) => return self.fail("sound", &place, m),
         };
         let (at, skip) = (time(self, "start", 0.0), time(self, "skip", 0.0));
         let fade = (time(self, "fade-in", 0.0), time(self, "fade-out", 1.0));
         let repeat = e.value().attr("loop").is_some();
-        let long = sound::length(&path).unwrap_or(0.0) - skip;
+        let long = long - skip;
         if long <= 0.0 {
             return self.fail("sound", &place, format!("\"{src}\" has no sound to play"));
         }
         let end = if repeat { end } else { end.min(start + at + long) };
         let volume = gain(self, 0.35);
-        self.cues.push(Cue { source: Source::File(path, hash(&bytes)), start: start + at, end, skip, volume, fade, speech: false, repeat });
+        self.cues.push(Cue { source: Source::File(path, tag), start: start + at, end, skip, volume, fade, speech: false, repeat });
     }
 
     fn moves(&mut self, s: &Style, place: &str) -> Vec<Move> {
@@ -1909,6 +1905,7 @@ pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem
 
 pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     TAKEN.with_borrow_mut(|t| t.clear());
+    sound::KEPT.with_borrow_mut(|k| k.clear());
     let mut bad = vec![];
     let wide = src.contains("data-shape=\"wide\"");
     let heard: formula::Heard = Default::default();

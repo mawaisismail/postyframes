@@ -59,6 +59,9 @@ pub extern "C" fn pf_load(at: *const u8, len: usize) -> i32 {
     film::GIVEN.with_borrow_mut(|g| {
         g.get_or_insert_default();
     });
+    sound::TOLD.with_borrow_mut(|t| {
+        t.get_or_insert_default();
+    });
     match film::read(&src, std::path::Path::new("film.html")) {
         Err(m) => {
             say(m);
@@ -84,6 +87,12 @@ pub extern "C" fn pf_file(name: *const u8, name_len: usize, at: *const u8, len: 
     film::GIVEN.with_borrow_mut(|g| {
         g.get_or_insert_default().insert(name, data);
     });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pf_facts(at: *const u8, len: usize) {
+    let list: Vec<serde_json::Value> = serde_json::from_slice(unsafe { std::slice::from_raw_parts(at, len) }).unwrap_or_default();
+    sound::TOLD.with_borrow_mut(|t| *t = Some(list.into()));
 }
 
 #[unsafe(no_mangle)]
