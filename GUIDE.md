@@ -196,6 +196,9 @@ Before you write, answer in one line each: what is the one object of this film, 
 - One stage, when the eye must travel: steps in a row, a route, a chart that turns into something else are ONE scene. Everything stays where it is, and one thing after another lights up, moves (`path`), changes shape, while `<camera>` goes from one to the next. Start a new scene only when the whole picture has to change. Swapping panels where a ring should travel reads as slides.
 - No change passes through an empty or one-colour frame, and no moment shows only a drawing with no words for longer than a second.
 - What the brief says moves, moves that way: slams use `slam` and `<camera shake>`, numbers count up, lines draw themselves (`draw`), a thing that becomes another morphs.
+- A word is never broken over two lines. A giant word that does not fit gets a smaller size or `fit="1"`, or is turned a quarter to run along the long side.
+- A label that is replaced is pushed off by the next one (`enter="push"`, or the two move together). It does not fade out and leave its place empty.
+- The close is the largest picture of the film: the brand name at least a third of the frame wide, with the main drawing next to it, and the frame filled.
 
 **Size and place**
 - The line of words: 1 to 3 short lines at the top or in the middle, 120 to 190 px on a 1080 px wide film, tight (`letter-spacing: -0.04em`, `line-height: 1`). Colour the one word that matters.

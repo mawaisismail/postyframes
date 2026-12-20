@@ -30,7 +30,7 @@ thread_local! {
 }
 
 const LOOK: u32 = 20;
-const SHUTTER: f64 = 0.5;
+const SHUTTER: f64 = 0.3;
 
 pub fn yuv(px: &[u8], w: usize, h: usize) -> Vec<u8> {
     let mut out = vec![0u8; w * h * 3 / 2];

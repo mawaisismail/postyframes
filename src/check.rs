@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use crate::{
     draw::{Canvas, Fact, shot},
     film::{Film, Kind, Problem},
@@ -150,9 +151,13 @@ pub fn check(film: &Film) -> Vec<Problem> {
             let ink = f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
             let cut = (-ink.x0).max(-ink.y0).max(ink.x1 - w).max(ink.y1 - h);
             if m.lens {
+                let seen = ink.intersect(Rect::new(0.0, 0.0, w, h));
+                if cut > 6.0 && area(seen) > area(ink) * 0.15 {
+                    hit(10, id, id, m.t, cut);
+                }
             } else if rest && cut > 2.0 {
                 hit(1, id, id, m.t, cut);
-            } else if rest && (ink.x0 < w * 0.035 || ink.x1 > w * 0.965 || ink.y0 < h * 0.03 || ink.y1 > h * 0.97) {
+            } else if rest && h > w * 1.2 && (ink.x0 < w * 0.035 || ink.x1 > w * 0.965 || ink.y0 < h * 0.03 || ink.y1 > h * 0.97) {
                 hit(5, id, id, m.t, 0.0);
             }
             let letter = x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale;
@@ -223,6 +228,8 @@ pub fn check(film: &Film) -> Vec<Problem> {
             3 => (!brief, "overlap", format!("{} and {} are on top of each other by {:.0} px", name(*a), name(*b), s.size)),
             4 => (!brief, "covered", format!("{} is covered by {} ({:.0}%)", name(*a), name(*b), s.size)),
             7 | 8 | 9 if s.to - s.from < 0.4 => continue,
+            10 if s.frames as f64 * step < 0.8 => continue,
+            10 => (false, "off-screen", format!("{} is cut by the edge of the film for {:.1} s while the camera moves. Give it depth=\"0\" so it stays on the screen, or keep it inside what the camera shows", name(*a), s.frames as f64 * step)),
             9 => (true, "off-screen", format!("the camera follows {} but the edge of the film cuts it off by {:.0} px, because it is too close to the edge of the scene. Move it and its path further in, or use a smaller zoom", name(*a), s.size)),
             7 => (true, "spills", format!("{} sticks out of the panel {} behind it by {:.0} px. Put the text inside the panel and centre it with flex, or make the panel bigger", name(*a), name(*b), s.size)),
             8 => (false, "crowded", format!("{} and {} almost touch. Leave at least half a line between them", name(*a), name(*b))),
@@ -292,7 +299,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
     if t > 0.35 {
         out.push(Problem { error: false, code: "slow-start", text: format!("nothing is on screen for the first {t:.1} s. People scroll past an empty start"), place: film.scenes[0].id.clone(), time: Some((0.0, t)) });
     }
-    let visible = |f: &crate::draw::Fact| f.node > 0 && f.opacity > 0.3 && (!f.ink.is_empty() || matches!(node((f.scene, f.node)).kind, Kind::Image(..) | Kind::Clip(_) | Kind::Lottie(_) | Kind::Drawing(_)) || !node((f.scene, f.node)).style.fills.is_empty());
+    let visible = |f: &crate::draw::Fact| f.node > 0 && f.opacity > 0.3 && (!f.ink.is_empty() || matches!(node((f.scene, f.node)).kind, Kind::Image(..) | Kind::Clip(_) | Kind::Lottie(_)) || (matches!(node((f.scene, f.node)).kind, Kind::Drawing(_)) && f.drawn.iter().any(|r| r.area() > 4.0 && r.area() < w * h * 0.8)) || !node((f.scene, f.node)).style.fills.is_empty());
     let parts = |f: &crate::draw::Fact| -> Vec<Rect> {
         match &node((f.scene, f.node)).kind {
             Kind::Drawing(_) => f.drawn.clone(),
@@ -313,22 +320,104 @@ pub fn check(film: &Film) -> Vec<Problem> {
             }
         }
     }
-    let mut hollow: Option<(f64, f64)> = None;
-    for m in all.iter().map(Some).chain([None]) {
-        let gap = m.filter(|m| !m.mixing && h > w * 1.2).map_or(0.0, |m| {
-            let full = Rect::new(0.0, 0.0, w, h);
-            let mut bands: Vec<(f64, f64)> = m.facts.iter().filter(|f| visible(f)).flat_map(|f| parts(f)).map(|r| r.intersect(full)).filter(|r| area(*r) > 0.0 && area(*r) < w * h * 0.8).map(|r| (r.y0, r.y1)).collect();
-            bands.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let (mut reach, mut most) = (bands.first().map_or(h, |b| b.0), 0.0f64);
-            for (a, b) in bands {
-                most = most.max(a - reach);
-                reach = reach.max(b);
+    if let Some(m) = all.iter().find(|m| m.t >= 0.3) {
+        let full = Rect::new(0.0, 0.0, w, h);
+        let (mut words, mut picture) = (0.0, 0.0);
+        for f in m.facts.iter().filter(|f| visible(f)) {
+            let sum: f64 = parts(f).iter().map(|r| area(r.intersect(full))).filter(|a| *a < w * h * 0.8).sum();
+            if f.ink.is_empty() { picture += sum } else { words += sum }
+        }
+        let place = film.scenes[0].id.clone();
+        let text = match (words > w * h * 0.004, picture > w * h * 0.02) {
+            (true, true) => None,
+            (true, false) => Some("the film opens on words with nothing to look at. Show the main object from 0 s too, large, and let it move"),
+            (false, true) => None,
+            _ => Some("the film opens empty. People decide in the first second: show the main object and the first words from 0 s, without an entrance"),
+        };
+        if let Some(text) = text.filter(|_| film.dur > 3.0) {
+            out.push(Problem { error: false, code: "first-frame", text: text.into(), place, time: Some((0.0, 0.3)) });
+        }
+    }
+    let mut arriving: HashMap<Id, (Rect, usize, f64)> = HashMap::new();
+    let mut settled: HashMap<Id, bool> = HashMap::new();
+    let mut stood: HashMap<Id, Rect> = HashMap::new();
+    let mut lively = vec![false; film.scenes.len()];
+    for m in all.iter().filter(|m| !m.mixing) {
+        for f in m.facts.iter().filter(|f| f.node > 0 && (!f.ink.is_empty() || !f.drawn.is_empty() || f.solid)) {
+            let id = (f.scene, f.node);
+            let was = *stood.entry(id).or_insert(f.rect);
+            if (was.x0 - f.rect.x0).abs().max((was.y0 - f.rect.y0).abs()).max((was.x1 - f.rect.x1).abs()).max((was.y1 - f.rect.y1).abs()) > 20.0 {
+                lively[f.scene] = true;
             }
-            most.max(h * 0.95 - reach)
+            if settled.contains_key(&id) {
+                continue;
+            }
+            let marks = f.ink.len() + f.drawn.len();
+            match arriving.get(&id) {
+                None if f.opacity >= 0.9 || m.t < film.scenes[f.scene].start + 0.07 => {
+                    settled.insert(id, true);
+                }
+                None => {
+                    arriving.insert(id, (f.rect, marks, f.scale));
+                }
+                Some(&(r, n, k)) if f.opacity >= 0.95 => {
+                    let far = (r.x0 - f.rect.x0).abs().max((r.y0 - f.rect.y0).abs()).max((r.x1 - f.rect.x1).abs()).max((r.y1 - f.rect.y1).abs());
+                    settled.insert(id, far > 3.0 || n != marks || (k - f.scale).abs() > 0.01);
+                }
+                _ => {}
+            }
+        }
+    }
+    for (i, s) in film.scenes.iter().enumerate() {
+        let came: Vec<bool> = arriving.keys().filter(|id| id.0 == i).filter_map(|id| settled.get(id).copied()).collect();
+        let flat = came.iter().filter(|x| !**x).count();
+        if came.len() >= 3 && flat * 5 >= came.len() * 4 && !lively[i] && s.looks.is_empty() {
+            out.push(Problem { error: false, code: "only-fades", text: format!("{flat} of {} things in this scene only fade in. Let them move: rise or slide in, grow (pop), draw themselves (draw), fly along a path, or count up", came.len()), place: s.id.clone(), time: Some((s.start, s.start + s.dur)) });
+        }
+    }
+    let mut hollow: Option<(f64, f64)> = None;
+    let mut hangs: Option<(f64, f64, bool)> = None;
+    for m in all.iter().map(Some).chain([None]) {
+        let (gap, tilt) = m.filter(|m| !m.mixing && h > w * 1.2).map_or((0.0, 0.0), |m| {
+            let full = Rect::new(0.0, 0.0, w, h);
+            let rects: Vec<Rect> = m.facts.iter().filter(|f| visible(f)).flat_map(|f| parts(f)).map(|r| r.intersect(full)).filter(|r| area(*r) > 0.0 && area(*r) < w * h * 0.8).collect();
+            let n = 48usize;
+            let filled: Vec<bool> = (0..n).map(|k| {
+                let (y0, y1) = (h * k as f64 / n as f64, h * (k + 1) as f64 / n as f64);
+                let mut spans: Vec<(f64, f64)> = rects.iter().filter(|r| r.y0 < y1 && r.y1 > y0).map(|r| (r.x0, r.x1)).collect();
+                spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let (mut reach, mut sum) = (0.0f64, 0.0);
+                for (a, b) in spans {
+                    sum += (b - a.max(reach)).max(0.0);
+                    reach = reach.max(b);
+                }
+                sum > w * 0.15
+            }).collect();
+            let (mut most, mut run) = (0usize, 0usize);
+            for (k, f) in filled.iter().enumerate() {
+                run = if *f || k < 2 || k >= n - 2 { 0 } else { run + 1 };
+                most = most.max(run);
+            }
+            let (top, low) = (filled.iter().position(|f| *f).unwrap_or(0) as f64 / n as f64, filled.iter().rev().position(|f| *f).unwrap_or(0) as f64 / n as f64);
+            let tilt = if low > 0.26 && low - top > 0.16 { low } else if top > 0.26 && top - low > 0.16 { -top } else { 0.0 };
+            if filled.iter().any(|f| *f) { (h * most as f64 / n as f64, tilt) } else { (0.0, 0.0) }
         });
+        match (m, hangs) {
+            (Some(m), None) if tilt != 0.0 => hangs = Some((m.t, tilt.abs(), tilt > 0.0)),
+            (Some(_), Some((t, g, low))) if tilt != 0.0 && (tilt > 0.0) == low => hangs = Some((t, g.max(tilt.abs()), low)),
+            (m, Some((t, g, low))) => {
+                hangs = None;
+                let end = m.map_or(film.dur, |m| m.t);
+                if end - t > 2.5 {
+                    let place = film.scenes.iter().rev().find(|s| t >= s.start - 1e-9).map_or(String::new(), |s| s.id.clone());
+                    out.push(Problem { error: false, code: "lopsided", text: format!("everything sits at the {} and the {} {:.0}% of the frame stays empty for {:.1} s. Make the drawing bigger until it fills that part, or centre the whole group", if low { "top" } else { "bottom" }, if low { "lower" } else { "upper" }, g * 100.0, end - t), place, time: Some((t, end)) });
+                }
+            }
+            _ => {}
+        }
         match (m, hollow) {
-            (Some(m), None) if gap > h * 0.45 => hollow = Some((m.t, gap)),
-            (Some(_), Some((t, g))) if gap > h * 0.45 => hollow = Some((t, g.max(gap))),
+            (Some(m), None) if gap > h * 0.38 => hollow = Some((m.t, gap)),
+            (Some(_), Some((t, g))) if gap > h * 0.38 => hollow = Some((t, g.max(gap))),
             (m, Some((t, g))) => {
                 hollow = None;
                 let end = m.map_or(film.dur, |m| m.t);
@@ -364,7 +453,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
             if d > 2.2 {
                 let t = all[from].t;
                 let s = film.scenes.iter().rev().find(|s| t >= s.start - 1e-9).map_or(String::new(), |s| s.id.clone());
-                out.push(Problem { error: false, code: "dead-time", text: format!("nothing moves for {d:.1} s. Add a slow zoom, or shorten the scene"), place: s, time: Some((t, t + d)) });
+                out.push(Problem { error: d >= 3.5, code: "dead-time", text: format!("nothing moves for {d:.1} s. Give the scene camera=\"1.06\" for a slow drift, let the drawing keep doing something, or shorten the scene"), place: s, time: Some((t, t + d)) });
             }
             from = i;
         }
@@ -517,7 +606,7 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>) -> V
                         .fold(0.0, f64::max);
                     let size = x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale;
                     let need = if size > film.w.min(film.h) as f64 * 0.05 { 3.0 } else { 4.5 };
-                    if ratio < need {
+                    if ratio < need - 0.05 {
                         out.push(Problem {
                             error: ratio < 2.0,
                             code: "contrast",

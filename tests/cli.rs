@@ -184,6 +184,17 @@ fn one_film_makes_a_video_for_each_row() {
 }
 
 #[test]
+fn a_scene_where_things_only_fade_in_is_found() {
+    let d = temp("fades");
+    let f = d.join("f.html");
+    let film = |how: &str| format!("<film width=\"1080\" height=\"1080\" fps=\"30\"><style>film {{ background: #fff; color: #111 }} p {{ font-size: 70px; animation: {how} 0.5s both }}</style><scene duration=\"3s\"><h1 style=\"font-size:120px\">Title</h1><p style=\"animation-delay: 0.4s\">One line</p><p style=\"animation-delay: 0.8s\">Two line</p><p style=\"animation-delay: 1.2s\">Three line</p></scene></film>");
+    std::fs::write(&f, film("fade")).unwrap();
+    assert!(run(&["check", f.to_str().unwrap()]).1.contains("3 of 3 things in this scene only fade in"));
+    std::fs::write(&f, film("rise")).unwrap();
+    assert!(!run(&["check", f.to_str().unwrap()]).1.contains("only-fades"));
+}
+
+#[test]
 fn every_mistake_is_found() {
     let (code, text) = run(&["check", "tests/films/broken.html"]);
     assert_eq!(code, 1);
