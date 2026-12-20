@@ -80,6 +80,7 @@ pub struct Piece {
     pub level: Option<Level>,
     pub live: Option<Alive>,
     pub pen: Option<Live>,
+    pub word: Option<(String, f64)>,
 }
 
 #[derive(Clone, Copy)]

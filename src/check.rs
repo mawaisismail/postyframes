@@ -36,6 +36,33 @@ pub fn moments(film: &Film) -> Vec<Moment> {
         .collect()
 }
 
+fn meet(a: &[vello_cpu::kurbo::Point; 4], b: &[vello_cpu::kurbo::Point; 4]) -> (f64, f64, f64) {
+    use vello_cpu::kurbo::Point;
+    let size = |p: &[Point]| (0..p.len()).map(|i| p[i].x * p[(i + 1) % p.len()].y - p[(i + 1) % p.len()].x * p[i].y).sum::<f64>() / 2.0;
+    let turn = size(b).signum();
+    let mut now: Vec<Point> = a.to_vec();
+    for i in 0..4 {
+        let (p, q) = (b[i], b[(i + 1) % 4]);
+        let side = |x: Point| ((q.x - p.x) * (x.y - p.y) - (q.y - p.y) * (x.x - p.x)) * turn;
+        let mut next = vec![];
+        for k in 0..now.len() {
+            let (c, d) = (now[k], now[(k + 1) % now.len()]);
+            let (sc, sd) = (side(c), side(d));
+            if sc >= 0.0 {
+                next.push(c);
+            }
+            if (sc >= 0.0) != (sd >= 0.0) {
+                next.push(c + (d - c) * (sc / (sc - sd)));
+            }
+        }
+        now = next;
+        if now.len() < 3 {
+            return (0.0, size(a).abs(), size(b).abs());
+        }
+    }
+    (size(&now).abs(), size(a).abs(), size(b).abs())
+}
+
 fn area(r: Rect) -> f64 {
     r.width().max(0.0) * r.height().max(0.0)
 }
@@ -212,6 +239,60 @@ pub fn check(film: &Film) -> Vec<Problem> {
                     }
                 }
             }
+        }
+    }
+    let said = |id: Id, piece: usize| match &node(id).kind {
+        Kind::Drawing(d) => d.pieces.get(piece).and_then(|p| p.word.as_ref()).map_or(String::new(), |w| w.0.clone()),
+        _ => String::new(),
+    };
+    let mut crossed: BTreeMap<(Id, usize, Id, usize), Seen> = BTreeMap::new();
+    let mut lettered: BTreeMap<(Id, usize), (f64, f64, f64, f64, f64)> = BTreeMap::new();
+    for (i, m) in all.iter().enumerate().filter(|(_, m)| !m.mixing) {
+        let words: Vec<(Id, usize, Rect, f64, f64, [vello_cpu::kurbo::Point; 4])> = m.facts.iter().filter(|f| !node((f.scene, f.node)).quiet).flat_map(|f| f.words.iter().map(move |w| ((f.scene, f.node), w.0, w.1, w.2, w.3, w.4))).collect();
+        for (n, a) in words.iter().enumerate() {
+            if a.4 >= 0.6 {
+                let e = lettered.entry((a.0, a.1)).or_insert((m.t, m.t, f64::INFINITY, 0.0, 0.0));
+                (e.1, e.2) = (m.t + step, if e.2.is_finite() { e.2.max(a.3) } else { a.3 });
+                let cut = (-a.2.x0).max(-a.2.y0).max(a.2.x1 - w).max(a.2.y1 - h);
+                let rests = all.get(i + 1).is_some_and(|n| n.facts.iter().filter(|f| (f.scene, f.node) == a.0).flat_map(|f| &f.words).any(|b| b.0 == a.1 && (b.1.x0 - a.2.x0).abs() < 0.8 && (b.1.y0 - a.2.y0).abs() < 0.8));
+                if rests && !m.lens && cut > 3.0 && area(a.2.intersect(Rect::new(0.0, 0.0, w, h))) > area(a.2) * 0.15 {
+                    (e.3, e.4) = (e.3 + step, e.4.max(cut));
+                }
+            }
+            for b in &words[n + 1..] {
+                let both = a.2.intersect(b.2);
+                if a.4 < 0.2 || b.4 < 0.2 || a.0.0 != b.0.0 || both.width() <= 0.0 || both.height() <= 0.0 {
+                    continue;
+                }
+                let (both, one, two) = meet(&a.5, &b.5);
+                if both > 0.15 * one.min(two) {
+                    let e = crossed.entry((a.0, a.1, b.0, b.1)).or_insert(Seen { from: m.t, to: m.t, frames: 0, size: 0.0 });
+                    (e.to, e.frames) = (m.t + step, e.frames + 1);
+                }
+            }
+        }
+    }
+    for ((a, i, b, j), s) in &crossed {
+        let (one, two, long) = (said(*a, *i), said(*b, *j), s.frames as f64 * step);
+        let letters = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).count();
+        if s.frames < 2 || one == two || letters(&one) < 2 || letters(&two) < 2 {
+            continue;
+        }
+        let text = if long < 0.12 {
+            format!("\"{one}\" and \"{two}\" in the drawing pass through each other. Fade one out while they cross, or move one around the other")
+        } else {
+            format!("\"{one}\" and \"{two}\" in the drawing are on top of each other for {long:.1} s. Take the first away before the second comes, or let one push the other out")
+        };
+        out.push(Problem { error: long >= 0.12, code: "overlap", text, place: film.scenes[a.0].id.clone(), time: Some((s.from, s.to)) });
+    }
+    for ((id, piece), (from, to, size, cut, by)) in &lettered {
+        let (one, place) = (said(*id, *piece), film.scenes[id.0].id.clone());
+        if *cut >= 0.27 {
+            out.push(Problem { error: true, code: "off-screen", text: format!("\"{one}\" in the drawing is cut off by the edge of the film by {by:.0} px"), place: place.clone(), time: Some((*from, *to)) });
+        }
+        if to - from >= 0.3 && *size < w.min(h) * 0.033 && one.chars().any(char::is_alphanumeric) {
+            let text = format!("\"{one}\" in the drawing is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", (w.min(h) * 0.037).ceil());
+            out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
         }
     }
     for ((kind, a, b), s) in &hits {

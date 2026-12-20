@@ -946,7 +946,8 @@ impl Loader<'_> {
                     if let Some(id) = own.get("id") {
                         out.ids.push((format!("#{id}"), out.pieces.len()));
                     }
-                    out.pieces.push(Piece { path, fill, stroke, width, round, opacity: (see("fill-opacity"), see("stroke-opacity")), groups: chain.clone(), level, live, pen })
+                    let word = (tag == "text").then(|| (e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" "), 100.0 / Self::letters(&style, &own).1));
+                    out.pieces.push(Piece { path, fill, stroke, width, round, opacity: (see("fill-opacity"), see("stroke-opacity")), groups: chain.clone(), level, live, pen, word })
                 }
                 Err(m) => self.fail("svg", place, m),
             }
@@ -1438,7 +1439,14 @@ impl Loader<'_> {
         }
         if tag == "lottie" {
             let src = e.value().attr("src").unwrap_or("");
-            let made = inside(self.dir, src).and_then(|f| crate::lottie::open(&f).map_err(|m| format!("\"{src}\" can't be used: {m}")));
+            let file = inside(self.dir, src);
+            let mut look = style.clone();
+            (look.size, look.nowrap, look.align) = (100.0, true, Align::Start);
+            let mut ink = |text: &str, bold: bool, track: f64| {
+                (look.weight, look.spacing) = (if bold { 700.0 } else { 400.0 }, track as f32);
+                self.line(text, &look)
+            };
+            let made = file.and_then(|f| crate::lottie::open(&f, &mut ink).map_err(|m| format!("\"{src}\" can't be used: {m}")));
             let speed = e.value().attr("speed").map_or(Some(1.0), |v| v.parse::<f64>().ok()).filter(|v| (0.1..=10.0).contains(v));
             let start = attr_seconds(e, "start").ok().flatten().unwrap_or(0.0) + at;
             match (made, speed) {

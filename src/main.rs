@@ -194,34 +194,63 @@ fn moments(film: &Film) -> Vec<f64> {
     (0..12).map(|i| if i == 0 { 0.0 } else { film.dur * (i as f64 + 0.4) / 12.0 }).collect()
 }
 
-fn page(film: &Film, times: &[f64], big: bool) -> Result<image::RgbaImage, String> {
+fn used(full: &image::RgbaImage) -> f64 {
+    let k = 540.0 / full.width().max(full.height()) as f64;
+    let (w, h) = (((full.width() as f64 * k).round() as u32).max(24), ((full.height() as f64 * k).round() as u32).max(24));
+    let grey = image::DynamicImage::ImageRgba8(image::imageops::resize(full, w, h, image::imageops::FilterType::Triangle)).to_luma8();
+    let edge = |x: u32, y: u32| {
+        let v = grey.get_pixel(x, y).0[0] as i32;
+        (x + 1 < w && (grey.get_pixel(x + 1, y).0[0] as i32 - v).abs() > 12) || (y + 1 < h && (grey.get_pixel(x, y + 1).0[0] as i32 - v).abs() > 12) || (x > 0 && (grey.get_pixel(x - 1, y).0[0] as i32 - v).abs() > 12) || (y > 0 && (grey.get_pixel(x, y - 1).0[0] as i32 - v).abs() > 12)
+    };
+    let mut busy = 0;
+    for r in 0..12 {
+        for c in 0..12 {
+            let (x0, x1, y0, y1) = (c * w / 12, (c + 1) * w / 12, r * h / 12, (r + 1) * h / 12);
+            let edges = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|(x, y)| edge(*x, *y)).count();
+            if edges as f64 >= 0.01 * ((x1 - x0) * (y1 - y0)) as f64 {
+                busy += 1;
+            }
+        }
+    }
+    busy as f64 / 144.0
+}
+
+fn page(film: &Film, times: &[f64], big: bool) -> Result<(image::RgbaImage, f64), String> {
     let columns = if film.w > film.h { 3 } else { 6 }.min(times.len());
     let wide = (if big { 1560 } else { 1080 } / columns) as u32;
     let high = (wide as f64 * film.h as f64 / film.w as f64).round() as u32;
     let rows = times.len().div_ceil(columns) as u32;
     let mut page = image::RgbaImage::from_pixel(columns as u32 * (wide + 8) + 8, rows * (high + 8) + 8, image::Rgba([128, 128, 128, 255]));
     let mut canvas = draw::Canvas::new(film);
+    let mut fill = 0.0;
     for (i, t) in times.iter().enumerate() {
         let px = render::over_grey(canvas.average(film, t.min(film.dur - 0.01), 1, 0.0));
         let full = image::RgbaImage::from_raw(film.w as u32, film.h as u32, px).ok_or("the picture could not be made")?;
+        fill += used(&full) / times.len().max(1) as f64;
         let small = image::imageops::resize(&full, wide, high, image::imageops::FilterType::Triangle);
         image::imageops::replace(&mut page, &small, (8 + (i % columns) as u32 * (wide + 8)) as i64, (8 + (i / columns) as u32 * (high + 8)) as i64);
     }
-    Ok(page)
+    Ok((page, fill))
 }
 
 fn check_one(file: &str, json: bool, size: Option<(u32, u32)>) -> Result<Option<(Film, bool, Vec<Problem>)>, String> {
     let start = Instant::now();
     let Some(film) = open(file, json, size)? else { return Ok(None) };
-    let list = check::check(&film);
+    let mut list = check::check(&film);
     let n = (film.dur * film.fps as f64).round();
-    report(&list, json, &format!("{file}: {n} frames checked in {:.0} ms, film length {:.2} s", start.elapsed().as_secs_f64() * 1000.0, film.dur));
+    let took = start.elapsed().as_secs_f64() * 1000.0;
     let fine = !list.iter().any(|p| p.error);
-    if fine && !json {
+    let times = moments(&film);
+    let sheet = if fine && film.dur >= 3.0 { page(&film, &times, false).ok() } else { None };
+    if let Some((_, fill)) = sheet.as_ref().filter(|s| s.1 < 0.4) {
+        let text = format!("only {:.0}% of the frame has something in it, averaged over the film. Films that fill half of the frame or more are rated clearly better. Make the main thing bigger, and put something in the empty parts", fill * 100.0);
+        list.push(Problem { error: false, code: "empty", text, place: film.scenes.first().map_or(String::new(), |s| s.id.clone()), time: None });
+    }
+    report(&list, json, &format!("{file}: {n} frames checked in {took:.0} ms, film length {:.2} s", film.dur));
+    if let Some((p, _)) = sheet.filter(|_| !json) {
         let home = Path::new(file).parent().unwrap_or(Path::new("")).join(".postyframes");
         let to = home.join(format!("{}-sheet.png", Path::new(file).file_stem().map_or("film".into(), |s| s.to_string_lossy())));
-        let times = moments(&film);
-        if std::fs::create_dir_all(&home).is_ok() && page(&film, &times, false).is_ok_and(|p| image::DynamicImage::ImageRgba8(p).to_rgb8().save(&to).is_ok()) {
+        if std::fs::create_dir_all(&home).is_ok() && image::DynamicImage::ImageRgba8(p).to_rgb8().save(&to).is_ok() {
             println!("Look at it now: {}  (12 moments, left to right, then down: {})", to.display(), times.iter().map(|t| format!("{t:.1}s")).collect::<Vec<_>>().join(" "));
         }
     }
@@ -523,6 +552,13 @@ fn run() -> Result<bool, String> {
                     let moving = if speed > 1.0 { format!("  moving {speed:.0}px/s") } else { String::new() };
                     let fade = if f.opacity < 0.995 { format!("  opacity {:.2}", f.opacity) } else { String::new() };
                     println!("{}{}  x {:.0}  y {:.0}  {:.0}×{:.0}{text}{fade}{moving}", "  ".repeat(n.parents.len()), n.label, r.x0, r.y0, r.width(), r.height());
+                    if let Kind::Drawing(d) = &n.kind {
+                        for (piece, r, size, seen, _) in f.words.iter().filter(|w| w.3 > 0.02) {
+                            let said = d.pieces[*piece].word.as_ref().map_or("", |w| w.0.as_str());
+                            let fade = if *seen < 0.995 { format!("  opacity {seen:.2}") } else { String::new() };
+                            println!("{}\"{said}\"  x {:.0}  y {:.0}  {:.0}×{:.0}  text {size:.0}px{fade}", "  ".repeat(n.parents.len() + 1), r.x0, r.y0, r.width(), r.height());
+                        }
+                    }
                 }
             }
             if a.json {
@@ -551,7 +587,7 @@ fn run() -> Result<bool, String> {
         }
         "sheet" => {
             let times: Vec<f64> = if a.at.is_empty() { moments(&film) } else { a.at.clone() };
-            let page = page(&film, &times, a.big)?;
+            let page = page(&film, &times, a.big)?.0;
             let file = a.out.unwrap_or("sheet.png".into());
             image::DynamicImage::ImageRgba8(page).to_rgb8().save(&file).map_err(|e| format!("can't write {file}: {e}"))?;
             println!("{file}  left to right, then down: {}", times.iter().map(|t| format!("{t:.1}s")).collect::<Vec<_>>().join(" "));

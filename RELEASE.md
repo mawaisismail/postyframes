@@ -1,5 +1,6 @@
-Three things the other engines had and PostyFrames did not.
+The check now sees inside drawings, and Lottie files draw much closer to the original.
 
-- **3D bodies.** `<solid shape="box" spin="6s"/>` is a real 3D body that turns, lit from the top left: box, ball, cylinder, cone, pyramid, prism, gem. Set its size, sides, tilt and colours, or drive the angles with formulas (`rx="360*ramp(t, 0.3, 2)"` flips a coin). No browser and no graphics card: eight turning bodies render 6 seconds of film in under a second.
-- **A web player.** `postyframes embed film.html -o folder` writes the video, a poster and a small player page (play, scrub, repeat, sound, full screen, keyboard), and prints the `<iframe>` line for your site.
-- **More of Lottie.** Packed `.lottie` files play, and pictures inside a Lottie file are drawn.
+- **Words inside an `<svg>` are checked.** Films drawn as one large SVG used to pass with nothing found. Now two words on top of each other and a word cut by the edge are errors, words that pass through each other and type that is too small are warnings, and `postyframes facts` lists every word in a drawing with its place and size.
+- **Empty frames are measured.** A film that uses under 40% of the frame gets a warning. On 90 judged films, the fuller film of a pair got the higher mark for use of the frame three times out of four.
+- **Lottie.** Tested against the reference player on 144 public test files: 112 now draw the same and 7 nearly the same. New: words (drawn in the film's font), masks that cut out or are turned inside out, layer blend modes, gradient opacity, rounded stars and polygons, hidden items, and files that leave out fields. Still not drawn: words that move letter by letter, 3D, blur effects, expressions.
+- **Render on several machines.** `.github/workflows/parts.yml` draws one film on three runners with `--part` and joins the parts without drawing a frame again.

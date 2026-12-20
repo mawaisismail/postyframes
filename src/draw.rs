@@ -62,6 +62,7 @@ pub struct Fact {
     pub flat: Option<(usize, Vec<Rect>)>,
     pub shown: Rect,
     pub drawn: Vec<Rect>,
+    pub words: Vec<(usize, Rect, f64, f64, [Point; 4])>,
     pub buried: Option<usize>,
     pub hidden: Option<(usize, f64)>,
 }
@@ -505,7 +506,7 @@ impl Walk<'_> {
         };
         let whole = self.cuts == 0 && tilt.is_none() && now.cut.is_none() && !now.held && o * seen > 0.98;
         let solid = s.fills.iter().any(|f| matches!(f, Fill::Solid(c) if c.components[3] > 0.9) || matches!(f, Fill::Linear(_, s) if s.iter().all(|x| x.1.components[3] > 0.9)));
-        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(n.rect), |h| h.intersect(m.transform_rect_bbox(n.rect))), ink: vec![], tight: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], buried: None, hidden: None, solid: solid && !s.clip_text || matches!(n.kind, Kind::Image(..) | Kind::Clip(_)), scale });
+        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(n.rect), |h| h.intersect(m.transform_rect_bbox(n.rect))), ink: vec![], tight: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], words: vec![], buried: None, hidden: None, solid: solid && !s.clip_text || matches!(n.kind, Kind::Image(..) | Kind::Clip(_)), scale });
         let mut shown = self.shot.facts[order].rect.intersect(self.view);
         if let Some(p) = &now.cut {
             shown = shown.intersect(m.transform_rect_bbox(p.bounding_box()));
@@ -572,6 +573,14 @@ impl Walk<'_> {
                     let pen = x.pen.as_ref().map(|l| l.at(&now_at)).unwrap_or_default();
                     let nib = |k: &str, d: f64| pen.get(k).and_then(|v| v.trim_end_matches("px").parse::<f64>().ok()).map_or(d, |v| v.max(0.0));
                     let (width, over) = (nib("stroke-width", x.width), (nib("fill-opacity", x.opacity.0).min(1.0), nib("stroke-opacity", x.opacity.1).min(1.0)));
+                    if let Some((said, size)) = x.word.as_ref().filter(|_| path.elements().len() > 1 && x.fill != Ink::None) {
+                        let b = path.bounding_box();
+                        let r = place.transform_rect_bbox(b);
+                        let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)].map(|p| place * Point::new(p.0, p.1));
+                        let high = (corners[3] - corners[0]).hypot();
+                        let tall = if said.chars().any(|c| c.is_uppercase() || c.is_ascii_digit() || "bdfhklt".contains(c)) { 0.73 } else { 0.55 };
+                        self.shot.facts[order].words.push((i, r, (size * place.determinant().abs().sqrt()).min(high / tall), own as f64 * over.0, corners));
+                    }
                     if own > 0.3 && part > 0.1 && path.elements().len() > 1 {
                         let grow = if x.stroke == Ink::None { 0.0 } else { width / 2.0 };
                         let r = place.transform_rect_bbox(path.bounding_box().inflate(grow, grow)).intersect(self.view);

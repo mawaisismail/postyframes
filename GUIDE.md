@@ -54,7 +54,7 @@ Notice: one price is far larger than the rest, the ground is plain, the bowl is 
 
 One film, many versions: write `{{name}}` or `{{city | Lahore}}` (with a fallback) anywhere in the film, in words, colours, numbers or file names. `--set name=Ada` fills it. `postyframes render film.html --data people.csv -o "out/{name}.mp4"` makes one video for each row of a CSV (first line names the columns) or of a JSON list. `--row 3` checks or shows one row with any command.
 
-Fix every error. Think about a warning. One moment, large: `postyframes still film.html --at 3.2 -o a.png`. Exact positions: `postyframes facts film.html --at 2.5`. Proof that an edit changed nothing else: `postyframes diff old.html new.html`.
+Fix every error. Think about a warning. The check also reads the words inside an `<svg>`: two of them on top of each other, one cut by the edge, type that is too small. When rows swap places, fade their labels while they cross. One moment, large: `postyframes still film.html --at 3.2 -o a.png`. Exact positions: `postyframes facts film.html --at 2.5`. Proof that an edit changed nothing else: `postyframes diff old.html new.html`.
 
 ## Sizes
 
@@ -142,7 +142,7 @@ Change a part with its variables, `style` and `look`. Use a part for a plain fac
 - Numbers in a shape can be formulas: see below.
 - Words in a drawing: `<text x="50" y="20" text-anchor="middle" font-size="9">8 am</text>`. Its x, y and words take formulas: `<text ...>{round(100*p)}%</text>`, `${n:,}` for 12,400 and `{n:,.2}` for 12.50. So a number and its bar follow the same value.
 - Liquid that rises or falls inside any shape, with a moving surface: `<path d="..." fill="#fff" level="0% 70%" liquid="#6b3a1e" at="0.5s" level-time="3s"/>`.
-- `<lottie src="party.json" loop style="width: 60fu"/>` plays a Lottie file, `.json` or the packed `.lottie` (`speed`, `start`). Pictures inside it are drawn when they are embedded or packed in the `.lottie`. Masks that add, cut out or are turned inside out work. Text layers, 3D and expressions inside it give an error.
+- `<lottie src="party.json" loop style="width: 60fu"/>` plays a Lottie file, `.json` or the packed `.lottie` (`speed`, `start`). Pictures inside it are drawn when they are embedded or packed in the `.lottie`. Masks that add, cut out or are turned inside out work, and so do blend modes and words, drawn in the film's font. Words that move letter by letter, 3D and expressions inside it give an error.
 - `<img src="photo.jpg">` and `<video src="clip.mp4">` (`skip`, `start`, `speed`, `loop`, `volume`) are local files. A GIF plays and repeats by itself, with its clear parts kept clear: `<img src="sticker.gif">` (it takes `start` and `speed` too).
 
 ## Things that move together

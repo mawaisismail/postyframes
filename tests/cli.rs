@@ -689,6 +689,64 @@ fn cards_tilt_and_lottie_files_play() {
 }
 
 #[test]
+fn words_inside_a_lottie_file_are_drawn() {
+    let d = temp("lottie-words");
+    let (f, o) = (d.join("f.html"), d.join("o.png"));
+    std::fs::write(&f, r##"<film width="400" height="200" fps="30" style="background: #fff"><scene duration="2s" style="padding: 0px"><lottie src="t.json" style="width: 400px"/></scene></film>"##).unwrap();
+    let file = |side: u8, extra: &str| {
+        format!(r#"{{"v":"5.7.0","fr":30,"ip":0,"op":60,"w":400,"h":200,"assets":[],"fonts":{{"list":[{{"fName":"A-Bold","fFamily":"A","fStyle":"Bold"}}]}},"layers":[{{"ind":1,"ty":5,"ks":{{"o":{{"a":0,"k":100}},"r":{{"a":0,"k":0}},"p":{{"a":0,"k":[200,120,0]}},"a":{{"a":0,"k":[0,0,0]}},"s":{{"a":0,"k":[100,100,100]}}}},"t":{{"d":{{"k":[{{"s":{{"s":80,"f":"A-Bold","t":"HHHH","j":{side},"fc":[0,0,1]}},"t":0}}{extra}]}},"p":{{}},"m":{{}},"a":[]}},"ip":0,"op":60,"st":0}}]}}"#)
+    };
+    let ink = |side: u8| {
+        std::fs::write(d.join("t.json"), file(side, "")).unwrap();
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "1", "-o", o.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let i = image::open(&o).unwrap().to_rgb8();
+        let blue: Vec<(u32, u32)> = i.enumerate_pixels().filter(|(_, _, p)| p.0 == [0, 0, 255]).map(|(x, y, _)| (x, y)).collect();
+        assert!(blue.len() > 2000, "{}", blue.len());
+        let (x0, x1) = (blue.iter().map(|p| p.0).min().unwrap(), blue.iter().map(|p| p.0).max().unwrap());
+        let (y0, y1) = (blue.iter().map(|p| p.1).min().unwrap(), blue.iter().map(|p| p.1).max().unwrap());
+        assert!((118..=121).contains(&y1) && (58..=66).contains(&y0), "{y0} {y1}");
+        (x0, x1)
+    };
+    let (left, middle, right) = (ink(0), ink(2), ink(1));
+    assert!((200..=208).contains(&left.0) && (192..=200).contains(&right.1), "{left:?} {right:?}");
+    assert!((middle.0 as i32 + middle.1 as i32 - 400).abs() <= 4, "{middle:?}");
+    std::fs::write(d.join("t.json"), file(0, r#",{"s":{"s":80,"f":"A-Bold","t":"B","j":0,"fc":[0,0,1]},"t":30}"#)).unwrap();
+    assert!(run(&["check", f.to_str().unwrap()]).1.contains("its text changes while it plays"));
+    std::fs::write(d.join("t.json"), file(0, "").replace(r#""a":[]"#, r#""a":[{"s":{},"a":{}}]"#)).unwrap();
+    assert!(run(&["check", f.to_str().unwrap()]).1.contains("letter by letter"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn words_inside_a_drawing_are_checked() {
+    let d = temp("drawing-words");
+    let f = d.join("f.html");
+    let film = |inner: &str| format!(r##"<film width="800" height="800" fps="30" style="background: #101030; color: #ffffff"><scene duration="4s" style="padding: 0px"><svg viewBox="0 0 800 800" style="position: absolute; left: 0px; top: 0px; width: 800px; height: 800px"><rect x="40" y="40" width="720" height="720" rx="40" fill="#2a2a66"/><circle cx="{{400 + 200*sin(t)}}" cy="560" r="120" fill="#ffb627"/>{inner}</svg></scene></film>"##);
+    let check = |inner: &str| {
+        std::fs::write(&f, film(inner)).unwrap();
+        run(&["check", f.to_str().unwrap()])
+    };
+    let (code, text) = check(r##"<text x="100" y="220" font-size="90" fill="#ffffff">First words</text><text x="100" y="360" font-size="90" fill="#ffffff">Second line</text>"##);
+    assert_eq!(code, 0, "{text}");
+    assert!(!text.contains("in the drawing"), "{text}");
+    let (_, facts) = run(&["facts", f.to_str().unwrap(), "--at", "1"]);
+    assert!(facts.contains("\"First words\"  x ") && facts.contains("text 90px"), "{facts}");
+    let (code, text) = check(r##"<text x="100" y="220" font-size="90" fill="#ffffff">First words</text><text x="120" y="240" font-size="90" fill="#ffffff">Second line</text>"##);
+    assert!(code != 0 && text.contains("\"First words\" and \"Second line\" in the drawing are on top of each other"), "{text}");
+    let (code, text) = check(r##"<text x="100" y="220" font-size="90" fill="#ffffff" opacity="{1 - ramp(t, 1, 1.6)}">First words</text><text x="100" y="220" font-size="90" fill="#ffffff" opacity="{ramp(t, 1.6, 2.2)}">Second line</text>"##);
+    assert_eq!(code, 0, "{text}");
+    let (code, text) = check(r##"<text x="560" y="220" font-size="90" fill="#ffffff">Too far right</text>"##);
+    assert!(code != 0 && text.contains("\"Too far right\" in the drawing is cut off by the edge"), "{text}");
+    let (code, text) = check(r##"<text x="100" y="220" font-size="18" fill="#ffffff">Small print here</text>"##);
+    assert!(code == 0 && text.contains("\"Small print here\" in the drawing is only"), "{text}");
+    std::fs::write(&f, r##"<film width="800" height="800" fps="30" style="background: #101030; color: #ffffff"><scene duration="4s"><h1 style="font-size: 60px; animation: float 2s ease-in-out infinite alternate">Hello there</h1></scene></film>"##).unwrap();
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(text.contains("of the frame has something in it"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_solid_body_turns_and_is_lit() {
     let d = temp("solid");
     let (f, o) = (d.join("f.html"), d.join("o.png"));
