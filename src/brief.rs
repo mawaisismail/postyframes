@@ -82,7 +82,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         for f in &shot.facts {
             let n = &film.scenes[f.scene].nodes[f.node];
             match &n.kind {
-                Kind::Text(x) if f.opacity > 0.3 && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => all.push((f.rect.y0, f.rect.x0, plain(&x.words))),
+                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => all.push((f.rect.y0, f.rect.x0, plain(&x.words))),
                 Kind::Drawing(d) => {
                     for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5) {
                         if let Some(said) = &d.pieces[w.0].word {
@@ -90,6 +90,9 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                                 Some(crate::vector::Alive::Text { words: Some(live), .. }) => {
                                     let local = t - film.scenes[f.scene].start;
                                     let slots = d.slots(local);
+                                    let end = film.scenes[f.scene].dur;
+                                    let last = d.slots(end);
+                                    all.push((w.1.y0, w.1.x0, plain(&live.said(&said.0, &crate::formula::Now { t: end, u: 0.0, slots: &last }))));
                                     live.said(&said.0, &crate::formula::Now { t: local, u: 0.0, slots: &slots })
                                 }
                                 _ => said.0.clone(),
@@ -192,6 +195,12 @@ pub fn problems(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Vec<
     out
 }
 
+pub fn films(text: &str) -> usize {
+    text.lines().filter(|l| l.strip_prefix("## ").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))).count()
+}
+
+pub const NEXT: &str = "Every word of the brief is placed large and timed in its order, and the close is there. What is missing is the picture: draw it in <svg id=\"stage\"> (the space under the words), edge to edge, there at 0 s and moving the whole time, and put the same drawing inside <ending> so the close is the largest picture of the film. Move, retime or restyle the words where the brief needs it: labels go beside their thing, numbers that stay keep no `until`.";
+
 pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String> {
     let part = section(text, pick)?;
     let line = |k: &str| part.lines().find(|l| l.to_lowercase().contains(k)).unwrap_or("").to_string();
@@ -257,7 +266,6 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
     }
     film += &format!("  </scene>\n  <scene id=\"close\" duration=\"{close:.1}s\">\n    <ending name=\"{}\"{}>\n    </ending>\n  </scene>\n</film>\n", safe(&title), tag.as_ref().map_or(String::new(), |t| format!(" line=\"{}\"", safe(t))));
     plan += &format!("  {main:>4.1}–{dur:.1} s  the close: \"{title}\"{}\n", tag.as_ref().map_or(String::new(), |t| format!(" with \"{t}\" under it")));
-    let seen = part.lines().find(|l| l.to_lowercase().contains("seen") || l.to_lowercase().contains("moves")).map_or(String::new(), |l| l.trim_start_matches(['-', ' ', '*']).replace("**", ""));
-    let said = format!("{brand}: {w}×{h}, {dur} s, ground #{ground}, words #{ink}, accent #{accent} (var(--accent)).\nThe words of the brief are placed large and timed in its order:\n{plan}What is missing is the picture. Draw it in <svg id=\"stage\"> (viewBox 0 0 {w} {stage_high}, the {:.0}% of the frame under the words): fill that space edge to edge, have the main thing there at 0 s, and keep it moving the whole time. Put the same drawing inside <ending> so the close is the largest picture of the film.\nMove, retime or restyle the words as the brief needs: labels that belong to a thing go beside it, numbers that stay keep no `until`.\n{seen}\n", stage_high / h * 100.0);
+    let said = format!("{brand}: {w}×{h}, {dur} s, ground #{ground}, words #{ink}, accent #{accent}. Stage: <svg id=\"stage\"> viewBox 0 0 {w} {stage_high}.\n{plan}");
     Ok((film, said))
 }

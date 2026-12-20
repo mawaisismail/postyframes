@@ -340,8 +340,8 @@ pub fn check(film: &Film) -> Vec<Problem> {
         } else if *near >= 0.5 && real {
             out.push(Problem { error: false, code: "edge", text: format!("\"{one}\" in the drawing is {tight:.0} px too close to the edge of the film. Move it further in"), place: place.clone(), time: Some((*from, *to)) });
         }
-        if to - from >= 0.3 && *size < w.min(h) * 0.033 && one.chars().any(char::is_alphanumeric) {
-            let text = format!("\"{one}\" in the drawing is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", (w.min(h) * 0.037).ceil());
+        if to - from >= 0.3 && *size < w.min(h) * 0.055 && one.chars().any(char::is_alphanumeric) {
+            let text = format!("\"{one}\" in the drawing is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", (w.min(h) * 0.06).ceil());
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
         }
     }

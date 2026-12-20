@@ -911,7 +911,7 @@ fn a_first_film_is_written_from_the_brief() {
     let (b, f) = (d.join("brief.md"), d.join("film2.html"));
     std::fs::write(&b, "# Two films\n\n## 1. Alder (sale)\n- **Shape:** Tall (1080x1920). **Length:** 9 seconds.\n- **On-screen words, in order:** \"Half off\" / \"Alder\"\n\n## 2. Bunbox (kit)\n- **Shape:** Wide (1920x1080). **Length:** 12 seconds.\n- **On-screen words, in order:** \"In the box\" / \"Bun\" / \"Dinner, built.\" / \"Bunbox\"\n- **Colours:** #FFD23F (mustard), #D1342F (red), #3B2A20 (brown).\n- **What is seen and moves:** A lid pops open.\n").unwrap();
     let (code, text) = run(&["start", b.to_str().unwrap(), "-o", f.to_str().unwrap()]);
-    assert!(code == 0 && text.contains("1920×1080, 12 s, ground #ffd23f, words #3b2a20") && text.contains("the close: \"Bunbox\"") && text.contains("A lid pops open"), "{text}");
+    assert!(code == 0 && text.contains("1920×1080, 12 s, ground #ffd23f, words #3b2a20") && text.contains("the close: \"Bunbox\"") && text.contains("What is missing is the picture"), "{text}");
     let film = std::fs::read_to_string(&f).unwrap();
     assert!(film.contains("<ending name=\"Bunbox\">") && film.contains(">Dinner, built.</h1>") && !film.contains("Half off"), "{film}");
     let text = run(&["check", f.to_str().unwrap()]).1;

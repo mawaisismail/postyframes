@@ -26,10 +26,11 @@ const HELP: &str = "postyframes <command> <film.html>
   look    a.html b.html -o look.png     check films and show them all in one picture: start here
   check   film.html                 find mistakes in every frame, without rendering
   facts   film.html --at 2.5        what is on screen at a moment, and where
-  start   brief.md --film 2 -o film2.html   a first film from a written brief: size, colours, every word large and timed
+  start   brief.md                  a first film for each film of a written brief (film1.html, film2.html …): size,
+                                    colours, every word large and timed. One film: --film 2 -o name.html
   motion  film.html                 what moves, when and how, in words: read it before looking at pictures
   brief   brief.md film.html        is every word of the brief on screen, in order, and does each movement happen
-  still   film.html --at 2.5 -o a.png   one picture. Several: --at 1,2.5,4
+  still   film.html --at 2.5 -o a.png   one picture. Several: --at 1,2.5,4 (960 px on the long side; --big for every pixel)
   sheet   film.html -o sheet.png    12 moments in one picture, the quickest way to review
   diff    old.html new.html         what an edit changed, and what it left alone
   render  film.html -o film.mp4     make the video. Only changed seconds are drawn again
@@ -434,14 +435,23 @@ fn run() -> Result<bool, String> {
     if command == "start" {
         let file = a.files.first().ok_or("start needs the brief: postyframes start brief.md --film 2 -o film2.html")?;
         let text = std::fs::read_to_string(file).map_err(|e| format!("can't read {file}: {e}"))?;
-        let out = a.out.clone().unwrap_or(a.film.map_or("film.html".into(), |n| format!("film{n}.html")));
-        let pick = a.film.or_else(|| Path::new(&out).file_stem().and_then(|s| s.to_string_lossy().chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().ok()));
-        let (film, said) = brief::start(&text, pick)?;
-        if Path::new(&out).exists() {
+        let many = brief::films(&text);
+        let jobs: Vec<(Option<usize>, String)> = if a.film.is_none() && a.out.is_none() && many >= 2 {
+            (1..=many).map(|n| (Some(n), format!("film{n}.html"))).collect()
+        } else {
+            let out = a.out.clone().unwrap_or(a.film.map_or("film.html".into(), |n| format!("film{n}.html")));
+            let pick = a.film.or_else(|| Path::new(&out).file_stem().and_then(|s| s.to_string_lossy().chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().ok()));
+            vec![(pick, out)]
+        };
+        if let Some((_, out)) = jobs.iter().find(|j| Path::new(&j.1).exists()) {
             return Err(format!("{out} is already there. Give another name with -o, or remove it first"));
         }
-        std::fs::write(&out, film).map_err(|e| format!("can't write {out}: {e}"))?;
-        print!("Wrote {out}. {said}");
+        for (pick, out) in jobs {
+            let (film, said) = brief::start(&text, pick)?;
+            std::fs::write(&out, film).map_err(|e| format!("can't write {out}: {e}"))?;
+            print!("Wrote {out}. {said}");
+        }
+        println!("{}", brief::NEXT);
         return Ok(true);
     }
     if command == "style" {
@@ -689,8 +699,16 @@ fn run() -> Result<bool, String> {
                     continue;
                 }
                 let rgb: Vec<u8> = px.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
-                image::save_buffer(&file, &rgb, film.w as u32, film.h as u32, image::ExtendedColorType::Rgb8).map_err(|e| format!("can't write {file}: {e}"))?;
-                println!("{file}  {t:.2}s  {:.0} ms", ms());
+                let long = film.w.max(film.h) as f64;
+                if a.big || long <= 960.0 {
+                    image::save_buffer(&file, &rgb, film.w as u32, film.h as u32, image::ExtendedColorType::Rgb8).map_err(|e| format!("can't write {file}: {e}"))?;
+                    println!("{file}  {t:.2}s  {:.0} ms", ms());
+                    continue;
+                }
+                let (w, h) = ((film.w as f64 * 960.0 / long).round() as u32, (film.h as f64 * 960.0 / long).round() as u32);
+                let full = image::RgbImage::from_raw(film.w as u32, film.h as u32, rgb).ok_or("the picture has the wrong size")?;
+                image::imageops::resize(&full, w, h, image::imageops::FilterType::CatmullRom).save(&file).map_err(|e| format!("can't write {file}: {e}"))?;
+                println!("{file}  {t:.2}s  {:.0} ms  {w}×{h}, --big for all {}×{} pixels", ms(), film.w, film.h);
             }
             Ok(true)
         }

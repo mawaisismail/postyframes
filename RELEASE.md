@@ -1,3 +1,11 @@
+Cheaper for an agent to use.
+
+- **`still` writes a 960 px picture** by default: enough to judge a frame, at about a third of the cost for an agent that reads it. `--big` gives every pixel.
+- **`start brief.md`** writes a first film for every film of the brief in one call, and says less.
+- **Check.** Words inside a drawing need 5.5% of the short side to count as readable. Text that types in letter by letter and numbers that count up are no longer reported as out of the brief's order.
+
+Earlier, in v0.5.1:
+
 A first film written from the brief.
 
 - **`postyframes start brief.md --film 2 -o film2.html`** writes the first version of a film from a written brief: the right size, length and colours, every word of the brief large, in order and timed, and the close. It says what it placed and what is missing: the picture. In a blind test, films made this way scored 0.2 points higher than films written from nothing.
