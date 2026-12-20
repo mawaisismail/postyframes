@@ -445,7 +445,7 @@ fn icons_are_built_in() {
 fn what_is_clipped_away_is_not_seen() {
     let d = temp("clipped");
     let f = d.join("f.html");
-    std::fs::write(&f, r#"<film width="400" height="400" fps="30"><style>h1 { font-size: 60px } .over { position: absolute; inset: 0; background: #fff }</style><scene id="a" duration="4s"><h1 style="animation: leave 0.1s 1.8s">First</h1><div class="over" style="animation: open 0.3s 2s both"><h1>Second</h1></div></scene></film>"#).unwrap();
+    std::fs::write(&f, r#"<film width="400" height="400" fps="30"><style>h1 { font-size: 60px } .over { position: absolute; inset: 0; background: #fff; padding: 40px }</style><scene id="a" duration="4s"><h1 style="animation: leave 0.1s 1.8s">First</h1><div class="over" style="animation: open 0.3s 2s both"><h1>Second</h1></div></scene></film>"#).unwrap();
     let (code, out) = run(&["check", f.to_str().unwrap()]);
     assert_eq!(code, 0, "{out}");
     let facts = run(&["facts", f.to_str().unwrap(), "--at", "1"]).1;
@@ -901,7 +901,7 @@ fn words_in_a_drawing_are_checked_like_other_words() {
     assert!(!text.contains("off-screen"), "{text}");
     std::fs::write(&f, wide).unwrap();
     let text = run(&["check", f.to_str().unwrap()]).1;
-    assert!(text.contains("warning edge") && text.contains("too close to the edge of the film"), "{text}");
+    assert!(text.contains("error   edge") && text.contains("too close to the edge of the film"), "{text}");
     std::fs::remove_dir_all(d).unwrap();
 }
 

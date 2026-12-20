@@ -1,6 +1,6 @@
 [package]
 name = "postyframes"
-version = "0.5.3"
+version = "0.5.4"
 edition = "2024"
 description = "A video engine that AI agents can question. Web style code in, film facts and video out. By Inposty."
 license = "Apache-2.0"

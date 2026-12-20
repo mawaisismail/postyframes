@@ -1,3 +1,5 @@
+- v0.5.4: a film written by `start` brings its words in with a calm rise, not a swing. Words flush against the frame edge are an error. The first-frame advice asks for the picture at 0 s and leaves word timing to the brief. `guide` prints the core; `guide sound`, `guide data` and `guide all` print the rest. `check` prints shorter movement and sheet lines.
+
 - v0.5.3: `check` reports a completely empty frame at a scene change as an error. A short word that is part of a longer phrase of the brief is no longer counted as shown too early.
 
 Cheaper for an agent to use.

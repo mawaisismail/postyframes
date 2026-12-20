@@ -142,7 +142,7 @@ Movements a brief names are one word, on any element or any part of a drawing. `
 <h1 motion="crumble" at="3s">$18</h1>            falls apart letter by letter and is gone
 <h1 motion="stamp" at="3.6s">$12</h1>            slams on like a rubber stamp
 <div motion="fall">…</div>                       drops in from above and bounces
-<div motion="settle">…</div>                     swings in hanging from its top and comes to rest
+<div motion="settle">…</div>                     swings in hanging from its top and comes to rest: for a sign or a tag, never for the brand name or a calm close (it reads as a wobble)
 <div motion="unfold">…</div>                     opens from its top edge (unfold up, left, right)
 <rect motion="hinge left 110" at="5s" …/>        a lid that swings open on its lower left corner (hinge right)
 <g motion="roll 760px 92px">…</g>                rolls that far; the second number is the wheel's width, so it turns exactly
@@ -218,7 +218,7 @@ Before you write, answer in one line each: what is the one object of this film, 
 - A short film has three to five pictures. They differ clearly: white, then a full ground in the accent, then white again; a drawing, then one giant number, then a drawing.
 - Join them. Carry the object over (`join`), let a circle open out of the thing the eye is on (`enter="open #button 0.5s"`), push on like a feed (`enter="push up"`), or wipe. Change the kind of change within a film. Never fade one slide into the next.
 - A how-to, or a thing that changes, keeps one object through all pictures, with `join`. Between two pictures something about it has changed.
-- Frame 0 is already a picture: the object and the first words are there at 0 s, sharp, without an entrance.
+- Frame 0 is already a picture: the main object is there at 0 s, large and sharp, without an entrance. Words come in the order and at the moments the brief gives: never pull a later word to the start to fill the first frame.
 - One stage, when the eye must travel: steps in a row, a route, a chart that turns into something else are ONE scene. Everything stays where it is, and one thing after another lights up, moves (`path`), changes shape, while `<camera>` goes from one to the next. Start a new scene only when the whole picture has to change. Swapping panels where a ring should travel reads as slides.
 - No change passes through an empty or one-colour frame, and no moment shows only a drawing with no words for longer than a second.
 - What the brief says moves, moves that way: slams use `slam` and `<camera shake>`, numbers count up, lines draw themselves (`draw`), a thing that becomes another morphs.

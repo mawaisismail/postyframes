@@ -367,9 +367,9 @@ pub fn check(film: &Film) -> Vec<Problem> {
             8 => (false, "crowded", format!("{} and {} almost touch. Leave at least half a line between them", name(*a), name(*b))),
             6 if s.frames as f64 * step < 0.6 => continue,
             11 if s.to - s.from < 0.5 => continue,
-            11 => (false, "edge", format!("{} is {:.0} px too close to the edge of the film. Keep words at least {:.0} px from every edge", name(*a), s.size, (w.min(h) * 0.03).ceil())),
+            11 => (s.size > w.min(h) * 0.02, "edge", format!("{} is {:.0} px too close to the edge of the film and reads as cut off. Keep words at least {:.0} px from every edge: move it in or make it smaller", name(*a), s.size, (w.min(h) * 0.03).ceil())),
             6 => (false, "busy", format!("small decorations cross {} for {:.1} s. Keep them away from words", name(*a), s.frames as f64 * step)),
-            _ => (false, "edge", format!("{} is very close to the edge, where phone apps put their buttons", name(*a))),
+            _ => (false, "edge", format!("{} sits in the outer strip of the frame. A viewer reads it as pushed to the side or cut off, and phone apps put their buttons there. Move it in or make it smaller", name(*a))),
         };
         out.push(Problem { error, code, text, place, time });
     }
@@ -442,7 +442,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
     };
     let dark = all.iter().take_while(|m| !m.facts.iter().any(visible)).count() as f64 / film.fps as f64;
     if film.dur > 3.0 && dark > 0.0 {
-        out.push(Problem { error: false, code: "frame-zero", text: "the very first frame is empty. It is the cover people see before the film plays: have the main thing and the first words there at 0 s (no entrance on them, or start the entrance already half done with a negative delay)".into(), place: film.scenes[0].id.clone(), time: Some((0.0, 0.03)) });
+        out.push(Problem { error: false, code: "frame-zero", text: "the very first frame is empty. It is the cover people see before the film plays: have the main thing there at 0 s, large (no entrance on it, or start the entrance already half done with a negative delay). Words come when the brief says: do not move them earlier for this".into(), place: film.scenes[0].id.clone(), time: Some((0.0, 0.03)) });
     }
     let mut blank: Option<f64> = None;
     for m in &all {
@@ -470,7 +470,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
             (true, true) => None,
             (true, false) => Some("the film opens on words with nothing to look at. Show the main object from 0 s too, large, and let it move"),
             (false, true) => None,
-            _ => Some("the film opens empty. People decide in the first second: show the main object and the first words from 0 s, without an entrance"),
+            _ => Some("the film opens empty. People decide in the first second: show the main object from 0 s, large and already moving. Keep the words in the order and at the moments the brief gives"),
         };
         if let Some(text) = text.filter(|_| film.dur > 3.0) {
             out.push(Problem { error: false, code: "first-frame", text: text.into(), place, time: Some((0.0, 0.3)) });

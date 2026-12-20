@@ -300,13 +300,13 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>) -> Result<Option<
     if !json {
         let told = tell::tell(&film);
         let end: Vec<&str> = told.lines().skip_while(|l| !l.is_empty()).filter(|l| !l.is_empty()).collect();
-        println!("Movement: {} (`postyframes motion {file}` lists every movement)", end.join(" "));
+        println!("Movement: {}", end.join(" ").replace("Something moves during ", "moving ").replace(" of the film.", ";").replace(" things enter: ", " enter, ").replace(" only fade in, ", " fade only, ").replace(" appear with no movement.", " with no movement;").replace("Nothing moves: ", "still "));
     }
     if let Some((p, _)) = sheet.filter(|_| !json) {
         let home = Path::new(file).parent().unwrap_or(Path::new("")).join(".postyframes");
         let to = home.join(format!("{}-sheet.png", Path::new(file).file_stem().map_or("film".into(), |s| s.to_string_lossy())));
         if std::fs::create_dir_all(&home).is_ok() && image::DynamicImage::ImageRgba8(p).to_rgb8().save(&to).is_ok() {
-            println!("Look at it now: {}  (12 moments, left to right, then down: {})", to.display(), times.iter().map(|t| format!("{t:.1}s")).collect::<Vec<_>>().join(" "));
+            println!("Sheet: {}  ({} s, left to right, then down)", to.display(), times.iter().map(|t| format!("{t:.1}")).collect::<Vec<_>>().join(" "));
         }
     }
     Ok(Some((film, fine, list)))
@@ -426,7 +426,21 @@ fn run() -> Result<bool, String> {
     }
     let a = args()?;
     if command == "guide" {
-        print!("{}", include_str!("../GUIDE.md"));
+        let all = include_str!("../GUIDE.md");
+        let from = all.find("\n## Sound\n").map_or(all.len(), |i| i + 1);
+        let to = all[from..].find("\n## CSS").map_or(all.len(), |i| from + i + 1);
+        let data = all.lines().find(|l| l.starts_with("One film, many versions:")).unwrap_or("");
+        match a.files.first().map(String::as_str) {
+            Some("sound") => print!("{}", &all[from..to]),
+            Some("data") => println!("{data}"),
+            Some("all") => print!("{all}"),
+            Some(x) => return Err(format!("there is no guide called {x}. Use: guide, guide sound, guide data, guide all")),
+            None => {
+                let core = format!("{}{}", &all[..from], &all[to..]).replace(&format!("{data}\n\n"), "");
+                print!("{core}");
+                println!("\nNot shown here: `postyframes guide sound` (voice, music, effects, captions that follow speech) and `postyframes guide data` (one film, many versions from a CSV). `postyframes guide all` prints everything.");
+            }
+        }
         return Ok(true);
     }
     if command == "mcp" {
