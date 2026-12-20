@@ -58,8 +58,8 @@ fn trouble(v: &Value) -> Option<&'static str> {
                 return Some("it turns things in 3D. Only flat movement works inside a Lottie file");
             }
             if let Some(Value::Array(masks)) = m.get("masksProperties") {
-                if masks.iter().any(|k| !matches!(k["mode"].as_str(), Some("a" | "n") | None) || k["inv"].as_bool() == Some(true)) {
-                    return Some("it uses cut-out masks. Only masks that add work");
+                if masks.iter().any(|k| !matches!(k["mode"].as_str(), Some("a" | "n" | "s" | "i") | None)) {
+                    return Some("it uses a mask mode that is not known here. Masks that add, cut out or meet work");
                 }
             }
             if m.get("x").is_some_and(Value::is_string) && m.contains_key("k") {
@@ -107,6 +107,49 @@ fn plain(m: &mut serde_json::Map<String, Value>) {
     ]}]));
 }
 
+fn hole(shape: &mut Value) {
+    let pairs = |k: &str| -> Vec<[f64; 2]> { shape[k].as_array().into_iter().flatten().filter_map(|p| Some([p.get(0)?.as_f64()?, p.get(1)?.as_f64()?])).collect() };
+    let (v, i, o) = (pairs("v"), pairs("i"), pairs("o"));
+    if v.len() < 2 || i.len() != v.len() || o.len() != v.len() {
+        return;
+    }
+    let turn: f64 = (0..v.len()).map(|k| v[k][0] * v[(k + 1) % v.len()][1] - v[(k + 1) % v.len()][0] * v[k][1]).sum();
+    let far = 1.0e5;
+    let mut frame = vec![[-far, -far], [far, -far], [far, far], [-far, far]];
+    if turn > 0.0 {
+        frame.reverse();
+    }
+    frame.push(frame[0]);
+    let none = [0.0, 0.0];
+    let mut points: Vec<([f64; 2], [f64; 2], [f64; 2])> = frame.iter().map(|p| (*p, none, none)).collect();
+    points.push((v[0], none, o[0]));
+    points.extend((1..v.len()).map(|k| (v[k], i[k], o[k])));
+    points.push((v[0], i[0], none));
+    *shape = serde_json::json!({"c": true, "v": points.iter().map(|p| p.0).collect::<Vec<_>>(), "i": points.iter().map(|p| p.1).collect::<Vec<_>>(), "o": points.iter().map(|p| p.2).collect::<Vec<_>>()});
+}
+
+fn masks(list: &mut [Value]) {
+    for m in list.iter_mut().filter_map(Value::as_object_mut) {
+        let cut = (m.get("mode").and_then(Value::as_str) == Some("s")) != (m.get("inv").and_then(Value::as_bool) == Some(true));
+        if m.get("mode").and_then(Value::as_str) != Some("n") {
+            m.insert("mode".into(), "a".into());
+        }
+        m.insert("inv".into(), false.into());
+        if !cut {
+            continue;
+        }
+        let Some(k) = m.get_mut("pt").and_then(|p| p.get_mut("k")) else { continue };
+        match k {
+            Value::Array(keys) => keys.iter_mut().for_each(|key| ["s", "e"].iter().for_each(|side| {
+                if let Some(Value::Array(shapes)) = key.get_mut(*side) {
+                    shapes.iter_mut().for_each(hole);
+                }
+            })),
+            shape => hole(shape),
+        }
+    }
+}
+
 fn modern(v: &mut Value) {
     if let Some(made) = v.as_object().and_then(ring) {
         *v = made;
@@ -115,6 +158,9 @@ fn modern(v: &mut Value) {
         Value::Object(m) => {
             if m.contains_key("ks") && m.get("ty").and_then(Value::as_u64) == Some(1) && m.contains_key("sw") {
                 plain(m);
+            }
+            if let Some(Value::Array(list)) = m.get_mut("masksProperties") {
+                masks(list);
             }
             if let Some(Value::Array(keys)) = m.get_mut("k") {
                 if keys.first().is_some_and(|k| k.get("t").is_some() && k.get("s").is_some()) {

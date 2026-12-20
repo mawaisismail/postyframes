@@ -673,8 +673,18 @@ fn cards_tilt_and_lottie_files_play() {
     assert_eq!((i.get_pixel(50, 50).0, i.get_pixel(5, 5).0), ([255, 0, 0], [255, 255, 255]));
     std::fs::write(d.join("a.json"), pic.replace("data:image/png;base64,", "missing.png#")).unwrap();
     assert!(run(&["check", f.to_str().unwrap()]).1.contains("not inside the file"));
-    std::fs::write(d.join("a.json"), layer(r#","masksProperties":[{"mode":"s","inv":false,"pt":{"a":0,"k":{"c":true,"v":[],"i":[],"o":[]}}}]"#)).unwrap();
-    assert!(run(&["check", f.to_str().unwrap()]).1.contains("cut-out masks"));
+    let cut = |mode: &str, inv: bool| layer(&format!(r#","masksProperties":[{{"mode":"{mode}","inv":{inv},"o":{{"a":0,"k":100}},"pt":{{"a":0,"k":{{"c":true,"v":[[46,40],[54,40],[54,60],[46,60]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}}}}]"#));
+    let seen = |mode: &str, inv: bool| {
+        std::fs::write(d.join("a.json"), cut(mode, inv)).unwrap();
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "-o", o.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let i = image::open(&o).unwrap().to_rgb8();
+        (i.get_pixel(50, 50).0, i.get_pixel(42, 50).0)
+    };
+    let (blue, white) = ([0, 0, 255], [255, 255, 255]);
+    assert_eq!((seen("a", false), seen("s", false), seen("a", true), seen("s", true)), ((blue, white), (white, blue), (white, blue), (blue, white)));
+    std::fs::write(d.join("a.json"), cut("f", false)).unwrap();
+    assert!(run(&["check", f.to_str().unwrap()]).1.contains("mask mode"));
     std::fs::remove_dir_all(d).unwrap();
 }
 

@@ -1,0 +1,55 @@
+name: render in parts
+on:
+  workflow_dispatch:
+    inputs:
+      film:
+        description: The film to render
+        default: styles/bright.html
+      version:
+        description: The PostyFrames release to use
+        default: v0.3.0
+permissions:
+  contents: read
+env:
+  FILM: ${{ inputs.film }}
+  VERSION: ${{ inputs.version }}
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  draw:
+    strategy:
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: gh release download "$VERSION" -R "$GITHUB_REPOSITORY" -p '*linux-x64*' && tar xzf postyframes-*-linux-x64.tar.gz
+      - run: ./postyframes render "$FILM" -o film.mp4 --part ${{ matrix.part }}/3
+      - run: mkdir pieces && cp "$(dirname "$FILM")"/.postyframes/* pieces/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pieces-${{ matrix.part }}
+          path: pieces
+  join:
+    needs: draw
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: gh release download "$VERSION" -R "$GITHUB_REPOSITORY" -p '*linux-x64*' && tar xzf postyframes-*-linux-x64.tar.gz
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pieces-*
+          path: pieces
+          merge-multiple: true
+      - run: mkdir -p "$(dirname "$FILM")/.postyframes" && cp pieces/* "$(dirname "$FILM")/.postyframes/"
+      - run: ./postyframes render "$FILM" -o film.mp4 | tee join.txt
+      - run: grep -q 'drew 0 of' join.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: film
+          path: film.mp4

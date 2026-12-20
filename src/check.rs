@@ -217,7 +217,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
     for ((kind, a, b), s) in &hits {
         let place = film.scenes[a.0].id.clone();
         let time = Some((s.from, s.to));
-        let brief = s.to - s.from < 0.4;
+        let brief = s.to - s.from < 0.27;
         if matches!(kind, 3 | 4) && s.to - s.from < 0.21 {
             continue;
         }

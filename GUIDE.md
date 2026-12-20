@@ -142,7 +142,7 @@ Change a part with its variables, `style` and `look`. Use a part for a plain fac
 - Numbers in a shape can be formulas: see below.
 - Words in a drawing: `<text x="50" y="20" text-anchor="middle" font-size="9">8 am</text>`. Its x, y and words take formulas: `<text ...>{round(100*p)}%</text>`, `${n:,}` for 12,400 and `{n:,.2}` for 12.50. So a number and its bar follow the same value.
 - Liquid that rises or falls inside any shape, with a moving surface: `<path d="..." fill="#fff" level="0% 70%" liquid="#6b3a1e" at="0.5s" level-time="3s"/>`.
-- `<lottie src="party.json" loop style="width: 60fu"/>` plays a Lottie file, `.json` or the packed `.lottie` (`speed`, `start`). Pictures inside it are drawn when they are embedded or packed in the `.lottie`. Text layers, 3D and expressions inside it give an error.
+- `<lottie src="party.json" loop style="width: 60fu"/>` plays a Lottie file, `.json` or the packed `.lottie` (`speed`, `start`). Pictures inside it are drawn when they are embedded or packed in the `.lottie`. Masks that add, cut out or are turned inside out work. Text layers, 3D and expressions inside it give an error.
 - `<img src="photo.jpg">` and `<video src="clip.mp4">` (`skip`, `start`, `speed`, `loop`, `volume`) are local files. A GIF plays and repeats by itself, with its clear parts kept clear: `<img src="sticker.gif">` (it takes `start` and `speed` too).
 
 ## Things that move together

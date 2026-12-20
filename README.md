@@ -19,6 +19,8 @@ There is no browser inside. `render` needs `ffmpeg`. `embed` writes the video wi
 
 How to write a film: [GUIDE.md](GUIDE.md), or `postyframes guide`.
 
+**On several machines.** `--part 2/3` draws one third of a film. Run each part on its own machine, copy the `.postyframes` folders next to the film together, and the same command without `--part` joins them without drawing a frame again. [parts.yml](.github/workflows/parts.yml) does this on three GitHub runners.
+
 ## What it does
 
 - Voice, music and effects. Things can appear on the exact word that is spoken.
