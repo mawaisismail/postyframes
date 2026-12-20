@@ -304,6 +304,10 @@ fn look(a: &Args) -> Result<bool, String> {
 fn run() -> Result<bool, String> {
     let start = Instant::now();
     let command = std::env::args().nth(1).unwrap_or_default();
+    if matches!(command.as_str(), "version" | "--version" | "-V") {
+        println!("postyframes {}", env!("CARGO_PKG_VERSION"));
+        return Ok(true);
+    }
     let a = args()?;
     if command == "guide" {
         print!("{}", include_str!("../GUIDE.md"));

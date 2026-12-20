@@ -1,0 +1,49 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            name: linux-x64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            name: macos-apple
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            name: macos-intel
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            name: windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev pkg-config
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - if: runner.os != 'Windows'
+        run: |
+          mkdir pack && cp target/${{ matrix.target }}/release/postyframes README.md GUIDE.md LICENSE pack/
+          tar -C pack -czf postyframes-${{ github.ref_name }}-${{ matrix.name }}.tar.gz .
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pack | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/postyframes.exe, README.md, GUIDE.md, LICENSE pack/
+          Compress-Archive -Path pack/* -DestinationPath postyframes-${{ github.ref_name }}-${{ matrix.name }}.zip
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${{ github.ref_name }}" -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create "${{ github.ref_name }}" -R "${{ github.repository }}" --title "PostyFrames ${{ github.ref_name }}" --notes-file RELEASE.md || true
+          gh release upload "${{ github.ref_name }}" postyframes-${{ github.ref_name }}-${{ matrix.name }}.* -R "${{ github.repository }}" --clobber

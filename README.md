@@ -74,6 +74,10 @@ docker run --rm -v "$PWD:/films" postyframes render film.html -o film.mp4
 
 Nothing else is needed: no browser, no Node. A long film can be shared between machines that see the same folder: `--part 1/4` to `--part 4/4`, then the same command without `--part` joins it. The voice and the listening need the internet once, and keep what they download in `/cache`.
 
+## Install
+
+Ready programs for macOS (Apple and Intel), Linux and Windows are on the [releases page](https://github.com/xhusnain/postyframes/releases): unpack, put `postyframes` on your PATH, and install `ffmpeg`. `postyframes version` says which one you have.
+
 ## Build
 
 ```
