@@ -47,9 +47,9 @@ Notice: one price is far larger than the rest, the ground is plain, the bowl is 
 ## The way to work
 
 1. `postyframes style` lists three finished films. Read the one nearest to your job, `postyframes style bright`, `paper` or `poster`. Learn the sizes, the pace and how one scene turns into the next. Then make your own picture, palette and layout.
-2. Plan each film in two or three lines, then write all the files in one command. Do not go film by film.
+2. Plan each film in two or three lines. First write down every movement the brief names (slides up, crumbles, hinges open, rolls to, draws itself, becomes) and build each one as it is named: a fade or a swap in its place is the most common reason a film loses. Then write all the files in one command. Do not go film by film.
 3. `postyframes look 1.html 2.html 3.html -o look.png` checks every frame and draws all films. Open the pictures it names. A red frame around a large picture marks a problem it found.
-4. Write down everything that is wrong in all films, fix it in one command, and `look` again at the films you changed. Stop when the first frame, the drawings and the last frame are strong. Most films need two looks.
+4. Write down everything that is wrong in all films, and go through the brief beat by beat: is each word there, in order, and does each named movement really happen on the sheet? Fix it all in one command, and `look` again at the films you changed. Stop when the first frame, the drawings and the last frame are strong. Most films need two looks.
 5. `postyframes render 1.html 2.html -o out` makes the videos. What `look` shows is what the video holds, so there is nothing to check afterwards. Only changed seconds are drawn again.
 
 One film, many versions: write `{{name}}` or `{{city | Lahore}}` (with a fallback) anywhere in the film, in words, colours, numbers or file names. `--set name=Ada` fills it. `postyframes render film.html --data people.csv -o "out/{name}.mp4"` makes one video for each row of a CSV (first line names the columns) or of a JSON list. `--row 3` checks or shows one row with any command.
@@ -133,6 +133,17 @@ Change a part with its variables, `style` and `look`. Use a part for a plain fac
 - **Along a way.** `path` moves an element's middle along a line, from `at` for `time` (default 1s): `<div class="coin" path="#you #shop" at="1.4s" time="1s"/>` flies in an arc from one element to another. Stops are `#id`, `here` (its own place) or `50%,30%`; three or more stops make one smooth curve. `arc="0.5"` bends more, `arc="0"` is straight, a negative one bends the other way. Or follow a line you drew: give a `<path id="route">` in an `<svg>` and write `path="#route"`, so a van drives along the road while the road draws itself (`animation: draw` with the same time), and `<camera follow="#van"/>` stays on it. Or give the exact line in px of the film: `path="M 100 700 C 300 300 800 1100 980 600"`. `turn` points it along the way, `loop` repeats, `ease="bounce"`. Position it with `position: absolute`. It waits at the first stop before `at` and stays at the last one after.
 - A card, phone or picture can tilt in depth: `transform: rotateY(-25deg) rotateX(10deg)`, also in `@keyframes`, up to 80deg.
 - Motion blur is automatic.
+
+Movements a brief names, each in one line:
+
+```html
+crumbles      <h1 split="letters" stagger="0.07s" at="3s" style="animation: crumble 0.7s ease-in both">$18</h1>
+              @keyframes crumble { to { transform: translateY(520px) rotate(70deg); opacity: 0 } }
+gathers       <repeat n="26" as="i"><ellipse rx="22" ry="14" cx="{mix(540 + 900*(random(i) - 0.5), 300 + 40*(i % 13), ramp(t, 0.2 + 0.03*i, 1.3 + 0.03*i))}" cy="{mix(-60, 640 + 200*floor(i/13), ramp(t, 0.2 + 0.03*i, 1.3 + 0.03*i))}"/></repeat>
+hinges open   <rect ... at="3s" style="transform-origin: 380px 710px; animation: hinge 0.7s overshoot both"/>   @keyframes hinge { to { transform: rotate(-115deg) } }
+rolls         <g transform="translate({120 + 760*p} 980) rotate({57.3*760*p/46})"> with <let p="ramp(t, 3.6, 5.4)"/> and a wheel of radius 46
+becomes       morph (below). slides up: start it below the frame at 0 s. draws itself: animation: draw
+```
 
 ## Drawings
 

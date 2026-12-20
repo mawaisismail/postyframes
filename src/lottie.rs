@@ -31,6 +31,14 @@ impl RenderSink for Sink<'_> {
     fn pop_layer(&mut self) {
         self.0.push(Op::Pop);
     }
+    fn push_filter(&mut self, transform: Affine, effect: &velato::FilterEffect) -> velato::FilterLayerResult {
+        match effect {
+            velato::FilterEffect::GaussianBlur { std_deviation, .. } if std_deviation.x + std_deviation.y > 0.02 => self.0.push(Op::Blur(((std_deviation.x + std_deviation.y) / 2.0) as f32, transform)),
+            velato::FilterEffect::DropShadow { color, offset, std_deviation } => self.0.push(Op::Glow([offset.x, offset.y, *std_deviation], *color, transform)),
+            _ => return velato::FilterLayerResult::Unsupported,
+        }
+        velato::FilterLayerResult::Pushed
+    }
     fn begin_layer_group(&mut self, name: &str, _: usize) {
         use vello_cpu::peniko::Mix;
         let mix = name.rsplit_once('\u{1}').and_then(|(_, n)| n.parse::<usize>().ok()).and_then(|n| {
@@ -138,6 +146,60 @@ fn hole(shape: &mut Value) {
     points.extend((1..v.len()).map(|k| (v[k], i[k], o[k])));
     points.push((v[0], i[0], none));
     *shape = serde_json::json!({"c": true, "v": points.iter().map(|p| p.0).collect::<Vec<_>>(), "i": points.iter().map(|p| p.1).collect::<Vec<_>>(), "o": points.iter().map(|p| p.2).collect::<Vec<_>>()});
+}
+
+fn joined(list: &mut Vec<Value>) {
+    type Side = Vec<[f64; 2]>;
+    let read = |m: &Value| -> Option<(Side, Side, Side)> {
+        if m["mode"].as_str().is_some_and(|x| x != "a") || m["inv"].as_bool() == Some(true) || m["o"]["k"].as_f64().is_some_and(|o| o < 100.0) {
+            return None;
+        }
+        let k = &m["pt"]["k"];
+        let pairs = |n: &str| -> Option<Side> { k[n].as_array()?.iter().map(|p| Some([p.get(0)?.as_f64()?, p.get(1)?.as_f64()?])).collect() };
+        let (v, i, o) = (pairs("v")?, pairs("i")?, pairs("o")?);
+        (v.len() > 1 && i.len() == v.len() && o.len() == v.len()).then_some((v, i, o))
+    };
+    let found: Vec<(usize, (Side, Side, Side))> = list.iter().enumerate().filter_map(|(n, m)| Some((n, read(m)?))).collect();
+    if found.len() < 2 {
+        return;
+    }
+    let turn = |v: &Side| (0..v.len()).map(|k| v[k][0] * v[(k + 1) % v.len()][1] - v[(k + 1) % v.len()][0] * v[k][1]).sum::<f64>();
+    let way = turn(&found[0].1.0).signum();
+    let (mut v, mut i, mut o): (Side, Side, Side) = (vec![], vec![], vec![]);
+    let none = [0.0, 0.0];
+    for (_, (sv, si, so)) in &found {
+        let (mut sv, mut si, mut so) = (sv.clone(), si.clone(), so.clone());
+        if turn(&sv).signum() != way {
+            sv.reverse();
+            si.reverse();
+            so.reverse();
+            std::mem::swap(&mut si, &mut so);
+        }
+        v.push(sv[0]);
+        i.push(none);
+        o.push(so[0]);
+        for k in 1..sv.len() {
+            v.push(sv[k]);
+            i.push(si[k]);
+            o.push(so[k]);
+        }
+        v.push(sv[0]);
+        i.push(si[0]);
+        o.push(none);
+    }
+    for (_, (sv, _, _)) in found.iter().rev().skip(1) {
+        v.push(sv[0]);
+        i.push(none);
+        o.push(none);
+    }
+    let keep = found[0].0;
+    list[keep]["pt"]["k"] = serde_json::json!({"c": true, "v": v, "i": i, "o": o});
+    let gone: Vec<usize> = found.iter().skip(1).map(|f| f.0).collect();
+    let mut n = 0;
+    list.retain(|_| {
+        n += 1;
+        !gone.contains(&(n - 1))
+    });
 }
 
 fn masks(list: &mut [Value]) {
@@ -343,7 +405,63 @@ fn faded(m: &mut serde_json::Map<String, Value>) {
     m.insert("o".into(), serde_json::json!({"a": 0, "k": 100}));
 }
 
-fn star(m: &serde_json::Map<String, Value>) -> Option<serde_json::Map<String, Value>> {
+fn rounded(shape: &Value, by: f64) -> Option<Value> {
+    let pairs = |k: &str| -> Option<Vec<[f64; 2]>> { shape[k].as_array()?.iter().map(|p| Some([p.get(0)?.as_f64()?, p.get(1)?.as_f64()?])).collect() };
+    let (v, i, o) = (pairs("v")?, pairs("i")?, pairs("o")?);
+    let (n, shut) = (v.len(), shape["c"].as_bool().unwrap_or(true));
+    if n < 2 || i.len() != n || o.len() != n {
+        return None;
+    }
+    let (mut nv, mut ni, mut no) = (vec![], vec![], vec![]);
+    for k in 0..n {
+        let sharp = i[k] == [0.0, 0.0] && o[k] == [0.0, 0.0];
+        if !sharp || (!shut && (k == 0 || k == n - 1)) {
+            nv.push(v[k]);
+            ni.push(i[k]);
+            no.push(o[k]);
+            continue;
+        }
+        let toward = |other: [f64; 2]| {
+            let d = (other[0] - v[k][0]).hypot(other[1] - v[k][1]);
+            let f = if d > 0.0 { (d / 2.0).min(by) / d } else { 0.0 };
+            [v[k][0] + (other[0] - v[k][0]) * f, v[k][1] + (other[1] - v[k][1]) * f]
+        };
+        let (a, b) = (toward(v[(k + n - 1) % n]), toward(v[(k + 1) % n]));
+        let pull = |p: [f64; 2]| [(v[k][0] - p[0]) * 0.5519, (v[k][1] - p[1]) * 0.5519];
+        nv.extend([a, b]);
+        ni.extend([[0.0, 0.0], pull(b)]);
+        no.extend([pull(a), [0.0, 0.0]]);
+    }
+    Some(serde_json::json!({"c": shut, "v": nv, "i": ni, "o": no}))
+}
+
+fn soften(item: &mut Value, by: &Value) {
+    let Some(m) = item.as_object_mut() else { return };
+    match m.get("ty").and_then(Value::as_str) {
+        Some("gr") => {
+            if let Some(Value::Array(inner)) = m.get_mut("it") {
+                inner.iter_mut().for_each(|x| soften(x, by));
+            }
+        }
+        Some("rc") => {
+            if m.get("r").is_none_or(|r| r["k"].as_f64() == Some(0.0)) {
+                m.insert("r".into(), by.clone());
+            }
+        }
+        Some("sr") | Some("sh") => {
+            if let Some(made) = star(m, true) {
+                *m = made;
+            }
+            let Some(r) = by["k"].as_f64() else { return };
+            if let Some(made) = m.get("ks").map(|k| &k["k"]).filter(|k| k.is_object()).and_then(|k| rounded(k, r)) {
+                m.insert("ks".into(), serde_json::json!({"a": 0, "k": made}));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn star(m: &serde_json::Map<String, Value>, always: bool) -> Option<serde_json::Map<String, Value>> {
     if m.get("ty").and_then(Value::as_str) != Some("sr") {
         return None;
     }
@@ -352,7 +470,7 @@ fn star(m: &serde_json::Map<String, Value>) -> Option<serde_json::Map<String, Va
     let (px, py) = (at.get(0)?.as_f64()?, at.get(1)?.as_f64()?);
     let (points, turn, far, round, near, soft) = (one("pt")?.floor(), one("r")?, one("or")?, one("os")? / 100.0, one("ir")?, one("is")? / 100.0);
     let pointed = m.get("sy").and_then(Value::as_u64) != Some(2);
-    if !(3.0..=100.0).contains(&points) || (round == 0.0 && (!pointed || soft == 0.0)) {
+    if !(3.0..=100.0).contains(&points) || (!always && round == 0.0 && (!pointed || soft == 0.0)) {
         return None;
     }
     let n = points as usize * if pointed { 2 } else { 1 };
@@ -446,6 +564,28 @@ fn modern(v: &mut Value) {
             if m.get("ty").and_then(Value::as_str) == Some("tr") {
                 whole(m, true);
             }
+            if matches!(m.get("ty").and_then(Value::as_str), Some("fl" | "st")) {
+                let tone = |v: &mut Value| {
+                    let Some(list) = v.as_array_mut().filter(|l| l.len() >= 3 && l.iter().all(Value::is_number)) else { return };
+                    let big = |n: &Value| n.as_f64().is_some_and(|n| n > 1.0);
+                    if list[..3].iter().any(big) {
+                        list.iter_mut().for_each(|n| *n = (n.as_f64().unwrap_or(0.0) / 255.0).into());
+                    } else if list.get(3).is_some_and(big) {
+                        list[3] = (list[3].as_f64().unwrap_or(255.0) / 255.0).min(1.0).into();
+                    }
+                };
+                match m.get_mut("c").and_then(|c| c.get_mut("k")) {
+                    Some(Value::Array(keys)) if keys.first().is_some_and(Value::is_object) => keys.iter_mut().for_each(|k| {
+                        for side in ["s", "e"] {
+                            if let Some(v) = k.get_mut(side) {
+                                tone(v);
+                            }
+                        }
+                    }),
+                    Some(one) => tone(one),
+                    None => {}
+                }
+            }
             if matches!(m.get("ty").and_then(Value::as_str), Some("fl" | "st" | "gf" | "gs")) && !m.contains_key("o") {
                 m.insert("o".into(), serde_json::json!({"a": 0, "k": 100}));
             }
@@ -462,7 +602,7 @@ fn modern(v: &mut Value) {
             if matches!(m.get("ty").and_then(Value::as_str), Some("gf" | "gs")) {
                 faded(m);
             }
-            if let Some(made) = star(m) {
+            if let Some(made) = star(m, false) {
                 *m = made;
             }
             if m.contains_key("ks") && m.get("ty").and_then(Value::as_u64) == Some(1) && m.contains_key("sw") {
@@ -470,6 +610,7 @@ fn modern(v: &mut Value) {
             }
             if let Some(Value::Array(list)) = m.get_mut("masksProperties") {
                 list.retain(|k| k["mode"].as_str() != Some("n"));
+                joined(list);
                 masks(list);
             }
             if let Some(Value::Array(keys)) = m.get_mut("k") {
@@ -487,6 +628,12 @@ fn modern(v: &mut Value) {
         }
         Value::Array(a) => {
             a.retain(|x| x.get("hd").and_then(Value::as_bool) != Some(true) || x.get("td").is_some());
+            if let Some(at) = a.iter().position(|x| x.get("ty").and_then(Value::as_str) == Some("rd")) {
+                let by = a.remove(at)["r"].clone();
+                if by["k"].as_f64().is_none_or(|r| r > 0.0) {
+                    a.iter_mut().take(at).for_each(|x| soften(x, &by));
+                }
+            }
             a.iter_mut().for_each(modern)
         }
         _ => {}
