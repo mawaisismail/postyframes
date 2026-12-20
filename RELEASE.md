@@ -1,10 +1,8 @@
-The check finds more of what makes a film look weak, before you render it.
+A stronger close, a better morph, and a check that is harder to ignore.
 
-- **Empty or half-used frames.** A tall film whose lower or upper part stays empty, content that hangs at one end of the frame, and a frame that is empty between two moments, also when a full-size drawing is on screen but shows nothing yet.
-- **Dead time.** Nothing moving for 3.5 seconds or more is now an error.
-- **Words cut by the frame** while the camera moves.
-- **A weak first frame.** A film that opens on words alone, or on nothing.
-- **Only fades.** A scene where everything arrives by fading and nothing else moves.
-- **One step less.** A check without errors also writes a sheet of 12 moments and names it, so you can look at the film right away.
-- The phone-edge warning is for tall films only, and a contrast that meets the limit passes.
-- A little less motion blur, so moving words stay readable.
+- **The ready close fills the frame.** `<ending name line> your drawing </ending>` sets the film's own drawing large, the name edge to edge and the line under it, keeps it gently moving, and lays itself out for tall, wide and square films.
+- **Morph.** One shape turns into another also when the two are drawn in opposite directions.
+- **Still time is an error.** Nothing moving for 3 seconds, or a drawing frozen for 5.
+- **The first frame.** A warning when frame 0 is empty: it is the cover people see.
+- **Fewer false alarms.** Faint echo copies of a word, and a box that covers a sliver of a word, no longer count as hidden text.
+- The check says plainly that warnings are to be fixed.

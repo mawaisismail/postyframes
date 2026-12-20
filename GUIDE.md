@@ -30,14 +30,19 @@ A film is one HTML file with normal HTML and CSS. There is no JavaScript.
       <path d="M74 150C84 196 112 228 146 244" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" opacity="0.8"/>
     </svg>
   </scene>
-  <scene id="end" duration="2.2s" enter="wipe 0.6s" style="background: #c8421f; color: #fff6e8; gap: 30px">
-    <h1 fit="1" style="width: 100%; text-align: center; animation: rise 0.5s 0.3s both">Noon Kitchen</h1>
-    <p class="note" fit="1" style="width: 90%; text-align: center; animation: rise 0.5s 0.5s both">Soup, then back to work.</p>
+  <scene id="end" duration="2.6s" enter="wipe 0.6s" style="background: #c8421f; color: #fff6e8; --accent: #ffd9a0">
+    <ending name="Noon Kitchen" line="Soup, then back to work.">
+      <svg viewBox="0 0 400 240" style="width: 100%">
+        <ellipse cx="200" cy="70" rx="150" ry="34" fill="#b98f63"/>
+        <ellipse cx="200" cy="74" rx="138" ry="26" fill="#f07a45"/>
+        <path d="M50 70C50 104 350 104 350 70C350 172 290 232 200 232C110 232 50 172 50 70Z" fill="#fff6e8"/>
+      </svg>
+    </ending>
   </scene>
 </film>
 ```
 
-Notice: one price is far larger than the rest, the ground is plain, the bowl is drawn for this film and fills while the words arrive, and the close has a full picture to itself.
+Notice: one price is far larger than the rest, the ground is plain, the bowl is drawn for this film and fills while the words arrive, everything that matters is there at 0 s (the first frame is the cover), and the close is `<ending>` with the film's own drawing: large, the name edge to edge.
 
 ## The way to work
 
@@ -154,7 +159,7 @@ Inside `<svg>`, any number of a shape, its `transform`, `opacity` and `stroke-wi
 ```
 
 - `<let>` names a value for everything after it. `<repeat>` copies its content, also outside `<svg>`, and the counter works everywhere in it: `style="animation: pop 0.4s {i*0.1}s both"`, `{i+1}`. So you never need a script to write a film.
-- `<curve>` draws a line through x and y while `u` runs (`close` makes it a shape). `morph` changes a path into the next one, several split by `|`.
+- `<curve>` draws a line through x and y while `u` runs (`close` makes it a shape). `morph` changes a path into the next one, several split by `|`. The two shapes can be drawn any way round and with different commands; give each the same number of separate outlines. Use it whenever one thing becomes another, never a cross-fade between two drawings.
 - `ramp(t, 1, 3)` goes softly from 0 to 1 between second 1 and 3, `line` evenly, `hit` with a bounce. Also `mix(a, b, p)`, `clamp(x, low, high)`, `min`, `max`, `abs`, `sin`, `cos`, `sqrt`, `floor`, `round`, `random(i)`, `noise(t)` (wanders smoothly between -1 and 1; `noise(t, i)` differs for each i), `+ - * / % ^`, `< > == && ||`, `a ? b : c`.
 
 ## Sound
@@ -198,7 +203,7 @@ Before you write, answer in one line each: what is the one object of this film, 
 - What the brief says moves, moves that way: slams use `slam` and `<camera shake>`, numbers count up, lines draw themselves (`draw`), a thing that becomes another morphs.
 - A word is never broken over two lines. A giant word that does not fit gets a smaller size or `fit="1"`, or is turned a quarter to run along the long side.
 - A label that is replaced is pushed off by the next one (`enter="push"`, or the two move together). It does not fade out and leave its place empty.
-- The close is the largest picture of the film: the brand name at least a third of the frame wide, with the main drawing next to it, and the frame filled.
+- The close is the largest picture of the film. Use `<ending name="Brand" line="What to do."> the film's main drawing </ending>` in a scene of its own (2 s or more): it sets the drawing large, the name edge to edge and the line under it, in any frame shape, and keeps it gently moving. Build your own close only when the brief describes one.
 
 **Size and place**
 - The line of words: 1 to 3 short lines at the top or in the middle, 120 to 190 px on a 1080 px wide film, tight (`letter-spacing: -0.04em`, `line-height: 1`). Colour the one word that matters.

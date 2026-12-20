@@ -24,7 +24,7 @@ pub const LIST: &str = "Parts: one line of code, already drawn and moving. Use t
   <phone> ... </phone>   <browser title=\"harbor.app\"> ... </browser>   frames that hold your own HTML
   <row> left side <next/> right side </row>          side by side in a wide film, stacked in a tall one
   <backdrop look=\"rays\"/>                           slow moving ground behind everything. rays, rings, dots, glow or waves
-  <ending name=\"Harbor\" line=\"Update today.\" icon=\"anchor\"/>  the last picture: mark, name, what to do
+  <ending name=\"Harbor\" line=\"Update today.\"> your drawing </ending>  the last picture, filled: your own drawing (or icon=\"anchor\"), the name edge to edge, a line. Side by side in a wide film
 
 All take at=\"1.2s\" (or words of the voice), and style. font-size in style makes the whole part bigger or smaller.
 Colours come from variables on film or scene: --accent, --on (text on the accent), --card, --card-ink, --soft, --round.
@@ -445,10 +445,21 @@ impl<'a> Part<'a> {
 
     fn ending(&self) -> Result<String, String> {
         let name = self.get("name").ok_or("needs name=\"...\"")?;
-        let mark = self.get("icon").map_or(String::new(), |i| format!("<div {}width: 4em; height: 4em\"><icon name=\"{i}\" style=\"width: 4em; animation: draw 0.8s 0.25s both\"/></div>", self.go("pop 0.6s spring", 0.0)));
-        let line = self.get("line").map_or(String::new(), |l| format!("<p {}font-family: 'Instrument Serif'; font-style: italic; font-size: 1.5em; text-align: center; line-height: 1.1\">{l}</p>", self.go("rise 0.6s", 0.45)));
-        let inner = format!("{mark}<h1 fit=\"2\" {}width: 100%; text-align: center\">{name}</h1>{line}", self.go("rise 0.6s", 0.1));
-        Ok(self.root("width: 100%; font-size: 6.6fu; display: flex; flex-direction: column; align-items: center; gap: 0.9em", &inner))
+        let own = self.inner.trim();
+        let held = |inner: String, wide: &str| format!("<div {}width: {wide}; display: flex; justify-content: center\"><div style=\"width: 100%; display: flex; justify-content: center; animation: float 2.2s 0.7s ease-in-out infinite alternate\">{inner}</div></div>", self.go("pop 0.6s spring", 0.0));
+        let mark = if !own.is_empty() {
+            held(own.to_string(), if self.wide { "40%" } else { "50vh; max-width: 100%" })
+        } else {
+            self.get("icon").map_or(String::new(), |i| held(format!("<icon name=\"{i}\" style=\"width: 6em; color: {ACCENT}; animation: draw 0.8s 0.25s both\"/>"), "6em"))
+        };
+        let rule = format!("<div decorative {}width: 30%; height: 0.2em; border-radius: 0.1em; background: {ACCENT}\"></div>", self.go("stretch 0.5s", 0.45));
+        let line = self.get("line").map_or(String::new(), |l| format!("<p fit=\"1\" {}width: 100%; font-family: 'Instrument Serif'; font-style: italic; font-size: 1.45em; text-align: center; line-height: 1.1\">{l}</p>", self.go("rise 0.6s", 0.6)));
+        let words = format!("<h1 fit=\"1\" {}width: 100%; text-align: center\">{name}</h1>{rule}{line}", self.go("slam 0.5s", 0.1));
+        if self.wide && !own.is_empty() {
+            let side = format!("{mark}<div style=\"width: 52%; display: flex; flex-direction: column; align-items: center; gap: 0.8em\">{words}</div>");
+            return Ok(self.root("width: 100%; font-size: 6.6fu; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 1.2em", &side));
+        }
+        Ok(self.root("width: 100%; font-size: 6.6fu; display: flex; flex-direction: column; align-items: center; gap: 0.8em", &format!("{mark}{words}")))
     }
 
     fn row(&self) -> Result<String, String> {

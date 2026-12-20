@@ -190,6 +190,14 @@ fn blend(a: &BezPath, b: &BezPath, p: f64) -> BezPath {
     let (from, to) = (spread(a), spread(b));
     let mut out = BezPath::new();
     for ((m, shut), (n, _)) in from.iter().zip(&to) {
+        let round = |d: &[Point]| (0..d.len()).map(|i| d[i].x * d[(i + 1) % d.len()].y - d[(i + 1) % d.len()].x * d[i].y).sum::<f64>();
+        let back: Vec<Point>;
+        let n = if *shut && round(m) * round(n) < 0.0 {
+            back = n.iter().rev().copied().collect();
+            &back
+        } else {
+            n
+        };
         let turn = if *shut { (0..DOTS).min_by(|i, j| {
             let far = |k: usize| (0..DOTS).step_by(8).map(|q| m[q].distance_squared(n[(q + k) % DOTS])).sum::<f64>();
             far(*i).total_cmp(&far(*j))

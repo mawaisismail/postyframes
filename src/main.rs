@@ -175,6 +175,9 @@ fn report(list: &[Problem], json: bool, head: &str) {
     list.iter().for_each(|p| println!("{}", show(p)));
     let n = list.len() - errors;
     println!("{head}: {errors} error{}, {n} warning{}", if errors == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" });
+    if n > 0 {
+        println!("A viewer notices what a warning names. Fix each one, unless the brief asks for exactly that.");
+    }
 }
 
 fn open(path: &str, json: bool, size: Option<(u32, u32)>) -> Result<Option<Film>, String> {

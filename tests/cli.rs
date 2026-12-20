@@ -328,7 +328,7 @@ fn an_agent_can_use_it_over_mcp() {
 fn text_bigger_than_its_own_box_is_found() {
     let d = temp("own");
     let f = d.join("f.html");
-    let film = |h: &str| format!(r#"<film width="320" height="568" fps="30"><scene id="a" duration="3s"><p style="width: 200px; {h} padding: 20px; background: #ddd">Seven words that need more than one line</p></scene></film>"#);
+    let film = |h: &str| format!(r#"<film width="320" height="568" fps="30"><scene id="a" duration="2s"><p style="width: 200px; {h} padding: 20px; background: #ddd">Seven words that need more than one line</p></scene></film>"#);
     std::fs::write(&f, film("height: 40px;")).unwrap();
     let (_, text) = run(&["check", f.to_str().unwrap()]);
     assert!(text.contains("bigger than its own box"), "{text}");

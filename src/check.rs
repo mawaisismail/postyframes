@@ -207,7 +207,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
                     hit(3, id, other, m.t, both.height().min(both.width()));
                 } else if g.ink.is_empty() && g.solid && g.order > f.order {
                     let over = shared(&f.ink, &[g.shown]);
-                    if area(over) > 0.04 * area(ink) {
+                    if area(over) > 0.12 * area(ink) {
                         hit(4, id, other, m.t, 100.0 * (area(over) / area(ink)).min(1.0));
                     }
                 }
@@ -288,7 +288,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
                 }
             }
         }
-        if let Some(n) = s.nodes.iter().enumerate().find(|(j, n)| matches!(n.kind, Kind::Text(_)) && !n.quiet && !shown.contains_key(&(i, *j))) {
+        if let Some(n) = s.nodes.iter().enumerate().find(|(j, n)| matches!(n.kind, Kind::Text(_)) && !n.quiet && !shown.contains_key(&(i, *j)) && !s.nodes.iter().enumerate().any(|(k, o)| k != *j && o.label == n.label && shown.contains_key(&(i, k)))) {
             let over = all.iter().flat_map(|m| &m.buried).find(|b| b.0 == (i, n.0)).map(|b| b.1);
             let (code, text) = over.map_or_else(|| ("never-seen", format!("{} is never visible", n.1.label)), |b| ("covered", format!("{} is never visible, because {} covers it", n.1.label, name(b))));
             out.push(Problem { error: true, code, text, place: s.id.clone(), time: None });
@@ -306,6 +306,10 @@ pub fn check(film: &Film) -> Vec<Problem> {
             _ => vec![f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(f.rect)],
         }
     };
+    let dark = all.iter().take_while(|m| !m.facts.iter().any(visible)).count() as f64 / film.fps as f64;
+    if film.dur > 3.0 && dark > 0.0 {
+        out.push(Problem { error: false, code: "frame-zero", text: "the very first frame is empty. It is the cover people see before the film plays: have the main thing and the first words there at 0 s (no entrance on them, or start the entrance already half done with a negative delay)".into(), place: film.scenes[0].id.clone(), time: Some((0.0, 0.03)) });
+    }
     let mut blank: Option<f64> = None;
     for m in &all {
         let empty = !m.facts.iter().any(visible);
@@ -453,7 +457,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
             if d > 2.2 {
                 let t = all[from].t;
                 let s = film.scenes.iter().rev().find(|s| t >= s.start - 1e-9).map_or(String::new(), |s| s.id.clone());
-                out.push(Problem { error: d >= 3.5, code: "dead-time", text: format!("nothing moves for {d:.1} s. Give the scene camera=\"1.06\" for a slow drift, let the drawing keep doing something, or shorten the scene"), place: s, time: Some((t, t + d)) });
+                out.push(Problem { error: d >= 3.0, code: "dead-time", text: format!("nothing moves for {d:.1} s. Give the scene camera=\"1.06\" for a slow drift, let the drawing keep doing something, or shorten the scene"), place: s, time: Some((t, t + d)) });
             }
             from = i;
         }
@@ -487,7 +491,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
             }
         }
         if let Some((n, a, b)) = worst.filter(|x| x.2 - x.1 > 2.5) {
-            out.push(Problem { error: false, code: "drawing-still", text: format!("{} does not change for {:.1} s while the film goes on. Let it show what the words say, or move a part of it", s.nodes[n].label, b - a), place: s.id.clone(), time: Some((a, b)) });
+            out.push(Problem { error: b - a >= 5.0, code: "drawing-still", text: format!("{} does not change for {:.1} s while the film goes on. Let it show what the words say, or move a part of it", s.nodes[n].label, b - a), place: s.id.clone(), time: Some((a, b)) });
         }
     }
     if let Some(m) = all.iter().rev().find(|m| m.t < film.dur - 0.3 && !m.mixing).filter(|_| film.dur > 4.0) {
