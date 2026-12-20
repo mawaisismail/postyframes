@@ -1,3 +1,4 @@
+mod brief;
 mod check;
 mod clip;
 mod css;
@@ -6,12 +7,14 @@ mod film;
 mod formula;
 mod icons;
 mod lottie;
+mod moves;
 mod mcp;
 mod parts;
 mod preview;
 mod render;
 mod sound;
 mod style;
+mod tell;
 mod vector;
 
 use film::{Film, Kind, Problem};
@@ -23,6 +26,8 @@ const HELP: &str = "postyframes <command> <film.html>
   look    a.html b.html -o look.png     check films and show them all in one picture: start here
   check   film.html                 find mistakes in every frame, without rendering
   facts   film.html --at 2.5        what is on screen at a moment, and where
+  motion  film.html                 what moves, when and how, in words: read it before looking at pictures
+  brief   brief.md film.html        is every word of the brief on screen, in order, and does each movement happen
   still   film.html --at 2.5 -o a.png   one picture. Several: --at 1,2.5,4
   sheet   film.html -o sheet.png    12 moments in one picture, the quickest way to review
   diff    old.html new.html         what an edit changed, and what it left alone
@@ -85,16 +90,18 @@ struct Args {
     data: Option<String>,
     row: Option<usize>,
     live: bool,
+    film: Option<usize>,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { files: vec![], json: false, big: false, draft: false, blur: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false };
+    let mut a = Args { files: vec![], json: false, big: false, draft: false, blur: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, film: None };
     let mut it = std::env::args().skip(2);
     while let Some(x) = it.next() {
         match x.as_str() {
             "--json" => a.json = true,
             "--big" => a.big = true,
             "--live" => a.live = true,
+            "--film" => a.film = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--film needs a number, like --film 2")?),
             "--draft" => a.draft = true,
             "--no-blur" => a.blur = false,
             "--at" => {
@@ -240,6 +247,11 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>) -> Result<Option<
     let start = Instant::now();
     let Some(film) = open(file, json, size)? else { return Ok(None) };
     let mut list = check::check(&film);
+    let asked = Path::new(file).parent().unwrap_or(Path::new("")).join("brief.md");
+    if let (Ok(text), Ok(src)) = (std::fs::read_to_string(&asked), film::source(Path::new(file), size)) {
+        let pick = Path::new(file).file_stem().and_then(|s| s.to_string_lossy().chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().ok());
+        list.extend(brief::problems(&film, &src, &text, pick));
+    }
     let n = (film.dur * film.fps as f64).round();
     let took = start.elapsed().as_secs_f64() * 1000.0;
     let fine = !list.iter().any(|p| p.error);
@@ -249,7 +261,32 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>) -> Result<Option<
         let text = format!("only {:.0}% of the frame has something in it, averaged over the film. Films that fill half of the frame or more are rated clearly better. Make the main thing bigger, and put something in the empty parts", fill * 100.0);
         list.push(Problem { error: false, code: "empty", text, place: film.scenes.first().map_or(String::new(), |s| s.id.clone()), time: None });
     }
+    if film.dur >= 3.0 {
+        use rayon::prelude::*;
+        let at: Vec<f64> = (2..).map(|i| i as f64 * 0.25).take_while(|t| *t < film.dur - 0.2).collect();
+        let fill: Vec<f64> = at
+            .par_iter()
+            .map_init(|| draw::Canvas::new(&film), |c, t| image::RgbaImage::from_raw(film.w as u32, film.h as u32, render::over_grey(c.average(&film, *t, 1, 0.0))).map_or(1.0, |i| used(&i)))
+            .collect();
+        let mut spans: Vec<(f64, f64, f64)> = vec![];
+        for (t, f) in at.iter().zip(&fill).filter(|x| *x.1 < 0.2) {
+            match spans.last_mut() {
+                Some(s) if t - s.1 < 0.3 => (s.1, s.2) = (*t, s.2.min(*f)),
+                _ => spans.push((*t, *t, *f)),
+            }
+        }
+        if let Some(low) = spans.iter().map(|s| s.2).reduce(f64::min) {
+            let when = spans.iter().take(4).map(|s| if s.1 > s.0 { format!("{:.1}–{:.1} s", s.0, s.1 + 0.25) } else { format!("{:.1} s", s.0) }).collect::<Vec<_>>().join(", ");
+            let text = format!("the frame is almost empty at {when}: only {:.0}% of it has something in it. Well rated films never drop under a quarter. Keep the last thing on screen until the next has arrived, or bring the next in earlier and bigger", low * 100.0);
+            list.push(Problem { error: false, code: "sparse", text, place: film.scenes.first().map_or(String::new(), |s| s.id.clone()), time: Some((spans[0].0, spans[spans.len() - 1].1)) });
+        }
+    }
     report(&list, json, &format!("{file}: {n} frames checked in {took:.0} ms, film length {:.2} s", film.dur));
+    if !json {
+        let told = tell::tell(&film);
+        let end: Vec<&str> = told.lines().skip_while(|l| !l.is_empty()).filter(|l| !l.is_empty()).collect();
+        println!("Movement: {} (`postyframes motion {file}` lists every movement)", end.join(" "));
+    }
     if let Some((p, _)) = sheet.filter(|_| !json) {
         let home = Path::new(file).parent().unwrap_or(Path::new("")).join(".postyframes");
         let to = home.join(format!("{}-sheet.png", Path::new(file).file_stem().map_or("film".into(), |s| s.to_string_lossy())));
@@ -499,11 +536,11 @@ fn run() -> Result<bool, String> {
         }
         return Ok(fine);
     }
-    if !["check", "facts", "still", "sheet", "diff", "render", "embed"].contains(&command.as_str()) {
+    if !["check", "facts", "still", "sheet", "diff", "render", "embed", "motion", "brief"].contains(&command.as_str()) {
         println!("{HELP}");
         return Ok(command.is_empty() || command == "help" || command == "--help");
     }
-    let file = a.files.first().ok_or("which film? Give the .html file")?;
+    let file = a.files.iter().find(|f| command != "brief" || f.ends_with(".html")).ok_or("which film? Give the .html file")?;
     let Some(film) = open(file, a.json, a.size)? else { return Ok(false) };
     let ms = || start.elapsed().as_secs_f64() * 1000.0;
     for t in &a.at {
@@ -513,6 +550,19 @@ fn run() -> Result<bool, String> {
     }
     match command.as_str() {
         "check" => Ok(check_one(file, a.json, a.size)?.is_some_and(|x| x.1)),
+        "brief" => {
+            let film_file = a.files.iter().find(|f| f.ends_with(".html")).ok_or("brief needs the brief and the film: postyframes brief brief.md film.html")?;
+            let text_file = a.files.iter().find(|f| !f.ends_with(".html")).ok_or("brief needs the brief and the film: postyframes brief brief.md film.html")?;
+            let text = std::fs::read_to_string(text_file).map_err(|e| format!("can't read {text_file}: {e}"))?;
+            let pick = a.film.or_else(|| Path::new(film_file).file_stem().and_then(|s| s.to_string_lossy().chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().ok()));
+            let (said, fine) = brief::brief(&film, &film::source(Path::new(film_file), a.size)?, &text, pick)?;
+            print!("{said}");
+            Ok(fine)
+        }
+        "motion" => {
+            print!("{}", tell::tell(&film));
+            Ok(true)
+        }
         "embed" => {
             let dir = PathBuf::from(a.out.clone().unwrap_or("embed".into()));
             if dir.extension().is_some() {

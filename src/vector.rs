@@ -23,6 +23,8 @@ pub struct Group {
     pub place: Affine,
     pub area: Rect,
     pub live: Option<Live>,
+    pub name: String,
+    pub clip: Option<BezPath>,
 }
 
 pub enum Alive {
@@ -45,6 +47,21 @@ pub enum Word {
 }
 
 impl Words {
+    pub fn said(&self, template: &str, n: &Now) -> String {
+        let mut sums = self.parts.iter().filter_map(|w| match w {
+            Word::Sum(e, dec) => Some(crate::formula::spoken(e.at(n), *dec)),
+            Word::Still(..) => None,
+        });
+        let (mut out, mut rest) = (String::new(), template);
+        while let Some(a) = rest.find('{') {
+            let Some(b) = rest[a..].find('}') else { break };
+            out += &rest[..a];
+            out += &sums.next().unwrap_or_default();
+            rest = &rest[a + b + 1..];
+        }
+        out + rest
+    }
+
     fn path(&self, n: &Now) -> BezPath {
         let (mut out, mut x) = (BezPath::new(), 0.0);
         let mut put = |p: &BezPath, wide: f64| {
@@ -81,6 +98,7 @@ pub struct Piece {
     pub live: Option<Alive>,
     pub pen: Option<Live>,
     pub word: Option<(String, f64)>,
+    pub dash: Vec<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -350,7 +368,9 @@ pub fn transform(v: &str) -> Result<Affine, String> {
             ("rotate", [a]) => Affine::rotate(a.to_radians()),
             ("rotate", [a, x, y]) => Affine::rotate_about(a.to_radians(), (*x, *y)),
             ("matrix", [a, b, c, d, e, f]) => Affine::new([*a, *b, *c, *d, *e, *f]),
-            _ => return Err(format!("\"{f}\" is not supported. Use translate, scale or rotate")),
+            ("skewX", [a]) => Affine::new([1.0, 0.0, a.to_radians().tan(), 1.0, 0.0, 0.0]),
+            ("skewY", [a]) => Affine::new([1.0, a.to_radians().tan(), 0.0, 1.0, 0.0, 0.0]),
+            _ => return Err(format!("\"{f}\" is not supported. Use translate, scale, rotate, skewX, skewY or matrix")),
         };
     }
     Ok(m)

@@ -38,6 +38,7 @@ How to write a film: [GUIDE.md](GUIDE.md), or `postyframes guide`.
 - An object can travel from one scene into the next (`join`), and drawings follow formulas, so a number and its bar always agree.
 - Over 2,100 built-in icons, and every part of a drawing can move by itself.
 - `check` also warns about empty frames, half-empty scenes, text that is too small or too fast, and weak contrast.
+- `motion` tells every movement in words with its times, and `brief` compares a film with its written brief, so an agent can judge a film without looking at frames.
 - Only the seconds you changed are drawn again.
 - Anything it does not support is an error with a reason. Nothing is skipped silently.
 

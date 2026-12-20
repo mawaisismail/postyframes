@@ -208,6 +208,12 @@ captions { display: none }
 @keyframes slam { 0% { opacity: 0; transform: scale(2.4) } 55% { opacity: 1; transform: scale(0.95) } 78% { transform: scale(1.03) } 100% { opacity: 1; transform: scale(1) } }
 @keyframes drift { 0% { transform: translate(0em, 0em) } 22% { transform: translate(0.22em, -0.16em) } 47% { transform: translate(-0.1em, 0.2em) } 74% { transform: translate(-0.24em, -0.08em) } 100% { transform: translate(0em, 0em) } }
 @keyframes type { from { opacity: 0 } to { opacity: 1 } }
+@keyframes crumble { from { opacity: 1; transform: translateY(0vh) rotate(0deg) } to { opacity: 0; transform: translateY(42vh) rotate(55deg) } }
+@keyframes fall { 0% { transform: translateY(-115vh) } 52% { transform: translateY(0vh) } 66% { transform: translateY(-3.5vh) } 80% { transform: translateY(0vh) } 90% { transform: translateY(-0.9vh) } 100% { transform: translateY(0vh) } }
+@keyframes stamp { 0% { opacity: 0; transform: scale(2.8) rotate(-12deg) } 45% { opacity: 1; transform: scale(0.9) rotate(-4deg) } 70% { transform: scale(1.05) rotate(-4deg) } 100% { opacity: 1; transform: scale(1) rotate(-4deg) } }
+@keyframes settle { 0% { opacity: 0; transform: rotate(-30deg) } 8% { opacity: 1 } 28% { transform: rotate(17deg) } 50% { transform: rotate(-10deg) } 70% { transform: rotate(5deg) } 87% { transform: rotate(-2deg) } 100% { opacity: 1; transform: rotate(0deg) } }
+@keyframes unfold { 0% { transform: scaleY(0) } 70% { transform: scaleY(1.07) } 100% { transform: scaleY(1) } }
+@keyframes unfold-side { 0% { transform: scaleX(0) } 70% { transform: scaleX(1.07) } 100% { transform: scaleX(1) } }
 @keyframes leave { from { opacity: 1; transform: translateY(0px) } to { opacity: 0; transform: translateY(-0.7em) } }
 ";
-pub const BUILT_IN_NAMES: [&str; 25] = ["fade", "rise", "drop", "pop", "from-left", "from-right", "grow", "stretch", "zoom", "focus", "reveal", "wipe", "wipe-up", "open", "draw", "float", "pulse", "leave", "shake", "wobble", "swing", "spin", "slam", "drift", "type"];
+pub const BUILT_IN_NAMES: [&str; 31] = ["fade", "rise", "drop", "pop", "from-left", "from-right", "grow", "stretch", "zoom", "focus", "reveal", "wipe", "wipe-up", "open", "draw", "float", "pulse", "leave", "shake", "wobble", "swing", "spin", "slam", "drift", "type", "crumble", "fall", "stamp", "settle", "unfold", "unfold-side"];

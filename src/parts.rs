@@ -130,7 +130,7 @@ impl<'a> Part<'a> {
                 .map(|(i, (n, v, x))| {
                     let t = i as f64 * each;
                     format!(
-                        "<div style=\"flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 0.3em\"><p {}font-weight: 800; font-size: 1.1em; font-variant-numeric: tabular-nums; white-space: nowrap\">{v}</p><div decorative {}transform-origin: center bottom; width: 100%; height: {:.1}%; border-radius: 0.5em 0.5em 0.12em 0.12em; background: {}\"></div><p style=\"font-size: 0.8em; font-weight: 600; text-align: center\">{n}</p></div>",
+                        "<div style=\"flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 0.3em\"><div {}font-weight: 800; font-size: 1.1em; font-variant-numeric: tabular-nums; white-space: nowrap\">{v}</div><div decorative {}transform-origin: center bottom; width: 100%; height: {:.1}%; border-radius: 0.5em 0.5em 0.12em 0.12em; background: {}\"></div><div style=\"font-size: 0.8em; font-weight: 600; text-align: center\">{n}</div></div>",
                         self.go("rise 0.6s", t + 0.35),
                         self.go("grow 0.9s", t),
                         (x / top * 74.0).max(2.0),
@@ -146,7 +146,7 @@ impl<'a> Part<'a> {
             .map(|(i, (n, v, x))| {
                 let t = i as f64 * each;
                 format!(
-                    "<div style=\"display: flex; flex-direction: column; gap: 0.28em\"><div {}display: flex; justify-content: space-between; align-items: baseline; gap: 1em\"><p style=\"font-weight: 600\">{n}</p><p{} style=\"font-weight: 800; font-size: {}em; font-variant-numeric: tabular-nums; white-space: nowrap\">{v}</p></div><div decorative style=\"height: {}em; border-radius: 0.3em; background: {SOFT}; overflow: hidden\"><div {}transform-origin: left center; width: {:.1}%; height: 100%; border-radius: 0.3em; background: {}\"></div></div></div>",
+                    "<div style=\"display: flex; flex-direction: column; gap: 0.28em\"><div {}display: flex; justify-content: space-between; align-items: baseline; gap: 1em\"><div style=\"font-weight: 600\">{n}</div><div{} style=\"font-weight: 800; font-size: {}em; font-variant-numeric: tabular-nums; white-space: nowrap\">{v}</div></div><div decorative style=\"height: {}em; border-radius: 0.3em; background: {SOFT}; overflow: hidden\"><div {}transform-origin: left center; width: {:.1}%; height: 100%; border-radius: 0.3em; background: {}\"></div></div></div>",
                     self.go("rise 0.5s", t),
                     self.count(t + 0.15, v),
                     if i == lead { 1.35 } else { 1.0 },
@@ -173,7 +173,7 @@ impl<'a> Part<'a> {
                 let t = i as f64 * each;
                 let high = x / top * 82.0;
                 format!(
-                    "<div style=\"flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 0.5em\"><p{} style=\"font-weight: 800; font-size: 1.25em; white-space: nowrap; font-variant-numeric: tabular-nums\">{v}</p><div decorative style=\"position: relative; flex: 1; width: 100%; overflow: hidden; background: {SOFT}; border-radius: 0.5em 0.5em 1.3em 1.3em; border: 0.16em solid {SOFT}\"><div {}position: absolute; left: 0px; right: 0px; bottom: 0px; height: {high:.1}%; background: {ACCENT}\"><svg viewBox=\"0 0 400 20\" style=\"position: absolute; left: 0px; top: -0.7em; width: 200%; height: 0.75em; color: {ACCENT}; animation: pf-sway{n} 2.6s linear infinite\"><path fill=\"currentColor\" d=\"M0 12 Q25 0 50 12 T100 12 T150 12 T200 12 T250 12 T300 12 T350 12 T400 12 V20 H0 Z\"/></svg><div style=\"position: absolute; left: 10%; top: 8%; width: 0.35em; height: 60%; border-radius: 1em; background: #ffffff55\"></div></div></div><p style=\"font-weight: 600; white-space: nowrap\">{a}</p></div>",
+                    "<div style=\"flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 0.5em\"><div{} style=\"font-weight: 800; font-size: 1.25em; white-space: nowrap; font-variant-numeric: tabular-nums\">{v}</div><div decorative style=\"position: relative; flex: 1; width: 100%; overflow: hidden; background: {SOFT}; border-radius: 0.5em 0.5em 1.3em 1.3em; border: 0.16em solid {SOFT}\"><div {}position: absolute; left: 0px; right: 0px; bottom: 0px; height: {high:.1}%; background: {ACCENT}\"><svg viewBox=\"0 0 400 20\" style=\"position: absolute; left: 0px; top: -0.7em; width: 200%; height: 0.75em; color: {ACCENT}; animation: pf-sway{n} 2.6s linear infinite\"><path fill=\"currentColor\" d=\"M0 12 Q25 0 50 12 T100 12 T150 12 T200 12 T250 12 T300 12 T350 12 T400 12 V20 H0 Z\"/></svg><div style=\"position: absolute; left: 10%; top: 8%; width: 0.35em; height: 60%; border-radius: 1em; background: #ffffff55\"></div></div></div><div style=\"font-weight: 600; white-space: nowrap\">{a}</div></div>",
                     self.count(t, v),
                     self.go(&format!("pf-fill{n} 1.3s soft"), t),
                 )
@@ -189,9 +189,9 @@ impl<'a> Part<'a> {
         let k = (x / of).clamp(0.005, 1.0);
         let a = k * std::f64::consts::TAU;
         let arc = if k > 0.998 { "M50 8 A42 42 0 1 1 49.99 8".to_string() } else { format!("M50 8 A42 42 0 {} 1 {:.3} {:.3}", (k > 0.5) as u8, 50.0 + 42.0 * a.sin(), 50.0 - 42.0 * a.cos()) };
-        let label = self.get("label").map_or(String::new(), |l| format!("<p {}font-size: 0.9em; font-weight: 600; text-align: center; line-height: 1.15\">{l}</p>", self.go("rise 0.6s", 0.5)));
+        let label = self.get("label").map_or(String::new(), |l| format!("<div {}font-size: 0.9em; font-weight: 600; text-align: center; line-height: 1.15\">{l}</div>", self.go("rise 0.6s", 0.5)));
         let inner = format!(
-            "<svg decorative viewBox=\"0 0 100 100\" style=\"position: absolute; inset: 0px; width: 100%; height: 100%; color: {ACCENT}\"><circle cx=\"50\" cy=\"50\" r=\"42\" fill=\"none\" stroke=\"#8a8a9a\" stroke-opacity=\"0.24\" stroke-width=\"11\"/><path d=\"{arc}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"11\" stroke-linecap=\"round\" {}\"/></svg><p{} style=\"font-size: 3em; line-height: 1; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; white-space: nowrap\">{v}</p>{label}",
+            "<svg decorative viewBox=\"0 0 100 100\" style=\"position: absolute; inset: 0px; width: 100%; height: 100%; color: {ACCENT}\"><circle cx=\"50\" cy=\"50\" r=\"42\" fill=\"none\" stroke=\"#8a8a9a\" stroke-opacity=\"0.24\" stroke-width=\"11\"/><path d=\"{arc}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"11\" stroke-linecap=\"round\" {}\"/></svg><div{} style=\"font-size: 3em; line-height: 1; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; white-space: nowrap\">{v}</div>{label}",
             self.go("draw 1.3s soft", 0.0),
             self.count(0.0, v)
         );
@@ -214,9 +214,9 @@ impl<'a> Part<'a> {
         }
         let (ex, ey) = at(d.len() - 1);
         let last = d[d.len() - 1];
-        let names: String = d.iter().enumerate().filter(|(i, _)| d.len() <= 6 || *i == 0 || *i == d.len() - 1).map(|(_, x)| format!("<p>{}</p>", x.0)).collect();
+        let names: String = d.iter().enumerate().filter(|(i, _)| d.len() <= 6 || *i == 0 || *i == d.len() - 1).map(|(_, x)| format!("<div>{}</div>", x.0)).collect();
         let inner = format!(
-            "<p{} style=\"font-weight: 800; font-size: 2.6em; line-height: 1; letter-spacing: -0.03em; align-self: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap\">{}</p><svg decorative viewBox=\"0 0 100 56\" style=\"width: 100%; color: {ACCENT}\"><path d=\"M4 53 H96 M4 33 H96 M4 13 H96\" fill=\"none\" stroke=\"#8a8a9a\" stroke-opacity=\"0.3\" stroke-width=\"0.4\"/><path d=\"{path} V53 H4 Z\" fill=\"currentColor\" fill-opacity=\"0.16\" {}\"/><path d=\"{path}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" {}\"/><circle cx=\"{ex:.2}\" cy=\"{ey:.2}\" r=\"3.2\" fill=\"currentColor\" {}\"/></svg><div style=\"display: flex; justify-content: space-between; font-weight: 600; font-size: 0.85em; padding: 0px 6% 0px 2%\">{names}</div>",
+            "<div{} style=\"font-weight: 800; font-size: 2.6em; line-height: 1; letter-spacing: -0.03em; align-self: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap\">{}</div><svg decorative viewBox=\"0 0 100 56\" style=\"width: 100%; color: {ACCENT}\"><path d=\"M4 53 H96 M4 33 H96 M4 13 H96\" fill=\"none\" stroke=\"#8a8a9a\" stroke-opacity=\"0.3\" stroke-width=\"0.4\"/><path d=\"{path} V53 H4 Z\" fill=\"currentColor\" fill-opacity=\"0.16\" {}\"/><path d=\"{path}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" {}\"/><circle cx=\"{ex:.2}\" cy=\"{ey:.2}\" r=\"3.2\" fill=\"currentColor\" {}\"/></svg><div style=\"display: flex; justify-content: space-between; font-weight: 600; font-size: 0.85em; padding: 0px 6% 0px 2%\">{names}</div>",
             self.count(0.4, last.1),
             last.1,
             self.go("fade 0.8s", 1.0),
@@ -251,7 +251,7 @@ impl<'a> Part<'a> {
             .enumerate()
             .map(|(i, x)| {
                 let t = 0.4 + i as f64 * each;
-                format!("<div {}background: {CARD}; color: {INK}; display: flex; align-items: center; gap: 0.7em; padding: 0.7em 0.8em; border-radius: {ROUND}; box-shadow: {SHADE}\"><p {}width: 1.9em; height: 1.9em; flex-shrink: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; background: {SOFT}\">{}</p><p {}font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; flex: 1\">{x}</p></div>", self.go(&format!("pf-on{n} 0.5s soft"), t), self.go(&format!("pf-dot{n} 0.4s soft"), t), i + 1, self.go(&format!("pf-ink{n} 0.5s soft"), t))
+                format!("<div {}background: {CARD}; color: {INK}; display: flex; align-items: center; gap: 0.7em; padding: 0.7em 0.8em; border-radius: {ROUND}; box-shadow: {SHADE}\"><div {}width: 1.9em; height: 1.9em; flex-shrink: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; background: {SOFT}\">{}</div><div {}font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; flex: 1\">{x}</div></div>", self.go(&format!("pf-on{n} 0.5s soft"), t), self.go(&format!("pf-dot{n} 0.4s soft"), t), i + 1, self.go(&format!("pf-ink{n} 0.5s soft"), t))
             })
             .collect();
         Ok(css + &self.root("width: 100%; font-size: 6fu; display: flex; flex-direction: column; gap: 0.55em", &all))
@@ -265,7 +265,7 @@ impl<'a> Part<'a> {
             .enumerate()
             .map(|(i, x)| {
                 let t = 0.2 + i as f64 * each;
-                format!("<div style=\"display: flex; align-items: center; gap: 0.6em\"><svg decorative viewBox=\"0 0 24 24\" style=\"width: 1.7em; flex-shrink: 0; color: {ACCENT}\"><circle cx=\"12\" cy=\"12\" r=\"11\" fill=\"#8a8a9a\" fill-opacity=\"0.25\"/><circle cx=\"12\" cy=\"12\" r=\"11\" fill=\"currentColor\" {}\"/><path d=\"M7 12.6 L10.6 16 L17.2 8.8\" fill=\"none\" stroke=\"white\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" {}\"/></svg><p {}font-weight: 700; line-height: 1.15; flex: 1\">{x}</p></div>", self.go("pop 0.45s spring", t), self.go("draw 0.35s", t + 0.18), self.go("from-left 0.5s", t - 0.15))
+                format!("<div style=\"display: flex; align-items: center; gap: 0.6em\"><svg decorative viewBox=\"0 0 24 24\" style=\"width: 1.7em; flex-shrink: 0; color: {ACCENT}\"><circle cx=\"12\" cy=\"12\" r=\"11\" fill=\"#8a8a9a\" fill-opacity=\"0.25\"/><circle cx=\"12\" cy=\"12\" r=\"11\" fill=\"currentColor\" {}\"/><path d=\"M7 12.6 L10.6 16 L17.2 8.8\" fill=\"none\" stroke=\"white\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" {}\"/></svg><div {}font-weight: 700; line-height: 1.15; flex: 1\">{x}</div></div>", self.go("pop 0.45s spring", t), self.go("draw 0.35s", t + 0.18), self.go("from-left 0.5s", t - 0.15))
             })
             .collect();
         Ok(self.root("width: 100%; font-size: 6.6fu; display: flex; flex-direction: column; gap: 0.75em", &all))
@@ -283,7 +283,7 @@ impl<'a> Part<'a> {
             let (turn, side) = ([-3.0, 2.6, -2.0, 3.2][i % 4], [-0.5, 0.7, 0.3, -0.7][i % 4]);
             css += &format!("@keyframes pf-sort{n}-{place} {{ from {{ transform: translate({side}em, {:.0}%) translateY({:.2}em) rotate({turn}deg) }} to {{ transform: translate(0em, 0%) translateY(0em) rotate(0deg) }} }}", up * 100.0, up * 0.6);
             all += &format!(
-                "<div {}background: {CARD}; color: {INK}; display: flex; align-items: center; justify-content: space-between; gap: 0.6em; height: 2.7em; padding: 0px 0.6em 0px 0.9em; border-radius: {ROUND}; box-shadow: {SHADE}\"><p style=\"font-weight: 700; line-height: 1.1; letter-spacing: -0.01em\">{}</p><p {}background: {ACCENT}; color: {ON}; font-weight: 800; font-size: 0.85em; padding: 0.35em 0.6em; border-radius: 0.5em; white-space: nowrap; font-variant-numeric: tabular-nums\">{}</p></div>",
+                "<div {}background: {CARD}; color: {INK}; display: flex; align-items: center; justify-content: space-between; gap: 0.6em; height: 2.7em; padding: 0px 0.6em 0px 0.9em; border-radius: {ROUND}; box-shadow: {SHADE}\"><div style=\"font-weight: 700; line-height: 1.1; letter-spacing: -0.01em\">{}</div><div {}background: {ACCENT}; color: {ON}; font-weight: 800; font-size: 0.85em; padding: 0.35em 0.6em; border-radius: 0.5em; white-space: nowrap; font-variant-numeric: tabular-nums\">{}</div></div>",
                 self.go(&format!("pf-sort{n}-{place} 0.8s snap"), sort + place as f64 * 0.08),
                 d[*i].0,
                 self.go("pop 0.45s spring", sort + 0.75 + place as f64 * 0.14),
@@ -304,7 +304,7 @@ impl<'a> Part<'a> {
                 let me = who.trim() == "me";
                 let t = i as f64 * each;
                 let (side, paint, corner, from) = if me { ("flex-end", format!("background: {ACCENT}; color: {ON}"), "1em 1em 0.25em 1em", "right bottom") } else { ("flex-start", format!("background: {CARD}; color: {INK}"), "1em 1em 1em 0.25em", "left bottom") };
-                format!("<p {}transform-origin: {from}; align-self: {side}; max-width: 84%; {paint}; padding: 0.6em 0.85em; border-radius: {corner}; line-height: 1.25; font-weight: 600; box-shadow: {SHADE}\">{say}</p>", self.go("pop 0.45s spring", t))
+                format!("<div {}transform-origin: {from}; align-self: {side}; max-width: 84%; {paint}; padding: 0.6em 0.85em; border-radius: {corner}; line-height: 1.25; font-weight: 600; box-shadow: {SHADE}\">{say}</div>", self.go("pop 0.45s spring", t))
             })
             .collect();
         Ok(self.root("width: 100%; font-size: 6fu; display: flex; flex-direction: column; gap: 0.55em", &all))
@@ -312,7 +312,7 @@ impl<'a> Part<'a> {
 
     fn price(&self) -> Result<String, String> {
         let (a, b) = (self.get("from").ok_or("needs from=\"$12\"")?, self.get("to").ok_or("needs to=\"$9\"")?);
-        let inner = format!("<div style=\"position: relative; font-size: 0.42em; font-weight: 700\"><p style=\"opacity: 0.65; white-space: nowrap\">{a}</p><div decorative {}position: absolute; left: -6%; top: 50%; width: 112%; height: 0.11em; border-radius: 1em; background: {ACCENT}; transform-origin: left center\"></div></div><p {}font-weight: 800; line-height: 1; letter-spacing: -0.05em; white-space: nowrap\">{b}</p>", self.go("stretch 0.35s snap", 0.6), self.go("pop 0.6s spring", 0.95));
+        let inner = format!("<div style=\"position: relative; font-size: 0.42em; font-weight: 700\"><div style=\"opacity: 0.65; white-space: nowrap\">{a}</div><div decorative {}position: absolute; left: -6%; top: 50%; width: 112%; height: 0.11em; border-radius: 1em; background: {ACCENT}; transform-origin: left center\"></div></div><div {}font-weight: 800; line-height: 1; letter-spacing: -0.05em; white-space: nowrap\">{b}</div>", self.go("stretch 0.35s snap", 0.6), self.go("pop 0.6s spring", 0.95));
         Ok(self.root("font-size: 34fu; display: flex; flex-direction: column; align-items: center; align-self: center; gap: 0.06em", &inner))
     }
 
@@ -550,7 +550,7 @@ impl<'a> Part<'a> {
 
     fn browser(&self) -> Result<String, String> {
         let dots: String = ["#ff5f57", "#febc2e", "#28c840"].iter().map(|c| format!("<div decorative style=\"width: 0.7em; height: 0.7em; border-radius: 50%; background: {c}\"></div>")).collect();
-        let title = self.get("title").map_or(String::new(), |t| format!("<p style=\"margin-left: 0.8em; padding: 0.25em 1em; border-radius: 1em; background: #8a8a9a2b; font-size: 0.9em; font-weight: 500\">{t}</p>"));
+        let title = self.get("title").map_or(String::new(), |t| format!("<div style=\"margin-left: 0.8em; padding: 0.25em 1em; border-radius: 1em; background: #8a8a9a2b; font-size: 0.9em; font-weight: 500\">{t}</div>"));
         let inner = format!("<div style=\"display: flex; align-items: center; gap: 0.4em; padding: 0.7em 0.9em; border-bottom: 1px solid #8a8a9a3d\">{dots}{title}</div><div style=\"position: relative; flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 0.7em; padding: 1.1em\">{}</div>", self.inner);
         Ok(self.root(&format!("width: 100%; font-size: 4fu; display: flex; flex-direction: column; border-radius: 0.9em; overflow: hidden; background: {CARD}; color: {INK}; box-shadow: 0px 1.4em 3em #0000003d"), &inner))
     }
@@ -601,8 +601,8 @@ impl<'a> Part<'a> {
             self.get("icon").map_or(String::new(), |i| held(format!("<icon name=\"{i}\" style=\"width: 6em; color: {ACCENT}; animation: draw 0.8s 0.25s both\"/>"), "6em"))
         };
         let rule = format!("<div decorative {}width: 30%; height: 0.2em; border-radius: 0.1em; background: {ACCENT}\"></div>", self.go("stretch 0.5s", 0.45));
-        let line = self.get("line").map_or(String::new(), |l| format!("<p fit=\"1\" {}width: 100%; font-family: 'Instrument Serif'; font-style: italic; font-size: 1.45em; text-align: center; line-height: 1.1\">{l}</p>", self.go("rise 0.6s", 0.6)));
-        let words = format!("<h1 fit=\"1\" {}width: 100%; text-align: center\">{name}</h1>{rule}{line}", self.go("slam 0.5s", 0.1));
+        let line = self.get("line").map_or(String::new(), |l| format!("<div fit=\"1\" {}width: 100%; font-family: 'Instrument Serif'; font-style: italic; font-size: 1.45em; text-align: center; line-height: 1.1\">{l}</div>", self.go("rise 0.6s", 0.6)));
+        let words = format!("<div fit=\"1\" {}width: 100%; text-align: center; font-size: 2.5em; font-weight: 800; line-height: 1.04; letter-spacing: -0.025em; text-wrap: balance\">{name}</div>{rule}{line}", self.go("slam 0.5s", 0.1));
         if self.wide && !own.is_empty() {
             let side = format!("{mark}<div style=\"width: 52%; display: flex; flex-direction: column; align-items: center; gap: 0.8em\">{words}</div>");
             return Ok(self.root("width: 100%; font-size: 6.6fu; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 1.2em", &side));
@@ -632,7 +632,7 @@ impl<'a> Part<'a> {
                 let t = 0.3 + i as f64 * each;
                 let tone = 0.38 + 0.62 * i as f64 / (k - 1.0);
                 let words = if tone > 0.6 { ON } else { INK };
-                format!("<div style=\"display: flex; align-items: center; gap: 0.6em\"><p{} style=\"width: 3.2em; font-size: 1.5em; font-weight: 800; letter-spacing: -0.04em; white-space: nowrap; font-variant-numeric: tabular-nums; animation: fade 0.2s {t:.2}s both{}\">{v}</p><div style=\"position: relative; flex: 1; height: 3.5em; display: flex; align-items: center; justify-content: center\"><svg decorative preserveaspectratio=\"none\" viewBox=\"0 0 100 30\" style=\"position: absolute; inset: 0px; width: 100%; height: 100%\"><path d=\"{shape}\" fill=\"#8a8a9a\" opacity=\"0.16\"/></svg><svg decorative viewBox=\"0 0 100 30\" {}position: absolute; inset: 0px; width: 100%; height: 100%; color: {ACCENT}\"><path d=\"{shape}\" fill=\"currentColor\" opacity=\"{tone:.2}\"/></svg><p {}position: relative; font-weight: 700; color: {words}\">{name}</p></div></div>", self.count(t, v), if last { format!("; color: {ACCENT}") } else { String::new() }, self.go("wipe-down 0.45s soft", t).replace("wipe-down", &format!("pf-down{}", self.n)), self.go("fade 0.3s", t + 0.15))
+                format!("<div style=\"display: flex; align-items: center; gap: 0.6em\"><div{} style=\"width: 3.2em; font-size: 1.5em; font-weight: 800; letter-spacing: -0.04em; white-space: nowrap; font-variant-numeric: tabular-nums; animation: fade 0.2s {t:.2}s both{}\">{v}</div><div style=\"position: relative; flex: 1; height: 3.5em; display: flex; align-items: center; justify-content: center\"><svg decorative preserveaspectratio=\"none\" viewBox=\"0 0 100 30\" style=\"position: absolute; inset: 0px; width: 100%; height: 100%\"><path d=\"{shape}\" fill=\"#8a8a9a\" opacity=\"0.16\"/></svg><svg decorative viewBox=\"0 0 100 30\" {}position: absolute; inset: 0px; width: 100%; height: 100%; color: {ACCENT}\"><path d=\"{shape}\" fill=\"currentColor\" opacity=\"{tone:.2}\"/></svg><div {}position: relative; font-weight: 700; color: {words}\">{name}</div></div></div>", self.count(t, v), if last { format!("; color: {ACCENT}") } else { String::new() }, self.go("wipe-down 0.45s soft", t).replace("wipe-down", &format!("pf-down{}", self.n)), self.go("fade 0.3s", t + 0.15))
             })
             .collect();
         let css = format!("<style>@keyframes pf-down{} {{ from {{ clip-path: inset(0% 0% 100% 0%) }} to {{ clip-path: inset(0% 0% 0% 0%) }} }}</style>", self.n);
@@ -668,9 +668,9 @@ impl<'a> Part<'a> {
                 top += &format!("<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\" dominant-baseline=\"middle\" font-size=\"4.6\" font-weight=\"700\" fill=\"currentColor\" {}\">{name}</text>", 50.0 + 45.0 * a.sin(), 50.0 - 45.0 * a.cos(), self.go("fade 0.2s", t + 0.05));
             }
         }
-        let label = self.get("label").map_or(String::new(), |l| format!("<p {}font-size: 0.85em; font-weight: 600; line-height: 1.1; text-align: center\">{l}</p>", self.go("rise 0.5s", 0.1)));
-        let unit = self.get("unit").map_or(String::new(), |l| format!("<p {}font-size: 1.35em; font-weight: 700; line-height: 1.1\">{l}</p>", self.go("rise 0.5s", 0.2)));
-        let inner = format!("<svg decorative viewBox=\"0 0 100 100\" fill=\"none\" style=\"position: absolute; inset: 0px; width: 100%; height: 100%; color: {ACCENT}\">{low}{top}</svg>{label}<p at=\"{}\" count-from=\"0\" count-duration=\"{time}s\" count-delay=\"0s\" count-ease=\"linear\" style=\"font-size: 4.6em; line-height: 1; font-weight: 800; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; text-align: center; animation: pop 0.4s soft both; color: {ACCENT}\">{v}</p>{unit}", self.get("at").unwrap_or("0s"));
+        let label = self.get("label").map_or(String::new(), |l| format!("<div {}font-size: 0.85em; font-weight: 600; line-height: 1.1; text-align: center\">{l}</div>", self.go("rise 0.5s", 0.1)));
+        let unit = self.get("unit").map_or(String::new(), |l| format!("<div {}font-size: 1.35em; font-weight: 700; line-height: 1.1\">{l}</div>", self.go("rise 0.5s", 0.2)));
+        let inner = format!("<svg decorative viewBox=\"0 0 100 100\" fill=\"none\" style=\"position: absolute; inset: 0px; width: 100%; height: 100%; color: {ACCENT}\">{low}{top}</svg>{label}<div at=\"{}\" count-from=\"0\" count-duration=\"{time}s\" count-delay=\"0s\" count-ease=\"linear\" style=\"font-size: 4.6em; line-height: 1; font-weight: 800; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; text-align: center; animation: pop 0.4s soft both; color: {ACCENT}\">{v}</div>{unit}", self.get("at").unwrap_or("0s"));
         Ok(self.root("position: relative; width: 16em; height: 16em; align-self: center; font-size: 5.2fu; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.22em; padding: 3.2em", &inner))
     }
 
@@ -686,7 +686,7 @@ impl<'a> Part<'a> {
             .map(|i| {
                 let t = i as f64 * 0.05;
                 let lit = 0.9 + i as f64 * 0.09;
-                let name = names.get(i).map_or(String::new(), |x| format!("<p {}font-size: 0.8em; font-weight: 600; text-align: center; white-space: nowrap; margin-top: 0.5em\">{x}</p>", self.go("fade 0.3s", t + 0.2)));
+                let name = names.get(i).map_or(String::new(), |x| format!("<div {}font-size: 0.8em; font-weight: 600; text-align: center; white-space: nowrap; margin-top: 0.5em\">{x}</div>", self.go("fade 0.3s", t + 0.2)));
                 format!("<div style=\"flex: 1; height: 100%; display: flex; flex-direction: column\"><div decorative {}flex: 1; transform-origin: center bottom; display: flex; flex-direction: column; gap: 0.12em\"><div style=\"flex: {:.1}; background: {SOFT}; border-radius: 0.3em\"></div><div style=\"position: relative; flex: {:.1}; background: {SOFT}; border-radius: 0.3em\"><div {}position: absolute; inset: 0px; background: {ACCENT}; border-radius: 0.3em\"></div></div></div>{name}</div>", self.go("grow 0.5s soft", t), (1.0 - k) * 100.0, k * 100.0, self.go("pop 0.35s soft", lit))
             })
             .collect();
@@ -700,7 +700,7 @@ impl<'a> Part<'a> {
         let at = self.get("at").unwrap_or("0s");
         let start = amount(from).unwrap_or(0.0);
         let label = self.get("label").unwrap_or("");
-        let face = |ink: &str, number: String, bar: String, mark: &str, q: &str| format!("<p {q} style=\"font-weight: 600; opacity: 0.8; color: {ink}\">{label}</p><p {q} {number} color: {ink}\">{to}</p><div decorative style=\"position: relative; width: 100%; height: 0.62em; border-radius: 1em; background: #8a8a9a3d; margin-top: 0.5em; overflow: hidden\"><div {bar}position: absolute; inset: 0px; border-radius: 1em\"></div></div>{mark}");
+        let face = |ink: &str, number: String, bar: String, mark: &str, q: &str| format!("<div {q} style=\"font-weight: 600; opacity: 0.8; color: {ink}\">{label}</div><div {q} {number} color: {ink}\">{to}</div><div decorative style=\"position: relative; width: 100%; height: 0.62em; border-radius: 1em; background: #8a8a9a3d; margin-top: 0.5em; overflow: hidden\"><div {bar}position: absolute; inset: 0px; border-radius: 1em\"></div></div>{mark}");
         let big = "font-size: 3.4em; line-height: 1.1; font-weight: 800; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; white-space: nowrap;";
         let first = face(INK, format!("at=\"{at}\" count-from=\"{start}\" count-duration=\"{time}s\" count-delay=\"0.2s\" count-ease=\"ease-in-out\" style=\"{big}"), format!("{}transform-origin: left center; background: {ACCENT}; ", self.go(&format!("stretch {time}s ease-in-out"), 0.2)), "", "");
         let check = format!("<div decorative {}position: absolute; right: 1em; top: 1em; width: 2.3em; height: 2.3em; border-radius: 50%; background: {ON}; display: flex; align-items: center; justify-content: center\"><icon name=\"check\" stroke-width=\"3\" style=\"width: 1.4em; color: {ACCENT}\"/></div>", self.go("pop 0.4s spring", time + 0.35));
@@ -778,7 +778,7 @@ impl<'a> Part<'a> {
     }
 }
 
-fn tag_end(s: &str) -> Option<usize> {
+pub fn tag_end(s: &str) -> Option<usize> {
     let mut q = None;
     s.char_indices().find(|(_, c)| {
         match q {

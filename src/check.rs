@@ -87,6 +87,18 @@ fn still(a: &Fact, b: Option<&Fact>) -> bool {
     })
 }
 
+#[derive(Default)]
+struct Word {
+    from: f64,
+    to: f64,
+    size: f64,
+    cut: f64,
+    by: f64,
+    near: f64,
+    tight: f64,
+    calm: Option<f64>,
+}
+
 struct Seen {
     from: f64,
     to: f64,
@@ -177,15 +189,19 @@ pub fn check(film: &Film) -> Vec<Problem> {
             }
             let ink = f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
             let cut = (-ink.x0).max(-ink.y0).max(ink.x1 - w).max(ink.y1 - h);
-            if m.lens {
+            let room = ink.x0.min(w - ink.x1).min(ink.y0).min(h - ink.y1);
+            if m.lens && (!rest || !s.looks.is_empty()) {
                 let seen = ink.intersect(Rect::new(0.0, 0.0, w, h));
                 if cut > 6.0 && area(seen) > area(ink) * 0.15 {
                     hit(10, id, id, m.t, cut);
                 }
+            } else if rest && cut > 2.0 && area(ink.intersect(Rect::new(0.0, 0.0, w, h))) < area(ink) * 0.02 {
             } else if rest && cut > 2.0 {
                 hit(1, id, id, m.t, cut);
             } else if rest && h > w * 1.2 && (ink.x0 < w * 0.035 || ink.x1 > w * 0.965 || ink.y0 < h * 0.03 || ink.y1 > h * 0.97) {
                 hit(5, id, id, m.t, 0.0);
+            } else if rest && h <= w * 1.2 && room < w.min(h) * 0.03 {
+                hit(11, id, id, m.t, w.min(h) * 0.03 - room);
             }
             let letter = x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale;
             for g in m.facts.iter().filter(|g| rest && g.scene == f.scene && g.solid && g.order < f.order && g.opacity > 0.5 && g.ink.is_empty()) {
@@ -246,21 +262,39 @@ pub fn check(film: &Film) -> Vec<Problem> {
         _ => String::new(),
     };
     let mut crossed: BTreeMap<(Id, usize, Id, usize), Seen> = BTreeMap::new();
-    let mut lettered: BTreeMap<(Id, usize), (f64, f64, f64, f64, f64)> = BTreeMap::new();
+    let mut lettered: BTreeMap<(Id, usize), Word> = BTreeMap::new();
+    let mut close: BTreeMap<(Id, usize, Id, usize), Seen> = BTreeMap::new();
+    let frame = Rect::new(0.0, 0.0, w, h);
+    let calm = |i: usize, id: Id, piece: usize, r: Rect| all.get(i + 1).is_some_and(|n| n.facts.iter().filter(|f| (f.scene, f.node) == id).flat_map(|f| &f.words).any(|b| b.0 == piece && (b.1.x0 - r.x0).abs() < 1.5 && (b.1.y0 - r.y0).abs() < 1.5));
     for (i, m) in all.iter().enumerate().filter(|(_, m)| !m.mixing) {
         let words: Vec<(Id, usize, Rect, f64, f64, [vello_cpu::kurbo::Point; 4])> = m.facts.iter().filter(|f| !node((f.scene, f.node)).quiet).flat_map(|f| f.words.iter().map(move |w| ((f.scene, f.node), w.0, w.1, w.2, w.3, w.4))).collect();
         for (n, a) in words.iter().enumerate() {
+            let rests = a.4 >= 0.6 && calm(i, a.0, a.1, a.2);
             if a.4 >= 0.6 {
-                let e = lettered.entry((a.0, a.1)).or_insert((m.t, m.t, f64::INFINITY, 0.0, 0.0));
-                (e.1, e.2) = (m.t + step, if e.2.is_finite() { e.2.max(a.3) } else { a.3 });
+                let e = lettered.entry((a.0, a.1)).or_insert(Word { from: m.t, size: f64::INFINITY, ..Default::default() });
+                (e.to, e.size) = (m.t + step, if e.size.is_finite() { e.size.max(a.3) } else { a.3 });
                 let cut = (-a.2.x0).max(-a.2.y0).max(a.2.x1 - w).max(a.2.y1 - h);
-                let rests = all.get(i + 1).is_some_and(|n| n.facts.iter().filter(|f| (f.scene, f.node) == a.0).flat_map(|f| &f.words).any(|b| b.0 == a.1 && (b.1.x0 - a.2.x0).abs() < 0.8 && (b.1.y0 - a.2.y0).abs() < 0.8));
-                if rests && !m.lens && cut > 3.0 && area(a.2.intersect(Rect::new(0.0, 0.0, w, h))) > area(a.2) * 0.15 {
-                    (e.3, e.4) = (e.3 + step, e.4.max(cut));
+                let room = a.2.x0.min(w - a.2.x1).min(a.2.y0).min(h - a.2.y1);
+                let least = if h > w * 1.2 { if a.2.x0.min(w - a.2.x1) < a.2.y0.min(h - a.2.y1) { w * 0.035 } else { h * 0.03 } } else { w.min(h) * 0.03 };
+                if m.lens && !film.scenes[a.0.0].looks.is_empty() {
+                } else if rests && cut > 3.0 && area(a.2.intersect(frame)) > area(a.2) * 0.15 {
+                    (e.cut, e.by) = (e.cut + step, e.by.max(cut));
+                } else if rests && cut <= 3.0 && room < least {
+                    (e.near, e.tight) = (e.near + step, e.tight.max(least - room));
+                }
+                if rests && a.4 >= 0.9 && cut <= 0.0 {
+                    e.calm = Some(m.t);
                 }
             }
             for b in &words[n + 1..] {
                 let both = a.2.intersect(b.2);
+                let (small, big) = (a.3.min(b.3), a.3.max(b.3));
+                let side = a.2.x1.min(b.2.x1) - a.2.x0.max(b.2.x0);
+                let gap = (a.2.y0.max(b.2.y0) - a.2.y1.min(b.2.y1)).max(-both.height().max(0.0));
+                if rests && b.4 >= 0.6 && a.0.0 == b.0.0 && side > 0.2 * a.2.width().min(b.2.width()) && gap < small * 0.1 && gap > -small * 0.3 && big > small * 1.2 && small > w.min(h) * 0.03 && calm(i, b.0, b.1, b.2) {
+                    let e = close.entry((a.0, a.1, b.0, b.1)).or_insert(Seen { from: m.t, to: m.t, frames: 0, size: 0.0 });
+                    (e.to, e.frames, e.size) = (m.t + step, e.frames + 1, e.size.max(small * 0.25));
+                }
                 if a.4 < 0.2 || b.4 < 0.2 || a.0.0 != b.0.0 || both.width() <= 0.0 || both.height() <= 0.0 {
                     continue;
                 }
@@ -285,10 +319,26 @@ pub fn check(film: &Film) -> Vec<Problem> {
         };
         out.push(Problem { error: long >= 0.12, code: "overlap", text, place: film.scenes[a.0].id.clone(), time: Some((s.from, s.to)) });
     }
-    for ((id, piece), (from, to, size, cut, by)) in &lettered {
+    for ((a, i, b, j), s) in &close {
+        let (one, two) = (said(*a, *i), said(*b, *j));
+        let letters = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).count();
+        let live = |s: &str| s.contains('{');
+        if s.frames as f64 * step < 0.4 || (letters(&one) < 2 && !live(&one)) || (letters(&two) < 2 && !live(&two)) || crossed.get(&(*a, *i, *b, *j)).is_some_and(|c| c.frames >= 2) {
+            continue;
+        }
+        out.push(Problem { error: false, code: "crowded", text: format!("\"{one}\" and \"{two}\" in the drawing almost touch. Leave at least {:.0} px between them", s.size), place: film.scenes[a.0].id.clone(), time: Some((s.from, s.to)) });
+    }
+    let mut inked: Vec<(Id, usize, f64)> = vec![];
+    for ((id, piece), Word { from, to, size, cut, by, near, tight, calm }) in &lettered {
         let (one, place) = (said(*id, *piece), film.scenes[id.0].id.clone());
-        if *cut >= 0.27 {
+        let real = one.contains('{') || one.chars().filter(|c| c.is_alphanumeric()).count() >= 2;
+        if let Some(t) = calm.filter(|_| real && !node(*id).quiet) {
+            inked.push((*id, *piece, t));
+        }
+        if *cut >= 0.27 && real {
             out.push(Problem { error: true, code: "off-screen", text: format!("\"{one}\" in the drawing is cut off by the edge of the film by {by:.0} px"), place: place.clone(), time: Some((*from, *to)) });
+        } else if *near >= 0.5 && real {
+            out.push(Problem { error: false, code: "edge", text: format!("\"{one}\" in the drawing is {tight:.0} px too close to the edge of the film. Move it further in"), place: place.clone(), time: Some((*from, *to)) });
         }
         if to - from >= 0.3 && *size < w.min(h) * 0.033 && one.chars().any(char::is_alphanumeric) {
             let text = format!("\"{one}\" in the drawing is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", (w.min(h) * 0.037).ceil());
@@ -303,6 +353,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
             continue;
         }
         let (error, code, text) = match kind {
+            1 if s.to - s.from < 0.2 => continue,
             1 => (true, "off-screen", format!("{} is cut off by the edge of the film by {:.0} px", name(*a), s.size)),
             2 if a == b => (true, "overflow", format!("{} is bigger than its own box by {:.0} px. Make the text shorter or smaller, or the box bigger", name(*a), s.size)),
             2 => (true, "overflow", format!("{} sticks out of {} by {:.0} px. Make the text shorter or smaller, or the box bigger", name(*a), name(*b), s.size)),
@@ -315,6 +366,8 @@ pub fn check(film: &Film) -> Vec<Problem> {
             7 => (true, "spills", format!("{} sticks out of the panel {} behind it by {:.0} px. Put the text inside the panel and centre it with flex, or make the panel bigger", name(*a), name(*b), s.size)),
             8 => (false, "crowded", format!("{} and {} almost touch. Leave at least half a line between them", name(*a), name(*b))),
             6 if s.frames as f64 * step < 0.6 => continue,
+            11 if s.to - s.from < 0.5 => continue,
+            11 => (false, "edge", format!("{} is {:.0} px too close to the edge of the film. Keep words at least {:.0} px from every edge", name(*a), s.size, (w.min(h) * 0.03).ceil())),
             6 => (false, "busy", format!("small decorations cross {} for {:.1} s. Keep them away from words", name(*a), s.frames as f64 * step)),
             _ => (false, "edge", format!("{} is very close to the edge, where phone apps put their buttons", name(*a))),
         };
@@ -587,7 +640,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
             s.3 = t[t.len() / 2];
         }
     });
-    out.extend(contrast(film, &shown));
+    out.extend(contrast(film, &shown, &inked));
     let mut count: BTreeMap<(String, &str), usize> = BTreeMap::new();
     let mut more: BTreeMap<(String, &str), usize> = BTreeMap::new();
     out.sort_by(|a, b| b.error.cmp(&a.error));
@@ -635,20 +688,65 @@ fn centred(film: &Film, all: &[Moment]) -> Vec<Problem> {
     out
 }
 
-fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>) -> Vec<Problem> {
+fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inked: &[(Id, usize, f64)]) -> Vec<Problem> {
     let jobs: Vec<_> = shown.iter().filter(|(id, s)| s.3 > 0.0 && !film.scenes[id.0].nodes[id.1].quiet).collect();
-    let mut times: BTreeMap<u64, Vec<Id>> = BTreeMap::new();
-    jobs.iter().for_each(|(id, s)| times.entry((s.3 * 1000.0) as u64).or_default().push(**id));
+    let mut times: BTreeMap<u64, (Vec<Id>, Vec<(Id, usize)>)> = BTreeMap::new();
+    jobs.iter().for_each(|(id, s)| times.entry((s.3 * 1000.0) as u64).or_default().0.push(**id));
+    inked.iter().for_each(|(id, piece, t)| times.entry((t * 1000.0) as u64).or_default().1.push((*id, *piece)));
     let times: Vec<_> = times.into_iter().collect();
     times
         .par_iter()
         .map_init(
             || Canvas::new(film),
-            |c, (ms, ids)| {
+            |c, (ms, (ids, words))| {
                 let t = *ms as f64 / 1000.0;
                 let s = shot(film, t);
                 let px = c.draw(&s.ops, false).to_vec();
                 let mut out = vec![];
+                for (id, piece) in words {
+                    let n = &film.scenes[id.0].nodes[id.1];
+                    let Kind::Drawing(d) = &n.kind else { continue };
+                    let Some(f) = s.facts.iter().find(|f| (f.scene, f.node) == *id) else { continue };
+                    let (Some(w), Some(p)) = (f.words.iter().find(|w| w.0 == *piece), d.pieces.get(*piece)) else { continue };
+                    let ink = match p.fill {
+                        crate::vector::Ink::Own(c) => c,
+                        crate::vector::Ink::Current => f.color,
+                        _ => continue,
+                    };
+                    let (mut sum, mut k) = ([0.0; 3], 0.0);
+                    let ring = w.1.inflate(3.0, 3.0);
+                    let spots = (0..24).flat_map(|i| {
+                        let x = ring.x0 + ring.width() * (i as f64 + 0.5) / 24.0;
+                        [(x, ring.y0), (x, ring.y1)]
+                    });
+                    let sides = (0..6).flat_map(|i| {
+                        let y = ring.y0 + ring.height() * (i as f64 + 0.5) / 6.0;
+                        [(ring.x0, y), (ring.x1, y)]
+                    });
+                    for (x, y) in spots.chain(sides) {
+                        if x < 0.0 || y < 0.0 || x >= film.w as f64 || y >= film.h as f64 {
+                            continue;
+                        }
+                        let o = (y as usize * film.w as usize + x as usize) * 4;
+                        if px[o + 3] < 128 {
+                            continue;
+                        }
+                        (0..3).for_each(|j| sum[j] += px[o + j] as f64 / 255.0);
+                        k += 1.0;
+                    }
+                    if k < 20.0 {
+                        continue;
+                    }
+                    let back = sum.map(|v| v / k);
+                    let a = ink.components[3] as f64 * w.3;
+                    let (top, under) = (luminance(std::array::from_fn(|j| ink.components[j] as f64 * a + back[j] * (1.0 - a))), luminance(back));
+                    let ratio = (top.max(under) + 0.05) / (top.min(under) + 0.05);
+                    let need = if w.2 > film.w.min(film.h) as f64 * 0.05 { 3.0 } else { 4.5 };
+                    if ratio < need - 0.05 {
+                        let said = p.word.as_ref().map_or("", |x| x.0.as_str());
+                        out.push(Problem { error: ratio < 2.0, code: "contrast", text: format!("\"{said}\" in the drawing is hard to read on its background (contrast {ratio:.1}, needs {need})"), place: film.scenes[id.0].id.clone(), time: Some((t, t)) });
+                    }
+                }
                 for id in ids {
                     let n = &film.scenes[id.0].nodes[id.1];
                     let Some(f) = s.facts.iter().find(|f| (f.scene, f.node) == *id) else { continue };

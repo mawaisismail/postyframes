@@ -7,6 +7,7 @@ mod film;
 mod formula;
 mod icons;
 mod lottie;
+mod moves;
 mod parts;
 mod render;
 mod sound;

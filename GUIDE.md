@@ -47,10 +47,12 @@ Notice: one price is far larger than the rest, the ground is plain, the bowl is 
 ## The way to work
 
 1. `postyframes style` lists three finished films. Read the one nearest to your job, `postyframes style bright`, `paper` or `poster`. Learn the sizes, the pace and how one scene turns into the next. Then make your own picture, palette and layout.
-2. Plan each film in two or three lines. First write down every movement the brief names (slides up, crumbles, hinges open, rolls to, draws itself, becomes) and build each one as it is named: a fade or a swap in its place is the most common reason a film loses. Then write all the files in one command. Do not go film by film.
+2. Plan each film in two or three lines. First write down every movement the brief names (crumbles, hinges open, rolls to, builds from pieces, drops in, draws itself, becomes) and give each its `motion` word: a fade or a swap in its place is the most common reason a film loses. Then write all the files in one command. Do not go film by film.
 3. `postyframes look 1.html 2.html 3.html -o look.png` checks every frame and draws all films. Open the pictures it names. A red frame around a large picture marks a problem it found.
-4. Write down everything that is wrong in all films, and go through the brief beat by beat: is each word there, in order, and does each named movement really happen on the sheet? Fix it all in one command, and `look` again at the films you changed. Stop when the first frame, the drawings and the last frame are strong. Most films need two looks.
-5. `postyframes render 1.html 2.html -o out` makes the videos. What `look` shows is what the video holds, so there is nothing to check afterwards. Only changed seconds are drawn again.
+4. If you were given a brief as a file, save it as `brief.md` beside the films: `check` and `look` then also say when a word of the brief is missing, out of order or too short on screen, and when the shape or length is wrong (a film named `film2.html` or `2.html` is checked against the second film of the brief). For the movements run `postyframes brief brief.md film.html` (`--film 2` picks the second film of a brief with several). It says for every word of the brief when it is on screen and for how long, whether the order, shape, length and colours fit, and for every movement the brief names the closest thing the film does. A word that is missing is an error. Read each movement line: is it the right thing moving, at the right moment?
+5. Run `postyframes motion film.html`: it tells in words what moves, when and how ("0.4 to 1.2 s the tag enters, moves 1242 px down", "only fades in", "nothing moves 6 to 9 s"). It costs far less than a picture, so read it for every film and compare it with the brief.
+6. Write down everything that is wrong in all films, and go through the brief beat by beat: is each word there, in order, and does each named movement really happen on the sheet? Fix it all in one command, and `look` again at the films you changed. Stop when the first frame, the drawings and the last frame are strong. Most films need two looks.
+7. `postyframes render 1.html 2.html -o out` makes the videos. What `look` shows is what the video holds, so there is nothing to check afterwards. Only changed seconds are drawn again.
 
 One film, many versions: write `{{name}}` or `{{city | Lahore}}` (with a fallback) anywhere in the film, in words, colours, numbers or file names. `--set name=Ada` fills it. `postyframes render film.html --data people.csv -o "out/{name}.mp4"` makes one video for each row of a CSV (first line names the columns) or of a JSON list. `--row 3` checks or shows one row with any command.
 
@@ -134,21 +136,25 @@ Change a part with its variables, `style` and `look`. Use a part for a plain fac
 - A card, phone or picture can tilt in depth: `transform: rotateY(-25deg) rotateX(10deg)`, also in `@keyframes`, up to 80deg.
 - Motion blur is automatic.
 
-Movements a brief names, each in one line:
+Movements a brief names are one word, on any element or any part of a drawing. `at` says when:
 
 ```html
-crumbles      <h1 split="letters" stagger="0.07s" at="3s" style="animation: crumble 0.7s ease-in both">$18</h1>
-              @keyframes crumble { to { transform: translateY(520px) rotate(70deg); opacity: 0 } }
-gathers       <repeat n="26" as="i"><ellipse rx="22" ry="14" cx="{mix(540 + 900*(random(i) - 0.5), 300 + 40*(i % 13), ramp(t, 0.2 + 0.03*i, 1.3 + 0.03*i))}" cy="{mix(-60, 640 + 200*floor(i/13), ramp(t, 0.2 + 0.03*i, 1.3 + 0.03*i))}"/></repeat>
-hinges open   <rect ... at="3s" style="transform-origin: 380px 710px; animation: hinge 0.7s overshoot both"/>   @keyframes hinge { to { transform: rotate(-115deg) } }
-rolls         <g transform="translate({120 + 760*p} 980) rotate({57.3*760*p/46})"> with <let p="ramp(t, 3.6, 5.4)"/> and a wheel of radius 46
-becomes       morph (below). slides up: start it below the frame at 0 s. draws itself: animation: draw
+<h1 motion="crumble" at="3s">$18</h1>            falls apart letter by letter and is gone
+<h1 motion="stamp" at="3.6s">$12</h1>            slams on like a rubber stamp
+<div motion="fall">…</div>                       drops in from above and bounces
+<div motion="settle">…</div>                     swings in hanging from its top and comes to rest
+<div motion="unfold">…</div>                     opens from its top edge (unfold up, left, right)
+<rect motion="hinge left 110" at="5s" …/>        a lid that swings open on its lower left corner (hinge right)
+<g motion="roll 760px 92px">…</g>                rolls that far; the second number is the wheel's width, so it turns exactly
+<g motion="gather" at="2s">…</g>                 its children fly in from all sides and build the thing (scatter: they fly apart)
 ```
+
+A time at the end sets the length: `motion="fall 1.2s"`. `motion` takes the place of `animation` on that element. For "becomes" use `morph`, for "draws itself" `animation: draw`, for "counts up" `count`.
 
 ## Drawings
 
 - Over 2,100 line icons: `<icon name="mic" style="width: 60fu; color: #ee5230; animation: draw 0.8s"/>`, with `fill`, `stroke-width` and `stagger`. Find names with `postyframes icons mic clock bag`.
-- `<svg viewBox>` with path, circle, ellipse, rect, line, polyline, polygon, g, and gradients in `<defs>` (`fill="url(#id)"`). Repeat one thing with `<use href="#id" x="40"/>`.
+- `<svg viewBox>` with path, circle, ellipse, rect, line, polyline, polygon, g, and gradients in `<defs>` (`fill="url(#id)"`). Repeat one thing with `<use href="#id" x="40"/>`. Cut a shape or group to an outline with `<clipPath id="b">` (plain shapes) in `<defs>` and `clip-path="url(#b)"`: what is inside may move, like a shine sweeping over a bottle. Dashed and dotted lines: `stroke-dasharray="24 14"`. `transform` takes translate, scale, rotate, skewX, skewY, matrix.
 - Any shape or `<g>` can have its own `animation` and `at`. It turns around its own centre unless you set `transform-origin` in viewBox units. Lengths in it are viewBox units.
 - Numbers in a shape can be formulas: see below.
 - Words in a drawing: `<text x="50" y="20" text-anchor="middle" font-size="9">8 am</text>`. Its x, y and words take formulas: `<text ...>{round(100*p)}%</text>`, `${n:,}` for 12,400 and `{n:,.2}` for 12.50. So a number and its bar follow the same value.

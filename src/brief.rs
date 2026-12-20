@@ -1,0 +1,193 @@
+use crate::{draw, film::{Film, Kind}};
+use vello_cpu::kurbo::Rect;
+
+const MOVES: [(&str, &[&str], &[&str]); 12] = [
+    ("falls or drops", &["fall", "drop", "rain", "crumbl", "pour", "tumbl", "sink", "lower"], &["px down", "move down"]),
+    ("rises", &["rise", "rising", "float", "lift", "climb", "slides up", "slide up", "drift upward", "grows up"], &["px up", "move up"]),
+    ("moves sideways", &["slide", "skid", "sweep", "flies across", "fly across", "glide", "swipe", "to the side", "from the left", "from the right", "race"], &["px left", "px right", "move left", "move right"]),
+    ("rolls", &["roll"], &["turns"]),
+    ("spins", &["spins in", "spins on", "spins once", "spinning", "rotat", "whirl", " spin "], &["turns"]),
+    ("swings, hinges or flips", &["swing", "hing", "flip", "tilt", "wobbl", "sway", "rock"], &["turns", "swings", "turning"]),
+    ("grows, shrinks or pops", &["grow", "shrink", "pop", "pulse", "squeez", "scale", "overshoot", "expand", "swell", "bob"], &["grows", "shrinks", "opens up", "goes past and comes back", "bounces"]),
+    ("bounces or shakes", &["bounc", "shake", "jolt", "land"], &["goes past and comes back", "bounces", "px down"]),
+    ("builds from pieces", &["build", "assembl", "gather", "burst", "scatter", "break"], &["parts"]),
+    ("draws itself", &["draws itself", "draw itself", "draws in", "traces", "writes itself"], &["animation: draw", "draw="]),
+    ("becomes another shape", &["becomes", "turns into", "morph", "transform"], &["morph"]),
+    ("counts", &["count", "ticks up", "climb to"], &["count"]),
+];
+
+fn plain(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if c.is_alphanumeric() || "$%€£".contains(c) {
+            out.extend(c.to_lowercase());
+        } else if !out.ends_with(' ') && !",.'’".contains(c) {
+            out.push(' ');
+        }
+    }
+    out.trim().to_string()
+}
+
+fn quoted(s: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut rest = s;
+    while let Some(i) = rest.find(['"', '“']) {
+        let tail = &rest[i + rest[i..].chars().next().map_or(1, char::len_utf8)..];
+        let Some(j) = tail.find(['"', '”']) else { break };
+        let said = tail[..j].trim();
+        if !said.is_empty() && said.chars().count() <= 70 && !out.iter().any(|o| o == said) {
+            out.push(said.to_string());
+        }
+        rest = &tail[j + tail[j..].chars().next().map_or(1, char::len_utf8)..];
+    }
+    out
+}
+
+fn section(brief: &str, pick: Option<usize>) -> Result<String, String> {
+    let heads: Vec<usize> = brief.match_indices("\n## ").map(|m| m.0 + 1).collect();
+    if heads.len() < 2 {
+        return Ok(brief.to_string());
+    }
+    let n = pick.ok_or(format!("the brief has {} films. Say which one: --film 2", heads.len()))?;
+    let at = heads.iter().position(|h| brief[*h..].lines().next().is_some_and(|l| l.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse() == Ok(n))).or((n >= 1 && n <= heads.len()).then(|| n - 1)).ok_or(format!("the brief has no film {n}"))?;
+    Ok(brief[heads[at]..heads.get(at + 1).copied().unwrap_or(brief.len())].to_string())
+}
+
+pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<(String, bool), String> {
+    let part = section(text, pick)?;
+    let (mut out, mut fine) = (String::new(), true);
+    out += &format!("{}\n", part.lines().next().unwrap_or("").trim_start_matches('#').trim());
+    let low = part.lines().find(|l| l.to_lowercase().contains("shape")).unwrap_or("").to_lowercase();
+    let wanted = if low.contains("tall") { Some(("tall", film.h > film.w)) } else if low.contains("square") { Some(("square", film.h == film.w)) } else if low.contains("wide") { Some(("wide", film.w > film.h)) } else { None };
+    if let Some((shape, ok)) = wanted.filter(|w| !w.1) {
+        fine = false;
+        let _ = ok;
+        out += &format!("error  the brief asks for a {shape} film, this one is {}×{}\n", film.w, film.h);
+    }
+    let low = part.to_lowercase();
+    let long = low.split("second").next().filter(|_| low.contains("second")).and_then(|b| b.split(|c: char| !c.is_ascii_digit() && c != '.').rfind(|w| !w.is_empty()).and_then(|w| w.parse::<f64>().ok()));
+    if let Some(l) = long.filter(|l| (film.dur - l).abs() > l * 0.2 + 0.5) {
+        fine = false;
+        out += &format!("error  the brief asks for about {l} s, this film is {:.1} s\n", film.dur);
+    }
+    let words = part.lines().find(|l| l.to_lowercase().contains("words")).map(quoted).filter(|w| !w.is_empty()).unwrap_or_else(|| quoted(&part));
+    let step = 0.1;
+    let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
+    let mut seen: Vec<(Option<f64>, f64)> = vec![(None, 0.0); words.len()];
+    let keys: Vec<String> = words.iter().map(|w| plain(w)).collect();
+    let mut t = 0.0;
+    while t < film.dur {
+        let shot = draw::shot(film, t);
+        let mut all: Vec<(f64, f64, String)> = vec![];
+        for f in &shot.facts {
+            let n = &film.scenes[f.scene].nodes[f.node];
+            match &n.kind {
+                Kind::Text(x) if f.opacity > 0.3 && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => all.push((f.rect.y0, f.rect.x0, plain(&x.words))),
+                Kind::Drawing(d) => {
+                    for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5) {
+                        if let Some(said) = &d.pieces[w.0].word {
+                            let shown = match &d.pieces[w.0].live {
+                                Some(crate::vector::Alive::Text { words: Some(live), .. }) => {
+                                    let local = t - film.scenes[f.scene].start;
+                                    let slots = d.slots(local);
+                                    live.said(&said.0, &crate::formula::Now { t: local, u: 0.0, slots: &slots })
+                                }
+                                _ => said.0.clone(),
+                            };
+                            all.push((w.1.y0, w.1.x0, plain(&shown)));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        all.sort_by(|a, b| (a.0 / 20.0).round().total_cmp(&(b.0 / 20.0).round()).then(a.1.total_cmp(&b.1)));
+        let joined = format!(" {} ", all.iter().map(|a| a.2.as_str()).collect::<Vec<_>>().join(" "));
+        let tight = joined.replace(' ', "");
+        for (i, k) in keys.iter().enumerate() {
+            if joined.contains(&format!(" {k} ")) || (k.len() >= 3 && tight.contains(&k.replace(' ', ""))) {
+                seen[i].0.get_or_insert(t);
+                seen[i].1 += step;
+            }
+        }
+        t += step;
+    }
+    let mut last = 0.0;
+    for (i, w) in words.iter().enumerate() {
+        match seen[i].0 {
+            None => {
+                fine = false;
+                out += &format!("error  \"{w}\" is never on screen. The brief asks for these exact words\n");
+            }
+            Some(at) => {
+                let need = (0.25 * w.split_whitespace().count() as f64).max(0.7);
+                let note = if at + 0.05 < last { format!("  warning: the brief puts it after the word before it, here it comes {:.1} s earlier", last - at) } else if seen[i].1 < need { format!("  warning: on screen for only {:.1} s, too short to read", seen[i].1) } else { String::new() };
+                out += &format!("ok     \"{w}\" from {at:.1} s, on screen {:.1} s{note}\n", seen[i].1);
+                last = last.max(at);
+            }
+        }
+    }
+    for hex in part.split('#').skip(1).filter_map(|h| h.get(..6)).filter(|h| h.chars().all(|c| c.is_ascii_hexdigit())) {
+        if !src.to_lowercase().contains(&format!("#{}", hex.to_lowercase())) {
+            out += &format!("warning  the brief's colour #{hex} is not used in the film\n");
+        }
+    }
+    let told = crate::tell::tell(film);
+    let lines: Vec<&str> = told.lines().take_while(|l| !l.is_empty()).collect();
+    let body = part.lines().filter(|l| { let l = l.to_lowercase(); l.contains("move") || l.contains("seen") || l.contains("motion") || l.contains("action") }).max_by_key(|l| l.len()).unwrap_or("");
+    let body = body.split_once(":**").map_or(body, |b| b.1);
+    let mut missing = 0;
+    let mut from = 0.0;
+    let when = |l: &str| l.trim_start().split(['–', 's']).next().and_then(|t| t.trim().parse::<f64>().ok()).unwrap_or(0.0);
+    if !body.is_empty() {
+        out += "\nMovements the brief names, in its order, and the closest thing the film does:\n";
+    }
+    for sentence in body.split(". ").map(str::trim).filter(|s| s.len() > 8) {
+        let s = sentence.to_lowercase();
+        let subjects: Vec<String> = quoted(sentence).iter().filter_map(|q| q.to_lowercase().split_whitespace().next().map(str::to_string)).collect();
+        for (name, _, marks) in MOVES.iter().filter(|m| m.1.iter().any(|v| s.contains(v))) {
+            let fits = |l: &&str, named: bool| {
+                let low = l.to_lowercase();
+                let big = *name != "rolls" && *name != "spins" || l.split("turns ").nth(1).and_then(|d| d.split('°').next()).and_then(|d| d.parse::<f64>().ok()).is_some_and(|d| d.abs() >= 170.0) || low.contains("turning");
+                marks.iter().any(|m| low.contains(m)) && big && (!named || subjects.iter().any(|q| low.contains(&format!("\"{q}"))))
+            };
+            let named = lines.iter().find(|l| fits(l, true)).filter(|_| !subjects.is_empty());
+            let near = lines.iter().find(|l| when(l) >= from - 0.6 && fits(l, false));
+            let in_code = marks.iter().any(|m| src.contains(m)) && ["draws itself", "becomes another shape", "counts"].contains(name);
+            match named.or(near) {
+                Some(l) => {
+                    from = from.max(when(l));
+                    out += &format!("ok     {name}: \"{}\"\n         film: {}\n", short(sentence), l.trim());
+                }
+                None if in_code => out += &format!("ok     {name}: \"{}\"\n", short(sentence)),
+                None => {
+                    missing += 1;
+                    out += &format!("warning  {name}: \"{}\"\n         nothing in the film does this from {from:.1} s on. Use a motion word or an animation that really moves it\n", short(sentence));
+                }
+            }
+        }
+    }
+    out += &format!("\n{} of {} words found{}. {}\n", seen.iter().filter(|s| s.0.is_some()).count(), words.len(), if missing > 0 { format!(", {missing} movement{} of the brief not found", if missing == 1 { "" } else { "s" }) } else { String::new() }, if fine && missing == 0 { "The film does what the brief names." } else { "Fix these before rendering." });
+    Ok((out, fine))
+}
+
+fn short(s: &str) -> String {
+    if s.chars().count() > 110 { s.chars().take(108).collect::<String>() + "…" } else { s.to_string() }
+}
+
+pub fn problems(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Vec<crate::film::Problem> {
+    let Ok((said, _)) = brief(film, src, text, pick) else { return vec![] };
+    let place = film.scenes.first().map_or(String::new(), |s| s.id.clone());
+    let mut out = vec![];
+    for l in said.lines().take_while(|l| !l.starts_with("Movements")) {
+        let (error, text) = if let Some(t) = l.strip_prefix("error  ") {
+            (true, t.to_string())
+        } else if let Some((word, t)) = l.strip_prefix("ok     ").and_then(|l| l.split_once("  warning: ")) {
+            (false, format!("{}: {t}", word.split(" from ").next().unwrap_or(word)))
+        } else {
+            continue;
+        };
+        out.push(crate::film::Problem { error, code: "brief", text, place: place.clone(), time: None });
+    }
+    out
+}

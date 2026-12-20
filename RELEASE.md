@@ -1,3 +1,15 @@
+An agent can now read a film's movement in words, and check a film against its brief.
+
+- **`postyframes motion film.html`** lists every movement in plain words with its times: what enters and from where, what turns, what only fades in, and when nothing moves. An agent sees the motion without looking at a single frame.
+- **`postyframes brief brief.md film.html`** compares a film with its brief: shape, length, every quoted word (when it first shows and for how long) and the movements the brief names. `check` reads a `brief.md` beside the film by itself.
+- **Motion words.** `motion="crumble"`, `fall`, `stamp`, `settle`, `unfold`, `hinge`, `roll`, `gather` and `scatter` on an element give a whole movement with one word.
+- **Check.** Words inside a drawing are now checked for being cut off, too close to the edge, almost touching and low contrast, also under a camera. A moment where the frame is almost empty is a warning. Words that wait outside the frame before they come in are no longer called cut off.
+- **Drawings.** `clip-path` with `<clipPath>` shapes, dashed and dotted lines (`stroke-dasharray`), `skewX` and `skewY`.
+- **Render uses a third of the memory.** A render started every encoder at once. It now runs three at a time: about 650 MB in place of 1.8 GB for a 13 second full-HD film, at the same speed and file size.
+- Parts no longer break when a film styles `h1` or `p` itself.
+
+Earlier, in v0.4.1:
+
 Live films now have sound.
 
 - **`embed --live` plays voice, music and effects.** The folder gets the film's sound as one small track, and the player keeps the picture on the sound's clock. What the film learned from its sound (when each word is said, how long a recording is, how loud each moment is) comes along in `sound.json`, so words that appear when they are spoken, captions and pictures that follow the music work in the browser too. Frames drawn in the browser were compared with the program's own on two films: the same, pixel for pixel.

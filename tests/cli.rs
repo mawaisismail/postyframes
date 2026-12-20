@@ -816,6 +816,112 @@ fn a_film_becomes_a_page_the_browser_draws() {
 }
 
 #[test]
+fn a_movement_is_one_word() {
+    let d = temp("moves");
+    let (f, o) = (d.join("f.html"), d.join("o.png"));
+    let film = |body: &str| format!(r##"<film width="400" height="400"><style>film {{ background: #fff }}</style><scene duration="4s" style="padding: 0px">{body}</scene></film>"##);
+    let red = |i: &image::RgbImage, x0: u32, y0: u32, x1: u32, y1: u32| (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|(x, y)| { let p = i.get_pixel(*x, *y).0; p[0] > 180 && p[1] < 90 }).count();
+    let see = |body: &str, at: &str| {
+        std::fs::write(&f, film(body)).unwrap();
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "-o", o.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&o).unwrap().to_rgb8()
+    };
+    let wheel = r##"<svg viewBox="0 0 400 400" style="width: 400px"><g motion="roll 240px 40px" at="1s"><circle cx="60" cy="200" r="20" fill="#e02020"/></g></svg>"##;
+    assert!(red(&see(wheel, "0.5"), 30, 170, 90, 230) > 900 && red(&see(wheel, "3"), 270, 170, 330, 230) > 900 && red(&see(wheel, "3"), 30, 170, 90, 230) == 0);
+    let lid = r##"<svg viewBox="0 0 400 400" style="width: 400px"><rect motion="hinge left 90" at="1s" x="100" y="290" width="200" height="20" fill="#e02020"/></svg>"##;
+    assert!(red(&see(lid, "0.5"), 250, 285, 300, 315) > 900 && red(&see(lid, "3.5"), 250, 285, 300, 315) == 0 && red(&see(lid, "3.5"), 75, 120, 125, 250) > 1500);
+    let pile = r##"<div motion="gather" at="1s" style="position: absolute; left: 100px; top: 150px; display: flex; gap: 20px"><div style="width: 90px; height: 90px; background: #e02020"></div><div style="width: 90px; height: 90px; background: #e02020"></div></div>"##;
+    assert!(red(&see(pile, "0.5"), 0, 0, 400, 400) == 0 && red(&see(pile, "3.5"), 100, 150, 300, 240) > 15000);
+    let price = r##"<h1 motion="crumble" at="1s" style="position: absolute; left: 60px; top: 100px; font-size: 120px; color: #e02020">$18</h1>"##;
+    assert!(red(&see(price, "0.5"), 0, 0, 400, 400) > 4000 && red(&see(price, "3.5"), 0, 0, 400, 400) == 0);
+    let drop = r##"<div motion="fall" style="position: absolute; left: 100px; top: 250px; width: 200px; height: 100px; background: #e02020"></div>"##;
+    assert!(red(&see(drop, "0"), 0, 0, 400, 400) == 0 && red(&see(drop, "2"), 100, 250, 300, 350) > 19000);
+    std::fs::write(&f, film(r##"<div motion="explode">x</div>"##)).unwrap();
+    assert!(run(&["check", f.to_str().unwrap()]).1.contains("is not known. Use crumble"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn movement_is_told_in_words() {
+    let d = temp("tell");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="400" height="400"><style>film { background: #fff }</style><scene duration="5s" style="padding: 0px"><h1 style="position: absolute; left: 40px; top: 40px; animation: fade 0.5s 1s both">Hello</h1><div motion="fall" style="position: absolute; left: 100px; top: 250px; width: 200px; height: 100px; background: #e02020"></div><svg viewBox="0 0 400 400" style="position: absolute; left: 0px; top: 0px; width: 400px"><g id="wheel" motion="roll 240px 40px" at="1.5s"><circle cx="60" cy="200" r="20" fill="#2020e0"/></g></svg></scene></film>"##).unwrap();
+    let (code, text) = run(&["motion", f.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("h1 \"Hello\"  enters: only fades in"), "{text}");
+    assert!(text.contains("div  enters: moves") && text.contains("px down"), "{text}");
+    assert!(text.contains("svg › #wheel  moves 240 px right, turns"), "{text}");
+    assert!(text.contains("Nothing moves: 2.7–5.0 s") && text.contains("1 only fade in"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_film_is_checked_against_its_brief() {
+    let d = temp("brief");
+    let (f, b) = (d.join("film2.html"), d.join("brief.md"));
+    std::fs::write(&b, "# Brief\n\n## 1. Other\n\n- **On-screen words, in order:** \"Nope\"\n\n## 2. Beans\n\n- **Shape:** square. **Length:** about 5 seconds.\n- **On-screen words, in order:** \"Fresh roast\" / \"$12\" / \"Today\"\n- **Colours:** #E02020 (red), #123456 (ink).\n- **What is seen and moves:** A box drops in from above. The price \"$12\" spins in. A coin rolls away.\n").unwrap();
+    std::fs::write(&f, r##"<film width="400" height="400"><style>film { background: #fff }</style><scene duration="5s" style="padding: 0px"><h1 style="position: absolute; left: 40px; top: 40px; font-size: 40px">Fresh roast</h1><h2 style="position: absolute; left: 40px; top: 120px; font-size: 40px; animation: fade 0.4s 2s both">$12</h2><div motion="fall" style="position: absolute; left: 100px; top: 250px; width: 200px; height: 100px; background: #e02020"></div></scene></film>"##).unwrap();
+    let (code, text) = run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]);
+    assert!(code != 0, "{text}");
+    assert!(text.starts_with("2. Beans") && text.contains("ok     \"Fresh roast\" from 0.0 s") && text.contains("ok     \"$12\" from 2."), "{text}");
+    assert!(text.contains("error  \"Today\" is never on screen") && text.contains("colour #123456 is not used") && !text.contains("#E02020"), "{text}");
+    assert!(text.contains("ok     falls or drops") && text.contains("warning  spins") && text.contains("warning  rolls"), "{text}");
+    assert!(text.contains("2 of 3 words found, 2 movements of the brief not found"), "{text}");
+    std::fs::write(&f, r##"<film width="400" height="200"><scene duration="9s"><h1>Fresh roast $12 Today</h1></scene></film>"##).unwrap();
+    let (_, text) = run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]);
+    assert!(text.contains("asks for a square film") && text.contains("asks for about 5 s"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn words_in_a_drawing_are_checked_like_other_words() {
+    let d = temp("drawn-words");
+    let f = d.join("f.html");
+    let film = |body: &str, camera: &str| format!(r##"<film width="1080" height="1080"><style>film {{ background: #fff4e0 }}</style><scene duration="4s" {camera} style="padding: 0px"><div style="position: absolute; left: 300px; top: 300px; width: 300px; height: 300px; background: #20307a; animation: spin 4s linear"></div><svg viewBox="0 0 1080 1080" style="position: absolute; left: 0px; top: 0px; width: 1080px; height: 1080px">{body}</svg></scene></film>"##);
+    let check = |body: &str, camera: &str| {
+        std::fs::write(&f, film(body, camera)).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    let text = check(r##"<text x="-60" y="700" font-size="80" font-weight="800" fill="#20307a">Cheese</text>"##, r#"camera="1.03""#);
+    assert!(text.contains("error   off-screen") && text.contains("\"Cheese\" in the drawing is cut off"), "{text}");
+    let text = check(r##"<text x="12" y="700" font-size="80" font-weight="800" fill="#20307a">Bun</text>"##, "");
+    assert!(text.contains("warning edge") && text.contains("\"Bun\" in the drawing is") && text.contains("too close to the edge"), "{text}");
+    let text = check(r##"<text x="100" y="800" font-size="220" font-weight="800" fill="#20307a">12400</text><text x="100" y="868" font-size="90" font-weight="800" fill="#20307a">walks</text>"##, "");
+    assert!(text.contains("warning crowded") && text.contains("almost touch"), "{text}");
+    let text = check(r##"<text x="100" y="900" font-size="90" font-weight="800" fill="#ffb09a">happy dogs</text>"##, "");
+    assert!(text.contains("contrast") && text.contains("\"happy dogs\" in the drawing is hard to read"), "{text}");
+    let text = check(r##"<text x="100" y="800" font-size="220" font-weight="800" fill="#20307a">12400</text><text x="100" y="930" font-size="90" font-weight="800" fill="#20307a">walks</text>"##, "");
+    assert!(!text.contains("crowded") && !text.contains("contrast") && !text.contains("edge") && !text.contains("off-screen"), "{text}");
+    let wide = r##"<film width="1920" height="1080"><scene duration="4s" style="padding: 0px"><div style="position: absolute; left: 300px; top: 300px; width: 300px; height: 300px; background: #20307a; animation: spin 4s linear"></div><h1 style="position: absolute; left: 400px; top: 985px; font-size: 90px; line-height: 1">Hollowmint Tea Co</h1></scene></film>"##;
+    std::fs::write(&f, wide.replace("left: 400px; top: 985px", "left: 2200px; top: 400px")).unwrap();
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(!text.contains("off-screen"), "{text}");
+    std::fs::write(&f, wide).unwrap();
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(text.contains("warning edge") && text.contains("too close to the edge of the film"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_drawing_clips_and_dashes() {
+    let d = temp("clip");
+    let (f, png) = (d.join("f.html"), d.join("f.png"));
+    let film = |clip: &str| format!(r##"<film width="400" height="200"><style>film {{ background: #000000 }}</style><scene duration="2s" style="padding: 0px"><svg viewBox="0 0 400 200" style="position: absolute; left: 0px; top: 0px; width: 400px; height: 200px"><defs><clipPath id="hole"><rect x="20" y="20" width="60" height="160"/></clipPath></defs><g {clip}><rect x="0" y="0" width="200" height="200" fill="#ffffff" transform="skewX(0)"/></g><path d="M220 100H380" stroke="#ffffff" stroke-width="10" stroke-dasharray="20 20"/></svg></scene></film>"##);
+    std::fs::write(&f, film(r#"clip-path="url(#hole)""#)).unwrap();
+    let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "1", "-o", png.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let img = image::open(&png).unwrap().to_rgb8();
+    let lit = |x: u32, y: u32| img.get_pixel(x, y).0[0] > 200;
+    assert!(lit(50, 100) && !lit(150, 100) && !lit(10, 100), "the clip keeps only its own area");
+    assert!(lit(230, 100) && !lit(250, 100) && lit(270, 100), "the line is dashed");
+    std::fs::write(&f, film(r#"clip-path="url(#nothing)""#)).unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code != 0 && text.contains("needs a <clipPath id=\"nothing\">"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn one_value_drives_a_whole_drawing() {
     let d = temp("formula");
     let (f, o) = (d.join("f.html"), d.join("o.png"));

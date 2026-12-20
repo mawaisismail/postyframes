@@ -46,6 +46,8 @@ pub enum Op {
     Draw(Shape2, Paint, Affine, f32),
 }
 
+pub static TELL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Clone, Debug)]
 pub struct Fact {
     pub scene: usize,
@@ -63,6 +65,8 @@ pub struct Fact {
     pub shown: Rect,
     pub drawn: Vec<Rect>,
     pub words: Vec<(usize, Rect, f64, f64, [Point; 4])>,
+    pub parts: Vec<(usize, Rect, f64, f64)>,
+    pub turn: f64,
     pub buried: Option<usize>,
     pub hidden: Option<(usize, f64)>,
 }
@@ -506,7 +510,7 @@ impl Walk<'_> {
         };
         let whole = self.cuts == 0 && tilt.is_none() && now.cut.is_none() && !now.held && o * seen > 0.98;
         let solid = s.fills.iter().any(|f| matches!(f, Fill::Solid(c) if c.components[3] > 0.9) || matches!(f, Fill::Linear(_, s) if s.iter().all(|x| x.1.components[3] > 0.9)));
-        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(n.rect), |h| h.intersect(m.transform_rect_bbox(n.rect))), ink: vec![], tight: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], words: vec![], buried: None, hidden: None, solid: solid && !s.clip_text || matches!(n.kind, Kind::Image(..) | Kind::Clip(_)), scale });
+        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(n.rect), |h| h.intersect(m.transform_rect_bbox(n.rect))), ink: vec![], tight: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], words: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, solid: solid && !s.clip_text || matches!(n.kind, Kind::Image(..) | Kind::Clip(_)), scale });
         let mut shown = self.shot.facts[order].rect.intersect(self.view);
         if let Some(p) = &now.cut {
             shown = shown.intersect(m.transform_rect_bbox(p.bounding_box()));
@@ -554,8 +558,12 @@ impl Walk<'_> {
                     let path = x.live.as_ref().and_then(|l| l.path(self.t, &slots, &said).ok()).map_or(std::borrow::Cow::Borrowed(&x.path), std::borrow::Cow::Owned);
                     let mut part = if d.stagger > 0.0 { pose(s, &n.moves, self.t - i as f64 * d.stagger, n.rect).draw } else { now.draw };
                     let (mut place, mut seen, mut tint) = (place, 1.0, now.color);
+                    let mut clips: Vec<(vello_cpu::kurbo::BezPath, Affine)> = vec![];
                     for &g in &x.groups {
                         place = place * spots[g].0 * poses[g].at;
+                        if let Some(c) = &d.groups[g].clip {
+                            clips.push((c.clone(), place));
+                        }
                         seen *= poses[g].opacity * spots[g].1;
                         part *= poses[g].draw;
                         tint = poses[g].color;
@@ -581,6 +589,10 @@ impl Walk<'_> {
                         let tall = if said.chars().any(|c| c.is_uppercase() || c.is_ascii_digit() || "bdfhklt".contains(c)) { 0.73 } else { 0.55 };
                         self.shot.facts[order].words.push((i, r, (size * place.determinant().abs().sqrt()).min(high / tall), own as f64 * over.0, corners));
                     }
+                    if TELL.load(std::sync::atomic::Ordering::Relaxed) && path.elements().len() > 1 && own > 0.02 {
+                        let c = place.as_coeffs();
+                        self.shot.facts[order].parts.push((i, place.transform_rect_bbox(path.bounding_box()), own as f64, c[1].atan2(c[0]).to_degrees()));
+                    }
                     if own > 0.3 && part > 0.1 && path.elements().len() > 1 {
                         let grow = if x.stroke == Ink::None { 0.0 } else { width / 2.0 };
                         let r = place.transform_rect_bbox(path.bounding_box().inflate(grow, grow)).intersect(self.view);
@@ -594,6 +606,7 @@ impl Walk<'_> {
                             self.shot.covers.push((order, solid));
                         }
                     }
+                    clips.iter().for_each(|(c, m)| self.shot.ops.push(Op::Clip(c.clone(), *m)));
                     if let Some(c) = ink(x.fill).filter(|_| part > 0.002) {
                         let shown = if ink(x.stroke).is_some() { ((part - 0.7) / 0.3).clamp(0.0, 1.0) } else { part };
                         self.shot.ops.push(Op::Draw(Shape2::Path(path.clone().into_owned()), c, place, own * over.0 as f32 * shown as f32));
@@ -604,8 +617,11 @@ impl Walk<'_> {
                         self.shot.ops.push(Op::Pop);
                     }
                     if let Some(c) = ink(x.stroke).filter(|_| part > 0.002 && width > 0.0) {
-                        self.shot.ops.push(Op::Draw(Shape2::Line(trim(&path, part), width, x.round), c, place, own * over.1 as f32));
+                        let line = trim(&path, part);
+                        let line = if x.dash.is_empty() { line } else { vello_cpu::kurbo::dash(line.iter(), 0.0, &x.dash).collect() };
+                        self.shot.ops.push(Op::Draw(Shape2::Line(line, width, x.round), c, place, own * over.1 as f32));
                     }
+                    clips.iter().for_each(|_| self.shot.ops.push(Op::Pop));
                 }
             }
             Kind::Lottie(l) => {
@@ -924,19 +940,20 @@ pub struct Canvas {
     sum: Vec<u16>,
     grain: Vec<i8>,
     side: Option<Box<Canvas>>,
+    pub hold: Vec<u8>,
 }
 
 impl Canvas {
     pub fn new(film: &Film) -> Canvas {
         let set = RenderSettings { num_threads: 0, ..Default::default() };
-        Canvas { cx: RenderContext::new_with(film.w, film.h, set), res: Resources::new(), map: Pixmap::new(film.w, film.h), sum: vec![], grain: vec![], side: None }
+        Canvas { cx: RenderContext::new_with(film.w, film.h, set), res: Resources::new(), map: Pixmap::new(film.w, film.h), sum: vec![], grain: vec![], side: None, hold: vec![] }
     }
 
     fn tilted(&mut self, ops: &[Op], text: bool, m: &[f64; 9]) -> Pixmap {
         let (w, h) = (self.map.width(), self.map.height());
         let mut side = self.side.take().unwrap_or_else(|| {
             let set = RenderSettings { num_threads: 0, ..Default::default() };
-            Box::new(Canvas { cx: RenderContext::new_with(w, h, set), res: Resources::new(), map: Pixmap::new(w, h), sum: vec![], grain: vec![], side: None })
+            Box::new(Canvas { cx: RenderContext::new_with(w, h, set), res: Resources::new(), map: Pixmap::new(w, h), sum: vec![], grain: vec![], side: None, hold: vec![] })
         });
         side.draw(ops, text);
         let (wide, high) = (w as i64, h as i64);
@@ -1158,7 +1175,7 @@ impl Canvas {
         let (w, h) = (self.map.width(), self.map.height());
         let mut side = self.side.take().unwrap_or_else(|| {
             let set = RenderSettings { num_threads: 0, ..Default::default() };
-            Box::new(Canvas { cx: RenderContext::new_with(w, h, set), res: Resources::new(), map: Pixmap::new(w, h), sum: vec![], grain: vec![], side: None })
+            Box::new(Canvas { cx: RenderContext::new_with(w, h, set), res: Resources::new(), map: Pixmap::new(w, h), sum: vec![], grain: vec![], side: None, hold: vec![] })
         });
         side.draw(ops, text);
         let out = side.map.clone();
@@ -1167,7 +1184,13 @@ impl Canvas {
     }
 
     pub fn average(&mut self, film: &Film, t: f64, n: usize, open: f64) -> Vec<u8> {
-        let mut out = self.blend(film, t, n, open);
+        let mut out = vec![];
+        self.average_into(film, t, n, open, &mut out);
+        out
+    }
+
+    pub fn average_into(&mut self, film: &Film, t: f64, n: usize, open: f64, out: &mut Vec<u8>) {
+        self.blend(film, t, n, open, out);
         if film.grain > 0.0 {
             if self.grain.is_empty() {
                 let mut x = 0x2545_f491u32;
@@ -1185,12 +1208,13 @@ impl Canvas {
                 px[..3].iter_mut().for_each(|c| *c = c.saturating_add_signed(*g));
             }
         }
-        out
     }
 
-    fn blend(&mut self, film: &Film, t: f64, n: usize, open: f64) -> Vec<u8> {
+    fn blend(&mut self, film: &Film, t: f64, n: usize, open: f64, out: &mut Vec<u8>) {
+        out.clear();
         if n <= 1 {
-            return self.draw(&shot(film, t).ops, true).to_vec();
+            out.extend_from_slice(self.draw(&shot(film, t).ops, true));
+            return;
         }
         let mut sum = std::mem::take(&mut self.sum);
         sum.clear();
@@ -1199,9 +1223,8 @@ impl Canvas {
             let s = shot_at(film, t + open * k as f64 / n as f64, t);
             sum.iter_mut().zip(self.draw(&s.ops, true)).for_each(|(a, b)| *a += *b as u16);
         }
-        let out = sum.iter().map(|x| ((*x as usize + n / 2) / n) as u8).collect();
+        out.extend(sum.iter().map(|x| ((*x as usize + n / 2) / n) as u8));
         self.sum = sum;
-        out
     }
 }
 

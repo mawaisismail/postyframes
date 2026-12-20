@@ -29,11 +29,19 @@ thread_local! {
     static CANVAS: std::cell::RefCell<Option<Canvas>> = const { std::cell::RefCell::new(None) };
 }
 
-const LOOK: u32 = 20;
+const LOOK: u32 = 21;
 const SHUTTER: f64 = 0.3;
 
+#[cfg(test)]
 pub fn yuv(px: &[u8], w: usize, h: usize) -> Vec<u8> {
-    let mut out = vec![0u8; w * h * 3 / 2];
+    let mut out = vec![];
+    yuv_into(px, w, h, &mut out);
+    out
+}
+
+fn yuv_into(px: &[u8], w: usize, h: usize, out: &mut Vec<u8>) {
+    out.clear();
+    out.resize(w * h * 3 / 2, 0);
     let (luma, chroma) = out.split_at_mut(w * h);
     for (line, row) in luma.chunks_exact_mut(w).zip(px.chunks_exact(w * 4)) {
         for (y, p) in line.iter_mut().zip(row.as_chunks::<4>().0) {
@@ -50,15 +58,18 @@ pub fn yuv(px: &[u8], w: usize, h: usize) -> Vec<u8> {
             *v = ((28785 * r - 26145 * g - 2640 * b + (128 << 18) + 131072) >> 18) as u8;
         }
     }
-    out
 }
 
 pub fn straight(mut px: Vec<u8>) -> Vec<u8> {
+    unmix(&mut px);
+    px
+}
+
+fn unmix(px: &mut [u8]) {
     for p in px.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[3] > 0 && p[3] < 255) {
         let a = p[3] as u32;
         p[..3].iter_mut().for_each(|c| *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8);
     }
-    px
 }
 
 pub fn over_grey(mut px: Vec<u8>) -> Vec<u8> {
@@ -110,22 +121,27 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         })
         .collect();
     let (made, drawn) = (AtomicUsize::new(0), AtomicUsize::new(0));
-    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let lanes = cores.div_ceil(2);
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(lanes).build().map_err(|e| e.to_string())?;
+    let spare: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(vec![]);
+    let all = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let cores = all.div_ceil(2).max(2);
+    let lanes = (all / 3).clamp(1, 3);
+    let batch = 4;
     let hands = rayon::ThreadPoolBuilder::new().num_threads(cores).build().map_err(|e| e.to_string())?;
-    let enc_threads = if cores >= 4 { "4" } else { "2" };
+    let enc_threads = if all >= 6 { "3" } else { "2" };
     let size = format!("{}x{}", film.w, film.h);
     let rate = fps.to_string();
     let quality: &[&str] = if set.draft { &["-preset", "ultrafast", "-crf", "20"] } else { &["-preset", "veryfast", "-crf", "16"] };
     let (input, coding): (&str, Vec<&str>) = match kind {
         "webm" => ("rgba", vec!["-vf", "scale=out_color_matrix=bt709:out_range=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", "-b:v", "0", "-crf", if set.draft { "34" } else { "20" }, "-deadline", "good", "-cpu-used", if set.draft { "8" } else { "4" }]),
         "mov" => ("rgba", vec!["-vf", "scale=out_color_matrix=bt709:out_range=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0"]),
-        _ => ("yuv420p", [&["-vf", "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libx264"], quality, &["-video_track_timescale", "90000"]].concat()),
+        _ => ("yuv420p", [&["-vf", "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libx264"], quality, &["-x264-params", "rc-lookahead=3:sync-lookahead=0:sliced-threads=1", "-video_track_timescale", "90000"]].concat()),
     };
-    pool.install(|| {
-        pieces.par_iter().zip(&plan).enumerate().with_max_len(1).try_for_each(
-            |(i, (&(a, _), (frames, path)))| -> Result<(), String> {
+    let next = AtomicUsize::new(0);
+    let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let one = |i: usize| -> Result<(), String> {
+        {
+            {
+                let ((a, _), (frames, path)) = (pieces[i], &plan[i]);
                 if path.exists() || set.part.is_some_and(|(k, n)| i % n != k - 1) {
                     return Ok(());
                 }
@@ -140,9 +156,30 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                     .map_err(|_| "ffmpeg was not found. Install it to make video files".to_string())?;
                 let mut pipe = enc.stdin.take().ok_or("ffmpeg did not start")?;
                 let jobs: Vec<(usize, usize)> = frames.iter().enumerate().filter(|(k, key)| *k == 0 || frames[k - 1] != **key).map(|(k, key)| (k, key.1)).collect();
-                for group in jobs.chunks(6) {
-                    let images: Vec<Vec<u8>> = hands.install(|| group.par_iter().with_max_len(1).map(|&(k, n)| CANVAS.with_borrow_mut(|c| c.get_or_insert_with(|| Canvas::new(film)).average(film, (a + k) as f64 / fps as f64, n, open)))
-                        .map(|rgba| if input == "rgba" { straight(rgba) } else { yuv(&rgba, film.w as usize, film.h as usize) }).collect());
+                for group in jobs.chunks(batch) {
+                    let images: Vec<Vec<u8>> = hands.install(|| {
+                        group
+                            .par_iter()
+                            .with_max_len(1)
+                            .map(|&(k, n)| {
+                                CANVAS.with_borrow_mut(|c| {
+                                    let c = c.get_or_insert_with(|| Canvas::new(film));
+                                    let mut rgba = std::mem::take(&mut c.hold);
+                                    c.average_into(film, (a + k) as f64 / fps as f64, n, open, &mut rgba);
+                                    let mut image = spare.lock().map_or(vec![], |mut s| s.pop().unwrap_or_default());
+                                    if input == "rgba" {
+                                        image.clear();
+                                        image.extend_from_slice(&rgba);
+                                        unmix(&mut image);
+                                    } else {
+                                        yuv_into(&rgba, film.w as usize, film.h as usize, &mut image);
+                                    }
+                                    c.hold = rgba;
+                                    image
+                                })
+                            })
+                            .collect()
+                    });
                     for (&(k, _), image) in group.iter().zip(&images) {
                         let same = frames[k..].iter().take_while(|x| **x == frames[k]).count();
                         for _ in 0..same {
@@ -150,15 +187,36 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                         }
                         drawn.fetch_add(1, Ordering::Relaxed);
                     }
+                    if let Ok(mut s) = spare.lock() {
+                        s.extend(images);
+                    }
                 }
                 drop(pipe);
                 if !enc.wait().map_err(|e| e.to_string())?.success() {
                     return Err("ffmpeg could not write the video".into());
                 }
                 fs::rename(&part, path).map_err(|e| e.to_string())
-            },
-        )
-    })?;
+            }
+        }
+    };
+    std::thread::scope(|s| {
+        for _ in 0..lanes.min(pieces.len()).max(1) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= pieces.len() || failed.lock().is_ok_and(|f| f.is_some()) {
+                    break;
+                }
+                if let Err(e) = one(i) {
+                    if let Ok(mut f) = failed.lock() {
+                        f.get_or_insert(e);
+                    }
+                }
+            });
+        }
+    });
+    if let Some(e) = failed.into_inner().ok().flatten() {
+        return Err(e);
+    }
     if set.part.is_some() {
         return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner() });
     }

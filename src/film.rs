@@ -838,7 +838,7 @@ impl Loader<'_> {
         let tag = e.value().name();
         let own: Attrs = e.value().attrs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let mut a = above.clone();
-        for k in ["fill", "stroke", "stroke-width", "stroke-linecap", "fill-opacity", "stroke-opacity"] {
+        for k in ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-dasharray", "fill-opacity", "stroke-opacity"] {
             if let Some(v) = own.get(k) {
                 a.insert(k.into(), v.clone());
             }
@@ -876,10 +876,28 @@ impl Loader<'_> {
                 Affine::IDENTITY
             });
             let at = if tag == "use" { at * self.used(e, &own, &name) } else { at };
-            if !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() {
+            let clip = own.get("clip-path").or(own.get("mask")).and_then(|v| {
+                let id = v.trim().trim_start_matches("url(").trim_end_matches(')').trim_matches(['\'', '"', ' ']).trim_start_matches('#').to_string();
+                let found = e.tree().nodes().filter_map(ElementRef::wrap).find(|x| x.value().id() == Some(id.as_str()) && x.value().name().eq_ignore_ascii_case("clippath"));
+                let Some(c) = found else {
+                    self.fail("svg", &name, format!("clip-path=\"{v}\" needs a <clipPath id=\"{id}\"> with shapes in this film. Masks are not supported: use a clipPath"));
+                    return None;
+                };
+                let mut all = vello_cpu::kurbo::BezPath::new();
+                for k in c.child_elements() {
+                    let attrs: Attrs = k.value().attrs().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+                    let turn = attrs.get("transform").map_or(Ok(Affine::IDENTITY), |t| vector::transform(t)).unwrap_or(Affine::IDENTITY);
+                    match vector::shape(k.value().name(), &attrs) {
+                        Ok(p) => all.extend((turn * p).iter()),
+                        Err(m) => self.fail("svg", &name, format!("in <clipPath id=\"{id}\">: {m}. Use plain shapes with numbers there, and move the clipped thing instead")),
+                    }
+                }
+                Some(all)
+            });
+            if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() {
                 group = Some(out.groups.len());
                 chain.push(out.groups.len());
-                out.groups.push(Group { style: style.clone(), moves, place: at, area: Rect::ZERO, live });
+                out.groups.push(Group { style: style.clone(), moves, place: at, area: Rect::ZERO, live, name: bare(e), clip });
             }
         }
         if tag == "use" {
@@ -943,7 +961,7 @@ impl Loader<'_> {
                         out.ids.push((format!("#{id}"), out.pieces.len()));
                     }
                     let word = (tag == "text").then(|| (e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" "), 100.0 / Self::letters(&style, &own).1));
-                    out.pieces.push(Piece { path, fill, stroke, width, round, opacity: (see("fill-opacity"), see("stroke-opacity")), groups: chain.clone(), level, live, pen, word })
+                    out.pieces.push(Piece { path, fill, stroke, width, round, opacity: (see("fill-opacity"), see("stroke-opacity")), groups: chain.clone(), level, live, pen, word, dash: a.get("stroke-dasharray").map(|v| v.split([' ', ',']).filter_map(|x| x.trim_end_matches("px").parse::<f64>().ok()).filter(|x| *x >= 0.0).collect()).filter(|d: &Vec<f64>| d.iter().sum::<f64>() > 0.0).unwrap_or_default() })
                 }
                 Err(m) => self.fail("svg", place, m),
             }
@@ -1911,6 +1929,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     let heard: formula::Heard = Default::default();
     formula::HEARD.set(Some((0.0, heard.clone())));
     let src = crate::formula::repeat(&formula::tidy(src), &Names::new(), &mut 20_000_000)?;
+    let src = crate::moves::expand(&src, &mut bad);
     let src = crate::parts::expand(&src, &mut bad, &mut 0, wide);
     let src = close_tags(&crate::icons::expand(&src));
     let dom = Html::parse_document(&src);
