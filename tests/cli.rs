@@ -298,7 +298,9 @@ fn a_video_clip_plays_and_must_be_long_enough() {
     assert!(code == 1 && text.contains("ends after 1.0 s"), "{text}");
     std::fs::write(&f, film("loop", "3s")).unwrap();
     let (code, text) = run(&["render", f.to_str().unwrap(), "-o", d.join("o.mp4").to_str().unwrap(), "--draft"]);
-    assert!(code == 0 && text.contains("drew 90 of 90"), "{text}");
+    assert!(code == 0 && text.contains("Made 1 of 3 pieces, drew 30 of 90"), "{text}");
+    let long = Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(d.join("o.mp4")).output().unwrap();
+    assert!((String::from_utf8_lossy(&long.stdout).trim().parse::<f64>().unwrap() - 3.0).abs() < 0.1);
     std::fs::remove_dir_all(d).unwrap();
 }
 

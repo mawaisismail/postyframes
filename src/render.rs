@@ -142,7 +142,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         {
             {
                 let ((a, _), (frames, path)) = (pieces[i], &plan[i]);
-                if path.exists() || set.part.is_some_and(|(k, n)| i % n != k - 1) {
+                if path.exists() || plan[..i].iter().any(|p| p.1 == *path) || set.part.is_some_and(|(k, n)| i % n != k - 1) {
                     return Ok(());
                 }
                 made.fetch_add(1, Ordering::Relaxed);
