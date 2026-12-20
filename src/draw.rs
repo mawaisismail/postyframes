@@ -320,6 +320,12 @@ fn paint(f: &Fill, r: Rect) -> Paint {
             let (c, v) = (r.center(), Vec2::new(dx, dy) * l / 2.0);
             Paint::Shade(Gradient::new_linear(c - v, c + v).with_stops(list(s).as_slice()), Affine::IDENTITY)
         }
+        Fill::Stripes(a, period, s) => {
+            let (dx, dy) = (a.to_radians().sin(), -a.to_radians().cos());
+            let l = (r.width() * dx).abs() + (r.height() * dy).abs();
+            let from = r.center() - Vec2::new(dx, dy) * l / 2.0;
+            Paint::Shade(Gradient::new_linear(from, from + Vec2::new(dx, dy) * *period).with_stops(list(s).as_slice()).with_extend(vello_cpu::peniko::Extend::Repeat), Affine::IDENTITY)
+        }
         Fill::Radial(circle, x, y, s) => {
             let c = Point::new(r.x0 + x.of(r.width()), r.y0 + y.of(r.height()));
             let (w, h) = ((c.x - r.x0).abs().max((r.x1 - c.x).abs()), (c.y - r.y0).abs().max((r.y1 - c.y).abs()));
@@ -762,7 +768,13 @@ impl Walk<'_> {
         }
         if s.border.0 > 0.0 {
             let w = s.border.0;
-            self.shot.ops.push(Op::Draw(Shape2::Line(round(s, n.rect.inflate(-w / 2.0, -w / 2.0), -w / 2.0).to_path(0.1), w, false), Paint::Solid(s.border.1), m, a));
+            let line = round(s, n.rect.inflate(-w / 2.0, -w / 2.0), -w / 2.0).to_path(0.1);
+            let line = match s.dashes {
+                1 => vello_cpu::kurbo::dash(line.iter(), 0.0, &[w * 3.0, w * 2.0]).collect(),
+                2 => vello_cpu::kurbo::dash(line.iter(), 0.0, &[0.01, w * 2.0]).collect(),
+                _ => line,
+            };
+            self.shot.ops.push(Op::Draw(Shape2::Line(line, w, s.dashes == 2), Paint::Solid(s.border.1), m, a));
         }
         if several {
             self.shot.ops.push(Op::Pop);

@@ -26,6 +26,7 @@ const HELP: &str = "postyframes <command> <film.html>
   look    a.html b.html -o look.png     check films and show them all in one picture: start here
   check   film.html                 find mistakes in every frame, without rendering
   facts   film.html --at 2.5        what is on screen at a moment, and where
+  start   brief.md --film 2 -o film2.html   a first film from a written brief: size, colours, every word large and timed
   motion  film.html                 what moves, when and how, in words: read it before looking at pictures
   brief   brief.md film.html        is every word of the brief on screen, in order, and does each movement happen
   still   film.html --at 2.5 -o a.png   one picture. Several: --at 1,2.5,4
@@ -428,6 +429,19 @@ fn run() -> Result<bool, String> {
         for w in &a.files {
             println!("{w}: {}", icons::search(w, 14).join(" "));
         }
+        return Ok(true);
+    }
+    if command == "start" {
+        let file = a.files.first().ok_or("start needs the brief: postyframes start brief.md --film 2 -o film2.html")?;
+        let text = std::fs::read_to_string(file).map_err(|e| format!("can't read {file}: {e}"))?;
+        let out = a.out.clone().unwrap_or(a.film.map_or("film.html".into(), |n| format!("film{n}.html")));
+        let pick = a.film.or_else(|| Path::new(&out).file_stem().and_then(|s| s.to_string_lossy().chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().ok()));
+        let (film, said) = brief::start(&text, pick)?;
+        if Path::new(&out).exists() {
+            return Err(format!("{out} is already there. Give another name with -o, or remove it first"));
+        }
+        std::fs::write(&out, film).map_err(|e| format!("can't write {out}: {e}"))?;
+        print!("Wrote {out}. {said}");
         return Ok(true);
     }
     if command == "style" {

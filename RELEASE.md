@@ -1,3 +1,10 @@
+A first film written from the brief.
+
+- **`postyframes start brief.md --film 2 -o film2.html`** writes the first version of a film from a written brief: the right size, length and colours, every word of the brief large, in order and timed, and the close. It says what it placed and what is missing: the picture. In a blind test, films made this way scored 0.2 points higher than films written from nothing.
+- **CSS.** Dashed and dotted borders, and stripes with `repeating-linear-gradient` (places in px).
+
+Earlier, in v0.5.0:
+
 An agent can now read a film's movement in words, and check a film against its brief.
 
 - **`postyframes motion film.html`** lists every movement in plain words with its times: what enters and from where, what turns, what only fades in, and when nothing moves. An agent sees the motion without looking at a single frame.

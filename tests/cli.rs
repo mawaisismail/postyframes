@@ -906,6 +906,22 @@ fn words_in_a_drawing_are_checked_like_other_words() {
 }
 
 #[test]
+fn a_first_film_is_written_from_the_brief() {
+    let d = temp("start");
+    let (b, f) = (d.join("brief.md"), d.join("film2.html"));
+    std::fs::write(&b, "# Two films\n\n## 1. Alder (sale)\n- **Shape:** Tall (1080x1920). **Length:** 9 seconds.\n- **On-screen words, in order:** \"Half off\" / \"Alder\"\n\n## 2. Bunbox (kit)\n- **Shape:** Wide (1920x1080). **Length:** 12 seconds.\n- **On-screen words, in order:** \"In the box\" / \"Bun\" / \"Dinner, built.\" / \"Bunbox\"\n- **Colours:** #FFD23F (mustard), #D1342F (red), #3B2A20 (brown).\n- **What is seen and moves:** A lid pops open.\n").unwrap();
+    let (code, text) = run(&["start", b.to_str().unwrap(), "-o", f.to_str().unwrap()]);
+    assert!(code == 0 && text.contains("1920×1080, 12 s, ground #ffd23f, words #3b2a20") && text.contains("the close: \"Bunbox\"") && text.contains("A lid pops open"), "{text}");
+    let film = std::fs::read_to_string(&f).unwrap();
+    assert!(film.contains("<ending name=\"Bunbox\">") && film.contains(">Dinner, built.</h1>") && !film.contains("Half off"), "{film}");
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(text.contains("#stage does not change") && !text.contains("brief ["), "{text}");
+    let (code, text) = run(&["start", b.to_str().unwrap(), "-o", f.to_str().unwrap()]);
+    assert!(code != 0 && text.contains("is already there"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_drawing_clips_and_dashes() {
     let d = temp("clip");
     let (f, png) = (d.join("f.html"), d.join("f.png"));
@@ -917,6 +933,18 @@ fn a_drawing_clips_and_dashes() {
     let lit = |x: u32, y: u32| img.get_pixel(x, y).0[0] > 200;
     assert!(lit(50, 100) && !lit(150, 100) && !lit(10, 100), "the clip keeps only its own area");
     assert!(lit(230, 100) && !lit(250, 100) && lit(270, 100), "the line is dashed");
+    std::fs::write(&f, r##"<film width="400" height="200"><style>film { background: #000000 }</style><scene duration="2s" style="padding: 0px"><div style="position: absolute; left: 40px; top: 40px; width: 320px; height: 120px; border: 10px dashed #ffffff"></div></scene></film>"##).unwrap();
+    let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "1", "-o", png.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let img = image::open(&png).unwrap().to_rgb8();
+    let row: Vec<bool> = (60..340).map(|x| img.get_pixel(x, 45).0[0] > 200).collect();
+    assert!(row.iter().any(|x| *x) && row.iter().any(|x| !*x) && row.windows(2).filter(|w| w[0] != w[1]).count() >= 6, "the border is dashed");
+    std::fs::write(&f, r##"<film width="400" height="200"><style>film { background: #000000 }</style><scene duration="2s" style="padding: 0px"><div style="position: absolute; left: 0px; top: 0px; width: 400px; height: 200px; background: repeating-linear-gradient(to right, #ffffff 0px 30px, #000000 30px 60px)"></div></scene></film>"##).unwrap();
+    let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "1", "-o", png.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let img = image::open(&png).unwrap().to_rgb8();
+    let lit = |x: u32| img.get_pixel(x, 100).0[0] > 200;
+    assert!(lit(15) && !lit(45) && lit(75) && !lit(105) && lit(315) && !lit(345), "the stripes repeat");
     std::fs::write(&f, film(r#"clip-path="url(#nothing)""#)).unwrap();
     let (code, text) = run(&["check", f.to_str().unwrap()]);
     assert!(code != 0 && text.contains("needs a <clipPath id=\"nothing\">"), "{text}");

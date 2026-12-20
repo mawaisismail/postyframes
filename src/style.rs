@@ -27,6 +27,7 @@ impl Len {
 pub enum Fill {
     Solid(Color),
     Linear(f64, Vec<(f32, Color)>),
+    Stripes(f64, f64, Vec<(f32, Color)>),
     Radial(bool, Len, Len, Vec<(f32, Color)>),
 }
 
@@ -108,6 +109,7 @@ pub struct Style {
     pub clip_text: bool,
     pub radius: [Len; 4],
     pub border: (f64, Color),
+    pub dashes: u8,
     pub edges: [(f64, Color); 4],
     pub shadows: Vec<([f64; 4], Color)>,
     pub opacity: f64,
@@ -149,6 +151,7 @@ impl Style {
             clip_text: false,
             radius: [Len::Px(0.0); 4],
             border: (0.0, Color::TRANSPARENT),
+            dashes: 0,
             edges: [(0.0, Color::TRANSPARENT); 4],
             shadows: vec![],
             opacity: 1.0,
@@ -188,6 +191,7 @@ impl Style {
             clip_text: false,
             radius: [Len::Px(0.0); 4],
             border: (0.0, Color::TRANSPARENT),
+            dashes: 0,
             edges: [(0.0, Color::TRANSPARENT); 4],
             shadows: vec![],
             opacity: 1.0,
@@ -343,8 +347,32 @@ fn position(words: &[String], u: &Units) -> Result<(Len, Len), String> {
 }
 
 fn fill(s: &str, u: &Units) -> Result<Fill, String> {
+    if let Some(a) = args(s, "repeating-linear-gradient") {
+        let mut p = split_top(a, ',');
+        let first = p.first().cloned().unwrap_or_default();
+        let angle = if first.starts_with("to ") { fill(&format!("linear-gradient({first}, #000, #fff)"), u).ok().and_then(|f| if let Fill::Linear(a, _) = f { Some(a) } else { None }) } else { degrees(&first).ok() };
+        if angle.is_some() {
+            p.remove(0);
+        }
+        let mut out: Vec<(f64, Color)> = vec![];
+        for part in &p {
+            let bits = split_top(part, ' ');
+            let c = color(&bits[0])?;
+            if bits.len() == 1 {
+                return Err(format!("in a repeating gradient every colour needs its place in px: {} 0px 20px", bits[0]));
+            }
+            for b in &bits[1..] {
+                out.push((u.px(b).map_err(|_| format!("repeating gradient stop \"{b}\" must be in px"))?, c));
+            }
+        }
+        let period = out.last().map_or(0.0, |x| x.0);
+        if out.len() < 2 || period < 1.0 {
+            return Err("a repeating gradient needs at least two places, the last one 1px or more: repeating-linear-gradient(45deg, #000 0px 20px, #fff 20px 40px)".into());
+        }
+        return Ok(Fill::Stripes(angle.unwrap_or(180.0), period, out.iter().map(|x| ((x.0 / period).clamp(0.0, 1.0) as f32, x.1)).collect()));
+    }
     if s.starts_with("repeating-") || s.starts_with("conic-") {
-        return Err("repeating and conic gradients are not supported. Draw the pattern with an <svg>".into());
+        return Err("repeating radial and conic gradients are not supported. Use repeating-linear-gradient, or draw the pattern with an <svg>".into());
     }
     if let Some(a) = args(s, "linear-gradient") {
         let mut p = split_top(a, ',');
@@ -650,14 +678,22 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
         "-webkit-text-fill-color" => s.color = color(v)?,
         "border-radius" => s.radius = sides(v, |x| u.len(x))?,
         "border-color" => s.border.1 = if v.eq_ignore_ascii_case("currentcolor") { s.color } else { color(v)? },
+        "border-style" => s.dashes = match v {
+            "solid" | "none" => 0,
+            "dashed" => 1,
+            "dotted" => 2,
+            _ => return Err(format!("border-style: {v} is not supported. Use solid, dashed or dotted")),
+        },
         "border" => {
             if v == "none" {
                 s.border.0 = 0.0;
             }
             for p in split_top(v, ' ') {
                 match p.as_str() {
-                    "solid" | "none" => {}
-                    "dashed" | "dotted" | "double" => return Err(format!("border style {p} is not supported. Use solid")),
+                    "solid" | "none" => s.dashes = 0,
+                    "dashed" => s.dashes = 1,
+                    "dotted" => s.dashes = 2,
+                    "double" => return Err("border style double is not supported. Use solid, dashed or dotted".into()),
                     p => match u.px(p) {
                         Ok(w) => s.border.0 = w,
                         Err(_) if p.eq_ignore_ascii_case("currentcolor") => s.border.1 = s.color,
@@ -673,7 +709,7 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
             for p in split_top(v, ' ') {
                 match p.as_str() {
                     "solid" | "none" => {}
-                    "dashed" | "dotted" | "double" => return Err(format!("border style {p} is not supported. Use solid")),
+                    "dashed" | "dotted" | "double" => return Err(format!("border style {p} works on the whole border, not on one side. Use border: 4px {p} #000, or solid here")),
                     p => match u.px(p) {
                         Ok(x) => w = x,
                         Err(_) => c = color(p)?,

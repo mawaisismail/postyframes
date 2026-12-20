@@ -5,6 +5,7 @@ A video engine that AI agents can question. By [Inposty](https://inposty.com).
 Write a film in plain HTML and CSS. Ask what is wrong with it, what is on screen and what your last edit changed. The answers take milliseconds, because nothing has to be rendered first. Make the video last.
 
 ```
+postyframes start  brief.md -o film.html
 postyframes check  film.html
 postyframes facts  film.html --at 2.5
 postyframes sheet  film.html -o sheet.png

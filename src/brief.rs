@@ -191,3 +191,73 @@ pub fn problems(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Vec<
     }
     out
 }
+
+pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String> {
+    let part = section(text, pick)?;
+    let line = |k: &str| part.lines().find(|l| l.to_lowercase().contains(k)).unwrap_or("").to_string();
+    let head = part.lines().next().unwrap_or("").trim_start_matches(['#', ' ']).trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
+    let brand = head.split('(').next().unwrap_or(head).trim().to_string();
+    let shape = line("shape").to_lowercase();
+    let sized = shape.split(|c: char| !(c.is_ascii_digit() || c == 'x' || c == '×')).find_map(|w| w.split_once(['x', '×']).and_then(|(a, b)| Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?))));
+    let (w, h) = sized.filter(|(a, b)| *a >= 200.0 && *b >= 200.0).unwrap_or(if shape.contains("wide") { (1920.0, 1080.0) } else if shape.contains("square") { (1080.0, 1080.0) } else { (1080.0, 1920.0) });
+    let long = line("length");
+    let dur = long.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter_map(|x| x.parse::<f64>().ok()).find(|x| *x >= 3.0 && *x <= 120.0).unwrap_or(10.0);
+    let mut words = quoted(&line("words"));
+    if words.is_empty() {
+        words = quoted(&part);
+    }
+    let mut hues: Vec<String> = vec![];
+    for (i, _) in part.match_indices('#') {
+        let hex: String = part[i + 1..].chars().take_while(char::is_ascii_hexdigit).collect();
+        if hex.len() == 6 && !hues.contains(&hex.to_lowercase()) {
+            hues.push(hex.to_lowercase());
+        }
+    }
+    if hues.is_empty() {
+        hues = vec!["f6ead8".into(), "2a1c14".into(), "c8421f".into()];
+    }
+    let light = |x: &str| {
+        let v = |i: usize| {
+            let c = u8::from_str_radix(&x[i..i + 2], 16).unwrap_or(0) as f64 / 255.0;
+            if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * v(0) + 0.7152 * v(2) + 0.0722 * v(4)
+    };
+    let apart = |a: &str, b: &str| (light(a).max(light(b)) + 0.05) / (light(a).min(light(b)) + 0.05);
+    let ground = hues[0].clone();
+    let best = |from: &[String]| from.iter().cloned().max_by(|a, b| apart(a, &ground).total_cmp(&apart(b, &ground)));
+    let ink = best(&hues[1..]).filter(|x| apart(x, &ground) >= 4.5).or(best(&["ffffff".to_string(), "16161a".to_string()])).unwrap_or("16161a".into());
+    let accent = hues[1..].iter().find(|x| **x != ink).cloned().unwrap_or(ink.clone());
+    let has = |x: &String| plain(x).contains(&plain(&brand));
+    let n = words.len();
+    let (title, tag, body): (String, Option<String>, Vec<String>) = match n {
+        0 => (brand.clone(), None, vec![]),
+        1 => (words[0].clone(), None, vec![]),
+        _ if plain(&words[n - 1]) == plain(&brand) => (words[n - 1].clone(), None, words[..n - 1].to_vec()),
+        _ if has(&words[n - 1]) => (words[n - 1].clone(), None, words[..n - 1].to_vec()),
+        _ if has(&words[n - 2]) => (words[n - 2].clone(), Some(words[n - 1].clone()), words[..n - 2].to_vec()),
+        _ => (brand.clone(), Some(words[n - 1].clone()), words[..n - 1].to_vec()),
+    };
+    let close = (dur * 0.24).clamp(2.4, 3.4);
+    let main = dur - close;
+    let tall = h > w * 1.2;
+    let edge = (w.min(h) * 0.074).round();
+    let (top, high) = if tall { ((h * 0.085).round(), (h * 0.2).round()) } else { ((h * 0.07).round(), (h * 0.26).round()) };
+    let (stage_top, stage_high) = ((top + high + h * 0.03).round(), (h - (top + high + h * 0.03) - edge).round());
+    let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\">\n  <style>\n    film {{ background: #{ground}; color: #{ink}; --accent: #{accent} }}\n    .word {{ position: absolute; left: {edge}px; top: {top}px; width: {}px; height: {high}px; font-weight: 800; line-height: 1; letter-spacing: -0.02em }}\n    #stage {{ position: absolute; left: 0px; top: {stage_top}px; width: {w}px; height: {stage_high}px }}\n  </style>\n  <scene id=\"main\" duration=\"{main:.1}s\" style=\"padding: 0px\">\n    <svg id=\"stage\" viewBox=\"0 0 {w} {stage_high}\">\n    </svg>\n", w - 2.0 * edge);
+    let mut plan = String::new();
+    let slot = if body.is_empty() { main } else { main / body.len() as f64 };
+    for (i, word) in body.iter().enumerate() {
+        let (from, to) = (i as f64 * slot, (i + 1) as f64 * slot);
+        let when = if i == 0 { String::new() } else { format!(" at=\"{from:.1}s\" motion=\"settle\"") };
+        let gone = if i + 1 == body.len() { String::new() } else { format!(" until=\"{to:.1}s\"") };
+        film += &format!("    <h1 class=\"word\" fit=\"2\"{when}{gone}>{}</h1>\n", safe(word));
+        plan += &format!("  {from:>4.1}–{to:.1} s  \"{word}\"\n");
+    }
+    film += &format!("  </scene>\n  <scene id=\"close\" duration=\"{close:.1}s\">\n    <ending name=\"{}\"{}>\n    </ending>\n  </scene>\n</film>\n", safe(&title), tag.as_ref().map_or(String::new(), |t| format!(" line=\"{}\"", safe(t))));
+    plan += &format!("  {main:>4.1}–{dur:.1} s  the close: \"{title}\"{}\n", tag.as_ref().map_or(String::new(), |t| format!(" with \"{t}\" under it")));
+    let seen = part.lines().find(|l| l.to_lowercase().contains("seen") || l.to_lowercase().contains("moves")).map_or(String::new(), |l| l.trim_start_matches(['-', ' ', '*']).replace("**", ""));
+    let said = format!("{brand}: {w}×{h}, {dur} s, ground #{ground}, words #{ink}, accent #{accent} (var(--accent)).\nThe words of the brief are placed large and timed in its order:\n{plan}What is missing is the picture. Draw it in <svg id=\"stage\"> (viewBox 0 0 {w} {stage_high}, the {:.0}% of the frame under the words): fill that space edge to edge, have the main thing there at 0 s, and keep it moving the whole time. Put the same drawing inside <ending> so the close is the largest picture of the film.\nMove, retime or restyle the words as the brief needs: labels that belong to a thing go beside it, numbers that stay keep no `until`.\n{seen}\n", stage_high / h * 100.0);
+    Ok((film, said))
+}
