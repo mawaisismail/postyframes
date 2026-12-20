@@ -12,10 +12,11 @@ postyframes still  film.html --at 2.5 -o look.png
 postyframes diff   old.html film.html
 postyframes render film.html -o film.mp4
 postyframes embed  film.html -o folder
+postyframes embed  film.html --live -o folder
 postyframes preview film.html
 ```
 
-There is no browser inside. `render` needs `ffmpeg`. `embed` writes the video with a small web player (play, scrub, repeat, sound, full screen, keyboard) and prints the `<iframe>` line for your site.
+There is no browser inside. `render` needs `ffmpeg`. `embed` writes the video with a small web player (play, scrub, repeat, sound, full screen, keyboard) and prints the `<iframe>` line for your site. With `--live` there is no video file at all: the folder holds the film's source and the engine as one WebAssembly file (about 3 MB over the wire, fetched on the first play), and the browser draws every frame itself, sharp at any size. A 1080 × 1080 frame takes about 5 ms in Chrome on a laptop. Live films have no sound or video clips yet.
 
 How to write a film: [GUIDE.md](GUIDE.md), or `postyframes guide`.
 
@@ -79,14 +80,17 @@ Nothing else is needed: no browser, no Node. A long film can be shared between m
 
 ## Install
 
-Ready programs for macOS (Apple and Intel), Linux and Windows are on the [releases page](https://github.com/xhusnain/postyframes/releases): unpack, put `postyframes` on your PATH, and install `ffmpeg`. `postyframes version` says which one you have.
+Ready programs for macOS (Apple and Intel), Linux and Windows are on the [releases page](https://github.com/xhusnain/postyframes/releases): unpack, put `postyframes` on your PATH (keep `postyframes.wasm` beside it for `embed --live`), and install `ffmpeg`. `postyframes version` says which one you have.
 
 ## Build
 
 ```
 cargo build --release
+cargo build --release --lib --target wasm32-unknown-unknown
 cargo test --release
 ```
+
+The second line builds the engine for the browser (`rustup target add wasm32-unknown-unknown` first); only `embed --live` needs it.
 
 On Linux, building needs `pkg-config` and the fontconfig headers first (`sudo apt-get install pkg-config libfontconfig1-dev` on Debian and Ubuntu).
 

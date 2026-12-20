@@ -1,0 +1,97 @@
+#![allow(dead_code, unused_imports)]
+mod check;
+mod clip;
+mod css;
+mod draw;
+mod film;
+mod formula;
+mod icons;
+mod lottie;
+mod parts;
+mod render;
+mod sound;
+mod style;
+mod vector;
+
+use std::cell::RefCell;
+
+struct Open {
+    film: film::Film,
+    canvas: draw::Canvas,
+    frame: Vec<u8>,
+}
+
+thread_local! {
+    static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
+    static TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+fn say(text: String) {
+    TEXT.with_borrow_mut(|t| *t = text.into_bytes());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pf_alloc(len: usize) -> *mut u8 {
+    let mut room = Vec::<u8>::with_capacity(len.max(1));
+    let at = room.as_mut_ptr();
+    std::mem::forget(room);
+    at
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pf_free(at: *mut u8, len: usize) {
+    drop(unsafe { Vec::from_raw_parts(at, 0, len.max(1)) });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pf_text() -> *const u8 {
+    TEXT.with_borrow(|t| t.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pf_text_len() -> usize {
+    TEXT.with_borrow(|t| t.len())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pf_load(at: *const u8, len: usize) -> i32 {
+    let src = String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(at, len) }).into_owned();
+    film::GIVEN.with_borrow_mut(|g| {
+        g.get_or_insert_default();
+    });
+    match film::read(&src, std::path::Path::new("film.html")) {
+        Err(m) => {
+            say(m);
+            0
+        }
+        Ok((_, bad)) if !bad.is_empty() => {
+            say(bad.iter().map(|p| format!("{} [{}] {}", p.code, p.place, p.text)).collect::<Vec<_>>().join("\n"));
+            0
+        }
+        Ok((film, _)) => {
+            say(format!("{{\"width\":{},\"height\":{},\"fps\":{},\"duration\":{}}}", film.w, film.h, film.fps, film.dur));
+            let canvas = draw::Canvas::new(&film);
+            OPEN.with_borrow_mut(|o| *o = Some(Open { film, canvas, frame: vec![] }));
+            1
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pf_file(name: *const u8, name_len: usize, at: *const u8, len: usize) {
+    let name = String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(name, name_len) }).into_owned();
+    let data = unsafe { std::slice::from_raw_parts(at, len) }.to_vec();
+    film::GIVEN.with_borrow_mut(|g| {
+        g.get_or_insert_default().insert(name, data);
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pf_frame(t: f64) -> *const u8 {
+    OPEN.with_borrow_mut(|o| {
+        let Some(o) = o.as_mut() else { return std::ptr::null() };
+        let t = t.clamp(0.0, (o.film.dur - 0.001).max(0.0));
+        o.frame = render::over_grey(o.canvas.average(&o.film, t, 1, 0.0));
+        o.frame.as_ptr()
+    })
+}

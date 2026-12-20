@@ -30,16 +30,19 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev pkg-config
       - run: rustup target add ${{ matrix.target }}
-      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked --bin postyframes --target ${{ matrix.target }}
+      - run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
       - if: runner.os != 'Windows'
         run: |
           mkdir pack && cp target/${{ matrix.target }}/release/postyframes README.md GUIDE.md LICENSE pack/
+          cp target/wasm32-unknown-unknown/release/postyframes_web.wasm pack/postyframes.wasm
           tar -C pack -czf postyframes-${{ github.ref_name }}-${{ matrix.name }}.tar.gz .
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory pack | Out-Null
           Copy-Item target/${{ matrix.target }}/release/postyframes.exe, README.md, GUIDE.md, LICENSE pack/
+          Copy-Item target/wasm32-unknown-unknown/release/postyframes_web.wasm pack/postyframes.wasm
           Compress-Archive -Path pack/* -DestinationPath postyframes-${{ github.ref_name }}-${{ matrix.name }}.zip
       - shell: bash
         env:

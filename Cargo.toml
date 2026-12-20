@@ -1,11 +1,20 @@
 [package]
 name = "postyframes"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 description = "A video engine that AI agents can question. Web style code in, film facts and video out. By Inposty."
 license = "Apache-2.0"
 repository = "https://github.com/xhusnain/postyframes"
 publish = false
+
+[lib]
+name = "postyframes_web"
+path = "src/web.rs"
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "postyframes"
+path = "src/main.rs"
 
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }

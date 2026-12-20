@@ -54,7 +54,7 @@ Notice: one price is far larger than the rest, the ground is plain, the bowl is 
 
 One film, many versions: write `{{name}}` or `{{city | Lahore}}` (with a fallback) anywhere in the film, in words, colours, numbers or file names. `--set name=Ada` fills it. `postyframes render film.html --data people.csv -o "out/{name}.mp4"` makes one video for each row of a CSV (first line names the columns) or of a JSON list. `--row 3` checks or shows one row with any command.
 
-Fix every error. Think about a warning. The check also reads the words inside an `<svg>`: two of them on top of each other, one cut by the edge, type that is too small. When rows swap places, fade their labels while they cross. One moment, large: `postyframes still film.html --at 3.2 -o a.png`. Exact positions: `postyframes facts film.html --at 2.5`. Proof that an edit changed nothing else: `postyframes diff old.html new.html`.
+Fix every error. Think about a warning. The check also reads the words inside an `<svg>`: two of them on top of each other, one cut by the edge, type that is too small. When rows swap places, make the swap quick (0.3 s) and dim a label only for those frames: every row keeps its name and number for the rest of the film. One moment, large: `postyframes still film.html --at 3.2 -o a.png`. Exact positions: `postyframes facts film.html --at 2.5`. Proof that an edit changed nothing else: `postyframes diff old.html new.html`.
 
 ## Sizes
 

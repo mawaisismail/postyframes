@@ -1,6 +1,6 @@
 use crate::draw::{Op, Paint, Shape2};
 use serde_json::Value;
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{collections::HashMap, sync::Arc};
 use velato::{Composition, RenderSink, Renderer, model::ImageAsset, model::fixed};
 use vello_cpu::{
     color::{AlphaColor, Srgb},
@@ -640,8 +640,7 @@ fn modern(v: &mut Value) {
     }
 }
 
-pub fn open(file: &Path, ink: Ink) -> Result<(Arc<Composition>, Pics), String> {
-    let data = std::fs::read(file).map_err(|e| e.to_string())?;
+pub fn open(data: Vec<u8>, ink: Ink) -> Result<(Arc<Composition>, Pics), String> {
     if data.len() > 8_000_000 {
         return Err("it is bigger than 8 MB".into());
     }

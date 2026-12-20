@@ -1,3 +1,11 @@
+A film can now play in the browser without a video file.
+
+- **`postyframes embed film.html --live -o folder`** writes a player page that draws the film in the visitor's browser from its source. The engine is one WebAssembly file (about 3 MB over the wire), fetched on the first play. A 1080 × 1080 frame takes about 5 ms in Chrome on a laptop, so 30 and 60 fps play in real time. Pictures, Lottie files and own fonts come along; values given with `--set` are filled in. Films with sound, video clips or a see-through ground still need the video player (`embed` without `--live`).
+- **Lottie**, tested against the reference player on 144 public test files: 116 draw the same and 7 nearly the same (was 112). New: rounded corners, blur and drop shadow effects, several masks joined, old files with colours from 0 to 255.
+- **Guide.** The working method starts by listing every movement the brief names and ends by checking the brief beat by beat, with one-line recipes for things that crumble, gather, hinge open and roll.
+
+Earlier, in v0.3.1:
+
 The check now sees inside drawings, and Lottie files draw much closer to the original.
 
 - **Words inside an `<svg>` are checked.** Films drawn as one large SVG used to pass with nothing found. Now two words on top of each other and a word cut by the edge are errors, words that pass through each other and type that is too small are warnings, and `postyframes facts` lists every word in a drawing with its place and size.

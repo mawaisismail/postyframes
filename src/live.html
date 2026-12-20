@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; }
+  body { display: grid; place-items: center; font: 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .pf { position: relative; aspect-ratio: __W__ / __H__; max-width: 100%; max-height: 100vh; width: min(100%, calc(100vh * __W__ / __H__)); border-radius: 14px; overflow: hidden; background: #000; container-type: inline-size; }
+  .pf canvas { display: block; width: 100%; height: 100%; object-fit: contain; cursor: pointer; background: center / contain no-repeat url("__POSTER__"); }
+  .note { position: absolute; inset: auto 12px 56px 12px; color: #fff; font-size: 13px; line-height: 1.4; text-shadow: 0 1px 3px #000; white-space: pre-wrap; }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 28px 12px 10px; color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, 0.62)); opacity: 0; transition: opacity 0.2s; }
+  .pf:hover .bar, .pf:focus-within .bar, .pf.paused .bar { opacity: 1; }
+  button { all: unset; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; }
+  button:hover { background: rgba(255, 255, 255, 0.16); }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+  button[aria-pressed="false"] { opacity: 0.5; }
+  svg { width: 18px; height: 18px; fill: currentColor; }
+  input[type=range] { flex: 1; min-width: 40px; height: 4px; margin: 0; appearance: none; -webkit-appearance: none; border-radius: 2px; cursor: pointer; background: linear-gradient(to right, #fff var(--at, 0%), rgba(255, 255, 255, 0.3) var(--at, 0%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+  input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
+  time { font-variant-numeric: tabular-nums; min-width: 74px; text-align: right; }
+  @container (max-width: 340px) { #loop, time { display: none; } .bar { gap: 4px; padding: 24px 6px 6px; } }
+  @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
+</style>
+</head>
+<body>
+<div class="pf paused" id="pf">
+  <canvas id="c" width="__W__" height="__H__" role="img" aria-label="__TITLE__"></canvas>
+  <div class="note" id="note" role="status"></div>
+  <div class="bar">
+    <button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path id="icon" d="M8 5v14l11-7z"/></svg></button>
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position">
+    <time id="clock">0:00 / 0:00</time>
+    <button id="loop" aria-label="Repeat" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg></button>
+    <button id="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></svg></button>
+  </div>
+</div>
+<script>
+  const q = (id) => document.getElementById(id);
+  const c = q("c"), box = q("pf"), seek = q("seek"), clock = q("clock"), icon = q("icon"), g = c.getContext("2d");
+  const film = { w: __W__, h: __H__, fps: __FPS__, dur: __DUR__, files: __FILES__ };
+  const v = { paused: true, at: 0, loop: true, drawn: -1 };
+  let engine = null, opening = null, last = 0;
+  const show = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  const open = () => (opening ||= (async () => {
+    const got = await Promise.all(["postyframes.wasm", "film.html", ...film.files].map((f) => fetch(f).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(f + " is missing"))))));
+    const x = (await WebAssembly.instantiate(got[0], {})).instance.exports;
+    const put = (bytes) => {
+      const at = x.pf_alloc(bytes.length);
+      new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
+      return at;
+    };
+    film.files.forEach((name, i) => {
+      const n = new TextEncoder().encode(name), d = new Uint8Array(got[i + 2]), a = put(n), b = put(d);
+      x.pf_file(a, n.length, b, d.length);
+      x.pf_free(a, n.length);
+      x.pf_free(b, d.length);
+    });
+    const src = new Uint8Array(got[1]), at = put(src), ok = x.pf_load(at, src.length);
+    x.pf_free(at, src.length);
+    if (!ok) throw new Error(new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.pf_text(), x.pf_text_len())));
+    engine = x;
+  })().catch((e) => { q("note").textContent = "This film can't play here: " + e.message; throw e; }));
+  const draw = () => {
+    const n = Math.min(Math.floor(v.at * film.fps + 1e-6), Math.ceil(film.dur * film.fps) - 1);
+    if (!engine || n === v.drawn) return;
+    const p = engine.pf_frame(n / film.fps);
+    g.putImageData(new ImageData(new Uint8ClampedArray(engine.memory.buffer, p, film.w * film.h * 4), film.w, film.h), 0, 0);
+    v.drawn = n;
+  };
+  const paint = () => {
+    seek.value = (v.at / film.dur) * 1000;
+    seek.style.setProperty("--at", seek.value / 10 + "%");
+    clock.textContent = show(v.at) + " / " + show(film.dur);
+  };
+  const state = () => {
+    box.classList.toggle("paused", v.paused);
+    icon.setAttribute("d", v.paused ? "M8 5v14l11-7z" : "M6 5h4v14H6zm8 0h4v14h-4z");
+    q("play").setAttribute("aria-label", v.paused ? "Play" : "Pause");
+  };
+  const tick = (now) => {
+    if (v.paused) return;
+    v.at += Math.min((now - last) / 1000, 0.25);
+    last = now;
+    if (v.at >= film.dur) {
+      if (v.loop) v.at %= film.dur;
+      else { v.at = film.dur - 1 / film.fps; v.paused = true; state(); }
+    }
+    draw();
+    paint();
+    if (!v.paused) requestAnimationFrame(tick);
+  };
+  const go = (t) => {
+    v.at = Math.max(0, Math.min(film.dur - 1 / film.fps, t));
+    paint();
+    open().then(draw, () => {});
+  };
+  const toggle = () => {
+    if (!v.paused) { v.paused = true; state(); return; }
+    open().then(() => {
+      if (v.at >= film.dur - 1.5 / film.fps) v.at = 0;
+      v.paused = false;
+      last = performance.now();
+      state();
+      requestAnimationFrame(tick);
+    }, () => {});
+  };
+  c.addEventListener("click", toggle);
+  q("play").addEventListener("click", toggle);
+  seek.addEventListener("input", () => go((seek.value / 1000) * film.dur));
+  q("loop").addEventListener("click", (e) => {
+    v.loop = !v.loop;
+    e.currentTarget.setAttribute("aria-pressed", v.loop);
+  });
+  q("full").addEventListener("click", () => (document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen && box.requestFullscreen()));
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
+    if (e.key === " ") { e.preventDefault(); toggle(); }
+    if (e.key === "ArrowRight") go(v.at + 1);
+    if (e.key === "ArrowLeft") go(v.at - 1);
+  });
+  document.addEventListener("visibilitychange", () => { last = performance.now(); });
+  paint();
+  if (new URLSearchParams(location.search).has("autoplay")) toggle();
+</script>
+</body>
+</html>

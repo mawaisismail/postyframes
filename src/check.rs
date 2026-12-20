@@ -279,7 +279,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
             continue;
         }
         let text = if long < 0.12 {
-            format!("\"{one}\" and \"{two}\" in the drawing pass through each other. Fade one out while they cross, or move one around the other")
+            format!("\"{one}\" and \"{two}\" in the drawing pass through each other. Make the swap quick and dim one only while they cross, or move one around the other")
         } else {
             format!("\"{one}\" and \"{two}\" in the drawing are on top of each other for {long:.1} s. Take the first away before the second comes, or let one push the other out")
         };

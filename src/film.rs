@@ -724,7 +724,7 @@ impl Loader<'_> {
         if let Some(x) = self.images.get(&path) {
             return x.clone();
         }
-        let made = inside(self.dir, src).map_err(|m| format!("the picture {m}")).and_then(|p| std::fs::read(p).map_err(|_| format!("the picture \"{src}\" can't be read"))).and_then(|b| {
+        let made = fetch(self.dir, src).map_err(|m| format!("the picture {m}")).and_then(|b| {
             pixels(&b).ok_or_else(|| format!("the picture \"{src}\" can't be read. Use PNG, JPEG or WebP, up to 12000 pixels a side"))
         });
         let made = made.map_err(|m| self.fail("image", place, m)).ok();
@@ -1439,14 +1439,14 @@ impl Loader<'_> {
         }
         if tag == "lottie" {
             let src = e.value().attr("src").unwrap_or("");
-            let file = inside(self.dir, src);
+            let file = fetch(self.dir, src);
             let mut look = style.clone();
             (look.size, look.nowrap, look.align) = (100.0, true, Align::Start);
             let mut ink = |text: &str, bold: bool, track: f64| {
                 (look.weight, look.spacing) = (if bold { 700.0 } else { 400.0 }, track as f32);
                 self.line(text, &look)
             };
-            let made = file.and_then(|f| crate::lottie::open(&f, &mut ink).map_err(|m| format!("\"{src}\" can't be used: {m}")));
+            let made = file.and_then(|f| crate::lottie::open(f, &mut ink).map_err(|m| format!("\"{src}\" can't be used: {m}")));
             let speed = e.value().attr("speed").map_or(Some(1.0), |v| v.parse::<f64>().ok()).filter(|v| (0.1..=10.0).contains(v));
             let start = attr_seconds(e, "start").ok().flatten().unwrap_or(0.0) + at;
             match (made, speed) {
@@ -1883,15 +1883,37 @@ fn filled(src: &str) -> Result<String, String> {
     Ok(out + rest)
 }
 
-pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem>), String> {
+thread_local! {
+    pub static GIVEN: std::cell::RefCell<Option<HashMap<String, Vec<u8>>>> = const { std::cell::RefCell::new(None) };
+    pub static TAKEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn fetch(dir: &Path, src: &str) -> Result<Vec<u8>, String> {
+    let name = src.trim_start_matches("./").replace('\\', "/");
+    if let Some(found) = GIVEN.with_borrow(|g| g.as_ref().map(|g| g.get(&name).cloned())) {
+        return found.ok_or(format!("\"{src}\" was not found"));
+    }
+    let data = std::fs::read(inside(dir, src)?).map_err(|_| format!("\"{src}\" can't be read"))?;
+    TAKEN.with_borrow_mut(|t| t.push(name));
+    Ok(data)
+}
+
+pub fn source(path: &Path, shape: Option<(u32, u32)>) -> Result<String, String> {
     let src = std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
-    let src = filled(&src.replace("\r\n", "\n"))?;
+    Ok(reshape(&filled(&src.replace("\r\n", "\n"))?, shape))
+}
+
+pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem>), String> {
+    read(&source(path, shape)?, path)
+}
+
+pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
+    TAKEN.with_borrow_mut(|t| t.clear());
     let mut bad = vec![];
-    let src = reshape(&src, shape);
     let wide = src.contains("data-shape=\"wide\"");
     let heard: formula::Heard = Default::default();
     formula::HEARD.set(Some((0.0, heard.clone())));
-    let src = crate::formula::repeat(&formula::tidy(&src), &Names::new(), &mut 20_000_000)?;
+    let src = crate::formula::repeat(&formula::tidy(src), &Names::new(), &mut 20_000_000)?;
     let src = crate::parts::expand(&src, &mut bad, &mut 0, wide);
     let src = close_tags(&crate::icons::expand(&src));
     let dom = Html::parse_document(&src);
@@ -1913,8 +1935,14 @@ pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem
         files.sort();
         for f in files {
             let data = std::fs::read(&f).map_err(|e| format!("can't read {}: {e}", f.display()))?;
+            TAKEN.with_borrow_mut(|t| t.extend(f.file_name().map(|n| format!("fonts/{}", n.to_string_lossy()))));
             let _: Vec<(FamilyId, _)> = cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
         }
+    }
+    let mut own: Vec<(String, Vec<u8>)> = GIVEN.with_borrow(|g| g.iter().flatten().filter(|f| f.0.starts_with("fonts/")).map(|f| (f.0.clone(), f.1.clone())).collect());
+    own.sort();
+    for (_, data) in own {
+        let _: Vec<(FamilyId, _)> = cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
     }
     let mut sheet = Sheet::default();
     css::parse(css::BUILT_IN, 0, &mut sheet).map_err(|e| e.1)?;

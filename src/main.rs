@@ -28,6 +28,7 @@ const HELP: &str = "postyframes <command> <film.html>
   diff    old.html new.html         what an edit changed, and what it left alone
   render  film.html -o film.mp4     make the video. Only changed seconds are drawn again
   embed   film.html -o folder       the video with a small web player, ready to put on a website
+                                    --live: no video file, the browser draws the film itself
   guide                             how to write a film
   preview film.html                 watch it in the browser while you edit
   mcp                               let an AI agent use all of this over MCP
@@ -83,15 +84,17 @@ struct Args {
     set: Vec<(String, String)>,
     data: Option<String>,
     row: Option<usize>,
+    live: bool,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { files: vec![], json: false, big: false, draft: false, blur: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None };
+    let mut a = Args { files: vec![], json: false, big: false, draft: false, blur: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false };
     let mut it = std::env::args().skip(2);
     while let Some(x) = it.next() {
         match x.as_str() {
             "--json" => a.json = true,
             "--big" => a.big = true,
+            "--live" => a.live = true,
             "--draft" => a.draft = true,
             "--no-blur" => a.blur = false,
             "--at" => {
@@ -516,16 +519,48 @@ fn run() -> Result<bool, String> {
                 return Err("embed writes a folder: -o folder".into());
             }
             std::fs::create_dir_all(&dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
+            let title: String = Path::new(file).file_stem().map_or("film".into(), |s| s.to_string_lossy().chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).collect());
+            let frame = format!("<iframe src=\"{}/index.html\" style=\"width: 100%; aspect-ratio: {} / {}; border: 0\" allow=\"fullscreen\" loading=\"lazy\" title=\"{title}\"></iframe>", dir.file_name().map_or("embed".into(), |n| n.to_string_lossy().to_string()), film.w, film.h);
+            if a.live {
+                let files = film::TAKEN.with_borrow(|t| t.clone());
+                let src = film::source(Path::new(file), a.size)?;
+                if !film.cues.is_empty() || src.contains("<video") || film.clear {
+                    return Err("a live player draws the film in the browser, and it has no sound, video clips or see-through ground yet. Leave --live away for this film".into());
+                }
+                let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
+                let engine = [exe.join("postyframes.wasm"), exe.join("../wasm32-unknown-unknown/release/postyframes_web.wasm")].into_iter().find(|p| p.is_file()).ok_or("postyframes.wasm was not found beside the postyframes program. It comes in the same download")?;
+                let home = Path::new(file).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+                let mut names = vec![];
+                for f in &files {
+                    if names.contains(f) {
+                        continue;
+                    }
+                    let to = dir.join(f);
+                    std::fs::create_dir_all(to.parent().unwrap_or(&dir)).and_then(|_| std::fs::copy(home.join(f), &to)).map_err(|e| format!("can't copy {f}: {e}"))?;
+                    names.push(f.clone());
+                }
+                std::fs::copy(&engine, dir.join("postyframes.wasm")).map_err(|e| format!("can't copy the engine: {e}"))?;
+                std::fs::write(dir.join("film.html"), src).map_err(|e| format!("can't write the film: {e}"))?;
+                let px = render::over_grey(draw::Canvas::new(&film).average(&film, (film.dur * 0.6).min(film.dur - 0.01), 1, 0.0));
+                let poster = image::RgbaImage::from_raw(film.w as u32, film.h as u32, px).ok_or("the picture could not be made")?;
+                image::DynamicImage::ImageRgba8(poster).to_rgb8().save(dir.join("poster.jpg")).map_err(|e| format!("can't write the poster: {e}"))?;
+                let page = include_str!("live.html").replace("__TITLE__", &title).replace("__W__", &film.w.to_string()).replace("__H__", &film.h.to_string()).replace("__FPS__", &film.fps.to_string()).replace("__DUR__", &film.dur.to_string()).replace("__POSTER__", "poster.jpg").replace("__FILES__", &json!(names).to_string());
+                std::fs::write(dir.join("index.html"), page).map_err(|e| format!("can't write the page: {e}"))?;
+                let weight: u64 = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter_map(|f| f.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum();
+                println!("{}  the live player: the film is drawn in the browser from film.html, with no video file ({:.1} MB in the folder, the engine is fetched on the first play). Put the folder on your site, then:", dir.join("index.html").display(), weight as f64 / 1e6);
+                println!("{frame}");
+                println!("Add ?autoplay to the address to start it. Space plays and pauses, the arrows step a second. It needs a web server: a page opened as a file can not fetch the film.");
+                return Ok(true);
+            }
             let kind = if film.clear { "webm" } else { "mp4" };
             render_one(&film, file, &dir.join(format!("film.{kind}")).to_string_lossy(), &a)?;
             let px = render::over_grey(draw::Canvas::new(&film).average(&film, (film.dur * 0.6).min(film.dur - 0.01), 1, 0.0));
             let poster = image::RgbaImage::from_raw(film.w as u32, film.h as u32, px).ok_or("the picture could not be made")?;
             image::DynamicImage::ImageRgba8(poster).to_rgb8().save(dir.join("poster.jpg")).map_err(|e| format!("can't write the poster: {e}"))?;
-            let title: String = Path::new(file).file_stem().map_or("film".into(), |s| s.to_string_lossy().chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).collect());
             let page = include_str!("player.html").replace("__TITLE__", &title).replace("__W__", &film.w.to_string()).replace("__H__", &film.h.to_string()).replace("__VIDEO__", &format!("film.{kind}")).replace("__POSTER__", "poster.jpg").replace("__SOUND__", if film.cues.is_empty() { "false" } else { "true" });
             std::fs::write(dir.join("index.html"), page).map_err(|e| format!("can't write the page: {e}"))?;
             println!("{}  the player page, with film.{kind} and poster.jpg beside it. Put the folder on your site, then:", dir.join("index.html").display());
-            println!("<iframe src=\"{}/index.html\" style=\"width: 100%; aspect-ratio: {} / {}; border: 0\" allow=\"fullscreen\" loading=\"lazy\" title=\"{title}\"></iframe>", dir.file_name().map_or("embed".into(), |n| n.to_string_lossy()), film.w, film.h);
+            println!("{frame}");
             println!("Add ?autoplay to the address to start it muted. Space plays and pauses, the arrows step a second.");
             Ok(true)
         }

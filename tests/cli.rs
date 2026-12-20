@@ -789,6 +789,32 @@ fn a_film_becomes_a_page_with_a_player() {
 }
 
 #[test]
+fn a_film_becomes_a_page_the_browser_draws() {
+    let d = temp("live");
+    let f = d.join("f.html");
+    std::fs::create_dir_all(d.join("art")).unwrap();
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 60, 30, 255])).save(d.join("art/p.png")).unwrap();
+    std::fs::write(&f, r##"<film width="320" height="180" fps="30"><style>film { background: #fff }</style><scene duration="1s"><img src="art/p.png" style="width: 60px"/><h1 style="animation: pop 0.5s">{{name|Hello}}</h1></scene></film>"##).unwrap();
+    let to = d.join("web");
+    let (code, text) = run(&["embed", f.to_str().unwrap(), "--live", "--set", "name=Ada", "-o", to.to_str().unwrap()]);
+    let engine = std::path::Path::new(env!("CARGO_BIN_EXE_postyframes")).parent().unwrap().join("../wasm32-unknown-unknown/release/postyframes_web.wasm");
+    if !engine.is_file() {
+        assert!(code != 0 && text.contains("postyframes.wasm was not found"), "{text}");
+        std::fs::remove_dir_all(d).unwrap();
+        return;
+    }
+    assert_eq!(code, 0, "{text}");
+    let page = std::fs::read_to_string(to.join("index.html")).unwrap();
+    assert!(page.contains(r#"files: ["art/p.png"]"#) && page.contains("fps: 30, dur: 1") && !page.contains("__") && !page.contains("<video"), "{page}");
+    assert!(std::fs::read_to_string(to.join("film.html")).unwrap().contains(">Ada<"));
+    assert!(to.join("art/p.png").is_file() && std::fs::read(to.join("postyframes.wasm")).unwrap().starts_with(b"\0asm") && std::fs::metadata(to.join("poster.jpg")).unwrap().len() > 500);
+    assert!(text.contains("<iframe src=\"web/index.html\"") && !to.join("film.mp4").exists(), "{text}");
+    std::fs::write(&f, r##"<film width="320" height="180" fps="30"><style>film { background: transparent }</style><scene duration="1s"><h1>Hello</h1></scene></film>"##).unwrap();
+    assert!(run(&["embed", f.to_str().unwrap(), "--live", "-o", to.to_str().unwrap()]).1.contains("Leave --live away"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn one_value_drives_a_whole_drawing() {
     let d = temp("formula");
     let (f, o) = (d.join("f.html"), d.join("o.png"));
