@@ -725,23 +725,7 @@ impl Loader<'_> {
             return x.clone();
         }
         let made = inside(self.dir, src).map_err(|m| format!("the picture {m}")).and_then(|p| std::fs::read(p).map_err(|_| format!("the picture \"{src}\" can't be read"))).and_then(|b| {
-            let bad = || format!("the picture \"{src}\" can't be read. Use PNG, JPEG or WebP, up to 12000 pixels a side");
-            let mut open = image::ImageReader::new(std::io::Cursor::new(&b)).with_guessed_format().map_err(|_| bad())?;
-            let mut most = image::Limits::default();
-            (most.max_image_width, most.max_image_height) = (Some(12000), Some(12000));
-            open.limits(most);
-            let i = open.decode().map_err(|_| bad())?.to_rgba8();
-            let (w, h) = (u16::try_from(i.width()), u16::try_from(i.height()));
-            let (Ok(w), Ok(h)) = (w, h) else { return Err(format!("the picture \"{src}\" is too large")) };
-            let px = i.pixels().map(|p| {
-                let a = p[3] as u16;
-                let m = |c: u8| ((c as u16 * a + 127) / 255) as u8;
-                PremulRgba8 { r: m(p[0]), g: m(p[1]), b: m(p[2]), a: p[3] }
-            });
-            let mut map = Pixmap::new(w, h);
-            map.data_mut().iter_mut().zip(px).for_each(|(a, b)| *a = b);
-            map.recompute_may_have_transparency();
-            Ok((Arc::new(map), hash(&b)))
+            pixels(&b).ok_or_else(|| format!("the picture \"{src}\" can't be read. Use PNG, JPEG or WebP, up to 12000 pixels a side"))
         });
         let made = made.map_err(|m| self.fail("image", place, m)).ok();
         self.images.insert(path, made.clone());
@@ -1458,7 +1442,7 @@ impl Loader<'_> {
             let speed = e.value().attr("speed").map_or(Some(1.0), |v| v.parse::<f64>().ok()).filter(|v| (0.1..=10.0).contains(v));
             let start = attr_seconds(e, "start").ok().flatten().unwrap_or(0.0) + at;
             match (made, speed) {
-                (Ok(made), Some(speed)) => kind = Kind::Lottie(crate::lottie::Lottie { made, speed, start, repeat: e.value().attr("loop").is_some() }),
+                (Ok((made, pics)), Some(speed)) => kind = Kind::Lottie(crate::lottie::Lottie { made, pics, speed, start, repeat: e.value().attr("loop").is_some() }),
                 (Err(m), _) => {
                     self.fail("lottie", &label, m);
                     return None;
@@ -1835,6 +1819,24 @@ fn reshape(src: &str, size: Option<(u32, u32)>) -> String {
     }
     let shape = if w as f64 > h as f64 * 1.2 { "wide" } else if h as f64 > w as f64 * 1.3 { "tall" } else { "square" };
     format!("{}{tag} data-shape=\"{shape}\"{}", &src[..a], &src[b..])
+}
+
+pub fn pixels(b: &[u8]) -> Option<(Arc<Pixmap>, u64)> {
+    let mut open = image::ImageReader::new(std::io::Cursor::new(b)).with_guessed_format().ok()?;
+    let mut most = image::Limits::default();
+    (most.max_image_width, most.max_image_height) = (Some(12000), Some(12000));
+    open.limits(most);
+    let i = open.decode().ok()?.to_rgba8();
+    let (w, h) = (u16::try_from(i.width()).ok()?, u16::try_from(i.height()).ok()?);
+    let px = i.pixels().map(|p| {
+        let a = p[3] as u16;
+        let m = |c: u8| ((c as u16 * a + 127) / 255) as u8;
+        PremulRgba8 { r: m(p[0]), g: m(p[1]), b: m(p[2]), a: p[3] }
+    });
+    let mut map = Pixmap::new(w, h);
+    map.data_mut().iter_mut().zip(px).for_each(|(a, b)| *a = b);
+    map.recompute_may_have_transparency();
+    Some((Arc::new(map), hash(b)))
 }
 
 pub fn inside(dir: &Path, src: &str) -> Result<PathBuf, String> {

@@ -18,6 +18,7 @@ pub const LIST: &str = "Parts: one line of code, already drawn and moving. Use t
   <dial value=\"90\" unit=\"days\" label=\"it counts for\"/>  a round scale that lights up step by step. names=\"Jan | Feb | ...\" labels up to 12
   <share value=\"30%\" n=\"12\" names=\"Jan | Feb\"/>       a row of columns, the same part of each is yours
   <goal from=\"$0\" to=\"$50\" label=\"Your balance\"/>    a card whose total fills up, then turns into the accent
+  <solid shape=\"box\" spin=\"6s\"/>                    a real 3D body that turns, lit from the top left: box, ball, cylinder, cone, pyramid, prism, gem. size=\"1 2 1\", sides, tilt, turn, colors=\"#f00, #fc0\"
   <burst at=\"2s\"/>                                 confetti that flies out from the middle and leaves it clear. n, hole=\"30\", colors=\"#f00, #fc0\"
   <meter/>                                          bars that follow the film's sound. look=\"wave\" or \"ring\", of=\"bass\"
   <swarm n=\"120\" bad=\"20\" out=\"2s\"/>                 a field of marks around an empty middle, the bad ones are thrown out
@@ -30,7 +31,7 @@ All take at=\"1.2s\" (or words of the voice), and style. font-size in style make
 Colours come from variables on film or scene: --accent, --on (text on the accent), --card, --card-ink, --soft, --round.
 ";
 
-const NAMES: [&str; 24] = ["burst", "meter", "funnel", "dial", "share", "goal", "swarm", "bars", "levels", "ring", "trend", "crowd", "steps", "ticks", "reorder", "chat", "price", "stars", "week", "phone", "browser", "backdrop", "ending", "row"];
+const NAMES: [&str; 25] = ["solid", "burst", "meter", "funnel", "dial", "share", "goal", "swarm", "bars", "levels", "ring", "trend", "crowd", "steps", "ticks", "reorder", "chat", "price", "stars", "week", "phone", "browser", "backdrop", "ending", "row"];
 
 const ACCENT: &str = "var(--accent, #5b4bff)";
 const ON: &str = "var(--on, #ffffff)";
@@ -361,6 +362,153 @@ impl<'a> Part<'a> {
         Ok(self.root("width: 100%", &body))
     }
 
+    fn solid(&self) -> Result<String, String> {
+        let shape = self.get("shape").unwrap_or("box");
+        let size: Vec<f64> = self.get("size").unwrap_or("1 1 1").split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        let (w, h, d) = (*size.first().unwrap_or(&1.0), *size.get(1).or(size.first()).unwrap_or(&1.0), *size.get(2).or(size.first()).unwrap_or(&1.0));
+        if size.is_empty() || [w, h, d].iter().any(|v| !(0.05..=20.0).contains(v)) {
+            return Err("size takes one to three numbers, like size=\"1 2 1\" (wide, high, deep)".into());
+        }
+        let sides = |d: usize| self.get("sides").and_then(amount).map_or(d, |v| v as usize).clamp(3, 40);
+        let mut v: Vec<[f64; 3]> = vec![];
+        let mut faces: Vec<(Vec<usize>, usize)> = vec![];
+        let stack = |n: usize, top: f64, low: f64, v: &mut Vec<[f64; 3]>, faces: &mut Vec<(Vec<usize>, usize)>| {
+            let turn = if n == 4 { std::f64::consts::FRAC_PI_4 } else { 0.0 };
+            let ring = |r: f64, y: f64, v: &mut Vec<[f64; 3]>| -> Vec<usize> {
+                if r <= 0.0 {
+                    v.push([0.0, y, 0.0]);
+                    return vec![v.len() - 1; n];
+                }
+                (0..n).map(|i| {
+                    let a = turn + std::f64::consts::TAU * i as f64 / n as f64;
+                    v.push([r * w * a.cos(), y, r * d * a.sin()]);
+                    v.len() - 1
+                }).collect()
+            };
+            let (a, b) = (ring(top, h, v), ring(low, -h, v));
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let mut f = vec![a[i], a[j], b[j], b[i]];
+                f.dedup();
+                if f.first() == f.last() {
+                    f.pop();
+                }
+                faces.push((f, i + 1));
+            }
+            if top > 0.0 {
+                faces.push((a, 0));
+            }
+            if low > 0.0 {
+                faces.push((b, 0));
+            }
+        };
+        match shape {
+            "box" | "cube" => stack(4, std::f64::consts::SQRT_2, std::f64::consts::SQRT_2, &mut v, &mut faces),
+            "cylinder" => stack(sides(28), 1.0, 1.0, &mut v, &mut faces),
+            "cone" => stack(sides(28), 0.0, 1.0, &mut v, &mut faces),
+            "pyramid" => stack(sides(4), 0.0, if self.get("sides").is_some() { 1.0 } else { std::f64::consts::SQRT_2 }, &mut v, &mut faces),
+            "prism" => stack(sides(6), 1.0, 1.0, &mut v, &mut faces),
+            "gem" => {
+                let n = sides(6);
+                let ring: Vec<usize> = (0..n).map(|i| {
+                    let a = std::f64::consts::TAU * i as f64 / n as f64;
+                    v.push([w * a.cos(), 0.0, d * a.sin()]);
+                    v.len() - 1
+                }).collect();
+                v.push([0.0, h * 1.3, 0.0]);
+                v.push([0.0, -h * 1.3, 0.0]);
+                for i in 0..n {
+                    faces.push((vec![v.len() - 2, ring[i], ring[(i + 1) % n]], i + 1));
+                    faces.push((vec![v.len() - 1, ring[(i + 1) % n], ring[i]], i + 2));
+                }
+            }
+            "ball" => {
+                let (n, m) = (sides(16), 9usize);
+                let at = |i: usize, j: usize| if j == 0 { 0 } else if j == m { 1 } else { 2 + (j - 1) * n + i % n };
+                v.push([0.0, h, 0.0]);
+                v.push([0.0, -h, 0.0]);
+                for j in 1..m {
+                    let b = std::f64::consts::PI * j as f64 / m as f64;
+                    for i in 0..n {
+                        let a = std::f64::consts::TAU * i as f64 / n as f64;
+                        v.push([w * b.sin() * a.cos(), h * b.cos(), d * b.sin() * a.sin()]);
+                    }
+                }
+                for j in 0..m {
+                    for i in 0..n {
+                        let mut f = vec![at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                        f.dedup();
+                        if f.first() == f.last() {
+                            f.pop();
+                        }
+                        faces.push((f, i + 1));
+                    }
+                }
+            }
+            other => return Err(format!("shape=\"{other}\" is not known. Use box, ball, cylinder, cone, pyramid, prism or gem")),
+        }
+        let far = v.iter().map(|p| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt()).fold(0.001, f64::max);
+        v.iter_mut().for_each(|p| p.iter_mut().for_each(|c| *c /= far));
+        let colors: Vec<&str> = self.get("colors").map_or(vec![], |c| c.split(',').map(str::trim).filter(|c| !c.is_empty()).collect());
+        if colors.iter().any(|c| c.contains(['"', '<', '{'])) {
+            return Err("colors takes colours with a comma between them, like colors=\"#f00, #fc0\"".into());
+        }
+        let spin = self.get("spin").filter(|s| !matches!(*s, "0" | "0s" | "none")).map(|_| self.secs("spin", 6.0)).transpose()?.filter(|s| s.abs() > 0.05);
+        let (turn, tilt) = (self.get("turn").and_then(amount).unwrap_or(32.0), self.get("tilt").and_then(amount).unwrap_or(22.0));
+        let formula = |k: &str, plain: String| self.get(k).map_or(Ok(plain), |f| if f.contains(['"', '<', '{', '}']) { Err(format!("{k} takes a formula of t, like {k}=\"t*90\"")) } else { Ok(f.to_string()) });
+        let ry = formula("ry", spin.map_or(format!("{turn}"), |s| format!("{turn} + {:.4}*t", 360.0 / s)))?;
+        let rx = formula("rx", format!("{tilt}"))?;
+        let name = |i: usize| {
+            let mut out = String::new();
+            let mut k = i;
+            loop {
+                out.push((b'a' + (k % 26) as u8) as char);
+                k /= 26;
+                if k == 0 {
+                    break out;
+                }
+            }
+        };
+        let light = [-0.45f64, 0.66, 0.6];
+        let (deep, wide) = (4.2f64, 100.0 * 3.2 / 4.2);
+        let mut lets = format!("<let pfa=\"({ry})*0.0174533\" pfb=\"({rx})*(-0.0174533)\" pfca=\"cos(pfa)\" pfsa=\"sin(pfa)\" pfcb=\"cos(pfb)\" pfsb=\"sin(pfb)\" /><let pfnx=\"pfca*({}) + pfsa*pfsb*({}) - pfsa*pfcb*({})\" pfny=\"pfcb*({}) + pfsb*({})\" pfnz=\"pfsa*({}) - pfca*pfsb*({}) + pfca*pfcb*({})\"/>", light[0], light[1], light[2], light[1], light[2], light[0], light[1], light[2]);
+        for (i, p) in v.iter().enumerate() {
+            let n = name(i);
+            let (x, y, z) = (p[0], p[1], p[2]);
+            lets += &format!("<let pfk{n}=\"{deep}/({deep} - (({:.4})*pfsa*pfcb + ({y:.4})*pfsb + ({z:.4})*pfca*pfcb))\" pfx{n}=\"{wide:.3}*pfk{n}*(({x:.4})*pfca + ({z:.4})*pfsa)\" pfy{n}=\"({:.3})*pfk{n}*(({x:.4})*pfsa*pfsb + ({y:.4})*pfcb - ({z:.4})*pfca*pfsb)\"/>", -x, -wide);
+        }
+        let mut out = String::new();
+        for (k, (f, group)) in faces.iter().enumerate() {
+            if f.len() < 3 {
+                continue;
+            }
+            let mut n = [0.0f64; 3];
+            let mut mid = [0.0f64; 3];
+            for i in 0..f.len() {
+                let (a, b) = (v[f[i]], v[f[(i + 1) % f.len()]]);
+                n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+                n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+                n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+                (0..3).for_each(|c| mid[c] += a[c] / f.len() as f64);
+            }
+            let long = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-9);
+            let out_side = if n[0] * mid[0] + n[1] * mid[1] + n[2] * mid[2] < 0.0 { -1.0 } else { 1.0 };
+            n.iter_mut().for_each(|c| *c *= out_side / long);
+            let order: Vec<usize> = if out_side < 0.0 { f.iter().rev().copied().collect() } else { f.clone() };
+            let area: String = (0..order.len()).map(|i| {
+                let (a, b) = (name(order[i]), name(order[(i + 1) % order.len()]));
+                format!("pfx{a}*pfy{b} - pfx{b}*pfy{a}")
+            }).collect::<Vec<_>>().join(" + ");
+            let id = name(k);
+            lets += &format!("<let pfv{id}=\"max(0, sign({area}))\" pfl{id}=\"clamp(0.5 + 0.5*(pfnx*({:.4}) + pfny*({:.4}) + pfnz*({:.4})), 0, 1)\"/>", n[0], n[1], n[2]);
+            let d: String = order.iter().enumerate().map(|(i, p)| format!("{}{{pfx{n}}} {{pfy{n}}}", if i == 0 { "M" } else { "L" }, n = name(*p))).collect::<String>() + "Z";
+            let color = if colors.is_empty() { "currentColor" } else { colors[group % colors.len()] };
+            out += &format!("<path d=\"{d}\" fill=\"{color}\" stroke=\"{color}\" stroke-width=\"0.5\" stroke-linejoin=\"round\" opacity=\"{{pfv{id}}}\"/><path d=\"{d}\" fill=\"#000\" stroke=\"#000\" stroke-width=\"0.5\" stroke-linejoin=\"round\" opacity=\"{{pfv{id}*(1 - pfl{id})*0.5}}\"/><path d=\"{d}\" fill=\"#fff\" opacity=\"{{pfv{id}*max(0, pfl{id} - 0.82)*1.2}}\"/>");
+        }
+        let svg = format!("<svg viewBox=\"-115 -115 230 230\" {}width: 100%; color: {ACCENT}\">{lets}{out}</svg>", self.go("pop 0.6s spring", 0.0));
+        Ok(self.root("width: 46fu", &svg))
+    }
+
     fn stars(&self) -> Result<String, String> {
         let n = self.get("n").and_then(amount).unwrap_or(5.0).clamp(0.0, 10.0) as usize;
         let of = self.get("of").and_then(amount).unwrap_or(n.max(5) as f64) as usize;
@@ -611,6 +759,7 @@ impl<'a> Part<'a> {
             "chat" => self.chat(),
             "price" => self.price(),
             "stars" => self.stars(),
+            "solid" => self.solid(),
             "meter" => self.meter(),
             "burst" => self.burst(),
             "week" => self.week(),

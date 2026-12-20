@@ -16,7 +16,7 @@ mod vector;
 
 use film::{Film, Kind, Problem};
 use serde_json::json;
-use std::{path::Path, process::ExitCode, time::Instant};
+use std::{path::{Path, PathBuf}, process::ExitCode, time::Instant};
 
 const HELP: &str = "postyframes <command> <film.html>
 
@@ -27,6 +27,7 @@ const HELP: &str = "postyframes <command> <film.html>
   sheet   film.html -o sheet.png    12 moments in one picture, the quickest way to review
   diff    old.html new.html         what an edit changed, and what it left alone
   render  film.html -o film.mp4     make the video. Only changed seconds are drawn again
+  embed   film.html -o folder       the video with a small web player, ready to put on a website
   guide                             how to write a film
   preview film.html                 watch it in the browser while you edit
   mcp                               let an AI agent use all of this over MCP
@@ -466,7 +467,7 @@ fn run() -> Result<bool, String> {
         }
         return Ok(fine);
     }
-    if !["check", "facts", "still", "sheet", "diff", "render"].contains(&command.as_str()) {
+    if !["check", "facts", "still", "sheet", "diff", "render", "embed"].contains(&command.as_str()) {
         println!("{HELP}");
         return Ok(command.is_empty() || command == "help" || command == "--help");
     }
@@ -480,6 +481,25 @@ fn run() -> Result<bool, String> {
     }
     match command.as_str() {
         "check" => Ok(check_one(file, a.json, a.size)?.is_some_and(|x| x.1)),
+        "embed" => {
+            let dir = PathBuf::from(a.out.clone().unwrap_or("embed".into()));
+            if dir.extension().is_some() {
+                return Err("embed writes a folder: -o folder".into());
+            }
+            std::fs::create_dir_all(&dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
+            let kind = if film.clear { "webm" } else { "mp4" };
+            render_one(&film, file, &dir.join(format!("film.{kind}")).to_string_lossy(), &a)?;
+            let px = render::over_grey(draw::Canvas::new(&film).average(&film, (film.dur * 0.6).min(film.dur - 0.01), 1, 0.0));
+            let poster = image::RgbaImage::from_raw(film.w as u32, film.h as u32, px).ok_or("the picture could not be made")?;
+            image::DynamicImage::ImageRgba8(poster).to_rgb8().save(dir.join("poster.jpg")).map_err(|e| format!("can't write the poster: {e}"))?;
+            let title: String = Path::new(file).file_stem().map_or("film".into(), |s| s.to_string_lossy().chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).collect());
+            let page = include_str!("player.html").replace("__TITLE__", &title).replace("__W__", &film.w.to_string()).replace("__H__", &film.h.to_string()).replace("__VIDEO__", &format!("film.{kind}")).replace("__POSTER__", "poster.jpg").replace("__SOUND__", if film.cues.is_empty() { "false" } else { "true" });
+            std::fs::write(dir.join("index.html"), page).map_err(|e| format!("can't write the page: {e}"))?;
+            println!("{}  the player page, with film.{kind} and poster.jpg beside it. Put the folder on your site, then:", dir.join("index.html").display());
+            println!("<iframe src=\"{}/index.html\" style=\"width: 100%; aspect-ratio: {} / {}; border: 0\" allow=\"fullscreen\" loading=\"lazy\" title=\"{title}\"></iframe>", dir.file_name().map_or("embed".into(), |n| n.to_string_lossy()), film.w, film.h);
+            println!("Add ?autoplay to the address to start it muted. Space plays and pauses, the arrows step a second.");
+            Ok(true)
+        }
         "facts" => {
             let t = *a.at.first().ok_or("facts needs --at, like --at 2.5")?;
             let now = draw::shot(&film, t);

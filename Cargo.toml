@@ -1,6 +1,6 @@
 [package]
 name = "postyframes"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
 description = "A video engine that AI agents can question. Web style code in, film facts and video out. By Inposty."
 license = "Apache-2.0"
@@ -19,6 +19,7 @@ skrifa = "0.50"
 velato = { version = "0.13", default-features = false }
 vello_cpu = "0.5"
 ego-tree = "0.11.1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.release]
 lto = true

@@ -85,8 +85,12 @@ One line of code, already drawn and moving. Use them anywhere in a scene:
 <phone> your HTML </phone>  <browser title="harbor.app"> your HTML </browser>
 <row> left side <next/> right side </row>                side by side in a wide film, stacked in a tall one
 <backdrop look="rays"/>                                  slow ground for a film of words only. Not behind a drawing
-<ending name="Harbor" line="Update today." icon="anchor"/>
+<solid shape="box" spin="6s" style="width: 40fu"/>        a real 3D body that turns, lit from the top left
+<burst at="2s"/>  <meter of="bass"/>                     confetti from the middle; bars that follow the sound
+<ending name="Harbor" line="Update today."> your drawing </ending>
 ```
+
+`<solid>` shapes: `box`, `ball`, `cylinder`, `cone`, `pyramid`, `prism`, `gem`. `size="2 0.3 1.2"` is wide, high, deep. `sides="6"`. `spin="6s"` is one turn (`spin="-6s"` the other way, `spin="0"` still), `turn` the start angle, `tilt` how far you look down on it. Or drive it yourself: `ry="30 + 40*sin(t)"` and `rx="35"` are formulas in degrees. The colour is `--accent`; `colors="#ffb627, #ff5d73"` paints the sides in turn. A product box, a coin (`cylinder` with `size="1 0.12 1"`), a card, a gift, a planet.
 
 All take `at="1.2s"` and `style`, where `font-size` makes the whole part bigger or smaller. Colours come from variables on the film or a scene: `--accent`, `--on` (text on the accent), `--card`, `--card-ink`, `--soft`, `--bar`, `--round`.
 
@@ -138,7 +142,7 @@ Change a part with its variables, `style` and `look`. Use a part for a plain fac
 - Numbers in a shape can be formulas: see below.
 - Words in a drawing: `<text x="50" y="20" text-anchor="middle" font-size="9">8 am</text>`. Its x, y and words take formulas: `<text ...>{round(100*p)}%</text>`, `${n:,}` for 12,400 and `{n:,.2}` for 12.50. So a number and its bar follow the same value.
 - Liquid that rises or falls inside any shape, with a moving surface: `<path d="..." fill="#fff" level="0% 70%" liquid="#6b3a1e" at="0.5s" level-time="3s"/>`.
-- `<lottie src="party.json" loop style="width: 60fu"/>` plays a Lottie file (`speed`, `start`). Text layers, pictures, 3D and expressions inside it give an error.
+- `<lottie src="party.json" loop style="width: 60fu"/>` plays a Lottie file, `.json` or the packed `.lottie` (`speed`, `start`). Pictures inside it are drawn when they are embedded or packed in the `.lottie`. Text layers, 3D and expressions inside it give an error.
 - `<img src="photo.jpg">` and `<video src="clip.mp4">` (`skip`, `start`, `speed`, `loop`, `volume`) are local files. A GIF plays and repeats by itself, with its clear parts kept clear: `<img src="sticker.gif">` (it takes `start` and `speed` too).
 
 ## Things that move together

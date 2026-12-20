@@ -1,21 +1,25 @@
 use crate::draw::{Op, Paint, Shape2};
 use serde_json::Value;
-use std::{path::Path, sync::Arc};
+use std::{collections::HashMap, path::Path, sync::Arc};
 use velato::{Composition, RenderSink, Renderer, model::ImageAsset, model::fixed};
 use vello_cpu::{
     color::{AlphaColor, Srgb},
     kurbo::{Affine, Rect, Shape},
+    Pixmap,
     peniko::{BlendMode, Brush},
 };
 
+pub type Pics = Arc<HashMap<String, (Arc<Pixmap>, u64)>>;
+
 pub struct Lottie {
     pub made: Arc<Composition>,
+    pub pics: Pics,
     pub speed: f64,
     pub start: f64,
     pub repeat: bool,
 }
 
-struct Sink<'a>(&'a mut Vec<Op>);
+struct Sink<'a>(&'a mut Vec<Op>, &'a Pics);
 
 impl RenderSink for Sink<'_> {
     fn push_layer(&mut self, blend: impl Into<BlendMode>, alpha: f32, transform: Affine, shape: &impl Shape) {
@@ -36,7 +40,12 @@ impl RenderSink for Sink<'_> {
         let path = shape.to_path(0.1);
         self.0.push(Op::Draw(stroke.map_or(Shape2::Path(path.clone()), |s| Shape2::Pen(path, s.clone())), paint, transform, 1.0));
     }
-    fn draw_image(&mut self, _: &ImageAsset, _: Affine, _: f64) {}
+    fn draw_image(&mut self, image: &ImageAsset, transform: Affine, alpha: f64) {
+        let Some((p, tag)) = self.1.get(&image.id) else { return };
+        let (w, h) = (image.width.unwrap_or(p.width() as f64), image.height.unwrap_or(p.height() as f64));
+        let place = Affine::scale_non_uniform(w / p.width() as f64, h / p.height() as f64);
+        self.0.push(Op::Draw(Shape2::Image(p.clone(), *tag, Rect::new(0.0, 0.0, w, h).to_path(0.1), place), Paint::Solid(AlphaColor::WHITE), transform, alpha as f32));
+    }
 }
 
 fn trouble(v: &Value) -> Option<&'static str> {
@@ -44,9 +53,6 @@ fn trouble(v: &Value) -> Option<&'static str> {
         Value::Object(m) => {
             if m.contains_key("ks") && m.get("ty").and_then(Value::as_u64) == Some(5) {
                 return Some("it has text layers. Turn the text into shapes in After Effects, or write the text in the film");
-            }
-            if m.contains_key("ks") && m.get("ty").and_then(Value::as_u64) == Some(2) {
-                return Some("it has pictures inside. Only drawn shapes work");
             }
             if m.get("ddd").and_then(Value::as_f64) == Some(1.0) && ["rx", "ry"].iter().any(|k| m.get("ks").and_then(|s| s.get(*k)).is_some_and(|v| v["k"].as_f64() != Some(0.0))) {
                 return Some("it turns things in 3D. Only flat movement works inside a Lottie file");
@@ -128,14 +134,26 @@ fn modern(v: &mut Value) {
     }
 }
 
-pub fn open(file: &Path) -> Result<Arc<Composition>, String> {
+pub fn open(file: &Path) -> Result<(Arc<Composition>, Pics), String> {
     let data = std::fs::read(file).map_err(|e| e.to_string())?;
     if data.len() > 8_000_000 {
         return Err("it is bigger than 8 MB".into());
     }
-    let mut v: Value = serde_json::from_slice(&data).map_err(|_| "it is not a Lottie .json file. A .lottie file must be saved as .json first")?;
+    let mut held = HashMap::new();
+    let data = if data.starts_with(b"PK") { packed(data, &mut held)? } else { data };
+    let mut v: Value = serde_json::from_slice(&data).map_err(|_| "it is not a Lottie file. It takes a Lottie .json or a .lottie file")?;
     if let Some(m) = trouble(&v) {
         return Err(m.into());
+    }
+    let mut pics = HashMap::new();
+    for a in v["assets"].as_array().into_iter().flatten() {
+        let (Some(id), Some(p)) = (a["id"].as_str(), a["p"].as_str()) else { continue };
+        let bytes = match p.strip_prefix("data:").and_then(|d| d.split_once(";base64,")) {
+            Some((_, code)) => base64(code),
+            None => held.remove(p),
+        };
+        let made = bytes.as_deref().and_then(crate::film::pixels).ok_or("it uses a picture that is not inside the file. Save the Lottie with its pictures embedded, or as a .lottie file")?;
+        pics.insert(id.to_string(), made);
     }
     modern(&mut v);
     let c = Composition::from_json(v).map_err(|e| format!("it can't be read: {e}"))?;
@@ -143,7 +161,52 @@ pub fn open(file: &Path) -> Result<Arc<Composition>, String> {
         return Err("it has no size or no length".into());
     }
     c.evaluate(c.frames.start).map_err(|_| "its layers depend on each other in a circle")?;
-    Ok(Arc::new(c))
+    Ok((Arc::new(c), Arc::new(pics)))
+}
+
+fn base64(code: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(code.len() * 3 / 4);
+    let (mut held, mut bits) = (0u32, 0);
+    for c in code.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        held = held << 6 | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((held >> bits) as u8);
+            held &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+fn packed(data: Vec<u8>, pics: &mut HashMap<String, Vec<u8>>) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let bad = || "the .lottie file can't be opened".to_string();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|_| bad())?;
+    let names: Vec<String> = (0..zip.len()).filter_map(|i| zip.by_index(i).ok().map(|f| f.name().to_string())).collect();
+    let name = names.iter().filter(|n| (n.starts_with("animations/") || n.starts_with("a/")) && n.ends_with(".json")).min().ok_or("the .lottie file holds no animation")?;
+    let mut read = |n: &str| -> Result<Vec<u8>, String> {
+        let mut out = vec![];
+        zip.by_name(n).map_err(|_| bad())?.take(8_000_001).read_to_end(&mut out).map_err(|_| bad())?;
+        if out.len() > 8_000_000 {
+            return Err("it is bigger than 8 MB".into());
+        }
+        Ok(out)
+    };
+    for n in names.iter().filter(|n| n.starts_with("images/") || n.starts_with("i/")) {
+        if let Some(short) = n.rsplit('/').next().filter(|s| !s.is_empty()) {
+            pics.insert(short.to_string(), read(n)?);
+        }
+    }
+    read(name)
 }
 
 impl Lottie {
@@ -157,7 +220,7 @@ impl Lottie {
         if alpha < 0.999 {
             out.push(Op::Layer(alpha));
         }
-        let _ = Renderer::new().try_append(c, c.frames.start + at, place, 1.0, &mut Sink(out));
+        let _ = Renderer::new().try_append(c, c.frames.start + at, place, 1.0, &mut Sink(out, &self.pics));
         if alpha < 0.999 {
             out.push(Op::Pop);
         }

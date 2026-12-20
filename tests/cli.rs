@@ -649,8 +649,74 @@ fn cards_tilt_and_lottie_files_play() {
     assert_eq!(code, 0, "{text}");
     let i = image::open(&o).unwrap().to_rgb8();
     assert_eq!((i.get_pixel(50, 50).0, i.get_pixel(10, 50).0), ([0, 0, 255], [255, 255, 255]));
+    {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::fs::File::create(d.join("b.lottie")).unwrap());
+        let plain = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        z.start_file("manifest.json", plain).unwrap();
+        z.write_all(br#"{"animations":[{"id":"a"}]}"#).unwrap();
+        z.start_file("animations/a.json", plain).unwrap();
+        z.write_all(layer("").as_bytes()).unwrap();
+        z.finish().unwrap();
+    }
+    std::fs::write(&f, r##"<film width="100" height="100"><style>film { background: #fff }</style><scene duration="2s" style="padding: 0px"><lottie src="b.lottie" style="width: 100px; height: 100px"/></scene></film>"##).unwrap();
+    let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "-o", o.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let i = image::open(&o).unwrap().to_rgb8();
+    assert_eq!((i.get_pixel(50, 50).0, i.get_pixel(10, 50).0), ([0, 0, 255], [255, 255, 255]));
+    std::fs::write(&f, r##"<film width="100" height="100"><style>film { background: #fff }</style><scene duration="2s" style="padding: 0px"><lottie src="a.json" style="width: 100px; height: 100px"/></scene></film>"##).unwrap();
+    let pic = r#"{"v":"5.5.0","fr":30,"ip":0,"op":30,"w":100,"h":100,"assets":[{"id":"p","w":4,"h":4,"u":"","p":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==","e":1}],"layers":[{"ddd":0,"ty":2,"ind":1,"ip":0,"op":30,"st":0,"nm":"pic","refId":"p","ks":{"p":{"a":0,"k":[50,50]},"a":{"a":0,"k":[2,2]},"s":{"a":0,"k":[1000,1000]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}}}]}"#;
+    std::fs::write(d.join("a.json"), pic).unwrap();
+    let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "-o", o.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let i = image::open(&o).unwrap().to_rgb8();
+    assert_eq!((i.get_pixel(50, 50).0, i.get_pixel(5, 5).0), ([255, 0, 0], [255, 255, 255]));
+    std::fs::write(d.join("a.json"), pic.replace("data:image/png;base64,", "missing.png#")).unwrap();
+    assert!(run(&["check", f.to_str().unwrap()]).1.contains("not inside the file"));
     std::fs::write(d.join("a.json"), layer(r#","masksProperties":[{"mode":"s","inv":false,"pt":{"a":0,"k":{"c":true,"v":[],"i":[],"o":[]}}}]"#)).unwrap();
     assert!(run(&["check", f.to_str().unwrap()]).1.contains("cut-out masks"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_solid_body_turns_and_is_lit() {
+    let d = temp("solid");
+    let (f, o) = (d.join("f.html"), d.join("o.png"));
+    let film = |shape: &str| format!(r##"<film width="300" height="300" fps="30"><style>film {{ background: #fff; --accent: #ff0000 }}</style><scene duration="6s" style="padding: 0px"><solid shape="{shape}" spin="6s" style="width: 300px; animation: none"/></scene></film>"##);
+    for shape in ["box", "ball", "cylinder", "cone", "pyramid", "prism", "gem"] {
+        std::fs::write(&f, film(shape)).unwrap();
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{shape} {text}");
+    }
+    std::fs::write(&f, film("box")).unwrap();
+    let see = |at: &str| {
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "-o", o.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&o).unwrap().to_rgb8()
+    };
+    let (a, b) = (see("1"), see("1.7"));
+    let red = |i: &image::RgbImage| i.pixels().filter(|p| p.0[0] > 90 && p.0[1] < 60).count();
+    let tones = |i: &image::RgbImage| i.pixels().filter(|p| p.0[1] < 60).map(|p| p.0[0] / 24).collect::<std::collections::HashSet<_>>().len();
+    assert!(red(&a) > 15000 && tones(&a) >= 3, "{} {}", red(&a), tones(&a));
+    assert!(a.pixels().zip(b.pixels()).filter(|(x, y)| x != y).count() > 3000);
+    assert_eq!(a.get_pixel(4, 4).0, [255, 255, 255]);
+    std::fs::write(&f, film("donut")).unwrap();
+    assert!(run(&["check", f.to_str().unwrap()]).1.contains("is not known"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_film_becomes_a_page_with_a_player() {
+    let d = temp("embed");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="320" height="180" fps="30"><style>film { background: #fff }</style><scene duration="1s"><h1 style="animation: pop 0.5s">Hello</h1></scene></film>"##).unwrap();
+    let to = d.join("web");
+    let (code, text) = run(&["embed", f.to_str().unwrap(), "-o", to.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let page = std::fs::read_to_string(to.join("index.html")).unwrap();
+    assert!(page.contains(r#"src="film.mp4""#) && page.contains("aspect-ratio: 320 / 180") && !page.contains("__"), "{page}");
+    assert!(std::fs::metadata(to.join("film.mp4")).unwrap().len() > 1000 && std::fs::metadata(to.join("poster.jpg")).unwrap().len() > 500);
+    assert!(text.contains("<iframe src=\"web/index.html\""), "{text}");
     std::fs::remove_dir_all(d).unwrap();
 }
 

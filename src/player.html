@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; }
+  body { display: grid; place-items: center; font: 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .pf { position: relative; aspect-ratio: __W__ / __H__; max-width: 100%; max-height: 100vh; width: min(100%, calc(100vh * __W__ / __H__)); border-radius: 14px; overflow: hidden; background: #000; container-type: inline-size; }
+  .pf video { display: block; width: 100%; height: 100%; object-fit: contain; cursor: pointer; }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 28px 12px 10px; color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, 0.62)); opacity: 0; transition: opacity 0.2s; }
+  .pf:hover .bar, .pf:focus-within .bar, .pf.paused .bar { opacity: 1; }
+  button { all: unset; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; }
+  button:hover { background: rgba(255, 255, 255, 0.16); }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+  button[aria-pressed="false"] { opacity: 0.5; }
+  svg { width: 18px; height: 18px; fill: currentColor; }
+  input[type=range] { flex: 1; min-width: 40px; height: 4px; margin: 0; appearance: none; -webkit-appearance: none; border-radius: 2px; cursor: pointer; background: linear-gradient(to right, #fff var(--at, 0%), rgba(255, 255, 255, 0.3) var(--at, 0%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+  input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
+  time { font-variant-numeric: tabular-nums; min-width: 74px; text-align: right; }
+  @container (max-width: 340px) { #loop, time { display: none; } .bar { gap: 4px; padding: 24px 6px 6px; } }
+  @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
+</style>
+</head>
+<body>
+<div class="pf paused" id="pf">
+  <video id="v" src="__VIDEO__" poster="__POSTER__" width="__W__" height="__H__" playsinline preload="metadata" loop></video>
+  <div class="bar">
+    <button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path id="icon" d="M8 5v14l11-7z"/></svg></button>
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position">
+    <time id="clock">0:00 / 0:00</time>
+    <button id="loop" aria-label="Repeat" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg></button>
+    <button id="sound" aria-label="Sound" aria-pressed="true" hidden><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
+    <button id="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></svg></button>
+  </div>
+</div>
+<script>
+  const q = (id) => document.getElementById(id);
+  const v = q("v"), box = q("pf"), seek = q("seek"), clock = q("clock"), icon = q("icon");
+  const show = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  const toggle = () => (v.paused ? v.play() : v.pause());
+  const paint = () => {
+    const d = v.duration || 0;
+    seek.value = d ? (v.currentTime / d) * 1000 : 0;
+    seek.style.setProperty("--at", seek.value / 10 + "%");
+    clock.textContent = show(v.currentTime) + " / " + show(d);
+  };
+  const state = () => {
+    box.classList.toggle("paused", v.paused);
+    icon.setAttribute("d", v.paused ? "M8 5v14l11-7z" : "M6 5h4v14H6zm8 0h4v14h-4z");
+    q("play").setAttribute("aria-label", v.paused ? "Play" : "Pause");
+  };
+  v.addEventListener("click", toggle);
+  q("play").addEventListener("click", toggle);
+  v.addEventListener("play", state);
+  v.addEventListener("pause", state);
+  v.addEventListener("timeupdate", paint);
+  v.addEventListener("loadedmetadata", () => {
+    paint();
+    q("sound").hidden = !(v.mozHasAudio || v.webkitAudioDecodedByteCount > 0 || (v.audioTracks && v.audioTracks.length > 0) || __SOUND__);
+  });
+  seek.addEventListener("input", () => {
+    if (v.duration) v.currentTime = (seek.value / 1000) * v.duration;
+    paint();
+  });
+  q("loop").addEventListener("click", (e) => {
+    v.loop = !v.loop;
+    e.currentTarget.setAttribute("aria-pressed", v.loop);
+  });
+  q("sound").addEventListener("click", (e) => {
+    v.muted = !v.muted;
+    e.currentTarget.setAttribute("aria-pressed", !v.muted);
+  });
+  q("full").addEventListener("click", () => (document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen && box.requestFullscreen()));
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
+    if (e.key === " ") { e.preventDefault(); toggle(); }
+    if (e.key === "ArrowRight") v.currentTime = Math.min(v.duration || 0, v.currentTime + 1);
+    if (e.key === "ArrowLeft") v.currentTime = Math.max(0, v.currentTime - 1);
+  });
+  if (new URLSearchParams(location.search).has("autoplay")) {
+    v.muted = true;
+    q("sound").setAttribute("aria-pressed", "false");
+    v.play().catch(() => {});
+  }
+</script>
+</body>
+</html>

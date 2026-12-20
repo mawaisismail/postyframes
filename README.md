@@ -11,10 +11,11 @@ postyframes sheet  film.html -o sheet.png
 postyframes still  film.html --at 2.5 -o look.png
 postyframes diff   old.html film.html
 postyframes render film.html -o film.mp4
+postyframes embed  film.html -o folder
 postyframes preview film.html
 ```
 
-There is no browser inside. `render` needs `ffmpeg`.
+There is no browser inside. `render` needs `ffmpeg`. `embed` writes the video with a small web player (play, scrub, repeat, sound, full screen, keyboard) and prints the `<iframe>` line for your site.
 
 How to write a film: [GUIDE.md](GUIDE.md), or `postyframes guide`.
 
