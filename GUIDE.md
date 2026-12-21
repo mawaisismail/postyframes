@@ -201,7 +201,7 @@ Inside `<svg>`, any number of a shape, its `transform`, `opacity` and `stroke-wi
 ```
 
 - A real 3D scene with depth, soft shadows, sun and sky light, drawn without a browser. It fills its box like a video; leave out `background` and what is behind it shows through.
-- `<mesh shape>`: `box`, `sphere`, `cylinder`, `cone`, `torus`, `plane`. `size` is wide, high, deep (one number for all three). `<model src>` loads a local `.glb` or `.gltf` with its colours and texture, made 1 unit large and standing on y 0.
+- `<mesh shape>`: `box`, `sphere`, `cylinder`, `cone`, `torus`, `plane`. `size` is wide, high, deep (one number for all three). `<model src>` loads a local `.glb` or `.gltf` with its colours and texture, made 1 unit large and standing on y 0. Use `.glb` in the web library.
 - On each: `pos="x y z"`, `turn="x y z"` in degrees, `scale`, `color`, `shine` (0 matte to 1 glossy), `flat` (sharp faces), `from="1s"` and `to="3s"` to show it only then. Any number can be a formula with t: `turn="0 {t*90} 0"`.
 - On `<world>`: `camera` and `look` (where it stands and what it looks at, both can move with t), `fov`, `orbit="8s"` (the camera circles the look point once in 8 s), `sun` (direction the light comes from), `sky` and `ground` (the soft light from above and below), `shadows="off"`, `background`.
 - y is up. One unit is about the size of the object you are looking at: a camera 5 to 7 units away shows a few things.

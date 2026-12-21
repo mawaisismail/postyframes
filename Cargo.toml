@@ -1,6 +1,6 @@
 [package]
 name = "postyframes"
-version = "0.9.0"
+version = "0.9.1"
 edition = "2024"
 description = "A video engine that AI agents can question. Web style code in, film facts and video out. By Inposty."
 license = "Apache-2.0"
@@ -28,13 +28,13 @@ skrifa = "0.50"
 velato = { version = "0.13", default-features = false }
 vello_cpu = "0.5"
 ego-tree = "0.11.1"
+gltf = { version = "1.4", default-features = false, features = ["import", "utils", "names"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 openh264 = { version = "0.9.10", default-features = false, features = ["libloading"] }
 bzip2-rs = "0.1.2"
 rquickjs = { version = "0.15.0", default-features = false }
-gltf = { version = "1.4", default-features = false, features = ["import", "utils", "names"] }
 
 [profile.release]
 lto = true

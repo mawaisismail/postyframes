@@ -766,6 +766,19 @@ impl Loader<'_> {
         let cache = self.dir.join(".postyframes");
         let tag = crate::world::tag(&e.html(), w, h, fps, frames);
         let dir = crate::world::folder(&cache, tag);
+        if cfg!(target_arch = "wasm32") {
+            return match crate::world::read(e, self.dir) {
+                Ok(world) => {
+                    let world = std::sync::Arc::new(world);
+                    crate::clip::live(tag, w as u16, h as u16, std::sync::Arc::new(move |i| world.frame(i as f64 / fps, w, h)));
+                    Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, boxes: None })
+                }
+                Err(m) => {
+                    self.fail("world", place, m);
+                    None
+                }
+            };
+        }
         if !dir.join("done").exists() {
             let made = crate::world::read(e, self.dir).and_then(|world| world.render(&dir, frames, fps, w, h));
             if let Err(m) = made {

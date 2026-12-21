@@ -1,3 +1,5 @@
+- v0.9.1: 3D worlds also work in the web library: frames are drawn when asked for, and `.glb` models load from the files you hand in. Model paths can no longer point outside the film folder.
+
 - v0.9.0: 3D worlds. `<world>` draws a real 3D scene on the CPU, no browser and no graphics card: boxes, spheres, cylinders, cones, rings and floors, your own glTF models with their colours and textures, a camera that moves or orbits, sun and sky light, soft shadows and smooth edges. Every position, turn and scale takes a formula of t. Frames are cached, and `check` and `facts` see what the world draws. A 4 s square world at 1080 renders in about 6.5 s the first time and is free after that.
 
 - v0.8.0: JavaScript in films. `<script>` runs once before the film is read and what it passes to `emit()` takes its place (data, loops, generated drawings). `<draw js="name"/>` inside an `<svg>` draws `name(t, frame)` on every frame. Scripts run in QuickJS with no network, no files, a seeded `Math.random`, a still `Date` and a 10 s limit, so a film renders the same every time. A 3 s film with a script-drawn picture on all 90 frames renders in 0.44 s.

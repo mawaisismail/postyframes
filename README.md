@@ -83,7 +83,7 @@ The built-in voice is Kokoro. It runs on your computer and needs [uv](https://do
 
 ## Not there yet
 
-JavaScript and 3D worlds run in the command-line tool, not yet in the web library. 3D has no physics, no bones (animated characters) and no see-through materials yet. On Windows it is experimental.
+JavaScript runs in the command-line tool, not yet in the web library. 3D has no physics, no bones (animated characters) and no see-through materials yet. On Windows it is experimental.
 
 ## On a server
 

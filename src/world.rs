@@ -216,8 +216,13 @@ fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
     Ok(m)
 }
 
-fn model(file: &Path) -> Result<Mesh, String> {
-    let (doc, buffers, images) = gltf::import(file).map_err(|e| format!("the model \"{}\" can't be read: {e}", file.display()))?;
+fn model(dir: &Path, src: &str) -> Result<Mesh, String> {
+    let read = |e: gltf::Error| format!("the model \"{src}\" can't be read: {e}");
+    let (doc, buffers, images) = if src.to_ascii_lowercase().ends_with(".gltf") && !cfg!(target_arch = "wasm32") {
+        gltf::import(crate::film::inside(dir, src)?).map_err(read)?
+    } else {
+        gltf::import_slice(crate::film::fetch(dir, src)?).map_err(read)?
+    };
     let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], color: [1.0, 1.0, 1.0], texture: None };
     let scene = doc.default_scene().or_else(|| doc.scenes().next()).ok_or("the model has no scene")?;
     fn walk(node: gltf::Node, parent: [[f32; 4]; 4], m: &mut Mesh, buffers: &[gltf::buffer::Data], images: &[gltf::image::Data]) {
@@ -283,7 +288,7 @@ fn model(file: &Path) -> Result<Mesh, String> {
         walk(n, id, &mut m, &buffers, &images);
     }
     if m.tri.is_empty() {
-        return Err(format!("the model \"{}\" has no triangles", file.display()));
+        return Err(format!("the model \"{src}\" has no triangles"));
     }
     let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
     let big = (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f32::max).max(1e-6);
@@ -320,7 +325,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path) -> Result<World, String> {
                 if src.contains("://") {
                     return Err(format!("{place} src must be a local .glb or .gltf file"));
                 }
-                model(&dir.join(src))?
+                model(dir, src).map_err(|m| format!("{place} {m}"))?
             }
             other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/> or <model src=\"chair.glb\"/>")),
         };

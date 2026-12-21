@@ -8,6 +8,20 @@ use std::{
 };
 use vello_cpu::{Pixmap, color::PremulRgba8};
 
+type Live = Arc<dyn Fn(usize) -> Vec<u8> + Send + Sync>;
+
+pub static LIVE: Mutex<Vec<(u64, Live, u16, u16)>> = Mutex::new(Vec::new());
+
+pub fn live(tag: u64, w: u16, h: u16, draw: Live) {
+    if let Ok(mut l) = LIVE.lock() {
+        l.retain(|x| x.0 != tag);
+        l.push((tag, draw, w, h));
+        if l.len() > 16 {
+            l.remove(0);
+        }
+    }
+}
+
 pub struct Clip {
     pub dir: PathBuf,
     pub tag: u64,
@@ -84,7 +98,17 @@ pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
             map.recompute_may_have_transparency();
             Arc::new(map)
         }
-        Err(_) => Arc::new(Pixmap::new(1, 1)),
+        Err(_) => match LIVE.lock().ok().and_then(|l| l.iter().find(|x| x.0 == tag).map(|x| (x.1.clone(), x.2, x.3))) {
+            Some((draw, w, h)) => {
+                let rgba = draw(i);
+                let mut map = Pixmap::new(w, h);
+                let pre = |v: u8, a: u8| ((v as u16 * a as u16 + 127) / 255) as u8;
+                map.data_mut().iter_mut().zip(rgba.chunks_exact(4)).for_each(|(a, b)| *a = PremulRgba8 { r: pre(b[0], b[3]), g: pre(b[1], b[3]), b: pre(b[2], b[3]), a: b[3] });
+                map.recompute_may_have_transparency();
+                Arc::new(map)
+            }
+            None => Arc::new(Pixmap::new(1, 1)),
+        },
     };
     if let Ok(mut r) = RECENT.lock() {
         r.push_back((key, made.clone()));
