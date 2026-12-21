@@ -1038,7 +1038,7 @@ impl Loader<'_> {
 
     fn alive(&mut self, e: ElementRef, tag: &str, own: &Attrs, place: &str) -> Result<Option<vector::Alive>, String> {
         const SHAPE: [&str; 16] = ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points", "morph"];
-        if let Some((k, _)) = own.iter().find(|(k, v)| v.contains('{') && !SHAPE.contains(&k.as_str()) && !matches!(k.as_str(), "transform" | "opacity" | "stroke-width" | "fill-opacity" | "stroke-opacity")) {
+        if let Some((k, _)) = own.iter().find(|(k, v)| v.contains('{') && !SHAPE.contains(&k.as_str()) && !matches!(k.as_str(), "thick" | "transform" | "opacity" | "stroke-width" | "fill-opacity" | "stroke-opacity")) {
             return Err(format!("{k} can't hold a formula with t. Formulas work in the numbers of a shape, in transform, opacity and stroke-width, and in the words of <text>"));
         }
         if tag == "curve" {
@@ -1046,7 +1046,7 @@ impl Loader<'_> {
             let u: Vec<f64> = own.get("u").map_or("0 1", String::as_str).split_whitespace().filter_map(|v| v.parse().ok()).collect();
             let [from, to] = u[..] else { return Err("<curve u> needs two numbers, like u=\"0 1\"".into()) };
             let steps = own.get("steps").map_or(Ok(80), |v| v.parse::<usize>()).ok().filter(|n| (2..=1000).contains(n)).ok_or("<curve steps> must be from 2 to 1000")?;
-            return Ok(Some(vector::Alive::Curve { x: formula::read(take("x")?, &self.names, true)?, y: formula::read(take("y")?, &self.names, true)?, from, to, steps, close: own.contains_key("close") }));
+            return Ok(Some(vector::Alive::Curve { x: formula::read(take("x")?, &self.names, true)?, y: formula::read(take("y")?, &self.names, true)?, from, to, steps, close: own.contains_key("close"), thick: own.get("thick").map(|v| formula::read(v.trim().trim_start_matches('{').trim_end_matches('}'), &self.names, true)).transpose()? }));
         }
         if let Some(v) = own.get("morph") {
             let start = match own.get("at") {

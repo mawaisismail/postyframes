@@ -1038,6 +1038,20 @@ fn a_film_can_place_its_own_sounds() {
 }
 
 #[test]
+fn a_curve_can_change_its_thickness() {
+    let d = temp("thick");
+    let f = d.join("f.html");
+    let film = |thick: &str| format!(r##"<film width="400" height="400"><style>film {{ background: #ffffff }}</style><scene id="one" duration="1s" style="padding: 0px"><svg viewBox="0 0 400 400" style="position: absolute; left: 0px; top: 0px; width: 400px; height: 400px"><curve u="0 1" x="50 + 300*u" y="200" {thick} fill="#000000"/></svg></scene></film>"##);
+    std::fs::write(&f, film(r#"thick="{120*sin(3.1416*u)}""#)).unwrap();
+    let wide = run(&["glance", f.to_str().unwrap(), "--at", "0.5"]).1;
+    std::fs::write(&f, film(r#"thick="8""#)).unwrap();
+    let thin = run(&["glance", f.to_str().unwrap(), "--at", "0.5"]).1;
+    let used = |t: &str| t.split("% of the frame").next().and_then(|a| a.split_whitespace().last().map(String::from)).and_then(|n| n.parse::<f64>().ok()).unwrap_or(-1.0);
+    assert!(used(&wide) > used(&thin) + 5.0 && used(&thin) > 0.0, "{wide}\n{thin}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_moment_is_told_as_a_text_map() {
     let d = temp("glance");
     let f = d.join("f.html");

@@ -63,6 +63,18 @@ Or copy `skills/postyframes` into your agent's skills folder.
 
 Any MCP client works. An agent with a shell can also use the commands directly.
 
+What an agent gets that it would otherwise need pictures or guesswork for:
+
+- `check film.html` finds mistakes in every frame without rendering: cut-off words, overlaps, empty frames, low contrast.
+- `motion film.html` tells in words what moves, when and how.
+- `glance film.html --at 2.5` is the layout of a moment as a small text map, far cheaper than opening an image.
+- `read film.html` lists every line of words with its time on screen and size, and says which cannot be read.
+- `brief brief.md film.html` checks the film against a written brief: every word, in order, the right shape and length.
+- `schema` is the whole format as about 2,200 characters of JSON. `palette #hex #hex` says which colour can carry words on which ground.
+- `<film feel="calm">` sets how the whole film moves. `<film sound="auto">` places sound effects on the movement. `<film brand="harbor.brand">` starts with a brand's colours, font, name and feel.
+- `<scene src="hook.html"/>` joins scenes written by different agents into one film.
+- `render --light` keeps the whole render under 300 MB of memory, for small machines.
+
 ## Voice
 
 The built-in voice is Kokoro. It runs on your computer and needs [uv](https://docs.astral.sh/uv/). The first use downloads it, which can take a while. Your own recordings need nothing extra.

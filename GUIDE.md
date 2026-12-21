@@ -185,7 +185,7 @@ Inside `<svg>`, any number of a shape, its `transform`, `opacity` and `stroke-wi
 ```
 
 - `<let>` names a value for everything after it. `<repeat>` copies its content, also outside `<svg>`, and the counter works everywhere in it: `style="animation: pop 0.4s {i*0.1}s both"`, `{i+1}`. So you never need a script to write a film.
-- `<curve>` draws a line through x and y while `u` runs (`close` makes it a shape). `morph` changes a path into the next one, several split by `|`. The two shapes can be drawn any way round and with different commands; give each the same number of separate outlines. Use it whenever one thing becomes another, never a cross-fade between two drawings.
+- `<curve>` draws a line through x and y while `u` runs (`close` makes it a shape). `thick="{10 + 80*sin(3.14*u)}"` gives it a thickness that changes along its length, filled with `fill`: a crescent, a flame, a leaf, a tail, a tapering stroke, with no path to work out. `morph` changes a path into the next one, several split by `|`. The two shapes can be drawn any way round and with different commands; give each the same number of separate outlines. Use it whenever one thing becomes another, never a cross-fade between two drawings.
 - `ramp(t, 1, 3)` goes softly from 0 to 1 between second 1 and 3, `line` evenly, `hit` with a bounce. Also `mix(a, b, p)`, `clamp(x, low, high)`, `min`, `max`, `abs`, `sin`, `cos`, `sqrt`, `floor`, `round`, `random(i)`, `noise(t)` (wanders smoothly between -1 and 1; `noise(t, i)` differs for each i), `+ - * / % ^`, `< > == && ||`, `a ? b : c`.
 
 ## Sound

@@ -1,3 +1,5 @@
+- v0.5.15: `<curve thick="{10 + 80*sin(3.14*u)}">` draws a line whose thickness changes along its length, filled: a crescent, a flame, a leaf or a tapering stroke in one line. The README lists what an agent gets.
+
 - v0.5.14: `<film sound="auto">` places sound effects itself, from the movement the engine finds (travel in, grow, appear, slam), never two within 0.4 s. `palette` and `brand` are MCP tools too (16 tools).
 
 - v0.5.13: many agents, one film. `<scene src="hook.html"/>` takes the scenes and styles of another file, so each agent can write its own part and `check` looks at the joined film.

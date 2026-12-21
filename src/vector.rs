@@ -30,7 +30,7 @@ pub struct Group {
 
 pub enum Alive {
     Shape(String, Live),
-    Curve { x: Expr, y: Expr, from: f64, to: f64, steps: usize, close: bool },
+    Curve { x: Expr, y: Expr, from: f64, to: f64, steps: usize, close: bool, thick: Option<Expr> },
     Morph { shapes: Vec<BezPath>, start: f64, each: f64 },
     Text { still: BezPath, words: Option<Words>, at: Option<Live> },
 }
@@ -163,15 +163,22 @@ impl Alive {
     pub fn path(&self, t: f64, slots: &[f64], said: &Now) -> Result<BezPath, String> {
         match self {
             Alive::Shape(tag, live) => shape(tag, &live.at(&Now { t, u: 0.0, slots })),
-            Alive::Curve { x, y, from, to, steps, close } => {
-                let p: Vec<Point> = (0..=*steps)
-                    .map(|i| {
-                        let n = Now { t, u: from + (to - from) * i as f64 / *steps as f64, slots };
-                        let safe = |v: f64| if v.is_finite() { v.clamp(-1e6, 1e6) } else { 0.0 };
-                        Point::new(safe(x.at(&n)), safe(y.at(&n)))
-                    })
-                    .collect();
-                Ok(line(&p, *close))
+            Alive::Curve { x, y, from, to, steps, close, thick } => {
+                let safe = |v: f64| if v.is_finite() { v.clamp(-1e6, 1e6) } else { 0.0 };
+                let now = |i: usize| Now { t, u: from + (to - from) * i as f64 / *steps as f64, slots };
+                let p: Vec<Point> = (0..=*steps).map(|i| Point::new(safe(x.at(&now(i))), safe(y.at(&now(i))))).collect();
+                let Some(thick) = thick else { return Ok(line(&p, *close)) };
+                let (mut left, mut right) = (vec![], vec![]);
+                for i in 0..p.len() {
+                    let d = p[(i + 1).min(p.len() - 1)] - p[i.saturating_sub(1)];
+                    let len = d.hypot();
+                    let n = if len > 1e-9 { vello_cpu::kurbo::Vec2::new(-d.y / len, d.x / len) } else { vello_cpu::kurbo::Vec2::ZERO };
+                    let half = safe(thick.at(&now(i))).max(0.0) / 2.0;
+                    left.push(p[i] + n * half);
+                    right.push(p[i] - n * half);
+                }
+                left.extend(right.into_iter().rev());
+                Ok(line(&left, true))
             }
             Alive::Text { still, words, at } => {
                 let n = Now { t, u: 0.0, slots };
