@@ -1,3 +1,5 @@
+- v0.5.7: `<film feel="calm">` (or `premium`, `snappy`, `playful`, `urgent`) sets how the whole film moves: the easing of every movement that names none, and under `calm` and `premium` a spring or bounce lands without the wobble. `start` takes the feel from the mood line of the brief.
+
 - v0.5.6: `glance film.html --at 2,5` tells the layout of a moment as a small text map (picture, empty space, each line of words with its size), also over MCP. A render runs two encoders at once, not three: about 130 MB less memory for about 0.3 s more on a 14 s full-HD film (`PF_LANES=3` brings the old behaviour back).
 
 - v0.5.5: the ready-made `<ending>` shows the brand name from the first frame of the close and keeps it off the side edges.

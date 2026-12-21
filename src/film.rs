@@ -1935,6 +1935,11 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     let dom = Html::parse_document(&src);
     let pick = |s: &str| Selector::parse(s).map_err(|_| "internal selector".to_string());
     let root = dom.select(&pick("film")?).next().ok_or("there is no <film> element. Start with <film width=\"1080\" height=\"1920\" fps=\"30\">")?;
+    let feel = match root.value().attr("feel") {
+        None => 0,
+        Some(f) => crate::style::FEELS.iter().position(|x| *x == f).ok_or(format!("<film feel=\"{f}\"> is not a feel. Use one of: {}", crate::style::FEELS.join(", ")))? as u8 + 1,
+    };
+    crate::style::FEEL.set(feel);
     let size = |n: &str, d: u32| root.value().attr(n).map_or(Ok(d), |v| v.parse().map_err(|_| format!("<film {n}=\"{v}\"> is not a whole number")));
     let (w, h, fps) = (size("width", 1080)?, size("height", 1920)?, size("fps", 30)?);
     if !(64..=4096).contains(&w) || !(64..=4096).contains(&h) || w % 2 + h % 2 > 0 || !(10..=120).contains(&fps) {

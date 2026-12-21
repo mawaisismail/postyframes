@@ -922,6 +922,22 @@ fn a_first_film_is_written_from_the_brief() {
 }
 
 #[test]
+fn a_feel_sets_how_the_film_moves() {
+    let d = temp("feel");
+    let f = d.join("f.html");
+    let film = |feel: &str| format!(r##"<film width="400" height="400"{feel}><scene duration="2s"><div style="position: absolute; left: 100px; top: 100px; width: 200px; height: 200px; background: #f2a541; animation: pop 1s spring"></div></scene></film>"##);
+    std::fs::write(&f, film("")).unwrap();
+    assert!(run(&["facts", f.to_str().unwrap(), "--at", "0.3"]).1.contains("203×203"));
+    std::fs::write(&f, film(r#" feel="calm""#)).unwrap();
+    let text = run(&["facts", f.to_str().unwrap(), "--at", "0.3"]).1;
+    assert!(text.contains("196×196"), "{text}");
+    std::fs::write(&f, film(r#" feel="wild""#)).unwrap();
+    let (code, text) = run(&["facts", f.to_str().unwrap(), "--at", "0.3"]);
+    assert!(code != 0 && text.contains("is not a feel") && text.contains("calm, premium, snappy, playful, urgent"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_moment_is_told_as_a_text_map() {
     let d = temp("glance");
     let f = d.join("f.html");

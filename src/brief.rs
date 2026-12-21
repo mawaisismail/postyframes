@@ -213,6 +213,21 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
     let shape = line("shape").to_lowercase();
     let sized = shape.split(|c: char| !(c.is_ascii_digit() || c == 'x' || c == '×')).find_map(|w| w.split_once(['x', '×']).and_then(|(a, b)| Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?))));
     let (w, h) = sized.filter(|(a, b)| *a >= 200.0 && *b >= 200.0).unwrap_or(if shape.contains("wide") { (1920.0, 1080.0) } else if shape.contains("square") { (1080.0, 1080.0) } else { (1080.0, 1920.0) });
+    let mood = line("mood").to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| mood.contains(w));
+    let feel = if has(&["calm", "cosy", "cozy", "gentle", "quiet", "soft", "warm", "reassur", "trust", "tidy"]) {
+        " feel=\"calm\""
+    } else if has(&["premium", "elegant", "refined", "luxur", "minimal", "bookish", "crafted"]) {
+        " feel=\"premium\""
+    } else if has(&["playful", "fun", "cheer", "bouncy", "friendly", "lively"]) {
+        " feel=\"playful\""
+    } else if has(&["bold", "energetic", "punchy", "fast", "snappy", "confident", "direct"]) {
+        " feel=\"snappy\""
+    } else if has(&["urgent", "last chance", "hurry"]) {
+        " feel=\"urgent\""
+    } else {
+        ""
+    };
     let long = line("length");
     let dur = long.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter_map(|x| x.parse::<f64>().ok()).find(|x| *x >= 3.0 && *x <= 120.0).unwrap_or(10.0);
     let mut words = quoted(&line("words"));
@@ -258,7 +273,7 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
     let (top, high) = if tall { ((h * 0.085).round(), (h * 0.2).round()) } else { ((h * 0.07).round(), (h * 0.26).round()) };
     let (stage_top, stage_high) = ((top + high + h * 0.03).round(), (h - (top + high + h * 0.03) - edge).round());
     let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
-    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\">\n  <style>\n    film {{ background: #{ground}; color: #{ink}; --accent: #{accent} }}\n    .word {{ position: absolute; left: {edge}px; top: {top}px; width: {}px; height: {high}px; font-weight: 800; line-height: 1; letter-spacing: -0.02em }}\n    #stage {{ position: absolute; left: 0px; top: {stage_top}px; width: {w}px; height: {stage_high}px }}\n  </style>\n  <scene id=\"main\" duration=\"{main:.1}s\" style=\"padding: 0px\">\n    <svg id=\"stage\" viewBox=\"0 0 {w} {stage_high}\">\n    </svg>\n", w - 2.0 * edge);
+    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\"{feel}>\n  <style>\n    film {{ background: #{ground}; color: #{ink}; --accent: #{accent} }}\n    .word {{ position: absolute; left: {edge}px; top: {top}px; width: {}px; height: {high}px; font-weight: 800; line-height: 1; letter-spacing: -0.02em }}\n    #stage {{ position: absolute; left: 0px; top: {stage_top}px; width: {w}px; height: {stage_high}px }}\n  </style>\n  <scene id=\"main\" duration=\"{main:.1}s\" style=\"padding: 0px\">\n    <svg id=\"stage\" viewBox=\"0 0 {w} {stage_high}\">\n    </svg>\n", w - 2.0 * edge);
     let mut plan = String::new();
     let slot = if body.is_empty() { main } else { main / body.len() as f64 };
     for (i, word) in body.iter().enumerate() {

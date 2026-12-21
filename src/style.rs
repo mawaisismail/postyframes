@@ -453,7 +453,27 @@ pub fn transform(v: &str, u: &Units) -> Result<Vec<Tf>, String> {
     Ok(out)
 }
 
+thread_local! {
+    pub static FEEL: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+pub const FEELS: [&str; 5] = ["calm", "premium", "snappy", "playful", "urgent"];
+
+fn plain() -> Ease {
+    match FEEL.get() {
+        1 => Ease::Bezier(0.16, 1.0, 0.3, 1.0),
+        2 => Ease::Bezier(0.2, 0.8, 0.2, 1.0),
+        3 | 5 => Ease::Bezier(0.6, 0.0, 0.1, 1.0),
+        4 => Ease::Bezier(0.34, 1.3, 0.64, 1.0),
+        _ => Ease::Bezier(0.25, 0.1, 0.25, 1.0),
+    }
+}
+
 pub fn ease(s: &str) -> Option<Ease> {
+    let s = match (FEEL.get(), s) {
+        (1 | 2, "spring" | "bounce" | "elastic" | "overshoot") => "soft",
+        _ => s,
+    };
     Some(match s {
         "linear" => Ease::Linear,
         "ease" => Ease::Bezier(0.25, 0.1, 0.25, 1.0),
@@ -484,7 +504,7 @@ fn animation(v: &str) -> Result<Vec<Anim>, String> {
     split_top(v, ',')
         .iter()
         .map(|one| {
-            let mut a = Anim { name: String::new(), dur: 0.0, delay: 0.0, ease: Ease::Bezier(0.25, 0.1, 0.25, 1.0), count: 1.0, alternate: false, reverse: false, before: false, after: false };
+            let mut a = Anim { name: String::new(), dur: 0.0, delay: 0.0, ease: plain(), count: 1.0, alternate: false, reverse: false, before: false, after: false };
             let (mut times, mut eased) = (0, false);
             for w in split_top(one, ' ') {
                 match w.as_str() {
