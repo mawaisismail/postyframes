@@ -136,6 +136,15 @@ pub fn lin(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
+fn roll(c: f32) -> f32 {
+    if c <= 0.75 { c } else { 0.75 + 0.25 * (1.0 - (-(c - 0.75) / 0.25).exp()) }
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let k = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+
 fn srgb(c: f32) -> u8 {
     let c = c.clamp(0.0, 1.0);
     let s = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
@@ -145,6 +154,7 @@ fn srgb(c: f32) -> u8 {
 struct Thing {
     mesh: Mesh,
     rig: Option<crate::model::Rig>,
+    speed: Num,
     pos: Vec<Num>,
     turn: Vec<Num>,
     scale: Vec<Num>,
@@ -164,9 +174,10 @@ pub struct World {
     back: Option<V3>,
     shadows: bool,
     orbit: Option<f64>,
+    spot: Option<f32>,
 }
 
-fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
+fn shape(kind: &str, size: [f32; 3], n: usize, tube: f32, round: f32) -> Result<Mesh, String> {
     let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], mats: vec![Mat::plain([0.8, 0.8, 0.8])], tri_mat: vec![] };
     let [w, h, d] = [size[0] / 2.0, size[1] / 2.0, size[2] / 2.0];
     let quad = |m: &mut Mesh, p: [V3; 4], nn: V3| {
@@ -202,6 +213,53 @@ fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
     let tau = std::f32::consts::TAU;
     let mut caps = None;
     match kind {
+        "box" if round > 0.0 => {
+            let r = round.min(w).min(h).min(d);
+            let half = [w, h, d];
+            let steps = 6usize;
+            let line = |hf: f32| -> Vec<f32> {
+                let mut v = vec![];
+                for k in 0..=steps {
+                    v.push(-hf + r * k as f32 / steps as f32);
+                }
+                if hf > r + 1e-4 {
+                    v.push(0.0);
+                }
+                for k in 0..=steps {
+                    v.push(hf - r + r * k as f32 / steps as f32);
+                }
+                v.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+                v
+            };
+            for axis in 0..3 {
+                for side in [-1.0f32, 1.0] {
+                    let (ua, va) = ((axis + 1) % 3, (axis + 2) % 3);
+                    let (us, vs) = (line(half[ua]), line(half[va]));
+                    let b = m.pos.len() as u32;
+                    for (iv, v) in vs.iter().enumerate() {
+                        for (iu, u) in us.iter().enumerate() {
+                            let mut x = [0.0f32; 3];
+                            x[axis] = side * half[axis];
+                            x[ua] = *u;
+                            x[va] = *v;
+                            let q = [0, 1, 2].map(|i| x[i].clamp(-(half[i] - r), half[i] - r));
+                            let nn = norm(sub(x, q));
+                            m.pos.push(add(q, mul(nn, r)));
+                            m.nor.push(nn);
+                            m.uv.push([iu as f32 / (us.len() - 1) as f32, 1.0 - iv as f32 / (vs.len() - 1) as f32]);
+                        }
+                    }
+                    let k = us.len() as u32;
+                    for iv in 0..vs.len() as u32 - 1 {
+                        for iu in 0..k - 1 {
+                            let a = b + iv * k + iu;
+                            m.tri.push([a, a + 1, a + k + 1]);
+                            m.tri.push([a, a + k + 1, a + k]);
+                        }
+                    }
+                }
+            }
+        }
         "box" => {
             quad(&mut m, [[-w, -h, d], [w, -h, d], [w, h, d], [-w, h, d]], [0.0, 0.0, 1.0]);
             quad(&mut m, [[w, -h, -d], [-w, -h, -d], [-w, h, -d], [w, h, -d]], [0.0, 0.0, -1.0]);
@@ -211,6 +269,33 @@ fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
             quad(&mut m, [[-w, -h, -d], [w, -h, -d], [w, -h, d], [-w, -h, d]], [0.0, -1.0, 0.0]);
         }
         "plane" => quad(&mut m, [[-w, 0.0, d], [w, 0.0, d], [w, 0.0, -d], [-w, 0.0, -d]], [0.0, 1.0, 0.0]),
+        "wedge" | "pyramid" => {
+            let face = |m: &mut Mesh, p: &[V3]| {
+                let n = norm(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+                let b = m.pos.len() as u32;
+                for (i, q) in p.iter().enumerate() {
+                    m.pos.push(*q);
+                    m.nor.push(n);
+                    m.uv.push([(i == 1 || i == 2) as u8 as f32, (i < 2) as u8 as f32]);
+                }
+                for k in 1..p.len() as u32 - 1 {
+                    m.tri.push([b, b + k, b + k + 1]);
+                }
+            };
+            face(&mut m, &[[-w, -h, -d], [w, -h, -d], [w, -h, d], [-w, -h, d]]);
+            if kind == "wedge" {
+                face(&mut m, &[[-w, -h, d], [w, -h, d], [w, h, 0.0], [-w, h, 0.0]]);
+                face(&mut m, &[[w, -h, -d], [-w, -h, -d], [-w, h, 0.0], [w, h, 0.0]]);
+                face(&mut m, &[[w, -h, d], [w, -h, -d], [w, h, 0.0]]);
+                face(&mut m, &[[-w, -h, -d], [-w, -h, d], [-w, h, 0.0]]);
+            } else {
+                let top = [0.0, h, 0.0];
+                face(&mut m, &[[-w, -h, d], [w, -h, d], top]);
+                face(&mut m, &[[w, -h, d], [w, -h, -d], top]);
+                face(&mut m, &[[w, -h, -d], [-w, -h, -d], top]);
+                face(&mut m, &[[-w, -h, -d], [-w, -h, d], top]);
+            }
+        }
         "sphere" => ring(&mut m, n / 2, &|u, v| {
             let (a, b) = (u * tau, v * std::f32::consts::PI);
             let q = [-a.sin() * b.sin(), b.cos(), -a.cos() * b.sin()];
@@ -218,7 +303,8 @@ fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
         }),
         "torus" => ring(&mut m, n, &|u, v| {
             let (a, b) = (u * tau, v * tau);
-            let (big, small) = (w * 0.7, w * 0.3);
+            let small = w * tube;
+            let big = w - small;
             let c = [-a.sin(), 0.0, -a.cos()];
             let q = [c[0] * b.cos(), b.sin(), c[2] * b.cos()];
             ([c[0] * big + q[0] * small, q[1] * small, c[2] * big + q[2] * small], q)
@@ -253,7 +339,7 @@ fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
             }
             caps = Some(side);
         }
-        _ => return Err(format!("shape=\"{kind}\" is not known. Use box, sphere, cylinder, cone, torus or plane")),
+        _ => return Err(format!("shape=\"{kind}\" is not known. Use box, sphere, cylinder, cone, torus, wedge, pyramid or plane")),
     }
     m.tri_mat = vec![0; m.tri.len()];
     if let Some(k) = caps {
@@ -273,6 +359,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
         let g = |k: &str| c.value().attr(k);
         let place = format!("<{tag}>");
         let mut rig = None;
+        let mut speed = Num::Still(1.0);
         let mut mesh = match tag {
             "mesh" => {
                 let size: Vec<f32> = g("size").unwrap_or("1").split_whitespace().filter_map(|v| v.parse().ok()).collect();
@@ -284,15 +371,17 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
                 };
                 let kind = g("shape").unwrap_or("box");
                 let detail = g("detail").and_then(|v| v.parse().ok()).unwrap_or(48usize).clamp(8, 256);
-                shape(kind, size, detail).map_err(|x| format!("{place} {x}"))?
+                let tube = g("tube").map(|v| v.parse::<f32>().map_err(|_| format!("{place} tube=\"{v}\" is how thick a ring is next to its size, from 0.02 to 0.5, like tube=\"0.08\""))).transpose()?.unwrap_or(0.3).clamp(0.01, 0.5);
+                let round = g("round").map(|v| v.parse::<f32>().map_err(|_| format!("{place} round=\"{v}\" is how round a box's edges are in units, like round=\"0.08\""))).transpose()?.unwrap_or(0.0).max(0.0);
+                shape(kind, size, detail, tube, round).map_err(|x| format!("{place} {x}"))?
             }
             "model" => {
                 let src = g("src").ok_or(format!("{place} needs src=\"file.glb\""))?;
                 if src.contains("://") {
                     return Err(format!("{place} src must be a local .glb or .gltf file"));
                 }
-                let speed = g("speed").map(|v| v.parse::<f32>().map_err(|_| format!("{place} speed=\"{v}\" is a number, like speed=\"1.5\""))).transpose()?.unwrap_or(1.0);
-                let (m, r) = crate::model::load(dir, src, g("play"), speed).map_err(|m| format!("{place} {m}"))?;
+                speed = nums(g("speed").unwrap_or("1"), 1, 1.0).map_err(|m| format!("{place} speed: {m}"))?.remove(0);
+                let (m, r) = crate::model::load(dir, src, g("play")).map_err(|m| format!("{place} {m}"))?;
                 rig = r;
                 m
             }
@@ -345,7 +434,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
             None if tag == "mesh" => Some(0.35),
             None => None,
         };
-        things.push(Thing { mesh, rig, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), show });
+        things.push(Thing { mesh, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), show });
     }
     if things.is_empty() {
         return Err("<world> is empty. Put shapes in it: <mesh shape=\"box\" color=\"#e4572e\" turn=\"0 {t*40} 0\"/>".into());
@@ -364,6 +453,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
             Some(v) => Some(colour(v)?),
         },
         shadows: a("shadows") != Some("off"),
+        spot: a("spot").map(|v| v.parse::<f32>().map_err(|_| format!("spot=\"{v}\" is the size of the pool of light around the look point, in units, like spot=\"3\""))).transpose()?.map(|v| v.max(0.1)),
         orbit: a("orbit").map(|v| v.trim_end_matches('s').parse::<f64>().map_err(|_| format!("orbit=\"{v}\" is the time of one turn, like orbit=\"12s\""))).transpose()?,
     })
 }
@@ -396,7 +486,15 @@ impl World {
             let turn: V3 = [0, 1, 2].map(|i| th.turn[i].at(t));
             let sc: V3 = [0, 1, 2].map(|i| th.scale[i].at(t));
             let m = &th.mesh;
-            let posed = th.rig.as_ref().map(|r| r.pose(t));
+            let clock = |x: f64| match &th.speed {
+                Num::Still(v) => x * *v as f64,
+                live => {
+                    let n = (x * 120.0).ceil().max(1.0) as usize;
+                    let dt = x / n as f64;
+                    (0..n).map(|i| live.at((i as f64 + 0.5) * dt) as f64 * dt).sum()
+                }
+            };
+            let posed = th.rig.as_ref().map(|r| r.pose(t, &clock));
             let (bp, bn) = posed.as_ref().map_or((&m.pos, &m.nor), |x| (&x.0, &x.1));
             let p: Vec<V3> = bp.iter().map(|v| add(turned([v[0] * sc[0], v[1] * sc[1], v[2] * sc[2]], turn), pos)).collect();
             let inv = [1.0 / sc[0].max(1e-6), 1.0 / sc[1].max(1e-6), 1.0 / sc[2].max(1e-6)];
@@ -471,86 +569,110 @@ impl World {
             }
         }
         subs.sort_by(|a, b| a.clear.cmp(&b.clear).then(if a.clear { b.far.total_cmp(&a.far) } else { std::cmp::Ordering::Equal }));
+        debug_assert!(ss == 2);
+        let shade = |sb: &Sub, k: [f32; 3]| -> ([f32; 3], [f32; 3], f32) {
+            let th = &self.things[sb.who];
+            let mat = &th.mesh.mats[(sb.mat as usize).min(th.mesh.mats.len() - 1)];
+            let uv = [0, 1].map(|c| sb.uvs[0][c] * k[0] + sb.uvs[1][c] * k[1] + sb.uvs[2][c] * k[2]);
+            let mix3 = |a: [V3; 3]| [0, 1, 2].map(|c| a[0][c] * k[0] + a[1][c] * k[1] + a[2][c] * k[2]);
+            let wp = mix3(sb.wps);
+            let n = norm(mix3(sb.nns));
+            let view = norm(sub(eye, wp));
+            let n = if dot(n, view) < 0.0 { mul(n, -1.0) } else { n };
+            let base = mat.texture.as_ref().map_or(mat.color, |x| x.at(uv));
+            let shine = th.shine.unwrap_or((1.0 - mat.rough) * 0.9);
+            let metal = mat.metal;
+            let lit = shadow.as_ref().map_or(1.0, |s| s.light(wp, n));
+            let diff = dot(n, self.sun).max(0.0) * lit;
+            let hemi = n[1] * 0.5 + 0.5;
+            let amb = [0, 1, 2].map(|c| self.ground[c] + (self.sky[c] - self.ground[c]) * hemi);
+            let half = norm(add(self.sun, view));
+            let spec = dot(n, half).max(0.0).powf(8.0 + 120.0 * shine) * shine * 0.6 * lit;
+            let facing = dot(n, view).max(0.0);
+            let rim = (1.0 - facing).powi(3) * 0.12;
+            let pool = self.spot.map_or(1.0, |r| {
+                let dx = wp[0] - look[0];
+                let dz = wp[2] - look[2];
+                let d = (dx * dx + dz * dz).sqrt();
+                let k = ((d - r) / (0.8 * r)).clamp(0.0, 1.0);
+                1.0 - k * k * (3.0 - 2.0 * k)
+            });
+            let diff = diff * pool;
+            let amb = amb.map(|a| a * (0.1 + 0.9 * pool) * if self.spot.is_some() { 0.35 + 0.65 * lit } else { 1.0 });
+            let col = if metal > 0.0 || shine > 0.55 {
+                let bounce = sub(mul(n, 2.0 * dot(n, view)), view);
+                let env = self.studio(bounce, shine);
+                let coat = if metal > 0.0 { 0.0 } else { (0.04 + 0.96 * (1.0 - facing).powi(5)) * (shine - 0.55) * 2.0 };
+                [0, 1, 2].map(|c| {
+                    let plain = base[c] * (amb[c] * 0.42 + diff * 0.95);
+                    let shiny = base[c] * (env[c] * 1.1 * (0.35 + 0.65 * pool) + diff * 0.1);
+                    plain + (shiny - plain) * metal + env[c] * coat + rim * amb[c]
+                })
+            } else {
+                [0, 1, 2].map(|c| base[c] * (amb[c] * 0.42 + diff * 0.95) + rim * amb[c])
+            };
+            let gloss = [0, 1, 2].map(|c| spec * (1.0 + (base[c] - 1.0) * metal));
+            (col, gloss, facing)
+        };
+        let alpha_at = |sb: &Sub, k: [f32; 3]| -> Option<f32> {
+            let th = &self.things[sb.who];
+            let mat = &th.mesh.mats[(sb.mat as usize).min(th.mesh.mats.len() - 1)];
+            let a = match &mat.texture {
+                Some(x) if x.a.is_some() => mat.alpha * x.alpha([0, 1].map(|c| sb.uvs[0][c] * k[0] + sb.uvs[1][c] * k[1] + sb.uvs[2][c] * k[2])),
+                _ => mat.alpha,
+            };
+            match mat.cut {
+                Some(c) if a < c => None,
+                Some(_) => Some(1.0),
+                None => Some(a),
+            }
+        };
         let band = 32usize;
         let mut out = vec![0u8; w * h * 4];
         let mut z = vec![f32::MAX; bw * band * ss];
         let mut px: Vec<[f32; 4]> = vec![[0.0; 4]; bw * band * ss];
+        let mut vis: Vec<(u32, [f32; 3])> = vec![(u32::MAX, [0.0; 3]); bw * band * ss];
         for b0 in (0..h).step_by(band) {
             let b1 = (b0 + band).min(h);
             let (sy0, sy1) = (b0 * ss, b1 * ss);
             z.fill(f32::MAX);
             px.fill([0.0; 4]);
-            for sb in subs.iter().filter(|q| q.high >= sy0 as f32 && q.low <= sy1 as f32) {
-                let scr = sb.scr;
-                let area = sb.area;
-                let x0 = scr.iter().map(|s| s[0]).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
-                let x1 = (scr.iter().map(|s| s[0]).fold(f32::MIN, f32::max).ceil() as isize).min(bw as isize - 1);
-                let y0 = (sb.low.floor().max(0.0) as usize).max(sy0);
-                let y1 = (sb.high.ceil() as isize).min(sy1 as isize - 1);
-                if x1 < 0 || y1 < y0 as isize {
-                    continue;
-                }
-                let th = &self.things[sb.who];
-                for y in y0..=y1 as usize {
-                    for x in x0..=x1 as usize {
-                        let (qx, qy) = (x as f32 + 0.5, y as f32 + 0.5);
-                        let e = |a: [f32; 3], b: [f32; 3]| (b[0] - a[0]) * (qy - a[1]) - (b[1] - a[1]) * (qx - a[0]);
-                        let (w0, w1, w2) = (e(scr[1], scr[2]) / area, e(scr[2], scr[0]) / area, e(scr[0], scr[1]) / area);
-                        if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
-                            continue;
-                        }
-                        let iz = [w0 / scr[0][2], w1 / scr[1][2], w2 / scr[2][2]];
-                        let sum = iz[0] + iz[1] + iz[2];
-                        let depth = 1.0 / sum;
-                        let i = (y - sy0) * bw + x;
-                        if depth >= z[i] {
-                            continue;
-                        }
-                        let k = iz.map(|v| v / sum);
-                        let uv = [0, 1].map(|c| sb.uvs[0][c] * k[0] + sb.uvs[1][c] * k[1] + sb.uvs[2][c] * k[2]);
-                        let mat = &th.mesh.mats[(sb.mat as usize).min(th.mesh.mats.len() - 1)];
-                        let mut alpha = mat.alpha * mat.texture.as_ref().map_or(1.0, |x| x.alpha(uv));
-                        if let Some(c) = mat.cut {
-                            if alpha < c {
+            vis.fill((u32::MAX, [0.0; 3]));
+            for clear in [false, true] {
+                for (si, sb) in subs.iter().enumerate().filter(|(_, q)| q.clear == clear && q.high >= sy0 as f32 && q.low <= sy1 as f32) {
+                    let scr = sb.scr;
+                    let area = sb.area;
+                    let x0 = scr.iter().map(|s| s[0]).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
+                    let x1 = (scr.iter().map(|s| s[0]).fold(f32::MIN, f32::max).ceil() as isize).min(bw as isize - 1);
+                    let y0 = (sb.low.floor().max(0.0) as usize).max(sy0);
+                    let y1 = (sb.high.ceil() as isize).min(sy1 as isize - 1);
+                    if x1 < 0 || y1 < y0 as isize {
+                        continue;
+                    }
+                    for y in y0..=y1 as usize {
+                        for x in x0..=x1 as usize {
+                            let (qx, qy) = (x as f32 + 0.5, y as f32 + 0.5);
+                            let e = |a: [f32; 3], b: [f32; 3]| (b[0] - a[0]) * (qy - a[1]) - (b[1] - a[1]) * (qx - a[0]);
+                            let (w0, w1, w2) = (e(scr[1], scr[2]) / area, e(scr[2], scr[0]) / area, e(scr[0], scr[1]) / area);
+                            if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
                                 continue;
                             }
-                            alpha = 1.0;
-                        }
-                        if !sb.clear {
-                            z[i] = depth;
-                            alpha = 1.0;
-                        }
-                        let mix3 = |a: [V3; 3]| [0, 1, 2].map(|c| a[0][c] * k[0] + a[1][c] * k[1] + a[2][c] * k[2]);
-                        let wp = mix3(sb.wps);
-                        let n = norm(mix3(sb.nns));
-                        let view = norm(sub(eye, wp));
-                        let n = if dot(n, view) < 0.0 { mul(n, -1.0) } else { n };
-                        let base = mat.texture.as_ref().map_or(mat.color, |x| x.at(uv));
-                        let shine = th.shine.unwrap_or((1.0 - mat.rough) * 0.9);
-                        let metal = mat.metal;
-                        let lit = shadow.as_ref().map_or(1.0, |s| s.light(wp, n));
-                        let diff = dot(n, self.sun).max(0.0) * lit;
-                        let hemi = n[1] * 0.5 + 0.5;
-                        let amb = [0, 1, 2].map(|c| self.ground[c] + (self.sky[c] - self.ground[c]) * hemi);
-                        let half = norm(add(self.sun, view));
-                        let spec = dot(n, half).max(0.0).powf(8.0 + 120.0 * shine) * shine * 0.6 * lit;
-                        let rim = (1.0 - dot(n, view).max(0.0)).powi(3) * 0.12;
-                        let bounce = sub(mul(n, 2.0 * dot(n, view)), view);
-                        let soft = 0.03 + (1.0 - shine) * 0.45;
-                        let hz = ((bounce[1] + soft) / (2.0 * soft)).clamp(0.0, 1.0);
-                        let hz = hz * hz * (3.0 - 2.0 * hz);
-                        let lamp = dot(bounce, self.sun).max(0.0).powf(4.0 + 60.0 * shine) * 2.2;
-                        let env = [0, 1, 2].map(|c| self.ground[c] * 0.35 + (self.sky[c] * (0.75 + 0.5 * bounce[1].max(0.0)) - self.ground[c] * 0.35) * hz + lamp);
-                        let col = [0, 1, 2].map(|c| {
-                            let plain = base[c] * (amb[c] * 0.42 + diff * 0.95);
-                            let shiny = base[c] * (env[c] * 1.05 + diff * 0.15);
-                            plain + (shiny - plain) * metal + rim * amb[c]
-                        });
-                        let gloss = [0, 1, 2].map(|c| spec * (1.0 + (base[c] - 1.0) * metal));
-                        if alpha >= 1.0 {
-                            px[i] = [col[0] + gloss[0], col[1] + gloss[1], col[2] + gloss[2], 1.0];
-                        } else {
-                            let a = alpha + (1.0 - alpha) * (1.0 - dot(n, view).max(0.0)).powi(3) * 0.5;
+                            let iz = [w0 / scr[0][2], w1 / scr[1][2], w2 / scr[2][2]];
+                            let sum = iz[0] + iz[1] + iz[2];
+                            let depth = 1.0 / sum;
+                            let i = (y - sy0) * bw + x;
+                            if depth >= z[i] {
+                                continue;
+                            }
+                            let k = iz.map(|v| v / sum);
+                            let Some(alpha) = alpha_at(sb, k) else { continue };
+                            if !clear {
+                                z[i] = depth;
+                                vis[i] = (si as u32, k);
+                                continue;
+                            }
+                            let (col, gloss, facing) = shade(sb, k);
+                            let a = alpha + (1.0 - alpha) * (1.0 - facing).powi(3) * 0.5;
                             let mut d = px[i];
                             if d[3] == 0.0 {
                                 if let Some(b) = self.back {
@@ -559,6 +681,38 @@ impl World {
                             }
                             let oa = a + d[3] * (1.0 - a);
                             px[i] = [0, 1, 2, 3].map(|c| if c == 3 { oa } else { (col[c] * a + d[c] * d[3] * (1.0 - a)) / oa.max(1e-6) + gloss[c] });
+                        }
+                    }
+                }
+                if clear {
+                    continue;
+                }
+                for y in b0..b1 {
+                    for x in 0..w {
+                        let spots: [usize; 4] = [0, 1, 2, 3].map(|s| ((y - b0) * ss + s / 2) * bw + x * ss + s % 2);
+                        let mut done = [false; 4];
+                        for a in 0..4 {
+                            if done[a] || vis[spots[a]].0 == u32::MAX {
+                                continue;
+                            }
+                            let id = vis[spots[a]].0;
+                            let mut k = [0.0f32; 3];
+                            let mut n = 0.0;
+                            for b in a..4 {
+                                if vis[spots[b]].0 == id {
+                                    done[b] = true;
+                                    let kb = vis[spots[b]].1;
+                                    k = [k[0] + kb[0], k[1] + kb[1], k[2] + kb[2]];
+                                    n += 1.0;
+                                }
+                            }
+                            let (col, gloss, _) = shade(&subs[id as usize], k.map(|v| v / n));
+                            let c = [col[0] + gloss[0], col[1] + gloss[1], col[2] + gloss[2], 1.0];
+                            for b in a..4 {
+                                if vis[spots[b]].0 == id {
+                                    px[spots[b]] = c;
+                                }
+                            }
                         }
                     }
                 }
@@ -577,7 +731,7 @@ impl World {
                     let a = acc[3] / n;
                     let o = (y * w + x) * 4;
                     for c in 0..3 {
-                        out[o + c] = if a > 0.0 { srgb(acc[c] / n / a) } else { 0 };
+                        out[o + c] = if a > 0.0 { srgb(roll(acc[c] / n / a)) } else { 0 };
                     }
                     out[o + 3] = (a * 255.0 + 0.5) as u8;
                 }
@@ -586,26 +740,55 @@ impl World {
         out
     }
 
-    pub fn render(&self, dir: &Path, frames: usize, fps: f64, w: usize, h: usize) -> Result<(), String> {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        let boxes: Vec<String> = (0..frames).into_par_iter().map(|i| -> Result<String, String> {
-            let rgba = self.frame(i as f64 / fps, w, h);
-            let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
-            for y in 0..h {
-                for x in 0..w {
-                    if rgba[(y * w + x) * 4 + 3] > 24 {
-                        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
-                    }
-                }
-            }
-            let line = if x1 > x0 { format!("{x0} {y0} {x1} {y1}") } else { "0 0 0 0".into() };
-            let file = std::fs::File::create(dir.join(format!("{:06}.png", i + 1))).map_err(|e| e.to_string())?;
-            let png = image::codecs::png::PngEncoder::new_with_quality(std::io::BufWriter::new(file), image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Sub);
-            image::ImageEncoder::write_image(png, &rgba, w as u32, h as u32, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())?;
-            Ok(line)
-        }).collect::<Result<_, _>>()?;
-        std::fs::write(dir.join("boxes"), boxes.join("\n")).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join("done"), b"").map_err(|e| e.to_string())
+    fn studio(&self, r: V3, shine: f32) -> [f32; 3] {
+        let blur = (1.0 - shine).clamp(0.0, 1.0);
+        let up = r[1];
+        let horizon = smooth(-0.04 - 0.2 * blur, 0.1 + 0.2 * blur, up);
+        let key = norm([self.sun[0], self.sun[1].max(0.2) + 0.25, self.sun[2]]);
+        let side = norm([-self.sun[0] - 0.4 * self.sun[2], 0.3, -self.sun[2] + 0.4 * self.sun[0]]);
+        let soft = 0.04 + 0.25 * blur;
+        let k1 = smooth(0.9 - soft, 0.95, dot(r, key)) * 3.2;
+        let k2 = smooth(0.93 - soft, 0.97, dot(r, side)) * 1.6;
+        let strip = (-((up - 0.5) / (0.05 + 0.2 * blur)).powi(2)).exp() * smooth(0.75, 0.35, r[0].abs()) * 1.2;
+        let lift = 0.12 + 0.5 * up.max(0.0).powf(0.7);
+        [0, 1, 2].map(|c| {
+            let low = self.ground[c] * 0.12;
+            let high = self.sky[c] * lift;
+            low + (high - low) * horizon + self.sky[c] * (k1 + k2 + strip) * horizon.max(0.15)
+        })
+    }
+
+    pub fn outline(&self, t: f64, w: usize, h: usize) -> [u16; 4] {
+        let tris = self.placed(t);
+        let mut eye: V3 = [0, 1, 2].map(|i| self.camera[i].at(t));
+        let look: V3 = [0, 1, 2].map(|i| self.look[i].at(t));
+        if let Some(o) = self.orbit {
+            let a = (t / o * std::f64::consts::TAU) as f32;
+            let r = ((eye[0] - look[0]).powi(2) + (eye[2] - look[2]).powi(2)).sqrt();
+            let a0 = (eye[0] - look[0]).atan2(eye[2] - look[2]);
+            eye = [look[0] + r * (a0 + a).sin(), eye[1], look[2] + r * (a0 + a).cos()];
+        }
+        let fwd = norm(sub(look, eye));
+        let right = norm(cross(fwd, [0.0, 1.0, 0.0]));
+        let up = cross(right, fwd);
+        let f = 1.0 / (self.fov.at(t).clamp(5.0, 150.0).to_radians() / 2.0).tan();
+        let aspect = w as f32 / h as f32;
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for p in tris.iter().flat_map(|t| t.p.iter()) {
+            let d = sub(*p, eye);
+            let z = dot(d, fwd);
+            let (sx, sy) = if z > 0.05 {
+                ((dot(d, right) * f / aspect / z + 1.0) * 0.5 * w as f32, (1.0 - dot(d, up) * f / z) * 0.5 * h as f32)
+            } else {
+                (if dot(d, right) < 0.0 { f32::MIN } else { f32::MAX }, if dot(d, up) > 0.0 { f32::MIN } else { f32::MAX })
+            };
+            (x0, y0, x1, y1) = (x0.min(sx), y0.min(sy), x1.max(sx), y1.max(sy));
+        }
+        if x1 <= x0 || y1 <= y0 {
+            return [0; 4];
+        }
+        let c = |v: f32, m: usize| v.clamp(0.0, m as f32) as u16;
+        [c(x0, w), c(y0, h), c(x1.ceil(), w), c(y1.ceil(), h)]
     }
 }
 
@@ -714,13 +897,6 @@ pub fn folder(cache: &Path, tag: u64) -> PathBuf {
     cache.join("clips").join(format!("w{tag:016x}"))
 }
 
-pub fn boxes(dir: &Path) -> Option<std::sync::Arc<Vec<[u16; 4]>>> {
-    let text = std::fs::read_to_string(dir.join("boxes")).ok()?;
-    Some(std::sync::Arc::new(text.lines().map(|l| {
-        let n: Vec<u16> = l.split_whitespace().filter_map(|v| v.parse().ok()).collect();
-        [0, 1, 2, 3].map(|i| n.get(i).copied().unwrap_or(0))
-    }).collect()))
-}
 
 fn ring_area(r: &[[f64; 2]]) -> f64 {
     (0..r.len()).map(|i| {
@@ -843,4 +1019,8 @@ pub fn extrude(path: &vello_cpu::kurbo::BezPath, size: f32, depth: f32) -> Resul
         }
     }
     Ok(m)
+}
+
+pub fn outlines(world: &World, frames: usize, fps: f64, w: usize, h: usize) -> Vec<[u16; 4]> {
+    (0..frames).into_par_iter().map(|i| world.outline(i as f64 / fps, w, h)).collect()
 }

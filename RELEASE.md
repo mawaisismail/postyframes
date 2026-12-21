@@ -1,3 +1,5 @@
+- v0.9.5: better looking 3D after a blind round where it lost on design: studio reflections for metal and gloss, highlights that roll off instead of flattening, `spot` for a pool of light with real shadows, `round` box edges, thin rings (`tube`), `wedge` and `pyramid`, animation lists with crossfades (`play="Run, Walk 6.5s"`) and formula `speed`. 3D frames are now drawn only when needed: a still of a 3D film takes a quarter of a second instead of many seconds. Fixed: a `<` or `>` inside a formula no longer drops the next element.
+
 - v0.9.4: solid 3D text in a world (`<text depth edge>`, any font of the film, letters with holes filled right) and pictures wrapped on shapes (`texture="label.png"`: a can's label, a box's sides), facing the camera the right way round.
 
 - v0.9.3: `<script src="d3.min.js">` loads a JavaScript library saved next to the film, so films can use d3 and other libraries that compute (charts, shapes, easings). Files outside the film folder and web addresses are refused.

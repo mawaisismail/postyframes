@@ -783,28 +783,18 @@ impl Loader<'_> {
         let cache = self.dir.join(".postyframes");
         let tag = crate::world::tag(&e.html(), w, h, fps, frames);
         let dir = crate::world::folder(&cache, tag);
-        if cfg!(target_arch = "wasm32") {
-            return match crate::world::read(e, self.dir, &texts) {
-                Ok(world) => {
-                    let world = std::sync::Arc::new(world);
-                    crate::clip::live(tag, w as u16, h as u16, std::sync::Arc::new(move |i| world.frame(i as f64 / fps, w, h)));
-                    Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, boxes: None })
-                }
-                Err(m) => {
-                    self.fail("world", place, m);
-                    None
-                }
-            };
-        }
-        if !dir.join("done").exists() {
-            let made = crate::world::read(e, self.dir, &texts).and_then(|world| world.render(&dir, frames, fps, w, h));
-            if let Err(m) = made {
+        match crate::world::read(e, self.dir, &texts) {
+            Ok(world) => {
+                let world = std::sync::Arc::new(world);
+                let boxes: Vec<[u16; 4]> = crate::world::outlines(&world, frames, fps, w, h);
+                crate::clip::live(tag, w as u16, h as u16, std::sync::Arc::new(move |i| world.frame(i as f64 / fps, w, h)));
+                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, boxes: Some(std::sync::Arc::new(boxes)) })
+            }
+            Err(m) => {
                 self.fail("world", place, m);
-                return None;
+                None
             }
         }
-        let boxes = crate::world::boxes(&dir);
-        Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, boxes })
     }
 
     fn clip(&mut self, e: ElementRef, place: &str, moving: bool) -> Option<Clip> {
@@ -1915,19 +1905,57 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
 }
 
 fn close_tags(src: &str) -> String {
+    let b = src.as_bytes();
     let mut out = String::with_capacity(src.len() + 64);
-    let mut rest = src;
-    while let Some(i) = rest.find("/>") {
-        let head = &rest[..i];
-        let tag = head.rfind('<').map(|a| &head[a + 1..]).filter(|t| t.starts_with(|c: char| c.is_ascii_alphabetic()) && !t.contains('>') && t.matches('"').count() % 2 == 0).and_then(|t| t.split(|c: char| c.is_whitespace()).next());
-        out.push_str(head);
-        match tag {
-            Some(t) if !matches!(t, "img" | "br") => out += &format!("></{t}>"),
-            _ => out.push_str("/>"),
+    let mut done = 0;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
         }
-        rest = &rest[i + 2..];
+        if src[i..].starts_with("<!--") {
+            i = src[i..].find("-->").map_or(b.len(), |e| i + e + 3);
+            continue;
+        }
+        if !b.get(i + 1).is_some_and(|c| c.is_ascii_alphabetic()) {
+            i += 1;
+            continue;
+        }
+        let name_end = (i + 1..b.len()).find(|&k| !(b[k].is_ascii_alphanumeric() || b[k] == b'-' || b[k] == b'_' || b[k] == b':')).unwrap_or(b.len());
+        let name = &src[i + 1..name_end];
+        let mut k = name_end;
+        let mut quote = 0u8;
+        while k < b.len() {
+            let c = b[k];
+            if quote != 0 {
+                if c == quote {
+                    quote = 0;
+                }
+            } else if c == b'"' || c == b'\'' {
+                quote = c;
+            } else if c == b'>' {
+                break;
+            }
+            k += 1;
+        }
+        if k >= b.len() {
+            break;
+        }
+        let selfclosed = k > name_end && b[k - 1] == b'/';
+        if selfclosed && !matches!(name, "img" | "br") {
+            out.push_str(&src[done..k - 1]);
+            out.push_str(&format!("></{name}>"));
+            done = k + 1;
+        }
+        i = k + 1;
+        if matches!(name.to_ascii_lowercase().as_str(), "script" | "style") && !selfclosed {
+            let close = format!("</{name}");
+            i = src[i..].find(&close).map_or(b.len(), |e| i + e);
+        }
     }
-    out + rest
+    out.push_str(&src[done..]);
+    out
 }
 
 fn reshape(src: &str, size: Option<(u32, u32)>) -> String {

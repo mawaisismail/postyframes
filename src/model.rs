@@ -89,8 +89,7 @@ pub struct Rig {
     order: Vec<usize>,
     prims: Vec<Prim>,
     skins: Vec<Skin>,
-    play: Option<Anim>,
-    speed: f32,
+    play: Vec<(Anim, f64)>,
     fit: (V3, f32),
 }
 
@@ -138,22 +137,54 @@ fn sample(c: &Chan, t: f32) -> Vec<f32> {
 }
 
 impl Rig {
-    fn raw(&self, t: f32) -> (Vec<V3>, Vec<V3>) {
+    fn locals(&self, a: &Anim, tt: f64) -> Vec<(V3, [f32; 4], V3, Vec<f32>)> {
         let mut local: Vec<(V3, [f32; 4], V3, Vec<f32>)> = self.nodes.iter().map(|n| (n.t, n.r, n.s, n.w.clone())).collect();
-        if let Some(a) = &self.play {
-            let tt = if a.length > 0.0 { (t * self.speed).rem_euclid(a.length) } else { 0.0 };
-            for c in &a.chans {
-                let v = sample(c, tt);
-                let l = &mut local[c.node];
-                match c.prop {
-                    Prop::T if v.len() == 3 => l.0 = [v[0], v[1], v[2]],
-                    Prop::R if v.len() == 4 => l.1 = [v[0], v[1], v[2], v[3]],
-                    Prop::S if v.len() == 3 => l.2 = [v[0], v[1], v[2]],
-                    Prop::W => l.3 = v,
-                    _ => {}
-                }
+        let tt = if a.length > 0.0 { (tt as f32).rem_euclid(a.length) } else { 0.0 };
+        for c in &a.chans {
+            let v = sample(c, tt);
+            let l = &mut local[c.node];
+            match c.prop {
+                Prop::T if v.len() == 3 => l.0 = [v[0], v[1], v[2]],
+                Prop::R if v.len() == 4 => l.1 = [v[0], v[1], v[2], v[3]],
+                Prop::S if v.len() == 3 => l.2 = [v[0], v[1], v[2]],
+                Prop::W => l.3 = v,
+                _ => {}
             }
         }
+        local
+    }
+
+    fn raw(&self, t: f64, clock: &dyn Fn(f64) -> f64) -> (Vec<V3>, Vec<V3>) {
+        let fade = 0.4;
+        let now = self.play.iter().rposition(|p| p.1 <= t).unwrap_or(0);
+        let local: Vec<(V3, [f32; 4], V3, Vec<f32>)> = match self.play.get(now) {
+            None => self.nodes.iter().map(|n| (n.t, n.r, n.s, n.w.clone())).collect(),
+            Some((a, start)) => {
+                let here = self.locals(a, clock(t) - clock(*start));
+                match (now.checked_sub(1).and_then(|k| self.play.get(k)), t - start) {
+                    (Some((b, from)), gone) if gone < fade => {
+                        let was = self.locals(b, clock(t) - clock(*from));
+                        let k = (gone / fade) as f32;
+                        let k = k * k * (3.0 - 2.0 * k);
+                        let mix = |x: V3, y: V3| [0, 1, 2].map(|i| x[i] + (y[i] - x[i]) * k);
+                        was.into_iter()
+                            .zip(here)
+                            .map(|(p, q)| {
+                                let sign = if (0..4).map(|i| p.1[i] * q.1[i]).sum::<f32>() < 0.0 { -1.0 } else { 1.0 };
+                                let r = [0, 1, 2, 3].map(|i| p.1[i] + (sign * q.1[i] - p.1[i]) * k);
+                                let l = r.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-9);
+                                let w = (0..p.3.len().max(q.3.len())).map(|i| {
+                                    let (a, b) = (p.3.get(i).copied().unwrap_or(0.0), q.3.get(i).copied().unwrap_or(0.0));
+                                    a + (b - a) * k
+                                }).collect();
+                                (mix(p.0, q.0), r.map(|v| v / l), mix(p.2, q.2), w)
+                            })
+                            .collect()
+                    }
+                    _ => here,
+                }
+            }
+        };
         let mut world = vec![ONE; self.nodes.len()];
         for &i in &self.order {
             let m = trs(local[i].0, local[i].1, local[i].2);
@@ -203,8 +234,8 @@ impl Rig {
         (pos, nor)
     }
 
-    pub fn pose(&self, t: f64) -> (Vec<V3>, Vec<V3>) {
-        let (mut pos, nor) = self.raw(t as f32);
+    pub fn pose(&self, t: f64, clock: &dyn Fn(f64) -> f64) -> (Vec<V3>, Vec<V3>) {
+        let (mut pos, nor) = self.raw(t, clock);
         let (mid, k) = self.fit;
         for p in &mut pos {
             *p = [(p[0] - mid[0]) * k, (p[1] - mid[1]) * k, (p[2] - mid[2]) * k];
@@ -224,7 +255,7 @@ fn texture(img: &gltf::image::Data, tint: [f32; 4]) -> Option<Arc<Tex>> {
     Some(Arc::new(Tex { w: img.width, h: img.height, px, a }))
 }
 
-pub fn load(dir: &Path, src: &str, play: Option<&str>, speed: f32) -> Result<(Mesh, Option<Rig>), String> {
+pub fn load(dir: &Path, src: &str, play: Option<&str>) -> Result<(Mesh, Option<Rig>), String> {
     let read = |e: gltf::Error| format!("the model \"{src}\" can't be read: {e}");
     let (doc, buffers, images) = if src.to_ascii_lowercase().ends_with(".gltf") && !cfg!(target_arch = "wasm32") {
         gltf::import(crate::film::inside(dir, src)?).map_err(read)?
@@ -339,14 +370,30 @@ pub fn load(dir: &Path, src: &str, play: Option<&str>, speed: f32) -> Result<(Me
         })
         .collect();
     let names: Vec<String> = doc.animations().enumerate().map(|(i, a)| a.name().map(str::to_string).unwrap_or(format!("{}", i + 1))).collect();
-    let chosen = match play.map(str::trim) {
-        Some("none") => None,
-        None | Some("") => (!names.is_empty()).then_some(0),
-        Some(w) => Some(names.iter().position(|n| n.eq_ignore_ascii_case(w)).or_else(|| w.parse::<usize>().ok().filter(|k| *k >= 1 && *k <= names.len()).map(|k| k - 1)).ok_or_else(|| {
+    let find = |w: &str| -> Result<usize, String> {
+        names.iter().position(|n| n.eq_ignore_ascii_case(w)).or_else(|| w.parse::<usize>().ok().filter(|k| *k >= 1 && *k <= names.len()).map(|k| k - 1)).ok_or_else(|| {
             if names.is_empty() { format!("play=\"{w}\": this model has no animations") } else { format!("play=\"{w}\" is not one of its animations: {}", names.join(", ")) }
-        })?),
+        })
     };
-    let play = chosen.and_then(|k| doc.animations().nth(k)).map(|a| {
+    let chosen: Vec<(usize, f64)> = match play.map(str::trim) {
+        Some("none") => vec![],
+        None | Some("") => if names.is_empty() { vec![] } else { vec![(0, 0.0)] },
+        Some(list) => {
+            let mut out = vec![];
+            for (n, part) in list.split(',').map(str::trim).filter(|p| !p.is_empty()).enumerate() {
+                let (name, at) = match part.rsplit_once(char::is_whitespace) {
+                    Some((a, b)) if b.trim_end_matches('s').parse::<f64>().is_ok() => (a.trim(), b.trim_end_matches('s').parse::<f64>().unwrap_or(0.0)),
+                    _ => (part, 0.0),
+                };
+                if n > 0 && at <= out.last().map_or(0.0, |x: &(usize, f64)| x.1) {
+                    return Err(format!("play=\"{list}\": give each next animation a later start, like play=\"Run, Walk 6.5s\""));
+                }
+                out.push((find(name)?, if n == 0 { 0.0 } else { at }));
+            }
+            out
+        }
+    };
+    let grab = |k: usize| doc.animations().nth(k).map(|a| {
         let chans: Vec<Chan> = a
             .channels()
             .filter_map(|c| {
@@ -375,9 +422,10 @@ pub fn load(dir: &Path, src: &str, play: Option<&str>, speed: f32) -> Result<(Me
         let length = chans.iter().filter_map(|c| c.times.last().copied()).fold(0.0, f32::max);
         Anim { chans, length }
     });
-    let moving = play.is_some() || skinned;
-    let mut rig = Rig { nodes: std::mem::take(&mut nodes), order, prims, skins, play, speed, fit: ([0.0; 3], 1.0) };
-    let (pos, nor) = rig.raw(0.0);
+    let play: Vec<(Anim, f64)> = chosen.into_iter().filter_map(|(k, at)| grab(k).map(|a| (a, at))).collect();
+    let moving = !play.is_empty() || skinned;
+    let mut rig = Rig { nodes: std::mem::take(&mut nodes), order, prims, skins, play, fit: ([0.0; 3], 1.0) };
+    let (pos, nor) = rig.raw(0.0, &|t| t);
     let (lo, hi) = pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
     let big = (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f32::max).max(1e-6);
     rig.fit = ([(lo[0] + hi[0]) / 2.0, lo[1], (lo[2] + hi[2]) / 2.0], 1.0 / big);

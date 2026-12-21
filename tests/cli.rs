@@ -1580,3 +1580,18 @@ fn a_script_loads_a_library_from_the_film_folder() {
     let (_, out) = run(&["check", f.to_str().unwrap()]);
     assert!(out.contains("error"), "{out}");
 }
+
+#[test]
+fn a_comparison_in_a_formula_keeps_the_next_element() {
+    let dir = temp("lessthan");
+    let f = dir.join("a.html");
+    let shot = |pos: &str| {
+        std::fs::write(&f, format!("<film width=\"320\" height=\"320\" style=\"background: #fff\"><scene duration=\"2s\"><world camera=\"0 1 4\" look=\"0 0.5 0\" style=\"position: absolute; inset: 0px\"><mesh shape=\"box\" pos=\"0 {pos} 0\"/><mesh shape=\"sphere\" pos=\"1 0.5 0\" color=\"#0e4d52\"/></world></scene></film>")).unwrap();
+        let png = dir.join("s.png");
+        run(&["still", f.to_str().unwrap(), "--at", "1.5", "-o", png.to_str().unwrap()]);
+        std::fs::read(&png).unwrap()
+    };
+    let plain = shot("{t &lt; 1 ? 1 : 0}");
+    assert!(shot("{t < 1 ? 1 : 0}") == plain);
+    assert!(shot("{1 > t ? 1 : 0}") == plain);
+}
