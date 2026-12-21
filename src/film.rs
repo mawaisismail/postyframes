@@ -1071,7 +1071,8 @@ impl Loader<'_> {
             };
             let each = attr_seconds(e, "each")?.unwrap_or(1.5).max(0.01);
             let first = own.get("d").map_or(String::new(), |d| format!("{d} | "));
-            return vector::morph(&(first + v), start, each).map(Some);
+            let hold = attr_seconds(e, "hold")?.unwrap_or(0.0).max(0.0);
+            return vector::morph(&(first + v), start, each, hold).map(Some);
         }
         let _ = place;
         Ok(Live::read(own, &SHAPE, &self.names)?.map(|l| vector::Alive::Shape(tag.into(), l)))

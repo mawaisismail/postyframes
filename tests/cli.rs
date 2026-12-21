@@ -1465,3 +1465,32 @@ fn colour_changes_and_easings_are_taught() {
     let (_, out) = run(&["check", f.to_str().unwrap()]);
     assert!(out.matches("currentColor").count() >= 2 && out.contains("has an easing but no movement"), "{out}");
 }
+
+#[test]
+fn a_morph_holds_each_shape() {
+    let dir = temp("morphhold");
+    let f = dir.join("a.html");
+    std::fs::write(&f, "<film width=\"200\" height=\"200\" duration=\"6s\" style=\"background: #fff\"><scene duration=\"6s\"><svg viewBox=\"0 0 200 200\" style=\"position: absolute; inset: 0px\"><g id=\"m\"><path d=\"M0 0H40V40H0Z\" morph=\"M0 0H200V200H0Z | M0 0H100V100H0Z\" each=\"1s\" hold=\"1s\" fill=\"#000\"/></g></svg></scene></film>").unwrap();
+    let wide = |t: &str| {
+        let png = dir.join(format!("s{t}.png"));
+        run(&["still", f.to_str().unwrap(), "--at", t, "-o", png.to_str().unwrap()]);
+        std::fs::read(&png).unwrap()
+    };
+    let (a, b, c) = (wide("0.9"), wide("2.5"), wide("4.5"));
+    assert!(a != b && b != c && wide("0.5") == a && wide("2.2") == b);
+}
+
+#[test]
+fn a_part_of_a_drawn_object_moves_on_its_own() {
+    let (_, said) = run(&["things", "jar"]);
+    assert!(said.contains("body, lid"), "{said}");
+    let dir = temp("thingpart");
+    let f = dir.join("a.html");
+    std::fs::write(&f, "<film width=\"300\" height=\"300\" duration=\"3s\" style=\"background: #fff\"><style>@keyframes off { to { transform: translate(20px, -30px) } } #jar-lid { animation: off 0.5s 1s both }</style><scene duration=\"3s\"><svg viewBox=\"0 0 300 300\" style=\"position: absolute; inset: 0px\"><thing name=\"jar\" id=\"jar\" x=\"150\" y=\"160\" size=\"200\"/></svg></scene></film>").unwrap();
+    let shot = |t: &str| {
+        let png = dir.join(format!("s{t}.png"));
+        run(&["still", f.to_str().unwrap(), "--at", t, "-o", png.to_str().unwrap()]);
+        std::fs::read(&png).unwrap()
+    };
+    assert!(shot("0.5") != shot("2.5") && shot("0.2") == shot("0.5"));
+}

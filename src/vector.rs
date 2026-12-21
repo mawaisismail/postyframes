@@ -31,7 +31,7 @@ pub struct Group {
 pub enum Alive {
     Shape(String, Live),
     Curve { x: Expr, y: Expr, from: f64, to: f64, steps: usize, close: bool, thick: Option<Expr> },
-    Morph { shapes: Vec<BezPath>, start: f64, each: f64 },
+    Morph { shapes: Vec<BezPath>, start: f64, each: f64, hold: f64 },
     Text { still: BezPath, words: Option<Words>, at: Option<Live> },
 }
 
@@ -187,10 +187,11 @@ impl Alive {
                 let get = |k: &str| a.get(k).and_then(|v| v.trim_end_matches("px").parse::<f64>().ok()).unwrap_or(0.0);
                 Ok(Affine::translate((get("x"), get("y"))) * path)
             }
-            Alive::Morph { shapes, start, each } => {
-                let k = ((t - start) / each).clamp(0.0, (shapes.len() - 1) as f64);
-                let i = (k as usize).min(shapes.len() - 2);
-                let p = k - i as f64;
+            Alive::Morph { shapes, start, each, hold } => {
+                let span = each + hold;
+                let gone = (t - start).max(0.0);
+                let i = ((gone / span) as usize).min(shapes.len() - 2);
+                let p = if gone >= span * (shapes.len() - 1) as f64 { 1.0 } else { ((gone - i as f64 * span - hold) / each).clamp(0.0, 1.0) };
                 Ok(blend(&shapes[i], &shapes[i + 1], p * p * (3.0 - 2.0 * p)))
             }
         }
@@ -282,13 +283,13 @@ fn spread(p: &BezPath) -> Vec<(Vec<Point>, bool)> {
     }).collect()
 }
 
-pub fn morph(v: &str, start: f64, each: f64) -> Result<Alive, String> {
+pub fn morph(v: &str, start: f64, each: f64, hold: f64) -> Result<Alive, String> {
     let shapes = v.split('|').map(|d| BezPath::from_svg(d.trim()).map_err(|e| format!("the path \"{}\" can't be read: {e}", d.trim()))).collect::<Result<Vec<_>, _>>()?;
     let parts: Vec<usize> = shapes.iter().map(|s| spread(s).len()).collect();
     if shapes.len() < 2 || parts.iter().any(|n| *n != parts[0] || *n == 0) {
         return Err("every shape in a morph needs the same number of separate outlines".into());
     }
-    Ok(Alive::Morph { shapes, start, each })
+    Ok(Alive::Morph { shapes, start, each, hold })
 }
 
 pub type Attrs = HashMap<String, String>;

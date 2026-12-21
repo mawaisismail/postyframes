@@ -1,14 +1,18 @@
 = pot | soup stew cooking kitchen pan casserole
+- body
 <rect x="6" y="46" width="14" height="9" rx="4.5" fill="$d"/>
 <rect x="80" y="46" width="14" height="9" rx="4.5" fill="$d"/>
 <path d="M16 40 H84 V70 Q84 88 66 88 H34 Q16 88 16 70 Z" fill="$a"/>
 <path d="M16 40 H84 V50 H16 Z" fill="$b"/>
+<rect x="26" y="58" width="8" height="20" rx="4" fill="$c" opacity="0.45"/>
+- lid
 <rect x="12" y="32" width="76" height="10" rx="5" fill="$d"/>
 <rect x="42" y="22" width="16" height="12" rx="6" fill="$d"/>
-<rect x="26" y="58" width="8" height="20" rx="4" fill="$c" opacity="0.45"/>
 = lantern | paper light lamp festival glow night
+- top
 <rect x="47" y="4" width="6" height="12" rx="3" fill="$d"/>
 <rect x="34" y="14" width="32" height="9" rx="3" fill="$d"/>
+- body
 <path d="M50 22 C82 22 88 40 88 52 C88 64 82 82 50 82 C18 82 12 64 12 52 C12 40 18 22 50 22 Z" fill="$a"/>
 <path d="M50 22 C66 22 70 40 70 52 C70 64 66 82 50 82 C34 82 30 64 30 52 C30 40 34 22 50 22 Z" fill="$b" opacity="0.55"/>
 <path d="M50 22 C54 22 56 40 56 52 C56 64 54 82 50 82 C46 82 44 64 44 52 C44 40 46 22 50 22 Z" fill="$c" opacity="0.7"/>
@@ -31,6 +35,7 @@
 <rect x="19" y="46" width="8" height="14" rx="4" fill="$c" opacity="0.5"/>
 <ellipse cx="50" cy="29.5" rx="34" ry="3" fill="$b"/>
 = cup | coffee tea espresso saucer drink cafe
+- body
 <path d="M64 38 H76 Q90 38 90 52 Q90 66 74 66 H66" fill="none" stroke="$d" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M18 34 H72 V50 Q72 72 45 72 Q18 72 18 50 Z" fill="$a"/>
 <rect x="14" y="28" width="62" height="9" rx="4.5" fill="$d"/>
@@ -38,6 +43,7 @@
 <ellipse cx="50" cy="78" rx="44" ry="8" fill="$d"/>
 <ellipse cx="45" cy="75" rx="22" ry="3" fill="$b"/>
 <rect x="24" y="40" width="7" height="20" rx="3.5" fill="$c" opacity="0.5"/>
+- steam
 <path d="M36 22 Q32 16 36 10 M52 22 Q48 16 52 10" fill="none" stroke="$c" stroke-width="3.5" stroke-linecap="round" opacity="0.7"/>
 = mug | coffee tea cocoa hot drink handle cup
 <path d="M70 36 H78 Q92 36 92 52 Q92 68 78 68 H70" fill="none" stroke="$d" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -47,7 +53,9 @@
 <rect x="14" y="80" width="58" height="10" rx="5" fill="$d"/>
 <rect x="21" y="30" width="7" height="40" rx="3.5" fill="$c" opacity="0.5"/>
 = bottle | drink water beverage glass soda juice
+- cap
 <rect x="40" y="4" width="20" height="11" rx="4" fill="$d"/>
+- body
 <rect x="42" y="14" width="16" height="12" fill="$b"/>
 <path d="M42 24 H58 V30 Q76 38 76 56 V86 Q76 96 66 96 H34 Q24 96 24 86 V56 Q24 38 42 30 Z" fill="$a"/>
 <rect x="24" y="54" width="52" height="26" fill="$b"/>
@@ -55,13 +63,15 @@
 <rect x="31" y="34" width="7" height="16" rx="3.5" fill="$c" opacity="0.5"/>
 <rect x="24" y="88" width="52" height="8" rx="4" fill="$d"/>
 = jar | lid label preserve jam honey glass container
-<rect x="22" y="6" width="56" height="18" rx="6" fill="$d"/>
+- body
 <rect x="14" y="22" width="72" height="72" rx="16" fill="$a"/>
 <rect x="14" y="46" width="72" height="30" fill="$b"/>
 <rect x="28" y="54" width="44" height="14" rx="7" fill="$c"/>
 <rect x="22" y="30" width="7" height="12" rx="3.5" fill="$c" opacity="0.5"/>
-<rect x="24" y="10" width="52" height="5" rx="2.5" fill="$c" opacity="0.3"/>
 <rect x="22" y="88" width="56" height="6" rx="3" fill="$d"/>
+- lid
+<rect x="22" y="6" width="56" height="18" rx="6" fill="$d"/>
+<rect x="24" y="10" width="52" height="5" rx="2.5" fill="$c" opacity="0.3"/>
 = loaf | bread bakery baked wheat sourdough food
 <path d="M6 58 Q2 30 28 24 Q50 16 72 24 Q98 30 94 58 Q94 78 82 80 H18 Q6 78 6 58 Z" fill="$a"/>
 <path d="M11 62 Q10 40 28 34 H72 Q90 40 89 62 Z" fill="$b" opacity="0.5"/>
@@ -70,6 +80,7 @@
 <path d="M64 29 L75 32 L72 52 L60 52 Z" fill="$c"/>
 <rect x="10" y="72" width="80" height="12" rx="6" fill="$d"/>
 = cake | birthday dessert tiers party sweet celebration
+- body
 <rect x="4" y="82" width="92" height="10" rx="5" fill="$d"/>
 <rect x="10" y="54" width="80" height="32" rx="7" fill="$a"/>
 <rect x="24" y="30" width="52" height="28" rx="7" fill="$a"/>
@@ -77,8 +88,9 @@
 <path d="M10 58 Q10 50 18 50 H82 Q90 50 90 58 Q90 66 84 66 Q80 66 80 60 Q80 72 74 72 Q68 72 68 60 Q66 60 60 60 Q56 60 56 62 Q56 70 50 70 Q44 70 44 62 Q40 60 36 62 Q32 62 32 70 Q26 74 22 70 Q20 62 18 62 Q10 66 10 58 Z" fill="$b"/>
 <rect x="20" y="28" width="60" height="9" rx="4.5" fill="$b"/>
 <rect x="47" y="14" width="6" height="14" rx="3" fill="$d"/>
-<circle cx="50" cy="12" r="6" fill="$d"/>
 <rect x="16" y="76" width="9" height="6" rx="3" fill="$c" opacity="0.5"/>
+- flame
+<circle cx="50" cy="12" r="6" fill="$d"/>
 = cupcake | muffin frosting dessert sweet bakery cherry
 <path d="M20 54 H80 L72 88 Q71 92 66 92 H34 Q29 92 28 88 Z" fill="$b"/>
 <path d="M36 56 H42 L42 90 H36 Z M47 56 H53 V90 H47 Z M58 56 H64 L64 90 H58 Z" fill="$d" opacity="0.4"/>
@@ -108,8 +120,10 @@
 <circle cx="48" cy="64" r="2.2" fill="$c" opacity="0.6"/>
 <path d="M30 28 L36 38 M52 28 L54 36 M72 30 L70 38" fill="none" stroke="$c" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
 = noodles | ramen bowl chopsticks asian soup pasta
+- chopsticks
 <line x1="62" y1="4" x2="42" y2="42" stroke="$d" stroke-width="4" stroke-linecap="round"/>
 <line x1="74" y1="8" x2="54" y2="44" stroke="$d" stroke-width="4" stroke-linecap="round"/>
+- body
 <path d="M14 54 Q14 30 30 34 Q36 22 50 30 Q64 20 70 34 Q86 30 86 54 Z" fill="$c"/>
 <path d="M22 48 Q26 36 34 42 Q40 34 48 42 Q58 34 64 42 Q72 36 78 48" fill="none" stroke="$b" stroke-width="3" stroke-linecap="round"/>
 <path d="M10 50 H90 Q90 82 50 86 Q10 82 10 50 Z" fill="$a"/>
@@ -118,28 +132,34 @@
 <rect x="34" y="84" width="32" height="9" rx="4" fill="$d"/>
 <rect x="20" y="58" width="7" height="10" rx="3.5" fill="$c" opacity="0.5"/>
 = teapot | tea kettle pot brew hot drink china
+- body
 <path d="M76 46 Q96 44 92 62 Q90 76 72 74" fill="none" stroke="$d" stroke-width="7" stroke-linecap="round"/>
 <path d="M24 60 Q6 58 6 34 L17 34 Q18 46 30 50 Z" fill="$d"/>
 <ellipse cx="48" cy="60" rx="31" ry="25" fill="$a"/>
 <path d="M18 66 Q48 80 78 66" fill="none" stroke="$b" stroke-width="6" stroke-linecap="round"/>
+<rect x="28" y="82" width="40" height="9" rx="4.5" fill="$d"/>
+<rect x="28" y="52" width="7" height="14" rx="3.5" fill="$c" opacity="0.5"/>
+- lid
 <path d="M26 40 Q48 22 70 40 Z" fill="$b"/>
 <rect x="22" y="36" width="52" height="7" rx="3.5" fill="$d"/>
 <circle cx="48" cy="22" r="6" fill="$d"/>
-<rect x="28" y="82" width="40" height="9" rx="4.5" fill="$d"/>
-<rect x="28" y="52" width="7" height="14" rx="3.5" fill="$c" opacity="0.5"/>
 = apple | fruit red fresh healthy orchard leaf
+- body
 <path d="M50 30 Q64 18 79 29 Q95 44 87 67 Q79 92 62 90 Q54 88 50 89 Q46 88 38 90 Q21 92 13 67 Q5 44 21 29 Q36 18 50 30 Z" fill="$a"/>
 <path d="M64 24 Q82 32 80 54 Q78 76 62 86 Q88 84 90 58 Q92 36 64 24 Z" fill="$b" opacity="0.4"/>
 <path d="M47 30 Q47 16 55 8 L61 11 Q54 18 54 30 Z" fill="$d"/>
-<path d="M58 16 Q70 4 86 10 Q78 26 58 16 Z" fill="$b"/>
 <ellipse cx="50" cy="31" rx="7" ry="3" fill="$d" opacity="0.5"/>
 <rect x="22" y="40" width="8" height="20" rx="4" fill="$c" opacity="0.55"/>
+- leaf
+<path d="M58 16 Q70 4 86 10 Q78 26 58 16 Z" fill="$b"/>
 = burger | hamburger cheeseburger fast food sandwich bun
+- top
 <path d="M10 46 Q10 12 50 12 Q90 12 90 46 Z" fill="$a"/>
 <ellipse cx="34" cy="26" rx="4.5" ry="2.5" fill="$c"/>
 <ellipse cx="52" cy="20" rx="4.5" ry="2.5" fill="$c"/>
 <ellipse cx="68" cy="28" rx="4.5" ry="2.5" fill="$c"/>
 <ellipse cx="48" cy="36" rx="4.5" ry="2.5" fill="$c"/>
+- body
 <path d="M6 52 Q6 44 14 46 Q20 52 28 46 Q36 52 44 46 Q52 52 60 46 Q68 52 76 46 Q84 52 90 46 Q96 44 94 52 Q94 58 86 58 H14 Q6 58 6 52 Z" fill="$b"/>
 <path d="M12 58 H88 L80 72 L70 62 L58 74 L48 62 H12 Z" fill="$c"/>
 <rect x="8" y="60" width="84" height="14" rx="7" fill="$d"/>
@@ -156,7 +176,9 @@
 <circle cx="80" cy="28" r="11" fill="$b"/>
 <circle cx="80" cy="28" r="6" fill="$c"/>
 = bag | shopping bag handles store retail purchase
+- handle
 <path d="M36 32 V24 Q36 10 50 10 Q64 10 64 24 V32" fill="none" stroke="$d" stroke-width="4" stroke-linecap="round"/>
+- body
 <path d="M16 28 H84 L88 86 Q88 92 82 92 H18 Q12 92 12 86 Z" fill="$a"/>
 <path d="M16 28 H84 L84.6 42 H15.4 Z" fill="$b"/>
 <circle cx="36" cy="33" r="3.5" fill="$d"/>
@@ -189,7 +211,9 @@
 <rect x="36" y="65" width="28" height="4" rx="2" fill="$d"/>
 <rect x="36" y="74" width="18" height="4" rx="2" fill="$d"/>
 = basket | shopping basket handle store groceries wicker
+- handle
 <path d="M22 36 Q22 8 50 8 Q78 8 78 36" fill="none" stroke="$d" stroke-width="5" stroke-linecap="round"/>
+- body
 <path d="M10 42 H90 L81 86 Q80 92 74 92 H26 Q20 92 19 86 Z" fill="$a"/>
 <line x1="34" y1="52" x2="35" y2="82" stroke="$b" stroke-width="5" stroke-linecap="round"/>
 <line x1="50" y1="52" x2="50" y2="82" stroke="$b" stroke-width="5" stroke-linecap="round"/>
@@ -221,8 +245,10 @@
 <rect x="31" y="68" width="38" height="7" rx="3.5" fill="$b"/>
 <rect x="26" y="26" width="4" height="48" rx="2" fill="$c" opacity="0.45"/>
 = candle | flame wax jar light cozy scented
+- flame
 <path d="M50 2 C64 16 65 28 50 33 C35 28 36 16 50 2 Z" fill="$b"/>
 <path d="M50 15 C57 22 57 28 50 30 C43 28 43 22 50 15 Z" fill="$c"/>
+- body
 <line x1="50" y1="32" x2="50" y2="40" stroke="$d" stroke-width="3" stroke-linecap="round"/>
 <rect x="18" y="42" width="64" height="50" rx="12" fill="$a"/>
 <rect x="14" y="36" width="72" height="13" rx="6.5" fill="$d"/>
@@ -238,7 +264,9 @@
 <line x1="76" y1="54" x2="76" y2="68" stroke="$d" stroke-width="3" stroke-linecap="round"/>
 <circle cx="76" cy="71" r="3.5" fill="$b"/>
 = book | closed cover reading library novel bookmark
+- pages
 <rect x="22" y="12" width="64" height="80" rx="6" fill="$c"/>
+- cover
 <rect x="14" y="8" width="64" height="82" rx="6" fill="$a"/>
 <path d="M14 14 Q14 8 20 8 H30 V90 H20 Q14 90 14 84 Z" fill="$b"/>
 <rect x="14" y="22" width="16" height="5" fill="$d"/>
@@ -248,13 +276,15 @@
 <polygon points="58,8 68,8 68,36 63,31 58,36" fill="$d"/>
 <rect x="68" y="62" width="4" height="20" rx="2" fill="$c" opacity="0.45"/>
 = envelope | mail letter message email post inbox
+- body
 <rect x="6" y="19" width="88" height="63" rx="8" fill="$a"/>
 <line x1="9" y1="79" x2="40" y2="48" stroke="$d" stroke-width="3.5" stroke-linecap="round"/>
 <line x1="91" y1="79" x2="60" y2="48" stroke="$d" stroke-width="3.5" stroke-linecap="round"/>
+<rect x="14" y="68" width="14" height="4" rx="2" fill="$c" opacity="0.5"/>
+- flap
 <path d="M6 27 Q6 19 14 19 H86 Q94 19 94 27 Q94 30 91 32 L55 58 Q50 61 45 58 L9 32 Q6 30 6 27 Z" fill="$b"/>
 <circle cx="50" cy="52" r="7" fill="$d"/>
 <circle cx="50" cy="52" r="3" fill="$c"/>
-<rect x="14" y="68" width="14" height="4" rx="2" fill="$c" opacity="0.5"/>
 = key | lock unlock door access security house
 <rect x="46" y="40" width="46" height="18" rx="7" fill="$b"/>
 <rect x="70" y="52" width="11" height="22" rx="3" fill="$b"/>
@@ -275,16 +305,18 @@
 <rect x="52" y="53" width="13" height="13" rx="3.5" fill="$b"/>
 <rect x="41" y="78" width="18" height="3.5" rx="1.75" fill="$c"/>
 = clock | wall time hour minute watch round
+- body
 <circle cx="50" cy="50" r="43" fill="$d"/>
 <circle cx="50" cy="50" r="35" fill="$a"/>
 <line x1="50" y1="19" x2="50" y2="25" stroke="$c" stroke-width="4" stroke-linecap="round"/>
 <line x1="81" y1="50" x2="75" y2="50" stroke="$c" stroke-width="4" stroke-linecap="round"/>
 <line x1="50" y1="81" x2="50" y2="75" stroke="$c" stroke-width="4" stroke-linecap="round"/>
 <line x1="19" y1="50" x2="25" y2="50" stroke="$c" stroke-width="4" stroke-linecap="round"/>
+<path d="M26 34 Q31 26 40 22" fill="none" stroke="$c" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+- hands
 <polyline points="50,50 50,28" fill="none" stroke="$d" stroke-width="5" stroke-linecap="round"/>
 <polyline points="50,50 66,58" fill="none" stroke="$b" stroke-width="5" stroke-linecap="round"/>
 <circle cx="50" cy="50" r="5" fill="$d"/>
-<path d="M26 34 Q31 26 40 22" fill="none" stroke="$c" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
 = calendar | date planner schedule day month appointment
 <rect x="8" y="14" width="84" height="78" rx="9" fill="$a"/>
 <path d="M8 38 V23 Q8 14 17 14 H83 Q92 14 92 23 V38 Z" fill="$b"/>
@@ -331,6 +363,7 @@
 <rect x="31" y="74" width="38" height="5" rx="2.5" fill="$d"/>
 <rect x="36" y="19" width="6" height="18" rx="3" fill="$c" opacity="0.5"/>
 = shop | store storefront market retail awning boutique
+- body
 <rect x="12" y="38" width="76" height="54" rx="3" fill="$a"/>
 <path d="M14 10 H86 L94 34 H6 Z" fill="$b"/>
 <polygon points="26,10 38,10 35.3,34 20.7,34" fill="$c"/>
@@ -339,51 +372,68 @@
 <rect x="6" y="34" width="88" height="5" rx="2.5" fill="$d"/>
 <rect x="18" y="50" width="34" height="28" rx="3" fill="$d"/>
 <rect x="22" y="54" width="26" height="20" rx="2" fill="$c" opacity="0.8"/>
+- door
 <rect x="58" y="50" width="22" height="42" rx="3" fill="$d"/>
 <circle cx="74" cy="72" r="2.5" fill="$c"/>
 = house | home building property real estate roof
+- body
 <rect x="68" y="14" width="12" height="26" rx="2" fill="$d"/>
 <rect x="16" y="42" width="68" height="50" rx="3" fill="$a"/>
 <polygon points="9,48 50,10 91,48" fill="$b" stroke="$b" stroke-width="6" stroke-linejoin="round"/>
-<rect x="42" y="60" width="16" height="32" rx="3" fill="$d"/>
 <rect x="21" y="54" width="16" height="16" rx="2" fill="$c"/>
 <rect x="63" y="54" width="16" height="16" rx="2" fill="$c"/>
 <rect x="16" y="86" width="68" height="6" rx="2" fill="$d"/>
+- door
+<rect x="42" y="60" width="16" height="32" rx="3" fill="$d"/>
 = van | delivery truck vehicle transport shipping cargo
+- body
 <path d="M6 26 Q6 18 14 18 H58 Q64 18 68 24 L84 42 Q94 44 94 54 V68 H6 Z" fill="$a"/>
 <rect x="6" y="52" width="88" height="7" fill="$b"/>
 <polygon points="63,25 78,40 63,40" fill="$c"/>
 <circle cx="30" cy="34" r="8" fill="$b"/>
 <rect x="88" y="62" width="8" height="8" rx="3" fill="$d"/>
 <circle cx="91" cy="49" r="3" fill="$c"/>
+- wheel1
 <circle cx="26" cy="70" r="11" fill="$d"/>
-<circle cx="74" cy="70" r="11" fill="$d"/>
 <circle cx="26" cy="70" r="4" fill="$c"/>
+- wheel2
+<circle cx="74" cy="70" r="11" fill="$d"/>
 <circle cx="74" cy="70" r="4" fill="$c"/>
 = bike | bicycle cycling ride pedal cyclist wheels
-<circle cx="22" cy="61" r="16" fill="$c" opacity="0.25"/>
-<circle cx="78" cy="61" r="16" fill="$c" opacity="0.25"/>
-<circle cx="22" cy="61" r="16" fill="none" stroke="$d" stroke-width="5"/>
-<circle cx="78" cy="61" r="16" fill="none" stroke="$d" stroke-width="5"/>
+- body
 <path d="M22 61 L36 33 L66 33 L44 61 Z M36 33 L44 61" fill="none" stroke="$a" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M66 33 L78 61" fill="none" stroke="$a" stroke-width="4.5" stroke-linecap="round"/>
 <path d="M66 33 L63 22 L72 20" fill="none" stroke="$d" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="27" y="26" width="17" height="6" rx="3" fill="$d"/>
 <circle cx="44" cy="61" r="5.5" fill="$b"/>
+- wheel1
+<circle cx="22" cy="61" r="16" fill="$c" opacity="0.25"/>
+<circle cx="22" cy="61" r="16" fill="none" stroke="$d" stroke-width="5"/>
 <circle cx="22" cy="61" r="3" fill="$b"/>
+- wheel2
+<circle cx="78" cy="61" r="16" fill="$c" opacity="0.25"/>
+<circle cx="78" cy="61" r="16" fill="none" stroke="$d" stroke-width="5"/>
 <circle cx="78" cy="61" r="3" fill="$b"/>
 = plant | houseplant leaves pot green indoor garden
+- leaf1
 <path d="M48 60 C30 58 14 46 14 28 C32 28 46 40 48 60 Z" fill="$b"/>
+- leaf2
 <path d="M52 60 C70 58 86 46 86 28 C68 28 54 40 52 60 Z" fill="$b"/>
+- leaf3
 <path d="M50 62 C34 44 34 22 50 6 C66 22 66 44 50 62 Z" fill="$a"/>
 <line x1="50" y1="14" x2="50" y2="54" stroke="$c" stroke-width="2.5" stroke-linecap="round" opacity="0.7"/>
+- pot
 <path d="M26 64 H74 L68 92 H32 Z" fill="$b"/>
 <rect x="22" y="58" width="56" height="10" rx="4" fill="$d"/>
 <rect x="34" y="72" width="6" height="14" rx="3" fill="$c" opacity="0.45"/>
 = flower | bloom blossom petals daisy spring garden
+- body
 <path d="M50 40 V92" fill="none" stroke="$b" stroke-width="5" stroke-linecap="round"/>
+- leaf1
 <path d="M49 76 C33 76 23 66 21 54 C35 54 47 62 49 76 Z" fill="$b"/>
+- leaf2
 <path d="M51 70 C67 70 77 60 79 48 C65 48 53 56 51 70 Z" fill="$b"/>
+- head
 <circle cx="50" cy="14" r="11" fill="$a"/>
 <circle cx="63.3" cy="23.7" r="11" fill="$a"/>
 <circle cx="58.2" cy="39.3" r="11" fill="$a"/>
@@ -403,6 +453,7 @@
 <path d="M16 84 Q46 50 84 16" fill="none" stroke="$d" stroke-width="3.5" stroke-linecap="round"/>
 <line x1="14" y1="86" x2="7" y2="94" stroke="$d" stroke-width="4" stroke-linecap="round"/>
 = sun | sunshine weather summer day bright warm
+- rays
 <line x1="50" y1="6" x2="50" y2="17" stroke="$b" stroke-width="6" stroke-linecap="round"/>
 <line x1="50" y1="83" x2="50" y2="94" stroke="$b" stroke-width="6" stroke-linecap="round"/>
 <line x1="6" y1="50" x2="17" y2="50" stroke="$b" stroke-width="6" stroke-linecap="round"/>
@@ -411,14 +462,17 @@
 <line x1="26.7" y1="73.3" x2="18.9" y2="81.1" stroke="$d" stroke-width="6" stroke-linecap="round"/>
 <line x1="26.7" y1="26.7" x2="18.9" y2="18.9" stroke="$d" stroke-width="6" stroke-linecap="round"/>
 <line x1="73.3" y1="73.3" x2="81.1" y2="81.1" stroke="$d" stroke-width="6" stroke-linecap="round"/>
+- body
 <circle cx="50" cy="50" r="28" fill="$d"/>
 <circle cx="50" cy="50" r="24" fill="$a"/>
 <circle cx="42" cy="42" r="8" fill="$c" opacity="0.6"/>
 = bell | ring alarm notification chime alert bell
+- clapper
+<circle cx="50" cy="86" r="8" fill="$d"/>
+- body
 <circle cx="50" cy="12" r="6" fill="$d"/>
 <path d="M50 14 C34 14 28 30 28 46 C28 60 22 66 14 74 V80 H86 V74 C78 66 72 60 72 46 C72 30 66 14 50 14 Z" fill="$a"/>
 <path d="M50 14 C66 14 72 30 72 46 C72 60 78 66 86 74 H50 Z" fill="$b" opacity="0.35"/>
-<circle cx="50" cy="86" r="8" fill="$d"/>
 <rect x="10" y="74" width="80" height="10" rx="5" fill="$b"/>
 <path d="M38 24 C34 30 34 40 34 50" fill="none" stroke="$c" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
 = megaphone | loudspeaker announce shout promo marketing speaker
@@ -445,7 +499,9 @@
 <polygon points="50,60 43,68 57,68" fill="$d"/>
 <path d="M50 68 Q38 76 50 82 Q62 88 50 94" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
 = dog | puppy pet animal canine hound doggy
+- tail
 <path d="M20 84 Q4 80 8 58" fill="none" stroke="$b" stroke-width="9" stroke-linecap="round"/>
+- body
 <path d="M22 90 Q14 62 32 50 L56 40 Q74 48 73 68 Q72 80 70 90 Z" fill="$a"/>
 <ellipse cx="34" cy="74" rx="14" ry="13" fill="$b" opacity="0.4"/>
 <ellipse cx="64" cy="66" rx="6" ry="14" fill="$c" opacity="0.6"/>
@@ -458,7 +514,9 @@
 <circle cx="90" cy="33" r="4.2" fill="$d"/>
 <circle cx="68" cy="26" r="3.2" fill="$d"/>
 = cat | kitten pet animal feline kitty cats
+- tail
 <path d="M66 86 Q92 86 88 56" fill="none" stroke="$b" stroke-width="9" stroke-linecap="round"/>
+- body
 <path d="M50 40 C28 40 22 70 24 86 Q26 92 50 92 Q74 92 76 86 C78 70 72 40 50 40 Z" fill="$a"/>
 <ellipse cx="50" cy="72" rx="12" ry="15" fill="$c" opacity="0.5"/>
 <polygon points="26,30 26,6 44,16" fill="$a"/>
@@ -473,16 +531,20 @@
 <ellipse cx="38" cy="91" rx="9" ry="4" fill="$d"/>
 <ellipse cx="62" cy="91" rx="9" ry="4" fill="$d"/>
 = bird | songbird sparrow robin tweet wing animal
+- body
 <path d="M6 74 L30 54 L38 70 Z" fill="$d"/>
 <ellipse cx="48" cy="58" rx="34" ry="26" fill="$a"/>
 <circle cx="68" cy="36" r="18" fill="$a"/>
 <ellipse cx="56" cy="69" rx="20" ry="11" fill="$c" opacity="0.6"/>
-<path d="M24 52 Q40 40 62 56 Q50 76 28 68 Z" fill="$b"/>
 <polygon points="84,31 97,38 84,45" fill="$d"/>
 <circle cx="72" cy="33" r="3.2" fill="$d"/>
 <path d="M44 83 V92 M58 83 V92" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+- wing
+<path d="M24 52 Q40 40 62 56 Q50 76 28 68 Z" fill="$b"/>
 = fish | goldfish sea ocean swim aquarium fishes
+- tail
 <path d="M30 50 L6 26 Q14 50 6 74 Z" fill="$b"/>
+- body
 <ellipse cx="58" cy="50" rx="36" ry="26" fill="$a"/>
 <path d="M44 26 Q56 8 74 26 Z" fill="$b"/>
 <path d="M50 74 Q58 90 70 74 Z" fill="$b"/>
@@ -491,8 +553,10 @@
 <circle cx="80" cy="45" r="5" fill="$d"/>
 <circle cx="81.5" cy="43.5" r="1.6" fill="$c"/>
 = bee | honeybee bumblebee insect honey buzz bees
+- wings
 <ellipse cx="36" cy="32" rx="10" ry="20" fill="$b" opacity="0.85"/>
 <ellipse cx="60" cy="30" rx="10" ry="18" fill="$b" opacity="0.85"/>
+- body
 <path d="M18 60 L6 62 L18 66 Z" fill="$d"/>
 <ellipse cx="46" cy="62" rx="30" ry="22" fill="$a"/>
 <path d="M32 42 L42 40.5 V83.5 L32 82 Z" fill="$d"/>
@@ -501,14 +565,17 @@
 <circle cx="84" cy="55" r="3" fill="$c"/>
 <path d="M84 46 Q86 34 94 28 M76 46 Q74 34 66 30" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
 = butterfly | insect wings moth flutter spring garden
+- wing1
 <path d="M48 46 C34 14 8 12 8 34 C8 50 26 56 48 52 Z" fill="$a"/>
-<path d="M52 46 C66 14 92 12 92 34 C92 50 74 56 52 52 Z" fill="$a"/>
 <path d="M48 52 C28 54 16 64 22 78 C28 92 46 82 48 62 Z" fill="$b"/>
-<path d="M52 52 C72 54 84 64 78 78 C72 92 54 82 52 62 Z" fill="$b"/>
 <circle cx="24" cy="32" r="6" fill="$c"/>
-<circle cx="76" cy="32" r="6" fill="$c"/>
 <circle cx="31" cy="74" r="4" fill="$c"/>
+- wing2
+<path d="M52 46 C66 14 92 12 92 34 C92 50 74 56 52 52 Z" fill="$a"/>
+<path d="M52 52 C72 54 84 64 78 78 C72 92 54 82 52 62 Z" fill="$b"/>
+<circle cx="76" cy="32" r="6" fill="$c"/>
 <circle cx="69" cy="74" r="4" fill="$c"/>
+- body
 <rect x="45" y="30" width="10" height="58" rx="5" fill="$d"/>
 <path d="M47 32 Q42 20 34 14 M53 32 Q58 20 66 14" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
 = paw | pawprint print footprint pet animal track
@@ -555,8 +622,10 @@
 <path d="M46 62 Q52 68 58 62" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
 <path d="M42 34 Q46 24 56 22" fill="none" stroke="$c" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
 = umbrella | rain weather parasol shelter wet storm
+- handle
 <rect x="47" y="4" width="6" height="10" rx="3" fill="$d"/>
 <path d="M50 54 V84 Q50 92 42 92 Q34 92 34 85" fill="none" stroke="$d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+- canopy
 <path d="M6 52 C6 26 28 12 50 12 C72 12 94 26 94 52 Q83 62 72 52 Q61 62 50 52 Q39 62 28 52 Q17 62 6 52 Z" fill="$a"/>
 <path d="M50 12 C38 16 28 36 28 52 Q39 62 50 52 Z" fill="$b"/>
 <path d="M50 12 C72 12 94 26 94 52 Q83 62 72 52 C72 36 62 18 50 12 Z" fill="$b"/>
@@ -641,15 +710,17 @@
 <circle cx="92" cy="46" r="3.5" fill="$b"/>
 <path d="M16 50 Q18 42 26 40" fill="none" stroke="$a" stroke-width="3.5" stroke-linecap="round"/>
 = watch | wristwatch clock time wrist timepiece strap
+- body
 <rect x="34" y="4" width="32" height="92" rx="9" fill="$a"/>
 <rect x="84" y="46" width="8" height="10" rx="3" fill="$b"/>
 <circle cx="50" cy="50" r="30" fill="$d"/>
 <circle cx="50" cy="50" r="23" fill="$c"/>
+<circle cx="50" cy="82" r="3" fill="$b"/>
+<rect x="38" y="12" width="5" height="10" rx="2.5" fill="$c" opacity="0.5"/>
+- hands
 <line x1="50" y1="50" x2="50" y2="34" stroke="$d" stroke-width="4" stroke-linecap="round"/>
 <line x1="50" y1="50" x2="61" y2="56" stroke="$b" stroke-width="4" stroke-linecap="round"/>
 <circle cx="50" cy="50" r="3" fill="$d"/>
-<circle cx="50" cy="82" r="3" fill="$b"/>
-<rect x="38" y="12" width="5" height="10" rx="2.5" fill="$c" opacity="0.5"/>
 = vase | flowers pot jug pottery decor ceramic
 <path d="M40 10 H60 Q58 24 58 32 Q58 38 70 46 Q82 56 82 70 Q82 88 66 90 H34 Q18 88 18 70 Q18 56 30 46 Q42 38 42 32 Q42 24 40 10 Z" fill="$a"/>
 <path d="M18.5 58 H81.5 Q82 64 82 70 Q82 73 81 76 H19 Q18 73 18 70 Q18 64 18.5 58 Z" fill="$b"/>
@@ -658,28 +729,34 @@
 <circle cx="50" cy="67" r="4" fill="$c"/>
 <rect x="26" y="58" width="6" height="16" rx="3" fill="$c" opacity="0.5"/>
 = kettle | teapot kitchen boiler tea water pot
+- body
 <path d="M22 46 Q22 32 50 32 Q78 32 78 46 L82 78 Q82 88 72 88 H28 Q18 88 18 78 Z" fill="$a"/>
 <path d="M20 52 L6 30 Q4 26 9 26 H13 Q17 27 25 40 Z" fill="$a"/>
 <path d="M76 40 Q96 40 92 62 Q90 76 80 76" fill="none" stroke="$d" stroke-width="6" stroke-linecap="round"/>
 <path d="M19 66 H81 L82 78 Q82 88 72 88 H28 Q18 88 18 78 Z" fill="$b"/>
+<rect x="28" y="42" width="6" height="16" rx="3" fill="$c" opacity="0.5"/>
+- lid
 <rect x="32" y="26" width="36" height="9" rx="4.5" fill="$d"/>
 <circle cx="50" cy="19" r="6" fill="$d"/>
-<rect x="28" y="42" width="6" height="16" rx="3" fill="$c" opacity="0.5"/>
 = washer | washing machine laundry appliance clothes dryer wash
+- body
 <rect x="12" y="8" width="76" height="82" rx="9" fill="$a"/>
 <path d="M12 17 Q12 8 21 8 H79 Q88 8 88 17 V26 H12 Z" fill="$b"/>
 <circle cx="26" cy="17" r="4.5" fill="$d"/>
 <rect x="56" y="13" width="24" height="8" rx="4" fill="$d"/>
+<rect x="18" y="88" width="12" height="7" rx="3" fill="$d"/>
+<rect x="70" y="88" width="12" height="7" rx="3" fill="$d"/>
+- door
 <circle cx="50" cy="59" r="27" fill="$d"/>
 <circle cx="50" cy="59" r="19" fill="$b"/>
 <path d="M32 62 Q41 54 50 62 Q59 70 68 62 V66 Q59 76 50 68 Q41 60 32 66 Z" fill="$c" opacity="0.6"/>
 <path d="M36 50 Q40 44 47 42" fill="none" stroke="$c" stroke-width="3.5" stroke-linecap="round"/>
-<rect x="18" y="88" width="12" height="7" rx="3" fill="$d"/>
-<rect x="70" y="88" width="12" height="7" rx="3" fill="$d"/>
 = bucket | pail container cleaning mop water sand
+- handle
+<path d="M18 32 Q50 -8 82 32" fill="none" stroke="$d" stroke-width="5" stroke-linecap="round"/>
+- body
 <path d="M16 34 H84 L77 88 Q76 92 71 92 H29 Q24 92 23 88 Z" fill="$a"/>
 <path d="M18.7 52 H81.3 L79.6 64 H20.4 Z" fill="$b"/>
-<path d="M18 32 Q50 -8 82 32" fill="none" stroke="$d" stroke-width="5" stroke-linecap="round"/>
 <rect x="11" y="28" width="78" height="10" rx="5" fill="$d"/>
 <rect x="28" y="70" width="6" height="14" rx="3" fill="$c" opacity="0.5"/>
 <rect x="26" y="88" width="48" height="6" rx="3" fill="$d"/>
@@ -711,7 +788,9 @@
 <rect x="6" y="72" width="88" height="9" rx="4" fill="$d"/>
 <rect x="48" y="52" width="6" height="14" rx="3" fill="$c" opacity="0.5"/>
 = door | doorway entrance entry house home knob
+- frame
 <rect x="22" y="6" width="56" height="88" rx="6" fill="$d"/>
+- door
 <rect x="28" y="12" width="44" height="82" rx="3" fill="$a"/>
 <rect x="34" y="18" width="32" height="28" rx="4" fill="$b"/>
 <rect x="34" y="55" width="32" height="32" rx="4" fill="$b"/>
@@ -736,12 +815,14 @@
 <line x1="24" y1="76" x2="34" y2="66" stroke="$d" stroke-width="5" stroke-linecap="round"/>
 <line x1="38" y1="62" x2="48" y2="52" stroke="$c" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
 = laptop | computer notebook macbook pc screen work
+- body
+<path d="M4 66 H96 V72 Q96 80 88 80 H12 Q4 80 4 72 Z" fill="$b"/>
+<rect x="40" y="66" width="20" height="5" rx="2.5" fill="$d"/>
+- lid
 <path d="M14 24 Q14 20 18 20 H82 Q86 20 86 24 V64 H14 Z" fill="$d"/>
 <rect x="20" y="26" width="60" height="32" rx="2" fill="$a"/>
 <rect x="20" y="42" width="60" height="9" fill="$b" opacity="0.6"/>
 <rect x="26" y="30" width="5" height="14" rx="2.5" fill="$c" opacity="0.5"/>
-<path d="M4 66 H96 V72 Q96 80 88 80 H12 Q4 80 4 72 Z" fill="$b"/>
-<rect x="40" y="66" width="20" height="5" rx="2.5" fill="$d"/>
 = camera | photo photography snapshot picture photographer shoot
 <rect x="68" y="18" width="16" height="10" rx="3" fill="$d"/>
 <path d="M30 28 Q32 20 38 20 H54 Q60 20 62 28 Z" fill="$d"/>
@@ -812,6 +893,7 @@
 <path d="M41 64 V46 L46 38 L50 46 L54 38 L59 46 V64" fill="none" stroke="$b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M28 36 Q28 20 42 14" fill="none" stroke="$c" stroke-width="5" stroke-linecap="round" opacity="0.7"/>
 = rocket | launch spaceship startup space boost shuttle
+- body
 <path d="M30 46 C20 56 14 66 14 76 V86 L34 74 Z" fill="$b"/>
 <path d="M70 46 C80 56 86 66 86 76 V86 L66 74 Z" fill="$b"/>
 <path d="M50 4 C68 18 72 42 70 66 H30 C28 42 32 18 50 4 Z" fill="$a"/>
@@ -820,6 +902,7 @@
 <circle cx="50" cy="42" r="6" fill="$c"/>
 <rect x="37" y="52" width="4" height="9" rx="2" fill="$c" opacity="0.5"/>
 <path d="M35 66 H65 L61 76 H39 Z" fill="$d"/>
+- flame
 <path d="M40 76 H60 Q60 88 50 96 Q40 88 40 76 Z" fill="$b"/>
 = medal | award winner prize badge champion ribbon first
 <polygon points="26,6 44,6 58,46 40,46" fill="$b"/>
@@ -847,12 +930,14 @@
 <path d="M50 28 C54 21 60 16 68 16 C78 16 86 23 86 34 C86 45 80 61 50 85 Z" fill="$b" opacity="0.5"/>
 <path d="M23 34 Q23 25 32 23" fill="none" stroke="$c" stroke-width="5" stroke-linecap="round" opacity="0.75"/>
 = flag | banner pole country pennant goal milestone wave
+- pole
 <rect x="14" y="12" width="7" height="82" rx="3.5" fill="$d"/>
 <circle cx="17.5" cy="10" r="6" fill="$b"/>
+<rect x="6" y="88" width="24" height="7" rx="3.5" fill="$d"/>
+- cloth
 <path d="M21 16 C38 9 50 22 66 16 C78 12 86 14 90 16 V56 C84 54 76 52 66 56 C50 62 38 50 21 56 Z" fill="$a"/>
 <path d="M21 32 C38 25 50 38 66 32 C78 28 86 30 90 32 V44 C86 42 78 40 66 44 C50 50 38 38 21 44 Z" fill="$b"/>
 <path d="M27 22 Q32 20 37 22" fill="none" stroke="$c" stroke-width="3.5" stroke-linecap="round" opacity="0.7"/>
-<rect x="6" y="88" width="24" height="7" rx="3.5" fill="$d"/>
 = ticket | admission event pass coupon entry concert movie
 <path d="M14 24 H86 Q92 24 92 30 V40 A10 10 0 0 0 92 60 V70 Q92 76 86 76 H14 Q8 76 8 70 V60 A10 10 0 0 0 8 40 V30 Q8 24 14 24 Z" fill="$a"/>
 <path d="M66 24 H86 Q92 24 92 30 V40 A10 10 0 0 0 92 60 V70 Q92 76 86 76 H66 Z" fill="$b"/>

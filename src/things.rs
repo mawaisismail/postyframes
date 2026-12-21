@@ -33,6 +33,32 @@ pub fn coloured(body: &str, colors: &str) -> String {
     out
 }
 
+pub fn parts(body: &str) -> Vec<&str> {
+    body.lines().filter_map(|l| l.trim().strip_prefix("- ")).map(str::trim).collect()
+}
+
+fn parted(body: &str, id: Option<&str>) -> String {
+    let mut out = String::new();
+    let mut open = false;
+    for line in body.lines() {
+        match line.trim().strip_prefix("- ") {
+            Some(part) => {
+                if open {
+                    out += "</g>";
+                }
+                let part = part.trim();
+                out += &format!("<g data-part=\"{part}\"{}>", id.map_or(String::new(), |i| format!(" id=\"{i}-{part}\"")));
+                open = true;
+            }
+            None => out += line,
+        }
+    }
+    if open {
+        out += "</g>";
+    }
+    out
+}
+
 pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
     let mut out = String::with_capacity(src.len() + 1024);
     let mut rest = src;
@@ -45,7 +71,7 @@ pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
         let (x, y) = (value(attrs, "x").unwrap_or("0"), value(attrs, "y").unwrap_or("0"));
         let kept: String = ["id", "class", "style", "at", "until", "opacity", "transform", "motion"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\""))).collect();
         match all().into_iter().find(|t| t.0 == name) {
-            Some((_, _, body)) => out += &format!("<g data-thing=\"{name}\"{kept}><g transform=\"translate({x} {y}) scale({}) translate(-50 -50)\">{}</g></g>", size / 100.0, coloured(body, value(attrs, "colors").unwrap_or(""))),
+            Some((_, _, body)) => out += &format!("<g data-thing=\"{name}\"{kept}><g transform=\"translate({x} {y}) scale({}) translate(-50 -50)\">{}</g></g>", size / 100.0, coloured(&parted(body, value(attrs, "id")), value(attrs, "colors").unwrap_or(""))),
             None => {
                 let near = search(name);
                 bad.push(("<thing>".to_string(), format!("\"{name}\" is not in the library. {}`postyframes things` lists all of them", if near.is_empty() { String::new() } else { format!("Close: {}. ", near.join(", ")) })));
