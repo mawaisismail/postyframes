@@ -53,6 +53,30 @@ mod script {
     }
 }
 mod vector;
+#[cfg(not(target_arch = "wasm32"))]
+mod world;
+#[cfg(target_arch = "wasm32")]
+mod world {
+    use std::path::{Path, PathBuf};
+    pub struct World;
+    impl World {
+        pub fn render(&self, _: &Path, _: usize, _: f64, _: usize, _: usize) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    pub fn read(_: scraper::ElementRef, _: &Path) -> Result<World, String> {
+        Err("<world> renders in the command-line tool, not in the web library".into())
+    }
+    pub fn tag(_: &str, _: usize, _: usize, _: f64, _: usize) -> u64 {
+        0
+    }
+    pub fn folder(cache: &Path, _: u64) -> PathBuf {
+        cache.to_path_buf()
+    }
+    pub fn boxes(_: &Path) -> Option<std::sync::Arc<Vec<[u16; 4]>>> {
+        None
+    }
+}
 
 use std::cell::RefCell;
 

@@ -189,6 +189,23 @@ Inside `<svg>`, any number of a shape, its `transform`, `opacity` and `stroke-wi
 - `<curve>` draws a line through x and y while `u` runs (`close` makes it a shape). `thick="{10 + 80*sin(3.14*u)}"` gives it a thickness that changes along its length, filled with `fill`: a crescent, a flame, a leaf, a tail, a tapering stroke, with no path to work out. `morph` changes a path into the next one, several split by `|`: `each` is how long one change takes and `hold="0.8s"` keeps every shape still for that long before the next change, so each one reads (clay, then a bowl, then a vase). The two shapes can be drawn any way round and with different commands; give each the same number of separate outlines. Use it whenever one thing becomes another, never a cross-fade between two drawings.
 - `ramp(t, 1, 3)` goes softly from 0 to 1 between second 1 and 3, `line` evenly, `hit` with a bounce. Also `mix(a, b, p)`, `clamp(x, low, high)`, `min`, `max`, `abs`, `sin`, `cos`, `sqrt`, `floor`, `round`, `random(i)`, `noise(t)` (wanders smoothly between -1 and 1; `noise(t, i)` differs for each i), `+ - * / % ^`, `< > == && ||`, `a ? b : c`.
 
+## 3D worlds
+
+```html
+<world camera="0 2 6" look="0 0.6 0" fov="35" sun="-1 2 1.2" sky="#fff6e5" ground="#c9b8a0" style="position: absolute; inset: 0px">
+  <mesh shape="plane" size="14 1 14" color="#efe2cf" shine="0"/>
+  <mesh shape="box" size="1.2" color="#e4572e" pos="-1.6 0.6 0" turn="0 {t*45} 0"/>
+  <mesh shape="sphere" size="1.3" color="#0e4d52" pos="0 {0.65 + 0.5*abs(sin(t*3))} 0" shine="0.9"/>
+  <model src="chair.glb" pos="1.7 0 0" scale="1.5"/>
+</world>
+```
+
+- A real 3D scene with depth, soft shadows, sun and sky light, drawn without a browser. It fills its box like a video; leave out `background` and what is behind it shows through.
+- `<mesh shape>`: `box`, `sphere`, `cylinder`, `cone`, `torus`, `plane`. `size` is wide, high, deep (one number for all three). `<model src>` loads a local `.glb` or `.gltf` with its colours and texture, made 1 unit large and standing on y 0.
+- On each: `pos="x y z"`, `turn="x y z"` in degrees, `scale`, `color`, `shine` (0 matte to 1 glossy), `flat` (sharp faces), `from="1s"` and `to="3s"` to show it only then. Any number can be a formula with t: `turn="0 {t*90} 0"`.
+- On `<world>`: `camera` and `look` (where it stands and what it looks at, both can move with t), `fov`, `orbit="8s"` (the camera circles the look point once in 8 s), `sun` (direction the light comes from), `sky` and `ground` (the soft light from above and below), `shadows="off"`, `background`.
+- y is up. One unit is about the size of the object you are looking at: a camera 5 to 7 units away shows a few things.
+
 ## JavaScript
 
 Use it when markup alone gets long: data, loops, generated drawings, a picture that is computed for every frame.

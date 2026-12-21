@@ -1,0 +1,671 @@
+use crate::formula::{self, Expr, Names, Now};
+use rayon::prelude::*;
+use std::path::{Path, PathBuf};
+
+type V3 = [f32; 3];
+
+fn add(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn mul(a: V3, k: f32) -> V3 {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+fn dot(a: V3, b: V3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: V3, b: V3) -> V3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+fn norm(a: V3) -> V3 {
+    let l = dot(a, a).sqrt();
+    if l > 1e-9 { mul(a, 1.0 / l) } else { [0.0, 1.0, 0.0] }
+}
+
+#[derive(Clone)]
+pub struct Mesh {
+    pos: Vec<V3>,
+    nor: Vec<V3>,
+    uv: Vec<[f32; 2]>,
+    tri: Vec<[u32; 3]>,
+    color: V3,
+    texture: Option<(u32, u32, Vec<[f32; 3]>)>,
+}
+
+#[derive(Clone)]
+enum Num {
+    Still(f32),
+    Live(Expr),
+}
+
+impl Num {
+    fn at(&self, t: f64) -> f32 {
+        match self {
+            Num::Still(v) => *v,
+            Num::Live(e) => e.at(&Now { t, u: 0.0, slots: &[] }) as f32,
+        }
+    }
+}
+
+fn nums(v: &str, want: usize, fill: f32) -> Result<Vec<Num>, String> {
+    let mut parts = vec![];
+    let (mut depth, mut cur) = (0, String::new());
+    for c in v.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            c if c.is_whitespace() && depth == 0 => {
+                if !cur.is_empty() {
+                    parts.push(std::mem::take(&mut cur));
+                }
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(c);
+    }
+    if !cur.is_empty() {
+        parts.push(cur);
+    }
+    let mut out = parts
+        .iter()
+        .map(|p| match p.trim().strip_prefix('{').and_then(|x| x.strip_suffix('}')) {
+            Some(f) => formula::read(f, &Names::new(), false).map(Num::Live),
+            None => p.trim().parse::<f32>().map(Num::Still).map_err(|_| format!("\"{p}\" is not a number or a {{formula}}")),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if out.len() == 1 && want == 3 {
+        out = vec![out[0].clone(), out[0].clone(), out[0].clone()];
+    }
+    while out.len() < want {
+        out.push(Num::Still(fill));
+    }
+    if out.len() != want {
+        return Err(format!("\"{v}\" needs {want} numbers"));
+    }
+    Ok(out)
+}
+
+fn colour(v: &str) -> Result<V3, String> {
+    let c = crate::style::color(v)?;
+    let [r, g, b, _] = c.components;
+    Ok([lin(r), lin(g), lin(b)])
+}
+
+fn lin(c: f32) -> f32 {
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+fn srgb(c: f32) -> u8 {
+    let c = c.clamp(0.0, 1.0);
+    let s = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    (s * 255.0 + 0.5) as u8
+}
+
+struct Thing {
+    mesh: Mesh,
+    pos: Vec<Num>,
+    turn: Vec<Num>,
+    scale: Vec<Num>,
+    shine: f32,
+    flat: bool,
+    show: Option<(f64, f64)>,
+}
+
+pub struct World {
+    things: Vec<Thing>,
+    camera: Vec<Num>,
+    look: Vec<Num>,
+    fov: Num,
+    sun: V3,
+    sky: V3,
+    ground: V3,
+    back: Option<V3>,
+    shadows: bool,
+    orbit: Option<f64>,
+}
+
+fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
+    let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], color: [0.8, 0.8, 0.8], texture: None };
+    let [w, h, d] = [size[0] / 2.0, size[1] / 2.0, size[2] / 2.0];
+    let quad = |m: &mut Mesh, p: [V3; 4], nn: V3| {
+        let b = m.pos.len() as u32;
+        for (i, q) in p.iter().enumerate() {
+            m.pos.push(*q);
+            m.nor.push(nn);
+            m.uv.push([(i == 1 || i == 2) as u8 as f32, (i >= 2) as u8 as f32]);
+        }
+        m.tri.push([b, b + 1, b + 2]);
+        m.tri.push([b, b + 2, b + 3]);
+    };
+    let ring = |m: &mut Mesh, rows: usize, f: &dyn Fn(f32, f32) -> (V3, V3)| {
+        let b = m.pos.len() as u32;
+        for i in 0..=rows {
+            for j in 0..=n {
+                let (u, v) = (j as f32 / n as f32, i as f32 / rows as f32);
+                let (p, q) = f(u, v);
+                m.pos.push(p);
+                m.nor.push(norm(q));
+                m.uv.push([u, v]);
+            }
+        }
+        let k = n as u32 + 1;
+        for i in 0..rows as u32 {
+            for j in 0..n as u32 {
+                let a = b + i * k + j;
+                m.tri.push([a, a + k, a + 1]);
+                m.tri.push([a + 1, a + k, a + k + 1]);
+            }
+        }
+    };
+    let tau = std::f32::consts::TAU;
+    match kind {
+        "box" => {
+            quad(&mut m, [[-w, -h, d], [w, -h, d], [w, h, d], [-w, h, d]], [0.0, 0.0, 1.0]);
+            quad(&mut m, [[w, -h, -d], [-w, -h, -d], [-w, h, -d], [w, h, -d]], [0.0, 0.0, -1.0]);
+            quad(&mut m, [[w, -h, d], [w, -h, -d], [w, h, -d], [w, h, d]], [1.0, 0.0, 0.0]);
+            quad(&mut m, [[-w, -h, -d], [-w, -h, d], [-w, h, d], [-w, h, -d]], [-1.0, 0.0, 0.0]);
+            quad(&mut m, [[-w, h, d], [w, h, d], [w, h, -d], [-w, h, -d]], [0.0, 1.0, 0.0]);
+            quad(&mut m, [[-w, -h, -d], [w, -h, -d], [w, -h, d], [-w, -h, d]], [0.0, -1.0, 0.0]);
+        }
+        "plane" => quad(&mut m, [[-w, 0.0, d], [w, 0.0, d], [w, 0.0, -d], [-w, 0.0, -d]], [0.0, 1.0, 0.0]),
+        "sphere" => ring(&mut m, n / 2, &|u, v| {
+            let (a, b) = (u * tau, v * std::f32::consts::PI);
+            let q = [-a.cos() * b.sin(), b.cos(), a.sin() * b.sin()];
+            ([q[0] * w, q[1] * h, q[2] * d], [q[0] / w, q[1] / h, q[2] / d])
+        }),
+        "torus" => ring(&mut m, n, &|u, v| {
+            let (a, b) = (u * tau, v * tau);
+            let (big, small) = (w * 0.7, w * 0.3);
+            let c = [-a.cos(), 0.0, a.sin()];
+            let q = [c[0] * b.cos(), b.sin(), c[2] * b.cos()];
+            ([c[0] * big + q[0] * small, q[1] * small, c[2] * big + q[2] * small], q)
+        }),
+        "cylinder" | "cone" => {
+            let top = if kind == "cone" { 0.0 } else { 1.0 };
+            let slope = (1.0 - top) * w / (2.0 * h);
+            ring(&mut m, 1, &|u, v| {
+                let a = u * tau;
+                let r = top + (1.0 - top) * v;
+                let (x, z) = (-a.cos(), a.sin());
+                ([x * w * r, h - 2.0 * h * v, z * d * r], [x, slope, z])
+            });
+            for (y, r, up) in [(h, top, 1.0f32), (-h, 1.0, -1.0)] {
+                if r <= 0.0 {
+                    continue;
+                }
+                let b = m.pos.len() as u32;
+                m.pos.push([0.0, y, 0.0]);
+                m.nor.push([0.0, up, 0.0]);
+                m.uv.push([0.5, 0.5]);
+                for j in 0..=n {
+                    let a = j as f32 / n as f32 * tau;
+                    m.pos.push([-a.cos() * w * r, y, a.sin() * d * r]);
+                    m.nor.push([0.0, up, 0.0]);
+                    m.uv.push([0.5 - a.cos() * 0.5, 0.5 + a.sin() * 0.5]);
+                }
+                for j in 0..n as u32 {
+                    if up > 0.0 { m.tri.push([b, b + 1 + j, b + 2 + j]) } else { m.tri.push([b, b + 2 + j, b + 1 + j]) }
+                }
+            }
+        }
+        _ => return Err(format!("shape=\"{kind}\" is not known. Use box, sphere, cylinder, cone, torus or plane")),
+    }
+    Ok(m)
+}
+
+fn model(file: &Path) -> Result<Mesh, String> {
+    let (doc, buffers, images) = gltf::import(file).map_err(|e| format!("the model \"{}\" can't be read: {e}", file.display()))?;
+    let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], color: [1.0, 1.0, 1.0], texture: None };
+    let scene = doc.default_scene().or_else(|| doc.scenes().next()).ok_or("the model has no scene")?;
+    fn walk(node: gltf::Node, parent: [[f32; 4]; 4], m: &mut Mesh, buffers: &[gltf::buffer::Data], images: &[gltf::image::Data]) {
+        let local = node.transform().matrix();
+        let mut world = [[0.0f32; 4]; 4];
+        for c in 0..4 {
+            for r in 0..4 {
+                world[c][r] = (0..4).map(|k| parent[k][r] * local[c][k]).sum();
+            }
+        }
+        if let Some(mesh) = node.mesh() {
+            for p in mesh.primitives() {
+                let read = p.reader(|b| Some(&buffers[b.index()]));
+                let Some(pos) = read.read_positions() else { continue };
+                let base = m.pos.len() as u32;
+                let mat = p.material().pbr_metallic_roughness();
+                let f = mat.base_color_factor();
+                let tint = [lin(f[0]), lin(f[1]), lin(f[2])];
+                if m.texture.is_none() {
+                    if let Some(img) = mat.base_color_texture().and_then(|t| images.get(t.texture().source().index())) {
+                        let step = match img.format {
+                            gltf::image::Format::R8G8B8 => 3,
+                            gltf::image::Format::R8G8B8A8 => 4,
+                            _ => 0,
+                        };
+                        if step > 0 {
+                            let px = img.pixels.chunks(step).map(|c| [lin(c[0] as f32 / 255.0) * tint[0], lin(c[1] as f32 / 255.0) * tint[1], lin(c[2] as f32 / 255.0) * tint[2]]).collect();
+                            m.texture = Some((img.width, img.height, px));
+                        }
+                    }
+                }
+                if m.texture.is_none() {
+                    m.color = tint;
+                }
+                for q in pos {
+                    let v = [q[0], q[1], q[2], 1.0];
+                    m.pos.push([0, 1, 2].map(|r| (0..4).map(|c| world[c][r] * v[c]).sum()));
+                }
+                let count = m.pos.len() - base as usize;
+                match read.read_normals() {
+                    Some(n) => m.nor.extend(n.map(|q| norm([0, 1, 2].map(|r| (0..3).map(|c| world[c][r] * q[c]).sum())))),
+                    None => m.nor.extend(std::iter::repeat_n([0.0, 1.0, 0.0], count)),
+                }
+                match read.read_tex_coords(0) {
+                    Some(t) => m.uv.extend(t.into_f32()),
+                    None => m.uv.extend(std::iter::repeat_n([0.0, 0.0], count)),
+                }
+                match read.read_indices() {
+                    Some(i) => {
+                        let i: Vec<u32> = i.into_u32().collect();
+                        m.tri.extend(i.chunks_exact(3).map(|c| [base + c[0], base + c[1], base + c[2]]));
+                    }
+                    None => m.tri.extend((0..count as u32 / 3).map(|k| [base + 3 * k, base + 3 * k + 1, base + 3 * k + 2])),
+                }
+            }
+        }
+        for c in node.children() {
+            walk(c, world, m, buffers, images);
+        }
+    }
+    let id = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    for n in scene.nodes() {
+        walk(n, id, &mut m, &buffers, &images);
+    }
+    if m.tri.is_empty() {
+        return Err(format!("the model \"{}\" has no triangles", file.display()));
+    }
+    let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
+    let big = (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f32::max).max(1e-6);
+    let mid = [(lo[0] + hi[0]) / 2.0, lo[1], (lo[2] + hi[2]) / 2.0];
+    for p in &mut m.pos {
+        *p = mul(sub(*p, mid), 1.0 / big);
+    }
+    Ok(m)
+}
+
+pub fn read(e: scraper::ElementRef, dir: &Path) -> Result<World, String> {
+    let a = |k: &str| e.value().attr(k);
+    let triple = |k: &str, d: &str| nums(a(k).unwrap_or(d), 3, 0.0).map_err(|m| format!("{k}: {m}"));
+    let mut things = vec![];
+    for c in e.children().filter_map(scraper::ElementRef::wrap) {
+        let tag = c.value().name();
+        let g = |k: &str| c.value().attr(k);
+        let place = format!("<{tag}>");
+        let mut mesh = match tag {
+            "mesh" => {
+                let size: Vec<f32> = g("size").unwrap_or("1").split_whitespace().filter_map(|v| v.parse().ok()).collect();
+                let size = match size[..] {
+                    [s] => [s, s, s],
+                    [a, b] => [a, b, a],
+                    [a, b, c] => [a, b, c],
+                    _ => return Err(format!("{place} size takes one to three numbers, like size=\"2 1 1\" (wide, high, deep)")),
+                };
+                let kind = g("shape").unwrap_or("box");
+                let detail = g("detail").and_then(|v| v.parse().ok()).unwrap_or(48usize).clamp(8, 256);
+                shape(kind, size, detail).map_err(|x| format!("{place} {x}"))?
+            }
+            "model" => {
+                let src = g("src").ok_or(format!("{place} needs src=\"file.glb\""))?;
+                if src.contains("://") {
+                    return Err(format!("{place} src must be a local .glb or .gltf file"));
+                }
+                model(&dir.join(src))?
+            }
+            other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/> or <model src=\"chair.glb\"/>")),
+        };
+        if let Some(cv) = g("color") {
+            mesh.color = colour(cv).map_err(|m| format!("{place} color: {m}"))?;
+            if tag == "model" {
+                mesh.texture = None;
+            }
+        }
+        let num3 = |k: &str, d: &str, f: f32| nums(g(k).unwrap_or(d), 3, f).map_err(|m| format!("{place} {k}: {m}"));
+        let show = match (g("from"), g("to")) {
+            (None, None) => None,
+            (f, t) => Some((f.and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(0.0), t.and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(f64::MAX))),
+        };
+        things.push(Thing { mesh, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine: g("shine").and_then(|v| v.parse().ok()).unwrap_or(0.35f32).clamp(0.0, 1.0), flat: g("flat").is_some(), show });
+    }
+    if things.is_empty() {
+        return Err("<world> is empty. Put shapes in it: <mesh shape=\"box\" color=\"#e4572e\" turn=\"0 {t*40} 0\"/>".into());
+    }
+    let sun = nums(a("sun").unwrap_or("-1 2 1.5"), 3, 0.0)?.iter().map(|n| n.at(0.0)).collect::<Vec<_>>();
+    Ok(World {
+        things,
+        camera: triple("camera", "0 1.6 5")?,
+        look: triple("look", "0 0.3 0")?,
+        fov: nums(a("fov").unwrap_or("35"), 1, 35.0)?.remove(0),
+        sun: norm([sun[0], sun[1], sun[2]]),
+        sky: colour(a("sky").unwrap_or("#ffffff"))?,
+        ground: colour(a("ground").unwrap_or("#8a8178"))?,
+        back: match a("background") {
+            None | Some("none") | Some("transparent") => None,
+            Some(v) => Some(colour(v)?),
+        },
+        shadows: a("shadows") != Some("off"),
+        orbit: a("orbit").map(|v| v.trim_end_matches('s').parse::<f64>().map_err(|_| format!("orbit=\"{v}\" is the time of one turn, like orbit=\"12s\""))).transpose()?,
+    })
+}
+
+struct Lit {
+    p: [V3; 3],
+    n: [V3; 3],
+    uv: [[f32; 2]; 3],
+    who: usize,
+}
+
+fn turned(p: V3, r: V3) -> V3 {
+    let (sx, cx) = r[0].to_radians().sin_cos();
+    let (sy, cy) = r[1].to_radians().sin_cos();
+    let (sz, cz) = r[2].to_radians().sin_cos();
+    let p = [p[0] * cz - p[1] * sz, p[0] * sz + p[1] * cz, p[2]];
+    let p = [p[0], p[1] * cx - p[2] * sx, p[1] * sx + p[2] * cx];
+    [p[0] * cy + p[2] * sy, p[1], -p[0] * sy + p[2] * cy]
+}
+
+impl World {
+    fn placed(&self, t: f64) -> Vec<Lit> {
+        let mut out = vec![];
+        for (who, th) in self.things.iter().enumerate() {
+            if th.show.is_some_and(|(a, b)| t < a || t >= b) {
+                continue;
+            }
+            let pos: V3 = [0, 1, 2].map(|i| th.pos[i].at(t));
+            let turn: V3 = [0, 1, 2].map(|i| th.turn[i].at(t));
+            let sc: V3 = [0, 1, 2].map(|i| th.scale[i].at(t));
+            let m = &th.mesh;
+            let p: Vec<V3> = m.pos.iter().map(|v| add(turned([v[0] * sc[0], v[1] * sc[1], v[2] * sc[2]], turn), pos)).collect();
+            let inv = [1.0 / sc[0].max(1e-6), 1.0 / sc[1].max(1e-6), 1.0 / sc[2].max(1e-6)];
+            let n: Vec<V3> = m.nor.iter().map(|v| norm(turned([v[0] * inv[0], v[1] * inv[1], v[2] * inv[2]], turn))).collect();
+            for tri in &m.tri {
+                let i = tri.map(|k| k as usize);
+                if i.iter().any(|k| *k >= p.len()) {
+                    continue;
+                }
+                let pp = i.map(|k| p[k]);
+                let nn = if th.flat { [norm(cross(sub(pp[1], pp[0]), sub(pp[2], pp[0]))); 3] } else { i.map(|k| n[k]) };
+                out.push(Lit { p: pp, n: nn, uv: i.map(|k| m.uv.get(k).copied().unwrap_or([0.0, 0.0])), who });
+            }
+        }
+        out
+    }
+
+    pub fn frame(&self, t: f64, w: usize, h: usize) -> Vec<u8> {
+        let ss = 2usize;
+        let (bw, bh) = (w * ss, h * ss);
+        let tris = self.placed(t);
+        let mut eye: V3 = [0, 1, 2].map(|i| self.camera[i].at(t));
+        let look: V3 = [0, 1, 2].map(|i| self.look[i].at(t));
+        if let Some(o) = self.orbit {
+            let a = (t / o * std::f64::consts::TAU) as f32;
+            let r = ((eye[0] - look[0]).powi(2) + (eye[2] - look[2]).powi(2)).sqrt();
+            let a0 = (eye[0] - look[0]).atan2(eye[2] - look[2]);
+            eye = [look[0] + r * (a0 + a).sin(), eye[1], look[2] + r * (a0 + a).cos()];
+        }
+        let fwd = norm(sub(look, eye));
+        let right = norm(cross(fwd, [0.0, 1.0, 0.0]));
+        let up = cross(right, fwd);
+        let f = 1.0 / (self.fov.at(t).clamp(5.0, 150.0).to_radians() / 2.0).tan();
+        let aspect = bw as f32 / bh as f32;
+        let shadow = if self.shadows { Some(ShadowMap::new(&tris, self.sun)) } else { None };
+        let near = 0.05f32;
+        struct Sub {
+            scr: [[f32; 3]; 3],
+            area: f32,
+            wps: [V3; 3],
+            nns: [V3; 3],
+            uvs: [[f32; 2]; 3],
+            who: usize,
+            low: f32,
+            high: f32,
+        }
+        let mut subs = vec![];
+        for tri in &tris {
+            let cam: [V3; 3] = tri.p.map(|p| {
+                let d = sub(p, eye);
+                [dot(d, right), dot(d, up), dot(d, fwd)]
+            });
+            let poly = clip_near(&cam, tri, near);
+            for k in 1..poly.len().saturating_sub(1) {
+                let c = [&poly[0], &poly[k], &poly[k + 1]];
+                let scr = c.map(|c| [(c.0[0] * f / aspect / c.0[2] + 1.0) * 0.5 * bw as f32, (1.0 - c.0[1] * f / c.0[2]) * 0.5 * bh as f32, c.0[2]]);
+                let area = (scr[1][0] - scr[0][0]) * (scr[2][1] - scr[0][1]) - (scr[2][0] - scr[0][0]) * (scr[1][1] - scr[0][1]);
+                if area.abs() < 1e-9 {
+                    continue;
+                }
+                let low = scr.iter().map(|s| s[1]).fold(f32::MAX, f32::min);
+                let high = scr.iter().map(|s| s[1]).fold(f32::MIN, f32::max);
+                subs.push(Sub { scr, area, wps: c.map(|c| c.1), nns: c.map(|c| c.2), uvs: c.map(|c| c.3), who: tri.who, low, high });
+            }
+        }
+        let band = 32usize;
+        let mut out = vec![0u8; w * h * 4];
+        let mut z = vec![f32::MAX; bw * band * ss];
+        let mut px: Vec<[f32; 4]> = vec![[0.0; 4]; bw * band * ss];
+        for b0 in (0..h).step_by(band) {
+            let b1 = (b0 + band).min(h);
+            let (sy0, sy1) = (b0 * ss, b1 * ss);
+            z.fill(f32::MAX);
+            px.fill([0.0; 4]);
+            for sb in subs.iter().filter(|q| q.high >= sy0 as f32 && q.low <= sy1 as f32) {
+                let scr = sb.scr;
+                let area = sb.area;
+                let x0 = scr.iter().map(|s| s[0]).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
+                let x1 = (scr.iter().map(|s| s[0]).fold(f32::MIN, f32::max).ceil() as isize).min(bw as isize - 1);
+                let y0 = (sb.low.floor().max(0.0) as usize).max(sy0);
+                let y1 = (sb.high.ceil() as isize).min(sy1 as isize - 1);
+                if x1 < 0 || y1 < y0 as isize {
+                    continue;
+                }
+                let th = &self.things[sb.who];
+                for y in y0..=y1 as usize {
+                    for x in x0..=x1 as usize {
+                        let (qx, qy) = (x as f32 + 0.5, y as f32 + 0.5);
+                        let e = |a: [f32; 3], b: [f32; 3]| (b[0] - a[0]) * (qy - a[1]) - (b[1] - a[1]) * (qx - a[0]);
+                        let (w0, w1, w2) = (e(scr[1], scr[2]) / area, e(scr[2], scr[0]) / area, e(scr[0], scr[1]) / area);
+                        if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                            continue;
+                        }
+                        let iz = [w0 / scr[0][2], w1 / scr[1][2], w2 / scr[2][2]];
+                        let sum = iz[0] + iz[1] + iz[2];
+                        let depth = 1.0 / sum;
+                        let i = (y - sy0) * bw + x;
+                        if depth >= z[i] {
+                            continue;
+                        }
+                        z[i] = depth;
+                        let k = iz.map(|v| v / sum);
+                        let mix3 = |a: [V3; 3]| [0, 1, 2].map(|c| a[0][c] * k[0] + a[1][c] * k[1] + a[2][c] * k[2]);
+                        let wp = mix3(sb.wps);
+                        let n = norm(mix3(sb.nns));
+                        let uv = [0, 1].map(|c| sb.uvs[0][c] * k[0] + sb.uvs[1][c] * k[1] + sb.uvs[2][c] * k[2]);
+                        let view = norm(sub(eye, wp));
+                        let n = if dot(n, view) < 0.0 { mul(n, -1.0) } else { n };
+                        let base = match &th.mesh.texture {
+                            Some((tw, tht, data)) => {
+                                let u = uv[0].rem_euclid(1.0);
+                                let v = uv[1].rem_euclid(1.0);
+                                data[((v * *tht as f32) as usize).min(*tht as usize - 1) * *tw as usize + ((u * *tw as f32) as usize).min(*tw as usize - 1)]
+                            }
+                            None => th.mesh.color,
+                        };
+                        let lit = shadow.as_ref().map_or(1.0, |s| s.light(wp, n));
+                        let diff = dot(n, self.sun).max(0.0) * lit;
+                        let hemi = n[1] * 0.5 + 0.5;
+                        let amb = [0, 1, 2].map(|c| self.ground[c] + (self.sky[c] - self.ground[c]) * hemi);
+                        let half = norm(add(self.sun, view));
+                        let spec = dot(n, half).max(0.0).powf(8.0 + 120.0 * th.shine) * th.shine * 0.6 * lit;
+                        let rim = (1.0 - dot(n, view).max(0.0)).powi(3) * 0.12;
+                        px[i] = [0, 1, 2, 3].map(|c| if c == 3 { 1.0 } else { base[c] * (amb[c] * 0.42 + diff * 0.95) + spec + rim * amb[c] });
+                    }
+                }
+            }
+            for y in b0..b1 {
+                for x in 0..w {
+                    let mut acc = [0.0f32; 4];
+                    for dy in 0..ss {
+                        for dx in 0..ss {
+                            let p = px[((y - b0) * ss + dy) * bw + x * ss + dx];
+                            let p = if p[3] == 0.0 { self.back.map_or([0.0; 4], |b| [b[0], b[1], b[2], 1.0]) } else { p };
+                            (0..4).for_each(|c| acc[c] += if c < 3 { p[c] * p[3] } else { p[3] });
+                        }
+                    }
+                    let n = (ss * ss) as f32;
+                    let a = acc[3] / n;
+                    let o = (y * w + x) * 4;
+                    for c in 0..3 {
+                        out[o + c] = if a > 0.0 { srgb(acc[c] / n / a) } else { 0 };
+                    }
+                    out[o + 3] = (a * 255.0 + 0.5) as u8;
+                }
+            }
+        }
+        out
+    }
+
+    pub fn render(&self, dir: &Path, frames: usize, fps: f64, w: usize, h: usize) -> Result<(), String> {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let boxes: Vec<String> = (0..frames).into_par_iter().map(|i| -> Result<String, String> {
+            let rgba = self.frame(i as f64 / fps, w, h);
+            let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+            for y in 0..h {
+                for x in 0..w {
+                    if rgba[(y * w + x) * 4 + 3] > 24 {
+                        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+                    }
+                }
+            }
+            let line = if x1 > x0 { format!("{x0} {y0} {x1} {y1}") } else { "0 0 0 0".into() };
+            let file = std::fs::File::create(dir.join(format!("{:06}.png", i + 1))).map_err(|e| e.to_string())?;
+            let png = image::codecs::png::PngEncoder::new_with_quality(std::io::BufWriter::new(file), image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Sub);
+            image::ImageEncoder::write_image(png, &rgba, w as u32, h as u32, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())?;
+            Ok(line)
+        }).collect::<Result<_, _>>()?;
+        std::fs::write(dir.join("boxes"), boxes.join("\n")).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("done"), b"").map_err(|e| e.to_string())
+    }
+}
+
+type Corner = (V3, V3, V3, [f32; 2]);
+
+fn clip_near(cam: &[V3; 3], tri: &Lit, near: f32) -> Vec<Corner> {
+    let pts: Vec<Corner> = (0..3).map(|i| (cam[i], tri.p[i], tri.n[i], tri.uv[i])).collect();
+    let mut out = vec![];
+    for i in 0..3 {
+        let (a, b) = (&pts[i], &pts[(i + 1) % 3]);
+        let (ina, inb) = (a.0[2] >= near, b.0[2] >= near);
+        if ina {
+            out.push(a.clone());
+        }
+        if ina != inb {
+            let k = (near - a.0[2]) / (b.0[2] - a.0[2]);
+            let l = |p: V3, q: V3| add(p, mul(sub(q, p), k));
+            out.push((l(a.0, b.0), l(a.1, b.1), l(a.2, b.2), [a.3[0] + (b.3[0] - a.3[0]) * k, a.3[1] + (b.3[1] - a.3[1]) * k]));
+        }
+    }
+    out
+}
+
+struct ShadowMap {
+    size: usize,
+    depth: Vec<f32>,
+    right: V3,
+    up: V3,
+    dir: V3,
+    centre: V3,
+    reach: f32,
+}
+
+impl ShadowMap {
+    fn new(tris: &[Lit], sun: V3) -> Self {
+        let size = 2048;
+        let (lo, hi) = tris.iter().flat_map(|t| t.p.iter()).fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
+        let centre = mul(add(lo, hi), 0.5);
+        let reach = (dot(sub(hi, lo), sub(hi, lo)).sqrt() * 0.5).max(0.01);
+        let dir = mul(sun, -1.0);
+        let right = norm(cross(dir, if dir[1].abs() > 0.99 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
+        let up = cross(right, dir);
+        let mut s = ShadowMap { size, depth: vec![f32::MAX; size * size], right, up, dir, centre, reach };
+        for t in tris {
+            let q = t.p.map(|p| s.project(p));
+            let area = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1]);
+            if area.abs() < 1e-9 {
+                continue;
+            }
+            let x0 = q.iter().map(|v| v[0]).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
+            let x1 = (q.iter().map(|v| v[0]).fold(f32::MIN, f32::max).ceil() as usize).min(size - 1);
+            let y0 = q.iter().map(|v| v[1]).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
+            let y1 = (q.iter().map(|v| v[1]).fold(f32::MIN, f32::max).ceil() as usize).min(size - 1);
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let e = |a: [f32; 3], b: [f32; 3]| (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]);
+                    let w = [e(q[1], q[2]) / area, e(q[2], q[0]) / area, e(q[0], q[1]) / area];
+                    if w.iter().any(|v| *v < 0.0) {
+                        continue;
+                    }
+                    let d = w[0] * q[0][2] + w[1] * q[1][2] + w[2] * q[2][2];
+                    let i = y * size + x;
+                    if d < s.depth[i] {
+                        s.depth[i] = d;
+                    }
+                }
+            }
+        }
+        s
+    }
+
+    fn project(&self, p: V3) -> [f32; 3] {
+        let d = sub(p, self.centre);
+        let k = self.size as f32 / (2.0 * self.reach);
+        [(dot(d, self.right) + self.reach) * k, (dot(d, self.up) + self.reach) * k, dot(d, self.dir)]
+    }
+
+    fn light(&self, p: V3, n: V3) -> f32 {
+        let bias = self.reach * 0.004 * (1.0 + 2.0 * (1.0 - dot(n, mul(self.dir, -1.0)).abs()));
+        let q = self.project(add(p, mul(n, self.reach * 0.002)));
+        let mut lit = 0.0;
+        for dy in -1i32..=1 {
+            for dx in -1i32..=1 {
+                let (x, y) = (q[0] as i32 + dx * 2, q[1] as i32 + dy * 2);
+                if x < 0 || y < 0 || x >= self.size as i32 || y >= self.size as i32 {
+                    lit += 1.0;
+                    continue;
+                }
+                lit += if q[2] - bias <= self.depth[y as usize * self.size + x as usize] { 1.0 } else { 0.0 };
+            }
+        }
+        lit / 9.0
+    }
+}
+
+pub fn tag(src: &str, w: usize, h: usize, fps: f64, frames: usize) -> u64 {
+    let mut x: u64 = 0xcbf29ce484222325;
+    for b in format!("{src}|{w}|{h}|{fps}|{frames}|w1").bytes() {
+        x = (x ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    x
+}
+
+pub fn folder(cache: &Path, tag: u64) -> PathBuf {
+    cache.join("clips").join(format!("w{tag:016x}"))
+}
+
+pub fn boxes(dir: &Path) -> Option<std::sync::Arc<Vec<[u16; 4]>>> {
+    let text = std::fs::read_to_string(dir.join("boxes")).ok()?;
+    Some(std::sync::Arc::new(text.lines().map(|l| {
+        let n: Vec<u16> = l.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        [0, 1, 2, 3].map(|i| n.get(i).copied().unwrap_or(0))
+    }).collect()))
+}

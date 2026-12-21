@@ -17,6 +17,7 @@ pub struct Clip {
     pub start: f64,
     pub speed: f64,
     pub repeat: bool,
+    pub boxes: Option<Arc<Vec<[u16; 4]>>>,
 }
 
 pub struct Wish {
@@ -54,7 +55,7 @@ pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
     let frames = fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "jpg" || e == "png")).count();
     let first = ["jpg", "png"].map(|k| dir.join(format!("000001.{k}"))).into_iter().find(|p| p.exists()).ok_or("the video has no pictures")?;
     let size = image::image_dimensions(first).map_err(|e| e.to_string())?;
-    Ok(Clip { dir, tag, frames, size: (size.0 as u16, size.1 as u16), fps: w.fps as f64, start: w.start, speed: w.speed, repeat: w.repeat })
+    Ok(Clip { dir, tag, frames, size: (size.0 as u16, size.1 as u16), fps: w.fps as f64, start: w.start, speed: w.speed, repeat: w.repeat, boxes: None })
 }
 
 impl Clip {

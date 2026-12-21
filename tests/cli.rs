@@ -1514,3 +1514,22 @@ fn a_script_builds_the_film_and_draws_every_frame() {
     let (_, out) = run(&["check", f.to_str().unwrap()]);
     assert!(out.contains("longer than 10 s") && out.contains("is not a function"), "{out}");
 }
+
+#[test]
+fn a_world_draws_real_3d() {
+    let dir = temp("world");
+    std::fs::copy("tests/films/pyramid.gltf", dir.join("pyramid.gltf")).unwrap();
+    let f = dir.join("a.html");
+    std::fs::write(&f, "<film width=\"320\" height=\"320\" style=\"background: #fff\"><scene duration=\"2s\"><world camera=\"0 1.5 4\" look=\"0 0.5 0\" style=\"position: absolute; inset: 0px\"><mesh shape=\"plane\" size=\"6 1 6\" color=\"#ddd\"/><mesh shape=\"box\" pos=\"-1 0.5 0\" turn=\"0 {t*90} 0\" color=\"#e4572e\"/><model src=\"pyramid.gltf\" pos=\"1 0 0\"/></world></scene></film>").unwrap();
+    let (code, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(!out.contains("error "), "{code} {out}");
+    let shot = |t: &str| {
+        let png = dir.join(format!("s{t}.png"));
+        run(&["still", f.to_str().unwrap(), "--at", t, "-o", png.to_str().unwrap()]);
+        std::fs::read(&png).unwrap()
+    };
+    assert!(shot("0.1") != shot("1.5"));
+    std::fs::write(&f, "<film width=\"320\" height=\"320\"><scene duration=\"1s\"><world><mesh shape=\"cube\"/></world></scene></film>").unwrap();
+    let (_, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(out.contains("shape=\"cube\" is not known"), "{out}");
+}

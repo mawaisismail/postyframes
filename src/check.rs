@@ -437,6 +437,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
     let parts = |f: &crate::draw::Fact| -> Vec<Rect> {
         match &node((f.scene, f.node)).kind {
             Kind::Drawing(_) => f.drawn.clone(),
+            Kind::Clip(c) if c.boxes.is_some() => f.drawn.clone(),
             _ => vec![f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(f.rect)],
         }
     };

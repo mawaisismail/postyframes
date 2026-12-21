@@ -210,7 +210,7 @@ const PACKED: [&[u8]; 5] = [
 
 const SILENT: [&str; 5] = ["style", "voice", "audio", "sound", "camera"];
 const INLINE: [&str; 12] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small"];
-const BLOCK: [&str; 25] = ["lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video"];
+const BLOCK: [&str; 26] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video"];
 
 fn defaults(tag: &str) -> &'static str {
     match tag {
@@ -757,6 +757,24 @@ impl Loader<'_> {
         let made = made.map_err(|m| self.fail("image", place, m)).ok();
         self.images.insert(path, made.clone());
         made
+    }
+
+    fn world(&mut self, e: ElementRef, place: &str) -> Option<Clip> {
+        let (w, h) = (self.w as usize, self.h as usize);
+        let fps = self.fps as f64;
+        let frames = ((self.scene.1 * fps).round() as usize).max(1);
+        let cache = self.dir.join(".postyframes");
+        let tag = crate::world::tag(&e.html(), w, h, fps, frames);
+        let dir = crate::world::folder(&cache, tag);
+        if !dir.join("done").exists() {
+            let made = crate::world::read(e, self.dir).and_then(|world| world.render(&dir, frames, fps, w, h));
+            if let Err(m) = made {
+                self.fail("world", place, m);
+                return None;
+            }
+        }
+        let boxes = crate::world::boxes(&dir);
+        Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, boxes })
     }
 
     fn clip(&mut self, e: ElementRef, place: &str, moving: bool) -> Option<Clip> {
@@ -1504,6 +1522,9 @@ impl Loader<'_> {
         if tag == "video" || moving {
             kind = Kind::Clip(self.clip(e, &label, moving)?);
         }
+        if tag == "world" {
+            kind = Kind::Clip(self.world(e, &label)?);
+        }
         if tag == "lottie" {
             let src = e.value().attr("src").unwrap_or("");
             let file = fetch(self.dir, src);
@@ -1590,7 +1611,7 @@ impl Loader<'_> {
             self.ids.push(leaf);
             self.nodes[me].kids.push(kid);
             let _ = self.tree.set_children(id, &[leaf]);
-        } else if matches!(tag, "svg" | "video" | "lottie") {
+        } else if matches!(tag, "svg" | "video" | "lottie" | "world") {
         } else if is_text {
             let d = self.draft(e, &style, moves.clone(), &label, at);
             self.nodes[me].label = format!("{label} \"{}\"", short(&d.text));

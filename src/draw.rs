@@ -516,7 +516,7 @@ impl Walk<'_> {
         };
         let whole = self.cuts == 0 && tilt.is_none() && now.cut.is_none() && !now.held && o * seen > 0.98;
         let solid = s.fills.iter().any(|f| matches!(f, Fill::Solid(c) if c.components[3] > 0.9) || matches!(f, Fill::Linear(_, s) if s.iter().all(|x| x.1.components[3] > 0.9)));
-        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(n.rect), |h| h.intersect(m.transform_rect_bbox(n.rect))), ink: vec![], tight: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], words: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, solid: solid && !s.clip_text || matches!(n.kind, Kind::Image(..) | Kind::Clip(_)), scale });
+        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(n.rect), |h| h.intersect(m.transform_rect_bbox(n.rect))), ink: vec![], tight: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], words: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, solid: solid && !s.clip_text || matches!(&n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.boxes.is_none()), scale });
         let mut shown = self.shot.facts[order].rect.intersect(self.view);
         if let Some(p) = &now.cut {
             shown = shown.intersect(m.transform_rect_bbox(p.bounding_box()));
@@ -652,6 +652,14 @@ impl Walk<'_> {
                 let place = Affine::translate((c.x - w * k / 2.0, c.y - h * k / 2.0)) * Affine::scale(k);
                 let shown = place.transform_rect_bbox(Rect::new(0.0, 0.0, w, h)).intersect(n.rect);
                 let path = if s.cover { outline.clone() } else { shown.to_path(0.1) };
+                if let Kind::Clip(c) = &n.kind {
+                    if let Some(b) = c.boxes.as_ref().and_then(|b| b.get(c.index(self.t))).filter(|b| b[2] > b[0]) {
+                        let r = (m * place).transform_rect_bbox(Rect::new(b[0] as f64, b[1] as f64, b[2] as f64, b[3] as f64)).intersect(self.view);
+                        if r.width() > 1.0 && r.height() > 1.0 && a > 0.3 {
+                            self.shot.facts[order].drawn.push(r);
+                        }
+                    }
+                }
                 let what = match &n.kind {
                     Kind::Image(p, tag) => Shape2::Image(p.clone(), *tag, path, place),
                     Kind::Clip(c) => Shape2::Clip(c.dir.clone(), c.tag, c.index(self.t), path, place),
