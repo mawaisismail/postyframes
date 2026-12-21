@@ -16,6 +16,7 @@ mod render;
 mod sound;
 mod style;
 mod tell;
+mod things;
 mod vector;
 
 use film::{Film, Kind, Problem};
@@ -577,6 +578,19 @@ fn run() -> Result<bool, String> {
         println!("postyframes {}", env!("CARGO_PKG_VERSION"));
         return Ok(true);
     }
+    if command == "things" {
+        let asked: Vec<String> = std::env::args().skip(2).collect();
+        if let Some((name, _, body)) = asked.first().and_then(|n| things::all().into_iter().find(|t| t.0 == n)) {
+            println!("<thing name=\"{name}\" x=\"540\" y=\"900\" size=\"600\" colors=\"#main #second #light #dark\"/> inside an <svg>. x and y are its middle, size its width and height.\nIt takes id, style (animation), at, until, opacity, transform and motion. To move one part of it, paste its shapes instead (drawn in a 100 by 100 box):\n{}", things::coloured(body, "#main #second #light #dark"));
+            return Ok(true);
+        }
+        let found = things::search(&asked.join(" "));
+        if found.is_empty() {
+            return Err(format!("no drawn object matches \"{}\". `postyframes things` lists all of them", asked.join(" ")));
+        }
+        println!("Drawn objects, flat shapes in the colours you give: <thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"#e4572e #4f9d69 #f5ead4 #2a1c14\"/> inside an <svg> (colours: main, second, light, dark).\n{}\n`postyframes things pot` shows one with its shapes, to change or move a part.", found.join(" "));
+        return Ok(true);
+    }
     if command == "measure" {
         let raw: Vec<String> = std::env::args().skip(2).collect();
         let flag = |name: &str| raw.iter().position(|x| x == name).and_then(|i| raw.get(i + 1)).cloned();
@@ -666,7 +680,7 @@ fn run() -> Result<bool, String> {
             "easings": ["linear", "ease", "ease-in", "ease-out", "ease-in-out", "soft", "snap", "spring", "bounce", "elastic", "overshoot", "anticipate", "cubic-bezier(a, b, c, d)"],
             "animated": style::ANIMATED,
             "svg": {"shapes": ["path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "curve", "text", "g", "use"], "defs": ["linearGradient", "radialGradient", "clipPath"], "formulas": "an attribute in braces is computed every frame from t (seconds), like r=\"{40 + 10 * sin(t * 3)}\"", "morph": "d=\"…\" morph=\"… | …\" each=\"1.5s\" turns one path into the next"},
-            "parts": parts::NAMES,
+            "parts": parts::NAMES, "things": {"use": "<thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"main second light dark\"/> inside an <svg>; x and y are its middle", "names": things::all().iter().map(|t| t.0).collect::<Vec<_>>()},
             "more": {"parts": "postyframes parts", "scenes": "postyframes scene", "examples": "postyframes style", "rules for a good film": "postyframes guide"}
         });
         println!("{schema}");
@@ -942,7 +956,9 @@ fn run() -> Result<bool, String> {
         }
         "facts" => {
             let t = *a.at.first().ok_or("facts needs --at, like --at 2.5")?;
+            draw::TELL.store(true, std::sync::atomic::Ordering::Relaxed);
             let now = draw::shot(&film, t);
+            draw::TELL.store(false, std::sync::atomic::Ordering::Relaxed);
             let soon = draw::shot(&film, t + 0.02);
             let mut items = vec![];
             let scene = film.scenes.iter().rev().find(|s| t >= s.start - 1e-9).unwrap_or(&film.scenes[0]);
@@ -968,6 +984,18 @@ fn run() -> Result<bool, String> {
                             let said = d.pieces[*piece].word.as_ref().map_or("", |w| w.0.as_str());
                             let fade = if *seen < 0.995 { format!("  opacity {seen:.2}") } else { String::new() };
                             println!("{}\"{said}\"  x {:.0}  y {:.0}  {:.0}×{:.0}  text {size:.0}px{fade}", "  ".repeat(n.parents.len() + 1), r.x0, r.y0, r.width(), r.height());
+                        }
+                        let mut named: Vec<(usize, vello_cpu::kurbo::Rect, f64)> = vec![];
+                        for (piece, r, seen, _) in &f.parts {
+                            let Some(&g) = d.pieces[*piece].groups.iter().find(|g| d.groups[**g].name.starts_with(['#', '.'])) else { continue };
+                            match named.iter_mut().find(|x| x.0 == g) {
+                                Some(x) => (x.1, x.2) = (x.1.union(*r), x.2.max(*seen)),
+                                None => named.push((g, *r, *seen)),
+                            }
+                        }
+                        for (g, r, seen) in named.iter().take(24) {
+                            let fade = if *seen < 0.995 { format!("  opacity {seen:.2}") } else { String::new() };
+                            println!("{}{}  x {:.0}  y {:.0}  {:.0}×{:.0}  drawn{fade}", "  ".repeat(n.parents.len() + 1), d.groups[*g].name, r.x0, r.y0, r.width(), r.height());
                         }
                     }
                 }

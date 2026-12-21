@@ -40,6 +40,7 @@ mod render;
 mod sound;
 mod style;
 mod tell;
+mod things;
 mod vector;
 
 use std::cell::RefCell;

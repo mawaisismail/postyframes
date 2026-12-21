@@ -930,7 +930,7 @@ impl Loader<'_> {
                 }
                 Some(all)
             });
-            if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() {
+            if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() || e.value().attr("data-thing").is_some() {
                 group = Some(out.groups.len());
                 chain.push(out.groups.len());
                 out.groups.push(Group { style: style.clone(), moves, place: at, area: Rect::ZERO, live, name: bare(e), clip, cuts });
@@ -2045,6 +2045,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     let src = crate::formula::repeat(&formula::tidy(src), &Names::new(), &mut 20_000_000)?;
     let src = crate::moves::expand(&src, &mut bad);
     let src = crate::parts::expand(&src, &mut bad, &mut 0, wide);
+    let src = crate::things::expand(&src, &mut bad);
     let src = close_tags(&crate::icons::expand(&src));
     let dom = Html::parse_document(&src);
     let pick = |s: &str| Selector::parse(s).map_err(|_| "internal selector".to_string());

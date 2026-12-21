@@ -1428,3 +1428,17 @@ fn words_are_measured_before_they_are_placed() {
     let (code, said) = run(&["check", dir.join("a.html").to_str().unwrap()]);
     assert!(code != 0 && said.contains("as an attribute does nothing"), "{said}");
 }
+
+#[test]
+fn a_drawn_object_comes_from_the_library() {
+    let dir = temp("things");
+    let film = r##"<film width="400" height="400" fps="30"><style>film { background: #fff; color: #000 }</style><scene id="a" duration="1s"><svg viewBox="0 0 400 400" style="position: absolute; left: 0; top: 0; width: 400px; height: 400px"><thing name="pot" id="soup" x="200" y="200" size="300" colors="#e4572e #f5b841 #fff4e0 #2a1c14"/></svg></scene></film>"##;
+    std::fs::write(dir.join("a.html"), film).unwrap();
+    let (code, said) = run(&["facts", dir.join("a.html").to_str().unwrap(), "--at", "0.5"]);
+    assert!(code == 0 && said.contains("#soup") && said.contains("drawn"), "{said}");
+    std::fs::write(dir.join("b.html"), film.replace("\"pot\"", "\"pott\"")).unwrap();
+    let (code, said) = run(&["check", dir.join("b.html").to_str().unwrap()]);
+    assert!(code != 0 && said.contains("not in the library") && said.contains("pot"), "{said}");
+    let (code, said) = run(&["things", "food"]);
+    assert!(code == 0 && said.contains("bowl") && said.contains("pizza"), "{said}");
+}
