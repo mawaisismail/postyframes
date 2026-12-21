@@ -124,6 +124,8 @@ Change a part with its variables, `style` and `look`. Use a part for a plain fac
 - Lay the scene out so it reads well as a whole first: `check` judges the text sizes there, and the camera only makes things larger.
 - `facts --at 2` shows where the camera is.
 
+Several agents can write one film: each writes a file with its own `<style>` and `<scene>`, and the film lists them, `<scene src="hook.html"/> <scene src="proof.html"/>`. `check` then looks at the whole film, the handovers between the files included.
+
 ## Movement
 
 `animation: name duration [easing] [delay]`. Animated: `opacity`, `transform`, `color`, `background-color`, `filter: blur()`, `clip-path`, `draw`.

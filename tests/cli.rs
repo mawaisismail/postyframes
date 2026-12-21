@@ -1003,6 +1003,23 @@ fn a_brand_file_sets_a_film() {
 }
 
 #[test]
+fn scenes_from_other_files_join_one_film() {
+    let d = temp("join-files");
+    std::fs::write(d.join("a.html"), r##"<style>.big { font-size: 60px }</style><scene id="one" duration="1s"><h1 class="big">First</h1></scene>"##).unwrap();
+    std::fs::write(d.join("b.html"), r##"<scene id="two" duration="1.5s"><h1 style="font-size: 60px">Second</h1></scene>"##).unwrap();
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="400" height="400"><style>film { background: #102040; color: #ffffff }</style><scene src="a.html"/><scene src="b.html"></scene></film>"##).unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(text.contains("film length 2.50 s"), "{code} {text}");
+    assert!(run(&["facts", f.to_str().unwrap(), "--at", "0.5"]).1.contains("First"));
+    assert!(run(&["facts", f.to_str().unwrap(), "--at", "1.8"]).1.contains("Second"));
+    std::fs::write(&f, r##"<film width="400" height="400"><scene src="missing.html"/></film>"##).unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code != 0 && text.contains("missing.html"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_moment_is_told_as_a_text_map() {
     let d = temp("glance");
     let f = d.join("f.html");

@@ -1,3 +1,5 @@
+- v0.5.13: many agents, one film. `<scene src="hook.html"/>` takes the scenes and styles of another file, so each agent can write its own part and `check` looks at the joined film.
+
 - v0.5.12: brand memory. A small file (`harbor.brand`: name, line, ground, ink, accent, font, feel, notes) and `<film brand="harbor.brand">` starts a film with those colours, font and feel, and `<ending>` takes the name and line. `postyframes brand harbor.brand` prints it. The core guide is shorter: the parts list is one paragraph, `postyframes parts` has the full list.
 
 - v0.5.11: `read film.html` lists every line of words with its start, time on screen and size, and says which cannot be read in that time or is too small on a phone (also over MCP). The default contact sheet has a quarter fewer pixels, so it costs an agent fewer tokens; `--big` is unchanged.

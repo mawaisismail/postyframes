@@ -1980,9 +1980,36 @@ fn branded(src: &str, path: &Path) -> Result<String, String> {
     Ok(format!("{}{tag}{feel}><style>film {{ {css}}}</style>{rest}", &src[..open]))
 }
 
+fn joined(src: &str, path: &Path) -> Result<String, String> {
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut out = String::new();
+    let mut rest = src;
+    let mut n = 0;
+    while let Some(i) = rest.find("<scene src=\"") {
+        let after = &rest[i + 12..];
+        let Some((file, tail)) = after.split_once('"') else { break };
+        let close = tail.find('>').ok_or(format!("<scene src=\"{file}\" is not closed"))?;
+        let text = String::from_utf8(fetch(dir, file)?).map_err(|_| format!("{file} is not text"))?.replace("\r\n", "\n");
+        let from = text.find("<scene").ok_or(format!("{file} has no <scene>. A scene file holds its own <style> and one or more <scene> elements"))?;
+        if text.contains("<film") || text[from..].contains("<scene src=") {
+            return Err(format!("{file} must hold only <style> and <scene> elements, not a <film> and not another scene file"));
+        }
+        n += 1;
+        if n > 60 {
+            return Err("a film joins at most 60 scene files".to_string());
+        }
+        out += &rest[..i];
+        out += &text;
+        let tail = &tail[close + 1..];
+        rest = tail.trim_start().strip_prefix("</scene>").unwrap_or(tail);
+    }
+    Ok(out + rest)
+}
+
 pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
-    let src = &branded(src, path)?;
     TAKEN.with_borrow_mut(|t| t.clear());
+    let src = &joined(src, path)?;
+    let src = &branded(src, path)?;
     sound::KEPT.with_borrow_mut(|k| k.clear());
     let mut bad = vec![];
     let wide = src.contains("data-shape=\"wide\"");
