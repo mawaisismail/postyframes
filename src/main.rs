@@ -216,23 +216,23 @@ fn moments(film: &Film) -> Vec<f64> {
 fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
     let frame = vello_cpu::kurbo::Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let short = film.w.min(film.h) as f64;
-    let mut lines: Vec<((usize, usize, usize), String, f64, f64, f64)> = vec![];
+    let mut lines: Vec<((usize, usize, usize), String, f64, f64, f64, f64)> = vec![];
     let mut busy: Vec<(f64, usize)> = vec![];
     let step = 0.1;
     let mut t = 0.0;
     while t < film.dur {
         let shot = draw::shot(film, t);
-        let mut now: Vec<((usize, usize, usize), String, f64)> = vec![];
+        let mut now: Vec<((usize, usize, usize), String, f64, f64)> = vec![];
         for f in &shot.facts {
             let n = &film.scenes[f.scene].nodes[f.node];
             match &n.kind {
                 Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => {
-                    now.push(((f.scene, f.node, usize::MAX), x.words.clone(), x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale));
+                    now.push(((f.scene, f.node, usize::MAX), x.words.clone(), x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale, f.ink.iter().copied().reduce(|a, b| a.union(b)).map_or(0.0, |r| r.area())));
                 }
                 Kind::Drawing(d) => {
                     for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5) {
                         if let Some(said) = &d.pieces[w.0].word {
-                            now.push(((f.scene, f.node, w.0), said.0.clone(), w.1.height() * 0.8));
+                            now.push(((f.scene, f.node, w.0), said.0.clone(), w.1.height() * 0.8, w.1.area()));
                         }
                     }
                 }
@@ -240,21 +240,21 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
             }
         }
         busy.push((t, now.iter().map(|n| n.1.split_whitespace().filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() > 1).count()).sum()));
-        for (key, said, size) in now {
+        for (key, said, size, area) in now {
             let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
             if said.is_empty() {
                 continue;
             }
             match lines.iter_mut().find(|l| l.0 == key) {
-                Some(l) => (l.3, l.4) = (l.3 + step, l.4.max(size)),
-                None => lines.push((key, said, t, step, size)),
+                Some(l) => (l.3, l.4, l.5) = (l.3 + step, l.4.max(size), l.5.max(area)),
+                None => lines.push((key, said, t, step, size, area)),
             }
         }
         t += step;
     }
     let mut out = String::new();
     let mut fine = true;
-    for (_, said, at, held, size) in &lines {
+    for (_, said, at, held, size, _) in &lines {
         let count = said.split_whitespace().count() as f64;
         let need = (0.3 + 0.25 * count).max(0.8);
         let mut notes = vec![];
@@ -274,7 +274,7 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
     if lines.is_empty() {
         out += "no words in this film\n";
     }
-    let last = lines.iter().filter(|l| l.1.chars().filter(|c| c.is_alphabetic()).count() > 1 && l.2 + l.3 >= film.dur - 0.6).max_by(|a, b| a.4.total_cmp(&b.4)).filter(|_| lines.len() > 1).map(|l| (l.1.clone(), l.2, l.4));
+    let last = lines.iter().filter(|l| l.1.chars().filter(|c| c.is_alphabetic()).count() > 1 && l.2 + l.3 >= film.dur - 0.6).max_by(|a, b| a.4.total_cmp(&b.4)).filter(|l| lines.len() > 1 && l.5 < film.w as f64 * film.h as f64 * 0.08).map(|l| (l.1.clone(), l.2, l.4));
     let open = lines.iter().filter(|l| l.1.chars().filter(|c| c.is_alphabetic()).count() > 1 && l.2 <= 1.0).max_by(|a, b| a.4.total_cmp(&b.4)).map(|l| (l.1.clone(), l.2, l.4));
     (out, fine, [last, open])
 }

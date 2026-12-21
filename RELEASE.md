@@ -1,3 +1,5 @@
+- v0.5.17: the ready-made `<ending>` stacks a long name over up to three lines instead of shrinking it to one. `small-close` leaves a large stacked name alone.
+
 - v0.5.16: two checks taken from judged films. `small-open`: the words of the first second are small (their size goes with the mark for the first second). `small-close`: the largest words of the close are small (their size goes with the mark for the close).
 
 - v0.5.15: `<curve thick="{10 + 80*sin(3.14*u)}">` draws a line whose thickness changes along its length, filled: a crescent, a flame, a leaf or a tapering stroke in one line. The README lists what an agent gets.
