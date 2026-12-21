@@ -173,7 +173,7 @@ pub enum Enter {
     Dissolve,
 }
 
-const CHANGES: &str = "cut, fade, push, slide, lift, wipe, zoom, open, close, flip, clock, blinds, flash, blur, glitch, split, ripple, whip or dissolve";
+pub const CHANGES: &str = "cut, fade, push, slide, lift, wipe, zoom, open, close, flip, clock, blinds, flash, blur, glitch, split, ripple, whip or dissolve";
 
 pub struct Scene {
     pub id: String,

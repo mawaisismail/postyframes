@@ -31,7 +31,7 @@ All take at=\"1.2s\" (or words of the voice), and style. font-size in style make
 Colours come from variables on film or scene: --accent, --on (text on the accent), --card, --card-ink, --soft, --round.
 ";
 
-const NAMES: [&str; 25] = ["solid", "burst", "meter", "funnel", "dial", "share", "goal", "swarm", "bars", "levels", "ring", "trend", "crowd", "steps", "ticks", "reorder", "chat", "price", "stars", "week", "phone", "browser", "backdrop", "ending", "row"];
+pub const NAMES: [&str; 25] = ["solid", "burst", "meter", "funnel", "dial", "share", "goal", "swarm", "bars", "levels", "ring", "trend", "crowd", "steps", "ticks", "reorder", "chat", "price", "stars", "week", "phone", "browser", "backdrop", "ending", "row"];
 
 const ACCENT: &str = "var(--accent, #5b4bff)";
 const ON: &str = "var(--on, #ffffff)";

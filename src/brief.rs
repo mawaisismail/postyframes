@@ -278,7 +278,7 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
     let slot = if body.is_empty() { main } else { main / body.len() as f64 };
     for (i, word) in body.iter().enumerate() {
         let (from, to) = (i as f64 * slot, (i + 1) as f64 * slot);
-        let when = if i == 0 { String::new() } else { format!(" at=\"{from:.1}s\" style=\"animation: rise 0.5s soft both\"") };
+        let when = if i == 0 { String::new() } else { format!(" at=\"{from:.1}s\" style=\"animation: rise 0.28s soft both\"") };
         let gone = if i + 1 == body.len() { String::new() } else { format!(" until=\"{to:.1}s\"") };
         film += &format!("    <h1 class=\"word\" fit=\"2\"{when}{gone}>{}</h1>\n", safe(word));
         plan += &format!("  {from:>4.1}–{to:.1} s  \"{word}\"\n");

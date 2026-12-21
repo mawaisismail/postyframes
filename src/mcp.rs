@@ -10,6 +10,7 @@ fn tools() -> Value {
     let tool = |name: &str, text: &str, props: Value, need: Value, safe: bool| json!({"name": name, "description": text, "inputSchema": {"type": "object", "properties": props, "required": need}, "annotations": {"readOnlyHint": safe, "openWorldHint": false}});
     json!([
         tool("guide", "How to write a PostyFrames film. Read this before writing the first one.", json!({}), json!([]), true),
+        tool("schema", "The film format as short JSON: every tag, attribute and allowed word. Far shorter than the guide.", json!({}), json!([]), true),
         tool("scene", "Ready-made scenes to start from. Without a name, lists them.", json!({"name": {"type": "string"}}), json!([]), true),
         tool("style", "Finished films in three styles, to learn from: bright, paper, poster. Read the nearest one before writing.", json!({"name": {"type": "string"}}), json!([]), true),
         tool("check", "Find mistakes in every frame, without rendering. Takes milliseconds. Use it after every edit.", json!({"film": film, "size": size}), json!(["film"]), true),
@@ -95,6 +96,7 @@ fn call(p: &Value) -> Value {
     let name = p["name"].as_str().unwrap_or("");
     let args = match name {
         "guide" => vec!["guide".into()],
+        "schema" => vec!["schema".into()],
         "scene" => ["scene".to_string(), s("name")].into_iter().filter(|x| !x.is_empty()).collect(),
         "check" => with(vec!["check".into(), s("film")]),
         "facts" => with(vec!["facts".into(), s("film"), "--at".into(), a["at"].to_string()]),

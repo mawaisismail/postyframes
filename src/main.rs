@@ -38,6 +38,7 @@ const HELP: &str = "postyframes <command> <film.html>
   embed   film.html -o folder       the video with a small web player, ready to put on a website
                                     --live: no video file, the browser draws the film itself
   guide                             how to write a film
+  schema                            the film format as JSON: every tag, attribute and allowed word
   preview film.html                 watch it in the browser while you edit
   mcp                               let an AI agent use all of this over MCP
   hear    talk.mp4 -o talk.json     write down the spoken words and when each is said
@@ -493,6 +494,22 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     let a = args()?;
+    if command == "schema" {
+        let changes: Vec<&str> = film::CHANGES.split([',', ' ']).filter(|w| !w.is_empty() && *w != "or").collect();
+        let schema = json!({
+            "film": {"width": "even number, 64 to 4096", "height": "even number, 64 to 4096", "fps": "10 to 120, default 30", "feel": style::FEELS, "contains": ["style", "scene"]},
+            "scene": {"id": "name", "duration": "seconds like 2.5s, or voice", "enter": "<change> <seconds>, like fade 0.5s", "changes": changes, "camera": "1 to 2: slow push in", "contains": "HTML elements, svg, parts, camera, voice"},
+            "element": {"at": "seconds like 1.2s, or spoken words: when it appears", "until": "seconds or spoken words: when it leaves", "motion": ["crumble", "fall", "stamp", "settle", "unfold", "hinge", "roll", "gather", "scatter"], "fit": "largest size that fits in this many lines, 1 to 8", "split": ["words", "letters", "voice"], "stagger": "seconds between split pieces", "count-from": "number to count up from", "style": "CSS, with animation: <name> <seconds> <easing> <delay>"},
+            "animations": css::BUILT_IN_NAMES,
+            "easings": ["linear", "ease", "ease-in", "ease-out", "ease-in-out", "soft", "snap", "spring", "bounce", "elastic", "overshoot", "anticipate", "cubic-bezier(a, b, c, d)"],
+            "animated": style::ANIMATED,
+            "svg": {"shapes": ["path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "curve", "text", "g", "use"], "defs": ["linearGradient", "radialGradient", "clipPath"], "formulas": "an attribute in braces is computed every frame from t (seconds), like r=\"{40 + 10 * sin(t * 3)}\"", "morph": "d=\"…\" morph=\"… | …\" each=\"1.5s\" turns one path into the next"},
+            "parts": parts::NAMES,
+            "more": {"parts": "postyframes parts", "scenes": "postyframes scene", "examples": "postyframes style", "rules for a good film": "postyframes guide"}
+        });
+        println!("{schema}");
+        return Ok(true);
+    }
     if command == "guide" {
         let all = include_str!("../GUIDE.md");
         let from = all.find("\n## Sound\n").map_or(all.len(), |i| i + 1);

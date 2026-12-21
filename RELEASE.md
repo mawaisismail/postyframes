@@ -1,3 +1,5 @@
+- v0.5.9: `schema` prints the film format as short JSON (every tag, attribute and allowed word), also over MCP. In a film written by `start`, one word hands over to the next in a quick clean swap, never two on top of each other.
+
 - v0.5.8: the shapes inside a `<clipPath>` take formulas, so a clip can wipe, open or follow something (`<rect width="{200 * t}" …/>`), and `<clipPath>` may sit directly in the `<svg>`. `brief` no longer calls a word out of order when it comes a moment before its turn.
 
 - v0.5.7: `<film feel="calm">` (or `premium`, `snappy`, `playful`, `urgent`) sets how the whole film moves: the easing of every movement that names none, and under `calm` and `premium` a spring or bounce lands without the wobble. `start` takes the feel from the mood line of the brief.
