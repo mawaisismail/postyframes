@@ -219,7 +219,7 @@ pub const NEXT: &str = "Every word of the brief is placed large and timed in its
 pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String> {
     let part = section(text, pick)?;
     let line = |k: &str| part.lines().find(|l| l.to_lowercase().contains(k)).unwrap_or("").to_string();
-    let head = part.lines().next().unwrap_or("").trim_start_matches(['#', ' ']).trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
+    let head = part.lines().find(|l| l.starts_with("## ")).or(part.lines().next()).unwrap_or("").trim_start_matches(['#', ' ']).trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
     let brand = head.split('(').next().unwrap_or(head).trim().to_string();
     let shape = line("shape").to_lowercase();
     let sized = shape.split(|c: char| !(c.is_ascii_digit() || c == 'x' || c == '×')).find_map(|w| w.split_once(['x', '×']).and_then(|(a, b)| Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?))));
@@ -284,7 +284,19 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
     let (top, high) = if tall { ((h * 0.085).round(), (h * 0.2).round()) } else { ((h * 0.07).round(), (h * 0.26).round()) };
     let (stage_top, stage_high) = ((top + high + h * 0.03).round(), (h - (top + high + h * 0.03) - edge).round());
     let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
-    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\"{feel}>\n  <style>\n    film {{ background: #{ground}; color: #{ink}; --accent: #{accent} }}\n    .word {{ position: absolute; left: {edge}px; top: {top}px; width: {}px; height: {high}px; font-weight: 800; line-height: 1; letter-spacing: -0.02em }}\n    #stage {{ position: absolute; left: 0px; top: {stage_top}px; width: {w}px; height: {stage_high}px }}\n  </style>\n  <scene id=\"main\" duration=\"{main:.1}s\" style=\"padding: 0px\">\n    <svg id=\"stage\" viewBox=\"0 0 {w} {stage_high}\">\n    </svg>\n", w - 2.0 * edge);
+    let seen = line("seen").to_lowercase();
+    let at_word = |name: &str| {
+        [format!("{name}es"), format!("{name}s"), name.to_string()].iter().filter_map(|n| seen.match_indices(n.as_str()).find(|(i, _)| !seen[..*i].ends_with(char::is_alphabetic) && !seen[i + n.len()..].starts_with(char::is_alphabetic)).map(|x| x.0)).min()
+    };
+    let all = crate::things::all();
+    let found = all.iter().filter_map(|t| at_word(t.0).map(|i| (i, t.0))).min().or_else(|| all.iter().filter_map(|t| t.1.split_whitespace().filter(|w| w.len() > 3).filter_map(|w| at_word(w)).min().map(|i| (i, t.0))).min());
+    let other = hues[1..].iter().find(|x| **x != accent && **x != ink).cloned().unwrap_or(if light(&accent) > 0.4 { "2a1c14".into() } else { "f5b841".into() });
+    let dark = if light(&ink) < 0.2 { ink.clone() } else { "1c1c24".to_string() };
+    let size = (w * 0.86).min(stage_high * 0.94).round();
+    let main_hue = if light(&accent) < 0.06 || accent == dark { other.clone() } else { accent.clone() };
+    let other = if main_hue == other { accent.clone() } else { other };
+    let object = found.map_or(String::new(), |(_, name)| format!("      <thing name=\"{name}\" id=\"{name}\" x=\"{}\" y=\"{}\" size=\"{size}\" colors=\"#{main_hue} #{other} #fff8ee #{dark}\" style=\"animation: zoom 0.9s overshoot both, float 3s ease-in-out 0.9s infinite alternate\"/>\n", (w / 2.0).round(), (stage_high / 2.0).round()));
+    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\"{feel}>\n  <style>\n    film {{ background: #{ground}; color: #{ink}; --accent: #{accent} }}\n    .word {{ position: absolute; left: {edge}px; top: {top}px; width: {}px; height: {high}px; font-weight: 800; line-height: 1; letter-spacing: -0.02em }}\n    #stage {{ position: absolute; left: 0px; top: {stage_top}px; width: {w}px; height: {stage_high}px }}\n  </style>\n  <scene id=\"main\" duration=\"{main:.1}s\" style=\"padding: 0px\">\n    <svg id=\"stage\" viewBox=\"0 0 {w} {stage_high}\">\n{object}    </svg>\n", w - 2.0 * edge);
     let mut plan = String::new();
     let slot = if body.is_empty() { main } else { main / body.len() as f64 };
     for (i, word) in body.iter().enumerate() {
@@ -296,6 +308,7 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
     }
     film += &format!("  </scene>\n  <scene id=\"close\" duration=\"{close:.1}s\">\n    <ending name=\"{}\"{}>\n    </ending>\n  </scene>\n</film>\n", safe(&title), tag.as_ref().map_or(String::new(), |t| format!(" line=\"{}\"", safe(t))));
     plan += &format!("  {main:>4.1}–{dur:.1} s  the close: \"{title}\"{}\n", tag.as_ref().map_or(String::new(), |t| format!(" with \"{t}\" under it")));
-    let said = format!("{brand}: {w}×{h}, {dur} s, ground #{ground}, words #{ink}, accent #{accent}. Stage: <svg id=\"stage\"> viewBox 0 0 {w} {stage_high}.\n{plan}");
+    let drawn = found.map_or(String::new(), |(_, name)| format!(" It holds a drawn {name} from the library (postyframes things): keep it, change it or use another"));
+    let said = format!("{brand}: {w}×{h}, {dur} s, ground #{ground}, words #{ink}, accent #{accent}. Stage: <svg id=\"stage\"> viewBox 0 0 {w} {stage_high}.{drawn}\n{plan}");
     Ok((film, said))
 }

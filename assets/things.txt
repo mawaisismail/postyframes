@@ -444,3 +444,423 @@
 <ellipse cx="37" cy="22" rx="5" ry="10" fill="$c" opacity="0.55"/>
 <polygon points="50,60 43,68 57,68" fill="$d"/>
 <path d="M50 68 Q38 76 50 82 Q62 88 50 94" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+= dog | puppy pet animal canine hound doggy
+<path d="M20 84 Q4 80 8 58" fill="none" stroke="$b" stroke-width="9" stroke-linecap="round"/>
+<path d="M22 90 Q14 62 32 50 L56 40 Q74 48 73 68 Q72 80 70 90 Z" fill="$a"/>
+<ellipse cx="34" cy="74" rx="14" ry="13" fill="$b" opacity="0.4"/>
+<ellipse cx="64" cy="66" rx="6" ry="14" fill="$c" opacity="0.6"/>
+<ellipse cx="58" cy="90" rx="13" ry="4.5" fill="$d"/>
+<ellipse cx="28" cy="90" rx="12" ry="4.5" fill="$d"/>
+<circle cx="64" cy="30" r="18" fill="$a"/>
+<path d="M52 12 Q36 14 38 36 Q42 48 54 40 Z" fill="$d"/>
+<ellipse cx="82" cy="46" rx="4.5" ry="6" fill="$b"/>
+<ellipse cx="80" cy="36" rx="13" ry="9.5" fill="$c"/>
+<circle cx="90" cy="33" r="4.2" fill="$d"/>
+<circle cx="68" cy="26" r="3.2" fill="$d"/>
+= cat | kitten pet animal feline kitty cats
+<path d="M66 86 Q92 86 88 56" fill="none" stroke="$b" stroke-width="9" stroke-linecap="round"/>
+<path d="M50 40 C28 40 22 70 24 86 Q26 92 50 92 Q74 92 76 86 C78 70 72 40 50 40 Z" fill="$a"/>
+<ellipse cx="50" cy="72" rx="12" ry="15" fill="$c" opacity="0.5"/>
+<polygon points="26,30 26,6 44,16" fill="$a"/>
+<polygon points="74,30 74,6 56,16" fill="$a"/>
+<ellipse cx="50" cy="32" rx="26" ry="20" fill="$a"/>
+<polygon points="30,24 30,13 38,17" fill="$b"/>
+<polygon points="70,24 70,13 62,17" fill="$b"/>
+<circle cx="40" cy="32" r="3.5" fill="$d"/>
+<circle cx="60" cy="32" r="3.5" fill="$d"/>
+<polygon points="46,38 54,38 50,43" fill="$d"/>
+<path d="M32 40 L14 37 M32 45 L14 49 M68 40 L86 37 M68 45 L86 49" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+<ellipse cx="38" cy="91" rx="9" ry="4" fill="$d"/>
+<ellipse cx="62" cy="91" rx="9" ry="4" fill="$d"/>
+= bird | songbird sparrow robin tweet wing animal
+<path d="M6 74 L30 54 L38 70 Z" fill="$d"/>
+<ellipse cx="48" cy="58" rx="34" ry="26" fill="$a"/>
+<circle cx="68" cy="36" r="18" fill="$a"/>
+<ellipse cx="56" cy="69" rx="20" ry="11" fill="$c" opacity="0.6"/>
+<path d="M24 52 Q40 40 62 56 Q50 76 28 68 Z" fill="$b"/>
+<polygon points="84,31 97,38 84,45" fill="$d"/>
+<circle cx="72" cy="33" r="3.2" fill="$d"/>
+<path d="M44 83 V92 M58 83 V92" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+= fish | goldfish sea ocean swim aquarium fishes
+<path d="M30 50 L6 26 Q14 50 6 74 Z" fill="$b"/>
+<ellipse cx="58" cy="50" rx="36" ry="26" fill="$a"/>
+<path d="M44 26 Q56 8 74 26 Z" fill="$b"/>
+<path d="M50 74 Q58 90 70 74 Z" fill="$b"/>
+<ellipse cx="62" cy="62" rx="24" ry="9" fill="$c" opacity="0.5"/>
+<path d="M66 33 Q58 50 66 67" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+<circle cx="80" cy="45" r="5" fill="$d"/>
+<circle cx="81.5" cy="43.5" r="1.6" fill="$c"/>
+= bee | honeybee bumblebee insect honey buzz bees
+<ellipse cx="36" cy="32" rx="10" ry="20" fill="$b" opacity="0.85"/>
+<ellipse cx="60" cy="30" rx="10" ry="18" fill="$b" opacity="0.85"/>
+<path d="M18 60 L6 62 L18 66 Z" fill="$d"/>
+<ellipse cx="46" cy="62" rx="30" ry="22" fill="$a"/>
+<path d="M32 42 L42 40.5 V83.5 L32 82 Z" fill="$d"/>
+<path d="M54 40.5 L64 44 V80 L54 83.5 Z" fill="$d"/>
+<circle cx="80" cy="58" r="14" fill="$d"/>
+<circle cx="84" cy="55" r="3" fill="$c"/>
+<path d="M84 46 Q86 34 94 28 M76 46 Q74 34 66 30" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+= butterfly | insect wings moth flutter spring garden
+<path d="M48 46 C34 14 8 12 8 34 C8 50 26 56 48 52 Z" fill="$a"/>
+<path d="M52 46 C66 14 92 12 92 34 C92 50 74 56 52 52 Z" fill="$a"/>
+<path d="M48 52 C28 54 16 64 22 78 C28 92 46 82 48 62 Z" fill="$b"/>
+<path d="M52 52 C72 54 84 64 78 78 C72 92 54 82 52 62 Z" fill="$b"/>
+<circle cx="24" cy="32" r="6" fill="$c"/>
+<circle cx="76" cy="32" r="6" fill="$c"/>
+<circle cx="31" cy="74" r="4" fill="$c"/>
+<circle cx="69" cy="74" r="4" fill="$c"/>
+<rect x="45" y="30" width="10" height="58" rx="5" fill="$d"/>
+<path d="M47 32 Q42 20 34 14 M53 32 Q58 20 66 14" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+= paw | pawprint print footprint pet animal track
+<path d="M50 52 C34 52 22 66 26 78 C30 90 42 85 50 85 C58 85 70 90 74 78 C78 66 66 52 50 52 Z" fill="$d"/>
+<ellipse cx="21" cy="46" rx="9" ry="12" fill="$d"/>
+<ellipse cx="38" cy="25" rx="10" ry="13" fill="$d"/>
+<ellipse cx="62" cy="25" rx="10" ry="13" fill="$d"/>
+<ellipse cx="79" cy="46" rx="9" ry="12" fill="$d"/>
+<path d="M50 56 C38 56 29 67 32 76 C35 85 43 81 50 81 C57 81 65 85 68 76 C71 67 62 56 50 56 Z" fill="$a"/>
+<ellipse cx="21" cy="46" rx="5.5" ry="8.5" fill="$a"/>
+<ellipse cx="38" cy="25" rx="6.5" ry="9.5" fill="$a"/>
+<ellipse cx="62" cy="25" rx="6.5" ry="9.5" fill="$a"/>
+<ellipse cx="79" cy="46" rx="5.5" ry="8.5" fill="$a"/>
+<path d="M40 63 Q44 59 50 59" fill="none" stroke="$c" stroke-width="3.5" stroke-linecap="round" opacity="0.7"/>
+= bone | dogbone treat pet chew dog skeleton
+<circle cx="82.5" cy="28.9" r="12" fill="$d"/>
+<circle cx="71.1" cy="17.5" r="12" fill="$d"/>
+<circle cx="17.5" cy="71.1" r="12" fill="$d"/>
+<circle cx="28.9" cy="82.5" r="12" fill="$d"/>
+<line x1="28" y1="72" x2="72" y2="28" stroke="$d" stroke-width="20" stroke-linecap="round"/>
+<circle cx="82.5" cy="28.9" r="9" fill="$a"/>
+<circle cx="71.1" cy="17.5" r="9" fill="$a"/>
+<circle cx="17.5" cy="71.1" r="9" fill="$a"/>
+<circle cx="28.9" cy="82.5" r="9" fill="$a"/>
+<line x1="28" y1="72" x2="72" y2="28" stroke="$a" stroke-width="14" stroke-linecap="round"/>
+<path d="M36 58 L58 36" fill="none" stroke="$c" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+= tree | forest oak plant nature park leaves garden
+<ellipse cx="50" cy="92" rx="22" ry="4" fill="$b"/>
+<rect x="44" y="60" width="12" height="32" rx="4" fill="$d"/>
+<circle cx="28" cy="50" r="18" fill="$a"/>
+<circle cx="72" cy="50" r="18" fill="$a"/>
+<circle cx="50" cy="32" r="22" fill="$a"/>
+<circle cx="50" cy="54" r="20" fill="$a"/>
+<circle cx="64" cy="56" r="12" fill="$b" opacity="0.5"/>
+<circle cx="36" cy="26" r="5" fill="$c" opacity="0.6"/>
+= cloud | weather sky cloudy forecast fluffy clouds
+<rect x="8" y="54" width="84" height="28" rx="14" fill="$a"/>
+<circle cx="32" cy="52" r="18" fill="$a"/>
+<circle cx="56" cy="40" r="24" fill="$a"/>
+<circle cx="76" cy="54" r="16" fill="$a"/>
+<path d="M9 70 H91 Q90 82 76 82 H24 Q10 82 9 70 Z" fill="$b"/>
+<circle cx="42" cy="56" r="3" fill="$d"/>
+<circle cx="62" cy="56" r="3" fill="$d"/>
+<path d="M46 62 Q52 68 58 62" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+<path d="M42 34 Q46 24 56 22" fill="none" stroke="$c" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+= umbrella | rain weather parasol shelter wet storm
+<rect x="47" y="4" width="6" height="10" rx="3" fill="$d"/>
+<path d="M50 54 V84 Q50 92 42 92 Q34 92 34 85" fill="none" stroke="$d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M6 52 C6 26 28 12 50 12 C72 12 94 26 94 52 Q83 62 72 52 Q61 62 50 52 Q39 62 28 52 Q17 62 6 52 Z" fill="$a"/>
+<path d="M50 12 C38 16 28 36 28 52 Q39 62 50 52 Z" fill="$b"/>
+<path d="M50 12 C72 12 94 26 94 52 Q83 62 72 52 C72 36 62 18 50 12 Z" fill="$b"/>
+<path d="M18 34 Q24 24 34 19" fill="none" stroke="$c" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+= raindrop | water drop droplet rain weather tear
+<path d="M50 8 C50 8 20 44 20 64 C20 80 33 92 50 92 C67 92 80 80 80 64 C80 44 50 8 50 8 Z" fill="$a"/>
+<path d="M74 52 C78 58 80 62 80 66 C80 82 67 92 50 92 C42 92 35 89 30 84 C52 84 70 72 74 52 Z" fill="$b"/>
+<circle cx="42" cy="64" r="3" fill="$d"/>
+<circle cx="58" cy="64" r="3" fill="$d"/>
+<path d="M45 72 Q50 77 55 72" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+<path d="M33 60 Q33 52 40 44" fill="none" stroke="$c" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+= moon | crescent night sky lunar sleep nighttime
+<path d="M60 10 A40 40 0 1 0 90 66 A32 32 0 1 1 60 10 Z" fill="$a"/>
+<circle cx="24" cy="66" r="5" fill="$b" opacity="0.6"/>
+<circle cx="32" cy="30" r="3.5" fill="$b" opacity="0.6"/>
+<path d="M20 46 Q25 51 30 46" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+<path d="M18 36 Q22 24 32 18" fill="none" stroke="$c" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+= star | favorite rating night sky shine favourite
+<polygon points="50,18 60,40.2 84.2,42.9 66.2,59.3 71.2,83.1 50,71 28.8,83.1 33.8,59.3 15.8,42.9 40,40.2" fill="$a" stroke="$a" stroke-width="8" stroke-linejoin="round"/>
+<circle cx="36" cy="62" r="4" fill="$b" opacity="0.6"/>
+<circle cx="64" cy="62" r="4" fill="$b" opacity="0.6"/>
+<circle cx="43" cy="53" r="3" fill="$d"/>
+<circle cx="57" cy="53" r="3" fill="$d"/>
+<path d="M46 60 Q50 64 54 60" fill="none" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+<path d="M30 40 Q34 32 42 30" fill="none" stroke="$c" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+= snowflake | snow winter ice frost cold flake
+<path d="M39.6 19.0L50.0 25.0L60.4 19.0M71.7 25.5L71.7 37.5L82.0 43.5M82.0 56.5L71.7 62.5L71.7 74.5M60.4 81.0L50.0 75.0L39.6 81.0M28.3 74.5L28.3 62.5L18.0 56.5M18.0 43.5L28.3 37.5L28.3 25.5" fill="none" stroke="$b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M50.0 90.0L50.0 10.0M15.4 70.0L84.6 30.0M15.4 30.0L84.6 70.0" fill="none" stroke="$a" stroke-width="6" stroke-linecap="round"/>
+<circle cx="50" cy="50" r="9" fill="$d"/>
+<circle cx="50" cy="50" r="3.5" fill="$c"/>
+= mountain | peaks snow hill alpine hiking range
+<path d="M44 86 L68 34 L94 86 Z" fill="$b" stroke="$b" stroke-width="6" stroke-linejoin="round"/>
+<path d="M4 86 L36 18 L68 86 Z" fill="$a" stroke="$a" stroke-width="6" stroke-linejoin="round"/>
+<path d="M36 18 L68 86 L40 86 Z" fill="$d" opacity="0.2"/>
+<path d="M24.8 44 L31 39 L36 47 L42 39 L47.2 44 L36 18 Z" fill="$c" stroke="$c" stroke-width="5" stroke-linejoin="round"/>
+<path d="M58.1 56 L63 52 L68 58 L73 52 L77.9 56 L68 34 Z" fill="$c" stroke="$c" stroke-width="5" stroke-linejoin="round"/>
+<rect x="4" y="85" width="90" height="7" rx="3.5" fill="$d"/>
+= sock | socks stocking hosiery footwear winter feet
+<path d="M30 12 H60 V52 Q60 58 68 60 L84 64 Q94 68 94 78 Q94 88 84 88 H40 Q28 88 28 76 Q30 70 30 60 Z" fill="$a"/>
+<rect x="28" y="8" width="34" height="14" rx="5" fill="$b"/>
+<rect x="30" y="32" width="30" height="7" fill="$b"/>
+<path d="M28 68 Q28 88 42 88 H50 Q38 80 40 64 Z" fill="$d"/>
+<path d="M78 63 L84 64 Q94 68 94 78 Q94 88 84 88 H78 Q85 76 78 63 Z" fill="$d"/>
+<rect x="36" y="42" width="6" height="14" rx="3" fill="$c" opacity="0.5"/>
+= mitten | glove gloves winter wool hand warm
+<path d="M30 86 V46 Q30 14 52 14 Q74 14 74 46 V86 Z" fill="$a"/>
+<path d="M32 62 Q16 58 14 44 Q14 36 22 38 Q30 42 34 50 Z" fill="$a"/>
+<rect x="26" y="70" width="52" height="20" rx="6" fill="$b"/>
+<line x1="38" y1="73" x2="38" y2="87" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+<line x1="52" y1="73" x2="52" y2="87" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+<line x1="66" y1="73" x2="66" y2="87" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+<circle cx="52" cy="48" r="7" fill="$c"/>
+<circle cx="52" cy="48" r="3" fill="$d"/>
+<rect x="38" y="24" width="6" height="14" rx="3" fill="$c" opacity="0.5"/>
+= hat | beanie cap pompom bobble winter wool knit
+<path d="M14 68 Q14 24 50 24 Q86 24 86 68 Z" fill="$a"/>
+<path d="M16 54 Q17 46 21 40 H79 Q83 46 84 54 Z" fill="$b"/>
+<rect x="10" y="64" width="80" height="20" rx="8" fill="$d"/>
+<line x1="24" y1="68" x2="24" y2="80" stroke="$c" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+<line x1="38" y1="68" x2="38" y2="80" stroke="$c" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+<line x1="62" y1="68" x2="62" y2="80" stroke="$c" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+<line x1="76" y1="68" x2="76" y2="80" stroke="$c" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+<circle cx="50" cy="16" r="11" fill="$b"/>
+<rect x="28" y="30" width="6" height="8" rx="3" fill="$c" opacity="0.5"/>
+= dress | gown frock clothing fashion skirt outfit
+<path d="M32 24 H68 L66 46 L92 90 H8 L34 46 Z" fill="$a"/>
+<rect x="33" y="8" width="7" height="22" rx="3.5" fill="$d"/>
+<rect x="60" y="8" width="7" height="22" rx="3.5" fill="$d"/>
+<path d="M38 24 Q50 40 62 24 L64 30 Q50 48 36 30 Z" fill="$b"/>
+<rect x="32" y="44" width="36" height="8" rx="3" fill="$b"/>
+<path d="M11 82 H89 L92 88 Q92 92 88 92 H12 Q8 92 8 88 Z" fill="$d"/>
+<path d="M30 62 L24 80" fill="none" stroke="$c" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+= glasses | spectacles eyeglasses eyewear specs lenses vision
+<circle cx="27" cy="54" r="21" fill="$c" opacity="0.5"/>
+<circle cx="73" cy="54" r="21" fill="$c" opacity="0.5"/>
+<circle cx="27" cy="54" r="21" fill="none" stroke="$d" stroke-width="6"/>
+<circle cx="73" cy="54" r="21" fill="none" stroke="$d" stroke-width="6"/>
+<path d="M47 50 Q50 44 53 50" fill="none" stroke="$d" stroke-width="5" stroke-linecap="round"/>
+<line x1="8" y1="46" x2="5" y2="30" stroke="$d" stroke-width="5" stroke-linecap="round"/>
+<line x1="92" y1="46" x2="95" y2="30" stroke="$d" stroke-width="5" stroke-linecap="round"/>
+<circle cx="8" cy="46" r="3.5" fill="$b"/>
+<circle cx="92" cy="46" r="3.5" fill="$b"/>
+<path d="M16 50 Q18 42 26 40" fill="none" stroke="$a" stroke-width="3.5" stroke-linecap="round"/>
+= watch | wristwatch clock time wrist timepiece strap
+<rect x="34" y="4" width="32" height="92" rx="9" fill="$a"/>
+<rect x="84" y="46" width="8" height="10" rx="3" fill="$b"/>
+<circle cx="50" cy="50" r="30" fill="$d"/>
+<circle cx="50" cy="50" r="23" fill="$c"/>
+<line x1="50" y1="50" x2="50" y2="34" stroke="$d" stroke-width="4" stroke-linecap="round"/>
+<line x1="50" y1="50" x2="61" y2="56" stroke="$b" stroke-width="4" stroke-linecap="round"/>
+<circle cx="50" cy="50" r="3" fill="$d"/>
+<circle cx="50" cy="82" r="3" fill="$b"/>
+<rect x="38" y="12" width="5" height="10" rx="2.5" fill="$c" opacity="0.5"/>
+= vase | flowers pot jug pottery decor ceramic
+<path d="M40 10 H60 Q58 24 58 32 Q58 38 70 46 Q82 56 82 70 Q82 88 66 90 H34 Q18 88 18 70 Q18 56 30 46 Q42 38 42 32 Q42 24 40 10 Z" fill="$a"/>
+<path d="M18.5 58 H81.5 Q82 64 82 70 Q82 73 81 76 H19 Q18 73 18 70 Q18 64 18.5 58 Z" fill="$b"/>
+<rect x="34" y="6" width="32" height="9" rx="4.5" fill="$d"/>
+<rect x="30" y="86" width="40" height="8" rx="4" fill="$d"/>
+<circle cx="50" cy="67" r="4" fill="$c"/>
+<rect x="26" y="58" width="6" height="16" rx="3" fill="$c" opacity="0.5"/>
+= kettle | teapot kitchen boiler tea water pot
+<path d="M22 46 Q22 32 50 32 Q78 32 78 46 L82 78 Q82 88 72 88 H28 Q18 88 18 78 Z" fill="$a"/>
+<path d="M20 52 L6 30 Q4 26 9 26 H13 Q17 27 25 40 Z" fill="$a"/>
+<path d="M76 40 Q96 40 92 62 Q90 76 80 76" fill="none" stroke="$d" stroke-width="6" stroke-linecap="round"/>
+<path d="M19 66 H81 L82 78 Q82 88 72 88 H28 Q18 88 18 78 Z" fill="$b"/>
+<rect x="32" y="26" width="36" height="9" rx="4.5" fill="$d"/>
+<circle cx="50" cy="19" r="6" fill="$d"/>
+<rect x="28" y="42" width="6" height="16" rx="3" fill="$c" opacity="0.5"/>
+= washer | washing machine laundry appliance clothes dryer wash
+<rect x="12" y="8" width="76" height="82" rx="9" fill="$a"/>
+<path d="M12 17 Q12 8 21 8 H79 Q88 8 88 17 V26 H12 Z" fill="$b"/>
+<circle cx="26" cy="17" r="4.5" fill="$d"/>
+<rect x="56" y="13" width="24" height="8" rx="4" fill="$d"/>
+<circle cx="50" cy="59" r="27" fill="$d"/>
+<circle cx="50" cy="59" r="19" fill="$b"/>
+<path d="M32 62 Q41 54 50 62 Q59 70 68 62 V66 Q59 76 50 68 Q41 60 32 66 Z" fill="$c" opacity="0.6"/>
+<path d="M36 50 Q40 44 47 42" fill="none" stroke="$c" stroke-width="3.5" stroke-linecap="round"/>
+<rect x="18" y="88" width="12" height="7" rx="3" fill="$d"/>
+<rect x="70" y="88" width="12" height="7" rx="3" fill="$d"/>
+= bucket | pail container cleaning mop water sand
+<path d="M16 34 H84 L77 88 Q76 92 71 92 H29 Q24 92 23 88 Z" fill="$a"/>
+<path d="M18.7 52 H81.3 L79.6 64 H20.4 Z" fill="$b"/>
+<path d="M18 32 Q50 -8 82 32" fill="none" stroke="$d" stroke-width="5" stroke-linecap="round"/>
+<rect x="11" y="28" width="78" height="10" rx="5" fill="$d"/>
+<rect x="28" y="70" width="6" height="14" rx="3" fill="$c" opacity="0.5"/>
+<rect x="26" y="88" width="48" height="6" rx="3" fill="$d"/>
+= broom | sweep brush cleaning sweeping housework witch
+<rect x="46" y="6" width="8" height="54" rx="4" fill="$b"/>
+<circle cx="50" cy="12" r="2.5" fill="$c"/>
+<path d="M32 58 H68 L82 90 Q82 93 79 93 H21 Q18 93 18 90 Z" fill="$a"/>
+<rect x="30" y="52" width="40" height="12" rx="5" fill="$d"/>
+<line x1="34" y1="72" x2="30" y2="88" stroke="$b" stroke-width="3" stroke-linecap="round"/>
+<line x1="50" y1="72" x2="50" y2="88" stroke="$b" stroke-width="3" stroke-linecap="round"/>
+<line x1="66" y1="72" x2="70" y2="88" stroke="$b" stroke-width="3" stroke-linecap="round"/>
+<rect x="48" y="14" width="3" height="32" rx="1.5" fill="$c" opacity="0.5"/>
+= sofa | couch settee furniture living room seat lounge
+<rect x="16" y="20" width="68" height="40" rx="11" fill="$a"/>
+<rect x="4" y="44" width="22" height="40" rx="10" fill="$b"/>
+<rect x="74" y="44" width="22" height="40" rx="10" fill="$b"/>
+<rect x="20" y="50" width="60" height="26" rx="7" fill="$a"/>
+<line x1="50" y1="54" x2="50" y2="74" stroke="$d" stroke-width="3" stroke-linecap="round"/>
+<rect x="10" y="74" width="80" height="10" rx="5" fill="$d"/>
+<rect x="16" y="82" width="8" height="10" rx="3" fill="$d"/>
+<rect x="76" y="82" width="8" height="10" rx="3" fill="$d"/>
+<rect x="26" y="28" width="22" height="6" rx="3" fill="$c" opacity="0.5"/>
+= bed | bedroom mattress sleep pillow furniture blanket
+<rect x="6" y="20" width="10" height="70" rx="4" fill="$d"/>
+<rect x="84" y="46" width="10" height="44" rx="4" fill="$d"/>
+<rect x="12" y="58" width="76" height="16" rx="5" fill="$d"/>
+<rect x="18" y="38" width="28" height="22" rx="8" fill="$b"/>
+<path d="M40 44 H80 Q88 44 88 52 V70 H40 Z" fill="$a"/>
+<rect x="6" y="72" width="88" height="9" rx="4" fill="$d"/>
+<rect x="48" y="52" width="6" height="14" rx="3" fill="$c" opacity="0.5"/>
+= door | doorway entrance entry house home knob
+<rect x="22" y="6" width="56" height="88" rx="6" fill="$d"/>
+<rect x="28" y="12" width="44" height="82" rx="3" fill="$a"/>
+<rect x="34" y="18" width="32" height="28" rx="4" fill="$b"/>
+<rect x="34" y="55" width="32" height="32" rx="4" fill="$b"/>
+<circle cx="62" cy="50.5" r="6" fill="$d"/>
+<circle cx="62" cy="50.5" r="3.5" fill="$c"/>
+<rect x="38" y="22" width="4" height="12" rx="2" fill="$c" opacity="0.5"/>
+= window | windows pane glass house frame view sill
+<rect x="10" y="8" width="80" height="78" rx="7" fill="$d"/>
+<rect x="17" y="15" width="30" height="29" rx="3" fill="$b"/>
+<rect x="53" y="15" width="30" height="29" rx="3" fill="$b"/>
+<rect x="17" y="50" width="30" height="29" rx="3" fill="$b"/>
+<rect x="53" y="50" width="30" height="29" rx="3" fill="$b"/>
+<rect x="5" y="84" width="90" height="10" rx="5" fill="$a"/>
+<line x1="23" y1="38" x2="31" y2="21" stroke="$c" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+<line x1="59" y1="38" x2="67" y2="21" stroke="$c" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+= toothbrush | brush teeth dental bathroom hygiene oral
+<line x1="16" y1="84" x2="60" y2="40" stroke="$a" stroke-width="12" stroke-linecap="round"/>
+<line x1="62" y1="38" x2="80" y2="20" stroke="$d" stroke-width="12" stroke-linecap="round"/>
+<line x1="66" y1="32" x2="58" y2="24" stroke="$b" stroke-width="5" stroke-linecap="round"/>
+<line x1="72" y1="26" x2="64" y2="18" stroke="$b" stroke-width="5" stroke-linecap="round"/>
+<line x1="78" y1="20" x2="70" y2="12" stroke="$b" stroke-width="5" stroke-linecap="round"/>
+<line x1="24" y1="76" x2="34" y2="66" stroke="$d" stroke-width="5" stroke-linecap="round"/>
+<line x1="38" y1="62" x2="48" y2="52" stroke="$c" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+= laptop | computer notebook macbook pc screen work
+<path d="M14 24 Q14 20 18 20 H82 Q86 20 86 24 V64 H14 Z" fill="$d"/>
+<rect x="20" y="26" width="60" height="32" rx="2" fill="$a"/>
+<rect x="20" y="42" width="60" height="9" fill="$b" opacity="0.6"/>
+<rect x="26" y="30" width="5" height="14" rx="2.5" fill="$c" opacity="0.5"/>
+<path d="M4 66 H96 V72 Q96 80 88 80 H12 Q4 80 4 72 Z" fill="$b"/>
+<rect x="40" y="66" width="20" height="5" rx="2.5" fill="$d"/>
+= camera | photo photography snapshot picture photographer shoot
+<rect x="68" y="18" width="16" height="10" rx="3" fill="$d"/>
+<path d="M30 28 Q32 20 38 20 H54 Q60 20 62 28 Z" fill="$d"/>
+<rect x="6" y="26" width="88" height="60" rx="12" fill="$a"/>
+<path d="M6 38 H94 V46 H6 Z" fill="$b"/>
+<circle cx="50" cy="60" r="22" fill="$d"/>
+<circle cx="50" cy="60" r="15" fill="$b"/>
+<circle cx="50" cy="60" r="8" fill="$d"/>
+<circle cx="44" cy="54" r="4" fill="$c" opacity="0.8"/>
+<circle cx="16" cy="36" r="3" fill="$c"/>
+= headphones | headset music audio listen earphones sound
+<path d="M17 56 V46 C17 8 83 8 83 46 V56" fill="none" stroke="$d" stroke-width="8" stroke-linecap="round"/>
+<path d="M17 56 V46 C17 14 83 14 83 46 V56" fill="none" stroke="$b" stroke-width="3" stroke-linecap="round"/>
+<rect x="8" y="52" width="26" height="38" rx="11" fill="$a"/>
+<rect x="66" y="52" width="26" height="38" rx="11" fill="$a"/>
+<rect x="26" y="58" width="10" height="26" rx="5" fill="$d"/>
+<rect x="64" y="58" width="10" height="26" rx="5" fill="$d"/>
+<rect x="13" y="58" width="5" height="14" rx="2.5" fill="$c" opacity="0.6"/>
+= mic | microphone podcast record voice speak audio
+<rect x="33" y="8" width="34" height="52" rx="17" fill="$a"/>
+<rect x="33" y="28" width="34" height="14" fill="$b"/>
+<rect x="40" y="14" width="5" height="10" rx="2.5" fill="$c" opacity="0.7"/>
+<path d="M23 42 V48 Q23 72 50 72 Q77 72 77 48 V42" fill="none" stroke="$d" stroke-width="6" stroke-linecap="round"/>
+<rect x="47" y="70" width="6" height="16" rx="3" fill="$d"/>
+<rect x="26" y="84" width="48" height="9" rx="4.5" fill="$d"/>
+= pencil | write draw sketch pen stationery school
+<polygon points="12,88 36.4,76.4 23.6,63.6" fill="$b"/>
+<polygon points="12,88 19.3,84.5 15.5,80.7" fill="$d"/>
+<polygon points="36.4,76.4 78.4,34.4 65.6,21.6 23.6,63.6" fill="$a"/>
+<line x1="38" y1="70" x2="75" y2="33" stroke="$b" stroke-width="4" stroke-linecap="round"/>
+<line x1="29" y1="62" x2="66" y2="25" stroke="$c" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+<polygon points="78.4,34.4 84.4,28.4 71.6,15.6 65.6,21.6" fill="$d"/>
+<polygon points="84.4,28.4 90.4,22.4 77.6,9.6 71.6,15.6" fill="$b"/>
+= ruler | measure length scale inches centimeter geometry stationery
+<rect x="5" y="28" width="90" height="44" rx="7" fill="$a"/>
+<rect x="5" y="62" width="90" height="10" rx="5" fill="$b"/>
+<line x1="18" y1="34" x2="18" y2="50" stroke="$d" stroke-width="3.5" stroke-linecap="round"/>
+<line x1="30" y1="34" x2="30" y2="43" stroke="$d" stroke-width="3.5" stroke-linecap="round"/>
+<line x1="42" y1="34" x2="42" y2="50" stroke="$d" stroke-width="3.5" stroke-linecap="round"/>
+<line x1="54" y1="34" x2="54" y2="43" stroke="$d" stroke-width="3.5" stroke-linecap="round"/>
+<line x1="66" y1="34" x2="66" y2="50" stroke="$d" stroke-width="3.5" stroke-linecap="round"/>
+<line x1="78" y1="34" x2="78" y2="43" stroke="$d" stroke-width="3.5" stroke-linecap="round"/>
+<rect x="84" y="34" width="4" height="16" rx="2" fill="$c" opacity="0.6"/>
+= clipboard | checklist tasks todo list survey form audit
+<rect x="14" y="12" width="72" height="80" rx="9" fill="$a"/>
+<rect x="22" y="24" width="56" height="62" rx="4" fill="$c"/>
+<rect x="32" y="6" width="36" height="18" rx="6" fill="$d"/>
+<rect x="43" y="11" width="14" height="6" rx="3" fill="$c"/>
+<polyline points="28,40 32,45 40,35" fill="none" stroke="$b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="28,57 32,62 40,52" fill="none" stroke="$b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="28,74 32,79 40,69" fill="none" stroke="$b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="48" y1="40" x2="70" y2="40" stroke="$d" stroke-width="4" stroke-linecap="round"/>
+<line x1="48" y1="57" x2="70" y2="57" stroke="$d" stroke-width="4" stroke-linecap="round"/>
+<line x1="48" y1="74" x2="64" y2="74" stroke="$d" stroke-width="4" stroke-linecap="round"/>
+= magnifier | magnifying glass search find zoom lens inspect
+<line x1="62" y1="62" x2="88" y2="88" stroke="$d" stroke-width="13" stroke-linecap="round"/>
+<line x1="68" y1="68" x2="86" y2="86" stroke="$a" stroke-width="6" stroke-linecap="round"/>
+<circle cx="37" cy="37" r="31" fill="$a"/>
+<circle cx="37" cy="37" r="24" fill="$d"/>
+<circle cx="37" cy="37" r="20" fill="$c" opacity="0.9"/>
+<path d="M25 37 Q25 27 35 25" fill="none" stroke="$b" stroke-width="4" stroke-linecap="round"/>
+<circle cx="46" cy="46" r="8" fill="$b" opacity="0.35"/>
+= lightbulb | idea light bulb bright innovation thinking lamp
+<path d="M50 6 C70 6 82 21 82 36 C82 48 74 54 68 62 V68 H32 V62 C26 54 18 48 18 36 C18 21 30 6 50 6 Z" fill="$a"/>
+<rect x="32" y="68" width="36" height="10" rx="4" fill="$d"/>
+<rect x="34" y="79" width="32" height="8" rx="4" fill="$d"/>
+<rect x="42" y="86" width="16" height="7" rx="3.5" fill="$b"/>
+<path d="M41 64 V46 L46 38 L50 46 L54 38 L59 46 V64" fill="none" stroke="$b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M28 36 Q28 20 42 14" fill="none" stroke="$c" stroke-width="5" stroke-linecap="round" opacity="0.7"/>
+= rocket | launch spaceship startup space boost shuttle
+<path d="M30 46 C20 56 14 66 14 76 V86 L34 74 Z" fill="$b"/>
+<path d="M70 46 C80 56 86 66 86 76 V86 L66 74 Z" fill="$b"/>
+<path d="M50 4 C68 18 72 42 70 66 H30 C28 42 32 18 50 4 Z" fill="$a"/>
+<path d="M50 4 C58 10 63 17 65 24 H35 C37 17 42 10 50 4 Z" fill="$b"/>
+<circle cx="50" cy="42" r="10" fill="$d"/>
+<circle cx="50" cy="42" r="6" fill="$c"/>
+<rect x="37" y="52" width="4" height="9" rx="2" fill="$c" opacity="0.5"/>
+<path d="M35 66 H65 L61 76 H39 Z" fill="$d"/>
+<path d="M40 76 H60 Q60 88 50 96 Q40 88 40 76 Z" fill="$b"/>
+= medal | award winner prize badge champion ribbon first
+<polygon points="26,6 44,6 58,46 40,46" fill="$b"/>
+<polygon points="74,6 56,6 42,46 60,46" fill="$d"/>
+<circle cx="50" cy="66" r="26" fill="$d"/>
+<circle cx="50" cy="66" r="21" fill="$a"/>
+<polygon points="50,54 52.9,62 61.4,62.3 54.8,67.5 57.1,75.7 50,71 42.9,75.7 45.2,67.5 38.6,62.3 47.1,62" fill="$c"/>
+<path d="M34 62 Q36 52 46 49" fill="none" stroke="$c" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+= ribbon | rosette award prize badge winner best first place
+<polygon points="30,58 48,58 46,92 38,85 28,92" fill="$b"/>
+<polygon points="52,58 70,58 72,92 62,85 54,92" fill="$b"/>
+<circle cx="72" cy="38" r="9.5" fill="$a"/>
+<circle cx="61" cy="57" r="9.5" fill="$a"/>
+<circle cx="39" cy="57" r="9.5" fill="$a"/>
+<circle cx="28" cy="38" r="9.5" fill="$a"/>
+<circle cx="39" cy="19" r="9.5" fill="$a"/>
+<circle cx="61" cy="19" r="9.5" fill="$a"/>
+<circle cx="50" cy="38" r="24" fill="$a"/>
+<circle cx="50" cy="38" r="17" fill="$d"/>
+<circle cx="50" cy="38" r="12" fill="$b"/>
+<circle cx="45" cy="33" r="4" fill="$c" opacity="0.8"/>
+= heart | love like favorite romance care valentine health
+<path d="M50 93 C12 65 6 47 6 33 C6 17 18 8 32 8 C40 8 47 13 50 20 C53 13 60 8 68 8 C82 8 94 17 94 33 C94 47 88 65 50 93 Z" fill="$d"/>
+<path d="M50 85 C20 61 14 45 14 34 C14 23 22 16 32 16 C40 16 46 21 50 28 C54 21 60 16 68 16 C78 16 86 23 86 34 C86 45 80 61 50 85 Z" fill="$a"/>
+<path d="M50 28 C54 21 60 16 68 16 C78 16 86 23 86 34 C86 45 80 61 50 85 Z" fill="$b" opacity="0.5"/>
+<path d="M23 34 Q23 25 32 23" fill="none" stroke="$c" stroke-width="5" stroke-linecap="round" opacity="0.75"/>
+= flag | banner pole country pennant goal milestone wave
+<rect x="14" y="12" width="7" height="82" rx="3.5" fill="$d"/>
+<circle cx="17.5" cy="10" r="6" fill="$b"/>
+<path d="M21 16 C38 9 50 22 66 16 C78 12 86 14 90 16 V56 C84 54 76 52 66 56 C50 62 38 50 21 56 Z" fill="$a"/>
+<path d="M21 32 C38 25 50 38 66 32 C78 28 86 30 90 32 V44 C86 42 78 40 66 44 C50 50 38 38 21 44 Z" fill="$b"/>
+<path d="M27 22 Q32 20 37 22" fill="none" stroke="$c" stroke-width="3.5" stroke-linecap="round" opacity="0.7"/>
+<rect x="6" y="88" width="24" height="7" rx="3.5" fill="$d"/>
+= ticket | admission event pass coupon entry concert movie
+<path d="M14 24 H86 Q92 24 92 30 V40 A10 10 0 0 0 92 60 V70 Q92 76 86 76 H14 Q8 76 8 70 V60 A10 10 0 0 0 8 40 V30 Q8 24 14 24 Z" fill="$a"/>
+<path d="M66 24 H86 Q92 24 92 30 V40 A10 10 0 0 0 92 60 V70 Q92 76 86 76 H66 Z" fill="$b"/>
+<rect x="62.5" y="28" width="3" height="6" rx="1.5" fill="$d"/>
+<rect x="62.5" y="37.5" width="3" height="6" rx="1.5" fill="$d"/>
+<rect x="62.5" y="47" width="3" height="6" rx="1.5" fill="$d"/>
+<rect x="62.5" y="56.5" width="3" height="6" rx="1.5" fill="$d"/>
+<rect x="62.5" y="66" width="3" height="6" rx="1.5" fill="$d"/>
+<polygon points="34,36 36.9,44 45.4,44.3 38.8,49.5 41.1,57.7 34,53 26.9,57.7 29.2,49.5 22.6,44.3 31.1,44" fill="$c"/>
+<line x1="71" y1="38" x2="80" y2="38" stroke="$d" stroke-width="3.5" stroke-linecap="round"/>
+<line x1="71" y1="63" x2="80" y2="63" stroke="$d" stroke-width="3.5" stroke-linecap="round"/>

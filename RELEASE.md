@@ -1,3 +1,5 @@
+- v0.7.1: the library has 97 drawn objects (new: animals, weather, clothes, home, work and tech). `start` draws the first object the brief's "What is seen and moves" names, from the library, large in the stage and there from the first frame (a teapot, a boot, a lantern …), in the brief's colours.
+
 - v0.7.0: a library of 50 drawn objects. `<thing name="pot" x="540" y="900" size="600" colors="…"/>` inside an `<svg>` draws a finished flat object in the film's colours: food, shop and everyday things, places and vehicles. `postyframes things [word]` finds them, `postyframes things pot` prints one as shapes. `facts` now also lists drawn groups that have an id (and every object) with their place and size. `measure` and the clearer errors of v0.6.1 are included.
 
 - v0.6.1: `postyframes measure "words" --font-size 90 --font … --weight … --width 920` tells how wide words come out and the size that fills a width, before they are placed. An `animation` written as an attribute is now an error instead of being ignored, and using `u` outside a curve's x, y and thick explains what to do. Both came from asking the agents that make films what they had to find out by trial.

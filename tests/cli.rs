@@ -1442,3 +1442,16 @@ fn a_drawn_object_comes_from_the_library() {
     let (code, said) = run(&["things", "food"]);
     assert!(code == 0 && said.contains("bowl") && said.contains("pizza"), "{said}");
 }
+
+#[test]
+fn start_draws_the_object_the_brief_names() {
+    let dir = temp("startthing");
+    let brief = "# Brief\n\n## 1. Kettle Corner (cafe)\n- **Shape:** Tall (1080x1920). **Length:** 10 seconds.\n- **On-screen words, in order:** \"Fresh pot\" / \"Kettle Corner\"\n- **Mood:** Warm\n- **Colours:** red (#e4572e), cream (#f5ead4), brown (#2a1c14)\n- **What is seen and moves:** A big teapot pours into two cups. The cups slide apart.\n";
+    std::fs::write(dir.join("brief.md"), brief).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(["start", "brief.md"]).current_dir(&dir).output().unwrap();
+    let said = String::from_utf8_lossy(&o.stdout).to_string();
+    let film = std::fs::read_to_string(dir.join("film.html")).unwrap();
+    assert!(said.contains("drawn teapot") && said.contains("Kettle Corner:") && film.contains("<thing name=\"teapot\""), "{said}");
+    let (code, out) = run(&["check", dir.join("film.html").to_str().unwrap()]);
+    assert!(!out.contains("error "), "{code} {out}");
+}
