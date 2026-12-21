@@ -173,6 +173,9 @@ pub struct World {
     sky: V3,
     ground: V3,
     back: Option<V3>,
+    zenith: Option<V3>,
+    sunlight: V3,
+    haze: Option<f32>,
     shadows: bool,
     orbit: Option<f64>,
     spot: Option<f32>,
@@ -352,7 +355,16 @@ fn shape(kind: &str, size: [f32; 3], n: usize, tube: f32, round: f32) -> Result<
 
 pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPath]) -> Result<World, String> {
     let mut texts = texts.iter();
-    let a = |k: &str| e.value().attr(k);
+    let mood: &[(&str, &str)] = match e.value().attr("light").map(str::trim) {
+        None => &[],
+        Some("day") => &[("sun", "-1 2.2 1.3"), ("sunlight", "#fff6e8"), ("sky", "#dfe8f4"), ("ground", "#8d8272"), ("background", "sky #4a82cf"), ("haze", "70")],
+        Some("golden") => &[("sun", "-2 0.75 1.2"), ("sunlight", "#ffc98a"), ("sky", "#c9cde0"), ("ground", "#6e4a33"), ("background", "sky #6d86c0"), ("haze", "55")],
+        Some("studio") => &[("sun", "-1 2 1.6"), ("sunlight", "#fffaf2"), ("sky", "#f2ede6"), ("ground", "#2c2622"), ("background", "#0f0f12"), ("spot", "3")],
+        Some("soft") => &[("sun", "-0.6 2.5 1.4"), ("sunlight", "#fffdf8"), ("sky", "#ffffff"), ("ground", "#d9d2c8"), ("background", "#f4f1ec")],
+        Some("night") => &[("sun", "1 1.4 1"), ("sunlight", "#9fb6ff"), ("sky", "#3a4a78"), ("ground", "#141824"), ("background", "sky #0d1630"), ("haze", "45")],
+        Some(v) => return Err(format!("light=\"{v}\" is not a light. Use day, golden, studio, soft or night (each sets sun, sky, ground, background and haze; any of those you also give wins)")),
+    };
+    let a = |k: &str| e.value().attr(k).or_else(|| mood.iter().find(|m| m.0 == k).map(|m| m.1));
     let triple = |k: &str, d: &str| nums(a(k).unwrap_or(d), 3, 0.0).map_err(|m| format!("{k}: {m}"));
     let mut things = vec![];
     for c in e.children().filter_map(scraper::ElementRef::wrap) {
@@ -448,11 +460,18 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
         fov: nums(a("fov").unwrap_or("35"), 1, 35.0)?.remove(0),
         sun: norm([sun[0], sun[1], sun[2]]),
         sky: colour(a("sky").unwrap_or("#ffffff"))?,
+        sunlight: colour(a("sunlight").unwrap_or("#ffffff"))?,
         ground: colour(a("ground").unwrap_or("#8a8178"))?,
-        back: match a("background") {
+        back: match a("background").map(str::trim) {
             None | Some("none") | Some("transparent") => None,
+            Some(v) if v.starts_with("sky") => Some(colour(a("sky").unwrap_or("#ffffff"))?),
             Some(v) => Some(colour(v)?),
         },
+        zenith: match a("background").map(str::trim) {
+            Some(v) if v.starts_with("sky") => Some(colour(v[3..].trim()).or_else(|_| colour("#5b8fd6"))?),
+            _ => None,
+        },
+        haze: a("haze").map(|v| v.parse::<f32>().map_err(|_| format!("haze=\"{v}\" is how far away things fade into the sky, in units, like haze=\"30\""))).transpose()?.map(|v| v.max(0.5)),
         shadows: a("shadows") != Some("off"),
         spot: a("spot").map(|v| v.parse::<f32>().map_err(|_| format!("spot=\"{v}\" is the size of the pool of light around the look point, in units, like spot=\"3\""))).transpose()?.map(|v| v.max(0.1)),
         orbit: a("orbit").map(|v| v.trim_end_matches('s').parse::<f64>().map_err(|_| format!("orbit=\"{v}\" is the time of one turn, like orbit=\"12s\""))).transpose()?,
@@ -534,6 +553,26 @@ impl World {
             let ms = &self.things[who].mesh.mats;
             &ms[(m as usize).min(ms.len() - 1)]
         };
+        let back_dir = |d: V3| -> Option<V3> {
+            let Some(z) = self.zenith else { return self.back };
+            let up = norm(d)[1];
+            let horizon = [0, 1, 2].map(|c| z[c] + (1.0 - z[c]) * 0.62);
+            Some(if up >= 0.0 {
+                let k = smooth(0.0, 0.55, up);
+                [0, 1, 2].map(|c| horizon[c] + (z[c] - horizon[c]) * k)
+            } else {
+                let k = smooth(0.0, -0.12, up);
+                [0, 1, 2].map(|c| horizon[c] + (self.ground[c] * 0.7 - horizon[c]) * k)
+            })
+        };
+        let back_px = |gx: usize, gy: usize| -> Option<V3> {
+            if self.zenith.is_none() {
+                return self.back;
+            }
+            let nx = (gx as f32 + 0.5) / bw as f32 * 2.0 - 1.0;
+            let ny = 1.0 - (gy as f32 + 0.5) / bh as f32 * 2.0;
+            back_dir(add(fwd, add(mul(right, nx * aspect / f), mul(up, ny / f))))
+        };
         let casters: Vec<&Lit> = tris.iter().filter(|t| !(mat_of(t.who, t.mat).blend && mat_of(t.who, t.mat).alpha < 0.5)).collect();
         let shadow = if self.shadows && !casters.is_empty() { Some(ShadowMap::new(&casters, self.sun)) } else { None };
         let near = 0.05f32;
@@ -589,6 +628,7 @@ impl World {
             let amb = [0, 1, 2].map(|c| self.ground[c] + (self.sky[c] - self.ground[c]) * hemi);
             let half = norm(add(self.sun, view));
             let spec = dot(n, half).max(0.0).powf(8.0 + 120.0 * shine) * shine * 0.6 * lit;
+            let sl = self.sunlight;
             let facing = dot(n, view).max(0.0);
             let rim = (1.0 - facing).powi(3) * 0.12;
             let pool = self.spot.map_or(1.0, |r| {
@@ -605,14 +645,23 @@ impl World {
                 let env = self.studio(bounce, shine);
                 let coat = if metal > 0.0 { 0.0 } else { (0.04 + 0.96 * (1.0 - facing).powi(5)) * (shine - 0.55) * 2.0 };
                 [0, 1, 2].map(|c| {
-                    let plain = base[c] * (amb[c] * 0.42 + diff * 0.95);
+                    let plain = base[c] * (amb[c] * 0.42 + diff * 0.95 * sl[c]);
                     let shiny = base[c] * (env[c] * 1.1 * (0.35 + 0.65 * pool) + diff * 0.1);
                     plain + (shiny - plain) * metal + env[c] * coat + rim * amb[c]
                 })
             } else {
-                [0, 1, 2].map(|c| base[c] * (amb[c] * 0.42 + diff * 0.95) + rim * amb[c])
+                [0, 1, 2].map(|c| base[c] * (amb[c] * 0.42 + diff * 0.95 * sl[c]) + rim * amb[c])
             };
-            let gloss = [0, 1, 2].map(|c| spec * (1.0 + (base[c] - 1.0) * metal));
+            let gloss = [0, 1, 2].map(|c| spec * sl[c] * (1.0 + (base[c] - 1.0) * metal));
+            let (col, gloss) = match self.haze {
+                Some(hz) => {
+                    let dist = (dot(sub(wp, eye), sub(wp, eye))).sqrt();
+                    let k = 1.0 - (-(dist / hz).powi(2)).exp();
+                    let fog = back_dir(sub(wp, eye)).unwrap_or(self.sky);
+                    ([0, 1, 2].map(|c| col[c] + (fog[c] - col[c]) * k), gloss.map(|g| g * (1.0 - k)))
+                }
+                None => (col, gloss),
+            };
             (col, gloss, facing)
         };
         let alpha_at = |sb: &Sub, k: [f32; 3]| -> Option<f32> {
@@ -676,7 +725,7 @@ impl World {
                             let a = alpha + (1.0 - alpha) * (1.0 - facing).powi(3) * 0.5;
                             let mut d = px[i];
                             if d[3] == 0.0 {
-                                if let Some(b) = self.back {
+                                if let Some(b) = back_px(x, y) {
                                     d = [b[0], b[1], b[2], 1.0];
                                 }
                             }
@@ -724,7 +773,7 @@ impl World {
                     for dy in 0..ss {
                         for dx in 0..ss {
                             let p = px[((y - b0) * ss + dy) * bw + x * ss + dx];
-                            let p = if p[3] == 0.0 { self.back.map_or([0.0; 4], |b| [b[0], b[1], b[2], 1.0]) } else { p };
+                            let p = if p[3] == 0.0 { back_px(x * ss + dx, y * ss + dy).map_or([0.0; 4], |b| [b[0], b[1], b[2], 1.0]) } else { p };
                             (0..4).for_each(|c| acc[c] += if c < 3 { p[c] * p[3] } else { p[3] });
                         }
                     }

@@ -1,3 +1,5 @@
+- v0.9.7: light moods for 3D worlds (`light="day|golden|studio|soft|night"`), `sunlight` colour, a real sky backdrop (`background="sky #4a82cf"`) and distance `haze`.
+
 - v0.9.6: `check` warns `words-over-3d` when words sit on a 3D object (the most common judge complaint on 3D films); floors are left out of a world's outline; shadow edges are filtered, no more steps.
 
 - v0.9.5: better looking 3D after a blind round where it lost on design: studio reflections for metal and gloss, highlights that roll off instead of flattening, `spot` for a pool of light with real shadows, `round` box edges, thin rings (`tube`), `wedge` and `pyramid`, animation lists with crossfades (`play="Run, Walk 6.5s"`) and formula `speed`. 3D frames are now drawn only when needed: a still of a 3D film takes a quarter of a second instead of many seconds. Fixed: a `<` or `>` inside a formula no longer drops the next element.

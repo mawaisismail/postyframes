@@ -1610,3 +1610,24 @@ fn words_over_a_3d_object_are_warned() {
     }
 }
 
+#[test]
+fn a_world_takes_a_light_mood() {
+    let dir = std::env::temp_dir().join("pf-mood");
+    std::fs::create_dir_all(&dir).unwrap();
+    let film = |mood: &str| format!(r##"<film width="320" height="320" fps="10"><scene duration="1s"><world light="{mood}" camera="0 1 5" look="0 0.5 0" style="position:absolute; inset:0px"><mesh shape="box" size="1" color="#c33" pos="0 0.5 0"/></world></scene></film>"##);
+    let run = |name: &str, mood: &str| {
+        let f = dir.join(format!("{name}.html"));
+        std::fs::write(&f, film(mood)).unwrap();
+        let png = dir.join(format!("{name}.png"));
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_postyframes")).arg("still").arg(&f).arg("--at").arg("0.5").arg("-o").arg(&png).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr), png)
+    };
+    let (ok, _, png) = run("day", "day");
+    assert!(ok);
+    let img = image::open(&png).unwrap().to_rgb8();
+    let top = img.get_pixel(160, 4);
+    assert!(top[2] > top[0] + 40, "sky should be blue at the top: {top:?}");
+    let (ok, err, _) = run("bad", "noon");
+    assert!(!ok && err.contains("day, golden, studio, soft or night"), "{err}");
+}
+
