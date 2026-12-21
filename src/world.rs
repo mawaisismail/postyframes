@@ -54,11 +54,34 @@ pub struct Mat {
     pub alpha: f32,
     pub cut: Option<f32>,
     pub blend: bool,
+    pub glow: bool,
+}
+
+pub struct Emit {
+    rate: f32,
+    life: f32,
+    vel: V3,
+    spread: f32,
+    size: f32,
+    grow: f32,
+    gravity: f32,
+    alpha: f32,
+    seed: u32,
+}
+
+fn rnd(i: u32, k: u32) -> f32 {
+    let mut x = i.wrapping_mul(0x9E3779B1) ^ k.wrapping_mul(0x85EBCA77);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2C1B3C6D);
+    x ^= x >> 12;
+    x = x.wrapping_mul(0x297A2D39);
+    x ^= x >> 15;
+    (x as f32 / u32::MAX as f32) * 2.0 - 1.0
 }
 
 impl Mat {
     pub fn plain(color: V3) -> Mat {
-        Mat { color, texture: None, metal: 0.0, rough: 0.6, alpha: 1.0, cut: None, blend: false }
+        Mat { color, texture: None, metal: 0.0, rough: 0.6, alpha: 1.0, cut: None, blend: false, glow: false }
     }
 }
 
@@ -161,6 +184,7 @@ struct Thing {
     shine: Option<f32>,
     flat: bool,
     ground: bool,
+    emit: Option<Emit>,
     show: Option<(f64, f64)>,
 }
 
@@ -388,6 +412,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
                 let round = g("round").map(|v| v.parse::<f32>().map_err(|_| format!("{place} round=\"{v}\" is how round a box's edges are in units, like round=\"0.08\""))).transpose()?.unwrap_or(0.0).max(0.0);
                 shape(kind, size, detail, tube, round).map_err(|x| format!("{place} {x}"))?
             }
+            "particles" => shape("sphere", [1.0, 1.0, 1.0], 10, 0.3, 0.0)?,
             "model" => {
                 let src = g("src").ok_or(format!("{place} needs src=\"file.glb\""))?;
                 if src.contains("://") {
@@ -463,6 +488,24 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
             mesh.mats.iter_mut().for_each(|m| m.metal = k);
         }
         let num3 = |k: &str, d: &str, f: f32| nums(g(k).unwrap_or(d), 3, f).map_err(|m| format!("{place} {k}: {m}"));
+        let one = |k: &str, d: f32| -> Result<f32, String> { g(k).map(|v| v.trim_end_matches('s').parse::<f32>().map_err(|_| format!("{place} {k}=\"{v}\" is a number"))).transpose().map(|x| x.unwrap_or(d)) };
+        if g("glow").is_some() {
+            mesh.mats.iter_mut().for_each(|m| m.glow = true);
+        }
+        let emit = if tag == "particles" {
+            let v: Vec<f32> = g("speed").unwrap_or("0 1 0").split_whitespace().filter_map(|x| x.parse().ok()).collect();
+            let vel = match v[..] {
+                [a, b, c] => [a, b, c],
+                _ => return Err(format!("{place} speed is where the particles fly, in units a second, like speed=\"0 1.5 0\"")),
+            };
+            let base = mesh.mats[0].clone();
+            let alpha = base.alpha;
+            mesh.mats = (1..=8).map(|k| Mat { alpha: k as f32 / 8.0, blend: k < 8 || alpha < 1.0, ..base.clone() }).collect();
+            mesh.tri_mat = vec![0; mesh.tri.len()];
+            Some(Emit { rate: one("rate", 30.0)?.clamp(0.1, 400.0), life: one("life", 1.5)?.clamp(0.05, 30.0), vel, spread: one("spread", 0.3)?.max(0.0), size: one("size", 0.06)?.max(0.001), grow: one("grow", 1.0)?.max(0.0), gravity: one("gravity", 0.0)?, alpha, seed: one("seed", 1.0)? as u32 })
+        } else {
+            None
+        };
         let show = match (g("from"), g("to")) {
             (None, None) => None,
             (f, t) => Some((f.and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(0.0), t.and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(f64::MAX))),
@@ -470,9 +513,10 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
         let shine = match g("shine") {
             Some(v) => Some(v.parse::<f32>().map_err(|_| format!("{place} shine=\"{v}\" is a number from 0 to 1"))?.clamp(0.0, 1.0)),
             None if tag == "mesh" => Some(0.35),
+            None if tag == "particles" => Some(0.0),
             None => None,
         };
-        things.push(Thing { mesh, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && g("shape") == Some("plane"), show });
+        things.push(Thing { mesh, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && g("shape") == Some("plane"), emit, show });
     }
     if things.is_empty() {
         return Err("<world> is empty. Put shapes in it: <mesh shape=\"box\" color=\"#e4572e\" turn=\"0 {t*40} 0\"/>".into());
@@ -531,6 +575,37 @@ impl World {
             let turn: V3 = [0, 1, 2].map(|i| th.turn[i].at(t));
             let sc: V3 = [0, 1, 2].map(|i| th.scale[i].at(t));
             let m = &th.mesh;
+            if let Some(em) = &th.emit {
+                let t = t as f32;
+                let first = ((t - em.life) * em.rate).floor().max(0.0) as u32;
+                let last = (t * em.rate).floor().max(0.0) as u32;
+                for i in first..=last {
+                    let born = i as f32 / em.rate;
+                    let age = t - born;
+                    if age < 0.0 || age >= em.life {
+                        continue;
+                    }
+                    let k = age / em.life;
+                    let s = em.seed;
+                    let jit = [rnd(i, s * 3 + 1), rnd(i, s * 3 + 2), rnd(i, s * 3 + 3)];
+                    let v = [0, 1, 2].map(|c| em.vel[c] + jit[c] * em.spread);
+                    let start = [0, 1, 2].map(|c| pos[c] + jit[(c + 1) % 3] * em.spread * 0.15);
+                    let at = [start[0] + v[0] * age, start[1] + v[1] * age - 0.5 * em.gravity * age * age, start[2] + v[2] * age];
+                    let r = em.size * (1.0 + (em.grow - 1.0) * k) * (1.0 + 0.3 * rnd(i, s + 7)) * sc[0];
+                    let a = em.alpha * (k / 0.12).min(1.0) * (1.0 - k).powf(0.8);
+                    let level = ((a * 8.0).round() as i32).clamp(0, 8);
+                    if level == 0 || r <= 0.0 {
+                        continue;
+                    }
+                    for tri in &m.tri {
+                        let idx = tri.map(|q| q as usize);
+                        let pp = idx.map(|q| add(mul(m.pos[q], r), at));
+                        let nn = idx.map(|q| m.nor[q]);
+                        out.push(Lit { p: pp, n: nn, uv: [[0.0, 0.0]; 3], who, mat: (level - 1) as u16 });
+                    }
+                }
+                continue;
+            }
             let clock = |x: f64| match &th.speed {
                 Num::Still(v) => x * *v as f64,
                 live => {
@@ -598,7 +673,7 @@ impl World {
             let ny = 1.0 - (gy as f32 + 0.5) / bh as f32 * 2.0;
             back_dir(add(fwd, add(mul(right, nx * aspect / f), mul(up, ny / f))))
         };
-        let casters: Vec<&Lit> = tris.iter().filter(|t| !(mat_of(t.who, t.mat).blend && mat_of(t.who, t.mat).alpha < 0.5)).collect();
+        let casters: Vec<&Lit> = tris.iter().filter(|t| self.things[t.who].emit.is_none() && !mat_of(t.who, t.mat).glow && !(mat_of(t.who, t.mat).blend && mat_of(t.who, t.mat).alpha < 0.5)).collect();
         let shadow = if self.shadows && !casters.is_empty() { Some(ShadowMap::new(&casters, self.sun)) } else { None };
         let near = 0.05f32;
         struct Sub {
@@ -678,12 +753,13 @@ impl World {
                 [0, 1, 2].map(|c| base[c] * (amb[c] * 0.42 + diff * 0.95 * sl[c]) + rim * amb[c])
             };
             let mut gloss = [0, 1, 2].map(|c| spec * sl[c] * (1.0 + (base[c] - 1.0) * metal));
-            if mat.blend {
+            if mat.blend && shine > 0.6 {
                 let bounce = sub(mul(n, 2.0 * dot(n, view)), view);
                 let env = self.studio(bounce, 0.97);
                 let fr = 0.05 + 0.95 * (1.0 - facing).powi(4);
                 gloss = [0, 1, 2].map(|c| gloss[c] + ((env[c] - 0.55).max(0.0) * 1.6 + env[c] * 0.15) * (0.35 + 0.65 * fr));
             }
+            let (col, gloss) = if mat.glow { (base.map(|v| v * 1.15), [0.0; 3]) } else { (col, gloss) };
             let (col, gloss) = match self.haze {
                 Some(hz) => {
                     let dist = (dot(sub(wp, eye), sub(wp, eye))).sqrt();
@@ -753,9 +829,18 @@ impl World {
                                 continue;
                             }
                             let (col, gloss, facing) = shade(sb, k);
+                            let puff = self.things[sb.who].emit.is_some() && gloss.iter().all(|g| *g < 0.05);
+                            let mat = mat_of(sb.who, sb.mat);
+                            if mat.glow {
+                                let a = alpha * facing.powf(0.8);
+                                let d = px[i];
+                                let d = if d[3] == 0.0 { back_px(x, y).map_or([0.0; 4], |b| [b[0], b[1], b[2], 1.0]) } else { d };
+                                let na = (d[3] + a).min(1.0);
+                                px[i] = [0, 1, 2, 3].map(|c| if c == 3 { na } else { (d[c] * d[3] + col[c] * a) / na.max(1e-6) });
+                                continue;
+                            }
                             let edge = (1.0 - facing).powf(1.6);
-                            let a = alpha + (1.0 - alpha) * edge * 0.85;
-                            let col = col.map(|v| v * (1.0 - 0.7 * edge));
+                            let (a, col) = if puff { (alpha * facing.powf(1.8), col) } else { (alpha + (1.0 - alpha) * edge * 0.85, col.map(|v| v * (1.0 - 0.7 * edge))) };
                             let mut d = px[i];
                             if d[3] == 0.0 {
                                 if let Some(b) = back_px(x, y) {

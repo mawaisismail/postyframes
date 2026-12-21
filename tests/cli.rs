@@ -1645,3 +1645,17 @@ fn a_skin_paints_html_onto_a_3d_object() {
     assert!(p[1] > p[0] + 60 && p[1] > p[2] + 60, "the can should be green from its skin: {p:?}");
 }
 
+#[test]
+fn particles_rise_and_glow() {
+    let dir = std::env::temp_dir().join("pf-fx");
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("fx.html");
+    std::fs::write(&f, r##"<film width="320" height="320" fps="10" style="background:#000"><scene duration="2s"><world camera="0 1 4" look="0 1 0" style="position:absolute; inset:0px"><particles pos="0 0 0" rate="200" life="2" speed="0 1 0" spread="0.05" size="0.12" color="#ff8800" glow/></world></scene></film>"##).unwrap();
+    let png = dir.join("fx.png");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_postyframes")).arg("still").arg(&f).arg("--at").arg("1.5").arg("-o").arg(&png).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    let img = image::open(&png).unwrap().to_rgb8();
+    let p = img.get_pixel(160, 160);
+    assert!(p[0] > 150 && p[2] < 90, "the glowing column should be orange in the middle: {p:?}");
+}
+

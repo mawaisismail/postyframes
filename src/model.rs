@@ -275,7 +275,7 @@ pub fn load(dir: &Path, src: &str, play: Option<&str>) -> Result<(Mesh, Option<R
                 _ => (None, false),
             };
             let tex = tex.map(|t| if blend || cut.is_some() { t } else { Arc::new(Tex { w: t.w, h: t.h, px: t.px.clone(), a: None }) });
-            Mat { color: [tint[0], tint[1], tint[2]], texture: tex, metal: p.metallic_factor().clamp(0.0, 1.0), rough: p.roughness_factor().clamp(0.0, 1.0), alpha: if blend { tint[3] } else { 1.0 }, cut, blend }
+            Mat { color: [tint[0], tint[1], tint[2]], texture: tex, metal: p.metallic_factor().clamp(0.0, 1.0), rough: p.roughness_factor().clamp(0.0, 1.0), alpha: if blend { tint[3] } else { 1.0 }, cut, blend, glow: false }
         })
         .collect();
     let plain = mats.len();

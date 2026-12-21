@@ -1,3 +1,5 @@
+- v0.9.10: `<particles>` in 3D worlds (bubbles, smoke, flame, sparks) and `glow` for things that give light.
+
 - v0.9.9: glass reads as glass (crisp reflections of the studio lights, darker edges), tall strip lights in the studio that metal and gloss reflect as product-shot streaks, and a full 3D product example at the top of the guide's 3D section.
 
 - v0.9.8: `<skin>`: HTML drawn onto a 3D object as its picture (labels, prints, posters), no image file needed.
