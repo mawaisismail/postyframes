@@ -1,3 +1,5 @@
+- v0.5.10: `palette #hex #hex #hex` says which of a brief's colours can carry words on which ground. `render --light` keeps the whole render under 300 MB of memory (one encoder), at about half the speed; the default render also uses about 70 MB less. `brief` warns when the closing words are held under 1.5 s.
+
 - v0.5.9: `schema` prints the film format as short JSON (every tag, attribute and allowed word), also over MCP. In a film written by `start`, one word hands over to the next in a quick clean swap, never two on top of each other.
 
 - v0.5.8: the shapes inside a `<clipPath>` take formulas, so a clip can wipe, open or follow something (`<rect width="{200 * t}" …/>`), and `<clipPath>` may sit directly in the `<svg>`. `brief` no longer calls a word out of order when it comes a moment before its turn.

@@ -39,6 +39,7 @@ const HELP: &str = "postyframes <command> <film.html>
                                     --live: no video file, the browser draws the film itself
   guide                             how to write a film
   schema                            the film format as JSON: every tag, attribute and allowed word
+  palette #hex #hex #hex            which of the brief's colours can carry words on which ground
   preview film.html                 watch it in the browser while you edit
   mcp                               let an AI agent use all of this over MCP
   hear    talk.mp4 -o talk.json     write down the spoken words and when each is said
@@ -47,7 +48,7 @@ const HELP: &str = "postyframes <command> <film.html>
   scene   [name]                    ready-made scenes to start from
   style   [name]                    finished films in three styles, to learn from
 
-Options: --json for check, facts and diff. --draft and --no-blur for render. --big for a larger sheet.
+Options: --json for check, facts and diff. --draft and --no-blur for render. --light renders with under 300 MB of memory, about half as fast. --big for a larger sheet.
 A film with background: transparent becomes a see-through video with -o film.webm (web) or film.mov (editors).
 --format webm does that for several films. --part 1/4 draws a quarter of a film, to share it between machines.
 --size 1080x1080 makes the same film in another shape.
@@ -84,6 +85,7 @@ struct Args {
     json: bool,
     big: bool,
     draft: bool,
+    light: bool,
     blur: bool,
     at: Vec<f64>,
     out: Option<String>,
@@ -98,7 +100,7 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { files: vec![], json: false, big: false, draft: false, blur: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, film: None };
+    let mut a = Args { files: vec![], json: false, big: false, draft: false, light: false, blur: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, film: None };
     let mut it = std::env::args().skip(2);
     while let Some(x) = it.next() {
         match x.as_str() {
@@ -107,6 +109,7 @@ fn args() -> Result<Args, String> {
             "--live" => a.live = true,
             "--film" => a.film = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--film needs a number, like --film 2")?),
             "--draft" => a.draft = true,
+            "--light" => a.light = true,
             "--no-blur" => a.blur = false,
             "--at" => {
                 let v = it.next().ok_or("--at needs a time in seconds")?;
@@ -385,7 +388,7 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
     let start = Instant::now();
     let home = Path::new(file).parent().unwrap_or(Path::new("")).join(".postyframes");
     let errors = check::check(film).into_iter().filter(|p| p.error).count();
-    let d = render::render(film, Path::new(out), &home, &render::Set { blur: a.blur, draft: a.draft, part: a.part })?;
+    let d = render::render(film, Path::new(out), &home, &render::Set { blur: a.blur, draft: a.draft, light: a.light, part: a.part })?;
     if let Some((k, n)) = a.part {
         println!("part {k} of {n} is in {}: made {} pieces. When all parts are there, run the same command without --part", home.display(), d.made);
         return Ok(());
@@ -494,6 +497,32 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     let a = args()?;
+    if command == "palette" {
+        let hues: Vec<(String, f64)> = a
+            .files
+            .iter()
+            .map(|h| {
+                let x = h.trim_start_matches('#');
+                let v: Vec<f64> = (0..3).filter_map(|i| x.get(i * 2..i * 2 + 2).and_then(|p| u8::from_str_radix(p, 16).ok())).map(|c| c as f64 / 255.0).map(|c| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }).collect();
+                if x.len() != 6 || v.len() != 3 {
+                    return Err(format!("{h} is not a colour. Write six hex digits, like #1f6f5c"));
+                }
+                Ok((format!("#{}", x.to_lowercase()), 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]))
+            })
+            .collect::<Result<_, String>>()?;
+        if hues.len() < 2 {
+            return Err("palette needs the colours of the brief, like: postyframes palette #5bb8f5 #ffd65a #3b2a4f".into());
+        }
+        let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        for (ground, g) in &hues {
+            let mut on: Vec<(f64, String)> = hues.iter().filter(|h| h.0 != *ground).map(|h| (ratio(*g, h.1), h.0.clone())).collect();
+            on.extend([(ratio(*g, 1.0), "#ffffff".to_string()), (ratio(*g, 0.008), "#16161a".to_string())]);
+            on.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let say = |r: f64| if r >= 4.5 { "any words" } else if r >= 3.0 { "large words only" } else { "shapes only, never words" };
+            println!("on {ground}: {}", on.iter().map(|(r, h)| format!("{h} {r:.1} {}", say(*r))).collect::<Vec<_>>().join("; "));
+        }
+        return Ok(true);
+    }
     if command == "schema" {
         let changes: Vec<&str> = film::CHANGES.split([',', ' ']).filter(|w| !w.is_empty() && *w != "or").collect();
         let schema = json!({

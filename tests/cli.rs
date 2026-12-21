@@ -922,6 +922,16 @@ fn a_first_film_is_written_from_the_brief() {
 }
 
 #[test]
+fn a_palette_says_which_colour_carries_words() {
+    let (code, text) = run(&["palette", "#ff6a13", "#2b2b2b", "#fff3d6"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("on #ff6a13: #16161a 6.3 any words; #2b2b2b 4.9 any words; #ffffff 2.9 shapes only, never words"), "{text}");
+    assert!(text.contains("on #2b2b2b: #ffffff 14.2 any words"), "{text}");
+    let (code, text) = run(&["palette", "orange", "#2b2b2b"]);
+    assert!(code != 0 && text.contains("orange is not a colour"), "{text}");
+}
+
+#[test]
 fn the_format_is_told_as_json() {
     let (code, text) = run(&["schema"]);
     assert_eq!(code, 0, "{text}");
