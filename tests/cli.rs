@@ -320,7 +320,7 @@ fn an_agent_can_use_it_over_mcp() {
     let out = String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap();
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 13);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 14);
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("off-screen") && lines[2]["result"]["isError"] == false);
     assert!(lines[3]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR"));
     assert!(lines[4]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR") && lines[4]["result"]["content"][0]["text"].as_str().unwrap().contains("2 films"));
@@ -966,6 +966,19 @@ fn a_feel_sets_how_the_film_moves() {
     std::fs::write(&f, film(r#" feel="wild""#)).unwrap();
     let (code, text) = run(&["facts", f.to_str().unwrap(), "--at", "0.3"]);
     assert!(code != 0 && text.contains("is not a feel") && text.contains("calm, premium, snappy, playful, urgent"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn words_are_checked_for_reading_time() {
+    let d = temp("read");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="400" height="800"><style>film { background: #102040; color: #ffffff }</style><scene id="one" duration="1.2s"><h1 style="position: absolute; left: 40px; top: 60px; font-size: 60px">Hello there</h1></scene><scene id="two" duration="0.4s"><h1 style="position: absolute; left: 20px; top: 300px; font-size: 40px">Five words are too many</h1><p style="position: absolute; left: 20px; top: 600px; font-size: 8px">tiny</p></scene></film>"##).unwrap();
+    let (code, text) = run(&["read", f.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("ok       \"Hello there\" from 0.0 s") && text.contains("60 px"), "{text}");
+    assert!(text.contains("warning  \"Five words are too many\"") && text.contains("needs 1.6 s to be read"), "{text}");
+    assert!(text.contains("8 px is too small on a phone, use 14 px or more") && !text.contains("Every line can be read"), "{text}");
     std::fs::remove_dir_all(d).unwrap();
 }
 

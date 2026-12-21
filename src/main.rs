@@ -27,6 +27,7 @@ const HELP: &str = "postyframes <command> <film.html>
   check   film.html                 find mistakes in every frame, without rendering
   facts   film.html --at 2.5        what is on screen at a moment, and where
   glance  film.html --at 2.5        the layout of a moment as a small text map: no picture to open
+  read    film.html                 every line of words: when it shows, how long, how large, and whether that is enough to read it
   start   brief.md                  a first film for each film of a written brief (film1.html, film2.html …): size,
                                     colours, every word large and timed. One film: --film 2 -o name.html
   motion  film.html                 what moves, when and how, in words: read it before looking at pictures
@@ -211,6 +212,70 @@ fn moments(film: &Film) -> Vec<f64> {
     (0..12).map(|i| if i == 0 { 0.0 } else { film.dur * (i as f64 + 0.4) / 12.0 }).collect()
 }
 
+fn read(film: &Film) -> (String, bool) {
+    let frame = vello_cpu::kurbo::Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
+    let short = film.w.min(film.h) as f64;
+    let mut lines: Vec<((usize, usize, usize), String, f64, f64, f64)> = vec![];
+    let mut busy: Vec<(f64, usize)> = vec![];
+    let step = 0.1;
+    let mut t = 0.0;
+    while t < film.dur {
+        let shot = draw::shot(film, t);
+        let mut now: Vec<((usize, usize, usize), String, f64)> = vec![];
+        for f in &shot.facts {
+            let n = &film.scenes[f.scene].nodes[f.node];
+            match &n.kind {
+                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => {
+                    now.push(((f.scene, f.node, usize::MAX), x.words.clone(), x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale));
+                }
+                Kind::Drawing(d) => {
+                    for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5) {
+                        if let Some(said) = &d.pieces[w.0].word {
+                            now.push(((f.scene, f.node, w.0), said.0.clone(), w.1.height() * 0.8));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        busy.push((t, now.iter().map(|n| n.1.split_whitespace().filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() > 1).count()).sum()));
+        for (key, said, size) in now {
+            let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+            if said.is_empty() {
+                continue;
+            }
+            match lines.iter_mut().find(|l| l.0 == key) {
+                Some(l) => (l.3, l.4) = (l.3 + step, l.4.max(size)),
+                None => lines.push((key, said, t, step, size)),
+            }
+        }
+        t += step;
+    }
+    let mut out = String::new();
+    let mut fine = true;
+    for (_, said, at, held, size) in &lines {
+        let count = said.split_whitespace().count() as f64;
+        let need = (0.3 + 0.25 * count).max(0.8);
+        let mut notes = vec![];
+        if *held + 0.05 < need {
+            notes.push(format!("needs {need:.1} s to be read"));
+        }
+        if *size < short * 0.028 {
+            notes.push(format!("{:.0} px is too small on a phone, use {:.0} px or more", size, short * 0.035));
+        }
+        fine &= notes.is_empty();
+        out += &format!("{}  \"{}\" from {at:.1} s, on screen {held:.1} s, {size:.0} px{}\n", if notes.is_empty() { "ok     " } else { "warning" }, said.chars().take(48).collect::<String>(), if notes.is_empty() { String::new() } else { format!(": {}", notes.join("; ")) });
+    }
+    if let Some((at, most)) = busy.iter().copied().max_by_key(|b| b.1).filter(|b| b.1 > 14) {
+        fine = false;
+        out += &format!("warning  {most} words are on screen together at {at:.1} s: a viewer reads about 4 words a second, show fewer at once\n");
+    }
+    if lines.is_empty() {
+        out += "no words in this film\n";
+    }
+    (out, fine)
+}
+
 fn glance(film: &Film, t: f64) -> Result<String, String> {
     let t = t.clamp(0.0, film.dur - 0.01);
     let (w, h) = (film.w as usize, film.h as usize);
@@ -301,7 +366,7 @@ fn used(full: &image::RgbaImage) -> f64 {
 
 fn page(film: &Film, times: &[f64], big: bool) -> Result<(image::RgbaImage, f64), String> {
     let columns = if film.w > film.h { 3 } else { 6 }.min(times.len());
-    let wide = (if big { 1560 } else { 1080 } / columns) as u32;
+    let wide = (if big { 1560 } else { 920 } / columns) as u32;
     let high = (wide as f64 * film.h as f64 / film.w as f64).round() as u32;
     let rows = times.len().div_ceil(columns) as u32;
     let mut page = image::RgbaImage::from_pixel(columns as u32 * (wide + 8) + 8, rows * (high + 8) + 8, image::Rgba([128, 128, 128, 255]));
@@ -516,7 +581,7 @@ fn run() -> Result<bool, String> {
         let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
         for (ground, g) in &hues {
             let mut on: Vec<(f64, String)> = hues.iter().filter(|h| h.0 != *ground).map(|h| (ratio(*g, h.1), h.0.clone())).collect();
-            on.extend([(ratio(*g, 1.0), "#ffffff".to_string()), (ratio(*g, 0.008), "#16161a".to_string())]);
+            on.extend([(ratio(*g, 1.0), "#ffffff".to_string()), (ratio(*g, 0.008), "#16161a".to_string())].into_iter().filter(|x| hues.iter().all(|h| h.0 != x.1)));
             on.sort_by(|a, b| b.0.total_cmp(&a.0));
             let say = |r: f64| if r >= 4.5 { "any words" } else if r >= 3.0 { "large words only" } else { "shapes only, never words" };
             println!("on {ground}: {}", on.iter().map(|(r, h)| format!("{h} {r:.1} {}", say(*r))).collect::<Vec<_>>().join("; "));
@@ -701,7 +766,7 @@ fn run() -> Result<bool, String> {
         }
         return Ok(fine);
     }
-    if !["check", "facts", "glance", "still", "sheet", "diff", "render", "embed", "motion", "brief"].contains(&command.as_str()) {
+    if !["check", "facts", "glance", "read", "still", "sheet", "diff", "render", "embed", "motion", "brief"].contains(&command.as_str()) {
         println!("{HELP}");
         return Ok(command.is_empty() || command == "help" || command == "--help");
     }
@@ -787,6 +852,14 @@ fn run() -> Result<bool, String> {
             println!("{}  the player page, with film.{kind} and poster.jpg beside it. Put the folder on your site, then:", dir.join("index.html").display());
             println!("{frame}");
             println!("Add ?autoplay to the address to start it muted. Space plays and pauses, the arrows step a second.");
+            Ok(true)
+        }
+        "read" => {
+            let (text, fine) = read(&film);
+            print!("{text}");
+            if fine {
+                println!("Every line can be read in the time it is on screen.");
+            }
             Ok(true)
         }
         "glance" => {
