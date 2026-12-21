@@ -26,6 +26,7 @@ const HELP: &str = "postyframes <command> <film.html>
   look    a.html b.html -o look.png     check films and show them all in one picture: start here
   check   film.html                 find mistakes in every frame, without rendering
   facts   film.html --at 2.5        what is on screen at a moment, and where
+  glance  film.html --at 2.5        the layout of a moment as a small text map: no picture to open
   start   brief.md                  a first film for each film of a written brief (film1.html, film2.html …): size,
                                     colours, every word large and timed. One film: --film 2 -o name.html
   motion  film.html                 what moves, when and how, in words: read it before looking at pictures
@@ -204,6 +205,73 @@ fn open(path: &str, json: bool, size: Option<(u32, u32)>) -> Result<Option<Film>
 
 fn moments(film: &Film) -> Vec<f64> {
     (0..12).map(|i| if i == 0 { 0.0 } else { film.dur * (i as f64 + 0.4) / 12.0 }).collect()
+}
+
+fn glance(film: &Film, t: f64) -> Result<String, String> {
+    let t = t.clamp(0.0, film.dur - 0.01);
+    let (w, h) = (film.w as usize, film.h as usize);
+    let px = render::over_grey(draw::Canvas::new(film).average(film, t, 1, 0.0));
+    let at = |x: usize, y: usize| [px[(y * w + x) * 4], px[(y * w + x) * 4 + 1], px[(y * w + x) * 4 + 2]];
+    let mut seen: std::collections::HashMap<[u8; 3], usize> = std::collections::HashMap::new();
+    for y in (0..h).step_by(6) {
+        for x in (0..w).step_by(6) {
+            *seen.entry(at(x, y).map(|v| v / 16)).or_default() += 1;
+        }
+    }
+    let ground = seen.iter().max_by_key(|x| x.1).map_or([8; 3], |x| x.0.map(|v| v * 16 + 8));
+    let cols = if w > h { 32 } else if w == h { 22 } else { 14 };
+    let cell = w as f64 / cols as f64;
+    let rows = ((h as f64 / (cell * 2.0)).round() as usize).max(4);
+    let tall = h as f64 / rows as f64;
+    let mut map = vec![vec!['.'; cols]; rows];
+    let mut full = 0;
+    for (r, row) in map.iter_mut().enumerate() {
+        for (c, spot) in row.iter_mut().enumerate() {
+            let (mut n, mut hit) = (0, 0);
+            for y in ((r as f64 * tall) as usize..(((r + 1) as f64 * tall) as usize).min(h)).step_by(4) {
+                for x in ((c as f64 * cell) as usize..(((c + 1) as f64 * cell) as usize).min(w)).step_by(4) {
+                    n += 1;
+                    hit += usize::from((0..3).any(|i| (at(x, y)[i] as i32 - ground[i] as i32).abs() > 28));
+                }
+            }
+            let share = hit as f64 / n.max(1) as f64;
+            *spot = if share < 0.06 { '.' } else if share < 0.45 { ':' } else { '#' };
+            full += usize::from(share >= 0.06);
+        }
+    }
+    let shot = draw::shot(film, t);
+    let mut legend = vec![];
+    for f in &shot.facts {
+        let n = &film.scenes[f.scene].nodes[f.node];
+        let size = if let Kind::Text(x) = &n.kind { x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale } else { 0.0 };
+        let Some(ink) = f.ink.iter().copied().reduce(|a, b| a.union(b)).filter(|_| size > 0.0 && f.opacity > 0.3) else { continue };
+        if legend.len() >= 26 || ink.x1 < 0.0 || ink.y1 < 0.0 || ink.x0 > w as f64 || ink.y0 > h as f64 {
+            continue;
+        }
+        let letter = (b'A' + legend.len() as u8) as char;
+        for (r, row) in map.iter_mut().enumerate() {
+            for (c, spot) in row.iter_mut().enumerate() {
+                let (x, y) = ((c as f64 + 0.5) * cell, (r as f64 + 0.5) * tall);
+                if x >= ink.x0 - cell * 0.5 && x <= ink.x1 + cell * 0.5 && y >= ink.y0 - tall * 0.5 && y <= ink.y1 + tall * 0.5 {
+                    *spot = letter;
+                }
+            }
+        }
+        let edge = ink.x0.min(ink.y0).min(w as f64 - ink.x1).min(h as f64 - ink.y1);
+        legend.push(format!("{letter} {} {:.0}px{}", n.label, size, if edge < w.min(h) as f64 * 0.03 { ", at the edge" } else { "" }));
+    }
+    let side = |from: usize, to: usize, across: bool| {
+        let cells: Vec<char> = if across { map.iter().flat_map(|r| r[from..to].to_vec()).collect() } else { map[from..to].concat() };
+        cells.iter().filter(|c| **c != '.').count() as f64 / cells.len().max(1) as f64
+    };
+    let mut empty = vec![];
+    for (name, share) in [("left third", side(0, cols / 3, true)), ("right third", side(cols - cols / 3, cols, true)), ("top third", side(0, rows / 3, false)), ("bottom third", side(rows - rows / 3, rows, false))] {
+        if share < 0.05 {
+            empty.push(name);
+        }
+    }
+    let body: String = map.iter().map(|r| r.iter().collect::<String>() + "\n").collect();
+    Ok(format!("{t:.1} s  {:.0}% of the frame is used{}\n{body}{}\n", full as f64 / (rows * cols) as f64 * 100.0, if empty.is_empty() { String::new() } else { format!(", empty: {}", empty.join(", ")) }, if legend.is_empty() { "no words".to_string() } else { legend.join("  ") }))
 }
 
 fn used(full: &image::RgbaImage) -> f64 {
@@ -587,7 +655,7 @@ fn run() -> Result<bool, String> {
         }
         return Ok(fine);
     }
-    if !["check", "facts", "still", "sheet", "diff", "render", "embed", "motion", "brief"].contains(&command.as_str()) {
+    if !["check", "facts", "glance", "still", "sheet", "diff", "render", "embed", "motion", "brief"].contains(&command.as_str()) {
         println!("{HELP}");
         return Ok(command.is_empty() || command == "help" || command == "--help");
     }
@@ -673,6 +741,13 @@ fn run() -> Result<bool, String> {
             println!("{}  the player page, with film.{kind} and poster.jpg beside it. Put the folder on your site, then:", dir.join("index.html").display());
             println!("{frame}");
             println!("Add ?autoplay to the address to start it muted. Space plays and pauses, the arrows step a second.");
+            Ok(true)
+        }
+        "glance" => {
+            let times = if a.at.is_empty() { (0..6).map(|i| film.dur * (i as f64 + 0.5) / 6.0).collect() } else { a.at.clone() };
+            for t in times {
+                print!("{}", glance(&film, t)?);
+            }
             Ok(true)
         }
         "facts" => {

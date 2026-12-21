@@ -14,6 +14,7 @@ fn tools() -> Value {
         tool("style", "Finished films in three styles, to learn from: bright, paper, poster. Read the nearest one before writing.", json!({"name": {"type": "string"}}), json!([]), true),
         tool("check", "Find mistakes in every frame, without rendering. Takes milliseconds. Use it after every edit.", json!({"film": film, "size": size}), json!(["film"]), true),
         tool("facts", "What is on screen at one moment: positions, sizes, opacity and speed.", json!({"film": film, "at": {"type": "number", "description": "Seconds"}, "size": size}), json!(["film", "at"]), true),
+        tool("glance", "The layout of one moment as a small text map: where the picture and each line of words sit, how much of the frame is used, which third is empty. Costs far less than a picture.", json!({"film": film, "at": {"type": "number", "description": "Seconds"}, "size": size}), json!(["film", "at"]), true),
         tool("look", "Check films in every frame and see them all as pictures. Write all films first, then give them all here.", json!({"films": {"type": "array", "items": film, "minItems": 1, "maxItems": 12}, "at": {"type": "array", "items": {"type": "number"}, "description": "Only for one film: up to 8 moments in seconds, shown large", "maxItems": 8}, "size": size}), json!(["films"]), true),
         tool("parts", "Ready-made parts in one line of code: charts, steps, phones, endings.", json!({}), json!([]), true),
         tool("icons", "Find names of built-in icons.", json!({"words": {"type": "array", "items": {"type": "string"}, "minItems": 1}}), json!(["words"]), true),
@@ -97,6 +98,7 @@ fn call(p: &Value) -> Value {
         "scene" => ["scene".to_string(), s("name")].into_iter().filter(|x| !x.is_empty()).collect(),
         "check" => with(vec!["check".into(), s("film")]),
         "facts" => with(vec!["facts".into(), s("film"), "--at".into(), a["at"].to_string()]),
+        "glance" => with(vec!["glance".into(), s("film"), "--at".into(), a["at"].to_string()]),
         "diff" => vec!["diff".into(), s("old"), s("new")],
         "render" => {
             let mut v = with(vec!["render".into(), s("film"), "-o".into(), s("out")]);

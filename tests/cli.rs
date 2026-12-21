@@ -320,7 +320,7 @@ fn an_agent_can_use_it_over_mcp() {
     let out = String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap();
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 11);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 12);
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("off-screen") && lines[2]["result"]["isError"] == false);
     assert!(lines[3]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR"));
     assert!(lines[4]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR") && lines[4]["result"]["content"][0]["text"].as_str().unwrap().contains("2 films"));
@@ -918,6 +918,19 @@ fn a_first_film_is_written_from_the_brief() {
     assert!(text.contains("#stage does not change") && !text.contains("brief ["), "{text}");
     let (code, text) = run(&["start", b.to_str().unwrap(), "-o", f.to_str().unwrap()]);
     assert!(code != 0 && text.contains("is already there"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_moment_is_told_as_a_text_map() {
+    let d = temp("glance");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="400" height="800"><style>film { background: #102040; color: #ffffff }</style><scene id="one" duration="3s"><h1 style="position: absolute; left: 150px; top: 60px; font-size: 80px; line-height: 1">Hello</h1><div style="position: absolute; left: 0px; top: 500px; width: 200px; height: 300px; background: #f2a541"></div></scene></film>"##).unwrap();
+    let (code, text) = run(&["glance", f.to_str().unwrap(), "--at", "1"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("1.0 s") && text.contains("A h1 \"Hello\" 80px") && !text.contains("at the edge") && text.contains("29% of the frame"), "{text}");
+    let rows: Vec<&str> = text.lines().filter(|l| l.len() == 14 && l.chars().all(|c| ".:#A".contains(c))).collect();
+    assert!(rows.len() >= 10 && rows[1].contains('A') && rows.last().unwrap().starts_with("#######.") && rows.last().unwrap().ends_with("......"), "{text}");
     std::fs::remove_dir_all(d).unwrap();
 }
 

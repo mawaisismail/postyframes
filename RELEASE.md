@@ -1,3 +1,5 @@
+- v0.5.6: `glance film.html --at 2,5` tells the layout of a moment as a small text map (picture, empty space, each line of words with its size), also over MCP. A render runs two encoders at once, not three: about 130 MB less memory for about 0.3 s more on a 14 s full-HD film (`PF_LANES=3` brings the old behaviour back).
+
 - v0.5.5: the ready-made `<ending>` shows the brand name from the first frame of the close and keeps it off the side edges.
 
 - v0.5.4: a film written by `start` brings its words in with a calm rise, not a swing. Words flush against the frame edge are an error. The first-frame advice asks for the picture at 0 s and leaves word timing to the brief. `guide` prints the core; `guide sound`, `guide data` and `guide all` print the rest. `check` prints shorter movement and sheet lines.

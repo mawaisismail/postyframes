@@ -124,7 +124,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let spare: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(vec![]);
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());
     let cores = all.div_ceil(2).max(2);
-    let lanes = (all / 3).clamp(1, 3);
+    let lanes = std::env::var("PF_LANES").ok().and_then(|v| v.parse().ok()).unwrap_or((all / 3).clamp(1, 2));
     let batch = 4;
     let hands = rayon::ThreadPoolBuilder::new().num_threads(cores).build().map_err(|e| e.to_string())?;
     let enc_threads = if all >= 6 { "3" } else { "2" };
