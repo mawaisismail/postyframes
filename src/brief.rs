@@ -128,7 +128,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
             }
             Some(at) => {
                 let need = (0.25 * w.split_whitespace().count() as f64).max(0.7);
-                let note = if at + 0.05 < last { format!("  warning: the brief puts it after the word before it, here it comes {:.1} s earlier", last - at) } else if seen[i].1 < need { format!("  warning: on screen for only {:.1} s, too short to read", seen[i].1) } else { String::new() };
+                let note = if at + 0.35 < last { format!("  warning: the brief puts it after the word before it, here it comes {:.1} s earlier", last - at) } else if seen[i].1 < need { format!("  warning: on screen for only {:.1} s, too short to read", seen[i].1) } else { String::new() };
                 out += &format!("ok     \"{w}\" from {at:.1} s, on screen {:.1} s{note}\n", seen[i].1);
                 last = last.max(at);
             }

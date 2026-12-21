@@ -922,6 +922,18 @@ fn a_first_film_is_written_from_the_brief() {
 }
 
 #[test]
+fn a_clip_shape_follows_a_formula() {
+    let d = temp("moving-clip");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="400" height="400"><style>film { background: #102040 }</style><scene duration="2s"><svg viewBox="0 0 400 400" style="position: absolute; left: 0px; top: 0px; width: 400px; height: 400px"><clipPath id="c"><rect x="0" y="0" width="{200 * t}" height="400"/></clipPath><rect clip-path="url(#c)" x="0" y="100" width="400" height="200" fill="#f2a541"/></svg></scene></film>"##).unwrap();
+    let early = run(&["glance", f.to_str().unwrap(), "--at", "0.5"]).1;
+    let late = run(&["glance", f.to_str().unwrap(), "--at", "1.9"]).1;
+    assert!(early.contains("17% of the frame") && early.contains("######................"), "{early}");
+    assert!(late.contains("61% of the frame") && late.contains("#####################."), "{late}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_feel_sets_how_the_film_moves() {
     let d = temp("feel");
     let f = d.join("f.html");

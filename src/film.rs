@@ -876,6 +876,7 @@ impl Loader<'_> {
                 Affine::IDENTITY
             });
             let at = if tag == "use" { at * self.used(e, &own, &name) } else { at };
+            let mut cuts = vec![];
             let clip = own.get("clip-path").or(own.get("mask")).and_then(|v| {
                 let id = v.trim().trim_start_matches("url(").trim_end_matches(')').trim_matches(['\'', '"', ' ']).trim_start_matches('#').to_string();
                 let found = e.tree().nodes().filter_map(ElementRef::wrap).find(|x| x.value().id() == Some(id.as_str()) && x.value().name().eq_ignore_ascii_case("clippath"));
@@ -887,9 +888,20 @@ impl Loader<'_> {
                 for k in c.child_elements() {
                     let attrs: Attrs = k.value().attrs().map(|(a, b)| (a.to_string(), b.to_string())).collect();
                     let turn = attrs.get("transform").map_or(Ok(Affine::IDENTITY), |t| vector::transform(t)).unwrap_or(Affine::IDENTITY);
+                    match Live::read(&attrs, &["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points"], &self.names) {
+                        Ok(Some(l)) => {
+                            cuts.push((k.value().name().to_string(), l, turn));
+                            continue;
+                        }
+                        Err(m) => {
+                            self.fail("svg", &name, format!("in <clipPath id=\"{id}\">: {m}"));
+                            continue;
+                        }
+                        Ok(None) => {}
+                    }
                     match vector::shape(k.value().name(), &attrs) {
                         Ok(p) => all.extend((turn * p).iter()),
-                        Err(m) => self.fail("svg", &name, format!("in <clipPath id=\"{id}\">: {m}. Use plain shapes with numbers there, and move the clipped thing instead")),
+                        Err(m) => self.fail("svg", &name, format!("in <clipPath id=\"{id}\">: {m}")),
                     }
                 }
                 Some(all)
@@ -897,7 +909,7 @@ impl Loader<'_> {
             if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() {
                 group = Some(out.groups.len());
                 chain.push(out.groups.len());
-                out.groups.push(Group { style: style.clone(), moves, place: at, area: Rect::ZERO, live, name: bare(e), clip });
+                out.groups.push(Group { style: style.clone(), moves, place: at, area: Rect::ZERO, live, name: bare(e), clip, cuts });
             }
         }
         if tag == "use" {
@@ -915,7 +927,7 @@ impl Loader<'_> {
             }
         } else if tag == "svg" || tag == "g" {
             let outer = self.names.clone();
-            for c in e.child_elements().filter(|c| !matches!(c.value().name(), "title" | "desc" | "style" | "defs" | "symbol")) {
+            for c in e.child_elements().filter(|c| !matches!(c.value().name(), "title" | "desc" | "style" | "defs" | "symbol" | "clippath" | "clipPath")) {
                 if c.value().name() == "let" {
                     if c.child_elements().next().is_some() {
                         self.fail("formula", place, "<let> holds only values, so what is inside it would not be drawn. Close it at once, <let a=\"1\"/>, and write the shapes after it");

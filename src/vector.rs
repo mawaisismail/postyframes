@@ -25,6 +25,7 @@ pub struct Group {
     pub live: Option<Live>,
     pub name: String,
     pub clip: Option<BezPath>,
+    pub cuts: Vec<(String, Live, Affine)>,
 }
 
 pub enum Alive {

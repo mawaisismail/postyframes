@@ -568,7 +568,13 @@ impl Walk<'_> {
                     for &g in &x.groups {
                         place = place * spots[g].0 * poses[g].at;
                         if let Some(c) = &d.groups[g].clip {
-                            clips.push((c.clone(), place));
+                            let mut c = c.clone();
+                            for (tag, live, turn) in &d.groups[g].cuts {
+                                if let Ok(p) = crate::vector::shape(tag, &live.at(&now_at)) {
+                                    c.extend((*turn * p).iter());
+                                }
+                            }
+                            clips.push((c, place));
                         }
                         seen *= poses[g].opacity * spots[g].1;
                         part *= poses[g].draw;
