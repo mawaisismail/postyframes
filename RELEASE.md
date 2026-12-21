@@ -1,3 +1,5 @@
+- v0.5.12: brand memory. A small file (`harbor.brand`: name, line, ground, ink, accent, font, feel, notes) and `<film brand="harbor.brand">` starts a film with those colours, font and feel, and `<ending>` takes the name and line. `postyframes brand harbor.brand` prints it. The core guide is shorter: the parts list is one paragraph, `postyframes parts` has the full list.
+
 - v0.5.11: `read film.html` lists every line of words with its start, time on screen and size, and says which cannot be read in that time or is too small on a phone (also over MCP). The default contact sheet has a quarter fewer pixels, so it costs an agent fewer tokens; `--big` is unchanged.
 
 - v0.5.10: `palette #hex #hex #hex` says which of a brief's colours can carry words on which ground. `render --light` keeps the whole render under 300 MB of memory (one encoder), at about half the speed; the default render also uses about 70 MB less. `brief` warns when the closing words are held under 1.5 s.

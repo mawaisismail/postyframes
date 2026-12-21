@@ -62,6 +62,8 @@ Fix every error. Think about a warning. The check also reads the words inside an
 
 `fit="2"` on any text makes it as large as its box allows in at most 2 lines, and smaller when the scene is full. Use it for every headline, so you never work out a size. Everything else: `px`, or `fu` (film unit): 1fu is 10.8 px at 1080×1920 and 7.3 px at 1080×1080 and 1920×1080. Supporting text is 48 px or more on a tall film.
 
+A brand that makes many films keeps a small file, `harbor.brand`, with lines like `name: Harbor`, `line: Update today.`, `ground: #102040`, `ink: #ffffff`, `accent: #ffd65a`, `font: Inter`, `feel: calm` and `note: never put words on the accent`. `<film brand="harbor.brand">` then starts with those colours, font and feel, and `<ending>` takes the name and line. `postyframes brand harbor.brand` prints it with its notes.
+
 ## Parts
 
 One line of code, already drawn and moving. Use them anywhere in a scene:

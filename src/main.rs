@@ -41,6 +41,7 @@ const HELP: &str = "postyframes <command> <film.html>
   guide                             how to write a film
   schema                            the film format as JSON: every tag, attribute and allowed word
   palette #hex #hex #hex            which of the brief's colours can carry words on which ground
+  brand   harbor.brand              what a brand file holds (colours, font, feel, name, notes). A film that names it starts on-brand
   preview film.html                 watch it in the browser while you edit
   mcp                               let an AI agent use all of this over MCP
   hear    talk.mp4 -o talk.json     write down the spoken words and when each is said
@@ -562,6 +563,20 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     let a = args()?;
+    if command == "brand" {
+        let file = a.files.first().ok_or("which brand? Give its file, like: postyframes brand harbor.brand")?;
+        let text = std::fs::read_to_string(file).map_err(|e| format!("can't read {file}: {e}"))?;
+        let facts = film::brand(&text)?;
+        for (k, v) in facts.iter().filter(|f| f.0 != "note") {
+            println!("{k}: {v}");
+        }
+        for (_, v) in facts.iter().filter(|f| f.0 == "note") {
+            println!("remember: {v}");
+        }
+        let name = std::path::Path::new(file).file_name().map_or(file.clone(), |n| n.to_string_lossy().to_string());
+        println!("Use it with <film brand=\"{name}\">: the ground, the colour of words, var(--accent), the font and the feel are set, and <ending> takes the name and the line. The film's own style still wins.");
+        return Ok(true);
+    }
     if command == "palette" {
         let hues: Vec<(String, f64)> = a
             .files
@@ -616,6 +631,9 @@ fn run() -> Result<bool, String> {
             Some(x) => return Err(format!("there is no guide called {x}. Use: guide, guide sound, guide data, guide all")),
             None => {
                 let core = format!("{}{}", &all[..from], &all[to..]).replace(&format!("{data}\n\n"), "");
+                let p0 = core.find("\n## Parts\n").map_or(0, |i| i + 1);
+                let p1 = core[p0..].find("\n## Scenes").map_or(p0, |i| p0 + i + 1);
+                let core = format!("{}## Parts\n\nReady-made, already drawn and moving, one line of code each: {}. `postyframes parts` shows each with its line of code. All take `at=\"1.2s\"` and `style`. Use a part for a plain fact, and draw the one thing the film is about yourself. `<ending name=\"Harbor\" line=\"Update today.\"> your drawing </ending>` is a finished close.\n\n{}", &core[..p0], parts::NAMES.join(", "), &core[p1..]);
                 print!("{core}");
                 println!("\nNot shown here: `postyframes guide sound` (voice, music, effects, captions that follow speech) and `postyframes guide data` (one film, many versions from a CSV). `postyframes guide all` prints everything.");
             }

@@ -983,6 +983,26 @@ fn words_are_checked_for_reading_time() {
 }
 
 #[test]
+fn a_brand_file_sets_a_film() {
+    let d = temp("brand");
+    let f = d.join("f.html");
+    std::fs::write(d.join("harbor.brand"), "name: Harbor\nline: Update today.\nground: #102040\nink: #ffffff\naccent: #ffd65a\nfeel: calm\nnote: never put words on the accent\n").unwrap();
+    std::fs::write(&f, r##"<film width="400" height="400" brand="harbor.brand"><scene id="one" duration="2s"><ending></ending></scene></film>"##).unwrap();
+    let (code, text) = run(&["facts", f.to_str().unwrap(), "--at", "1.5"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("Harbor") && text.contains("Update today."), "{text}");
+    let (_, text) = run(&["glance", f.to_str().unwrap(), "--at", "1.5"]);
+    assert!(text.contains("Harbor"), "{text}");
+    let (code, text) = run(&["brand", d.join("harbor.brand").to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("accent: #ffd65a") && text.contains("remember: never put words on the accent") && text.contains("<film brand=\"harbor.brand\">"), "{text}");
+    std::fs::write(d.join("bad.brand"), "colour: red\n").unwrap();
+    let (code, text) = run(&["brand", d.join("bad.brand").to_str().unwrap()]);
+    assert!(code != 0 && text.contains("Not: colour"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_moment_is_told_as_a_text_map() {
     let d = temp("glance");
     let f = d.join("f.html");

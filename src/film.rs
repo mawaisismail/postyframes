@@ -1933,7 +1933,55 @@ pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem
     read(&source(path, shape)?, path)
 }
 
+pub fn brand(text: &str) -> Result<Vec<(String, String)>, String> {
+    let mut out = vec![];
+    for l in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let (k, v) = l.split_once(':').ok_or(format!("a brand file has lines like \"accent: #ffd65a\". This line has no colon: {l}"))?;
+        let k = k.trim().to_lowercase();
+        if !["name", "line", "ground", "ink", "accent", "font", "feel", "note"].contains(&k.as_str()) {
+            return Err(format!("a brand file knows name, line, ground, ink, accent, font, feel and note. Not: {k}"));
+        }
+        out.push((k, v.trim().to_string()));
+    }
+    Ok(out)
+}
+
+fn branded(src: &str, path: &Path) -> Result<String, String> {
+    let Some(open) = src.find("<film") else { return Ok(src.to_string()) };
+    let Some(end) = src[open..].find('>').map(|i| open + i) else { return Ok(src.to_string()) };
+    let tag = &src[open..end];
+    let Some(file) = tag.split_once(" brand=\"").and_then(|x| x.1.split_once('"')).map(|x| x.0) else { return Ok(src.to_string()) };
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let text = String::from_utf8(fetch(dir, file)?).map_err(|_| format!("{file} is not text"))?;
+    let facts = brand(&text)?;
+    let get = |k: &str| facts.iter().find(|f| f.0 == k).map(|f| f.1.replace(['<', '>', '"', '{', '}', ';'], ""));
+    let mut css = String::new();
+    for (k, prop) in [("ground", "background"), ("ink", "color"), ("accent", "--accent"), ("font", "font-family")] {
+        if let Some(v) = get(k) {
+            css += &format!("{prop}: {v}; ");
+        }
+    }
+    let feel = get("feel").filter(|_| !tag.contains(" feel=\"")).map_or(String::new(), |f| format!(" feel=\"{f}\""));
+    let mut rest = src[end + 1..].to_string();
+    if let Some(name) = get("name") {
+        let line = get("line").map_or(String::new(), |l| format!(" line=\"{l}\""));
+        let mut done = String::new();
+        while let Some(i) = rest.find("<ending") {
+            let stop = rest[i..].find('>').map_or(rest.len(), |j| i + j);
+            let has = rest[i..stop].contains(" name=\"");
+            done += &rest[..i + 7];
+            if !has {
+                done += &format!(" name=\"{name}\"{}", if rest[i..stop].contains(" line=\"") { "" } else { line.as_str() });
+            }
+            rest = rest[i + 7..].to_string();
+        }
+        rest = done + &rest;
+    }
+    Ok(format!("{}{tag}{feel}><style>film {{ {css}}}</style>{rest}", &src[..open]))
+}
+
 pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
+    let src = &branded(src, path)?;
     TAKEN.with_borrow_mut(|t| t.clear());
     sound::KEPT.with_borrow_mut(|k| k.clear());
     let mut bad = vec![];
