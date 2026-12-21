@@ -1494,3 +1494,23 @@ fn a_part_of_a_drawn_object_moves_on_its_own() {
     };
     assert!(shot("0.5") != shot("2.5") && shot("0.2") == shot("0.5"));
 }
+
+#[test]
+fn a_script_builds_the_film_and_draws_every_frame() {
+    let dir = temp("script");
+    let f = dir.join("a.html");
+    std::fs::write(&f, "<film width=\"200\" height=\"200\" style=\"background: #fff\"><script>function dot(t) { return `<circle cx=\"${20 + 80 * t}\" cy=\"100\" r=\"20\" fill=\"#000\"/>`; }</script><scene duration=\"2s\"><script>for (let i = 0; i < 3; i++) emit(`<p id=\"n${i}\" style=\"position: absolute; left: ${10 + i * 60}px; top: 10px; margin: 0px\">${i + 1}</p>`);</script><svg viewBox=\"0 0 200 200\" style=\"position: absolute; inset: 0px\"><draw js=\"dot\"/></svg></scene></film>").unwrap();
+    let (code, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(!out.contains("error "), "{code} {out}");
+    let (_, facts) = run(&["facts", f.to_str().unwrap(), "--at", "1"]);
+    assert!(facts.contains("#n2"), "{facts}");
+    let shot = |t: &str| {
+        let png = dir.join(format!("s{t}.png"));
+        run(&["still", f.to_str().unwrap(), "--at", t, "-o", png.to_str().unwrap()]);
+        std::fs::read(&png).unwrap()
+    };
+    assert!(shot("0.2") != shot("1.5"));
+    std::fs::write(&f, "<film width=\"200\" height=\"200\"><script>while (true) {}</script><scene duration=\"1s\"><svg viewBox=\"0 0 200 200\"><draw js=\"none\"/></svg></scene></film>").unwrap();
+    let (_, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(out.contains("longer than 10 s") && out.contains("is not a function"), "{out}");
+}

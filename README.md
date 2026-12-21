@@ -29,6 +29,7 @@ How to write a film: [GUIDE.md](GUIDE.md), or `postyframes guide`.
 - Things fly along a path from one element to another and turn with it. Scene changes: push, slide, flip, clock, blinds, flash, blur, glitch, colour split, ripple, whip, dissolve, and a circle that opens out of an element.
 - A camera: push in, go to an element, follow it, shake, with layers at different depths.
 - Frosted glass (`backdrop-filter`) and every CSS blend mode.
+- JavaScript: `<script>` writes the film from data and loops, `<draw js="name"/>` draws a function of time on every frame. Sandboxed and repeatable: no network, no files, seeded random.
 - One film, many versions: `{{name}}` in the film, and `--data people.csv` makes a video for each row.
 - Pictures that follow the sound: `loud(t)`, `bass(t)`, `mid(t)`, `high(t)` in any formula, and a ready `<meter/>`.
 - Motion blur by itself, blur, glow, reveals, icons that draw themselves, video clips.
@@ -81,7 +82,7 @@ The built-in voice is Kokoro. It runs on your computer and needs [uv](https://do
 
 ## Not there yet
 
-JavaScript and full 3D scenes. On Windows it is experimental.
+Full 3D scenes (3D shapes are there with `<solid>`, loaded 3D models and worlds are not). JavaScript runs in the command-line tool, not yet in the web library. On Windows it is experimental.
 
 ## On a server
 

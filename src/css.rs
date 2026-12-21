@@ -215,5 +215,6 @@ captions { display: none }
 @keyframes unfold { 0% { transform: scaleY(0) } 70% { transform: scaleY(1.07) } 100% { transform: scaleY(1) } }
 @keyframes unfold-side { 0% { transform: scaleX(0) } 70% { transform: scaleX(1.07) } 100% { transform: scaleX(1) } }
 @keyframes leave { from { opacity: 1; transform: translateY(0px) } to { opacity: 0; transform: translateY(-0.7em) } }
+@keyframes pf-off { from { opacity: 1 } to { opacity: 0 } }
 ";
 pub const BUILT_IN_NAMES: [&str; 31] = ["fade", "rise", "drop", "pop", "from-left", "from-right", "grow", "stretch", "zoom", "focus", "reveal", "wipe", "wipe-up", "open", "draw", "float", "pulse", "leave", "shake", "wobble", "swing", "spin", "slam", "drift", "type", "crumble", "fall", "stamp", "settle", "unfold", "unfold-side"];

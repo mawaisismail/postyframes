@@ -1,6 +1,6 @@
 [package]
 name = "postyframes"
-version = "0.7.3"
+version = "0.8.0"
 edition = "2024"
 description = "A video engine that AI agents can question. Web style code in, film facts and video out. By Inposty."
 license = "Apache-2.0"
@@ -33,6 +33,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 openh264 = { version = "0.9.10", default-features = false, features = ["libloading"] }
 bzip2-rs = "0.1.2"
+rquickjs = { version = "0.15.0", default-features = false }
 
 [profile.release]
 lto = true

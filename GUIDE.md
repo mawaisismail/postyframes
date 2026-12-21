@@ -189,6 +189,29 @@ Inside `<svg>`, any number of a shape, its `transform`, `opacity` and `stroke-wi
 - `<curve>` draws a line through x and y while `u` runs (`close` makes it a shape). `thick="{10 + 80*sin(3.14*u)}"` gives it a thickness that changes along its length, filled with `fill`: a crescent, a flame, a leaf, a tail, a tapering stroke, with no path to work out. `morph` changes a path into the next one, several split by `|`: `each` is how long one change takes and `hold="0.8s"` keeps every shape still for that long before the next change, so each one reads (clay, then a bowl, then a vase). The two shapes can be drawn any way round and with different commands; give each the same number of separate outlines. Use it whenever one thing becomes another, never a cross-fade between two drawings.
 - `ramp(t, 1, 3)` goes softly from 0 to 1 between second 1 and 3, `line` evenly, `hit` with a bounce. Also `mix(a, b, p)`, `clamp(x, low, high)`, `min`, `max`, `abs`, `sin`, `cos`, `sqrt`, `floor`, `round`, `random(i)`, `noise(t)` (wanders smoothly between -1 and 1; `noise(t, i)` differs for each i), `+ - * / % ^`, `< > == && ||`, `a ? b : c`.
 
+## JavaScript
+
+Use it when markup alone gets long: data, loops, generated drawings, a picture that is computed for every frame.
+
+```html
+<script>
+const sales = [["Mon", 32], ["Tue", 48], ["Wed", 66]];
+function wave(t, frame) {
+  let s = "";
+  for (let i = 0; i < 24; i++) s += `<rect x="${60 + i * 40}" y="${800 - 90 * Math.sin(t * 3 + i / 2)}" width="28" height="200" rx="14" fill="#9fe3c4"/>`;
+  return s;
+}
+</script>
+<scene duration="4s">
+  <script>sales.forEach(([day, v], i) => emit(`<div style="position: absolute; left: ${80 + i * 200}px; top: 300px; width: 150px; height: ${v * 4}px; background: #9fe3c4; animation: grow 0.6s ${i * 0.12}s soft both"></div>`));</script>
+  <svg viewBox="0 0 1080 1080" style="position: absolute; inset: 0px"><draw js="wave"/></svg>
+</scene>
+```
+
+- `<script>` runs once, before the film is read. What it passes to `emit(...)` takes the place of the script, so it can write any element, part or `<thing>`. Everything it defines stays for later scripts.
+- `<draw js="wave"/>` inside an `<svg>` calls `wave(t, frame)` for every frame of its scene (t in seconds from the scene start) and draws the svg shapes it returns. `for="3s"` sets another length. It takes `id`, `class`, `style`, `opacity` and `transform`.
+- Built in: `random(i)` (the same number for the same i), `ramp(t, 1, 3)`, `mix(a, b, p)`, `clamp(x, low, high)`. `Math.random` is seeded and `Date` stands still, so a film renders the same every time. No network, no files, no browser: a script must finish within 10 s.
+
 ## Sound
 
 ```html

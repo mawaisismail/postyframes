@@ -41,6 +41,17 @@ mod sound;
 mod style;
 mod tell;
 mod things;
+#[cfg(not(target_arch = "wasm32"))]
+mod script;
+#[cfg(target_arch = "wasm32")]
+mod script {
+    pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
+        if src.contains("<script") || src.contains("<draw") {
+            bad.push(("<script>".into(), "scripts run in the command-line tool, not in the web library".into()));
+        }
+        src.to_string()
+    }
+}
 mod vector;
 
 use std::cell::RefCell;

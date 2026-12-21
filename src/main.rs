@@ -13,6 +13,7 @@ mod mcp;
 mod parts;
 mod preview;
 mod render;
+mod script;
 mod sound;
 mod style;
 mod tell;
@@ -680,7 +681,7 @@ fn run() -> Result<bool, String> {
             "easings": ["linear", "ease", "ease-in", "ease-out", "ease-in-out", "soft", "snap", "spring", "bounce", "elastic", "overshoot", "anticipate", "cubic-bezier(a, b, c, d)"],
             "animated": style::ANIMATED,
             "svg": {"shapes": ["path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "curve", "text", "g", "use"], "defs": ["linearGradient", "radialGradient", "clipPath"], "formulas": "an attribute in braces is computed every frame from t (seconds), like r=\"{40 + 10 * sin(t * 3)}\"", "morph": "d=\"…\" morph=\"… | …\" each=\"1.5s\" turns one path into the next"},
-            "parts": parts::NAMES, "things": {"use": "<thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"main second light dark\"/> inside an <svg>; x and y are its middle", "count": things::all().len(), "find": "postyframes things <word> lists the ones that match"},
+            "script": {"build": "<script>emit(`<div>…</div>`)</script> runs once; what it emits takes its place", "frame": "<draw js=\"name\"/> inside <svg> draws name(t, frame), a string of svg shapes, on every frame", "helpers": ["random(i)", "ramp(t, a, b)", "mix(a, b, p)", "clamp(x, a, b)"]}, "parts": parts::NAMES, "things": {"use": "<thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"main second light dark\"/> inside an <svg>; x and y are its middle", "count": things::all().len(), "find": "postyframes things <word> lists the ones that match"},
             "more": {"parts": "postyframes parts", "scenes": "postyframes scene", "examples": "postyframes style", "rules for a good film": "postyframes guide"}
         });
         println!("{schema}");
