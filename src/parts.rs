@@ -602,7 +602,7 @@ impl<'a> Part<'a> {
         };
         let rule = format!("<div decorative {}width: 30%; height: 0.2em; border-radius: 0.1em; background: {ACCENT}\"></div>", self.go("stretch 0.5s", 0.45));
         let line = self.get("line").map_or(String::new(), |l| format!("<div fit=\"1\" {}width: 100%; font-family: 'Instrument Serif'; font-style: italic; font-size: 1.45em; text-align: center; line-height: 1.1\">{l}</div>", self.go("rise 0.6s", 0.6)));
-        let words = format!("<div fit=\"1\" {}width: 100%; text-align: center; font-size: 2.5em; font-weight: 800; line-height: 1.04; letter-spacing: -0.025em; text-wrap: balance\">{name}</div>{rule}{line}", self.go("slam 0.5s", 0.1));
+        let words = format!("<div fit=\"1\" {}width: 88%; text-align: center; font-size: 2.5em; font-weight: 800; line-height: 1.04; letter-spacing: -0.025em; text-wrap: balance\">{name}</div>{rule}{line}", self.go("slam 0.5s", -0.2));
         if self.wide && !own.is_empty() {
             let side = format!("{mark}<div style=\"width: 52%; display: flex; flex-direction: column; align-items: center; gap: 0.8em\">{words}</div>");
             return Ok(self.root("width: 100%; font-size: 6.6fu; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 1.2em", &side));
