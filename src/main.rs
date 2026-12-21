@@ -213,7 +213,7 @@ fn moments(film: &Film) -> Vec<f64> {
     (0..12).map(|i| if i == 0 { 0.0 } else { film.dur * (i as f64 + 0.4) / 12.0 }).collect()
 }
 
-fn read(film: &Film) -> (String, bool) {
+fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
     let frame = vello_cpu::kurbo::Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let short = film.w.min(film.h) as f64;
     let mut lines: Vec<((usize, usize, usize), String, f64, f64, f64)> = vec![];
@@ -274,7 +274,9 @@ fn read(film: &Film) -> (String, bool) {
     if lines.is_empty() {
         out += "no words in this film\n";
     }
-    (out, fine)
+    let last = lines.iter().filter(|l| l.1.chars().filter(|c| c.is_alphabetic()).count() > 1 && l.2 + l.3 >= film.dur - 0.6).max_by(|a, b| a.4.total_cmp(&b.4)).filter(|_| lines.len() > 1).map(|l| (l.1.clone(), l.2, l.4));
+    let open = lines.iter().filter(|l| l.1.chars().filter(|c| c.is_alphabetic()).count() > 1 && l.2 <= 1.0).max_by(|a, b| a.4.total_cmp(&b.4)).map(|l| (l.1.clone(), l.2, l.4));
+    (out, fine, [last, open])
 }
 
 fn glance(film: &Film, t: f64) -> Result<String, String> {
@@ -387,6 +389,15 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>) -> Result<Option<
     let start = Instant::now();
     let Some(film) = open(file, json, size)? else { return Ok(None) };
     let mut list = check::check(&film);
+    let [closing, opening] = read(&film).2;
+    if let Some((said, at, size)) = opening.filter(|l| film.dur >= 4.0 && l.2 < film.w.min(film.h) as f64 * 0.12) {
+        let place = film.scenes.first().map_or(String::new(), |s| s.id.clone());
+        list.push(film::Problem { error: false, code: "small-open", text: format!("the opening words \"{}\" are {size:.0} px. Films whose first words are small are rated lower on the first second: about {:.0} px here, or as large as the width allows", said.chars().take(40).collect::<String>(), film.w.min(film.h) as f64 * 0.17), place, time: Some((at, at)) });
+    }
+    if let Some((said, at, size)) = closing.filter(|l| film.dur >= 4.0 && l.2 < film.w.min(film.h) as f64 * 0.16) {
+        let place = film.scenes.iter().rfind(|s| s.start <= at).map_or(String::new(), |s| s.id.clone());
+        list.push(film::Problem { error: false, code: "small-close", text: format!("the closing words \"{}\" are {size:.0} px. They are the largest words of the close. In well rated films the close is large: about {:.0} px here, or as large as the width allows, on two lines if the name is long", said.chars().take(40).collect::<String>(), film.w.min(film.h) as f64 * 0.2), place, time: Some((at, at)) });
+    }
     let asked = Path::new(file).parent().unwrap_or(Path::new("")).join("brief.md");
     if let (Ok(text), Ok(src)) = (std::fs::read_to_string(&asked), film::source(Path::new(file), size)) {
         let pick = Path::new(file).file_stem().and_then(|s| s.to_string_lossy().chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().ok());
@@ -873,7 +884,7 @@ fn run() -> Result<bool, String> {
             Ok(true)
         }
         "read" => {
-            let (text, fine) = read(&film);
+            let (text, fine, _) = read(&film);
             print!("{text}");
             if fine {
                 println!("Every line can be read in the time it is on screen.");

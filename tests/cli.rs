@@ -1052,6 +1052,24 @@ fn a_curve_can_change_its_thickness() {
 }
 
 #[test]
+fn small_closing_words_are_named() {
+    let d = temp("closing");
+    let f = d.join("f.html");
+    let film = |size: u32| format!(r##"<film width="400" height="400"><style>film {{ background: #102040; color: #ffffff }}</style><scene id="one" duration="2.5s"><h1 style="position: absolute; left: 40px; top: 60px; font-size: 90px">Hello</h1></scene><scene id="end" duration="2.5s"><h1 style="position: absolute; left: 40px; top: 60px; font-size: {size}px">Harbor</h1></scene></film>"##);
+    std::fs::write(&f, film(40)).unwrap();
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(text.contains("small-close") && text.contains("\"Harbor\" are 40 px"), "{text}");
+    assert!(!text.contains("small-open"), "{text}");
+    std::fs::write(&f, film(40).replace("font-size: 90px", "font-size: 30px")).unwrap();
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(text.contains("small-open") && text.contains("\"Hello\" are 30 px"), "{text}");
+    std::fs::write(&f, film(90)).unwrap();
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(!text.contains("small-close"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_moment_is_told_as_a_text_map() {
     let d = temp("glance");
     let f = d.join("f.html");
