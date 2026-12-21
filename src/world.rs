@@ -415,6 +415,31 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
             let keep = if tag == "text" && g("edge").is_some() { 1 } else { usize::MAX };
             mesh.mats.iter_mut().enumerate().filter(|(i, _)| *i != keep).for_each(|(_, m)| (m.color, m.texture) = (c, None));
         }
+        if let Some(k) = c.children().filter_map(scraper::ElementRef::wrap).find(|k| k.value().name() == "skin") {
+            let num = |n: &str, d: u32| k.value().attr(n).and_then(|v| v.trim_end_matches("px").parse::<u32>().ok()).unwrap_or(d).clamp(16, 4096);
+            let (sw, sh) = (num("width", 1024), num("height", 512));
+            let src = format!(r#"<film width="{sw}" height="{sh}" fps="30"><scene duration="1s">{}</scene></film>"#, k.inner_html());
+            let (f, probs) = crate::film::read(&src, &dir.join("skin.html")).map_err(|m| format!("{place} <skin>: {m}"))?;
+            if let Some(p) = probs.iter().find(|p| p.error) {
+                return Err(format!("{place} <skin>: {}", p.text));
+            }
+            let shot = crate::draw::shot(&f, 0.0);
+            let mut cv = crate::draw::Canvas::new(&f);
+            let raw = cv.draw(&shot.ops, true);
+            let un = |i: usize| {
+                let a = raw[i * 4 + 3] as f32 / 255.0;
+                [0, 1, 2].map(|c| if a > 0.0 { lin((raw[i * 4 + c] as f32 / 255.0 / a).min(1.0)) } else { 0.0 })
+            };
+            let n = f.w as usize * f.h as usize;
+            let px = (0..n).map(un).collect();
+            let a = (0..n).any(|i| raw[i * 4 + 3] < 255).then(|| (0..n).map(|i| raw[i * 4 + 3]).collect());
+            if let Some(m) = mesh.mats.first_mut() {
+                m.texture = Some(std::sync::Arc::new(Tex { w: f.w as u32, h: f.h as u32, px, a }));
+                if m.texture.as_ref().is_some_and(|t| t.a.is_some()) && m.cut.is_none() && !m.blend {
+                    m.cut = Some(0.5);
+                }
+            }
+        }
         if let Some(file) = g("texture") {
             let bytes = crate::film::fetch(dir, file).map_err(|m| format!("{place} texture: {m}"))?;
             let img = image::load_from_memory(&bytes).map_err(|e| format!("{place} texture \"{file}\" can't be read: {e}"))?.to_rgba8();

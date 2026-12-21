@@ -1,3 +1,5 @@
+- v0.9.8: `<skin>`: HTML drawn onto a 3D object as its picture (labels, prints, posters), no image file needed.
+
 - v0.9.7: light moods for 3D worlds (`light="day|golden|studio|soft|night"`), `sunlight` colour, a real sky backdrop (`background="sky #4a82cf"`) and distance `haze`.
 
 - v0.9.6: `check` warns `words-over-3d` when words sit on a 3D object (the most common judge complaint on 3D films); floors are left out of a world's outline; shadow edges are filtered, no more steps.

@@ -1631,3 +1631,17 @@ fn a_world_takes_a_light_mood() {
     assert!(!ok && err.contains("day, golden, studio, soft or night"), "{err}");
 }
 
+#[test]
+fn a_skin_paints_html_onto_a_3d_object() {
+    let dir = std::env::temp_dir().join("pf-skin");
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("can.html");
+    std::fs::write(&f, r##"<film width="320" height="320" fps="10" style="background:#000"><scene duration="1s"><world camera="0 0 4" look="0 0 0" sky="#ffffff" ground="#ffffff" style="position:absolute; inset:0px"><mesh shape="cylinder" size="1.6 2 1.6" color="#ffffff"><skin width="256" height="128"><div style="position:absolute; inset:0; background:#00c000"></div></skin></mesh></world></scene></film>"##).unwrap();
+    let png = dir.join("can.png");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_postyframes")).arg("still").arg(&f).arg("--at").arg("0").arg("-o").arg(&png).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    let img = image::open(&png).unwrap().to_rgb8();
+    let p = img.get_pixel(160, 160);
+    assert!(p[1] > p[0] + 60 && p[1] > p[2] + 60, "the can should be green from its skin: {p:?}");
+}
+
