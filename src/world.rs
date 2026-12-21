@@ -160,6 +160,7 @@ struct Thing {
     scale: Vec<Num>,
     shine: Option<f32>,
     flat: bool,
+    ground: bool,
     show: Option<(f64, f64)>,
 }
 
@@ -434,7 +435,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
             None if tag == "mesh" => Some(0.35),
             None => None,
         };
-        things.push(Thing { mesh, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), show });
+        things.push(Thing { mesh, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && g("shape") == Some("plane"), show });
     }
     if things.is_empty() {
         return Err("<world> is empty. Put shapes in it: <mesh shape=\"box\" color=\"#e4572e\" turn=\"0 {t*40} 0\"/>".into());
@@ -774,7 +775,7 @@ impl World {
         let f = 1.0 / (self.fov.at(t).clamp(5.0, 150.0).to_radians() / 2.0).tan();
         let aspect = w as f32 / h as f32;
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        for p in tris.iter().flat_map(|t| t.p.iter()) {
+        for p in tris.iter().filter(|t| !self.things[t.who].ground).flat_map(|t| t.p.iter()) {
             let d = sub(*p, eye);
             let z = dot(d, fwd);
             let (sx, sy) = if z > 0.05 {
@@ -870,15 +871,22 @@ impl ShadowMap {
     fn light(&self, p: V3, n: V3) -> f32 {
         let bias = self.reach * 0.004 * (1.0 + 2.0 * (1.0 - dot(n, mul(self.dir, -1.0)).abs()));
         let q = self.project(add(p, mul(n, self.reach * 0.002)));
+        let test = |x: i32, y: i32| -> f32 {
+            if x < 0 || y < 0 || x >= self.size as i32 || y >= self.size as i32 {
+                return 1.0;
+            }
+            if q[2] - bias <= self.depth[y as usize * self.size + x as usize] { 1.0 } else { 0.0 }
+        };
         let mut lit = 0.0;
         for dy in -1i32..=1 {
             for dx in -1i32..=1 {
-                let (x, y) = (q[0] as i32 + dx * 2, q[1] as i32 + dy * 2);
-                if x < 0 || y < 0 || x >= self.size as i32 || y >= self.size as i32 {
-                    lit += 1.0;
-                    continue;
-                }
-                lit += if q[2] - bias <= self.depth[y as usize * self.size + x as usize] { 1.0 } else { 0.0 };
+                let (fx, fy) = (q[0] - 0.5 + dx as f32 * 1.6, q[1] - 0.5 + dy as f32 * 1.6);
+                let (x0, y0) = (fx.floor(), fy.floor());
+                let (ax, ay) = (fx - x0, fy - y0);
+                let (x0, y0) = (x0 as i32, y0 as i32);
+                let top = test(x0, y0) * (1.0 - ax) + test(x0 + 1, y0) * ax;
+                let bottom = test(x0, y0 + 1) * (1.0 - ax) + test(x0 + 1, y0 + 1) * ax;
+                lit += top * (1.0 - ay) + bottom * ay;
             }
         }
         lit / 9.0

@@ -477,6 +477,28 @@ pub fn check(film: &Film) -> Vec<Problem> {
             out.push(Problem { error: false, code: "first-frame", text: text.into(), place, time: Some((0.0, 0.3)) });
         }
     }
+    let mut over3d: BTreeMap<Id, (usize, f64, f64, f64)> = BTreeMap::new();
+    for m in &all {
+        let worlds: Vec<Rect> = m.facts.iter().filter(|f| f.opacity > 0.3 && matches!(&node((f.scene, f.node)).kind, Kind::Clip(c) if c.boxes.is_some())).flat_map(|f| f.drawn.iter().copied()).filter(|r| r.area() < w * h * 0.85).collect();
+        if worlds.is_empty() {
+            continue;
+        }
+        for f in m.facts.iter().filter(|f| f.node > 0 && f.opacity > 0.5 && !f.ink.is_empty() && matches!(node((f.scene, f.node)).kind, Kind::Text(_))) {
+            let ink: f64 = f.ink.iter().map(|r| r.area()).sum();
+            let hit: f64 = f.ink.iter().map(|r| worlds.iter().map(|b| area(r.intersect(*b))).fold(0.0, f64::max)).sum();
+            if ink > 0.0 && hit / ink > 0.3 {
+                let e = over3d.entry((f.scene, f.node)).or_insert((0, m.t, m.t, 0.0));
+                e.0 += 1;
+                e.2 = m.t;
+                e.3 = e.3.max(hit / ink);
+            }
+        }
+    }
+    for (id, (n, a, b, share)) in over3d {
+        if n as f64 / film.fps as f64 >= 0.4 {
+            out.push(Problem { error: false, code: "words-over-3d", text: format!("{} sits over the 3D object ({:.0}% of its letters) for {:.1} s. Words on a shiny or busy object are hard to read and look unfinished: give them clear space beside or above the object (move the camera or the object), or put a solid panel behind them", node(id).label, share * 100.0, n as f64 / film.fps as f64), place: film.scenes[id.0].id.clone(), time: Some((a, b)) });
+        }
+    }
     let mut arriving: HashMap<Id, (Rect, usize, f64)> = HashMap::new();
     let mut settled: HashMap<Id, bool> = HashMap::new();
     let mut stood: HashMap<Id, Rect> = HashMap::new();

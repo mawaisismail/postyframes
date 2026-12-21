@@ -1595,3 +1595,18 @@ fn a_comparison_in_a_formula_keeps_the_next_element() {
     assert!(shot("{t < 1 ? 1 : 0}") == plain);
     assert!(shot("{1 > t ? 1 : 0}") == plain);
 }
+
+#[test]
+fn words_over_a_3d_object_are_warned() {
+    let dir = std::env::temp_dir().join("pf-over3d");
+    std::fs::create_dir_all(&dir).unwrap();
+    let film = |top: u32| format!(r##"<film width="540" height="540" fps="10" style="background:#111"><scene duration="1s"><world camera="0 1 5" look="0 0.5 0" style="position:absolute; inset:0px"><mesh shape="plane" size="20 1 20" color="#222" pos="0 -0.7 0"/><mesh shape="cylinder" size="0.7 1.2 0.7" color="#ddd" pos="0 0.5 0"/></world><h1 style="position:absolute; left:60px; top:{top}px; width:420px; font-size:50px; color:#fff; text-align:center">Cold brew</h1></scene></film>"##);
+    for (top, warned) in [(210, true), (30, false)] {
+        let f = dir.join(format!("o{top}.html"));
+        std::fs::write(&f, film(top)).unwrap();
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_postyframes")).arg("check").arg(&f).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+        assert_eq!(text.contains("words-over-3d"), warned, "{text}");
+    }
+}
+
