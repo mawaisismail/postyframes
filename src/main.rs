@@ -892,6 +892,12 @@ fn run() -> Result<bool, String> {
             if a.live {
                 let files = film::TAKEN.with_borrow(|t| t.clone());
                 let src = film::source(Path::new(file), a.size)?;
+                let home0 = Path::new(file).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+                let mut bad = vec![];
+                let src = script::expand(&src, home0, &mut bad);
+                if let Some((w, m)) = bad.first() {
+                    return Err(format!("{w} {m}"));
+                }
                 if src.contains("<video") || film.clear {
                     return Err("a live player draws the film in the browser, and it has no video clips or see-through ground yet. Leave --live away for this film".into());
                 }

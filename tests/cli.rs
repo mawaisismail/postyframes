@@ -814,6 +814,11 @@ fn a_film_becomes_a_page_the_browser_draws() {
     assert!(text.contains("<iframe src=\"web/index.html\"") && !to.join("film.mp4").exists(), "{text}");
     std::fs::write(&f, r##"<film width="320" height="180" fps="30"><style>film { background: transparent }</style><scene duration="1s"><h1>Hello</h1></scene></film>"##).unwrap();
     assert!(run(&["embed", f.to_str().unwrap(), "--live", "-o", to.to_str().unwrap()]).1.contains("Leave --live away"));
+    std::fs::write(&f, r##"<film width="320" height="180" fps="30"><scene duration="1s"><script>emit(`<h1>${[1, 2, 3].map(n => n * 2).join("-")}</h1>`); function dot(t) { return `<circle cx="${10 + t * 100}" cy="20" r="5"/>`; }</script><svg viewBox="0 0 320 180" style="width: 320px"><draw js="dot"/></svg></scene></film>"##).unwrap();
+    let (code, text) = run(&["embed", f.to_str().unwrap(), "--live", "-o", to.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let shipped = std::fs::read_to_string(to.join("film.html")).unwrap();
+    assert!(shipped.contains("<h1>2-4-6</h1>") && shipped.contains("data-draw=\"dot\"") && !shipped.contains("<script"), "{shipped}");
     std::fs::remove_dir_all(d).unwrap();
 }
 

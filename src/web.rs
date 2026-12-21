@@ -47,7 +47,7 @@ mod script;
 mod script {
     pub fn expand(src: &str, _: &std::path::Path, bad: &mut Vec<(String, String)>) -> String {
         if src.contains("<script") || src.contains("<draw") {
-            bad.push(("<script>".into(), "scripts run in the command-line tool, not in the web library".into()));
+            bad.push(("<script>".into(), "the web library draws films whose scripts have run: make the page with `postyframes embed --live`, which runs them first".into()));
         }
         src.to_string()
     }
