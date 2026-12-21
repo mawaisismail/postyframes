@@ -12,6 +12,7 @@ mod parts;
 mod render;
 mod sound;
 mod style;
+mod tell;
 mod vector;
 
 use std::cell::RefCell;

@@ -35,6 +35,10 @@ fn way(dx: f64, dy: f64) -> String {
     out.join(" and ")
 }
 
+thread_local! {
+    pub static ENTERS: std::cell::RefCell<Vec<(f64, f64, u8)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 pub fn tell(film: &Film) -> String {
     let step = (2.0 / film.fps as f64).max(1.0 / 20.0);
     let side = (film.w as f64).min(film.h as f64);
@@ -100,6 +104,7 @@ pub fn tell(film: &Film) -> String {
         let last = seen[seen.len() - 1];
         if runs.first().is_none_or(|r| r.0 > 0) && first.t > start + step * 1.5 {
             lines.push(Line { from: first.t, to: first.t, who: who.clone(), what: "appears at once, with no movement".into(), fade: false, enter: true, sig: String::new() });
+            ENTERS.with_borrow_mut(|e| e.push((first.t, first.t, 3)));
         }
         for (a, b) in &runs {
             let (x, y) = (seen[*a], seen[*b]);
@@ -144,6 +149,10 @@ pub fn tell(film: &Film) -> String {
             }
             if what.is_empty() {
                 what.push("changes a little".into());
+            }
+            if enters {
+                let kind = if only { 0 } else if what.iter().any(|w| w.starts_with("grows") || w.starts_with("opens")) { 2 } else { 1 };
+                ENTERS.with_borrow_mut(|e| e.push((x.t, y.t, kind)));
             }
             let lead = if enters { "enters: " } else if leaves { "leaves: " } else { "" };
             let aim = if long <= side * 0.01 { "in place" } else if v.x.abs() > v.y.abs() { if v.x > 0.0 { "right" } else { "left" } } else if v.y > 0.0 { "down" } else { "up" };

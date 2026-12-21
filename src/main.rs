@@ -606,7 +606,7 @@ fn run() -> Result<bool, String> {
     if command == "schema" {
         let changes: Vec<&str> = film::CHANGES.split([',', ' ']).filter(|w| !w.is_empty() && *w != "or").collect();
         let schema = json!({
-            "film": {"width": "even number, 64 to 4096", "height": "even number, 64 to 4096", "fps": "10 to 120, default 30", "feel": style::FEELS, "contains": ["style", "scene"]},
+            "film": {"width": "even number, 64 to 4096", "height": "even number, 64 to 4096", "fps": "10 to 120, default 30", "feel": style::FEELS, "sound": "auto gives each entrance a fitting effect", "contains": ["style", "scene"]},
             "scene": {"id": "name", "duration": "seconds like 2.5s, or voice", "enter": "<change> <seconds>, like fade 0.5s", "changes": changes, "camera": "1 to 2: slow push in", "contains": "HTML elements, svg, parts, camera, voice"},
             "element": {"at": "seconds like 1.2s, or spoken words: when it appears", "until": "seconds or spoken words: when it leaves", "motion": ["crumble", "fall", "stamp", "settle", "unfold", "hinge", "roll", "gather", "scatter"], "fit": "largest size that fits in this many lines, 1 to 8", "split": ["words", "letters", "voice"], "stagger": "seconds between split pieces", "count-from": "number to count up from", "style": "CSS, with animation: <name> <seconds> <easing> <delay>"},
             "animations": css::BUILT_IN_NAMES,

@@ -1,3 +1,5 @@
+- v0.5.14: `<film sound="auto">` places sound effects itself, from the movement the engine finds (travel in, grow, appear, slam), never two within 0.4 s. `palette` and `brand` are MCP tools too (16 tools).
+
 - v0.5.13: many agents, one film. `<scene src="hook.html"/>` takes the scenes and styles of another file, so each agent can write its own part and `check` looks at the joined film.
 
 - v0.5.12: brand memory. A small file (`harbor.brand`: name, line, ground, ink, accent, font, feel, notes) and `<film brand="harbor.brand">` starts a film with those colours, font and feel, and `<ending>` takes the name and line. `postyframes brand harbor.brand` prints it. The core guide is shorter: the parts list is one paragraph, `postyframes parts` has the full list.

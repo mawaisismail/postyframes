@@ -255,6 +255,7 @@ struct Loader<'a> {
     named: Vec<(String, usize)>,
     before: Vec<(String, Rect)>,
     flights: Vec<(usize, String, f64, [Option<String>; 3], bool, bool)>,
+    auto: (bool, f64),
 }
 
 struct Draft {
@@ -410,6 +411,26 @@ impl Loader<'_> {
             let start = self.scene.0 + s.anims.first().map_or(at, |a| a.delay);
             let (name, volume) = v.split_once(' ').map_or((v, 0.5), |(n, g)| (n, g.trim().parse().unwrap_or(0.5)));
             self.effect(name, start, volume, place);
+        } else if self.auto.0 {
+            if let Some(a) = s.anims.first().filter(|a| a.name != "leave" && a.count <= 1.0 && !a.reverse) {
+                let start = self.scene.0 + a.delay.max(0.0);
+                let n = a.name.as_str();
+                let pick = if ["slam", "stamp", "drop", "shatter", "crumble"].iter().any(|w| n.contains(w)) {
+                    Some(("hit", 0.4, a.dur * 0.6))
+                } else if ["pop", "bounce", "spring", "assemble", "gather"].iter().any(|w| n.contains(w)) {
+                    Some(("pop", 0.35, 0.0))
+                } else if ["slide", "fly", "sweep", "wipe", "swing", "roll", "unfold", "hinge", "pour", "from", "enter", "move"].iter().any(|w| n.contains(w)) {
+                    Some(("whoosh", 0.25, 0.0))
+                } else if ["rise", "settle", "fade", "reveal", "grow"].iter().any(|w| n.contains(w)) {
+                    Some(("tick", 0.2, 0.0))
+                } else {
+                    None
+                };
+                if let Some((name, volume, late)) = pick.filter(|_| start + 0.05 >= self.auto.1 + 0.3) {
+                    self.auto.1 = start;
+                    self.effect(name, start + late, volume, place);
+                }
+            }
         }
         at
     }
@@ -2075,6 +2096,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         named: vec![],
         before: vec![],
         flights: vec![],
+        auto: (root.value().attr("sound") == Some("auto"), -1.0),
     };
     bad.into_iter().for_each(|(p, m)| l.fail("part", p, m));
     for s in dom.select(&pick("style")?) {
@@ -2352,6 +2374,26 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
             let to = Frame { at: 1.0, tf: Some(vec![Tf::Move(style::Len::Px(0.0), style::Len::Px(0.0)), Tf::Scale(1.0, 1.0)]), ..Default::default() };
             let anim = Anim { name: "fade".into(), dur: 0.65, delay: 0.0, ease: Ease::Bezier(0.6, 0.0, 0.1, 1.0), count: 1.0, alternate: false, reverse: false, before: true, after: true };
             n.moves.push(Move { anim, frames: Arc::new(Frames(vec![from, to])) });
+        }
+    }
+    if l.auto.0 {
+        crate::tell::ENTERS.with_borrow_mut(|e| e.clear());
+        let _ = crate::tell::tell(&film);
+        let mut found = crate::tell::ENTERS.with_borrow_mut(std::mem::take);
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut taken: Vec<f64> = film.cues.iter().filter(|c| matches!(c.source, Source::Effect(_))).map(|c| c.start).collect();
+        for (from, to, kind) in found {
+            let (name, volume, at) = match kind {
+                1 if to - from >= 0.12 => ("whoosh", 0.22, from),
+                1 => ("pop", 0.28, from),
+                2 => ("pop", 0.3, from),
+                3 => ("tick", 0.2, from),
+                _ => continue,
+            };
+            if taken.iter().all(|t| (t - at).abs() >= 0.4) {
+                taken.push(at);
+                film.cues.push(Cue { source: Source::Effect(name.into()), start: at, end: at + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false });
+            }
         }
     }
     Ok((film, l.problems))

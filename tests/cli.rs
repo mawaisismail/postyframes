@@ -320,7 +320,7 @@ fn an_agent_can_use_it_over_mcp() {
     let out = String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap();
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 14);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 16);
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("off-screen") && lines[2]["result"]["isError"] == false);
     assert!(lines[3]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR"));
     assert!(lines[4]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR") && lines[4]["result"]["content"][0]["text"].as_str().unwrap().contains("2 films"));
@@ -1016,6 +1016,24 @@ fn scenes_from_other_files_join_one_film() {
     std::fs::write(&f, r##"<film width="400" height="400"><scene src="missing.html"/></film>"##).unwrap();
     let (code, text) = run(&["check", f.to_str().unwrap()]);
     assert!(code != 0 && text.contains("missing.html"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_film_can_place_its_own_sounds() {
+    let d = temp("auto-sound");
+    let f = d.join("f.html");
+    let film = |sound: &str| format!(r##"<film width="400" height="400"{sound}><style>film {{ background: #102040; color: #ffffff }}</style><scene id="one" duration="2s"><h1 style="font-size: 60px; animation: slam 0.4s both">Now</h1><p style="font-size: 30px; animation: pop 0.4s 1s both">here</p></scene></film>"##);
+    std::fs::write(&f, film(" sound=\"auto\"")).unwrap();
+    let out = d.join("f.mp4");
+    let (code, text) = run(&["render", f.to_str().unwrap(), "-o", out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let probe = |p: &std::path::Path| String::from_utf8(std::process::Command::new("ffprobe").args(["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0"]).arg(p).output().unwrap().stdout).unwrap();
+    assert!(probe(&out).contains("audio"), "{}", probe(&out));
+    std::fs::write(&f, film("")).unwrap();
+    let (code, text) = run(&["render", f.to_str().unwrap(), "-o", out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(!probe(&out).contains("audio"), "{}", probe(&out));
     std::fs::remove_dir_all(d).unwrap();
 }
 

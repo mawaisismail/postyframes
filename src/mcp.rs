@@ -10,6 +10,8 @@ fn tools() -> Value {
     let tool = |name: &str, text: &str, props: Value, need: Value, safe: bool| json!({"name": name, "description": text, "inputSchema": {"type": "object", "properties": props, "required": need}, "annotations": {"readOnlyHint": safe, "openWorldHint": false}});
     json!([
         tool("guide", "How to write a PostyFrames film. Read this before writing the first one.", json!({}), json!([]), true),
+        tool("palette", "Which of a brief's colours can carry words on which ground: contrast of every pair, in words.", json!({"colours": {"type": "array", "items": {"type": "string"}, "description": "Hex colours, like #ff6a13"}}), json!(["colours"]), true),
+        tool("brand", "What a brand file holds: name, line, colours, font, feel and notes to remember. A film that names it starts on-brand.", json!({"file": {"type": "string", "description": "Path of the .brand file"}}), json!(["file"]), true),
         tool("schema", "The film format as short JSON: every tag, attribute and allowed word. Far shorter than the guide.", json!({}), json!([]), true),
         tool("scene", "Ready-made scenes to start from. Without a name, lists them.", json!({"name": {"type": "string"}}), json!([]), true),
         tool("style", "Finished films in three styles, to learn from: bright, paper, poster. Read the nearest one before writing.", json!({"name": {"type": "string"}}), json!([]), true),
@@ -98,6 +100,8 @@ fn call(p: &Value) -> Value {
     let args = match name {
         "guide" => vec!["guide".into()],
         "schema" => vec!["schema".into()],
+        "palette" => std::iter::once("palette".to_string()).chain(a["colours"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from))).collect(),
+        "brand" => vec!["brand".into(), s("file")],
         "scene" => ["scene".to_string(), s("name")].into_iter().filter(|x| !x.is_empty()).collect(),
         "check" => with(vec!["check".into(), s("film")]),
         "facts" => with(vec!["facts".into(), s("film"), "--at".into(), a["at"].to_string()]),
