@@ -1537,6 +1537,29 @@ fn a_world_draws_real_3d() {
     std::fs::write(&f, "<film width=\"320\" height=\"320\"><scene duration=\"1s\"><world><model src=\"spin.gltf\" play=\"Walk\"/></world></scene></film>").unwrap();
     let (_, out) = run(&["check", f.to_str().unwrap()]);
     assert!(out.contains("is not one of its animations: Spin"), "{out}");
+    let label = dir.join("label.png");
+    image::RgbaImage::from_fn(64, 32, |x, _| if x < 32 { image::Rgba([228, 87, 46, 255]) } else { image::Rgba([14, 77, 82, 255]) }).save(&label).unwrap();
+    let still = |turn: &str| {
+        std::fs::write(&f, format!("<film width=\"320\" height=\"320\" style=\"background: #fff\"><scene duration=\"1s\"><world camera=\"0 0.5 3\" look=\"0 0.5 0\" style=\"position: absolute; inset: 0px\"><mesh shape=\"cylinder\" texture=\"label.png\" pos=\"0 0.5 0\" turn=\"{turn}\"/></world></scene></film>")).unwrap();
+        let png = dir.join("t.png");
+        let (code, out) = run(&["still", f.to_str().unwrap(), "--at", "0.1", "-o", png.to_str().unwrap()]);
+        assert!(code == 0, "{out}");
+        let img = image::open(&png).unwrap().to_rgb8();
+        let p = img.get_pixel(img.width() / 2 - 20, img.height() / 2);
+        p[0] > p[2]
+    };
+    assert!(still("0 0 0"));
+    assert!(!still("0 180 0"));
+    std::fs::write(&f, "<film width=\"320\" height=\"320\" style=\"background: #fff\"><scene duration=\"1s\"><world camera=\"0 0.5 3\" look=\"0 0.4 0\" style=\"position: absolute; inset: 0px\"><text size=\"0.8\" color=\"#e4572e\" turn=\"0 {t*30} 0\">Hi</text></world></scene></film>").unwrap();
+    let (code, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(!out.contains("error "), "{code} {out}");
+    let png = dir.join("hi.png");
+    run(&["still", f.to_str().unwrap(), "--at", "0.2", "-o", png.to_str().unwrap()]);
+    let img = image::open(&png).unwrap().to_rgb8();
+    assert!(img.pixels().filter(|p| p[0] > 120 && p[1] < 110 && p[2] < 90).count() > 500);
+    std::fs::write(&f, "<film width=\"320\" height=\"320\"><scene duration=\"1s\"><world><text> </text></world></scene></film>").unwrap();
+    let (_, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(out.contains("no letters"), "{out}");
     std::fs::write(&f, "<film width=\"320\" height=\"320\"><scene duration=\"1s\"><world><mesh shape=\"cube\"/></world></scene></film>").unwrap();
     let (_, out) = run(&["check", f.to_str().unwrap()]);
     assert!(out.contains("shape=\"cube\" is not known"), "{out}");

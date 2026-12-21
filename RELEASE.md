@@ -1,3 +1,5 @@
+- v0.9.4: solid 3D text in a world (`<text depth edge>`, any font of the film, letters with holes filled right) and pictures wrapped on shapes (`texture="label.png"`: a can's label, a box's sides), facing the camera the right way round.
+
 - v0.9.3: `<script src="d3.min.js">` loads a JavaScript library saved next to the film, so films can use d3 and other libraries that compute (charts, shapes, easings). Files outside the film folder and web addresses are refused.
 
 - v0.9.2: 3D models keep every material and texture, and play their own animations: bones (rigged characters), moving parts and shape changes, picked with `play="Walk"` and `speed`. New `metal` for chrome and gold with a studio reflection, and see-through glass with `opacity` (models keep their own see-through and cut-out parts). Works in the tool and the web library.

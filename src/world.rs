@@ -174,7 +174,7 @@ fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
         for (i, q) in p.iter().enumerate() {
             m.pos.push(*q);
             m.nor.push(nn);
-            m.uv.push([(i == 1 || i == 2) as u8 as f32, (i >= 2) as u8 as f32]);
+            m.uv.push([(i == 1 || i == 2) as u8 as f32, (i < 2) as u8 as f32]);
         }
         m.tri.push([b, b + 1, b + 2]);
         m.tri.push([b, b + 2, b + 3]);
@@ -200,6 +200,7 @@ fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
         }
     };
     let tau = std::f32::consts::TAU;
+    let mut caps = None;
     match kind {
         "box" => {
             quad(&mut m, [[-w, -h, d], [w, -h, d], [w, h, d], [-w, h, d]], [0.0, 0.0, 1.0]);
@@ -212,13 +213,13 @@ fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
         "plane" => quad(&mut m, [[-w, 0.0, d], [w, 0.0, d], [w, 0.0, -d], [-w, 0.0, -d]], [0.0, 1.0, 0.0]),
         "sphere" => ring(&mut m, n / 2, &|u, v| {
             let (a, b) = (u * tau, v * std::f32::consts::PI);
-            let q = [-a.cos() * b.sin(), b.cos(), a.sin() * b.sin()];
+            let q = [-a.sin() * b.sin(), b.cos(), -a.cos() * b.sin()];
             ([q[0] * w, q[1] * h, q[2] * d], [q[0] / w, q[1] / h, q[2] / d])
         }),
         "torus" => ring(&mut m, n, &|u, v| {
             let (a, b) = (u * tau, v * tau);
             let (big, small) = (w * 0.7, w * 0.3);
-            let c = [-a.cos(), 0.0, a.sin()];
+            let c = [-a.sin(), 0.0, -a.cos()];
             let q = [c[0] * b.cos(), b.sin(), c[2] * b.cos()];
             ([c[0] * big + q[0] * small, q[1] * small, c[2] * big + q[2] * small], q)
         }),
@@ -228,9 +229,10 @@ fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
             ring(&mut m, 1, &|u, v| {
                 let a = u * tau;
                 let r = top + (1.0 - top) * v;
-                let (x, z) = (-a.cos(), a.sin());
+                let (x, z) = (-a.sin(), -a.cos());
                 ([x * w * r, h - 2.0 * h * v, z * d * r], [x, slope, z])
             });
+            let side = m.tri.len();
             for (y, r, up) in [(h, top, 1.0f32), (-h, 1.0, -1.0)] {
                 if r <= 0.0 {
                     continue;
@@ -249,14 +251,20 @@ fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
                     if up > 0.0 { m.tri.push([b, b + 1 + j, b + 2 + j]) } else { m.tri.push([b, b + 2 + j, b + 1 + j]) }
                 }
             }
+            caps = Some(side);
         }
         _ => return Err(format!("shape=\"{kind}\" is not known. Use box, sphere, cylinder, cone, torus or plane")),
     }
     m.tri_mat = vec![0; m.tri.len()];
+    if let Some(k) = caps {
+        m.mats.push(Mat::plain([0.8, 0.8, 0.8]));
+        m.tri_mat[k..].iter_mut().for_each(|x| *x = 1);
+    }
     Ok(m)
 }
 
-pub fn read(e: scraper::ElementRef, dir: &Path) -> Result<World, String> {
+pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPath]) -> Result<World, String> {
+    let mut texts = texts.iter();
     let a = |k: &str| e.value().attr(k);
     let triple = |k: &str, d: &str| nums(a(k).unwrap_or(d), 3, 0.0).map_err(|m| format!("{k}: {m}"));
     let mut things = vec![];
@@ -288,11 +296,36 @@ pub fn read(e: scraper::ElementRef, dir: &Path) -> Result<World, String> {
                 rig = r;
                 m
             }
-            other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/> or <model src=\"chair.glb\"/>")),
+            "text" => {
+                let size = g("size").map(|v| v.parse::<f32>().map_err(|_| format!("{place} size=\"{v}\" is the letter size in units, like size=\"1\""))).transpose()?.unwrap_or(1.0);
+                let depth = g("depth").map(|v| v.parse::<f32>().map_err(|_| format!("{place} depth=\"{v}\" is how thick the letters are, like depth=\"0.2\""))).transpose()?.unwrap_or(0.2 * size);
+                let path = texts.next().ok_or(format!("{place} has no words"))?;
+                let mut m = extrude(path, size, depth).map_err(|x| format!("{place} {x}"))?;
+                if let Some(c) = g("edge") {
+                    m.mats[1].color = colour(c).map_err(|x| format!("{place} edge: {x}"))?;
+                }
+                m
+            }
+            other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/>, <model src=\"chair.glb\"/> or <text>Halo</text>")),
         };
         if let Some(cv) = g("color") {
             let c = colour(cv).map_err(|m| format!("{place} color: {m}"))?;
-            mesh.mats.iter_mut().for_each(|m| (m.color, m.texture) = (c, None));
+            let keep = if tag == "text" && g("edge").is_some() { 1 } else { usize::MAX };
+            mesh.mats.iter_mut().enumerate().filter(|(i, _)| *i != keep).for_each(|(_, m)| (m.color, m.texture) = (c, None));
+        }
+        if let Some(file) = g("texture") {
+            let bytes = crate::film::fetch(dir, file).map_err(|m| format!("{place} texture: {m}"))?;
+            let img = image::load_from_memory(&bytes).map_err(|e| format!("{place} texture \"{file}\" can't be read: {e}"))?.to_rgba8();
+            let (w, h) = img.dimensions();
+            let px = img.pixels().map(|p| [lin(p[0] as f32 / 255.0), lin(p[1] as f32 / 255.0), lin(p[2] as f32 / 255.0)]).collect();
+            let a = img.pixels().any(|p| p[3] < 255).then(|| img.pixels().map(|p| p[3]).collect());
+            let cut = a.is_some();
+            if let Some(m) = mesh.mats.first_mut() {
+                m.texture = Some(std::sync::Arc::new(Tex { w, h, px, a }));
+                if cut && m.cut.is_none() && !m.blend {
+                    m.cut = Some(0.5);
+                }
+            }
         }
         if let Some(v) = g("opacity") {
             let k = v.parse::<f32>().map_err(|_| format!("{place} opacity=\"{v}\" is a number from 0 to 1"))?.clamp(0.0, 1.0);
@@ -687,4 +720,127 @@ pub fn boxes(dir: &Path) -> Option<std::sync::Arc<Vec<[u16; 4]>>> {
         let n: Vec<u16> = l.split_whitespace().filter_map(|v| v.parse().ok()).collect();
         [0, 1, 2, 3].map(|i| n.get(i).copied().unwrap_or(0))
     }).collect()))
+}
+
+fn ring_area(r: &[[f64; 2]]) -> f64 {
+    (0..r.len()).map(|i| {
+        let (a, b) = (r[i], r[(i + 1) % r.len()]);
+        a[0] * b[1] - b[0] * a[1]
+    }).sum::<f64>() / 2.0
+}
+
+fn holds(r: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let mut inside = false;
+    let mut j = r.len() - 1;
+    for i in 0..r.len() {
+        let (a, b) = (r[i], r[j]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+pub fn extrude(path: &vello_cpu::kurbo::BezPath, size: f32, depth: f32) -> Result<Mesh, String> {
+    use vello_cpu::kurbo::PathEl;
+    let mut rings: Vec<Vec<[f64; 2]>> = vec![];
+    let mut cur: Vec<[f64; 2]> = vec![];
+    vello_cpu::kurbo::flatten(path.iter(), 0.15, |el| match el {
+        PathEl::MoveTo(p) => {
+            if cur.len() > 2 {
+                rings.push(std::mem::take(&mut cur));
+            }
+            cur = vec![[p.x, p.y]];
+        }
+        PathEl::LineTo(p) => cur.push([p.x, p.y]),
+        PathEl::ClosePath => {
+            if cur.len() > 2 {
+                rings.push(std::mem::take(&mut cur));
+            }
+            cur.clear();
+        }
+        _ => {}
+    });
+    if cur.len() > 2 {
+        rings.push(cur);
+    }
+    for r in &mut rings {
+        r.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6);
+        while r.len() > 1 && (r[0][0] - r[r.len() - 1][0]).abs() < 1e-6 && (r[0][1] - r[r.len() - 1][1]).abs() < 1e-6 {
+            r.pop();
+        }
+    }
+    rings.retain(|r| r.len() >= 3 && ring_area(r).abs() > 1e-3);
+    if rings.is_empty() {
+        return Err("has no letters to draw".into());
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in rings.iter().flatten() {
+        (x0, y0, x1, y1) = (x0.min(p[0]), y0.min(p[1]), x1.max(p[0]), y1.max(p[1]));
+    }
+    let k = size as f64 / 100.0;
+    let map = |p: [f64; 2]| -> [f32; 2] { [((p[0] - (x0 + x1) / 2.0) * k) as f32, ((y1 - p[1]) * k) as f32] };
+    let uvof = |p: [f64; 2]| -> [f32; 2] { [((p[0] - x0) / (x1 - x0).max(1e-6)) as f32, ((p[1] - y0) / (y1 - y0).max(1e-6)) as f32] };
+    let level: Vec<usize> = (0..rings.len()).map(|i| (0..rings.len()).filter(|j| *j != i && holds(&rings[*j], rings[i][0])).count()).collect();
+    let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], mats: vec![Mat::plain([0.8, 0.8, 0.8]), Mat::plain([0.8, 0.8, 0.8])], tri_mat: vec![] };
+    let d = depth / 2.0;
+    for o in (0..rings.len()).filter(|i| level[*i] % 2 == 0) {
+        let holes: Vec<usize> = (0..rings.len())
+            .filter(|h| level[*h] == level[o] + 1 && holds(&rings[o], rings[*h][0]))
+            .filter(|h| !(0..rings.len()).any(|q| q != o && level[q] == level[o] && holds(&rings[q], rings[*h][0]) && ring_area(&rings[q]).abs() < ring_area(&rings[o]).abs()))
+            .collect();
+        let mut flat = vec![];
+        let mut starts = vec![];
+        let mut pts: Vec<[f64; 2]> = vec![];
+        for (n, r) in std::iter::once(o).chain(holes.iter().copied()).enumerate() {
+            if n > 0 {
+                starts.push(pts.len());
+            }
+            for p in &rings[r] {
+                flat.extend([p[0], p[1]]);
+                pts.push(*p);
+            }
+        }
+        let tris = earcutr::earcut(&flat, &starts, 2).map_err(|e| format!("can't fill the letters: {e:?}"))?;
+        for (z, nz) in [(d, 1.0f32), (-d, -1.0)] {
+            let b = m.pos.len() as u32;
+            for p in &pts {
+                let q = map(*p);
+                m.pos.push([q[0], q[1], z]);
+                m.nor.push([0.0, 0.0, nz]);
+                m.uv.push(uvof(*p));
+            }
+            for t in tris.chunks_exact(3) {
+                let (a, c, e) = (b + t[0] as u32, b + t[1] as u32, b + t[2] as u32);
+                m.tri.push(if nz > 0.0 { [a, c, e] } else { [a, e, c] });
+                m.tri_mat.push(0);
+            }
+        }
+    }
+    for r in &rings {
+        let q: Vec<[f32; 2]> = r.iter().map(|p| map(*p)).collect();
+        let n = q.len();
+        let edge = |i: usize| -> V3 {
+            let (a, b) = (q[i % n], q[(i + 1) % n]);
+            norm([b[1] - a[1], -(b[0] - a[0]), 0.0])
+        };
+        for i in 0..n {
+            let e = edge(i);
+            let (before, after) = (edge(i + n - 1), edge(i + 1));
+            let at_a = if dot(before, e) > 0.82 { norm(add(before, e)) } else { e };
+            let at_b = if dot(after, e) > 0.82 { norm(add(after, e)) } else { e };
+            let (a, b) = (q[i], q[(i + 1) % n]);
+            let base = m.pos.len() as u32;
+            for (p, nn, z) in [(a, at_a, d), (b, at_b, d), (b, at_b, -d), (a, at_a, -d)] {
+                m.pos.push([p[0], p[1], z]);
+                m.nor.push(nn);
+                m.uv.push([0.0, 0.0]);
+            }
+            m.tri.push([base, base + 1, base + 2]);
+            m.tri.push([base, base + 2, base + 3]);
+            m.tri_mat.extend([1, 1]);
+        }
+    }
+    Ok(m)
 }

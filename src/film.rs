@@ -759,7 +759,24 @@ impl Loader<'_> {
         made
     }
 
-    fn world(&mut self, e: ElementRef, place: &str) -> Option<Clip> {
+    fn world(&mut self, e: ElementRef, place: &str, style: &Style) -> Option<Clip> {
+        let texts: Vec<vello_cpu::kurbo::BezPath> = e
+            .children()
+            .filter_map(ElementRef::wrap)
+            .filter(|c| c.value().name() == "text")
+            .map(|c| {
+                let mut st = style.clone();
+                st.size = 100.0;
+                if let Some(f) = c.value().attr("font") {
+                    st.family = f.to_string();
+                }
+                if let Some(w) = c.value().attr("weight").and_then(|v| v.parse::<f32>().ok()) {
+                    st.weight = w;
+                }
+                let words = c.text().collect::<String>();
+                self.line(words.trim(), &st).0
+            })
+            .collect();
         let (w, h) = (self.w as usize, self.h as usize);
         let fps = self.fps as f64;
         let frames = ((self.scene.1 * fps).round() as usize).max(1);
@@ -767,7 +784,7 @@ impl Loader<'_> {
         let tag = crate::world::tag(&e.html(), w, h, fps, frames);
         let dir = crate::world::folder(&cache, tag);
         if cfg!(target_arch = "wasm32") {
-            return match crate::world::read(e, self.dir) {
+            return match crate::world::read(e, self.dir, &texts) {
                 Ok(world) => {
                     let world = std::sync::Arc::new(world);
                     crate::clip::live(tag, w as u16, h as u16, std::sync::Arc::new(move |i| world.frame(i as f64 / fps, w, h)));
@@ -780,7 +797,7 @@ impl Loader<'_> {
             };
         }
         if !dir.join("done").exists() {
-            let made = crate::world::read(e, self.dir).and_then(|world| world.render(&dir, frames, fps, w, h));
+            let made = crate::world::read(e, self.dir, &texts).and_then(|world| world.render(&dir, frames, fps, w, h));
             if let Err(m) = made {
                 self.fail("world", place, m);
                 return None;
@@ -1536,7 +1553,7 @@ impl Loader<'_> {
             kind = Kind::Clip(self.clip(e, &label, moving)?);
         }
         if tag == "world" {
-            kind = Kind::Clip(self.world(e, &label)?);
+            kind = Kind::Clip(self.world(e, &label, &style)?);
         }
         if tag == "lottie" {
             let src = e.value().attr("src").unwrap_or("");
