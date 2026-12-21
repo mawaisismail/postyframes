@@ -1,3 +1,5 @@
+- v0.6.0: video without ffmpeg. `postyframes codec get` downloads Cisco's OpenH264 encoder once (about 0.5 MB, from Cisco's server, checked against Cisco's checksum), and `render` then writes a silent H.264 `.mp4` on a machine that has no ffmpeg. `codec`, `codec on`, `codec off`, `codec remove` and `codec license` control it. Sound, `.webm` and `.mov` still need ffmpeg. OpenH264 Video Codec provided by Cisco Systems, Inc.
+
 - v0.5.18: `check` names the movements a brief describes that nothing in the film does, in one line, when two or more are missing. `brief` matches movement words more carefully ("landmark" is no longer a landing) and uses each film movement once.
 
 - v0.5.17: the ready-made `<ending>` stacks a long name over up to three lines instead of shrinking it to one. `small-close` leaves a large stacked name alone.

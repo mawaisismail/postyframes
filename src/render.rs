@@ -98,6 +98,16 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     if film.clear && kind == "mp4" {
         return Err("this film has a see-through background, and .mp4 can't hold that. Use -o film.webm for the web, or -o film.mov for video editors".into());
     }
+    let asked = std::env::var("PF_ENCODER").is_ok_and(|v| v == "openh264");
+    let own = kind == "mp4" && (asked || Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_err());
+    let own = match (own, crate::h264::ready()) {
+        (false, _) => None,
+        (true, Some(lib)) => Some(lib),
+        (true, None) if asked => return Err("the OpenH264 encoder is not installed or is switched off. `postyframes codec` shows its state and `postyframes codec get` downloads it".into()),
+        (true, None) if crate::h264::status().contains("switched off") => return Err("ffmpeg was not found and the OpenH264 encoder is switched off. `postyframes codec on` switches it on".into()),
+        (true, None) => return Err("ffmpeg was not found. Install it, or run `postyframes codec get` once: it downloads Cisco's OpenH264 encoder (about 0.5 MB) and `render` then writes a silent .mp4 without ffmpeg".into()),
+    };
+    let saved = if own.is_some() { "264" } else { kind };
     let fps = film.fps as usize;
     let total = (film.dur * film.fps as f64).round() as usize;
     let open = SHUTTER / film.fps as f64;
@@ -106,7 +116,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         .par_iter()
         .map(|&(a, b)| {
             let mut h = DefaultHasher::new();
-            (env!("CARGO_PKG_VERSION"), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, kind).hash(&mut h);
+            (env!("CARGO_PKG_VERSION"), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, saved).hash(&mut h);
             let frames = (a..b)
                 .map(|f| {
                     let t = f as f64 / fps as f64;
@@ -118,7 +128,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                     (key, n)
                 })
                 .collect();
-            (frames, cache.join(format!("{:016x}.{kind}", h.finish())))
+            (frames, cache.join(format!("{:016x}.{saved}", h.finish())))
         })
         .collect();
     let (made, drawn) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -147,15 +157,27 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                     return Ok(());
                 }
                 made.fetch_add(1, Ordering::Relaxed);
-                let part = path.with_extension(format!("{i}.part.{kind}"));
+                let part = path.with_extension(format!("{i}.part.{saved}"));
                 let name = part.to_string_lossy().to_string();
-                let mut enc = ffmpeg(&["-f", "rawvideo", "-pix_fmt", input, "-s", &size, "-r", &rate, "-i", "-"])
-                    .args(&coding)
-                    .args(["-threads", enc_threads, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", &name])
-                    .stdin(Stdio::piped())
-                    .spawn()
-                    .map_err(|_| "ffmpeg was not found. Install it to make video files".to_string())?;
-                let mut pipe = enc.stdin.take().ok_or("ffmpeg did not start")?;
+                let mut cisco = match &own {
+                    Some(lib) => Some(crate::h264::Part::new(lib, film.w as usize, film.h as usize, film.fps as f32, set.draft)?),
+                    None => None,
+                };
+                let mut enc = match cisco {
+                    Some(_) => None,
+                    None => Some(
+                        ffmpeg(&["-f", "rawvideo", "-pix_fmt", input, "-s", &size, "-r", &rate, "-i", "-"])
+                            .args(&coding)
+                            .args(["-threads", enc_threads, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", &name])
+                            .stdin(Stdio::piped())
+                            .spawn()
+                            .map_err(|_| "ffmpeg was not found. Install it to make video files".to_string())?,
+                    ),
+                };
+                let mut pipe = match &mut enc {
+                    Some(e) => Some(e.stdin.take().ok_or("ffmpeg did not start")?),
+                    None => None,
+                };
                 let jobs: Vec<(usize, usize)> = frames.iter().enumerate().filter(|(k, key)| *k == 0 || frames[k - 1] != **key).map(|(k, key)| (k, key.1)).collect();
                 for group in jobs.chunks(batch) {
                     let images: Vec<Vec<u8>> = hands.install(|| {
@@ -184,7 +206,12 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                     for (&(k, _), image) in group.iter().zip(&images) {
                         let same = frames[k..].iter().take_while(|x| **x == frames[k]).count();
                         for _ in 0..same {
-                            image.chunks(32768).try_for_each(|part| pipe.write_all(part)).map_err(|_| "ffmpeg stopped early".to_string())?;
+                            if let Some(c) = &mut cisco {
+                                c.frame(image)?;
+                            }
+                            if let Some(pipe) = &mut pipe {
+                                image.chunks(32768).try_for_each(|part| pipe.write_all(part)).map_err(|_| "ffmpeg stopped early".to_string())?;
+                            }
                         }
                         drawn.fetch_add(1, Ordering::Relaxed);
                     }
@@ -193,7 +220,12 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                     }
                 }
                 drop(pipe);
-                if !enc.wait().map_err(|e| e.to_string())?.success() {
+                if let Some(c) = cisco {
+                    c.finish(&part)?;
+                }
+                if let Some(mut e) = enc
+                    && !e.wait().map_err(|e| e.to_string())?.success()
+                {
                     return Err("ffmpeg could not write the video".into());
                 }
                 fs::rename(&part, path).map_err(|e| e.to_string())
@@ -219,6 +251,14 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         return Err(e);
     }
     if set.part.is_some() {
+        return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner() });
+    }
+    if own.is_some() {
+        let parts = plan.iter().map(|p| fs::read(&p.1).map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()?;
+        fs::write(out, crate::h264::mp4(&parts, film.w as u32, film.h as u32, film.fps)?).map_err(|e| format!("could not write {}: {e}", out.display()))?;
+        if !film.cues.is_empty() {
+            eprintln!("warning: the film's sound was left out. Mixing sound needs ffmpeg; the picture was written with Cisco's OpenH264 encoder");
+        }
         return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner() });
     }
     let list = cache.join(format!("list-{}.txt", std::process::id()));

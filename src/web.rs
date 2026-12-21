@@ -5,6 +5,33 @@ mod css;
 mod draw;
 mod film;
 mod formula;
+#[cfg(not(target_arch = "wasm32"))]
+mod h264;
+#[cfg(target_arch = "wasm32")]
+mod h264 {
+    use std::path::{Path, PathBuf};
+    pub struct Part;
+    impl Part {
+        pub fn new(_: &Path, _: usize, _: usize, _: f32, _: bool) -> Result<Self, String> {
+            Err(String::new())
+        }
+        pub fn frame(&mut self, _: &[u8]) -> Result<(), String> {
+            Ok(())
+        }
+        pub fn finish(self, _: &Path) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    pub fn ready() -> Option<PathBuf> {
+        None
+    }
+    pub fn status() -> String {
+        String::new()
+    }
+    pub fn mp4(_: &[Vec<u8>], _: u32, _: u32, _: u32) -> Result<Vec<u8>, String> {
+        Err(String::new())
+    }
+}
 mod icons;
 mod lottie;
 mod moves;

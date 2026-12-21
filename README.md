@@ -17,7 +17,7 @@ postyframes embed  film.html --live -o folder
 postyframes preview film.html
 ```
 
-There is no browser inside. `render` needs `ffmpeg`. `embed` writes the video with a small web player (play, scrub, repeat, sound, full screen, keyboard) and prints the `<iframe>` line for your site. With `--live` there is no video file at all: the folder holds the film's source and the engine as one WebAssembly file (about 3 MB over the wire, fetched on the first play), and the browser draws every frame itself, sharp at any size. A 1080 × 1080 frame takes about 5 ms in Chrome on a laptop. Sound plays from one small track beside it. Live films have no video clips yet.
+There is no browser inside. `render` needs `ffmpeg`, or, for a silent `.mp4`, the small encoder that `postyframes codec get` downloads (see "Without ffmpeg"). `embed` writes the video with a small web player (play, scrub, repeat, sound, full screen, keyboard) and prints the `<iframe>` line for your site. With `--live` there is no video file at all: the folder holds the film's source and the engine as one WebAssembly file (about 3 MB over the wire, fetched on the first play), and the browser draws every frame itself, sharp at any size. A 1080 × 1080 frame takes about 5 ms in Chrome on a laptop. Sound plays from one small track beside it. Live films have no video clips yet.
 
 How to write a film: [GUIDE.md](GUIDE.md), or `postyframes guide`.
 
@@ -93,6 +93,14 @@ docker run --rm -v "$PWD:/films" postyframes render film.html -o film.mp4
 Nothing else is needed: no browser, no Node. A long film can be shared between machines that see the same folder: `--part 1/4` to `--part 4/4`, then the same command without `--part` joins it. The voice and the listening need the internet once, and keep what they download in `/cache`.
 
 ## Install
+
+## Without ffmpeg
+
+On a machine with no `ffmpeg`, run `postyframes codec get` once. It downloads Cisco's OpenH264 encoder (about 0.5 MB) from Cisco's own server into `~/.postyframes/codec` (or `PF_CODEC_DIR`), checks it against Cisco's published checksum, and from then on `render film.html -o film.mp4` writes an H.264 `.mp4` with no other program. A film's sound, and `.webm` and `.mov` output, still need `ffmpeg`.
+
+`postyframes codec` shows its state, `codec off` and `codec on` switch it, `codec remove` deletes it, `codec license` prints its terms. `PF_ENCODER=openh264` uses it also when `ffmpeg` is installed.
+
+OpenH264 Video Codec provided by Cisco Systems, Inc. The encoder is not part of PostyFrames and is never shipped with it: each machine downloads it from Cisco. Its terms are in [licenses/OpenH264-BINARY_LICENSE.txt](licenses/OpenH264-BINARY_LICENSE.txt).
 
 Ready programs for macOS (Apple and Intel), Linux and Windows are on the [releases page](https://github.com/xhusnain/postyframes/releases): unpack, put `postyframes` on your PATH (keep `postyframes.wasm` beside it for `embed --live`), and install `ffmpeg`. `postyframes version` says which one you have.
 

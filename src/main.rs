@@ -5,6 +5,7 @@ mod css;
 mod draw;
 mod film;
 mod formula;
+mod h264;
 mod icons;
 mod lottie;
 mod moves;
@@ -41,6 +42,7 @@ const HELP: &str = "postyframes <command> <film.html>
   guide                             how to write a film
   schema                            the film format as JSON: every tag, attribute and allowed word
   palette #hex #hex #hex            which of the brief's colours can carry words on which ground
+  codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
   brand   harbor.brand              what a brand file holds (colours, font, feel, name, notes). A film that names it starts on-brand
   preview film.html                 watch it in the browser while you edit
   mcp                               let an AI agent use all of this over MCP
@@ -574,6 +576,19 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     let a = args()?;
+    if command == "codec" {
+        let said = match a.files.first().map(String::as_str) {
+            None | Some("status") => h264::status(),
+            Some("get") => h264::get()?,
+            Some("on") => h264::switch(true)?,
+            Some("off") => h264::switch(false)?,
+            Some("remove") => h264::remove()?,
+            Some("license" | "licence") => format!("{}\n{}\n", h264::CREDIT, h264::LICENSE),
+            Some(other) => return Err(format!("codec does not know \"{other}\". Use: codec, codec get, codec on, codec off, codec remove, codec license")),
+        };
+        print!("{said}");
+        return Ok(true);
+    }
     if command == "brand" {
         let file = a.files.first().ok_or("which brand? Give its file, like: postyframes brand harbor.brand")?;
         let text = std::fs::read_to_string(file).map_err(|e| format!("can't read {file}: {e}"))?;

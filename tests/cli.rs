@@ -1396,3 +1396,21 @@ fn a_running_number_is_sharp_in_a_moving_frame() {
     assert!(black > 5000 && grey * 12 < black, "{grey} grey, {black} black");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn without_ffmpeg_the_render_names_the_encoder_to_get() {
+    let dir = temp("noffmpeg");
+    std::fs::write(dir.join("a.html"), FILM).unwrap();
+    let call = |args: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(args).current_dir(&dir).env("PATH", dir.join("empty")).env("PF_CODEC_DIR", dir.join("codec")).output().unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
+    };
+    let (code, said) = call(&["render", "a.html", "-o", "a.mp4"]);
+    assert!(code != 0 && said.contains("postyframes codec get") && said.contains("OpenH264"), "{said}");
+    let (code, said) = call(&["codec"]);
+    assert!(code == 0 && said.contains("OpenH264 Video Codec provided by Cisco Systems, Inc.") && said.contains("not installed"), "{said}");
+    let (code, said) = call(&["codec", "license"]);
+    assert!(code == 0 && said.contains("separately downloaded to an end user"), "{said}");
+    let (code, said) = call(&["codec", "off"]);
+    assert!(code != 0 && said.contains("codec get"), "{said}");
+}
