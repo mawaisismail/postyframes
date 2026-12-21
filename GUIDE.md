@@ -191,13 +191,20 @@ Inside `<svg>`, any number of a shape, its `transform`, `opacity` and `stroke-wi
 
 ## 3D worlds
 
+A product shot that judges rate well: a light mood, a floor for the shadow, a printed label, the words in their own clear space above, a slow camera move.
+
 ```html
-<world camera="0 2 6" look="0 0.6 0" fov="35" sun="-1 2 1.2" sky="#fff6e5" ground="#c9b8a0" style="position: absolute; inset: 0px">
-  <mesh shape="plane" size="14 1 14" color="#efe2cf" shine="0"/>
-  <mesh shape="box" size="1.2" color="#e4572e" pos="-1.6 0.6 0" turn="0 {t*45} 0"/>
-  <mesh shape="sphere" size="1.3" color="#0e4d52" pos="0 {0.65 + 0.5*abs(sin(t*3))} 0" shine="0.9"/>
-  <model src="chair.glb" pos="1.7 0 0" scale="1.5"/>
+<world light="studio" camera="{5.6*sin(0.25 - t*0.12)} {1.9 - t*0.1} {5.6*cos(0.25 - t*0.12)}" look="0 0.8 0" fov="34" style="position: absolute; left: 0px; top: 300px; width: 1080px; height: 780px">
+  <mesh shape="plane" size="30 1 30" color="#2a2420" shine="0.3"/>
+  <mesh shape="cylinder" size="0.9 1.7 0.9" pos="0 0.85 0" color="#c9ccd1" metal="0.3" shine="0.85" turn="0 {t*12} 0">
+    <skin width="1024" height="512">
+      <div style="position:absolute; inset:0; background:linear-gradient(180deg,#123a5c,#0b2238)"></div>
+      <div style="position:absolute; left:0; right:0; top:190px; text-align:center; font-size:76px; font-weight:800; color:#f4efe6">ORBIT</div>
+      <div style="position:absolute; left:0; right:0; top:300px; text-align:center; font-size:28px; letter-spacing:8px; color:#8fd0ff">COLD BREW</div>
+    </skin>
+  </mesh>
 </world>
+<h1 style="position:absolute; left:80px; right:80px; top:90px; margin:0; font-size:120px; line-height:1; color:#f4efe6; text-align:center">Steeped 18 hours</h1>
 ```
 
 - A real 3D scene with depth, soft shadows, sun and sky light, drawn without a browser. It fills its box like a video; leave out `background` and what is behind it shows through.

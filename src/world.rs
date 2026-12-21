@@ -677,7 +677,13 @@ impl World {
             } else {
                 [0, 1, 2].map(|c| base[c] * (amb[c] * 0.42 + diff * 0.95 * sl[c]) + rim * amb[c])
             };
-            let gloss = [0, 1, 2].map(|c| spec * sl[c] * (1.0 + (base[c] - 1.0) * metal));
+            let mut gloss = [0, 1, 2].map(|c| spec * sl[c] * (1.0 + (base[c] - 1.0) * metal));
+            if mat.blend {
+                let bounce = sub(mul(n, 2.0 * dot(n, view)), view);
+                let env = self.studio(bounce, 0.97);
+                let fr = 0.05 + 0.95 * (1.0 - facing).powi(4);
+                gloss = [0, 1, 2].map(|c| gloss[c] + ((env[c] - 0.55).max(0.0) * 1.6 + env[c] * 0.15) * (0.35 + 0.65 * fr));
+            }
             let (col, gloss) = match self.haze {
                 Some(hz) => {
                     let dist = (dot(sub(wp, eye), sub(wp, eye))).sqrt();
@@ -747,7 +753,9 @@ impl World {
                                 continue;
                             }
                             let (col, gloss, facing) = shade(sb, k);
-                            let a = alpha + (1.0 - alpha) * (1.0 - facing).powi(3) * 0.5;
+                            let edge = (1.0 - facing).powf(1.6);
+                            let a = alpha + (1.0 - alpha) * edge * 0.85;
+                            let col = col.map(|v| v * (1.0 - 0.7 * edge));
                             let mut d = px[i];
                             if d[3] == 0.0 {
                                 if let Some(b) = back_px(x, y) {
@@ -825,11 +833,17 @@ impl World {
         let k1 = smooth(0.9 - soft, 0.95, dot(r, key)) * 3.2;
         let k2 = smooth(0.93 - soft, 0.97, dot(r, side)) * 1.6;
         let strip = (-((up - 0.5) / (0.05 + 0.2 * blur)).powi(2)).exp() * smooth(0.75, 0.35, r[0].abs()) * 1.2;
+        let az = r[0].atan2(r[2]);
+        let home = self.sun[0].atan2(self.sun[2]);
+        let wrap = |d: f32| (d + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        let tall = smooth(0.75, 0.45, up.abs());
+        let w = 0.07 + 0.25 * blur;
+        let strips = ((-(wrap(az - home - 0.9) / w).powi(2)).exp() * 2.4 + (-(wrap(az - home + 1.7) / w).powi(2)).exp() * 1.4) * tall;
         let lift = 0.12 + 0.5 * up.max(0.0).powf(0.7);
         [0, 1, 2].map(|c| {
             let low = self.ground[c] * 0.12;
             let high = self.sky[c] * lift;
-            low + (high - low) * horizon + self.sky[c] * (k1 + k2 + strip) * horizon.max(0.15)
+            low + (high - low) * horizon + self.sky[c] * (k1 + k2 + strip) * horizon.max(0.15) + self.sky[c] * strips
         })
     }
 
