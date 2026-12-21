@@ -228,7 +228,8 @@ function wave(t, frame) {
 
 - `<script>` runs once, before the film is read. What it passes to `emit(...)` takes the place of the script, so it can write any element, part or `<thing>`. Everything it defines stays for later scripts.
 - `<draw js="wave"/>` inside an `<svg>` calls `wave(t, frame)` for every frame of its scene (t in seconds from the scene start) and draws the svg shapes it returns. `for="3s"` sets another length. It takes `id`, `class`, `style`, `opacity` and `transform`.
-- Built in: `random(i)` (the same number for the same i), `ramp(t, 1, 3)`, `mix(a, b, p)`, `clamp(x, low, high)`. `Math.random` is seeded and `Date` stands still, so a film renders the same every time. No network, no files, no browser: a script must finish within 10 s.
+- `<script src="d3.min.js"></script>` loads a library saved in the film's folder (a browser build, like `d3.min.js` from npm's `dist`). Libraries that need a page (the DOM) do not work; ones that compute, like d3's scales, shapes and easings, do: `d3.arc()(...)` gives the `d` of a `<path>`.
+- Built in: `random(i)` (the same number for the same i), `ramp(t, 1, 3)`, `mix(a, b, p)`, `clamp(x, low, high)`. `Math.random` is seeded and `Date` stands still, so a film renders the same every time. No network and no browser, and a script must finish within 10 s.
 
 ## Sound
 

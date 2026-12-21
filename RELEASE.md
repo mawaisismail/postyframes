@@ -1,3 +1,5 @@
+- v0.9.3: `<script src="d3.min.js">` loads a JavaScript library saved next to the film, so films can use d3 and other libraries that compute (charts, shapes, easings). Files outside the film folder and web addresses are refused.
+
 - v0.9.2: 3D models keep every material and texture, and play their own animations: bones (rigged characters), moving parts and shape changes, picked with `play="Walk"` and `speed`. New `metal` for chrome and gold with a studio reflection, and see-through glass with `opacity` (models keep their own see-through and cut-out parts). Works in the tool and the web library.
 
 - v0.9.1: 3D worlds also work in the web library: frames are drawn when asked for, and `.glb` models load from the files you hand in. Model paths can no longer point outside the film folder.

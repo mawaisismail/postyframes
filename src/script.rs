@@ -36,7 +36,7 @@ fn plain(e: rquickjs::CaughtError) -> String {
     text.lines().take(3).collect::<Vec<_>>().join(" ")
 }
 
-pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
+pub fn expand(src: &str, dir: &std::path::Path, bad: &mut Vec<(String, String)>) -> String {
     if !src.contains("<script") && !src.contains("<draw") {
         return src.to_string();
     }
@@ -72,10 +72,23 @@ pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
                 rest = &rest[close + 1..];
                 continue;
             };
-            let code = &rest[close + 1..end];
+            let inline = &rest[close + 1..end];
+            let loaded = match attr(tag, "src") {
+                Some(file) if file.contains("://") || file.starts_with("//") => Err(format!("<script src=\"{file}\">: scripts load from files in the film's folder, not from the web. Save the library next to the film")),
+                Some(file) => crate::film::fetch(dir, file).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|m| format!("<script src>: {m}")),
+                None => Ok(inline.to_string()),
+            };
+            let code = match loaded {
+                Ok(c) => c,
+                Err(m) => {
+                    bad.push(("<script>".into(), m));
+                    rest = &rest[end + 9..];
+                    continue;
+                }
+            };
             said.borrow_mut().clear();
             *deadline.borrow_mut() = Instant::now() + Duration::from_secs(10);
-            let done = ctx.with(|ctx| ctx.eval::<(), _>(code).catch(&ctx).map_err(plain));
+            let done = ctx.with(|ctx| ctx.eval::<(), _>(code.as_str()).catch(&ctx).map_err(plain));
             match done {
                 Ok(()) => out.push_str(&said.borrow()),
                 Err(m) => bad.push(("<script>".into(), m)),

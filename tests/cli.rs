@@ -1541,3 +1541,19 @@ fn a_world_draws_real_3d() {
     let (_, out) = run(&["check", f.to_str().unwrap()]);
     assert!(out.contains("shape=\"cube\" is not known"), "{out}");
 }
+
+#[test]
+fn a_script_loads_a_library_from_the_film_folder() {
+    let dir = temp("scriptsrc");
+    std::fs::write(dir.join("lib.js"), "var lib = { big: function (s) { return s.toUpperCase() } };").unwrap();
+    let f = dir.join("a.html");
+    std::fs::write(&f, "<film width=\"320\" height=\"320\"><scene duration=\"1s\"><script src=\"lib.js\"></script><script>emit(`<h1>${lib.big('ready')}</h1>`)</script></scene></film>").unwrap();
+    let (code, out) = run(&["facts", f.to_str().unwrap(), "--at", "0.5"]);
+    assert!(out.contains("READY"), "{code} {out}");
+    std::fs::write(&f, "<film width=\"320\" height=\"320\"><scene duration=\"1s\"><script src=\"https://example.com/x.js\"></script></scene></film>").unwrap();
+    let (_, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(out.contains("not from the web"), "{out}");
+    std::fs::write(&f, "<film width=\"320\" height=\"320\"><scene duration=\"1s\"><script src=\"../outside.js\"></script></scene></film>").unwrap();
+    let (_, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(out.contains("error"), "{out}");
+}

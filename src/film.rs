@@ -2087,7 +2087,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     let src = &branded(src, path)?;
     sound::KEPT.with_borrow_mut(|k| k.clear());
     let mut bad = vec![];
-    let src = &crate::script::expand(src, &mut bad);
+    let src = &crate::script::expand(src, path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")), &mut bad);
     let wide = src.contains("data-shape=\"wide\"");
     let heard: formula::Heard = Default::default();
     formula::HEARD.set(Some((0.0, heard.clone())));

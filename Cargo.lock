@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "postyframes"
-version = "0.9.2"
+version = "0.9.3"
 dependencies = [
  "bzip2-rs",
  "ego-tree",

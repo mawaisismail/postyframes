@@ -45,7 +45,7 @@ mod things;
 mod script;
 #[cfg(target_arch = "wasm32")]
 mod script {
-    pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
+    pub fn expand(src: &str, _: &std::path::Path, bad: &mut Vec<(String, String)>) -> String {
         if src.contains("<script") || src.contains("<draw") {
             bad.push(("<script>".into(), "scripts run in the command-line tool, not in the web library".into()));
         }
