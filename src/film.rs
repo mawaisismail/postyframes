@@ -858,6 +858,9 @@ impl Loader<'_> {
     fn pieces(&mut self, e: ElementRef, up: &Style, above: &Attrs, chain: &[usize], out: &mut Drawing, place: &str) {
         let tag = e.value().name();
         let own: Attrs = e.value().attrs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        if let Some(v) = own.get("animation") {
+            self.fail("svg", place, format!("animation=\"{v}\" as an attribute does nothing. Write it inside style: style=\"animation: {v}\""));
+        }
         let mut a = above.clone();
         for k in ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-dasharray", "fill-opacity", "stroke-opacity"] {
             if let Some(v) = own.get(k) {
@@ -1446,6 +1449,9 @@ impl Loader<'_> {
     fn add(&mut self, e: ElementRef, parent: &Style, up: Option<usize>, key: String) -> Option<usize> {
         let tag = e.value().name();
         let label = bare(e);
+        if let Some(v) = e.value().attr("animation") {
+            self.fail("style", &label, format!("animation=\"{v}\" as an attribute does nothing. Write it inside style: style=\"animation: {v}\""));
+        }
         if tag == "captions" {
             let made = self.captions(e, &label)?;
             let dom = Html::parse_fragment(&made);

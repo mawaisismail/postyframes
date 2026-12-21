@@ -42,6 +42,8 @@ const HELP: &str = "postyframes <command> <film.html>
   guide                             how to write a film
   schema                            the film format as JSON: every tag, attribute and allowed word
   palette #hex #hex #hex            which of the brief's colours can carry words on which ground
+  measure 'words' --font-size 90    how wide words come out, before you place them: --font 'Instrument Serif', --weight 800,
+                                    and --width 920 gives the size that fills that width
   codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
   brand   harbor.brand              what a brand file holds (colours, font, feel, name, notes). A film that names it starts on-brand
   preview film.html                 watch it in the browser while you edit
@@ -573,6 +575,31 @@ fn run() -> Result<bool, String> {
     let command = std::env::args().nth(1).unwrap_or_default();
     if matches!(command.as_str(), "version" | "--version" | "-V") {
         println!("postyframes {}", env!("CARGO_PKG_VERSION"));
+        return Ok(true);
+    }
+    if command == "measure" {
+        let raw: Vec<String> = std::env::args().skip(2).collect();
+        let flag = |name: &str| raw.iter().position(|x| x == name).and_then(|i| raw.get(i + 1)).cloned();
+        let named = ["--size", "--font-size", "--font", "--weight", "--width"];
+        let words: Vec<&String> = raw.iter().enumerate().filter(|(i, x)| !named.contains(&x.as_str()) && (*i == 0 || !named.contains(&raw[i - 1].as_str()))).map(|(_, x)| x).collect();
+        if words.is_empty() {
+            return Err("measure needs the words, like: postyframes measure \"Lentil and lemon\" --font-size 90 --font \"Bricolage Grotesque\" --weight 800 --width 920".into());
+        }
+        let number = |name: &str, or: f64| flag(name).map_or(Ok(or), |v| v.trim_end_matches("px").parse::<f64>().map_err(|_| format!("{name} {v} is not a number")));
+        let (size, weight, font) = (number("--font-size", number("--size", 100.0)?)?.max(1.0), number("--weight", 700.0)?, flag("--font").unwrap_or("Inter".into()));
+        let room = flag("--width").map(|_| number("--width", 0.0)).transpose()?;
+        for line in words {
+            let safe = line.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+            let src = format!("<film width=\"4096\" height=\"256\" fps=\"30\"><style>film {{ background: #000000; color: #ffffff; font-family: \"{font}\" }} h1 {{ position: absolute; left: 0px; top: 60px; font-size: 40px; font-weight: {weight}; white-space: nowrap; line-height: 1; margin: 0 }}</style><scene duration=\"1s\"><h1>{safe}</h1></scene></film>");
+            let (film, found) = film::read(&src, Path::new("measure.html"))?;
+            if let Some(p) = found.first() {
+                return Err(p.text.clone());
+            }
+            let ink = draw::shot(&film, 0.5).facts.iter().flat_map(|f| f.ink.iter().copied()).reduce(|a, b| a.union(b)).ok_or(format!("\"{line}\" draws nothing"))?;
+            let (wide, high) = (ink.width() / 40.0, ink.height() / 40.0);
+            let fits = room.map_or(String::new(), |r| format!(" It fills {r:.0} px of width at {:.0} px.", r / wide));
+            println!("\"{line}\" in {font} {weight:.0}: {:.0} px wide and {:.0} px high at {size:.0} px ({wide:.2} times its size).{fits}", wide * size, high * size);
+        }
         return Ok(true);
     }
     let a = args()?;

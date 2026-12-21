@@ -263,6 +263,7 @@ impl Reader<'_> {
             ("t", _) => Ok(Expr::Time),
             ("pi", _) => Ok(Expr::Num(PI)),
             ("u", _) if self.u => Ok(Expr::Along),
+            ("u", _) => Err("\"u\" is the place along a <curve> and works only in its x, y and thick. To show a growing part of a line, give it style=\"animation: draw 1s\" (with a delay: draw 1s 2.5s both); to change one value over time use t".into()),
             _ => Err(format!("\"{w}\" is not known in this formula. There is t (seconds in the scene), pi, the names of <let> and the counter of <repeat>")),
         }
     }

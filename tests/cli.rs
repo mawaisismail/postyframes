@@ -1414,3 +1414,17 @@ fn without_ffmpeg_the_render_names_the_encoder_to_get() {
     let (code, said) = call(&["codec", "off"]);
     assert!(code != 0 && said.contains("codec get"), "{said}");
 }
+
+#[test]
+fn words_are_measured_before_they_are_placed() {
+    let (code, said) = run(&["measure", "Lentil and lemon", "--font-size", "90", "--font", "Bricolage Grotesque", "--weight", "800", "--width", "920"]);
+    assert!(code == 0 && said.contains("px wide") && said.contains("It fills 920 px of width at"), "{said}");
+    let wide = |text: &str| run(&["measure", text]).1.split(": ").nth(1).and_then(|x| x.split(' ').next().map(str::to_string)).and_then(|x| x.parse::<f64>().ok()).unwrap();
+    assert!(wide("Lentil and lemon") > wide("Lentil") * 2.0);
+    let (code, said) = run(&["measure", "Hi", "--font", "Nope Sans"]);
+    assert!(code != 0 && said.contains("Nope Sans"), "{said}");
+    let dir = temp("attr");
+    std::fs::write(dir.join("a.html"), FILM.replace("<h1", "<h1 animation=\"pop 0.4s\"")).unwrap();
+    let (code, said) = run(&["check", dir.join("a.html").to_str().unwrap()]);
+    assert!(code != 0 && said.contains("as an attribute does nothing"), "{said}");
+}
