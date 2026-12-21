@@ -24,14 +24,52 @@ fn norm(a: V3) -> V3 {
     if l > 1e-9 { mul(a, 1.0 / l) } else { [0.0, 1.0, 0.0] }
 }
 
+pub struct Tex {
+    pub w: u32,
+    pub h: u32,
+    pub px: Vec<V3>,
+    pub a: Option<Vec<u8>>,
+}
+
+impl Tex {
+    fn spot(&self, uv: [f32; 2]) -> usize {
+        let u = uv[0].rem_euclid(1.0);
+        let v = uv[1].rem_euclid(1.0);
+        ((v * self.h as f32) as usize).min(self.h as usize - 1) * self.w as usize + ((u * self.w as f32) as usize).min(self.w as usize - 1)
+    }
+    fn at(&self, uv: [f32; 2]) -> V3 {
+        self.px[self.spot(uv)]
+    }
+    fn alpha(&self, uv: [f32; 2]) -> f32 {
+        self.a.as_ref().map_or(1.0, |a| a[self.spot(uv)] as f32 / 255.0)
+    }
+}
+
+#[derive(Clone)]
+pub struct Mat {
+    pub color: V3,
+    pub texture: Option<std::sync::Arc<Tex>>,
+    pub metal: f32,
+    pub rough: f32,
+    pub alpha: f32,
+    pub cut: Option<f32>,
+    pub blend: bool,
+}
+
+impl Mat {
+    pub fn plain(color: V3) -> Mat {
+        Mat { color, texture: None, metal: 0.0, rough: 0.6, alpha: 1.0, cut: None, blend: false }
+    }
+}
+
 #[derive(Clone)]
 pub struct Mesh {
-    pos: Vec<V3>,
-    nor: Vec<V3>,
-    uv: Vec<[f32; 2]>,
-    tri: Vec<[u32; 3]>,
-    color: V3,
-    texture: Option<(u32, u32, Vec<[f32; 3]>)>,
+    pub pos: Vec<V3>,
+    pub nor: Vec<V3>,
+    pub uv: Vec<[f32; 2]>,
+    pub tri: Vec<[u32; 3]>,
+    pub mats: Vec<Mat>,
+    pub tri_mat: Vec<u16>,
 }
 
 #[derive(Clone)]
@@ -94,7 +132,7 @@ fn colour(v: &str) -> Result<V3, String> {
     Ok([lin(r), lin(g), lin(b)])
 }
 
-fn lin(c: f32) -> f32 {
+pub fn lin(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
@@ -106,10 +144,11 @@ fn srgb(c: f32) -> u8 {
 
 struct Thing {
     mesh: Mesh,
+    rig: Option<crate::model::Rig>,
     pos: Vec<Num>,
     turn: Vec<Num>,
     scale: Vec<Num>,
-    shine: f32,
+    shine: Option<f32>,
     flat: bool,
     show: Option<(f64, f64)>,
 }
@@ -128,7 +167,7 @@ pub struct World {
 }
 
 fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
-    let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], color: [0.8, 0.8, 0.8], texture: None };
+    let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], mats: vec![Mat::plain([0.8, 0.8, 0.8])], tri_mat: vec![] };
     let [w, h, d] = [size[0] / 2.0, size[1] / 2.0, size[2] / 2.0];
     let quad = |m: &mut Mesh, p: [V3; 4], nn: V3| {
         let b = m.pos.len() as u32;
@@ -213,89 +252,7 @@ fn shape(kind: &str, size: [f32; 3], n: usize) -> Result<Mesh, String> {
         }
         _ => return Err(format!("shape=\"{kind}\" is not known. Use box, sphere, cylinder, cone, torus or plane")),
     }
-    Ok(m)
-}
-
-fn model(dir: &Path, src: &str) -> Result<Mesh, String> {
-    let read = |e: gltf::Error| format!("the model \"{src}\" can't be read: {e}");
-    let (doc, buffers, images) = if src.to_ascii_lowercase().ends_with(".gltf") && !cfg!(target_arch = "wasm32") {
-        gltf::import(crate::film::inside(dir, src)?).map_err(read)?
-    } else {
-        gltf::import_slice(crate::film::fetch(dir, src)?).map_err(read)?
-    };
-    let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], color: [1.0, 1.0, 1.0], texture: None };
-    let scene = doc.default_scene().or_else(|| doc.scenes().next()).ok_or("the model has no scene")?;
-    fn walk(node: gltf::Node, parent: [[f32; 4]; 4], m: &mut Mesh, buffers: &[gltf::buffer::Data], images: &[gltf::image::Data]) {
-        let local = node.transform().matrix();
-        let mut world = [[0.0f32; 4]; 4];
-        for c in 0..4 {
-            for r in 0..4 {
-                world[c][r] = (0..4).map(|k| parent[k][r] * local[c][k]).sum();
-            }
-        }
-        if let Some(mesh) = node.mesh() {
-            for p in mesh.primitives() {
-                let read = p.reader(|b| Some(&buffers[b.index()]));
-                let Some(pos) = read.read_positions() else { continue };
-                let base = m.pos.len() as u32;
-                let mat = p.material().pbr_metallic_roughness();
-                let f = mat.base_color_factor();
-                let tint = [lin(f[0]), lin(f[1]), lin(f[2])];
-                if m.texture.is_none() {
-                    if let Some(img) = mat.base_color_texture().and_then(|t| images.get(t.texture().source().index())) {
-                        let step = match img.format {
-                            gltf::image::Format::R8G8B8 => 3,
-                            gltf::image::Format::R8G8B8A8 => 4,
-                            _ => 0,
-                        };
-                        if step > 0 {
-                            let px = img.pixels.chunks(step).map(|c| [lin(c[0] as f32 / 255.0) * tint[0], lin(c[1] as f32 / 255.0) * tint[1], lin(c[2] as f32 / 255.0) * tint[2]]).collect();
-                            m.texture = Some((img.width, img.height, px));
-                        }
-                    }
-                }
-                if m.texture.is_none() {
-                    m.color = tint;
-                }
-                for q in pos {
-                    let v = [q[0], q[1], q[2], 1.0];
-                    m.pos.push([0, 1, 2].map(|r| (0..4).map(|c| world[c][r] * v[c]).sum()));
-                }
-                let count = m.pos.len() - base as usize;
-                match read.read_normals() {
-                    Some(n) => m.nor.extend(n.map(|q| norm([0, 1, 2].map(|r| (0..3).map(|c| world[c][r] * q[c]).sum())))),
-                    None => m.nor.extend(std::iter::repeat_n([0.0, 1.0, 0.0], count)),
-                }
-                match read.read_tex_coords(0) {
-                    Some(t) => m.uv.extend(t.into_f32()),
-                    None => m.uv.extend(std::iter::repeat_n([0.0, 0.0], count)),
-                }
-                match read.read_indices() {
-                    Some(i) => {
-                        let i: Vec<u32> = i.into_u32().collect();
-                        m.tri.extend(i.chunks_exact(3).map(|c| [base + c[0], base + c[1], base + c[2]]));
-                    }
-                    None => m.tri.extend((0..count as u32 / 3).map(|k| [base + 3 * k, base + 3 * k + 1, base + 3 * k + 2])),
-                }
-            }
-        }
-        for c in node.children() {
-            walk(c, world, m, buffers, images);
-        }
-    }
-    let id = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
-    for n in scene.nodes() {
-        walk(n, id, &mut m, &buffers, &images);
-    }
-    if m.tri.is_empty() {
-        return Err(format!("the model \"{src}\" has no triangles"));
-    }
-    let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
-    let big = (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f32::max).max(1e-6);
-    let mid = [(lo[0] + hi[0]) / 2.0, lo[1], (lo[2] + hi[2]) / 2.0];
-    for p in &mut m.pos {
-        *p = mul(sub(*p, mid), 1.0 / big);
-    }
+    m.tri_mat = vec![0; m.tri.len()];
     Ok(m)
 }
 
@@ -307,6 +264,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path) -> Result<World, String> {
         let tag = c.value().name();
         let g = |k: &str| c.value().attr(k);
         let place = format!("<{tag}>");
+        let mut rig = None;
         let mut mesh = match tag {
             "mesh" => {
                 let size: Vec<f32> = g("size").unwrap_or("1").split_whitespace().filter_map(|v| v.parse().ok()).collect();
@@ -325,22 +283,36 @@ pub fn read(e: scraper::ElementRef, dir: &Path) -> Result<World, String> {
                 if src.contains("://") {
                     return Err(format!("{place} src must be a local .glb or .gltf file"));
                 }
-                model(dir, src).map_err(|m| format!("{place} {m}"))?
+                let speed = g("speed").map(|v| v.parse::<f32>().map_err(|_| format!("{place} speed=\"{v}\" is a number, like speed=\"1.5\""))).transpose()?.unwrap_or(1.0);
+                let (m, r) = crate::model::load(dir, src, g("play"), speed).map_err(|m| format!("{place} {m}"))?;
+                rig = r;
+                m
             }
             other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/> or <model src=\"chair.glb\"/>")),
         };
         if let Some(cv) = g("color") {
-            mesh.color = colour(cv).map_err(|m| format!("{place} color: {m}"))?;
-            if tag == "model" {
-                mesh.texture = None;
-            }
+            let c = colour(cv).map_err(|m| format!("{place} color: {m}"))?;
+            mesh.mats.iter_mut().for_each(|m| (m.color, m.texture) = (c, None));
+        }
+        if let Some(v) = g("opacity") {
+            let k = v.parse::<f32>().map_err(|_| format!("{place} opacity=\"{v}\" is a number from 0 to 1"))?.clamp(0.0, 1.0);
+            mesh.mats.iter_mut().for_each(|m| (m.alpha, m.blend) = (k, k < 1.0));
+        }
+        if let Some(v) = g("metal") {
+            let k = v.parse::<f32>().map_err(|_| format!("{place} metal=\"{v}\" is a number from 0 to 1"))?.clamp(0.0, 1.0);
+            mesh.mats.iter_mut().for_each(|m| m.metal = k);
         }
         let num3 = |k: &str, d: &str, f: f32| nums(g(k).unwrap_or(d), 3, f).map_err(|m| format!("{place} {k}: {m}"));
         let show = match (g("from"), g("to")) {
             (None, None) => None,
             (f, t) => Some((f.and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(0.0), t.and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(f64::MAX))),
         };
-        things.push(Thing { mesh, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine: g("shine").and_then(|v| v.parse().ok()).unwrap_or(0.35f32).clamp(0.0, 1.0), flat: g("flat").is_some(), show });
+        let shine = match g("shine") {
+            Some(v) => Some(v.parse::<f32>().map_err(|_| format!("{place} shine=\"{v}\" is a number from 0 to 1"))?.clamp(0.0, 1.0)),
+            None if tag == "mesh" => Some(0.35),
+            None => None,
+        };
+        things.push(Thing { mesh, rig, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), show });
     }
     if things.is_empty() {
         return Err("<world> is empty. Put shapes in it: <mesh shape=\"box\" color=\"#e4572e\" turn=\"0 {t*40} 0\"/>".into());
@@ -368,6 +340,7 @@ struct Lit {
     n: [V3; 3],
     uv: [[f32; 2]; 3],
     who: usize,
+    mat: u16,
 }
 
 fn turned(p: V3, r: V3) -> V3 {
@@ -390,17 +363,19 @@ impl World {
             let turn: V3 = [0, 1, 2].map(|i| th.turn[i].at(t));
             let sc: V3 = [0, 1, 2].map(|i| th.scale[i].at(t));
             let m = &th.mesh;
-            let p: Vec<V3> = m.pos.iter().map(|v| add(turned([v[0] * sc[0], v[1] * sc[1], v[2] * sc[2]], turn), pos)).collect();
+            let posed = th.rig.as_ref().map(|r| r.pose(t));
+            let (bp, bn) = posed.as_ref().map_or((&m.pos, &m.nor), |x| (&x.0, &x.1));
+            let p: Vec<V3> = bp.iter().map(|v| add(turned([v[0] * sc[0], v[1] * sc[1], v[2] * sc[2]], turn), pos)).collect();
             let inv = [1.0 / sc[0].max(1e-6), 1.0 / sc[1].max(1e-6), 1.0 / sc[2].max(1e-6)];
-            let n: Vec<V3> = m.nor.iter().map(|v| norm(turned([v[0] * inv[0], v[1] * inv[1], v[2] * inv[2]], turn))).collect();
-            for tri in &m.tri {
+            let n: Vec<V3> = bn.iter().map(|v| norm(turned([v[0] * inv[0], v[1] * inv[1], v[2] * inv[2]], turn))).collect();
+            for (ti, tri) in m.tri.iter().enumerate() {
                 let i = tri.map(|k| k as usize);
                 if i.iter().any(|k| *k >= p.len()) {
                     continue;
                 }
                 let pp = i.map(|k| p[k]);
                 let nn = if th.flat { [norm(cross(sub(pp[1], pp[0]), sub(pp[2], pp[0]))); 3] } else { i.map(|k| n[k]) };
-                out.push(Lit { p: pp, n: nn, uv: i.map(|k| m.uv.get(k).copied().unwrap_or([0.0, 0.0])), who });
+                out.push(Lit { p: pp, n: nn, uv: i.map(|k| m.uv.get(k).copied().unwrap_or([0.0, 0.0])), who, mat: m.tri_mat.get(ti).copied().unwrap_or(0) });
             }
         }
         out
@@ -423,7 +398,12 @@ impl World {
         let up = cross(right, fwd);
         let f = 1.0 / (self.fov.at(t).clamp(5.0, 150.0).to_radians() / 2.0).tan();
         let aspect = bw as f32 / bh as f32;
-        let shadow = if self.shadows { Some(ShadowMap::new(&tris, self.sun)) } else { None };
+        let mat_of = |who: usize, m: u16| {
+            let ms = &self.things[who].mesh.mats;
+            &ms[(m as usize).min(ms.len() - 1)]
+        };
+        let casters: Vec<&Lit> = tris.iter().filter(|t| !(mat_of(t.who, t.mat).blend && mat_of(t.who, t.mat).alpha < 0.5)).collect();
+        let shadow = if self.shadows && !casters.is_empty() { Some(ShadowMap::new(&casters, self.sun)) } else { None };
         let near = 0.05f32;
         struct Sub {
             scr: [[f32; 3]; 3],
@@ -432,8 +412,11 @@ impl World {
             nns: [V3; 3],
             uvs: [[f32; 2]; 3],
             who: usize,
+            mat: u16,
             low: f32,
             high: f32,
+            clear: bool,
+            far: f32,
         }
         let mut subs = vec![];
         for tri in &tris {
@@ -451,9 +434,10 @@ impl World {
                 }
                 let low = scr.iter().map(|s| s[1]).fold(f32::MAX, f32::min);
                 let high = scr.iter().map(|s| s[1]).fold(f32::MIN, f32::max);
-                subs.push(Sub { scr, area, wps: c.map(|c| c.1), nns: c.map(|c| c.2), uvs: c.map(|c| c.3), who: tri.who, low, high });
+                subs.push(Sub { scr, area, wps: c.map(|c| c.1), nns: c.map(|c| c.2), uvs: c.map(|c| c.3), who: tri.who, mat: tri.mat, low, high, clear: mat_of(tri.who, tri.mat).blend, far: scr[0][2] + scr[1][2] + scr[2][2] });
             }
         }
+        subs.sort_by(|a, b| a.clear.cmp(&b.clear).then(if a.clear { b.far.total_cmp(&a.far) } else { std::cmp::Ordering::Equal }));
         let band = 32usize;
         let mut out = vec![0u8; w * h * 4];
         let mut z = vec![f32::MAX; bw * band * ss];
@@ -489,30 +473,60 @@ impl World {
                         if depth >= z[i] {
                             continue;
                         }
-                        z[i] = depth;
                         let k = iz.map(|v| v / sum);
+                        let uv = [0, 1].map(|c| sb.uvs[0][c] * k[0] + sb.uvs[1][c] * k[1] + sb.uvs[2][c] * k[2]);
+                        let mat = &th.mesh.mats[(sb.mat as usize).min(th.mesh.mats.len() - 1)];
+                        let mut alpha = mat.alpha * mat.texture.as_ref().map_or(1.0, |x| x.alpha(uv));
+                        if let Some(c) = mat.cut {
+                            if alpha < c {
+                                continue;
+                            }
+                            alpha = 1.0;
+                        }
+                        if !sb.clear {
+                            z[i] = depth;
+                            alpha = 1.0;
+                        }
                         let mix3 = |a: [V3; 3]| [0, 1, 2].map(|c| a[0][c] * k[0] + a[1][c] * k[1] + a[2][c] * k[2]);
                         let wp = mix3(sb.wps);
                         let n = norm(mix3(sb.nns));
-                        let uv = [0, 1].map(|c| sb.uvs[0][c] * k[0] + sb.uvs[1][c] * k[1] + sb.uvs[2][c] * k[2]);
                         let view = norm(sub(eye, wp));
                         let n = if dot(n, view) < 0.0 { mul(n, -1.0) } else { n };
-                        let base = match &th.mesh.texture {
-                            Some((tw, tht, data)) => {
-                                let u = uv[0].rem_euclid(1.0);
-                                let v = uv[1].rem_euclid(1.0);
-                                data[((v * *tht as f32) as usize).min(*tht as usize - 1) * *tw as usize + ((u * *tw as f32) as usize).min(*tw as usize - 1)]
-                            }
-                            None => th.mesh.color,
-                        };
+                        let base = mat.texture.as_ref().map_or(mat.color, |x| x.at(uv));
+                        let shine = th.shine.unwrap_or((1.0 - mat.rough) * 0.9);
+                        let metal = mat.metal;
                         let lit = shadow.as_ref().map_or(1.0, |s| s.light(wp, n));
                         let diff = dot(n, self.sun).max(0.0) * lit;
                         let hemi = n[1] * 0.5 + 0.5;
                         let amb = [0, 1, 2].map(|c| self.ground[c] + (self.sky[c] - self.ground[c]) * hemi);
                         let half = norm(add(self.sun, view));
-                        let spec = dot(n, half).max(0.0).powf(8.0 + 120.0 * th.shine) * th.shine * 0.6 * lit;
+                        let spec = dot(n, half).max(0.0).powf(8.0 + 120.0 * shine) * shine * 0.6 * lit;
                         let rim = (1.0 - dot(n, view).max(0.0)).powi(3) * 0.12;
-                        px[i] = [0, 1, 2, 3].map(|c| if c == 3 { 1.0 } else { base[c] * (amb[c] * 0.42 + diff * 0.95) + spec + rim * amb[c] });
+                        let bounce = sub(mul(n, 2.0 * dot(n, view)), view);
+                        let soft = 0.03 + (1.0 - shine) * 0.45;
+                        let hz = ((bounce[1] + soft) / (2.0 * soft)).clamp(0.0, 1.0);
+                        let hz = hz * hz * (3.0 - 2.0 * hz);
+                        let lamp = dot(bounce, self.sun).max(0.0).powf(4.0 + 60.0 * shine) * 2.2;
+                        let env = [0, 1, 2].map(|c| self.ground[c] * 0.35 + (self.sky[c] * (0.75 + 0.5 * bounce[1].max(0.0)) - self.ground[c] * 0.35) * hz + lamp);
+                        let col = [0, 1, 2].map(|c| {
+                            let plain = base[c] * (amb[c] * 0.42 + diff * 0.95);
+                            let shiny = base[c] * (env[c] * 1.05 + diff * 0.15);
+                            plain + (shiny - plain) * metal + rim * amb[c]
+                        });
+                        let gloss = [0, 1, 2].map(|c| spec * (1.0 + (base[c] - 1.0) * metal));
+                        if alpha >= 1.0 {
+                            px[i] = [col[0] + gloss[0], col[1] + gloss[1], col[2] + gloss[2], 1.0];
+                        } else {
+                            let a = alpha + (1.0 - alpha) * (1.0 - dot(n, view).max(0.0)).powi(3) * 0.5;
+                            let mut d = px[i];
+                            if d[3] == 0.0 {
+                                if let Some(b) = self.back {
+                                    d = [b[0], b[1], b[2], 1.0];
+                                }
+                            }
+                            let oa = a + d[3] * (1.0 - a);
+                            px[i] = [0, 1, 2, 3].map(|c| if c == 3 { oa } else { (col[c] * a + d[c] * d[3] * (1.0 - a)) / oa.max(1e-6) + gloss[c] });
+                        }
                     }
                 }
             }
@@ -593,7 +607,7 @@ struct ShadowMap {
 }
 
 impl ShadowMap {
-    fn new(tris: &[Lit], sun: V3) -> Self {
+    fn new(tris: &[&Lit], sun: V3) -> Self {
         let size = 2048;
         let (lo, hi) = tris.iter().flat_map(|t| t.p.iter()).fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
         let centre = mul(add(lo, hi), 0.5);

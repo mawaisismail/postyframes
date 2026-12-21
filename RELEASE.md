@@ -1,3 +1,5 @@
+- v0.9.2: 3D models keep every material and texture, and play their own animations: bones (rigged characters), moving parts and shape changes, picked with `play="Walk"` and `speed`. New `metal` for chrome and gold with a studio reflection, and see-through glass with `opacity` (models keep their own see-through and cut-out parts). Works in the tool and the web library.
+
 - v0.9.1: 3D worlds also work in the web library: frames are drawn when asked for, and `.glb` models load from the files you hand in. Model paths can no longer point outside the film folder.
 
 - v0.9.0: 3D worlds. `<world>` draws a real 3D scene on the CPU, no browser and no graphics card: boxes, spheres, cylinders, cones, rings and floors, your own glTF models with their colours and textures, a camera that moves or orbits, sun and sky light, soft shadows and smooth edges. Every position, turn and scale takes a formula of t. Frames are cached, and `check` and `facts` see what the world draws. A 4 s square world at 1080 renders in about 6.5 s the first time and is free after that.

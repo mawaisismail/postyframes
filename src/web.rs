@@ -53,6 +53,7 @@ mod script {
     }
 }
 mod vector;
+mod model;
 mod world;
 
 use std::cell::RefCell;

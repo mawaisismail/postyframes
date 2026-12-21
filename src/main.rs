@@ -19,6 +19,7 @@ mod style;
 mod tell;
 mod things;
 mod vector;
+mod model;
 mod world;
 
 use film::{Film, Kind, Problem};

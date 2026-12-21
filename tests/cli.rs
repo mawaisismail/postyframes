@@ -1529,6 +1529,14 @@ fn a_world_draws_real_3d() {
         std::fs::read(&png).unwrap()
     };
     assert!(shot("0.1") != shot("1.5"));
+    std::fs::copy("tests/films/spin.gltf", dir.join("spin.gltf")).unwrap();
+    std::fs::write(&f, "<film width=\"320\" height=\"320\" style=\"background: #fff\"><scene duration=\"2s\"><world camera=\"0 1.5 3\" look=\"0 0.4 0\" style=\"position: absolute; inset: 0px\"><model src=\"spin.gltf\" flat/></world></scene></film>").unwrap();
+    assert!(shot("0.1") != shot("0.6"));
+    std::fs::write(&f, "<film width=\"320\" height=\"320\" style=\"background: #fff\"><scene duration=\"2s\"><world camera=\"0 1.5 3\" look=\"0 0.4 0\" style=\"position: absolute; inset: 0px\"><model src=\"spin.gltf\" play=\"none\" flat/></world></scene></film>").unwrap();
+    assert!(shot("0.1") == shot("0.6"));
+    std::fs::write(&f, "<film width=\"320\" height=\"320\"><scene duration=\"1s\"><world><model src=\"spin.gltf\" play=\"Walk\"/></world></scene></film>").unwrap();
+    let (_, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(out.contains("is not one of its animations: Spin"), "{out}");
     std::fs::write(&f, "<film width=\"320\" height=\"320\"><scene duration=\"1s\"><world><mesh shape=\"cube\"/></world></scene></film>").unwrap();
     let (_, out) = run(&["check", f.to_str().unwrap()]);
     assert!(out.contains("shape=\"cube\" is not known"), "{out}");
