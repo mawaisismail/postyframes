@@ -2,14 +2,14 @@ use crate::{draw, film::{Film, Kind}};
 use vello_cpu::kurbo::Rect;
 
 const MOVES: [(&str, &[&str], &[&str]); 12] = [
-    ("falls or drops", &["fall", "drop", "rain", "crumbl", "pour", "tumbl", "sink", "lower"], &["px down", "move down"]),
+    ("falls or drops", &["fall", "drop", "rains", "raining", "crumbl", "pour", "tumbl", "sinks", "sinking", "lowers", "lowered"], &["px down", "move down"]),
     ("rises", &["rise", "rising", "float", "lift", "climb", "slides up", "slide up", "drift upward", "grows up"], &["px up", "move up"]),
-    ("moves sideways", &["slide", "skid", "sweep", "flies across", "fly across", "glide", "swipe", "to the side", "from the left", "from the right", "race"], &["px left", "px right", "move left", "move right"]),
+    ("moves sideways", &["slide", "skid", "sweep", "flies across", "fly across", "glide", "swipe", "to the side", "from the left", "from the right", "races", "racing"], &["px left", "px right", "move left", "move right"]),
     ("rolls", &["roll"], &["turns"]),
     ("spins", &["spins in", "spins on", "spins once", "spinning", "rotat", "whirl", " spin "], &["turns"]),
-    ("swings, hinges or flips", &["swing", "hing", "flip", "tilt", "wobbl", "sway", "rock"], &["turns", "swings", "turning"]),
-    ("grows, shrinks or pops", &["grow", "shrink", "pop", "pulse", "squeez", "scale", "overshoot", "expand", "swell", "bob"], &["grows", "shrinks", "opens up", "goes past and comes back", "bounces"]),
-    ("bounces or shakes", &["bounc", "shake", "jolt", "land"], &["goes past and comes back", "bounces", "px down"]),
+    ("swings, hinges or flips", &["swing", "hinge", "hinging", "flip", "tilt", "wobbl", "sway", "rocks", "rocking"], &["turns", "swings", "turning"]),
+    ("grows, shrinks or pops", &["grow", "shrink", "pop", "pulse", "squeez", "scale", "overshoot", "expand", "swell", "bobs", "bobbing"], &["grows", "shrinks", "opens up", "goes past and comes back", "bounces"]),
+    ("bounces or shakes", &["bounc", "shake", "shaking", "jolt", "lands", "landing", "landed"], &["goes past and comes back", "bounces", "px down"]),
     ("builds from pieces", &["build", "assembl", "gather", "burst", "scatter", "break"], &["parts"]),
     ("draws itself", &["draws itself", "draw itself", "draws in", "traces", "writes itself"], &["animation: draw", "draw="]),
     ("becomes another shape", &["becomes", "turns into", "morph", "transform"], &["morph"]),
@@ -147,6 +147,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     let body = body.split_once(":**").map_or(body, |b| b.1);
     let mut missing = 0;
     let mut from = 0.0;
+    let mut used: Vec<String> = vec![];
     let when = |l: &str| l.trim_start().split(['–', 's']).next().and_then(|t| t.trim().parse::<f64>().ok()).unwrap_or(0.0);
     if !body.is_empty() {
         out += "\nMovements the brief names, in its order, and the closest thing the film does:\n";
@@ -154,17 +155,19 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     for sentence in body.split(". ").map(str::trim).filter(|s| s.len() > 8) {
         let s = sentence.to_lowercase();
         let subjects: Vec<String> = quoted(sentence).iter().filter_map(|q| q.to_lowercase().split_whitespace().next().map(str::to_string)).collect();
-        for (name, _, marks) in MOVES.iter().filter(|m| m.1.iter().any(|v| s.contains(v))) {
+        let starts = |v: &str| s.match_indices(v).any(|(i, _)| v.starts_with(' ') || !s[..i].chars().next_back().is_some_and(char::is_alphabetic));
+        for (name, _, marks) in MOVES.iter().filter(|m| m.1.iter().any(|v| starts(v))) {
             let fits = |l: &&str, named: bool| {
                 let low = l.to_lowercase();
                 let big = *name != "rolls" && *name != "spins" || l.split("turns ").nth(1).and_then(|d| d.split('°').next()).and_then(|d| d.parse::<f64>().ok()).is_some_and(|d| d.abs() >= 170.0) || low.contains("turning");
                 marks.iter().any(|m| low.contains(m)) && big && (!named || subjects.iter().any(|q| low.contains(&format!("\"{q}"))))
             };
-            let named = lines.iter().find(|l| fits(l, true)).filter(|_| !subjects.is_empty());
-            let near = lines.iter().find(|l| when(l) >= from - 0.6 && fits(l, false));
+            let named = lines.iter().find(|l| fits(l, true) && !used.contains(&(**l).to_string())).filter(|_| !subjects.is_empty());
+            let near = lines.iter().find(|l| when(l) >= from - 0.6 && fits(l, false) && !used.contains(&(**l).to_string())).or_else(|| lines.iter().find(|l| when(l) >= from - 0.6 && fits(l, false)));
             let in_code = marks.iter().any(|m| src.contains(m)) && ["draws itself", "becomes another shape", "counts"].contains(name);
             match named.or(near) {
                 Some(l) => {
+                    used.push(l.to_string());
                     from = from.max(when(l));
                     out += &format!("ok     {name}: \"{}\"\n         film: {}\n", short(sentence), l.trim());
                 }
@@ -197,6 +200,12 @@ pub fn problems(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Vec<
             continue;
         };
         out.push(crate::film::Problem { error, code: "brief", text, place: place.clone(), time: None });
+    }
+    let lost: Vec<&str> = said.lines().skip_while(|l| !l.starts_with("Movements")).filter_map(|l| l.strip_prefix("warning  ")).filter_map(|l| l.split(':').next()).collect();
+    if lost.len() >= 2 {
+        let mut names: Vec<&str> = vec![];
+        lost.iter().for_each(|n| if !names.contains(n) { names.push(n) });
+        out.push(crate::film::Problem { error: false, code: "brief", text: format!("the brief names {} movements that nothing in the film does: {}. Films that leave out what the brief describes are rated lower on it. `postyframes brief` shows each with its sentence", lost.len(), names.join("; ")), place, time: None });
     }
     out
 }
