@@ -306,7 +306,7 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
         film += &format!("    <h1 class=\"word\" fit=\"2\"{when}{gone}>{}</h1>\n", safe(word));
         plan += &format!("  {from:>4.1}–{to:.1} s  \"{word}\"\n");
     }
-    film += &format!("  </scene>\n  <scene id=\"close\" duration=\"{close:.1}s\">\n    <ending name=\"{}\"{}>\n    </ending>\n  </scene>\n</film>\n", safe(&title), tag.as_ref().map_or(String::new(), |t| format!(" line=\"{}\"", safe(t))));
+    film += &format!("  </scene>\n  <scene id=\"close\" duration=\"{close:.1}s\" enter=\"{}\">\n    <ending name=\"{}\"{}>\n{}    </ending>\n  </scene>\n</film>\n", if found.is_some() { "open #stage 0.6s" } else { "wipe 0.6s" }, safe(&title), tag.as_ref().map_or(String::new(), |t| format!(" line=\"{}\"", safe(t))), found.map_or(String::new(), |(_, name)| format!("      <svg viewBox=\"0 0 100 100\" style=\"width: 100%\"><thing name=\"{name}\" x=\"50\" y=\"50\" size=\"100\" colors=\"#{main_hue} #{other} #fff8ee #{dark}\"/></svg>\n")));
     plan += &format!("  {main:>4.1}–{dur:.1} s  the close: \"{title}\"{}\n", tag.as_ref().map_or(String::new(), |t| format!(" with \"{t}\" under it")));
     let drawn = found.map_or(String::new(), |(_, name)| format!(" It holds a drawn {name} from the library (postyframes things): keep it, change it or use another"));
     let said = format!("{brand}: {w}×{h}, {dur} s, ground #{ground}, words #{ink}, accent #{accent}. Stage: <svg id=\"stage\"> viewBox 0 0 {w} {stage_high}.{drawn}\n{plan}");

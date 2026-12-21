@@ -526,6 +526,9 @@ fn animation(v: &str) -> Result<Vec<Anim>, String> {
                     w => return Err(format!("\"{w}\" is not understood in animation")),
                 }
             }
+            if a.name.is_empty() && eased && a.dur > 0.0 {
+                return Err(format!("\"{one}\" has an easing but no movement. Name the movement first: \"drop {one}\" (or rise, pop, zoom …)"));
+            }
             if a.name.is_empty() || a.dur <= 0.0 {
                 return Err(format!("\"{one}\" needs a name and a duration, like \"rise 0.7s soft\""));
             }
@@ -602,6 +605,15 @@ pub fn cut(v: &str, u: &Units) -> Result<Option<Cut>, String> {
 }
 
 pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units) -> Result<(), String> {
+    let now;
+    let v = if v.to_ascii_lowercase().contains("currentcolor") {
+        let [r, g, b, a] = s.color.to_rgba8().to_u8_array();
+        let hex = format!("rgba({r}, {g}, {b}, {:.3})", a as f64 / 255.0);
+        now = v.replace("currentColor", &hex).replace("currentcolor", &hex);
+        now.as_str()
+    } else {
+        v
+    };
     match name {
         "display" => match v {
             "inline" | "inline-block" => {}

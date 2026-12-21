@@ -33,7 +33,7 @@ Colours come from variables on film or scene: --accent, --on (text on the accent
 
 pub const NAMES: [&str; 25] = ["solid", "burst", "meter", "funnel", "dial", "share", "goal", "swarm", "bars", "levels", "ring", "trend", "crowd", "steps", "ticks", "reorder", "chat", "price", "stars", "week", "phone", "browser", "backdrop", "ending", "row"];
 
-const ACCENT: &str = "var(--accent, #5b4bff)";
+const ACCENT: &str = "var(--accent, currentColor)";
 const ON: &str = "var(--on, #ffffff)";
 const CARD: &str = "var(--card, #ffffff)";
 const INK: &str = "var(--card-ink, #14151f)";

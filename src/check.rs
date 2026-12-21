@@ -658,6 +658,13 @@ pub fn check(film: &Film) -> Vec<Problem> {
             p.text += &format!(". And {n} more like this in this scene");
         }
     }
+    for pair in film.scenes.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        let ground = |s: &crate::film::Scene| s.nodes.first().map(|n| n.style.fills.clone()).unwrap_or_default();
+        if matches!(b.enter, crate::film::Enter::Cut) && ground(a) != ground(b) && b.dur > 0.5 {
+            out.push(Problem { error: false, code: "hard-cut", text: format!("scene \"{}\" jumps in on a new background with a plain cut. Let it come out of the picture: enter=\"open #thing 0.6s\" (a circle grows from it), or wipe, push or zoom", b.id), place: b.id.clone(), time: Some((b.start, b.start)) });
+        }
+    }
     out.sort_by(|a, b| b.error.cmp(&a.error).then(a.time.map_or(0.0, |t| t.0).total_cmp(&b.time.map_or(0.0, |t| t.0))));
     out
 }

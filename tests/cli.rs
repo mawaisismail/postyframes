@@ -1452,6 +1452,16 @@ fn start_draws_the_object_the_brief_names() {
     let said = String::from_utf8_lossy(&o.stdout).to_string();
     let film = std::fs::read_to_string(dir.join("film.html")).unwrap();
     assert!(said.contains("drawn teapot") && said.contains("Kettle Corner:") && film.contains("<thing name=\"teapot\""), "{said}");
+    assert!(film.matches("<thing name=\"teapot\"").count() == 2 && film.contains("enter=\"open #stage"), "{film}");
     let (code, out) = run(&["check", dir.join("film.html").to_str().unwrap()]);
     assert!(!out.contains("error "), "{code} {out}");
+}
+
+#[test]
+fn colour_changes_and_easings_are_taught() {
+    let dir = temp("colourteach");
+    let f = dir.join("a.html");
+    std::fs::write(&f, "<film width=\"400\" height=\"400\" duration=\"2s\"><style>@keyframes turn { to { fill: #e4572e } }</style><scene duration=\"2s\"><svg viewBox=\"0 0 400 400\"><circle cx=\"200\" cy=\"200\" r=\"90\" fill=\"{t>1 ? 'red' : 'blue'}\"/><rect x=\"0\" y=\"0\" width=\"50\" height=\"50\" fill=\"#000\" style=\"animation: turn 1s both\"/><rect x=\"60\" y=\"0\" width=\"50\" height=\"50\" style=\"animation: bounce 1s both\"/></svg></scene></film>").unwrap();
+    let (_, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(out.matches("currentColor").count() >= 2 && out.contains("has an easing but no movement"), "{out}");
 }

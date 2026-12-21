@@ -696,6 +696,10 @@ impl Loader<'_> {
         let mut out = vec![];
         for a in &s.anims {
             let Some(raw) = self.sheet.keyframes.get(&a.name).cloned() else {
+                if ["bounce", "spring", "elastic", "overshoot", "anticipate", "snap", "soft", "linear"].contains(&a.name.as_str()) {
+                    self.fail("animation", place, format!("\"{}\" is an easing, not a movement. Give it a movement first: animation: drop 0.7s {} both (or rise, pop, zoom …)", a.name, a.name));
+                    continue;
+                }
                 self.fail("animation", place, format!("there are no @keyframes named \"{}\". Built in: {}", a.name, css::BUILT_IN_NAMES.join(", ")));
                 continue;
             };
@@ -704,6 +708,11 @@ impl Loader<'_> {
                 let mut f = Frame { at: p, ..Default::default() };
                 for d in ds {
                     let v = match self.vars(&d.value, &s.vars, 0) {
+                        Ok(v) if v.to_ascii_lowercase().contains("currentcolor") => {
+                            let [r, g, b, a] = s.color.to_rgba8().to_u8_array();
+                            let now = format!("rgba({r}, {g}, {b}, {:.3})", a as f64 / 255.0);
+                            v.replace("currentColor", &now).replace("currentcolor", &now)
+                        }
                         Ok(v) => v,
                         Err(m) => {
                             self.fail("animation", format!("line {}", d.line), m);
@@ -718,6 +727,7 @@ impl Loader<'_> {
                         "filter" => style::filter(&v, &u).map(|x| f.blur = Some(x.0)),
                         "clip-path" => style::cut(&v, &u).map(|x| f.cut = x),
                         "draw" => v.parse().map(|x: f64| f.draw = Some(x.clamp(0.0, 1.0))).map_err(|_| format!("\"{v}\" is not a number from 0 to 1")),
+                        "fill" | "stroke" => Err(format!("\"{}\" can't be animated. To change a shape's colour, give it {}=\"currentColor\" and style=\"color: #first; animation: …\", and animate color in the @keyframes", d.name, d.name)),
                         n => Err(format!("\"{n}\" can't be animated. Use {}. To grow a bar, use scaleX or scaleY with transform-origin", ANIMATED)),
                     };
                     if let Err(m) = r {
@@ -1042,6 +1052,9 @@ impl Loader<'_> {
     fn alive(&mut self, e: ElementRef, tag: &str, own: &Attrs, place: &str) -> Result<Option<vector::Alive>, String> {
         const SHAPE: [&str; 16] = ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points", "morph"];
         if let Some((k, _)) = own.iter().find(|(k, v)| v.contains('{') && !SHAPE.contains(&k.as_str()) && !matches!(k.as_str(), "thick" | "transform" | "opacity" | "stroke-width" | "fill-opacity" | "stroke-opacity")) {
+            if matches!(k.as_str(), "fill" | "stroke" | "color") {
+                return Err(format!("{k} can't hold a formula. To change a colour over time, write {k}=\"currentColor\" and style=\"color: #first; animation: turn 1s 2s both\" with @keyframes turn {{ to {{ color: #next }} }}"));
+            }
             return Err(format!("{k} can't hold a formula with t. Formulas work in the numbers of a shape, in transform, opacity and stroke-width, and in the words of <text>"));
         }
         if tag == "curve" {
