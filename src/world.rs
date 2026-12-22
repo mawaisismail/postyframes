@@ -680,6 +680,7 @@ struct Thing {
     mesh: Mesh,
     outer: Option<Mesh>,
     size: Option<Vec<Num>>,
+    remake: Option<(String, usize, f32)>,
     surface: Option<Surface>,
     wave: Option<(f32, f32, f32)>,
     sea: Option<Sea>,
@@ -1399,6 +1400,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
         let mut rig = None;
         let mut speed = Num::Still(1.0);
         let mut grows = None;
+        let mut remake = None;
         let mut mesh = match tag {
             "mesh" => {
                 let given = g("size").unwrap_or("1");
@@ -1423,6 +1425,9 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
                 let tube = g("tube").map(|v| v.parse::<f32>().map_err(|_| format!("{place} tube=\"{v}\" is the tube's radius as a share of the ring's radius (half its size), from 0.01 to 0.5, like tube=\"0.08\""))).transpose()?.unwrap_or(0.3).clamp(0.01, 0.5);
                 let round = g("round").map(|v| v.parse::<f32>().map_err(|_| format!("{place} round=\"{v}\" is how round a box's edges are in units, like round=\"0.08\""))).transpose()?.unwrap_or(0.0).max(0.0);
                 let arc = g("arc").map(|v| v.parse::<f32>().map_err(|_| format!("{place} arc=\"{v}\" is how much of a torus is there, in degrees, like arc=\"180\" for half a ring"))).transpose()?.unwrap_or(360.0).clamp(1.0, 360.0);
+                if grows.is_some() && (kind == "capsule" || (kind == "box" && round > 0.0)) {
+                    remake = Some((kind.to_string(), detail, round));
+                }
                 match kind {
                     "lathe" => lathe(g("profile").unwrap_or(""), detail, size[0]).map_err(|x| format!("{place} {x}"))?,
                     "pipe" => pipe(g("path").unwrap_or(""), g("tube").and_then(|v| v.parse().ok()).unwrap_or(0.05), g("detail").map_or(14, |_| detail), g("sharp").is_some()).map_err(|x| format!("{place} {x}"))?,
@@ -1618,7 +1623,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
             Mesh { pos: keep.iter().map(pick).collect(), nor: vec![[0.0, 1.0, 0.0]; keep.len()], uv: vec![], tri: (0..keep.len() as u32).map(|i| [i, i, i]).collect(), mats: mesh.mats.iter().take(1).cloned().collect(), tri_mat: vec![] }
         });
         let closed = tag == "mesh" && g("arc").is_none() && matches!(g("shape"), Some("box" | "sphere" | "cylinder" | "capsule" | "cone" | "torus" | "wedge" | "pyramid"));
-        things.push(Thing { mesh, closed, outer, surface, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea")), endless, emit, show: shown(c) });
+        things.push(Thing { mesh, closed, outer, surface, remake, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea")), endless, emit, show: shown(c) });
     }
     if things.is_empty() {
         return Err("<world> is empty. Put shapes in it: <mesh shape=\"box\" color=\"#e4572e\" turn=\"0 {t*40} 0\"/>".into());
@@ -1853,8 +1858,11 @@ impl World {
             }
             let pos: V3 = [0, 1, 2].map(|i| th.pos[i].at(t));
             let turn: V3 = [0, 1, 2].map(|i| th.turn[i].at(t));
-            let sc: V3 = [0, 1, 2].map(|i| th.scale[i].at(t) * th.size.as_ref().map_or(1.0, |s| s[i].at(t)));
-            let m = th.outer.as_ref().filter(|_| rough).unwrap_or(&th.mesh);
+            let size: V3 = [0, 1, 2].map(|i| th.size.as_ref().map_or(1.0, |s| s[i].at(t)));
+            // Round ends and edges keep their radius: build the shape at this frame's size instead of stretching it.
+            let fresh = th.remake.as_ref().filter(|_| !rough).and_then(|(kind, n, round)| shape(kind, size.map(|v| v.max(1e-4)), *n, 0.3, *round, 360.0).ok());
+            let sc: V3 = [0, 1, 2].map(|i| th.scale[i].at(t) * if fresh.is_some() { 1.0 } else { size[i] });
+            let m = fresh.as_ref().or(th.outer.as_ref().filter(|_| rough)).unwrap_or(&th.mesh);
             if let Some(em) = &th.emit {
                 let t = t as f32;
                 let first = ((t - em.life) * em.rate).floor().max(0.0) as u32;
