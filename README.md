@@ -92,7 +92,9 @@ docker build -t postyframes .
 docker run --rm -v "$PWD:/films" postyframes render film.html -o film.mp4
 ```
 
-Nothing else is needed: no browser, no Node. A long film can be shared between machines that see the same folder: `--part 1/4` to `--part 4/4`, then the same command without `--part` joins it. The voice and the listening need the internet once, and keep what they download in `/cache`.
+Nothing else is needed: no browser, no Node. A long film can be shared between machines that see the same folder: `--part 1/4` to `--part 4/4`, then the same command without `--part` joins it.
+
+**Cores.** `render` draws with all but one of the machine's cores. Set `PF_CORES=4` to use fewer (to keep the machine free for other work), and `PF_LANES` for how many frames are drawn side by side. The voice and the listening need the internet once, and keep what they download in `/cache`.
 
 ## Install
 
