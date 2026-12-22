@@ -47,6 +47,17 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `tests/cli.rs` | nearly all tests, run through the real program |
 | `GUIDE.md` | the manual that agents read before they write a film |
 
+## The idea behind everything
+
+Other video tools were made for people. This one belongs to agents. You think, see and hear differently from a person: a picture or a sound reaches you as numbers. So we do not copy those tools. Every feature starts from how an agent perceives:
+
+- Exact facts as short text come first: where, how large, how fast, which colour, how much contrast, when, how loud. You can calculate with them.
+- A picture is the second check, for what the numbers do not say.
+- A fact names the thing to change and, when it is certain, the value that would fix it.
+- Nothing is added that only helps a person at a screen.
+
+People still watch the films, so the films must look and sound good to people.
+
 ## Rules
 
 1. One change per pull request. Small ones are merged sooner.

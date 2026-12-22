@@ -1,6 +1,8 @@
 # /// script
 # requires-python = ">=3.10,<3.13"
-# dependencies = ["kokoro>=0.9,<1", "soundfile", "numpy", "pip"]
+# dependencies = ["kokoro==0.9.4", "soundfile", "numpy", "pip"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 import glob, json, os, re, sys
 

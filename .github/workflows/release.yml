@@ -5,7 +5,15 @@ on:
 permissions:
   contents: write
 jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "${{ github.ref_name }}" >/dev/null 2>&1 || gh release create "${{ github.ref_name }}" --draft --title "PostyFrames ${{ github.ref_name }}" --notes-file RELEASE.md
   build:
+    needs: draft
     strategy:
       fail-fast: false
       matrix:
@@ -50,5 +58,11 @@ jobs:
         run: |
           file=$(ls postyframes-${{ github.ref_name }}-${{ matrix.name }}.*)
           if command -v sha256sum >/dev/null; then sha256sum "$file" > "$file.sha256"; else shasum -a 256 "$file" > "$file.sha256"; fi
-          gh release view "${{ github.ref_name }}" -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create "${{ github.ref_name }}" -R "${{ github.repository }}" --title "PostyFrames ${{ github.ref_name }}" --notes-file RELEASE.md || true
           gh release upload "${{ github.ref_name }}" postyframes-${{ github.ref_name }}-${{ matrix.name }}.* -R "${{ github.repository }}" --clobber
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "${{ github.ref_name }}" -R "${{ github.repository }}" --draft=false --latest

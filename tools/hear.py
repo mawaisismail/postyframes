@@ -1,6 +1,8 @@
 # /// script
 # requires-python = ">=3.10,<3.13"
 # dependencies = ["faster-whisper>=1.1,<2", "numpy"]
+# [tool.uv]
+# exclude-newer = "2026-12-01T00:00:00Z"
 # ///
 import json, os, subprocess, sys
 

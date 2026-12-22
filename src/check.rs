@@ -623,7 +623,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
         }
         for f in m.facts.iter().filter(|f| f.node > 0 && f.opacity > 0.5 && !f.ink.is_empty() && matches!(node((f.scene, f.node)).kind, Kind::Text(_))) {
             let ink: f64 = f.ink.iter().map(|r| r.area()).sum();
-            if m.facts.iter().any(|p| p.order < f.order && p.solid && p.opacity > 0.9 && m.facts.iter().any(|c| !c.props.is_empty() && c.order < p.order) && f.ink.iter().all(|r| area(r.intersect(p.rect)) > r.area() * 0.95)) {
+            if m.facts.iter().any(|p| p.order <= f.order && p.solid && p.opacity > 0.9 && m.facts.iter().any(|c| !c.props.is_empty() && c.order < p.order) && f.ink.iter().all(|r| area(r.intersect(p.rect)) > r.area() * 0.95)) {
                 continue;
             }
             let behind = |b: &&(Rect, &str)| f.ink.iter().map(|r| area(r.intersect(b.0))).sum::<f64>() < ink * 0.98 || area(b.0) < f.ink.iter().copied().reduce(|a, b| a.union(b)).map_or(0.0, area) * 2.0;

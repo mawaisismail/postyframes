@@ -115,6 +115,7 @@ For an agent with skills but no plugins, copy `skills/postyframes` into its skil
 What an agent gets that it would otherwise need pictures or guesswork for:
 
 - `check film.html` finds mistakes in every frame without rendering: cut-off words, overlaps, empty frames, low contrast.
+- `facts film.html` tells the whole film in numbers at the moments that matter: place, size, speed, contrast, what lies on what, and the value that fixes what is off. No picture needed.
 - `motion film.html` tells in words what moves, when and how.
 - `glance film.html --at 2.5` is the layout of a moment as a small text map, far cheaper than opening an image.
 - `read film.html` lists every line of words with its time on screen and size, and says which cannot be read.

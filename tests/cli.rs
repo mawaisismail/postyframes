@@ -320,7 +320,7 @@ fn an_agent_can_use_it_over_mcp() {
     let out = String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap();
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 16);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 18);
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("off-screen") && lines[2]["result"]["isError"] == false);
     assert!(lines[3]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR"));
     assert!(lines[4]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR") && lines[4]["result"]["content"][0]["text"].as_str().unwrap().contains("2 films"));
@@ -2693,4 +2693,103 @@ fn glass_shows_what_is_behind_it_without_steps() {
     let edges: Vec<i32> = (200..280).map(edge).collect();
     assert!(edges.windows(2).all(|w| (w[0] - w[1]).abs() <= 2), "{edges:?}");
     std::fs::remove_dir_all(d).unwrap();
+}
+
+const CROSSED: &str = r##"<film width="640" height="640" fps="30"><style>film { background: #fffdf5; color: #1b1b1b } p { position: absolute; margin: 0px }</style>
+<scene id="a" duration="4s" style="padding: 0px"><p id="line" style="left: 60px; top: 80px; width: 520px; font-size: 60px; font-weight: 800">Order by eleven</p>
+<world id="w" light="soft" background="#fffdf5" style="position: absolute; inset: 0px" camera="0 0.5 6" look="0 0.5 0"><mesh id="ball" shape="sphere" size="1" pos="{-4 + 2*t} 1.9 0" color="#c8102e"/></world></scene></film>"##;
+
+#[test]
+fn a_whole_film_is_told_in_numbers_with_the_value_that_fixes_it() {
+    let d = temp("facts-all");
+    let f = d.join("f.html");
+    std::fs::write(&f, CROSSED).unwrap();
+    let (code, text) = run(&["facts", f.to_str().unwrap()]);
+    assert!(code == 0 && text.contains("the first frame") && text.contains("the last frame") && text.contains("contrast") && text.contains("#ball") && text.contains("px/s"), "{text}");
+    assert!(text.len() < 8000 && !text.contains("/10") && !text.contains("score"), "{text}");
+    let (_, kite) = run(&["facts", "examples/kite.html"]);
+    assert!(kite.contains("  svg  x"), "{kite}");
+    std::fs::write(&f, r##"<film width="320" height="568" fps="30"><style>film { background: #ffffff }</style><scene duration="4s"><p id="pale" style="font-size: 40px; color: #c9c9c9">Hello there</p></scene></film>"##).unwrap();
+    let (_, text) = run(&["facts", f.to_str().unwrap()]);
+    let hex = text.split("contrast falls to").nth(1).and_then(|t| t.split("color ").nth(1)).map(|t| t[..7].to_string()).unwrap_or_else(|| panic!("{text}"));
+    std::fs::write(&f, std::fs::read_to_string(&f).unwrap().replace("#c9c9c9", &hex)).unwrap();
+    let (_, after) = run(&["facts", f.to_str().unwrap()]);
+    assert!(!after.contains("contrast falls"), "{hex} {after}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn words_crossed_by_an_object_are_a_moment_of_their_own() {
+    let d = temp("crossed");
+    let f = d.join("f.html");
+    let body = CROSSED.split_once("<p id=\"line\"").unwrap();
+    let (words, world) = body.1.split_once("</p>").unwrap();
+    std::fs::write(&f, format!("{}{}<p id=\"line\"{words}</p></scene></film>", body.0, world.trim_end_matches("</scene></film>"))).unwrap();
+    let (_, text) = run(&["facts", f.to_str().unwrap()]);
+    assert!(text.contains("most on #ball") && text.contains("of the letters lie on #ball") && text.contains("keep #ball below y"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn one_thing_is_shown_close_and_a_movement_as_a_path() {
+    let d = temp("close");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="640" height="640" fps="30"><style>film { background: #ffffff } div { position: absolute; left: 40px; top: 300px; width: 60px; height: 60px; background: #e4572e } @keyframes go { from { transform: translateX(0px) } to { transform: translateX(480px) } } #box { animation: go 1s linear 1s both } #hop { top: 500px; animation: hop 2s linear both } @keyframes hop { 0% { transform: translateX(0px) } 50% { transform: translateX(0px) } 51% { transform: translateX(300px) } 100% { transform: translateX(300px) } }</style><scene duration="3s"><p style="font-size: 60px">Hello there</p><div id="box"></div><div id="hop"></div></scene></film>"##).unwrap();
+    let (film, png) = (f.to_str().unwrap(), d.join("a.png"));
+    let out = png.to_str().unwrap();
+    let (code, text) = run(&["still", film, "--on", "#box", "--at", "0.5", "-o", out]);
+    assert!(code == 0 && text.contains("60×60 px"), "{text}");
+    let p = image::open(&png).unwrap().to_rgb8();
+    assert!(p.width() < 640 && p.pixels().filter(|c| c.0[0] > 200 && c.0[1] < 120).count() * 12 > (p.width() * p.height()) as usize, "{}x{}", p.width(), p.height());
+    assert!(run(&["still", film, "--on", "hello", "-o", out]).1.contains("letters 60 px"));
+    let (code, text) = run(&["still", film, "--on", "#cup", "-o", out]);
+    assert!(code != 0 && text.contains("#box") && text.contains("Hello there"), "{text}");
+    let (code, text) = run(&["sheet", film, "--around", "1.5", "--on", "#box", "-o", out]);
+    assert!(code == 0 && text.contains("fastest 480 px/s"), "{text}");
+    let (_, text) = run(&["sheet", film, "--around", "1", "-o", out]);
+    assert!(text.contains("#hop") && text.contains("JUMPS 300 px"), "{text}");
+    assert!(run(&["facts", film]).1.contains("#hop jumps 300 px right"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn problems_are_boxed_with_the_numbers_of_the_list() {
+    let d = temp("marks");
+    let png = d.join("m.png");
+    let (code, text) = run(&["still", "tests/films/broken.html", "--marks", "-o", png.to_str().unwrap()]);
+    assert!(code == 0 && text.contains("1  ") && text.contains("boxes: "), "{text}");
+    let first = std::fs::read_dir(&d).unwrap().flatten().next().unwrap().path();
+    let p = image::open(first).unwrap().to_rgb8();
+    assert!(p.pixels().filter(|c| c.0[0] > 230 && c.0[1] < 160 && c.0[2] < 90).count() > 200);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn an_agent_over_mcp_gets_motion_brief_and_close_pictures() {
+    let d = temp("mcp-see");
+    let brief = d.join("brief.md");
+    std::fs::write(&brief, "# Lunch\n- **On-screen words, in order:** \"Skip the line today\"\n").unwrap();
+    let mut p = Command::new(env!("CARGO_BIN_EXE_postyframes")).current_dir(env!("CARGO_MANIFEST_DIR")).arg("mcp").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let ask = |name: &str, a: serde_json::Value| serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": a}}).to_string() + "\n";
+    let film = "tests/films/lunch.html";
+    let all = ask("motion", serde_json::json!({"film": film})) + &ask("brief", serde_json::json!({"film": film, "brief": brief})) + &ask("facts", serde_json::json!({"film": film})) + &ask("look", serde_json::json!({"films": [film], "on": "Skip the line today"})) + &ask("look", serde_json::json!({"films": [film], "around": 1.0}));
+    std::io::Write::write_all(&mut p.stdin.take().unwrap(), all.as_bytes()).unwrap();
+    let out = String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap();
+    let said: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["result"].clone()).collect();
+    assert_eq!(said.len(), 5);
+    assert!(said.iter().all(|s| s["isError"] == false), "{out}");
+    assert!(said[0]["content"][0]["text"].as_str().unwrap().contains("Something moves during"));
+    assert!(said[1]["content"][0]["text"].as_str().unwrap().contains("Skip the line today"));
+    assert!(said[2]["content"][0]["text"].as_str().unwrap().contains("the first frame"));
+    assert!(said[3..].iter().all(|s| s["content"][1]["type"] == "image" && s["content"][1]["data"].as_str().unwrap().starts_with("iVBOR")));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn the_voice_tools_do_not_take_library_versions_nobody_tried() {
+    for tool in ["tools/voice.py", "tools/hear.py"] {
+        let text = std::fs::read_to_string(tool).unwrap();
+        let head = text.split("# ///\nimport").next().unwrap();
+        assert!(head.contains("# [tool.uv]\n# exclude-newer = \"20"), "{tool}");
+    }
 }
