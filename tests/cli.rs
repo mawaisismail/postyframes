@@ -1602,6 +1602,23 @@ fn a_growing_capsule_keeps_round_ends() {
 }
 
 #[test]
+fn a_3d_colour_can_change() {
+    let dir = temp("colour-mix");
+    let f = dir.join("a.html");
+    std::fs::write(&f, "<film width=\"160\" height=\"160\"><scene duration=\"2s\"><world light=\"soft\" camera=\"0 0 3\" look=\"0 0 0\" style=\"position: absolute; inset: 0px\"><mesh shape=\"box\" color=\"#ff0000 #0000ff {ramp(t, 0.5, 1.5)}\"/></world></scene></film>").unwrap();
+    let px = |at: &str| {
+        let png = dir.join("s.png");
+        run(&["still", f.to_str().unwrap(), "--at", at, "-o", png.to_str().unwrap()]);
+        image::open(&png).unwrap().to_rgb8().get_pixel(80, 80).0
+    };
+    let (red, blue) = (px("0"), px("2"));
+    assert!(red[0] > red[2] + 80 && blue[2] > blue[0] + 80, "{red:?} {blue:?}");
+    std::fs::write(&f, "<film width=\"160\" height=\"160\"><scene duration=\"1s\"><world><mesh shape=\"box\" color=\"{t > 1 ? 1 : 0}\"/></world></scene></film>").unwrap();
+    let (_, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(out.contains("two colours"), "{out}");
+}
+
+#[test]
 fn a_comparison_in_a_formula_keeps_the_next_element() {
     let dir = temp("lessthan");
     let f = dir.join("a.html");

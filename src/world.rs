@@ -681,6 +681,7 @@ struct Thing {
     outer: Option<Mesh>,
     size: Option<Vec<Num>>,
     remake: Option<(String, usize, f32)>,
+    tint: Option<(V3, V3, Num, usize)>,
     surface: Option<Surface>,
     wave: Option<(f32, f32, f32)>,
     sea: Option<Sea>,
@@ -1464,9 +1465,20 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
             }
             other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/>, <model src=\"chair.glb\"/>, <text>Halo</text>, <particles/>, <flame/>, <light pos=\"0 1 0\"/>, <shot/> or a <group> of them")),
         };
+        let mut tint = None;
         if let Some(cv) = g("color") {
-            let c = colour(cv).map_err(|m| format!("{place} color: {m}"))?;
             let keep = if tag == "text" && g("edge").is_some() { 1 } else { usize::MAX };
+            let c = if let Some(i) = cv.find('{') {
+                let pair: Vec<&str> = cv[..i].split_whitespace().collect();
+                let [a, b] = pair[..] else {
+                    return Err(format!("{place} color=\"{cv}\": a colour that changes takes two colours and how far it is from the first to the second, 0 to 1, like color=\"#ffffff #3b6cff {{ramp(t, 1, 1.5)}}\""));
+                };
+                let (a, b) = (colour(a).map_err(|m| format!("{place} color: {m}"))?, colour(b).map_err(|m| format!("{place} color: {m}"))?);
+                tint = Some((a, b, nums(&cv[i..], 1, 0.0).map_err(|m| format!("{place} color: {m}"))?.remove(0), keep));
+                a
+            } else {
+                colour(cv).map_err(|m| format!("{place} color: {m}"))?
+            };
             mesh.mats.iter_mut().enumerate().filter(|(i, _)| *i != keep).for_each(|(_, m)| (m.color, m.texture) = (c, None));
         }
         if let Some(k) = c.children().filter_map(scraper::ElementRef::wrap).find(|k| k.value().name() == "skin") {
@@ -1623,7 +1635,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
             Mesh { pos: keep.iter().map(pick).collect(), nor: vec![[0.0, 1.0, 0.0]; keep.len()], uv: vec![], tri: (0..keep.len() as u32).map(|i| [i, i, i]).collect(), mats: mesh.mats.iter().take(1).cloned().collect(), tri_mat: vec![] }
         });
         let closed = tag == "mesh" && g("arc").is_none() && matches!(g("shape"), Some("box" | "sphere" | "cylinder" | "capsule" | "cone" | "torus" | "wedge" | "pyramid"));
-        things.push(Thing { mesh, closed, outer, surface, remake, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea")), endless, emit, show: shown(c) });
+        things.push(Thing { mesh, closed, outer, surface, remake, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea")), endless, emit, show: shown(c) });
     }
     if things.is_empty() {
         return Err("<world> is empty. Put shapes in it: <mesh shape=\"box\" color=\"#e4572e\" turn=\"0 {t*40} 0\"/>".into());
@@ -2103,7 +2115,14 @@ impl World {
             let geo = cross(sub(fl.p[1], fl.p[0]), sub(fl.p[2], fl.p[0]));
             let geo = if dot(geo, n) < 0.0 { mul(geo, -1.0) } else { geo };
             let n = if dot(geo, view) < 0.0 { mul(n, -1.0) } else { n };
-            let mut base = mat.texture.as_ref().map_or(mat.color, |x| x.at(uv));
+            let color = match &th.tint {
+                Some((a, b, k, keep)) if sb.mat as usize != *keep => {
+                    let k = k.at(t).clamp(0.0, 1.0);
+                    [0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * k)
+                }
+                _ => mat.color,
+            };
+            let mut base = mat.texture.as_ref().map_or(color, |x| x.at(uv));
             let smooth_n = n;
             let mut n = n;
             if let Some(sf) = &th.surface {
