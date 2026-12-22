@@ -795,6 +795,7 @@ impl World {
             z.fill(f32::MAX);
             px.fill([0.0; 4]);
             vis.fill((u32::MAX, [0.0; 3]));
+            let mut owner: Vec<u32> = vec![u32::MAX; px.len()];
             for clear in [false, true] {
                 for (si, sb) in subs.iter().enumerate().filter(|(_, q)| q.clear == clear && q.high >= sy0 as f32 && q.low <= sy1 as f32) {
                     let scr = sb.scr;
@@ -841,9 +842,21 @@ impl World {
                             }
                             let edge = (1.0 - facing).powf(1.6);
                             let (a, col) = if puff { (alpha * facing.powf(1.8), col) } else { (alpha + (1.0 - alpha) * edge * 0.85, col.map(|v| v * (1.0 - 0.7 * edge))) };
-                            let mut d = px[i];
+                            let lens = !puff && alpha < 0.8 && self.things[sb.who].shine.unwrap_or(0.0) > 0.6;
+                            let (sx, sy, si2) = if lens {
+                                let n = norm([0, 1, 2].map(|c| sb.nns[0][c] * k[0] + sb.nns[1][c] * k[1] + sb.nns[2][c] * k[2]));
+                                let reach = bw as f32 * 0.035;
+                                let nx = (x as f32 - dot(n, right) * reach).round().clamp(0.0, bw as f32 - 1.0) as usize;
+                                let ny = (y as f32 + dot(n, up) * reach * 0.5).round().clamp(sy0 as f32, sy1 as f32 - 1.0) as usize;
+                                let j = (ny - sy0) * bw + nx;
+                                if owner[j] == sb.who as u32 { (x, y, i) } else { (nx, ny, j) }
+                            } else {
+                                (x, y, i)
+                            };
+                            owner[i] = sb.who as u32;
+                            let mut d = px[si2];
                             if d[3] == 0.0 {
-                                if let Some(b) = back_px(x, y) {
+                                if let Some(b) = back_px(sx, sy) {
                                     d = [b[0], b[1], b[2], 1.0];
                                 }
                             }

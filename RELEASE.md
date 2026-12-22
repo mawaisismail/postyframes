@@ -1,3 +1,5 @@
+- v0.9.13: glass bends what is behind it (a screen-space lens on clear, glossy things). The guide and the `words-over-3d` warning now say to keep the brief's mood and move or recolour words, instead of darkening the whole scene (a blind round showed makers darkening bright briefs to pass the readability checks).
+
 - v0.9.12: the web library runs a film's JavaScript itself, with the page's own JavaScript engine (in a hidden frame, the same global-script rules as the command-line tool), so raw films with `<script>` and `<draw js>` play in the browser. Checked in headless Chrome.
 
 - v0.9.11: films with JavaScript play in the browser player: `embed --live` runs the scripts once and ships the finished film.

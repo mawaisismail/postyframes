@@ -496,7 +496,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
     }
     for (id, (n, a, b, share)) in over3d {
         if n as f64 / film.fps as f64 >= 0.4 {
-            out.push(Problem { error: false, code: "words-over-3d", text: format!("{} sits over the 3D object ({:.0}% of its letters) for {:.1} s. Words on a shiny or busy object are hard to read and look unfinished: give them clear space beside or above the object (move the camera or the object), or put a solid panel behind them", node(id).label, share * 100.0, n as f64 / film.fps as f64), place: film.scenes[id.0].id.clone(), time: Some((a, b)) });
+            out.push(Problem { error: false, code: "words-over-3d", text: format!("{} sits over the 3D object ({:.0}% of its letters) for {:.1} s. Words on a shiny or busy object are hard to read and look unfinished: give them clear space beside or above the object (move the camera or the object). Keep the scene's colours as the brief asks: do not darken or tint the whole scene to make words readable", node(id).label, share * 100.0, n as f64 / film.fps as f64), place: film.scenes[id.0].id.clone(), time: Some((a, b)) });
         }
     }
     let mut arriving: HashMap<Id, (Rect, usize, f64)> = HashMap::new();
