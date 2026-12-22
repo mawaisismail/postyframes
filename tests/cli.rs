@@ -1616,6 +1616,9 @@ fn a_3d_colour_can_change() {
     std::fs::write(&f, "<film width=\"160\" height=\"160\"><scene duration=\"1s\"><world><mesh shape=\"box\" color=\"{t > 1 ? 1 : 0}\"/></world></scene></film>").unwrap();
     let (_, out) = run(&["check", f.to_str().unwrap()]);
     assert!(out.contains("two colours"), "{out}");
+    std::fs::write(&f, "<film width=\"160\" height=\"160\"><scene duration=\"1s\"><world><mesh shape=\"sphere\" size=\"0.5\" glow=\"1\" color=\"#ffffff #ff8800 {t}\"/></world></scene></film>").unwrap();
+    let (_, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(out.contains(" 0 errors"), "{out}");
 }
 
 #[test]

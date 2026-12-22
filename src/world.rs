@@ -1601,7 +1601,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
                     Num::Still(v) => Num::Still(v * 0.8),
                     live => live,
                 };
-                lamps.push(Lamp { pos: num3("pos", "0 0 0", 0.0)?, color: colour(g("color").unwrap_or("#ffffff")).map_err(|m| format!("{place} color: {m}"))?, power, reach: Num::Still(1.2 + wide * 6.0), inside: inside.clone(), show: shown(c), flame: None, grow: Num::Still(1.0), cone: None });
+                lamps.push(Lamp { pos: num3("pos", "0 0 0", 0.0)?, color: tint.as_ref().map_or_else(|| colour(g("color").unwrap_or("#ffffff")), |t| Ok(t.0)).map_err(|m| format!("{place} color: {m}"))?, power, reach: Num::Still(1.2 + wide * 6.0), inside: inside.clone(), show: shown(c), flame: None, grow: Num::Still(1.0), cone: None });
             }
         }
         let shine = match g("shine") {
@@ -1871,7 +1871,6 @@ impl World {
             let pos: V3 = [0, 1, 2].map(|i| th.pos[i].at(t));
             let turn: V3 = [0, 1, 2].map(|i| th.turn[i].at(t));
             let size: V3 = [0, 1, 2].map(|i| th.size.as_ref().map_or(1.0, |s| s[i].at(t)));
-            // Round ends and edges keep their radius: build the shape at this frame's size instead of stretching it.
             let fresh = th.remake.as_ref().filter(|_| !rough).and_then(|(kind, n, round)| shape(kind, size.map(|v| v.max(1e-4)), *n, 0.3, *round, 360.0).ok());
             let sc: V3 = [0, 1, 2].map(|i| th.scale[i].at(t) * if fresh.is_some() { 1.0 } else { size[i] });
             let m = fresh.as_ref().or(th.outer.as_ref().filter(|_| rough)).unwrap_or(&th.mesh);
@@ -1979,6 +1978,12 @@ impl World {
         let (bw, bh) = (w * ss, h * ss);
         let tris = self.placed(t);
         let fades = self.fades(t);
+        let tints: Vec<Option<(V3, usize)>> = self.things.iter().map(|th| {
+            th.tint.as_ref().map(|(a, b, k, keep)| {
+                let k = k.at(t).clamp(0.0, 1.0);
+                ([0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * k), *keep)
+            })
+        }).collect();
         let View { eye, focus: look, fwd, right, up, f, aspect } = self.view(t, bw, bh);
         let mat_of = |who: usize, m: u16| {
             let ms = &self.things[who].mesh.mats;
@@ -2115,11 +2120,8 @@ impl World {
             let geo = cross(sub(fl.p[1], fl.p[0]), sub(fl.p[2], fl.p[0]));
             let geo = if dot(geo, n) < 0.0 { mul(geo, -1.0) } else { geo };
             let n = if dot(geo, view) < 0.0 { mul(n, -1.0) } else { n };
-            let color = match &th.tint {
-                Some((a, b, k, keep)) if sb.mat as usize != *keep => {
-                    let k = k.at(t).clamp(0.0, 1.0);
-                    [0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * k)
-                }
+            let color = match &tints[sb.who as usize] {
+                Some((c, keep)) if sb.mat as usize != *keep => *c,
                 _ => mat.color,
             };
             let mut base = mat.texture.as_ref().map_or(color, |x| x.at(uv));
