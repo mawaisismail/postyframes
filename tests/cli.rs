@@ -1664,3 +1664,20 @@ fn particles_rise_and_glow() {
     assert!(p[0] > 150 && p[2] < 90, "the glowing column should be orange in the middle: {p:?}");
 }
 
+#[test]
+fn start_writes_a_3d_film_for_a_3d_brief() {
+    let d = temp("start3d");
+    let (b, f) = (d.join("brief.md"), d.join("f.html"));
+    let brief = |mood: &str, seen: &str| format!("# Two short 3D films\n\n## 1. Orbit (coffee)\n- **Shape:** Square (1080x1080). **Length:** 8 seconds.\n- **On-screen words, in order:** \"Cold brew\" / \"Orbit\"\n- **Mood:** {mood}\n- **Colours:** Espresso (#2B1B14), cream (#F3E6D3), ice (#9CC9E8)\n- **What is seen and moves:** {seen}\n");
+    for (mood, seen, light, part) in [("Cool, premium", "A metal can turns slowly.", "light=\"studio\"", "<skin"), ("Fresh, bright", "A tall glass with bubbles.", "light=\"soft\"", "<particles"), ("Playful", "A cube on a road.", "light=\"day\"", "shape=\"box\"")] {
+        std::fs::write(&b, brief(mood, seen)).unwrap();
+        let _ = std::fs::remove_file(&f);
+        let (code, text) = run(&["start", b.to_str().unwrap(), "--film", "1", "-o", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let film = std::fs::read_to_string(&f).unwrap();
+        assert!(film.contains("<world") && film.contains(light) && film.contains(part) && film.contains("Cold brew"), "{film}");
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

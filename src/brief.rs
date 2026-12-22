@@ -279,6 +279,9 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
     };
     let close = (dur * 0.24).clamp(2.4, 3.4);
     let main = dur - close;
+    if text.to_lowercase().contains("3d") {
+        return Ok(world_start(&part, &brand, (w, h), dur, close, &hues, &mood, &line("seen"), &title, tag.as_deref(), &body, light));
+    }
     let tall = h > w * 1.2;
     let edge = (w.min(h) * 0.074).round();
     let (top, high) = if tall { ((h * 0.085).round(), (h * 0.2).round()) } else { ((h * 0.07).round(), (h * 0.26).round()) };
@@ -311,4 +314,71 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
     let drawn = found.map_or(String::new(), |(_, name)| format!(" It holds a drawn {name} from the library (postyframes things): keep it, change it or use another"));
     let said = format!("{brand}: {w}×{h}, {dur} s, ground #{ground}, words #{ink}, accent #{accent}. Stage: <svg id=\"stage\"> viewBox 0 0 {w} {stage_high}.{drawn}\n{plan}");
     Ok((film, said))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64, hues: &[String], mood: &str, seen: &str, title: &str, tag: Option<&str>, body: &[String], light: impl Fn(&str) -> f64) -> (String, String) {
+    let seen_l = seen.to_lowercase();
+    let has = |t: &str, k: &[&str]| k.iter().any(|x| t.contains(x));
+    let outdoor = has(&seen_l, &["road", "street", "forest", "trail", "park", "field", "garden", "beach", "house", "trees", "woods", "grass"]);
+    let night = has(&seen_l, &["night", "tonight"]) && !has(mood, &["bright", "fresh"]);
+    let dark_mood = has(mood, &["premium", "luxur", "elegant", "refined", "cool", "tech", "bold"]) && !has(mood, &["bright", "fresh", "playful", "friendly"]);
+    let mood_word = if outdoor { "day" } else if night { "night" } else if dark_mood { "studio" } else { "soft" };
+    let by_light = |dark: bool| hues.iter().cloned().max_by(|a, b| if dark { light(b).total_cmp(&light(a)) } else { light(a).total_cmp(&light(b)) }).unwrap_or_default();
+    let (ground, ink) = match mood_word {
+        "studio" | "night" => (by_light(true), by_light(false)),
+        _ => (by_light(false), by_light(true)),
+    };
+    let (ground, ink) = if (light(&ground) > 0.5) == (light(&ink) > 0.5) { if light(&ground) > 0.5 { (ground, "16161a".to_string()) } else { (ground, "f7f4ee".to_string()) } } else { (ground, ink) };
+    let accent = hues.iter().find(|x| **x != ground && **x != ink).cloned().unwrap_or_else(|| ink.clone());
+    let second = hues.iter().find(|x| **x != ground && **x != ink && **x != accent).cloned().unwrap_or_else(|| accent.clone());
+    let model = part.split('`').find(|x| x.ends_with(".glb") || x.ends_with(".gltf")).map(str::to_string);
+    let floor = if has(&seen_l, &["road", "street"]) {
+        format!("#{}", by_light(true))
+    } else if has(&seen_l, &["forest", "park", "field", "garden", "trees", "woods", "grass", "trail"]) {
+        "#7fae6b".to_string()
+    } else {
+        format!("#{ground}")
+    };
+    let label_size = |word: &str| ((290.0 / (0.58 * word.chars().count().max(1) as f64)) as i32).clamp(24, 110);
+    let skin_label = |base: &str, word: &str| format!("<skin width=\"1024\" height=\"512\"><div style=\"position:absolute; inset:0; background:#{base}\"></div><div style=\"position:absolute; left:0; right:0; top:{}px; text-align:center; font-size:{fs}px; line-height:1; font-weight:800; color:#{ink2}\">{word}</div></skin>", 256 - label_size(word) / 2, fs = label_size(word), ink2 = if light(base) > 0.4 { "16161a" } else { "f7f4ee" });
+    let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+    let (hero, what) = if let Some(m) = &model {
+        (format!("    <model src=\"{m}\" pos=\"0 0 0\" scale=\"2\" turn=\"0 {{-20 + t*6}} 0\"/>\n"), format!("the model {m}"))
+    } else if has(&seen_l, &[" can", "can "]) {
+        (format!("    <mesh shape=\"cylinder\" size=\"0.9 1.7 0.9\" pos=\"0 0.85 0\" color=\"#c9ccd1\" metal=\"0.3\" shine=\"0.85\" turn=\"0 {{18*sin(t*0.6)}} 0\">{}</mesh>\n", skin_label(&accent, &safe(brand))), "a labelled can".into())
+    } else if has(&seen_l, &["glass", "bottle"]) {
+        (format!("    <mesh shape=\"cylinder\" size=\"0.9 1.7 0.9\" pos=\"0 0.85 0\" color=\"#eef7ff\" opacity=\"0.2\" shine=\"1\"/>\n    <mesh shape=\"cylinder\" size=\"0.8 1.1 0.8\" pos=\"0 0.57 0\" color=\"#{accent}\" opacity=\"0.55\" shine=\"1\"/>\n    <particles pos=\"0 0.1 0\" rate=\"25\" life=\"1.2\" speed=\"0 0.95 0\" spread=\"0.12\" size=\"0.04\" color=\"#ffffff\" opacity=\"0.8\" shine=\"1\"/>\n"), "a glass with bubbles".into())
+    } else if has(&seen_l, &["ring"]) {
+        (["-1.1", "0", "1.1"].iter().enumerate().map(|(i, x)| format!("    <mesh shape=\"torus\" size=\"1\" tube=\"0.09\" color=\"#d4a64a\" metal=\"1\" shine=\"0.95\" pos=\"{x} 0.9 0\" turn=\"90 {} {{t*{}}}\"/>\n", i * 40, 20 + i * 8)).collect(), "three gold rings".into())
+    } else if has(&seen_l, &["block", "cube", "box", "stack"]) {
+        ([(&accent, 0.3), (&second, 0.9), (&ink, 1.5)].iter().enumerate().map(|(i, (c, y))| format!("    <mesh shape=\"box\" size=\"{} 0.6 0.9\" round=\"0.1\" color=\"#{c}\" shine=\"0.7\" pos=\"0 {{{y} + max(0, 5 - 12*max(0, t + 0.6 - {})^2)}} 0\" turn=\"0 {} 0\"/>\n", 1.2 - i as f64 * 0.1, i as f64 * 0.7, i as i32 * 12 - 12)).collect(), "a stack of rounded blocks falling into place".into())
+    } else {
+        (format!("    <mesh shape=\"box\" size=\"1.2\" round=\"0.12\" color=\"#{accent}\" shine=\"0.7\" pos=\"0 0.6 0\" turn=\"0 {{t*15}} 0\"/>\n"), "a rounded block (swap in the brief's object)".into())
+    };
+    let tall = h > w * 1.2;
+    let edge = (w.min(h) * 0.074).round();
+    let size = if tall { (w * 0.13).round() } else { (h * 0.12).round() };
+    let back = if mood_word == "day" || mood_word == "night" { String::new() } else { format!(" background=\"#{ground}\"") };
+    let rings = what.contains("rings");
+    let (dist, aim) = if tall { (if rings { 11.0 } else { 6.6 }, 1.35) } else if rings { (6.4, 1.5) } else { (5.2, 1.25) };
+    let lines = if tall && body.iter().any(|x| x.chars().count() > 14) { 2 } else { 1 };
+    let main = dur - close;
+    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\">\n  <style>\n    film {{ background: #{ground}; color: #{ink} }}\n    .word {{ position: absolute; left: {edge}px; right: {edge}px; top: {}px; margin: 0px; font-size: {size}px; font-weight: 800; line-height: 1.05; text-align: center }}\n  </style>\n  <scene id=\"main\" duration=\"{dur:.1}s\" style=\"padding: 0px\">\n  <world light=\"{mood_word}\"{back} camera=\"{{{dist}*sin(0.35 - t*0.05)}} {{1.7 - 0.04*t}} {{{dist}*cos(0.35 - t*0.05)}}\" look=\"0 {aim} 0\" fov=\"34\" style=\"position: absolute; inset: 0px\">\n    <mesh shape=\"plane\" size=\"40 1 40\" color=\"{floor}\" shine=\"0.2\"/>\n{hero}  </world>\n", (h * 0.07).round());
+    let mut plan = String::new();
+    let slot = if body.is_empty() { main } else { main / body.len() as f64 };
+    for (i, word) in body.iter().enumerate() {
+        let (from, to) = (i as f64 * slot, (i + 1) as f64 * slot);
+        let when = if i == 0 { String::new() } else { format!(" at=\"{from:.1}s\" style=\"animation: rise 0.28s soft both\"") };
+        film += &format!("    <h1 class=\"word\" fit=\"{lines}\"{when} until=\"{to:.1}s\">{}</h1>\n", safe(word));
+        plan += &format!("  {from:>4.1}–{to:.1} s  \"{word}\"\n");
+    }
+    film += &format!("    <h1 class=\"word\" fit=\"{lines}\" at=\"{main:.1}s\" style=\"animation: rise 0.4s soft both; font-size: {}px\">{}</h1>\n", (size * 1.4).round(), safe(title));
+    if let Some(t) = tag {
+        film += &format!("    <p class=\"word\" at=\"{:.1}s\" style=\"animation: rise 0.4s soft both; top: {}px; font-size: {}px; font-weight: 600; color: #{accent}\">{}</p>\n", main + 0.3, (h * 0.07 + size * 1.6).round(), (size * 0.5).round(), safe(t));
+    }
+    film += "  </scene>\n</film>\n";
+    plan += &format!("  {main:>4.1}–{dur:.1} s  the close: \"{title}\"{}\n", tag.map_or(String::new(), |t| format!(" with \"{t}\" under it")));
+    let said = format!("{brand}: {w}×{h}, {dur} s, 3D world, light=\"{mood_word}\" (from the mood), ground #{ground}, words #{ink}, accent #{accent}. The words sit in the clear space above the object; the world fills the frame and holds {what}: build the brief's scene from there, keep the light mood and the clear band.\n{plan}");
+    (film, said)
 }

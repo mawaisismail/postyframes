@@ -1,3 +1,5 @@
+- v0.9.14: `start` writes a 3D film for a 3D brief: light chosen from the mood, a floor, the main object (the given model, a labelled can, a glass with bubbles, rings or blocks), the words timed in clear space above it.
+
 - v0.9.13: glass bends what is behind it (a screen-space lens on clear, glossy things). The guide and the `words-over-3d` warning now say to keep the brief's mood and move or recolour words, instead of darkening the whole scene (a blind round showed makers darkening bright briefs to pass the readability checks).
 
 - v0.9.12: the web library runs a film's JavaScript itself, with the page's own JavaScript engine (in a hidden frame, the same global-script rules as the command-line tool), so raw films with `<script>` and `<draw js>` play in the browser. Checked in headless Chrome.
