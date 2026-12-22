@@ -1020,6 +1020,38 @@ impl Shot {
     }
 }
 
+#[inline(always)]
+fn taps(src: &[u8], back: &[f64; 9], lines: &[[f64; 4]; 3], mid: f64, (w, h): (usize, usize)) -> Option<[u8; 4]> {
+    let at = [mid - 0.25, mid + 0.25, mid - 0.25, mid + 0.25];
+    let z: [f64; 4] = std::array::from_fn(|i| back[6] * at[i] + lines[2][i]);
+    let near: [f64; 4] = std::array::from_fn(|i| 1.0 / z[i]);
+    let u: [f32; 4] = std::array::from_fn(|i| ((back[0] * at[i] + lines[0][i]) * near[i] - 0.5) as f32);
+    let v: [f32; 4] = std::array::from_fn(|i| ((back[3] * at[i] + lines[1][i]) * near[i] - 0.5) as f32);
+    let (right, low) = ((w - 1) as f32, (h - 1) as f32);
+    if !(0..4).fold(true, |ok, i| ok & (z[i] > 1e-6) & (u[i] >= 0.0) & (v[i] >= 0.0) & (u[i] < right) & (v[i] < low)) {
+        return None;
+    }
+    let (c, d): ([usize; 4], [usize; 4]) = (std::array::from_fn(|i| u[i] as usize), std::array::from_fn(|i| v[i] as usize));
+    let pair = |o: usize| src.get(o..).and_then(|s| s.first_chunk::<8>()).map_or(0, |p| u64::from_le_bytes(*p));
+    let top: [u64; 4] = std::array::from_fn(|i| pair((d[i] * w + c[i]) * 4));
+    let under: [u64; 4] = std::array::from_fn(|i| pair(((d[i] + 1) * w + c[i]) * 4));
+    let one = top[0] & 0xffff_ffff;
+    let both = one | one << 32;
+    if (0..4).fold(0, |odd, i| odd | (top[i] ^ both) | (under[i] ^ both)) == 0 {
+        return Some((one as u32).to_le_bytes());
+    }
+    let mut total = [0u32; 4];
+    for i in 0..4 {
+        let (fu, fv) = (((u[i] - c[i] as f32) * 256.0) as u32, ((v[i] - d[i] as f32) * 256.0) as u32);
+        let share = [(256 - fu) * (256 - fv), fu * (256 - fv), (256 - fu) * fv, fu * fv];
+        let (a, b) = (top[i].to_le_bytes(), under[i].to_le_bytes());
+        for n in 0..4 {
+            total[n] += a[n] as u32 * share[0] + a[n + 4] as u32 * share[1] + b[n] as u32 * share[2] + b[n + 4] as u32 * share[3];
+        }
+    }
+    Some(total.map(|s| ((s + (1 << 17)) >> 18) as u8))
+}
+
 pub struct Canvas {
     cx: RenderContext,
     res: Resources,
@@ -1071,7 +1103,6 @@ impl Canvas {
         let mut out = Pixmap::new(w, h);
         let src = flat.map.data_as_u8_slice();
         let k = [-0.25, 0.25];
-        let line = w as usize * 4;
         let Some(ink) = flat.ink else {
             return out;
         };
@@ -1084,34 +1115,10 @@ impl Canvas {
                 let v = y as f64 + 0.5 + k[n];
                 [0, 3, 6].map(|r| back[r + 1] * v + back[r + 2])
             });
+            let lines = std::array::from_fn(|r| [lines[0][r], lines[0][r], lines[1][r], lines[1][r]]);
             for (x, px) in row.iter_mut().enumerate().take(x1).skip(x0) {
-                let mut total = [0u32; 4];
-                let inside = lines.iter().all(|l| {
-                    k.iter().all(|sx| {
-                        let at = x as f64 + 0.5 + sx;
-                        let z = back[6] * at + l[2];
-                        if z <= 1e-6 {
-                            return false;
-                        }
-                        let z = 1.0 / z;
-                        let (u, v) = (((back[0] * at + l[0]) * z - 0.5) as f32, ((back[3] * at + l[1]) * z - 0.5) as f32);
-                        if !(u >= 0.0 && v >= 0.0 && u < (wide - 1) as f32 && v < (high - 1) as f32) {
-                            return false;
-                        }
-                        let (c, d) = (u as usize, v as usize);
-                        let (fu, fv) = (((u - c as f32) * 256.0) as u32, ((v - d as f32) * 256.0) as u32);
-                        let o = d * line + c * 4;
-                        let (Some(top), Some(low)) = (src.get(o..o + 8), src.get(o + line..o + line + 8)) else { return false };
-                        let share = [(256 - fu) * (256 - fv), fu * (256 - fv), (256 - fu) * fv, fu * fv];
-                        for n in 0..4 {
-                            total[n] += top[n] as u32 * share[0] + top[n + 4] as u32 * share[1] + low[n] as u32 * share[2] + low[n + 4] as u32 * share[3];
-                        }
-                        true
-                    })
-                });
-                if inside {
-                    let v = total.map(|s| ((s + (1 << 17)) >> 18) as u8);
-                    *px = vello_cpu::color::PremulRgba8 { r: v[0], g: v[1], b: v[2], a: v[3] };
+                if let Some([r, g, b, a]) = taps(src, &back, &lines, x as f64 + 0.5, (w as usize, h as usize)) {
+                    *px = vello_cpu::color::PremulRgba8 { r, g, b, a };
                     continue;
                 }
                 let mut sum = [0.0f64; 4];
@@ -1543,5 +1550,18 @@ mod tests {
             FLATS.lock().unwrap().clear();
             assert_eq!(reused, Canvas::sized(64, 64).draw(&ops, true));
         }
+    }
+
+    #[test]
+    fn four_taps_of_one_colour_give_that_colour_and_edges_are_left_to_the_slow_path() {
+        let same = [7u8, 80, 9, 200].repeat(64);
+        let mut mixed = same.clone();
+        mixed[(3 * 8 + 3) * 4] = 255;
+        let back = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let lines = |y: f64| [[0.0; 4], [y - 0.25, y - 0.25, y + 0.25, y + 0.25], [1.0; 4]];
+        assert_eq!(taps(&same, &back, &lines(3.5), 3.5, (8, 8)), Some([7, 80, 9, 200]));
+        assert_eq!(taps(&mixed, &back, &lines(3.5), 3.5, (8, 8)), Some([147, 80, 9, 200]));
+        assert_eq!(taps(&same, &back, &lines(0.5), 3.5, (8, 8)), None);
+        assert_eq!(taps(&same, &back, &lines(3.5), 7.5, (8, 8)), None);
     }
 }
