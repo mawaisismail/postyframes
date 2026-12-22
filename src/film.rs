@@ -105,6 +105,7 @@ pub struct Node {
     pub parents: Vec<usize>,
     pub kind: Kind,
     pub quiet: bool,
+    pub head: bool,
     pub join: Option<String>,
     pub depth: Option<f64>,
     pub flight: Option<Flight>,
@@ -198,6 +199,7 @@ pub struct Film {
     pub cues: Vec<Cue>,
     pub grain: f64,
     pub clear: bool,
+    pub notes: Vec<Problem>,
 }
 
 const PACKED: [&[u8]; 5] = [
@@ -752,11 +754,31 @@ impl Loader<'_> {
             return x.clone();
         }
         let made = fetch(self.dir, src).map_err(|m| format!("the picture {m}")).and_then(|b| {
-            pixels(&b).ok_or_else(|| format!("the picture \"{src}\" can't be read. Use PNG, JPEG or WebP, up to 12000 pixels a side"))
+            pixels(&b).ok_or_else(|| format!("the picture \"{src}\" can't be read. Use PNG, JPEG, WebP or SVG, up to 12000 pixels a side"))
         });
         let made = made.map_err(|m| self.fail("image", place, m)).ok();
         self.images.insert(path, made.clone());
         made
+    }
+
+    fn artwork(&mut self, src: &str, place: &str, style: &Style) -> Option<Drawing> {
+        if src.contains("://") {
+            self.fail("image", place, "pictures must be local files, so the film always renders the same");
+            return None;
+        }
+        let made = fetch(self.dir, src).map_err(|m| format!("the picture {m}")).and_then(|b| crate::artwork::open(&b, style, &mut |text, st| self.line(text, st)).map_err(|m| format!("the picture \"{src}\" {m}")));
+        match made {
+            Ok(a) => {
+                for f in &a.fonts {
+                    self.family(f, &format!("{place} {src}"));
+                }
+                Some(a.drawing)
+            }
+            Err(m) => {
+                self.fail("image", place, m);
+                None
+            }
+        }
     }
 
     fn world(&mut self, e: ElementRef, place: &str, style: &Style) -> Option<Clip> {
@@ -777,6 +799,18 @@ impl Loader<'_> {
                 self.line(words.trim(), &st).0
             })
             .collect();
+        let said = crate::known::world(e);
+        let wrong = said.iter().any(|s| s.error);
+        for s in said {
+            if s.error {
+                self.fail("world", place, s.text);
+            } else if !self.problems.iter().any(|p| p.text == s.text && p.place == place) {
+                self.problems.push(Problem { error: false, code: "no-effect", text: s.text, place: place.to_string(), time: None });
+            }
+        }
+        if wrong {
+            return None;
+        }
         let (w, h) = (self.w as usize, self.h as usize);
         let fps = self.fps as f64;
         let frames = ((self.scene.1 * fps).round() as usize).max(1);
@@ -786,7 +820,7 @@ impl Loader<'_> {
         match crate::world::read(e, self.dir, self.scene.1, &texts) {
             Ok(world) => {
                 let world = std::sync::Arc::new(world);
-                let spots = crate::clip::Spots { names: world.names(), at: crate::world::spots(&world, frames, fps, w, h), eye: (0..frames).map(|i| world.eye(i as f64 / fps)).collect(), draw: std::sync::Arc::new(move |i| world.frame(i as f64 / fps, w, h)) };
+                let spots = crate::clip::Spots { names: world.names(), at: crate::world::spots(&world, frames, fps, w, h), eye: (0..frames).map(|i| world.eye(i as f64 / fps)).collect(), lead: world.lead(), effort: world.effort(frames as f64 / fps), stir: world.stir(0.3, w, h), draw: std::sync::Arc::new(move |i| world.frame(i as f64 / fps, w, h)) };
                 crate::clip::live(tag, w as u16, h as u16, &spots.draw);
                 Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, spots: Some(std::sync::Arc::new(spots)) })
             }
@@ -859,7 +893,7 @@ impl Loader<'_> {
             self.fail("attribute", place, m);
             None
         });
-        let mut out = Drawing { view, pieces: vec![], groups: vec![], shades: vec![], stagger: stagger.unwrap_or(0.0), labels: vec![], lets: vec![], ids: vec![] };
+        let mut out = Drawing { view, pieces: vec![], groups: vec![], shades: vec![], stagger: stagger.unwrap_or(0.0), labels: vec![], lets: vec![], ids: vec![], photo: false };
         self.names.clear();
         let mut root = style.clone();
         root.pen = style.pen;
@@ -1045,7 +1079,7 @@ impl Loader<'_> {
                         out.ids.push((format!("#{id}"), out.pieces.len()));
                     }
                     let word = (tag == "text").then(|| (e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" "), 100.0 / Self::letters(&style, &own).1));
-                    out.pieces.push(Piece { path, fill, stroke, width, round, opacity: (see("fill-opacity"), see("stroke-opacity")), groups: chain.clone(), level, live, pen, word, dash: a.get("stroke-dasharray").map(|v| v.split([' ', ',']).filter_map(|x| x.trim_end_matches("px").parse::<f64>().ok()).filter(|x| *x >= 0.0).collect()).filter(|d: &Vec<f64>| d.iter().sum::<f64>() > 0.0).unwrap_or_default() })
+                    out.pieces.push(Piece { path, fill, stroke, width, round, opacity: (see("fill-opacity"), see("stroke-opacity")), groups: chain.clone(), level, live, pen, word, dash: a.get("stroke-dasharray").map(|v| v.split([' ', ',']).filter_map(|x| x.trim_end_matches("px").parse::<f64>().ok()).filter(|x| *x >= 0.0).collect()).filter(|d: &Vec<f64>| d.iter().sum::<f64>() > 0.0).unwrap_or_default(), even: false })
                 }
                 Err(m) => self.fail("svg", place, m),
             }
@@ -1490,7 +1524,7 @@ impl Loader<'_> {
         parents.push(me);
         let kid = self.nodes.len();
         let label = format!("{} \"{}\"", self.nodes[me].label, short(&text));
-        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, join: None, depth: None, flight: None });
+        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None });
         self.texts.insert(kid, Draft { runs: vec![(0..text.len(), 0, 0)], text, spans: vec![Span { style, moves: vec![] }], stagger: vec![], split: false, count: None, fit: 0 });
         let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
         self.ids.push(leaf);
@@ -1536,8 +1570,12 @@ impl Loader<'_> {
         let moving = tag == "img" && e.value().attr("src").is_some_and(|s| s.to_ascii_lowercase().ends_with(".gif"));
         if tag == "img" && !moving {
             let src = e.value().attr("src").unwrap_or("");
-            let (p, t) = self.image(src, &label)?;
-            kind = Kind::Image(p, t);
+            kind = if src.to_ascii_lowercase().ends_with(".svg") || src.to_ascii_lowercase().ends_with(".svgz") {
+                Kind::Drawing(self.artwork(src, &label, &style)?)
+            } else {
+                let (p, t) = self.image(src, &label)?;
+                Kind::Image(p, t)
+            };
         }
         if tag == "video" || moving {
             kind = Kind::Clip(self.clip(e, &label, moving)?);
@@ -1606,7 +1644,7 @@ impl Loader<'_> {
                 None
             }
         };
-        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, join: e.value().attr("join").map(str::to_string), depth, flight: None });
+        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, head: matches!(tag, "h1" | "h2"), join: e.value().attr("join").map(str::to_string), depth, flight: None });
         if let Some(p) = e.value().attr("path") {
             let own = |k: &str| e.value().attr(k).map(str::to_string);
             self.flights.push((me, p.to_string(), at, [own("time"), own("ease"), own("arc")], e.value().attr("turn").is_some(), e.value().attr("loop").is_some()));
@@ -1625,7 +1663,7 @@ impl Loader<'_> {
             let d = self.draft(e, &inner, moves.clone(), &label, at);
             let kid = self.nodes.len();
             let label = format!("{label} \"{}\"", short(&d.text));
-            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, join: None, depth: None, flight: None });
+            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None });
             self.texts.insert(kid, d);
             let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
             self.ids.push(leaf);
@@ -2139,6 +2177,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     let src = crate::formula::repeat(&formula::tidy(src), &Names::new(), &mut 20_000_000)?;
     let src = crate::moves::expand(&src, &mut bad);
     let src = crate::parts::expand(&src, &mut bad, &mut 0, wide);
+    let src = crate::sets::expand(&src, &mut bad);
     let src = crate::things::expand(&src, &mut bad);
     let src = close_tags(&crate::icons::expand(&src));
     let dom = Html::parse_document(&src);
@@ -2451,7 +2490,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
             Err(m) => l.problems.push(Problem { error: true, code: "sound", text: format!("loud(), bass(), mid() and high() need the sound of the film: {m}"), place: "film".into(), time: None }),
         }
     }
-    let mut film = Film { w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, grain, clear };
+    let mut film = Film { w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, grain, clear, notes: vec![] };
     for i in 0..film.scenes.len() {
         for j in 0..film.scenes[i].nodes.len() {
             let Some(name) = film.scenes[i].nodes[j].join.clone() else { continue };
@@ -2501,6 +2540,9 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
                 film.cues.push(Cue { source: Source::Effect(name.into()), start: at, end: at + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false });
             }
         }
+    }
+    if l.problems.iter().all(|p| !p.error) {
+        film.notes = std::mem::take(&mut l.problems);
     }
     Ok((film, l.problems))
 }

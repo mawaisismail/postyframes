@@ -41,6 +41,8 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/sound.rs` | voice, music, effects |
 | `src/render.rs`, `src/h264.rs` | frames to video |
 | `src/mcp.rs`, `src/main.rs` | the MCP server and the commands |
+| `install.sh`, `install.ps1` | install the latest release |
+| `.claude-plugin/`, `tools/mcp.sh`, `server.json` | the Claude Code plugin, how it starts the MCP server, the entry for the MCP registry. Their version is the one in `Cargo.toml` |
 | `src/web.rs` | the engine in a browser |
 | `tests/cli.rs` | nearly all tests, run through the real program |
 | `GUIDE.md` | the manual that agents read before they write a film |
@@ -75,6 +77,8 @@ First the name and search words, then default colours (`$a`, `$b`, ... in the sh
 ## How your pull request is handled
 
 GitHub runs the tests on Linux, macOS and Windows. The maintainer reads every line, builds it, looks at the pictures and may add small fixes on top. Your commits stay yours. Only the maintainer merges.
+
+Every contributor whose pull request is merged is added to "Who built this" in `README.md`, with what they did, and named in the release notes.
 
 ## Safety, for you and for us
 

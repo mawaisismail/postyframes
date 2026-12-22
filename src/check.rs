@@ -18,6 +18,88 @@ pub struct Moment {
     pub look: u64,
     pub buried: Vec<(Id, Id)>,
     pub hidden: Vec<(Id, Id, f64)>,
+    pub crops: Vec<Crop>,
+}
+
+#[derive(Clone)]
+pub struct Crop {
+    id: Id,
+    by: Id,
+    lost: [f64; 4],
+    whole: bool,
+    sides: bool,
+    seen: f64,
+}
+
+fn crop(film: &Film, facts: &mut [Fact]) -> Vec<Crop> {
+    let mut out = vec![];
+    for i in 0..facts.len() {
+        let f = &facts[i];
+        let nodes = &film.scenes[f.scene].nodes;
+        let Kind::Text(x) = &nodes[f.node].kind else { continue };
+        if f.ink.is_empty() {
+            continue;
+        }
+        let boxes: Vec<(usize, Rect)> = nodes[f.node].parents.iter().chain([&f.node]).filter(|p| **p > 0 && nodes[**p].style.clip).filter_map(|p| facts.iter().find(|g| (g.scene, g.node) == (f.scene, *p)).map(|g| (*p, g.rect))).collect();
+        let Some(open) = boxes.iter().map(|b| b.1).reduce(|a, b| a.intersect(b)) else { continue };
+        let letter = x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale;
+        let parts = x.glyphs.iter().map(|g| (g.span, if x.split { g.part } else { 0 })).collect::<std::collections::HashSet<_>>().len();
+        let past = |l: &Rect, b: &Rect| [b.x0 - l.x0, l.x1 - b.x1, b.y0 - l.y0, l.y1 - b.y1].map(|v| v.max(0.0));
+        let all = f.tight.iter().map(|l| past(l, &open)).fold([0.0f64; 4], |a, b| std::array::from_fn(|k| a[k].max(b[k])));
+        let sides = all[0].max(all[1]) > letter * 0.3;
+        let short = f.tight.iter().any(|l| {
+            let p = past(l, &open);
+            p[2] + p[3] > l.height() * 0.25
+        });
+        let worst = |b: &Rect| f.tight.iter().flat_map(|l| past(l, b)).fold(0.0, f64::max);
+        let by = boxes.iter().max_by(|a, b| worst(&a.1).total_cmp(&worst(&b.1))).map_or(f.node, |b| b.0);
+        out.push(Crop { id: (f.scene, f.node), by: (f.scene, by), lost: all, whole: f.ink.len() >= x.glyphs.len().min(parts) && !sides && !short, sides, seen: f.opacity });
+        let cut = |all: &[Rect]| -> Vec<Rect> { all.iter().map(|r| r.intersect(open)).filter(|r| r.width() > 1.0 && r.height() > 1.0).collect() };
+        let (ink, tight) = (cut(&f.ink), cut(&f.tight));
+        (facts[i].ink, facts[i].tight) = (ink, tight);
+    }
+    out
+}
+
+fn cropped(film: &Film, all: &[Moment]) -> (std::collections::HashSet<Id>, Vec<Problem>) {
+    let step = 1.0 / film.fps as f64;
+    let mut held: BTreeMap<Id, (usize, usize, f64, f64, Option<Crop>)> = BTreeMap::new();
+    for (i, m) in all.iter().enumerate() {
+        for c in m.crops.iter().filter(|c| c.seen >= 0.5) {
+            let e = held.entry(c.id).or_insert((0, 0, m.t, m.t, None));
+            if c.whole {
+                e.0 += 1;
+                continue;
+            }
+            let calm = all.get(i + 1).and_then(|n| n.crops.iter().find(|d| d.id == c.id)).is_some_and(|d| c.lost.iter().zip(&d.lost).all(|(a, b)| (a - b).abs() < 0.8));
+            if calm {
+                (e.2, e.3) = (if e.1 == 0 { m.t } else { e.2 }, m.t + step);
+                e.1 += 1;
+                e.4 = Some(c.clone());
+            }
+        }
+    }
+    let mut out = vec![];
+    for (id, (whole, cut, from, to, worst)) in &held {
+        let nodes = &film.scenes[id.0].nodes;
+        let n = &nodes[id.1];
+        let (Some(c), Kind::Text(x)) = (worst, &n.kind) else { continue };
+        if n.quiet || *whole as f64 * step >= 0.3 || (*cut as f64 * step) < 0.4 {
+            continue;
+        }
+        let size = |x: &crate::film::Text| x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max);
+        let own = size(x);
+        let alike = held.keys().filter(|k| k.0 == id.0 && matches!(&nodes[k.1].kind, Kind::Text(y) if (size(y) - own).abs() < own * 0.02)).count();
+        let head = n.head || n.parents.iter().any(|p| nodes[*p].head) || own >= film.w.min(film.h) as f64 * 0.065 && alike < 3;
+        if !head && !c.sides && alike > 2 {
+            continue;
+        }
+        let most = c.lost.iter().copied().fold(0.0, f64::max);
+        let by = if c.by == *id { "its own box".to_string() } else { nodes[c.by.1].label.clone() };
+        let text = format!("{} is cut by {by} (overflow: hidden) by {most:.0} px and is never whole, so it can't be read. Make the text smaller or the box bigger, or move it in{}", n.label, if head { "" } else { ". Leave it if it is only decoration" });
+        out.push(Problem { error: head, code: "cut-text", text, place: film.scenes[id.0].id.clone(), time: Some((*from, *to)) });
+    }
+    (held.into_keys().collect(), out)
 }
 
 pub fn moments(film: &Film) -> Vec<Moment> {
@@ -26,12 +108,13 @@ pub fn moments(film: &Film) -> Vec<Moment> {
         .into_par_iter()
         .map(|f| {
             let t = f as f64 / film.fps as f64;
-            let s = shot(film, t);
+            let mut s = shot(film, t);
+            let crops = crop(film, &mut s.facts);
             let i = film.scenes.iter().rposition(|s| t >= s.start - 1e-9).unwrap_or(0);
             let mixing = t < film.scenes[i].start + film.scenes[i].over;
             let buried = s.facts.iter().filter_map(|f| f.buried.and_then(|b| s.facts.get(b)).map(|g| ((f.scene, f.node), (g.scene, g.node)))).collect();
             let hidden = s.facts.iter().filter_map(|f| f.hidden.and_then(|(b, p)| s.facts.get(b).map(|g| ((f.scene, f.node), (g.scene, g.node), p)))).collect();
-            Moment { t, mixing, lens: s.lens.is_some(), look: crate::draw::fingerprint(&s.ops), buried, hidden, facts: s.facts.into_iter().filter(|f| f.buried.is_none()).collect() }
+            Moment { t, mixing, lens: s.lens.is_some(), look: crate::draw::fingerprint(&s.ops), buried, hidden, crops, facts: s.facts.into_iter().filter(|f| f.buried.is_none()).collect() }
         })
         .collect()
 }
@@ -117,14 +200,25 @@ pub fn check(film: &Film) -> Vec<Problem> {
     let (w, h) = (film.w as f64, film.h as f64);
     let node = |id: Id| &film.scenes[id.0].nodes[id.1];
     let name = |id: Id| node(id).label.clone();
-    let mut out: Vec<Problem> = vec![];
+    let mut out: Vec<Problem> = film.notes.clone();
     let mut hits: BTreeMap<(u8, Id, Id), Seen> = BTreeMap::new();
+    let (inside, cuts) = cropped(film, &all);
+    out.extend(cuts);
     let mut shown: BTreeMap<Id, (f64, f64, f64, f64, usize)> = BTreeMap::new();
     let mut rests: BTreeMap<Id, Vec<f64>> = BTreeMap::new();
     let mut hit = |kind: u8, a: Id, b: Id, t: f64, size: f64| {
         let e = hits.entry((kind, a, b)).or_insert(Seen { from: t, to: t, frames: 0, size: 0.0 });
         (e.to, e.frames, e.size) = (t + step, e.frames + 1, e.size.max(size));
     };
+    let mut faint: BTreeMap<Id, (f64, f64)> = BTreeMap::new();
+    for m in &all {
+        for f in m.facts.iter().filter(|f| f.opacity < 0.5 && f.opacity >= 0.01 && f.ink.iter().any(|r| area(r.intersect(Rect::new(0.0, 0.0, w, h))) > 1.0)) {
+            let e = faint.entry((f.scene, f.node)).or_insert((0.0, m.t));
+            if f.opacity > e.0 + 1e-6 {
+                *e = (f.opacity, m.t);
+            }
+        }
+    }
     for (i, m) in all.iter().enumerate() {
         let next = all.get(i + 1);
         if m.lens && !m.mixing {
@@ -422,10 +516,12 @@ pub fn check(film: &Film) -> Vec<Problem> {
                 }
             }
         }
-        if let Some(n) = s.nodes.iter().enumerate().find(|(j, n)| matches!(n.kind, Kind::Text(_)) && !n.quiet && !shown.contains_key(&(i, *j)) && !s.nodes.iter().enumerate().any(|(k, o)| k != *j && o.label == n.label && shown.contains_key(&(i, k)))) {
+        if let Some(n) = s.nodes.iter().enumerate().find(|(j, n)| matches!(n.kind, Kind::Text(_)) && !n.quiet && !shown.contains_key(&(i, *j)) && !inside.contains(&(i, *j)) && !s.nodes.iter().enumerate().any(|(k, o)| k != *j && o.label == n.label && shown.contains_key(&(i, k)))) {
             let over = all.iter().flat_map(|m| &m.buried).find(|b| b.0 == (i, n.0)).map(|b| b.1);
             let (code, text) = over.map_or_else(|| ("never-seen", format!("{} is never visible", n.1.label)), |b| ("covered", format!("{} is never visible, because {} covers it", n.1.label, name(b))));
-            out.push(Problem { error: true, code, text, place: s.id.clone(), time: None });
+            let dim = faint.get(&(i, n.0));
+            let (code, text) = dim.map_or((code, text), |(o, t)| ("too-faint", format!("{} is on screen but too faint to read: its opacity is never above {:.2} (at {t:.1} s), and words need at least 0.50. Raise the opacity in its style or animation, and of what holds it. If it is only decoration, add the word decorative to its tag", n.1.label, (o * 100.0).floor() / 100.0)));
+            out.push(Problem { error: true, code, text, place: s.id.clone(), time: dim.map(|d| (d.1, d.1)) });
         }
     }
     let first = all.iter().find(|m| m.facts.iter().any(|f| f.node > 0 && f.opacity > 0.5 && (!f.ink.is_empty() || matches!(node((f.scene, f.node)).kind, Kind::Image(..) | Kind::Clip(_) | Kind::Lottie(_) | Kind::Drawing(_)) || !node((f.scene, f.node)).style.fills.is_empty())));
@@ -441,6 +537,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
             _ => vec![f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(f.rect)],
         }
     };
+    let staged = |m: &Moment| m.facts.iter().any(|f| f.opacity > 0.3 && !f.props.is_empty() && f.drawn.iter().any(|r| area(*r) >= w * h * 0.8));
     let dark = all.iter().take_while(|m| !m.facts.iter().any(visible)).count() as f64 / film.fps as f64;
     if film.dur > 3.0 && dark > 0.0 {
         out.push(Problem { error: false, code: "frame-zero", text: "the very first frame is empty. It is the cover people see before the film plays: have the main thing there at 0 s, large (no entrance on it, or start the entrance already half done with a negative delay). Words come when the brief says: do not move them earlier for this".into(), place: film.scenes[0].id.clone(), time: Some((0.0, 0.03)) });
@@ -464,7 +561,8 @@ pub fn check(film: &Film) -> Vec<Problem> {
         let (mut words, mut picture) = (0.0, 0.0);
         for f in m.facts.iter().filter(|f| visible(f)) {
             let sum: f64 = parts(f).iter().map(|r| area(r.intersect(full))).filter(|a| *a < w * h * 0.8).sum();
-            if f.ink.is_empty() { picture += sum } else { words += sum }
+            let props = f.props.iter().map(|p| area(p.2)).filter(|a| *a < w * h * 0.8).fold(0.0, f64::max);
+            if f.ink.is_empty() { picture += sum.max(props) } else { words += sum }
         }
         let place = film.scenes[0].id.clone();
         let text = match (words > w * h * 0.004, picture > w * h * 0.02) {
@@ -558,10 +656,18 @@ pub fn check(film: &Film) -> Vec<Problem> {
             out.push(Problem { error: false, code: "words-over-3d", text: format!("{} sits over the 3D object {who} ({:.0}% of its letters) for {:.1} s. Words on a shiny or busy object are hard to read and look unfinished: give them clear space beside or above it. <shot clear=\"top 30%\"/> places the camera so that part stays free. Keep the scene's colours as the brief asks: do not darken or tint the whole scene to make words readable", node(id).label, share * 100.0, n as f64 / film.fps as f64), place: film.scenes[id.0].id.clone(), time: Some((a, b)) });
         }
     }
+    out.extend(crate::lens::problems(film));
+    let whole: Vec<(Id, usize)> = cut3d.keys().copied().collect();
     for ((id, i), (n, a, b, share, r)) in cut3d {
         let Kind::Clip(crate::clip::Clip { spots: Some(s), .. }) = &node(id).kind else { continue };
+        if whole.iter().any(|(o, k)| *o == id && *k != i && s.names[i].0.strip_prefix(s.names[*k].0.as_str()).is_some_and(|r| r.starts_with('-'))) {
+            continue;
+        }
         if n as f64 / film.fps as f64 >= 1.0 {
             let sides: Vec<&str> = [(r.x0 < 0.0, "left"), (r.x1 > w, "right"), (r.y0 < 0.0, "top"), (r.y1 > h, "bottom")].iter().filter(|x| x.0).map(|x| x.1).collect();
+            if sides.is_empty() {
+                continue;
+            }
             out.push(Problem { error: false, code: "cut-3d", text: format!("{} is cut off by the {} edge for {:.1} s (at worst only {:.0}% of it shows). <shot on=\"{}\"/> keeps it whole in the picture", s.names[i].0, sides.join(" and "), n as f64 / film.fps as f64, share * 100.0, s.names[i].0), place: film.scenes[id.0].id.clone(), time: Some((a, b)) });
         }
     }
@@ -605,7 +711,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
     let mut hollow: Option<(f64, f64)> = None;
     let mut hangs: Option<(f64, f64, bool)> = None;
     for m in all.iter().map(Some).chain([None]) {
-        let (gap, tilt) = m.filter(|m| !m.mixing && h > w * 1.2).map_or((0.0, 0.0), |m| {
+        let (gap, tilt) = m.filter(|m| !m.mixing && h > w * 1.2 && !staged(m)).map_or((0.0, 0.0), |m| {
             let full = Rect::new(0.0, 0.0, w, h);
             let rects: Vec<Rect> = m.facts.iter().filter(|f| visible(f)).flat_map(|f| parts(f)).map(|r| r.intersect(full)).filter(|r| area(*r) > 0.0 && area(*r) < w * h * 0.8).collect();
             let n = 48usize;
@@ -660,6 +766,9 @@ pub fn check(film: &Film) -> Vec<Problem> {
         let full = Rect::new(0.0, 0.0, w, h);
         let mut best: (f64, f64, f64) = (0.0, 0.0, 0.0);
         for m in all.iter().filter(|m| !m.mixing) {
+            if staged(m) && m.facts.iter().any(|f| f.scene == i) {
+                best.0 = 1.0;
+            }
             let used = m.facts.iter().filter(|f| f.scene == i && visible(f)).flat_map(|f| parts(f)).map(|r| r.intersect(full)).filter(|r| area(*r) > 0.0 && area(*r) < w * h * 0.8).reduce(|a, b| a.union(b));
             if let Some(r) = used {
                 let k = (r.height() / h).min(1.0).max(if w > h * 1.2 { r.width() / w * 0.7 } else { 0.0 });
@@ -695,7 +804,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
         }
     }
     for (i, s) in film.scenes.iter().enumerate() {
-        let big = |f: &&Fact| f.scene == i && f.opacity > 0.5 && matches!(node((f.scene, f.node)).kind, Kind::Drawing(_) | Kind::Lottie(_) | Kind::Clip(_)) && !node((f.scene, f.node)).quiet && area(f.rect) > w * h * 0.1;
+        let big = |f: &&Fact| f.scene == i && f.opacity > 0.5 && match &node((f.scene, f.node)).kind { Kind::Drawing(d) => !d.photo, Kind::Lottie(_) | Kind::Clip(_) => true, _ => false } && !node((f.scene, f.node)).quiet && area(f.rect) > w * h * 0.1;
         let mut still: Option<(usize, f64, f64)> = None;
         let mut worst: Option<(usize, f64, f64)> = None;
         for p in all.windows(2) {
@@ -750,7 +859,8 @@ pub fn check(film: &Film) -> Vec<Problem> {
     for pair in film.scenes.windows(2) {
         let (a, b) = (&pair[0], &pair[1]);
         let ground = |s: &crate::film::Scene| s.nodes.first().map(|n| n.style.fills.clone()).unwrap_or_default();
-        if matches!(b.enter, crate::film::Enter::Cut) && ground(a) != ground(b) && b.dur > 0.5 {
+        let carried = b.nodes.iter().filter_map(|n| n.join.as_ref()).any(|j| a.nodes.iter().any(|n| n.join.as_ref() == Some(j)));
+        if matches!(b.enter, crate::film::Enter::Cut) && ground(a) != ground(b) && b.dur > 0.5 && !carried {
             out.push(Problem { error: false, code: "hard-cut", text: format!("scene \"{}\" jumps in on a new background with a plain cut. Let it come out of the picture: enter=\"open #thing 0.6s\" (a circle grows from it), or wipe, push or zoom", b.id), place: b.id.clone(), time: Some((b.start, b.start)) });
         }
     }
@@ -796,7 +906,8 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
             || Canvas::new(film),
             |c, (ms, (ids, words))| {
                 let t = *ms as f64 / 1000.0;
-                let s = shot(film, t);
+                let mut s = shot(film, t);
+                crop(film, &mut s.facts);
                 let px = c.draw(&s.ops, false).to_vec();
                 let mut out = vec![];
                 for (id, piece) in words {

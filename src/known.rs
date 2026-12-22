@@ -1,0 +1,351 @@
+use scraper::ElementRef;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Want {
+    Live,
+    Plain,
+    Number,
+    Whole,
+    Three,
+    Size,
+    Time,
+    Flag,
+    Off,
+    Colour,
+    Mixed,
+    Free,
+}
+
+use Want::*;
+
+type Row = (&'static str, Want);
+
+const ALWAYS: [&str; 5] = ["id", "class", "style", "at", "title"];
+const PAGE: [&str; 18] = ["until", "sound", "depth", "decorative", "join", "path", "time", "ease", "arc", "turn", "loop", "motion", "split", "stagger", "volume", "enter", "hidden", "lang"];
+const AIR: [Row; 8] = [("sun", Live), ("sunlight", Colour), ("sky", Colour), ("ground", Colour), ("background", Colour), ("haze", Live), ("spot", Live), ("stars", Live)];
+const WORLD: [Row; 7] = [("light", Free), ("camera", Live), ("look", Live), ("fov", Live), ("orbit", Plain), ("shadows", Off), ("aa", Plain)];
+const PLACED: [Row; 6] = [("pos", Live), ("turn", Live), ("scale", Live), ("opacity", Live), ("from", Time), ("to", Time)];
+const LOOKS: [Row; 15] = [("color", Mixed), ("shine", Plain), ("metal", Plain), ("texture", Free), ("surface", Free), ("grain", Plain), ("snow", Plain), ("glow", Flag), ("light", Off), ("shadow", Off), ("flat", Flag), ("soft", Flag), ("sway", Live), ("oneside", Flag), ("mirror", Flag)];
+const GROUP: [Row; 3] = [("float", Flag), ("shadow", Off), ("scenery", Flag)];
+const LIGHT: [Row; 8] = [("pos", Live), ("color", Colour), ("power", Live), ("reach", Live), ("to", Live), ("cone", Live), ("beam", Live), ("from", Time)];
+const MODEL: [Row; 3] = [("src", Free), ("play", Free), ("speed", Live)];
+const TEXT: [Row; 5] = [("size", Plain), ("depth", Plain), ("edge", Colour), ("font", Free), ("weight", Number)];
+const FLAME: [Row; 2] = [("size", Plain), ("power", Live)];
+const PARTICLES: [Row; 8] = [("rate", Plain), ("life", Plain), ("speed", Three), ("spread", Plain), ("size", Plain), ("grow", Plain), ("gravity", Plain), ("seed", Plain)];
+const SHOT: [Row; 12] = [("on", Free), ("move", Free), ("by", Plain), ("over", Plain), ("at", Plain), ("time", Plain), ("angle", Live), ("height", Live), ("clear", Free), ("fill", Plain), ("push", Plain), ("still", Flag)];
+const MOOD: [Row; 3] = [("at", Plain), ("over", Plain), ("light", Free)];
+const SKIN: [Row; 2] = [("width", Whole), ("height", Whole)];
+pub const THING: [&str; 10] = ["name", "id", "colors", "pos", "turn", "scale", "opacity", "from", "to", "float"];
+const READY: [Row; 3] = [("name", Free), ("colors", Free), ("float", Flag)];
+const MESH: [Row; 2] = [("shape", Free), ("size", Size)];
+const SHAPED: [(Row, &str); 32] = [
+    (("round", Plain), "box sweep"),
+    (("tube", Number), "torus pipe"),
+    (("arc", Plain), "torus"),
+    (("detail", Whole), "sphere cylinder cone capsule torus lathe pipe mountain"),
+    (("profile", Free), "lathe"),
+    (("path", Free), "pipe"),
+    (("sharp", Flag), "pipe"),
+    (("bend", Live), "leaf"),
+    (("d", Free), "cut"),
+    (("wave", Live), "flag"),
+    (("wind", Plain), "flag sea"),
+    (("length", Plain), "sea plane"),
+    (("shore", Flag), "sea plane"),
+    (("seed", Number), "mountain grass flowers ferns stones leaves fir hills woods panes curtain sweep"),
+    (("tones", Free), "grass flowers ferns stones leaves fir hills woods panes curtain sweep"),
+    (("n", Plain), "grass flowers ferns stones leaves fir hills woods curtain"),
+    (("clear", Plain), "grass flowers ferns stones"),
+    (("wide", Plain), "grass flowers leaves"),
+    (("blobs", Plain), "leaves"),
+    (("island", Flag), "hills woods"),
+    (("tall", Plain), "woods"),
+    (("patch", Plain), "woods"),
+    (("leafs", Plain), "woods"),
+    (("of", Free), "woods"),
+    (("cols", Plain), "panes"),
+    (("rows", Plain), "panes"),
+    (("part", Plain), "panes"),
+    (("bond", Flag), "panes"),
+    (("gap", Plain), "panes"),
+    (("bars", Plain), "panes"),
+    (("snow", Plain), "mountain"),
+    (("grain", Plain), "mountain"),
+];
+
+const MEANT: [(&str, &str); 46] = [
+    ("color", "colors"),
+    ("colors", "color"),
+    ("colour", "color"),
+    ("colour", "colors"),
+    ("colours", "colors"),
+    ("colours", "color"),
+    ("tones", "color"),
+    ("fill", "color"),
+    ("tint", "color"),
+    ("rotate", "turn"),
+    ("rotation", "turn"),
+    ("rot", "turn"),
+    ("spin", "turn"),
+    ("angle", "turn"),
+    ("position", "pos"),
+    ("translate", "pos"),
+    ("size", "scale"),
+    ("width", "size"),
+    ("height", "size"),
+    ("radius", "size"),
+    ("depth", "size"),
+    ("alpha", "opacity"),
+    ("fade", "opacity"),
+    ("until", "to"),
+    ("end", "to"),
+    ("start", "from"),
+    ("delay", "at"),
+    ("duration", "time"),
+    ("duration", "over"),
+    ("time", "over"),
+    ("metalness", "metal"),
+    ("metallic", "metal"),
+    ("gloss", "shine"),
+    ("roughness", "shine"),
+    ("emissive", "glow"),
+    ("material", "surface"),
+    ("intensity", "power"),
+    ("brightness", "power"),
+    ("opacity", "power"),
+    ("distance", "reach"),
+    ("range", "reach"),
+    ("target", "to"),
+    ("target", "look"),
+    ("target", "on"),
+    ("zoom", "push"),
+    ("src", "texture"),
+];
+
+const PLACES: [&str; 11] = crate::scenery::SHAPES;
+
+fn rows(tag: &str) -> Vec<Row> {
+    let looks = |skip: &[&str]| LOOKS.iter().filter(|r| !skip.contains(&r.0)).copied().collect::<Vec<Row>>();
+    match tag {
+        "world" => [&WORLD[..], &AIR[..]].concat(),
+        "mood" => [&MOOD[..], &AIR[..]].concat(),
+        "group" => [&PLACED[..], &GROUP[..]].concat(),
+        "thing" => [&READY[..], &PLACED[..]].concat(),
+        "light" => LIGHT.to_vec(),
+        "shot" => SHOT.to_vec(),
+        "skin" => SKIN.to_vec(),
+        "mesh" => [&MESH[..], &PLACED[..], &looks(&[])[..]].concat(),
+        "model" => [&MODEL[..], &PLACED[..], &looks(&["light"])[..]].concat(),
+        "text" => [&TEXT[..], &PLACED[..], &looks(&["light"])[..]].concat(),
+        "flame" => [&FLAME[..], &PLACED[..], &looks(&["shine", "metal", "shadow"])[..]].concat(),
+        "particles" => [&PARTICLES[..], &PLACED.iter().filter(|r| r.0 != "turn").copied().collect::<Vec<Row>>()[..], &looks(&["light", "shadow", "flat", "sway"])[..]].concat(),
+        _ => vec![],
+    }
+}
+
+fn free(name: &str) -> bool {
+    ALWAYS.contains(&name) || name.starts_with("data-") || name.starts_with("aria-")
+}
+
+fn steps(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut old: Vec<usize> = (0..=b.len()).collect();
+    let mut older = old.clone();
+    for i in 0..a.len() {
+        let mut row = vec![i + 1];
+        for j in 0..b.len() {
+            let swapped = i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j];
+            let best = (old[j] + (a[i] != b[j]) as usize).min(old[j + 1] + 1).min(row[j] + 1);
+            row.push(if swapped { best.min(older[j - 1] + 1) } else { best });
+        }
+        older = std::mem::replace(&mut old, row);
+    }
+    old[b.len()]
+}
+
+pub fn closest<'a>(name: &str, known: &[&'a str]) -> Option<&'a str> {
+    let meant = || MEANT.iter().filter(|m| m.0 == name).find_map(|m| known.iter().find(|k| **k == m.1)).copied();
+    let near = known.iter().map(|k| (steps(name, k), *k)).min_by_key(|k| k.0).filter(|k| k.0 <= if name.chars().count() < 4 { 1 } else { 2 }).map(|k| k.1);
+    let slip = || MEANT.iter().filter(|m| m.0.len() > 4 && steps(name, m.0) <= 2).find_map(|m| known.iter().find(|k| **k == m.1)).copied();
+    near.filter(|k| steps(name, k) <= 1).or_else(meant).or(near).or_else(slip)
+}
+
+pub fn unknown(place: &str, name: &str, known: &[&str]) -> String {
+    let help = closest(name, known).map_or(String::new(), |k| format!(" The closest one that works is {k}."));
+    format!("{place} has no {name}=, so it does nothing here.{help} It takes {}", known.join(", "))
+}
+
+fn words(v: &str) -> Vec<String> {
+    let (mut out, mut deep) = (vec![String::new()], 0);
+    for c in v.chars() {
+        deep += (c == '{') as i32 - (c == '}') as i32;
+        if c.is_whitespace() && deep == 0 {
+            out.push(String::new());
+        } else if let Some(w) = out.last_mut() {
+            w.push(c);
+        }
+    }
+    out.retain(|w| !w.is_empty());
+    out
+}
+
+fn wrong(tag: &str, name: &str, want: Want, v: &str) -> Option<String> {
+    let live = v.contains('{');
+    let number = |v: &str| v.trim().parse::<f32>().is_ok_and(f32::is_finite);
+    let said = v.trim().to_ascii_lowercase();
+    match want {
+        Live | Mixed => None,
+        Plain | Number | Whole if live => Some(format!("{name}=\"{v}\": {name} takes a plain number, not a formula{}", instead(tag, name))),
+        Number if !number(v) => Some(format!("{name}=\"{v}\" is not a number")),
+        Whole if v.trim().trim_end_matches("px").parse::<u32>().is_err() => Some(format!("{name}=\"{v}\" is not a whole number, like {name}=\"{}\"", if name == "detail" { "48" } else { "1024" })),
+        Three if live => Some(format!("{name}=\"{v}\": {name} takes three plain numbers, not a formula")),
+        Three if words(v).len() != 3 || !words(v).iter().all(|w| number(w)) => Some(format!("{name}=\"{v}\" is where the particles fly, three plain numbers in units a second, like speed=\"0 1.5 0\"")),
+        Size => words(v).iter().find(|w| !w.starts_with('{') && !number(w)).map(|w| format!("size=\"{v}\": \"{w}\" is not a number or a {{formula}}")),
+        Time if live => Some(format!("{name}=\"{v}\": {name} takes a plain time, like {name}=\"2s\". To show it by a formula use opacity=\"{{t > 2 ? 1 : 0}}\"")),
+        Time if !number(v.trim().trim_end_matches('s')) => Some(format!("{name}=\"{v}\" is not a time in seconds, like {name}=\"1.5s\"")),
+        Flag if live => Some(format!("{name}=\"{v}\": {name} takes no formula. It is on when it is written and off when it is left out")),
+        Flag if ["false", "off", "no", "none", "0"].contains(&said.as_str()) => Some(format!("{name}=\"{v}\" still switches {name} on. Leave {name} out to switch it off")),
+        Off if !["off", "on", "true", ""].contains(&said.as_str()) => Some(format!("{name}=\"{v}\": {name} takes only {name}=\"off\"{}", if live { ", not a formula" } else { "" })),
+        Colour if live => Some(format!("{name}=\"{v}\": {name} takes a plain colour, not a formula{}", instead(tag, name))),
+        Free if live => Some(format!("{name}=\"{v}\": {name} takes no formula")),
+        _ => None,
+    }
+}
+
+fn instead(tag: &str, name: &str) -> &'static str {
+    match (tag, name) {
+        ("world" | "mood", _) => ". For light that changes use <mood at=\"3s\" over=\"2s\" light=\"golden\"/>, or give a <mood> only this attribute",
+        ("light", "color") => ". To change it, let the power of one <light> fall while another rises",
+        ("text" | "flame" | "particles", "size") => ". To grow or shrink it use scale=\"{…}\"",
+        (_, "tube" | "round" | "depth") => ". To grow or shrink the object use scale=\"{…}\"",
+        ("shot", "push" | "fill") => ". For a move of the camera use push=\"1.2\", or angle and height, which take formulas",
+        _ => "",
+    }
+}
+
+pub struct Said {
+    pub error: bool,
+    pub text: String,
+}
+
+fn look(tag: &str, place: &str, attrs: &[(&str, &str)], out: &mut Vec<Said>) {
+    let own = |k: &str| attrs.iter().find(|a| a.0 == k).map(|a| a.1);
+    let shape = own("shape").unwrap_or("box");
+    let mut rows = rows(tag);
+    let ready = PLACES.contains(&shape);
+    if tag == "mesh" {
+        rows.retain(|r| !SHAPED.iter().any(|s| s.0.0 == r.0 && s.1.split(' ').any(|k| k == shape)));
+        rows.extend(SHAPED.iter().filter(|s| s.1.split(' ').any(|k| k == shape)).map(|s| s.0));
+        if ready {
+            rows.iter_mut().filter(|r| r.0 == "color").for_each(|r| r.1 = Colour);
+        }
+    }
+    let mut say = |error: bool, text: String| out.push(Said { error, text: if text.starts_with(place) { text } else { format!("{place} {text}") } });
+    for &(name, v) in attrs {
+        let row = rows.iter().find(|r| r.0 == name);
+        if let Some(row) = row {
+            if let Some(m) = wrong(tag, name, row.1, v) {
+                say(true, m);
+                continue;
+            }
+            if row.1 == Flag && v.trim().parse::<f32>().is_ok_and(|k| k != 1.0) {
+                say(false, format!("{name}=\"{v}\": the number does nothing, {name} is only on or off"));
+            }
+            continue;
+        }
+        if free(name) || (tag == "world" && PAGE.contains(&name)) {
+            continue;
+        }
+        if tag == "world" && (name == "width" || name == "height") {
+            say(false, format!("{name}=\"{v}\" does nothing. Give the size in style, like style=\"position: absolute; inset: 0px\""));
+            continue;
+        }
+        if let Some(s) = SHAPED.iter().find(|s| tag == "mesh" && s.0.0 == name) {
+            say(false, format!("{name}=\"{v}\" does nothing on shape=\"{shape}\". It works on {}", s.1.replace(' ', ", ")));
+            continue;
+        }
+        let known: Vec<&str> = rows.iter().map(|r| r.0).filter(|k| *k != "scenery").collect();
+        say(true, unknown(place, name, &known));
+    }
+    match tag {
+        "world" => {}
+        "light" => {
+            if let Some(v) = own("to").filter(|v| words(v).len() != 3) {
+                say(true, format!("to=\"{v}\": on a <light>, to is the point it shines at, three numbers like to=\"0 0 0\". To switch it off after a time use power=\"{{t < 2 ? 1 : 0}}\""));
+            }
+        }
+        "mesh" | "model" | "text" | "flame" | "particles" => {
+            for k in ["grain", "snow"] {
+                if own(k).is_some() && own("surface").is_none_or(|s| s == "water") && shape != "mountain" {
+                    say(false, format!("{k} does nothing without a surface, like surface=\"stone\""));
+                }
+            }
+            if tag == "mesh" && own("light").is_some() && own("glow").is_none() {
+                say(false, "light does nothing without glow".to_string());
+            }
+            if let Some(k) = ["length", "shore"].iter().find(|k| shape == "plane" && own(k).is_some() && own("surface") != Some("water")) {
+                say(false, format!("{k} does nothing on a plane without surface=\"water\""));
+            }
+            if ready && own("clear").is_some_and(|v| v.trim() != "0") && own("pos").is_some_and(|v| v.contains('{')) {
+                say(true, "clear keeps the middle of the world free and needs a plain pos. Put the formula on a <group> around it".to_string());
+            }
+            if let Some(v) = own("of").filter(|v| !["round", "fir"].contains(v) && !v.contains('{')) {
+                say(true, format!("of=\"{v}\" is the kind of trees: round or fir"));
+            }
+            if let Some(v) = own("detail").and_then(|v| v.trim().parse::<u32>().ok()).filter(|v| !(8..=256).contains(v)) {
+                say(false, format!("detail=\"{v}\" is drawn as {}: detail goes from 8 to 256", v.clamp(8, 256)));
+            }
+            let size = own("size").filter(|v| !v.contains('{')).map(words).unwrap_or_default();
+            if tag == "mesh" && shape == "pipe" && own("size").is_some_and(|v| !v.contains('{')) {
+                say(false, "size does nothing on a pipe. Its size comes from path and tube; use scale to make it larger".to_string());
+            }
+            if tag == "mesh" && shape == "lathe" && size.iter().any(|v| v.parse::<f32>().ok() != size[0].parse::<f32>().ok()) {
+                say(false, format!("size=\"{}\": a lathe takes only the first number. Use scale=\"1 2 1\" to stretch it", size.join(" ")));
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn ready(tag: &str, name: &str, own: &[&str], joints: &[&str], attrs: &str) -> Vec<String> {
+    let mut given: Vec<(&str, &str)> = crate::parts::attrs(attrs).into_iter().collect();
+    given.sort_unstable();
+    let place = format!("<{tag} name=\"{name}\">");
+    let table = rows("thing");
+    let known: Vec<&str> = joints.iter().chain(own).copied().collect();
+    given
+        .into_iter()
+        .filter(|(k, _)| *k != "/" && !free(k) && !joints.contains(k))
+        .filter_map(|(k, v)| match table.iter().find(|r| r.0 == k && own.contains(&k)) {
+            Some(r) => wrong(tag, k, r.1, v).map(|m| format!("{place} {m}")),
+            None if own.contains(&k) => None,
+            None if k.contains('=') => Some(format!("{place} {k}: a value needs quotes, like scale=\"2\"")),
+            None => Some(unknown(&place, k, &known)),
+        })
+        .collect()
+}
+
+pub fn world(e: ElementRef) -> Vec<Said> {
+    let mut out = vec![];
+    let up = |x: ElementRef, name: &str| x.ancestors().filter_map(ElementRef::wrap).any(|a| a.value().name() == name);
+    for x in e.descendants().filter_map(ElementRef::wrap).filter(|x| !up(*x, "skin")) {
+        let tag = x.value().name();
+        if rows(tag).is_empty() {
+            continue;
+        }
+        let attrs: Vec<(&str, &str)> = x.value().attrs().collect();
+        let place = match (x.value().id(), tag, x.value().attr("shape")) {
+            (Some(id), _, _) => format!("<{tag} id=\"{id}\">"),
+            (None, "mesh", Some(s)) => format!("<mesh shape=\"{s}\">"),
+            _ => format!("<{tag}>"),
+        };
+        look(tag, &place, &attrs, &mut out);
+    }
+    if e.descendants().filter_map(ElementRef::wrap).any(|x| x.value().name() == "shot" && !up(x, "skin")) {
+        let idle: Vec<&str> = ["camera", "look", "orbit"].into_iter().filter(|k| e.value().attr(k).is_some()).collect();
+        if !idle.is_empty() {
+            out.push(Said { error: false, text: format!("<world> {} nothing when there is a <shot>: the <shot> places the camera", if idle.len() == 1 { format!("{} does", idle[0]) } else { format!("{} do", idle.join(" and ")) }) });
+        }
+    }
+    out
+}

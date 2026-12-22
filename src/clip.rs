@@ -23,6 +23,9 @@ pub struct Spots {
     pub names: Vec<(String, bool)>,
     pub at: Vec<Vec<[f32; 4]>>,
     pub eye: Vec<[f32; 7]>,
+    pub lead: Option<usize>,
+    pub effort: Vec<f32>,
+    pub stir: f32,
     pub draw: Arc<Draw>,
 }
 

@@ -75,11 +75,13 @@ impl Solid {
     }
 }
 
-fn solid(name: &str, attrs: &str) -> Result<String, String> {
+fn solid(name: &str, attrs: &str, bad: &mut Vec<(String, String)>) -> Result<String, String> {
     let Some(s) = solids().into_iter().find(|s| s.name == name) else {
         let near: Vec<&str> = find_solids(name).iter().map(|s| s.name).collect();
         return Err(format!("\"{name}\" is not a 3D object of the library. {}`postyframes things 3d` lists all of them", if near.is_empty() { String::new() } else { format!("Close: {}. ", near.join(", ")) }));
     };
+    let joints: Vec<&str> = s.joints.iter().map(|j| j.0).collect();
+    bad.extend(crate::known::ready("thing", name, &crate::known::THING, &joints, attrs).into_iter().map(|m| ("<thing>".to_string(), m)));
     let given: Vec<&str> = value(attrs, "colors").unwrap_or("").split_whitespace().collect();
     let mut body = s.body.to_string();
     for (i, key) in ["$a", "$b", "$c", "$d"].iter().enumerate() {
@@ -93,13 +95,15 @@ fn solid(name: &str, attrs: &str) -> Result<String, String> {
     }
     if let Some(id) = value(attrs, "id") {
         body = body.replace("id=\"", &format!("id=\"{id}-"));
+    } else {
+        body = body.replace(" id=\"", " data-part=\"");
     }
     let kept: String = ["id", "pos", "turn", "scale", "opacity", "from", "to", "float"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((*k == "float" && attrs.split_whitespace().any(|w| w == "float")).then(|| " float".to_string()))).collect();
     let body = crate::formula::repeat(&body, &crate::formula::Names::new(), &mut 200_000)?;
     Ok(format!("<group{kept}>{body}</group>"))
 }
 
-fn list(all: &'static str) -> Vec<(&'static str, &'static str, &'static str)> {
+pub fn list(all: &'static str) -> Vec<(&'static str, &'static str, &'static str)> {
     all.split("\n= ")
         .filter_map(|block| {
             let block = block.strip_prefix("= ").unwrap_or(block);
@@ -116,7 +120,7 @@ pub fn search(words: &str) -> Vec<&'static str> {
     all().into_iter().filter(|(n, also, _)| words.is_empty() || words.iter().any(|w| n.contains(w.as_str()) || also.split(' ').any(|a| a == w))).map(|t| t.0).collect()
 }
 
-fn value<'a>(attrs: &'a str, key: &str) -> Option<&'a str> {
+pub fn value<'a>(attrs: &'a str, key: &str) -> Option<&'a str> {
     let at = attrs.match_indices(&format!("{key}=")).find(|(i, _)| *i == 0 || attrs[..*i].ends_with(char::is_whitespace))?.0 + key.len() + 1;
     let quote = attrs[at..].chars().next().filter(|c| *c == '"' || *c == '\'')?;
     attrs[at + 1..].split(quote).next()
@@ -161,12 +165,12 @@ pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
     let mut out = String::with_capacity(src.len() + 1024);
     let mut rest = src;
     while let Some(i) = rest.find("<thing") {
-        let Some(end) = rest[i..].find('>').map(|e| i + e) else { break };
+        let Some(end) = crate::parts::tag_end(&rest[i..]).map(|e| i + e) else { break };
         out.push_str(&rest[..i]);
         let attrs = rest[i + 6..end].trim_end_matches('/');
         let name = value(attrs, "name").unwrap_or("");
         if out.matches("<world").count() > out.matches("</world").count() {
-            match solid(name, attrs) {
+            match solid(name, attrs, bad) {
                 Ok(x) => out += &x,
                 Err(m) => bad.push(("<thing>".to_string(), m)),
             }

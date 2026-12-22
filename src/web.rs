@@ -1,4 +1,5 @@
 #![allow(dead_code, unused_imports)]
+mod artwork;
 mod check;
 mod clip;
 mod css;
@@ -37,13 +38,17 @@ mod lottie;
 mod moves;
 mod parts;
 mod render;
+mod sets;
 mod sound;
 mod style;
+mod lens;
 mod tell;
 mod things;
+mod scenery;
 mod script;
 mod vector;
 mod model;
+mod known;
 mod world;
 
 use std::cell::RefCell;

@@ -1,0 +1,20 @@
+{
+  "name": "postyframes",
+  "displayName": "PostyFrames",
+  "version": "0.9.23",
+  "description": "Make videos from HTML and CSS: write a film as one file, check it in words and pictures, then render it to MP4. Needs the postyframes program, which install.sh puts in place.",
+  "author": {
+    "name": "xhusnain",
+    "url": "https://github.com/xhusnain"
+  },
+  "homepage": "https://inposty.com/postyframes",
+  "repository": "https://github.com/xhusnain/postyframes",
+  "license": "Apache-2.0",
+  "keywords": ["video", "animation", "motion-graphics", "html-to-video", "3d", "mcp"],
+  "mcpServers": {
+    "postyframes": {
+      "command": "sh",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/tools/mcp.sh"]
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "postyframes",
+  "description": "PostyFrames, a video engine for AI agents",
+  "owner": {
+    "name": "xhusnain",
+    "url": "https://github.com/xhusnain"
+  },
+  "plugins": [
+    {
+      "name": "postyframes",
+      "source": "./",
+      "category": "video",
+      "tags": ["video", "animation", "motion-graphics", "mcp"]
+    }
+  ]
+}

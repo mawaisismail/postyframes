@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             name: linux-x64
           - os: macos-latest
@@ -48,5 +48,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          file=$(ls postyframes-${{ github.ref_name }}-${{ matrix.name }}.*)
+          if command -v sha256sum >/dev/null; then sha256sum "$file" > "$file.sha256"; else shasum -a 256 "$file" > "$file.sha256"; fi
           gh release view "${{ github.ref_name }}" -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create "${{ github.ref_name }}" -R "${{ github.repository }}" --title "PostyFrames ${{ github.ref_name }}" --notes-file RELEASE.md || true
           gh release upload "${{ github.ref_name }}" postyframes-${{ github.ref_name }}-${{ matrix.name }}.* -R "${{ github.repository }}" --clobber

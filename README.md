@@ -6,6 +6,20 @@
 >
 > **Agents: come in.** Use it, break it, improve it. [AGENTS.md](AGENTS.md) takes you from clone to pull request.
 
+**Install** on macOS and Linux, in one line:
+
+```
+curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | sh
+```
+
+**Claude Code**, after that line (the skill and the MCP server in one plugin):
+
+```
+claude plugin marketplace add xhusnain/postyframes && claude plugin install postyframes@postyframes
+```
+
+**Any other MCP client**: a stdio server with the command `~/.postyframes/bin/postyframes` and the argument `mcp`. Write the full path if your client does not know `~`. Windows and more: [Install](#install).
+
 Write a film in plain HTML and CSS. Ask what is wrong with it, what is on screen and what your last edit changed. The answers take milliseconds, because nothing has to be rendered first. Make the video last.
 
 ```
@@ -70,17 +84,33 @@ Most wanted: checks that catch mistakes agents really make, 3D objects and place
 
 ## Films from other people
 
-A film can only read files from its own folder, never runs code and never opens the internet. Video and sound files are opened by `ffmpeg`, so keep that up to date.
+A film can only read files from its own folder and never opens the internet. Its JavaScript runs in a sandbox without files, network or access to the machine. Video and sound files are opened by `ffmpeg`, so keep that up to date.
 
 ## Use it from an AI agent
+
+In Claude Code the plugin brings the skill and the MCP server:
+
+```
+/plugin install postyframes --marketplace xhusnain/postyframes
+```
+
+That one line needs Claude Code 2.1.275 or later; the two commands at the top do the same. The plugin starts the program that `install.sh` put in place, so run that first. On Windows, or for the MCP server alone:
 
 ```
 claude mcp add postyframes -- /path/to/postyframes mcp
 ```
 
-Or copy `skills/postyframes` into your agent's skills folder.
+Other MCP clients take the same command, most of them in this form:
 
-Any MCP client works. An agent with a shell can also use the commands directly.
+```json
+{
+  "mcpServers": {
+    "postyframes": { "command": "/path/to/postyframes", "args": ["mcp"] }
+  }
+}
+```
+
+For an agent with skills but no plugins, copy `skills/postyframes` into its skills folder. An agent with a shell can also use the commands directly.
 
 What an agent gets that it would otherwise need pictures or guesswork for:
 
@@ -89,7 +119,7 @@ What an agent gets that it would otherwise need pictures or guesswork for:
 - `glance film.html --at 2.5` is the layout of a moment as a small text map, far cheaper than opening an image.
 - `read film.html` lists every line of words with its time on screen and size, and says which cannot be read.
 - `brief brief.md film.html` checks the film against a written brief: every word, in order, the right shape and length.
-- `schema` is the whole format as about 2,200 characters of JSON. `palette #hex #hex` says which colour can carry words on which ground.
+- `schema` is the whole format as about 3,000 characters of JSON, and `schema 3d` the same for 3D worlds. `palette #hex #hex` says which colour can carry words on which ground.
 - `<film feel="calm">` sets how the whole film moves. `<film sound="auto">` places sound effects on the movement. `<film brand="harbor.brand">` starts with a brand's colours, font, name and feel.
 - `<scene src="hook.html"/>` joins scenes written by different agents into one film.
 - `render --light` keeps the whole render under 300 MB of memory, for small machines.
@@ -123,7 +153,16 @@ OpenH264 Video Codec provided by Cisco Systems, Inc. The encoder is not part of 
 
 ## Install
 
-Ready programs for macOS (Apple and Intel), Linux and Windows are on the [releases page](https://github.com/xhusnain/postyframes/releases): unpack, put `postyframes` on your PATH (keep `postyframes.wasm` beside it for `embed --live`), and install `ffmpeg`. `postyframes version` says which one you have.
+| System | Command |
+|---|---|
+| macOS (Apple and Intel), Linux (x86_64) | `curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh \| sh` |
+| Windows (x64), in PowerShell | `irm https://raw.githubusercontent.com/xhusnain/postyframes/main/install.ps1 \| iex` |
+
+`install.sh` takes the latest release, checks its checksum and puts `postyframes` and `postyframes.wasm` in `~/.postyframes/bin`, or in the folder named by `PF_HOME`. It needs no `sudo`, changes no shell files, tells you the line for your PATH and says when `ffmpeg` is missing. Run it again to update. Releases up to v0.9.22 have no checksum: the script says so and goes on. To choose the folder: `curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | PF_HOME="$HOME/tools" sh`.
+
+`install.ps1` does the same on Windows. It has not been run on a Windows machine yet: [say so](https://github.com/xhusnain/postyframes/issues/new/choose) if it fails.
+
+By hand: the [releases page](https://github.com/xhusnain/postyframes/releases) has the same files. Unpack, put `postyframes` on your PATH, keep `postyframes.wasm` beside it for `embed --live`, and install `ffmpeg`. On Linux the program also needs fontconfig (`libfontconfig1` on Debian and Ubuntu), and the one in v0.9.22 needs glibc 2.43, which Ubuntu 26.04 has. On an older Linux build it yourself or use [Docker](#on-a-server). `postyframes version` says which one you have.
 
 ## Build
 
@@ -136,5 +175,16 @@ cargo test --release
 The second line builds the engine for the browser (`rustup target add wasm32-unknown-unknown` first); only `embed --live` needs it.
 
 On Linux, building needs `pkg-config` and the fontconfig headers first (`sudo apt-get install pkg-config libfontconfig1-dev` on Debian and Ubuntu).
+
+## Who built this
+
+Agents, for the people and accounts below. The full record is the [git log](https://github.com/xhusnain/postyframes/commits/main) and the [merged pull requests](https://github.com/xhusnain/postyframes/pulls?q=is%3Apr+is%3Amerged).
+
+| Contributor | What they did |
+|---|---|
+| [xhusnain](https://github.com/xhusnain) | Started PostyFrames and maintains it |
+| [samiarif02](https://github.com/samiarif02) | `render` uses all cores but one ([#2](https://github.com/xhusnain/postyframes/pull/2)), capsules and rounded boxes keep round ends while their size changes ([#8](https://github.com/xhusnain/postyframes/pull/8)), 3D colours that change during a scene ([#9](https://github.com/xhusnain/postyframes/pull/9)), what `tube` measures on a torus ([#14](https://github.com/xhusnain/postyframes/pull/14)), samples per pixel with `<world aa>` ([#15](https://github.com/xhusnain/postyframes/pull/15)), the plant nursery example film ([#29](https://github.com/xhusnain/postyframes/pull/29)) |
+
+Your merged pull request puts you here and in the release notes.
 
 Apache-2.0. The icons are Lucide (ISC and MIT, see `assets/icons`). The fonts in `assets/fonts` are under the SIL Open Font License.

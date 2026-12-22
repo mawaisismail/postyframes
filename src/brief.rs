@@ -216,6 +216,8 @@ pub fn films(text: &str) -> usize {
 
 pub const NEXT: &str = "Every word of the brief is placed large and timed in its order, and the close is there. What is missing is the picture: draw it in <svg id=\"stage\"> (the space under the words), edge to edge, there at 0 s and moving the whole time, and put the same drawing inside <ending> so the close is the largest picture of the film. Move, retime or restyle the words where the brief needs it: labels go beside their thing, numbers that stay keep no `until`.";
 
+pub const NEXT_3D: &str = "This is a draft of the whole film: the objects, their movements, the light and the camera follow the brief. Look at it (postyframes sheet), then make it yours: check each beat against the brief, give plain things a surface, put more of the brief's world around the main object, and keep the main object large, whole and moving from the first frame. Camera moves: approach, orbit, rise, lower, fly-over, follow, reveal, handover.";
+
 pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String> {
     let part = section(text, pick)?;
     let line = |k: &str| part.lines().find(|l| l.to_lowercase().contains(k)).unwrap_or("").to_string();
@@ -325,7 +327,10 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let outdoor = sees(&["road", "street", "forest", "trail", "park", "field", "garden", "beach", "house", "trees", "woods", "grass", "mountain", "valley", "sunrise"]);
     let night = sees(&["night", "tonight"]) && !has(mood, &["bright", "fresh"]);
     let dark_mood = sees(&["candle", "flame", "lantern"]) || has(mood, &["premium", "luxur", "elegant", "refined", "cool", "tech", "bold"]) && !has(mood, &["bright", "fresh", "playful", "friendly"]);
-    let mood_word = if outdoor { "day" } else if night { "night" } else if dark_mood { "studio" } else { "soft" };
+    let place = crate::sets::seen(seen).filter(|p| p.name != "lake" || sees(&["lake"]));
+    let mood_word = if let Some(p) = &place {
+        if night { "night" } else if sees(&["evening", "sunset", "dusk"]) { "golden" } else if p.light == "night" && sees(&["sunny", "sun", "morning", "daylight", "noon"]) { "day" } else if p.name == "stage" && dark_mood { "studio" } else { p.light }
+    } else if outdoor { "day" } else if night { "night" } else if dark_mood { "studio" } else { "soft" };
     let by_light = |dark: bool| hues.iter().cloned().max_by(|a, b| if dark { light(b).total_cmp(&light(a)) } else { light(a).total_cmp(&light(b)) }).unwrap_or_default();
     let (ground, ink) = match mood_word {
         "studio" | "night" => (by_light(true), by_light(false)),
@@ -371,37 +376,43 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     } else {
         (format!("    <mesh shape=\"box\" size=\"1.2\" round=\"0.12\" color=\"#{accent}\" shine=\"0.7\" pos=\"0 0.6 0\" turn=\"0 {{t*15}} 0\"/>\n"), "a rounded block (swap in the brief's object)".into())
     };
+    let named: Vec<(String, String)> = part
+        .match_indices('#')
+        .filter_map(|(i, _)| {
+            let hex: String = part[i + 1..].chars().take_while(char::is_ascii_hexdigit).collect::<String>().to_lowercase();
+            let name = part[..i].trim_end_matches(['(', ' ']).rsplit([',', ':', '*', ')', '\n']).next().unwrap_or("").trim().to_lowercase();
+            (hex.len() == 6 && hues.contains(&hex)).then_some((name, hex))
+        })
+        .collect();
+    let named = if named.is_empty() { hues.iter().map(|h| (String::new(), h.clone())).collect() } else { named };
+    let library = ready.first().is_some_and(|(_, s)| hero.contains(&format!("name=\"{}\"", s.name)));
+    let main = dur - close;
+    let head = part.lines().take(4).filter(|l| l.starts_with("## ") || l.to_lowercase().contains("purpose")).collect::<Vec<_>>().join(" ");
+    let made = crate::stage::build(&crate::stage::Ask { seen, head: &head, size: (w, h), main, hues: &named, body, fresh: has(mood, &["bright", "fresh"]), raw: (!library).then_some((hero, what.clone())), light: mood_word, floor, back: ground.clone() });
+    let (ink, second) = (made.ink, made.second);
     let tall = h > w * 1.2;
     let edge = (w.min(h) * 0.074).round();
-    let size = if tall { (w * 0.13).round() } else { (h * 0.12).round() };
-    let back = if mood_word == "day" || mood_word == "night" { String::new() } else { format!(" background=\"#{ground}\"") };
-    let rings = what.contains("rings");
-    let (dist, aim) = if tall { (if rings { 11.0 } else if what.contains("loaf") { 9.0 } else { 6.6 }, 1.35) } else if what.contains("loaf") { (5.6, 1.3) } else if rings { (6.4, 1.5) } else { (6.2, 1.5) };
-    let lines = if tall && body.iter().any(|x| x.chars().count() > 14) { 2 } else { 1 };
-    let main = dur - close;
-    let drops = hero.contains("max(0, 5");
-    let room = ((h * 0.07 + size * if tall { 1.5 * lines as f64 } else { 2.2 } + if tag.is_some() { size * 0.6 } else { 0.0 }) / h * 100.0).round().clamp(20.0, 45.0);
-    let (eye, hero, shot) = if drops {
-        (format!("camera=\"{{{dist}*sin(0.35 - t*0.05)}} {{1.7 - 0.04*t}} {{{dist}*cos(0.35 - t*0.05)}}\" look=\"0 {aim} 0\""), hero, String::new())
-    } else {
-        let height = if what.contains("loaf") { 22 } else { 10 };
-        (String::new(), format!("    <group id=\"hero\">\n{hero}    </group>\n"), format!("    <shot on=\"hero\" angle=\"{{20 - t*3}}\" height=\"{height}\" clear=\"top {room}%\" push=\"1.05\"/>\n"))
-    };
-    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\">\n  <style>\n    film {{ background: #{ground}; color: #{ink} }}\n    .word {{ position: absolute; left: {edge}px; right: {edge}px; top: {}px; margin: 0px; font-size: {size}px; font-weight: 800; line-height: 1.05; text-align: center }}\n  </style>\n  <scene id=\"main\" duration=\"{dur:.1}s\" style=\"padding: 0px\">\n  <world light=\"{mood_word}\"{back} {eye} fov=\"34\" style=\"position: absolute; inset: 0px\">\n    <mesh shape=\"plane\" size=\"60 1 60\" color=\"{floor}\"{}/>\n{hero}{shot}  </world>\n", (h * 0.07).round(), if floor == "#7fae6b" { " surface=\"grass\"" } else { " shine=\"0.2\"" });
+    let top = (h * if made.left { 0.12 } else if tall { 0.07 } else { 0.05 }).round();
+    let (wide, high) = if made.left { ((w * (made.clear + 1.0) / 100.0 - edge).round(), (h * 0.5).round()) } else { (w - 2.0 * edge, (h * made.clear / 100.0 - top).round()) };
+    let align = if made.left { "left" } else { "center" };
+    let lines = |x: &str| if made.left { x.split_whitespace().count().clamp(1, 3) } else if tall && x.chars().count() > 11 || !tall && w < h * 1.2 && x.chars().count() > 16 { 2 } else { 1 };
+    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\">\n  <style>\n    film {{ background: #{ground}; color: #{ink} }}\n    .word {{ position: absolute; left: {edge}px; top: {top}px; width: {wide}px; height: {high}px; margin: 0px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; text-align: {align} }}\n  </style>\n  <scene id=\"main\" duration=\"{dur:.1}s\" style=\"padding: 0px\">\n{}", made.world);
     let mut plan = String::new();
     let slot = if body.is_empty() { main } else { main / body.len() as f64 };
     for (i, word) in body.iter().enumerate() {
         let (from, to) = (i as f64 * slot, (i + 1) as f64 * slot);
         let when = if i == 0 { String::new() } else { format!(" at=\"{from:.1}s\" style=\"animation: rise 0.28s soft both\"") };
-        film += &format!("    <h1 class=\"word\" fit=\"{lines}\"{when} until=\"{to:.1}s\">{}</h1>\n", safe(word));
+        film += &format!("    <h1 class=\"word\" fit=\"{}\"{when} until=\"{to:.1}s\">{}</h1>\n", lines(word), safe(word));
         plan += &format!("  {from:>4.1}–{to:.1} s  \"{word}\"\n");
     }
-    film += &format!("    <h1 class=\"word\" fit=\"{lines}\" at=\"{main:.1}s\" style=\"animation: rise 0.4s soft both; font-size: {}px\">{}</h1>\n", (size * 1.4).round(), safe(title));
+    let broad = if made.left { format!("; width: {}px", (wide + w * 0.04).round()) } else { String::new() };
+    let room = if tag.is_some() { format!("; height: {}px", (high * 0.68).round()) } else { String::new() };
+    film += &format!("    <h1 class=\"word\" fit=\"1\" at=\"{main:.1}s\" style=\"animation: rise 0.4s soft both{room}{broad}\">{}</h1>\n", safe(title));
     if let Some(t) = tag {
-        film += &format!("    <p class=\"word\" at=\"{:.1}s\" style=\"animation: rise 0.4s soft both; top: {}px; font-size: {}px; font-weight: 600; color: #{accent}\">{}</p>\n", main + 0.3, (h * 0.07 + size * 1.6).round(), (size * 0.5).round(), safe(t));
+        film += &format!("    <p class=\"word\" fit=\"1\" at=\"{:.1}s\" style=\"animation: rise 0.4s soft both; top: {}px; height: {}px; font-weight: 600\">{}</p>\n", main + 0.3, (top + high * 0.74).round(), (high * 0.26).round(), safe(t));
     }
     film += "  </scene>\n</film>\n";
     plan += &format!("  {main:>4.1}–{dur:.1} s  the close: \"{title}\"{}\n", tag.map_or(String::new(), |t| format!(" with \"{t}\" under it")));
-    let said = format!("{brand}: {w}×{h}, {dur} s, 3D world, light=\"{mood_word}\" (from the mood), ground #{ground}, words #{ink}, accent #{accent}. The words sit in the clear space above the object; the world fills the frame and holds {what}: build the brief's scene from there, keep the light mood and the clear band.{}\n{plan}", if ready.is_empty() { " `postyframes things 3d` lists ready 3D objects.".to_string() } else { format!(" Ready 3D objects that fit: {}. `postyframes things 3d` lists all.", ready.iter().take(8).map(|(_, s)| s.name).collect::<Vec<_>>().join(", ")) });
+    let said = format!("{brand}: {w}×{h}, {dur} s, 3D world, light=\"{}\", words #{ink}, second colour #{second}. {}. Every beat is a named value in <let>: change its two times to move it. Every <shot> has a move and the ids it holds.\n{plan}", made.light, made.said);
     (film, said)
 }

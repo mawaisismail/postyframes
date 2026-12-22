@@ -24,6 +24,7 @@ pub enum Paint {
 
 pub enum Shape2 {
     Path(BezPath),
+    Even(BezPath),
     Shadow(Rect, f32, f32),
     Line(BezPath, f64, bool),
     Pen(BezPath, Stroke),
@@ -400,6 +401,10 @@ impl Op {
                         way(p, &mut f);
                         f(&[4.0, 0.0]);
                     }
+                    Shape2::Even(p) => {
+                        way(p, &mut f);
+                        f(&[14.0, 0.0]);
+                    }
                     Shape2::Shadow(r, a, b) => f(&[5.0, r.x0, r.y0, r.x1, r.y1, *a as f64, *b as f64]),
                     Shape2::Line(p, w, _) => {
                         way(p, &mut f);
@@ -551,7 +556,14 @@ impl Walk<'_> {
         match &n.kind {
             Kind::Box => {}
             Kind::Drawing(d) => {
-                let place = m * fit(d.view, n.rect);
+                let inner = d.place(n.rect, s.cover);
+                let place = m * inner;
+                let mut view = self.view;
+                if d.photo {
+                    let shown = inner.transform_rect_bbox(d.view).intersect(n.rect);
+                    view = view.intersect(m.transform_rect_bbox(shown));
+                    self.shot.ops.push(Op::Clip(if s.cover { outline.clone() } else { shown.to_path(0.1) }, m));
+                }
                 let slots = d.slots(self.t);
                 let held = if self.held == self.t { slots.clone() } else { d.slots(self.held) };
                 let said = Now { t: self.held, u: 0.0, slots: &held };
@@ -608,12 +620,12 @@ impl Walk<'_> {
                     }
                     if own > 0.3 && part > 0.1 && path.elements().len() > 1 {
                         let grow = if x.stroke == Ink::None { 0.0 } else { width / 2.0 };
-                        let r = place.transform_rect_bbox(path.bounding_box().inflate(grow, grow)).intersect(self.view);
+                        let r = place.transform_rect_bbox(path.bounding_box().inflate(grow, grow)).intersect(view);
                         if r.width() > 1.0 && r.height() > 1.0 {
                             self.shot.facts[order].drawn.push(r);
                         }
                     }
-                    if whole && own > 0.98 && part > 0.99 && over.0 > 0.98 && matches!(x.fill, Ink::Own(c) if c.components[3] > 0.98) {
+                    if whole && !x.even && !d.photo && own > 0.98 && part > 0.99 && over.0 > 0.98 && matches!(x.fill, Ink::Own(c) if c.components[3] > 0.98) {
                         let solid = place * path.clone().into_owned();
                         if solid.bounding_box().intersect(self.view).area() > self.far * self.far * 0.005 {
                             self.shot.covers.push((order, solid));
@@ -622,7 +634,8 @@ impl Walk<'_> {
                     clips.iter().for_each(|(c, m)| self.shot.ops.push(Op::Clip(c.clone(), *m)));
                     if let Some(c) = ink(x.fill).filter(|_| part > 0.002) {
                         let shown = if ink(x.stroke).is_some() { ((part - 0.7) / 0.3).clamp(0.0, 1.0) } else { part };
-                        self.shot.ops.push(Op::Draw(Shape2::Path(path.clone().into_owned()), c, place, own * over.0 as f32 * shown as f32));
+                        let path = path.clone().into_owned();
+                        self.shot.ops.push(Op::Draw(if x.even { Shape2::Even(path) } else { Shape2::Path(path) }, c, place, own * over.0 as f32 * shown as f32));
                     }
                     if let Some((l, wave)) = x.level.and_then(|l| l.surface(path.bounding_box(), self.t).map(|w| (l, w))) {
                         self.shot.ops.push(Op::Clip(path.clone().into_owned(), place));
@@ -635,6 +648,9 @@ impl Walk<'_> {
                         self.shot.ops.push(Op::Draw(Shape2::Line(line, width, x.round), c, place, own * over.1 as f32));
                     }
                     clips.iter().for_each(|_| self.shot.ops.push(Op::Pop));
+                }
+                if d.photo {
+                    self.shot.ops.push(Op::Pop);
                 }
             }
             Kind::Lottie(l) => {
@@ -1194,6 +1210,11 @@ impl Canvas {
                     }
                     match s {
                         Shape2::Path(p) => self.cx.fill_path(p),
+                        Shape2::Even(p) => {
+                            self.cx.set_fill_rule(vello_cpu::peniko::Fill::EvenOdd);
+                            self.cx.fill_path(p);
+                            self.cx.set_fill_rule(vello_cpu::peniko::Fill::NonZero);
+                        }
                         Shape2::Shadow(r, c, b) => self.cx.fill_blurred_rounded_rect(r, *c, *b),
                         Shape2::Line(p, w, soft) => {
                             let s = Stroke::new(*w);
@@ -1210,7 +1231,9 @@ impl Canvas {
                                 Shape2::Clip(d, tag, i, path, m) => (crate::clip::frame(d, *tag, *i), path, m),
                                 _ => continue,
                             };
-                            let sampler = ImageSampler { quality: ImageQuality::High, alpha: *a, ..Default::default() };
+                            let c = (*t * *m).as_coeffs();
+                            let exact = [c[0] - 1.0, c[1], c[2], c[3] - 1.0, c[4] - c[4].round(), c[5] - c[5].round()].iter().all(|v| v.abs() < 1e-6);
+                            let sampler = ImageSampler { quality: if exact && matches!(s, Shape2::Clip(..)) { ImageQuality::Medium } else { ImageQuality::High }, alpha: *a, ..Default::default() };
                             self.cx.set_paint(Image { image: ImageSource::Pixmap(p), sampler });
                             self.cx.set_paint_transform(*m);
                             self.cx.fill_path(path);

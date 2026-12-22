@@ -1,0 +1,283 @@
+= meadow | field grass flowers hills countryside spring nature valley pasture picnic farm outdoors
+colors: #6fa14a #ffffff #f3c53c #e2638f
+joints: wind=1
+place: meadow field grass hill countryside valley pasture picnic farm grassland
+note: A flower meadow with blowing grass, trees and three layers of hills. Colours: grass, then three flower colours. wind is how much the grass moves.
+free: 2.4 wide, 3 deep and as high as you like. Words go in the sky at the top, or to the left or right.
+shot: <shot on="it" angle="{18 - t*3}" height="8" fill="0.75" clear="top 30%"/>
+light: day
+<mesh shape="plane" size="120 1 120" color="#5d8c3c" surface="grass" grain="1.2"/>
+<mesh shape="grass" size="11 0.3 6.4" pos="0 0 0.2" n="9000" wide="0.034" clear="1.15" seed="$seed" tones="#4c7f35 $a #8fb95a" sway="{0.06*@wind}"/>
+<mesh shape="grass" size="5 0.075 4.4" pos="0 0 0.2" n="6500" wide="0.022" seed="2" tones="#4c7f35 $a #7fae4c"/>
+<mesh shape="grass" size="26 0.5 11" pos="0 0 -8.4" n="6500" wide="0.06" seed="$seed" tones="#4c7f35 $a #8fb95a" sway="{0.08*@wind}"/>
+<mesh shape="flowers" size="11 0.4 7" pos="0 0 -0.6" n="420" clear="1.5" seed="$seed" wide="0.12" tones="$b $c $d" sway="{0.06*@wind}"/>
+<mesh shape="flowers" size="26 0.62 10" pos="0 0 -8.5" n="800" seed="4" wide="0.17" tones="$b $c $d" sway="{0.06*@wind}"/>
+<mesh shape="hills" size="60 3 16" pos="0 0 -24" seed="3" tones="#7fae55" surface="grass" grain="4" shadow="off"/>
+<mesh shape="woods" size="60 3 16" pos="0 0 -24" seed="3" n="110" tall="1.7" of="round" patch="0" tones="#3f6f35 #55883f #6f9d48" shadow="off"/>
+<mesh shape="hills" size="100 7 24" pos="8 0 -46" seed="5" tones="#7ea968" surface="grass" grain="8" shadow="off"/>
+<mesh shape="woods" size="100 7 24" pos="8 0 -46" seed="5" n="260" tall="2.2" patch="-0.05" tones="#44724a #547f50" shadow="off"/>
+<mesh shape="hills" size="160 14 30" pos="-14 0 -80" seed="8" tones="#86a98c" shadow="off"/>
+<group pos="-15 19 -78" shadow="off"><mesh shape="sphere" size="15 3 5" color="#ffffff" soft opacity="0.55"/><mesh shape="sphere" size="9 4.4 5" pos="2.5 1.4 0" color="#ffffff" soft opacity="0.55"/><mesh shape="sphere" size="8 3 5" pos="-3.5 0.8 0" color="#ffffff" soft opacity="0.5"/></group>
+= forest | woods clearing trees woodland trail moss camping camp hike wild
+colors: #56803c #6f5138 #44753a
+joints: wind=1 light=auto
+place: forest wood woodland woods trail clearing campsite glade
+note: A forest clearing with tall trunks, ferns, mossy stones and misty firs behind. Colours: grass, bark, ferns. wind moves the plants.
+free: 2.6 wide, 3 deep. Words go at the top over the misty firs (light words), or to the left.
+shot: <shot on="it" angle="{18 - t*3}" height="8" fill="0.75" clear="top 30%"/>
+light: day
+<mesh shape="plane" size="90 1 90" color="#59663a" surface="grass" grain="1.4"/>
+<mesh shape="grass" size="6 0.07 5" pos="0 0 0.2" n="6500" wide="0.024" seed="2" tones="#4a6330 $a #7d8f48"/>
+<mesh shape="grass" size="14 0.26 7.5" pos="0 0 -0.4" n="7500" wide="0.034" clear="1.3" seed="$seed" tones="#3f6331 $a #83994a" sway="{0.04*@wind}"/>
+<mesh shape="ferns" size="13 0.62 6.5" pos="0 0 -1.6" n="46" clear="2" seed="$seed" tones="$c #5b8f42 #3a6a36" sway="{0.05*@wind}"/>
+<mesh shape="ferns" size="22 0.9 6" pos="0 0 -7.5" n="60" seed="7" tones="$c #5b8f42 #3a6a36" sway="{0.05*@wind}"/>
+<mesh shape="stones" size="9 0.1 6" pos="0 0 0" n="50" clear="1.1" seed="$seed" tones="#7d6a4c #6b5a42 #8d8a78"/>
+<mesh shape="stones" size="10 0.8 5" pos="0 0 -3.2" n="8" clear="2.6" seed="4" tones="#74776a #868878" surface="rock"/>
+<repeat n="10" as="i"><group pos="{(i % 2 == 0 ? 1 : -1)*(2.5 + 0.9*i + 0.7*random(i + $seed))} 0 {-3.8 - 1.1*i - random(i + 5)}" turn="0 {i*70} {3*random(i + 9) - 1.5}"><mesh shape="lathe" detail="20" profile="0.62 -0.05, 0.42 0.16, 0.33 0.6, 0.29 2, 0.25 6, 0.2 13, 0 13" color="$b" surface="wood" grain="0.8"/></group></repeat>
+<repeat n="8" as="i"><group pos="{(i % 2 == 0 ? -1 : 1)*(3.4 + 1.35*i)} 0 {-7 - 1.6*i}" turn="0 {i*50} 0"><mesh shape="fir" size="{3 + i*0.2} {6 + 0.6*i} {3 + i*0.2}" n="20" seed="{i + 1}" tones="#2f5a36 #3d6d3c #4d7d42" shadow="off"/></group></repeat>
+<mesh shape="hills" size="70 3.5 16" pos="0 0 -26" seed="2" tones="#56703c" shadow="off"/>
+<mesh shape="woods" size="70 3.5 16" pos="0 0 -26" seed="2" n="260" tall="5" patch="-1" tones="#3c6440 #4a7447 #587f4a" shadow="off"/>
+= living-room | living room lounge home interior sofa couch cosy apartment house indoor family
+colors: #e9e0d2 #5d7a74 #b98a5a #c7683f #efe6d6
+joints: light=auto
+place: living lounge sofa couch livingroom
+note: A living room with a sofa, a rug on floorboards, framed pictures, a plant, a curtained window on the left and a lamp. Colours: walls, sofa, floor, cushions, curtains and rug. light is the lamp, 0 to 1.
+free: 3.4 wide and 3 deep on the rug, for things up to 3 high. Words go on the plain wall at the top.
+shot: <shot on="it" angle="{18 - t*3}" height="8" fill="0.75" clear="top 30%"/>
+light: soft
+<mesh shape="plane" size="30 1 16" pos="0 0 3.8" color="$c" surface="planks" shine="0.45"/>
+<mesh shape="plane" size="24 1 12" pos="5.5 6 -4.2" turn="90 0 0" color="$a" oneside shine="0.1"/>
+<mesh shape="box" size="24 0.3 0.07" pos="5.5 0.15 -4.16" color="#fbf8f2" shadow="off"/>
+<group pos="-6.5 0 0" turn="0 90 0">
+<mesh shape="plane" size="5.2 1 12" pos="1.6 6 0" turn="90 0 0" color="$a" oneside/>
+<mesh shape="plane" size="12 1 12" pos="-10 6 0" turn="90 0 0" color="$a" oneside/>
+<mesh shape="plane" size="3 1 1.1" pos="-2.5 0.55 0" turn="90 0 0" color="$a" oneside/>
+<mesh shape="plane" size="3 1 7" pos="-2.5 8.5 0" turn="90 0 0" color="$a" oneside/>
+<mesh shape="box" size="3.2 0.1 0.3" pos="-2.5 1.1 0" color="#fbf8f2"/>
+<mesh shape="box" size="0.1 3.9 0.16" pos="-4 3.05 0" color="#fbf8f2"/><mesh shape="box" size="0.1 3.9 0.16" pos="-2.5 3.05 0" color="#fbf8f2"/><mesh shape="box" size="0.1 3.9 0.16" pos="-1 3.05 0" color="#fbf8f2"/><mesh shape="box" size="3 0.08 0.12" pos="-2.5 3.3 0" color="#fbf8f2"/><mesh shape="box" size="3.2 0.1 0.2" pos="-2.5 5 0" color="#fbf8f2"/>
+<mesh shape="curtain" size="1.3 5.1 0.24" pos="-4.35 5.3 0.28" n="7" tones="$e" sway="0.03" shadow="off"/>
+<mesh shape="curtain" size="1.3 5.1 0.24" pos="-0.65 5.3 0.28" n="7" seed="4" tones="$e" sway="0.03" shadow="off"/>
+<mesh shape="cylinder" size="0.07 5.4 0.07" pos="-2.5 5.34 0.28" turn="0 0 90" color="#8a6a3f" metal="0.6" shine="0.6"/>
+</group>
+<mesh shape="cylinder" size="5.8 0.05 4.4" pos="0 0.025 -0.4" detail="96" color="$e" surface="fabric" grain="0.6"/>
+<mesh shape="cylinder" size="5.2 0.052 3.85" pos="0 0.028 -0.4" detail="96" color="#d9cbb4" surface="fabric" grain="0.6"/>
+<group pos="0.6 0 -3.1">
+<mesh shape="box" size="5 0.42 1.5" round="0.1" pos="0 0.42 0" color="$b" surface="fabric" grain="0.6"/>
+<mesh shape="box" size="5 1.05 0.42" round="0.16" pos="0 1.02 -0.58" turn="-6 0 0" color="$b" surface="fabric" grain="0.6"/>
+<mesh shape="box" size="0.46 0.9 1.5" round="0.17" pos="-2.55 0.66 0" color="$b" surface="fabric" grain="0.6"/><mesh shape="box" size="0.46 0.9 1.5" round="0.17" pos="2.55 0.66 0" color="$b" surface="fabric" grain="0.6"/>
+<repeat n="3" as="i"><mesh shape="box" size="1.5 0.3 1.22" round="0.12" pos="{(i - 1)*1.53} 0.74 0.12" color="$b" surface="fabric" grain="0.6"/><mesh shape="box" size="1.48 0.8 0.34" round="0.16" pos="{(i - 1)*1.53} 1.2 -0.34" turn="-10 0 0" color="$b" surface="fabric" grain="0.6"/></repeat>
+<mesh shape="box" size="0.78 0.74 0.26" round="0.13" pos="-1.75 1.24 0.06" turn="-16 14 8" color="$d" surface="fabric" grain="0.6"/>
+<mesh shape="box" size="0.7 0.66 0.24" round="0.12" pos="-1.2 1.18 0.16" turn="-18 -8 -6" color="$e" surface="fabric" grain="0.6"/>
+<mesh shape="box" size="0.74 0.7 0.25" round="0.12" pos="1.85 1.22 0.06" turn="-16 -16 -7" color="#e2b659" surface="fabric" grain="0.6"/>
+<repeat n="4" as="i"><mesh shape="cylinder" size="0.1 0.24 0.1" pos="{i % 2 == 0 ? -2.4 : 2.4} 0.12 {i < 2 ? 0.55 : -0.55}" color="#7a5232"/></repeat>
+</group>
+<group pos="1.55 3 -4.14"><mesh shape="box" size="1.36 1.72 0.07" color="#7a5232" surface="wood"/><mesh shape="box" size="1.24 1.6 0.02" pos="0 0 0.035" color="#fbf6ea"/><mesh shape="cylinder" size="0.62 0.02 0.62" turn="90 0 0" pos="0.08 0.2 0.045" color="$d"/><mesh shape="cut" d="M0 60 C20 20 40 10 55 45 C70 20 90 30 100 60 V100 H0 Z" size="1 0.62 0.01" pos="0 -0.68 0.05" color="$b"/></group>
+<group pos="-0.15 2.85 -4.14"><mesh shape="box" size="1.06 1.36 0.07" color="#7a5232" surface="wood"/><mesh shape="box" size="0.95 1.25 0.02" pos="0 0 0.035" color="#f3e7d2"/><mesh shape="cut" d="M0 100 V50 A50 50 0 0 1 100 50 V100 Z" size="0.5 0.76 0.01" pos="0 -0.42 0.05" color="#d9a441"/><mesh shape="cut" d="M0 100 V50 A50 50 0 0 1 100 50 V100 Z" size="0.26 0.46 0.01" pos="0 -0.42 0.06" color="$d"/></group>
+<thing name="plant" pos="-3.35 0 -3" scale="1.25" turn="0 40 0"/>
+<group pos="4.35 0 -3.1">
+<mesh shape="cylinder" size="1.05 0.07 1.05" pos="0 1.02 0" color="#8a5f3a" surface="wood"/><mesh shape="cylinder" size="0.09 1 0.09" pos="0 0.5 0" color="#3a332c"/><mesh shape="cylinder" size="0.7 0.05 0.7" pos="0 0.03 0" color="#3a332c"/>
+<mesh shape="lathe" profile="0 1.05, 0.2 1.05, 0.26 1.2, 0.2 1.42, 0.07 1.58, 0.05 1.75, 0 1.75" color="$e" shine="0.6"/>
+<mesh shape="lathe" profile="0.48 1.72, 0.32 2.42, 0.31 2.42, 0.47 1.72" color="#f6e8cb" surface="fabric" shadow="off"/>
+<mesh shape="lathe" profile="0.485 1.72, 0.325 2.42" color="#ffd596" glow light="off" opacity="{0.8*@light}"/>
+<light pos="0 2.1 0.3" color="#ffbe78" power="{2.6*@light}" reach="8"/>
+</group>
+<light pos="1.6 3.4 3.4" color="#ffd2a0" power="{1.7*@light}" reach="9"/>
+= kitchen | kitchen counter cooking recipe food baking chef worktop breakfast
+colors: #eeebe6 #dfe6dc #f7f5f0 #c08a55
+joints: light=auto
+place: kitchen counter worktop countertop
+note: A marble kitchen counter with a tiled wall, chopping board, utensils, lemons, herbs and a shelf. Colours: counter, wall, tiles, wood. light is the hanging lamp, 0 to 1.
+free: 2 wide and 1.6 deep on the counter, at table scale (a cup is 0.6 high). Words go on the tiles or the wall above.
+shot: <shot on="it" angle="{18 - t*3}" height="12" fill="0.75" clear="top 30%"/>
+light: soft
+<mesh shape="box" size="18 0.17 3.5" round="0.03" pos="0 -0.085 -0.5" color="$a" surface="marble" shine="0.7"/>
+<mesh shape="box" size="18 5 3.2" pos="0 -2.67 -0.6" color="#8fa394"/>
+<mesh shape="plane" size="18 1 2.7" pos="0 1.35 -2.2" turn="90 0 0" color="#cfd0c8"/>
+<mesh shape="panes" size="18 2.7" cols="20" rows="7" gap="0.03" bars="0.07" bond pos="0 0 -2.19" tones="$c #f0efe9 #fbfaf6" shine="0.8" shadow="off"/>
+<mesh shape="box" size="18 0.09 0.12" pos="0 2.72 -2.16" color="$d" surface="wood"/>
+<mesh shape="plane" size="18 1 8" pos="0 6.75 -2.2" turn="90 0 0" color="$b"/>
+<group pos="-1.75 0 -1.35"><mesh shape="lathe" profile="0 0, 0.34 0, 0.37 0.04, 0.38 0.8, 0.35 0.8, 0.33 0.1, 0 0.08" color="#54756f" shine="0.75"/>
+<mesh shape="pipe" tube="0.035" path="0.05 0.2 0, -0.2 1.35 0.05" color="$d"/><mesh shape="sphere" size="0.26 0.4 0.09" pos="-0.24 1.5 0.05" turn="0 0 10" color="$d" surface="wood"/>
+<mesh shape="pipe" tube="0.035" path="-0.05 0.2 0, 0.18 1.25 -0.05" color="#a06d3e"/><mesh shape="box" size="0.24 0.42 0.05" round="0.02" pos="0.22 1.42 -0.05" turn="0 0 -10" color="#a06d3e" surface="wood"/>
+<mesh shape="pipe" tube="0.028" path="0 0.2 0.08, 0.02 1.2 0.16" color="#c9ccd1" metal="1" shine="0.8"/><mesh shape="torus" size="0.26 0.26 0.4" tube="0.06" pos="0.02 1.36 0.17" turn="90 0 0" color="#c9ccd1" metal="1" shine="0.8"/></group>
+<group pos="-0.75 0 -1.86" turn="-9 0 0"><mesh shape="box" size="1.25 1.75 0.09" round="0.045" pos="0 0.88 0" color="$d" surface="wood"/><mesh shape="torus" size="0.26" tube="0.16" pos="0 1.55 0.03" turn="90 0 0" color="#8a5a30"/></group>
+<group pos="1.5 0 -1.25"><mesh shape="lathe" profile="0 0, 0.26 0, 0.28 0.03, 0.5 0.22, 0.62 0.42, 0.59 0.43, 0.46 0.25, 0 0.12" color="#5f7f8c" shine="0.75"/>
+<repeat n="6" as="i"><mesh shape="sphere" size="0.36 0.3 0.3" pos="{i < 5 ? 0.3*cos(i*1.257) : 0} {i < 5 ? 0.42 : 0.6} {i < 5 ? 0.3*sin(i*1.257) : 0}" turn="0 {i*70} {20*i}" color="#f2c230" shine="0.45" surface="crust" grain="0.35"/></repeat></group>
+<group pos="2.75 0 -1.55"><mesh shape="lathe" profile="0 0, 0.3 0, 0.4 0.62, 0.42 0.62, 0.42 0.72, 0.37 0.72, 0.35 0.6, 0 0.58" color="#c9704a" surface="stone"/><mesh shape="leaves" size="1.15 0.95 1.05" pos="0 0.62 0" n="420" wide="0.09" tones="#3d7a36 #559545 #7bb556" sway="0.02"/></group>
+<group pos="3.7 0 -1.4"><mesh shape="lathe" profile="0 0, 0.2 0, 0.22 0.03, 0.22 0.95, 0.08 1.2, 0.07 1.5, 0 1.5" color="#6f7f2c" shine="0.9"/><mesh shape="cylinder" size="0.15 0.16 0.15" pos="0 1.55 0" color="$d"/></group>
+<group pos="2.9 3.6 -1.9"><mesh shape="box" size="4 0.1 0.8" pos="0 0 0" color="$d" surface="wood"/><thing name="jar" pos="-1.4 0.05 0" scale="0.55"/><thing name="cup" pos="0.1 0.05 0.05" scale="0.7"/><thing name="cup" pos="1.2 0.05 0.05" scale="0.7" colors="#8fb0a8 #4a2c1a #f3ecdc"/></group>
+<mesh shape="panes" size="1.9 2.6" cols="2" rows="3" gap="0.08" bars="0.05" pos="-0.4 1.1 -2.17" turn="0 0 -14" color="#fff0cf" glow light="off" shadow="off" opacity="{0.2*(1 - min(1, @light))}"/>
+<group pos="-2.5 3.1 -0.9"><mesh shape="cylinder" size="0.03 6 0.03" pos="0 3.4 0" color="#2c2a28"/><mesh shape="lathe" profile="0.07 0.62, 0.12 0.5, 0.4 0.3, 0.62 0, 0.6 0, 0.38 0.27, 0 0.45" color="#3d5a50" shine="0.7" shadow="off"/><mesh shape="sphere" size="0.24" pos="0 0.12 0" color="#fff0cc" light="off" glow opacity="{0.35 + 0.65*@light}"/><light pos="0 -0.1 0.2" color="#ffc98a" power="{2.6*@light}" reach="8"/></group>
+<light pos="1.6 2.6 3" color="#ffd2a0" power="{1.2*@light}" reach="9"/>
+= stage | product stage studio backdrop plinth podium pedestal showcase launch premium elegant display
+colors: #e6d3c3 #f4ece3 #d99a7c #b9694c
+joints: light=auto
+place: stage podium plinth pedestal showroom backdrop
+note: A product stage: a round marble plinth before a backdrop that curves up from the floor, with a disc, arches and simple shapes. Colours: backdrop, plinth, disc, arch. light is a ring of light behind the disc, 0 to 1.
+free: 2.4 across on the plinth, up to 3 high. Words go on the plain backdrop or disc.
+shot: <shot on="it" angle="{18 - t*3}" height="8" fill="0.75" clear="top 30%"/>
+light: soft
+<mesh shape="sweep" size="60 18 16" pos="0 -0.5 1" round="4.5" tones="$a" shine="0.15"/>
+<mesh shape="lathe" detail="96" profile="0 -0.5, 1.75 -0.5, 1.78 -0.47, 1.78 -0.29, 1.75 -0.26, 0 -0.26" color="$c"/>
+<mesh shape="lathe" detail="96" profile="0 -0.26, 1.38 -0.26, 1.4 -0.24, 1.4 -0.025, 1.375 0, 0 0" color="$b" surface="marble" shine="0.6"/>
+<group pos="0 1.45 -2.6"><mesh shape="cylinder" size="4.6 0.18 4.6" detail="128" turn="90 0 0" color="$c"/><mesh shape="torus" size="4.9" detail="128" tube="0.012" turn="90 0 0" pos="0 0 0.05" color="#ffe3b8" glow light="off" opacity="{@light}"/></group>
+<mesh shape="cut" d="M0 160 V50 A50 50 0 0 1 100 50 V160 Z" size="2.3 4.3 0.4" pos="3.3 -0.5 -3.4" color="$d"/>
+<mesh shape="cut" d="M0 130 V50 A50 50 0 0 1 100 50 V130 Z" size="1.9 2.9 0.4" pos="-3.2 -0.5 -3.1" color="$b"/>
+<mesh shape="cylinder" size="1 1 1" detail="96" pos="-2.75 0 -1.5" color="$d"/><mesh shape="sphere" size="0.72" detail="96" pos="-2.75 0.86 -1.5" color="$b" shine="0.7"/>
+<mesh shape="cylinder" size="0.85 0.5 0.85" detail="96" pos="2.55 -0.25 -1.1" color="$b" surface="marble"/><mesh shape="torus" size="0.62" tube="0.2" detail="96" turn="90 24 0" pos="2.55 0.31 -1.1" color="#d9b06a" metal="1" shine="0.9"/>
+<light pos="0 1.5 -1.9" color="#ffd9a8" power="{1.2*@light}" reach="6"/>
+<light pos="1.8 3.6 3.6" color="#ffd2a0" power="{1.7*@light}" reach="9"/>
+= cafe-table | cafe coffee table window bistro restaurant tea latte bar bakery espresso croissant
+colors: #8a5a36 #2c3a37 #c8a27a #b5543a
+joints: light=auto
+place: cafe bistro restaurant coffeehouse teahouse
+note: A round cafe table by a large window, with a vase, a pastry and a street of shops and trees outside. Colours: table, window frame, sill, flowers and plant pot. light is the lamps inside and the windows outside, 0 to 1.
+free: 2 wide and 2 deep on the table, at table scale (a cup is 0.6 high). The window is busy: put words on large type at the top, or use light="golden" or "night" with light words.
+shot: <shot on="it" angle="{18 - t*3}" height="12" fill="0.75" clear="top 30%"/>
+light: day
+<mesh shape="cylinder" size="5 0.14 5" detail="128" pos="0 -0.07 0" color="$a" surface="wood" grain="0.6" shine="0.6"/><mesh shape="torus" size="5.04" tube="0.018" detail="128" pos="0 -0.07 0" color="#b98a4a" metal="0.8" shine="0.7"/>
+<mesh shape="cylinder" size="0.3 3.2 0.3" pos="0 -1.7 0" color="#26282a"/>
+<mesh shape="plane" size="24 1 14" pos="0 -3.4 3.4" color="#7d5a40" surface="planks"/>
+<mesh shape="plane" size="24 1 2.6" pos="0 -2.1 -3.4" turn="90 0 0" color="$b"/>
+<mesh shape="box" size="24 0.14 0.9" pos="0 -0.78 -3.2" color="$c" surface="wood"/>
+<repeat n="6" as="i"><mesh shape="box" size="0.15 9 0.2" pos="{(i - 2.5)*3.3 + 0.5} 3.7 -3.4" color="$b" shadow="off"/></repeat>
+<mesh shape="box" size="24 0.11 0.16" pos="0 2.75 -3.4" color="$b" shadow="off"/>
+<group pos="1.35 0 -1.25"><mesh shape="lathe" profile="0 0, 0.16 0, 0.2 0.04, 0.23 0.2, 0.16 0.42, 0.1 0.52, 0.115 0.6, 0.09 0.6, 0.08 0.5, 0 0.1" color="#e8e1d3" shine="0.7"/>
+<mesh shape="flowers" size="0.36 0.95 0.3" pos="0 0.3 0" n="16" wide="0.24" tones="$d #e9b2a0 #f3dccb"/><mesh shape="grass" size="0.16 0.8 0.16" pos="0 0.35 0" n="26" wide="0.05" tones="#56783f #6f9350"/></group>
+<group pos="-1.55 0 -0.95" turn="0 24 0"><mesh shape="cylinder" size="1.1 0.05 1.1" pos="0 0.03 0" color="#e8e1d3" shine="0.7"/><mesh shape="torus" size="1.16" tube="0.05" pos="0 0.06 0" color="#f3eee4" shine="0.7"/>
+<thing name="donut" pos="0 0.06 0" scale="0.72" colors="#c98a48 $d #fff4e0 #f3c53c"/></group>
+<group pos="-2.7 0 -2.95"><mesh shape="lathe" pos="0 -0.7 0" profile="0 0, 0.3 0, 0.38 0.55, 0.42 0.56, 0.42 0.66, 0.36 0.66, 0 0.55" color="$d" surface="stone"/><mesh shape="leaves" size="1.3 1 1.1" pos="0 -0.12 0" n="420" wide="0.1" tones="#3a6b3a #4f8a47 #74a85a" sway="0.02"/></group>
+<repeat n="3" as="i"><group pos="{(i - 1)*2.7 + 0.5} {3.3 + 0.35*(i % 2)} -2.2"><mesh shape="cylinder" size="0.025 6 0.025" pos="0 3.4 0" color="#1f2122" shadow="off"/><mesh shape="lathe" profile="0.06 0.5, 0.1 0.42, 0.13 0.3, 0.42 0.02, 0.4 0, 0.1 0.28, 0 0.3" color="#b98a4a" metal="0.7" shine="0.7" shadow="off"/><mesh shape="sphere" size="0.2" pos="0 0.06 0" color="#ffe4b0" glow light="off" opacity="{0.3 + 0.7*@light}"/></group></repeat>
+<light pos="0.4 3 -1.2" color="#ffc07a" power="{2.6*@light}" reach="8"/>
+<group pos="0 -3.8 0" shadow="off">
+<mesh shape="plane" size="70 1 40" pos="0 0 -24" color="#c3bcb0"/><mesh shape="plane" size="70 1 5" pos="0 0.02 -12.5" color="#8d8f93"/>
+<repeat n="7" as="i"><group pos="{(i - 3)*6.1} 0 {-21 + 0.8*(i % 2)}">
+<mesh shape="box" size="6 {14 + (i*5 % 3)*2.2} 3" pos="0 {7 + (i*5 % 3)*1.1} 0" color="@@{i} #ead6c4 #dfc4ba #efe6d2 #d3dbd8 #e8cdb6 #e4dcd0 #dccbc3"/>
+<mesh shape="panes" size="5.6 9.6" cols="4" rows="3" gap="0.5" bars="0.4" seed="{i}" pos="0 3.6 1.52" tones="#93a4ad #a2b3bb #8a9ba5" shine="0.8"/><mesh shape="panes" size="5.6 9.6" cols="4" rows="3" gap="0.5" bars="0.4" part="0.6" seed="{i + 9}" pos="0 3.6 1.56" tones="#ffd48c #ffc26b #ffe2ac" glow light="off" opacity="{@light}"/>
+<mesh shape="box" size="5.2 2.3 0.1" pos="0 1.3 1.5" color="#7b868a"/><mesh shape="wedge" size="5.4 0.7 1.5" pos="0 2.75 2.2" color="@@{i} $d #4f7a72 #d9a441 #5b6f8a"/>
+</group></repeat>
+<repeat n="4" as="i"><group pos="{i*7.4 - 11.8} 0 -15.6"><mesh shape="cylinder" size="0.3 4 0.3" pos="0 2 0" color="#5f4a38"/><mesh shape="leaves" size="4 4.4 4" pos="0 2.8 0" n="500" wide="0.3" seed="{i + 1}" tones="#7fa274 #96b684 #b0cb98" sway="0.05"/></group></repeat>
+</group>
+<light pos="1.6 2.6 3" color="#ffd2a0" power="{1.3*@light}" reach="9"/>
+= desk | desk office study workspace work writing table student remote computer
+colors: #b27b4a #dcdfd8 #35524e #d8a13f
+joints: light=auto
+place: desk office workspace workplace homeoffice
+note: A wooden desk with a lamp, books, pencils, a notebook and a framed print on a calm wall. Colours: wood, wall, desk mat and lamp, accent. light is the lamp, 0 to 1.
+free: 3 wide and 1.8 deep on the mat, at table scale (a cup is 0.6 high). Words go on the plain wall, best to the left or at the top.
+shot: <shot on="it" angle="{18 - t*3}" height="12" fill="0.75" clear="top 30%"/>
+light: soft
+<mesh shape="box" size="13 0.2 4.5" round="0.05" pos="0 -0.1 -0.75" color="$a" surface="wood" grain="0.6" shine="0.45"/>
+<mesh shape="plane" size="26 1 14" pos="0 3 -3" turn="90 0 0" color="$b"/>
+<mesh shape="box" size="3.5 0.03 2" round="0.012" pos="0 0.012 0.05" color="$c" surface="fabric" grain="0.5"/>
+<group pos="-2.35 0 -1.5" turn="0 -28 0"><thing name="desk-lamp" power="@light" colors="$c #c9a24a #26282a"/></group>
+<group pos="1.95 0 -1.6"><thing name="book" open="0" turn="0 6 0" pos="-0.4 0 0" colors="$c #f6efdc #e0a83c"/><thing name="book" open="0" turn="0 -5 0" pos="-0.36 0.24 0" colors="$d #f6efdc #ffffff"/><thing name="book" open="0" turn="0 11 0" pos="-0.42 0.48 0" colors="#c5583d #f6efdc #f6efdc"/><thing name="succulent" pos="0 0.72 0"/></group>
+<group pos="1.05 0 -2.25"><mesh shape="lathe" profile="0 0, 0.27 0, 0.29 0.02, 0.29 0.66, 0.26 0.66, 0.26 0.06, 0 0.05" color="#efe9dd" shine="0.6"/><repeat n="6" as="i"><group pos="{0.13*cos(i*1.05)} 0.08 {0.13*sin(i*1.05)}" turn="{8*sin(i*1.05)} 0 {-8*cos(i*1.05)}"><mesh shape="cylinder" size="0.07 {1 + 0.12*(i % 3)} 0.07" detail="8" pos="0 {0.5 + 0.06*(i % 3)} 0" color="@@{i} $d $c #c5583d #e9e2d4 #4f7fa8"/><mesh shape="cone" size="0.07 0.14 0.07" detail="8" pos="0 {1.07 + 0.12*(i % 3)} 0" color="#e7c79b"/></group></repeat></group>
+<group pos="0.2 2.55 -2.94"><mesh shape="box" size="1.5 1.9 0.08" color="#3a332c"/><mesh shape="box" size="1.38 1.78 0.02" pos="0 0 0.04" color="#f7f2e7"/><mesh shape="cylinder" size="0.8 0.02 0.8" turn="90 0 0" pos="-0.12 0.24 0.05" color="$d"/><mesh shape="cylinder" size="0.8 0.02 0.8" turn="90 0 0" pos="0.16 -0.22 0.06" color="$c"/></group>
+<group pos="4.1 2.2 -2.6"><mesh shape="box" size="3.4 0.1 0.8" color="$a" surface="wood"/><repeat n="7" as="i"><mesh shape="box" size="{0.16 + 0.05*(i % 3)} {0.86 + 0.09*(i*5 % 4)} 0.6" round="0.02" pos="{-1.4 + 0.235*i} {0.48 + 0.045*(i*5 % 4)} 0" color="@@{i} $c #e9e2d4 $d #c5583d #7d9a94 #e9e2d4"/></repeat><group pos="0.95 0.05 0"><mesh shape="lathe" profile="0 0, 0.22 0, 0.3 0.42, 0.27 0.42, 0 0.38" color="#efe9dd"/><mesh shape="leaves" size="0.95 0.75 0.8" pos="0 0.36 0" n="260" wide="0.09" tones="#3a6b3a #4f8a47 #74a85a" sway="0.02"/></group></group>
+<mesh shape="panes" size="2.4 3.2" cols="2" rows="3" gap="0.07" bars="0.05" pos="-1.2 1.9 -2.98" turn="0 0 -13" color="#fff0cf" glow light="off" shadow="off" opacity="{0.24*(1 - min(1, @light))}"/>
+<group pos="-2.75 0 0.1" turn="0 16 0"><mesh shape="box" size="1.1 0.09 1.5" round="0.03" pos="0 0.045 0" color="#efe9dd"/><mesh shape="box" size="1.14 0.025 1.54" round="0.012" pos="0 0.1 0" color="$d" shine="0.3"/><mesh shape="box" size="0.05 0.03 1.55" pos="0.42 0.105 0" color="#26282a"/><group pos="0.05 0.14 0.1" turn="0 28 90"><mesh shape="cylinder" size="0.06 1.15 0.06" color="#26282a" shine="0.6"/><mesh shape="cone" size="0.06 0.12 0.06" pos="0 0.63 0" color="#c9a24a" metal="0.8"/></group></group>
+<light pos="1.6 2.6 3" color="#ffd2a0" power="{1.9*@light}" reach="9"/>
+= street | city street road town urban downtown shops pedestrian commute delivery alley
+colors: #c9886a #e3cda8 #8fa6a8 #b8463a
+joints: wind=1 light=auto
+place: street road city town downtown sidewalk pavement alley urban
+note: A paved shopping street with brick houses, shop fronts, awnings, trees and street lamps. Colours: three house colours, awnings. light is the windows, shops and lamps, 0 to 1, wind moves the leaves.
+free: 4.4 wide and free along the street, so things can drive to and fro. Words go in the sky between the houses.
+shot: <shot on="it" angle="{18 - t*3}" height="8" fill="0.75" clear="top 30%"/>
+light: day
+<mesh shape="plane" size="60 1 90" pos="0 0 -34" color="#a9a49b" surface="brick" grain="2.6"/>
+<mesh shape="box" size="1.5 0.12 60" pos="-4.5 0.06 -20" color="#c9c4ba" surface="stone" shadow="off"/><mesh shape="box" size="1.5 0.12 60" pos="4.5 0.06 -20" color="#c9c4ba" surface="stone" shadow="off"/>
+<repeat n="12" as="i"><group pos="{(i % 2 == 0 ? -1 : 1)*5.2} 0 {-1.2 - 5*floor(i/2)}" turn="0 {i % 2 == 0 ? 90 : -90} 0">
+<mesh shape="box" size="4.96 {8.4 + 1.5*(i*7 % 4)} 3" pos="0 {4.2 + 0.75*(i*7 % 4)} -1.5" color="@@{i} $a $b $c $a #d8d3c8 $b $c #d8d3c8" shadow="off"/>
+<mesh shape="panes" size="4.6 {5 + 1.5*(i*7 % 4)}" cols="3" rows="{3 + (i*7 % 4 > 1 ? 1 : 0)}" gap="0.5" bars="0.34" seed="{i + 1}" pos="0 3.1 0.02" tones="#4b606c #5a727e #41535e" shine="0.85"/>
+<mesh shape="panes" size="4.6 {5 + 1.5*(i*7 % 4)}" cols="3" rows="{3 + (i*7 % 4 > 1 ? 1 : 0)}" gap="0.5" bars="0.34" part="0.55" seed="{i + 7}" pos="0 3.1 0.04" tones="#ffcf86 #ffbe66 #ffe0a6" glow light="off" opacity="{@light}"/>
+<repeat n="3" as="k"><mesh shape="box" size="0.95 0.08 0.24" pos="{(k - 1)*1.533} 3.3 0.08" color="#f2ebdd" shadow="off"/><mesh shape="box" size="0.95 0.1 0.16" pos="{(k - 1)*1.533} {4.65 + 0.2*(i % 2)} 0.05" color="#f2ebdd" shadow="off"/></repeat>
+<mesh shape="box" size="4.96 0.22 0.3" pos="0 2.85 0.06" color="#f2ebdd" shadow="off"/><mesh shape="box" size="5.06 0.34 0.5" pos="0 {8.4 + 1.5*(i*7 % 4)} 0.05" color="#f2ebdd" shadow="off"/>
+<mesh shape="box" size="4.6 2.6 0.08" pos="0 1.35 0.02" color="@@{i} #2f4a48 #5a2f2c #3c4450 #6a4a2c #2c3f56" shadow="off"/><mesh shape="panes" size="3 1.9" cols="2" rows="1" gap="0.06" bars="0.04" pos="-0.65 0.62 0.08" tones="#3b4c55 #465a64" shine="0.9"/><mesh shape="panes" size="3 1.9" cols="2" rows="1" gap="0.06" bars="0.04" pos="-0.65 0.62 0.1" tones="#ffd693 #ffc977" glow light="off" opacity="{0.9*@light}"/><mesh shape="box" size="0.95 2.2 0.06" pos="1.55 1.15 0.07" color="#4a3a30" shadow="off"/>
+<mesh shape="box" size="4.5 0.05 1.25" pos="0 2.35 0.62" turn="24 0 0" color="@@{i} $d #e9dfc8 #3f6f6a #d9a441 #3f6f6a" shadow="off"/><mesh shape="box" size="4.5 0.2 0.03" pos="0 2.02 1.19" color="@@{i} $d #e9dfc8 #3f6f6a #d9a441 #3f6f6a" shadow="off"/>
+</group></repeat>
+<repeat n="8" as="i"><group pos="{(i % 2 == 0 ? -1 : 1)*3.5} 0 {-3.2 - 5*floor(i/2) - 1.2*(i % 2)}"><mesh shape="cylinder" size="0.18 2.4 0.18" pos="0 1.2 0" color="#5f4a38"/><mesh shape="box" size="0.9 0.42 0.9" round="0.05" pos="0 0.21 0" color="#59615f"/><mesh shape="leaves" size="2.1 2.3 2.1" pos="0 1.9 0" n="520" wide="0.13" seed="{i + 1}" tones="#416f3a #5c8f4a #82b060" sway="{0.05*@wind}" shadow="off"/></group></repeat>
+<repeat n="4" as="i"><thing name="street-lamp" pos="{(i % 2 == 0 ? -1 : 1)*3.3} 0 {-1.4 - 6*floor(i/2) - 2.6*(i % 2)}" turn="0 {i % 2 == 0 ? 0 : 180} 0" light="0"/></repeat>
+<light pos="-2.4 3.1 -1.4" color="#ffc684" power="{2.4*@light}" reach="8"/><light pos="2.4 3.1 -4" color="#ffc684" power="{2.4*@light}" reach="9"/>
+<mesh shape="box" size="16 14 3" pos="0 7 -48" color="#b9a99a" shadow="off"/><mesh shape="panes" size="15 11" cols="9" rows="6" gap="0.5" bars="0.4" pos="0 2.4 -46.4" tones="#6b7f8a #7a909b"/>
+<light pos="1.8 3.6 3.4" color="#ffd2a0" power="{1.7*@light}" reach="9"/>
+= beach | beach sea ocean sand shore summer holiday vacation coast surf island tropical palm
+colors: #ecd6a8 #2a9bb0 #e8574a #fbf6ea
+joints: wind=1
+place: beach sea ocean seaside shore sand coast island
+note: A sandy beach with rolling waves, palms, a parasol, a towel, a sailing boat and islands. Colours: sand, sea, stripe, second stripe. wind moves the dune grass.
+free: 4 wide and 2.6 deep. Words go in the sky at the top.
+shot: <shot on="it" angle="{18 - t*3}" height="8" fill="0.75" clear="top 30%"/>
+light: day
+<mesh shape="plane" size="120 1 60" pos="0 0 10" color="$a" surface="stone" grain="0.8"/>
+<mesh shape="sea" size="70 0.3 34" length="4.6" pos="0 0.03 -20.6" color="$b" shore/>
+<mesh shape="hills" size="46 6 14" island pos="26 -0.5 -66" seed="6" tones="#6f9a72" shadow="off"/><mesh shape="woods" size="46 6 14" island pos="26 -0.5 -66" seed="6" n="120" tall="2.4" of="round" leafs="20" patch="-1" tones="#4f7f58 #5f8f62" shadow="off"/>
+<mesh shape="hills" size="90 9 16" island pos="-34 -0.5 -88" seed="3" tones="#8fb0b0" shadow="off"/>
+<mesh shape="stones" size="9 0.05 5" pos="0 0 -0.6" n="60" clear="1" seed="$seed" tones="#fbf1e2 #d9b48f #c7a184"/>
+<mesh shape="grass" size="4 0.8 3" pos="-6.6 0 -2" n="420" wide="0.035" seed="3" tones="#8d9a55 #a8b26a #c7c583" sway="{0.12*@wind}"/><mesh shape="grass" size="5 0.8 2.4" pos="7 0 -3" n="380" wide="0.035" seed="5" tones="#8d9a55 #a8b26a #c7c583" sway="{0.12*@wind}"/>
+<thing name="palm" pos="-6.6 0 -3.6" scale="1.3" turn="0 -15 0"/><thing name="palm" pos="5.9 0 -4.2" scale="1.45" turn="0 170 0"/>
+<thing name="parasol" pos="3.5 0 -2.1" scale="1.05" turn="0 0 -8" colors="$c $d"/><thing name="deck-chair" pos="3.1 0 -1.2" turn="0 -125 0" colors="$c $d #b98a55"/>
+<mesh shape="box" size="1.25 0.02 2.5" round="0.008" pos="-2.9 0.012 -1.5" turn="0 24 0" color="$d" surface="fabric"/><repeat n="4" as="i"><group pos="-2.9 0.024 -1.5" turn="0 24 0"><mesh shape="box" size="1.25 0.006 0.16" pos="0 0 {-0.95 + 0.63*i}" color="$c"/></group></repeat>
+<thing name="sailboat" pos="-9 -0.35 -30" scale="1.3" turn="0 20 0"/>
+= lake | mountain lake mountains alpine alps nature water reflection peak snow hike outdoor fresh calm
+colors: #6f7f8c #2f6472 #2f5a3c
+joints: wind=1
+place: lake mountain alps alpine fjord lakeside
+note: A stony lake shore with firs, a far forest and snowy mountains mirrored in the water. Colours: rock, water, firs. wind moves the reeds and firs.
+free: 2.6 wide and 2.6 deep. Words go in the sky at the top.
+shot: <shot on="it" angle="{18 - t*3}" height="8" fill="0.75" clear="top 30%"/>
+light: day
+<mesh shape="plane" size="60 1 14" pos="0 0 3.2" color="#8c877a" surface="stone" grain="1.2"/>
+<mesh shape="stones" size="13 0.13 7.5" pos="0 0 -0.4" n="340" clear="0.9" seed="$seed" tones="#8f8b80 #a5a094 #77746c #6a6a68"/>
+<mesh shape="stones" size="12 0.8 2.6" pos="0 -0.1 -3.6" n="12" clear="2" seed="5" tones="#7c7d7a #8d8c86" surface="rock"/>
+<mesh shape="grass" size="6 0.6 4" pos="-5.4 0 -1.4" n="1300" wide="0.035" seed="$seed" tones="#5d7a3f #7a9550 #a3ab62" sway="{0.09*@wind}"/><mesh shape="grass" size="6 0.6 4" pos="6 0 -1.8" n="1300" wide="0.035" seed="4" tones="#5d7a3f #7a9550 #a3ab62" sway="{0.09*@wind}"/>
+<repeat n="2" as="m"><group pos="0 -0.12 0" scale="1 {1 - 2*m} 1" shadow="off"><mesh shape="mountain" size="44 17 26" pos="-9 0 -58" seed="3" detail="72" snow="0.56" color="$a"/><mesh shape="mountain" size="40 13 24" pos="17 0 -62" seed="7" detail="64" snow="0.62" color="$a"/><mesh shape="mountain" size="50 10 24" pos="-40 0 -66" seed="5" detail="48" snow="0.7" color="$a"/>
+<mesh shape="hills" size="120 3.4 14" pos="0 -0.2 -47" seed="4" tones="#4c6f4a"/><mesh shape="woods" size="120 3.4 14" pos="0 -0.2 -47" seed="4" n="280" tall="2.6" patch="-0.2" tones="#2b5038 $c #45754b"/></group></repeat>
+<mesh shape="plane" size="160 1 46" pos="0 -0.12 -26.8" color="$b" surface="water" opacity="0.42" mirror/>
+<repeat n="6" as="i"><group pos="{(i % 2 == 0 ? -1 : 1)*(4.6 + 1.1*i)} -0.1 {-3 - 0.5*i}" turn="0 {i*50} 0"><mesh shape="fir" size="{2.3 + i*0.1} {5.6 + 0.8*(i*3 % 4)} {2.3 + i*0.1}" n="19" seed="{i + 1}" tones="#25482f $c #467a4c" sway="{0.03*@wind}" shadow="off"/></group></repeat>
+= terrace | terrace night rooftop balcony evening party skyline roof city-lights view dinner lounge
+colors: #9a6b45 #2f3a4c #e9e2d4 #4e7a58
+joints: wind=1 light=auto
+place: terrace rooftop balcony skyline patio
+note: A roof terrace at night with a wooden deck, plants, a string of bulbs, a lantern, a lounge chair and the lit city below. Colours: wood, planters, cushions and table, plants. light is all lamps and windows, 0 to 1, wind moves the plants.
+free: 3 wide and 3 deep. Words go in the night sky at the top (light words).
+shot: <shot on="it" angle="{18 - t*3}" height="8" fill="0.75" clear="top 30%"/>
+light: night
+<mesh shape="plane" size="16 1 9.4" pos="0 0 0.5" color="$a" surface="planks" shine="0.4"/>
+<mesh shape="box" size="16 0.1 0.2" pos="0 1.3 -4.1" color="$a" surface="wood"/><repeat n="9" as="i"><mesh shape="box" size="0.07 1.3 0.07" pos="{(i - 4)*2} 0.65 -4.1" color="#22262c"/></repeat><repeat n="5" as="i"><mesh shape="cylinder" size="0.022 16 0.022" detail="8" pos="0 {0.22 + 0.22*i} -4.1" turn="0 0 90" color="#8d949c" metal="0.6" shadow="off"/></repeat>
+<repeat n="4" as="i"><group pos="{i < 2 ? -5.2 + 1.9*i : 3.6 + 1.9*(i - 2)} 0 -3.4"><mesh shape="box" size="1.7 0.62 0.7" round="0.03" pos="0 0.31 0" color="$b"/><mesh shape="leaves" size="1.8 1.05 0.95" pos="0 0.48 0" n="620" wide="0.085" seed="{i + 1}" tones="#2f5a3c $d #6f9c66" sway="{0.03*@wind}"/></group></repeat>
+<repeat n="2" as="i"><mesh shape="cylinder" size="0.09 4.4 0.09" pos="{i == 0 ? -6 : 6} 2.2 -3.9" color="#22262c"/></repeat>
+<mesh shape="pipe" tube="0.012" detail="8" path="-6 4.3 -3.9, -3 3.55 -3.9, 0 3.3 -3.9, 3 3.55 -3.9, 6 4.3 -3.9" color="#1b1d20" shadow="off"/>
+<repeat n="13" as="i"><mesh shape="sphere" size="0.13" detail="12" pos="{(i - 6)*0.92} {3.2 + 0.0278*((i - 6)*0.92)^2} -3.9" color="#ffd99a" glow light="off" opacity="{0.25 + 0.75*@light}"/></repeat>
+<light pos="-2.6 3.2 -3" color="#ffbe78" power="{1.7*@light}" reach="8"/><light pos="2.4 3.6 3.2" color="#ffcf9a" power="{2.2*@light}" reach="10"/>
+<group pos="-2.9 0 -1.9"><mesh shape="cylinder" size="1.3 0.07 1.3" pos="0 0.72 0" color="$c"/><mesh shape="cylinder" size="0.1 0.7 0.1" pos="0 0.35 0" color="#22262c"/><mesh shape="cylinder" size="0.8 0.05 0.8" pos="0 0.03 0" color="#22262c"/>
+<mesh shape="lathe" profile="0 0.755, 0.2 0.755, 0.2 0.8, 0.17 0.8, 0.17 0.77" color="#22262c"/><mesh shape="cylinder" size="0.32 0.5 0.32" pos="0 1.03 0" color="#fff4dc" opacity="0.14" shine="0.5"/><mesh shape="cylinder" size="0.15 0.26 0.15" pos="0 0.9 0" color="#f6ecd8"/><flame pos="0 1.03 0" size="0.22" scale="{0.001 + @light}" light="off"/><mesh shape="lathe" profile="0.2 1.28, 0.2 1.32, 0.1 1.44, 0 1.46" color="#22262c"/></group>
+<group pos="3.1 0 -1.7" turn="0 -34 0"><mesh shape="box" size="1.6 0.3 1.5" round="0.1" pos="0 0.42 0" color="$c" surface="fabric" grain="0.6"/><mesh shape="box" size="1.6 0.8 0.32" round="0.13" pos="0 0.86 -0.62" turn="-14 0 0" color="$c" surface="fabric" grain="0.6"/><mesh shape="box" size="0.14 0.75 1.5" round="0.03" pos="-0.88 0.4 0" color="$a" surface="wood"/><mesh shape="box" size="0.14 0.75 1.5" round="0.03" pos="0.88 0.4 0" color="$a" surface="wood"/><mesh shape="box" size="0.7 0.6 0.24" round="0.11" pos="0.2 0.86 -0.32" turn="-18 10 6" color="#c8683f" surface="fabric" grain="0.6"/></group>
+<group pos="0 -9 0" shadow="off">
+<repeat n="34" as="i"><group pos="{(i - 16.5)*2.5 + 1.6*random(i + $seed)} 0 {-26 - 16*random(i + 40)}"><mesh shape="box" size="{2.4 + 1.6*random(i + 2)} {7 + 8*random(i + 11)} 3" pos="0 {3.5 + 4*random(i + 11)} 0" color="@@{i} #4a566c #566279 #3f4a60 #616c80"/>
+<mesh shape="panes" size="{2.2 + 1.4*random(i + 2)} {6.4 + 7.6*random(i + 11)}" cols="6" rows="16" gap="0.5" bars="0.5" seed="{i + 1}" pos="0 0.3 1.52" tones="#33415a #3b4a63"/><mesh shape="panes" size="{2.2 + 1.4*random(i + 2)} {6.4 + 7.6*random(i + 11)}" cols="6" rows="16" gap="0.5" bars="0.5" part="0.6" seed="{i + 1}" pos="0 0.3 1.56" tones="#ffd08a #ffb95e #ffe6b8 #cfe2ff" glow light="off" opacity="{@light}"/></group></repeat>
+<mesh shape="hills" size="190 17 30" pos="0 0 -84" seed="4" tones="#4a5a72"/>
+<mesh shape="plane" size="200 1 90" pos="0 0 -60" color="#3a4658"/></group>
+= workshop | workshop garage tools workbench craft repair build carpenter wood maker diy handmade studio
+colors: #b98350 #3f5a57 #d9b98a #c9503a
+joints: light=auto
+place: workshop garage workbench toolshed carpentry
+note: A wooden workbench with a pegboard of hand tools, timber, a toolbox, jars and a lamp. Colours: wood, bench and lamp, pegboard, tool handles and toolbox. light is the lamp, 0 to 1.
+free: 2.2 wide and 1.8 deep on the bench, at table scale (a cup is 0.6 high). Words go on the pegboard at the top or to a side.
+shot: <shot on="it" angle="{18 - t*3}" height="12" fill="0.75" clear="top 30%"/>
+light: soft
+<mesh shape="box" size="13 0.3 4" round="0.04" pos="0 -0.15 -0.6" color="$a" surface="wood" grain="0.7" shine="0.3"/>
+<mesh shape="box" size="12.4 4 3.4" pos="0 -2.3 -0.7" color="$b"/>
+<mesh shape="plane" size="26 1 14" pos="0 3 -2.8" turn="90 0 0" color="#cfc6b6"/>
+<group pos="0 2.5 -2.72"><mesh shape="box" size="8.4 3.5 0.1" color="$c"/><mesh shape="panes" size="8.2 3.3" cols="41" rows="16" gap="0.82" bars="0.82" pos="0 -1.65 0.055" tones="#6d5636"/></group>
+<repeat n="5" as="i"><group pos="{-2.9 + 0.42*i} 3.1 -2.6"><mesh shape="cylinder" size="0.11 {0.62 - 0.04*i} 0.11" pos="0 0 0" color="@@{i} $d #e0a83c #3f6f8a"/><mesh shape="cylinder" size="0.045 {0.7 - 0.06*i} 0.045" pos="0 {-0.62 + 0.05*i} 0" color="#c3c8cd" metal="1" shine="0.8"/></group></repeat>
+<group pos="-0.15 2.4 -2.6" turn="0 0 14"><thing name="hammer" pos="0 -0.9 0" scale="0.85"/></group>
+<group pos="1.75 2.55 -2.62" turn="0 0 -8"><mesh shape="cut" d="M0 40 L78 0 L100 6 L100 34 L0 52 Z" size="1.9 0.62 0.03" color="#c3c8cd" metal="0.9" shine="0.7"/><mesh shape="cut" d="M0 10 C10 0 80 0 100 20 L92 88 C70 100 20 96 6 82 Z M26 30 L74 34 L68 66 L30 64 Z" size="0.7 0.72 0.1" pos="1.2 0.02 0.02" color="$a" surface="wood"/></group>
+<repeat n="4" as="i"><group pos="{3 + 0.32*i} 2.7 -2.6"><mesh shape="torus" size="{0.34 - 0.03*i}" tube="0.13" turn="90 0 0" pos="0 {-0.5 - 0.05*i} 0" color="#b9bfc5" metal="1" shine="0.75"/><mesh shape="box" size="0.09 {0.95 + 0.08*i} 0.04" round="0.015" pos="0 {0.05} 0" color="#b9bfc5" metal="1" shine="0.75"/></group></repeat>
+<group pos="-1.9 0 -1.55"><repeat n="3" as="i"><mesh shape="box" size="{2 - 0.2*i} 0.16 0.62" round="0.015" pos="{0.06*i} {0.08 + 0.165*i} {0.05*(i % 2)}" turn="0 {4*i - 4} 0" color="@@{i} #c99a62 #b7824c #dbb27c" surface="wood"/></repeat></group>
+<group pos="1.75 0 -1.7"><mesh shape="box" size="1.5 0.62 0.75" round="0.03" pos="0 0.31 0" color="$d" shine="0.6"/><mesh shape="wedge" size="1.5 0.24 0.75" pos="0 0.74 0" color="$d" shine="0.6"/><mesh shape="pipe" tube="0.035" path="-0.35 0.82 0, -0.3 1.05 0, 0.3 1.05 0, 0.35 0.82 0" color="#2a2d30"/><mesh shape="box" size="0.16 0.2 0.05" pos="-0.42 0.58 0.38" color="#c3c8cd" metal="1"/><mesh shape="box" size="0.16 0.2 0.05" pos="0.42 0.58 0.38" color="#c3c8cd" metal="1"/></group>
+<repeat n="3" as="i"><group pos="{3 + 0.62*i} 0 {-1.5 - 0.15*(i % 2)}"><mesh shape="cylinder" size="0.5 0.7 0.5" pos="0 0.35 0" color="#eaf2f2" opacity="0.25" shine="0.9"/><mesh shape="cylinder" size="0.42 0.46 0.42" pos="0 0.25 0" color="@@{i} #a9adb0 #b98a4a #7d8388" surface="rock" metal="0.6"/><mesh shape="cylinder" size="0.53 0.1 0.53" pos="0 0.74 0" color="@@{i} $b #2a2d30 $b"/></group></repeat>
+<group pos="-3.4 0 -1.5" turn="0 -22 0"><thing name="desk-lamp" power="@light" colors="$b #c9a24a #26282a" scale="1.15"/></group>
+<mesh shape="stones" size="6 0.045 2.6" pos="0 0 -0.3" n="170" clear="0.8" seed="$seed" tones="#e8cb9b #d6b07a #c2965c"/>
+<light pos="1.6 2.6 3" color="#ffd2a0" power="{2*@light}" reach="9"/>

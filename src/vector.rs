@@ -100,6 +100,7 @@ pub struct Piece {
     pub pen: Option<Live>,
     pub word: Option<(String, f64)>,
     pub dash: Vec<f64>,
+    pub even: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -146,9 +147,18 @@ pub struct Drawing {
     pub labels: Vec<(String, f64)>,
     pub lets: Vec<Expr>,
     pub ids: Vec<(String, usize)>,
+    pub photo: bool,
 }
 
 impl Drawing {
+    pub fn place(&self, into: Rect, cover: bool) -> Affine {
+        if !(self.photo && cover) {
+            return fit(self.view, into);
+        }
+        let k = (into.width() / self.view.width().max(0.01)).max(into.height() / self.view.height().max(0.01));
+        Affine::translate(into.center().to_vec2()) * Affine::scale(k) * Affine::translate(-self.view.center().to_vec2())
+    }
+
     pub fn slots(&self, t: f64) -> Vec<f64> {
         let mut out = Vec::with_capacity(self.lets.len());
         for e in &self.lets {

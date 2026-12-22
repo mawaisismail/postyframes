@@ -1,3 +1,4 @@
+mod artwork;
 mod brief;
 mod check;
 mod clip;
@@ -7,19 +8,24 @@ mod film;
 mod formula;
 mod h264;
 mod icons;
+mod lens;
 mod lottie;
 mod moves;
 mod mcp;
 mod parts;
 mod preview;
 mod render;
+mod scenery;
 mod script;
+mod sets;
 mod sound;
+mod stage;
 mod style;
 mod tell;
 mod things;
 mod vector;
 mod model;
+mod known;
 mod world;
 
 use film::{Film, Kind, Problem};
@@ -45,6 +51,7 @@ const HELP: &str = "postyframes <command> <film.html>
                                     --live: no video file, the browser draws the film itself
   guide                             how to write a film
   schema                            the film format as JSON: every tag, attribute and allowed word
+                                    schema 3d: the same for what goes inside <world>
   palette #hex #hex #hex            which of the brief's colours can carry words on which ground
   measure 'words' --font-size 90    how wide words come out, before you place them: --font 'Instrument Serif', --weight 800,
                                     and --width 920 gives the size that fills that width
@@ -581,6 +588,25 @@ fn run() -> Result<bool, String> {
         println!("postyframes {}", env!("CARGO_PKG_VERSION"));
         return Ok(true);
     }
+    let places = command == "things" && std::env::args().nth(2).is_some_and(|a| a.eq_ignore_ascii_case("sets"));
+    if places || matches!(command.as_str(), "sets" | "set") {
+        let asked: Vec<String> = std::env::args().skip(if places { 3 } else { 2 }).collect();
+        if asked.is_empty() {
+            println!("Ready places for a <world>. One line builds the ground, the background and the small things round an empty middle: <world light=\"day\"><set name=\"meadow\"/> your product, standing on y 0 <shot on=\"product\" fill=\"0.75\" clear=\"top 30%\"/></world>. Leave out your own floor and background.");
+            for s in sets::all() {
+                println!("{} (light=\"{}\"): {}", s.name, s.light, s.note.split_once(". ").map_or(s.note, |n| n.0));
+            }
+            println!("`postyframes sets meadow` shows one with its colours, joints, free space and camera; words like coffee or summer also work.");
+            return Ok(true);
+        }
+        let exact = sets::all().into_iter().find(|s| asked.len() == 1 && s.name == asked[0].to_lowercase());
+        let found = exact.map_or_else(|| sets::find(&asked.join(" ")), |s| vec![s]);
+        if found.is_empty() {
+            return Err(format!("no ready place matches \"{}\". There are: {}", asked.join(" "), sets::all().iter().map(|s| s.name).collect::<Vec<_>>().join(", ")));
+        }
+        println!("{}", found.iter().map(|s| s.about()).collect::<Vec<_>>().join("\n"));
+        return Ok(true);
+    }
     if command == "things" {
         let mut asked: Vec<String> = std::env::args().skip(2).collect();
         if asked.first().is_some_and(|a| a.eq_ignore_ascii_case("3d")) {
@@ -597,7 +623,7 @@ fn run() -> Result<bool, String> {
                 return Ok(true);
             }
             println!("Ready 3D objects for inside a <world>: <thing name=\"cup\" id=\"cup\" pos=\"1 0 0\" turn=\"0 30 0\" colors=\"#c8714a\"/>. They stand on y 0 and face the camera. Joints are attributes that take formulas, like steer=\"{{20*sin(t)}}\".");
-            println!("{}\n`postyframes things 3d scooter` shows one with its size, colours and joints; words like coffee or travel also work.", all.iter().map(|s| if s.joints.is_empty() { s.name.to_string() } else { format!("{} ({})", s.name, s.joints.iter().map(|j| j.0).collect::<Vec<_>>().join(", ")) }).collect::<Vec<_>>().join(", "));
+            println!("{}\n`postyframes things 3d scooter` shows one with its size, colours and joints; words like coffee or travel also work. `postyframes sets` lists ready places to put them in.", all.iter().map(|s| if s.joints.is_empty() { s.name.to_string() } else { format!("{} ({})", s.name, s.joints.iter().map(|j| j.0).collect::<Vec<_>>().join(", ")) }).collect::<Vec<_>>().join(", "));
             return Ok(true);
         }
         if let Some((name, _, body)) = asked.first().and_then(|n| things::all().into_iter().find(|t| t.0 == n)) {
@@ -691,23 +717,23 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     if command == "schema" {
+        if let Some(part) = a.files.first().map(|f| f.to_lowercase()) {
+            if part != "3d" {
+                return Err(format!("schema has no part \"{part}\". Use postyframes schema for the whole format, or postyframes schema 3d for what goes inside <world>"));
+            }
+            println!("{}", world::schema());
+            return Ok(true);
+        }
         let changes: Vec<&str> = film::CHANGES.split([',', ' ']).filter(|w| !w.is_empty() && *w != "or").collect();
         let schema = json!({
             "film": {"width": "even number, 64 to 4096", "height": "even number, 64 to 4096", "fps": "10 to 120, default 30", "feel": style::FEELS, "sound": "auto gives each entrance a fitting effect", "contains": ["style", "scene"]},
-            "scene": {"id": "name", "duration": "seconds like 2.5s, or voice", "enter": "<change> <seconds>, like fade 0.5s", "changes": changes, "camera": "1 to 2: slow push in", "contains": "HTML elements, svg, parts, camera, voice"},
+            "scene": {"id": "name", "duration": "seconds like 2.5s, or voice", "enter": "<change> <seconds>, like fade 0.5s", "changes": changes, "camera": "1 to 2: push in", "contains": "HTML elements, svg, parts, camera, voice"},
             "element": {"at": "seconds like 1.2s, or spoken words: when it appears", "until": "seconds or spoken words: when it leaves", "motion": ["crumble", "fall", "stamp", "settle", "unfold", "hinge", "roll", "gather", "scatter"], "fit": "largest size that fits in this many lines, 1 to 8", "split": ["words", "letters", "voice"], "stagger": "seconds between split pieces", "count-from": "number to count up from", "style": "CSS, with animation: <name> <seconds> <easing> <delay>"},
             "animations": css::BUILT_IN_NAMES,
             "easings": ["linear", "ease", "ease-in", "ease-out", "ease-in-out", "soft", "snap", "spring", "bounce", "elastic", "overshoot", "anticipate", "cubic-bezier(a, b, c, d)"],
             "animated": style::ANIMATED,
             "svg": {"shapes": ["path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "curve", "text", "g", "use"], "defs": ["linearGradient", "radialGradient", "clipPath"], "formulas": "an attribute in braces is computed every frame from t (seconds), like r=\"{40 + 10 * sin(t * 3)}\"", "morph": "d=\"…\" morph=\"… | …\" each=\"1.5s\" turns one path into the next"},
-            "world": {
-                "world": "light=day|golden|studio|soft|night camera look fov orbit sun sunlight sky ground background=\"sky #top #horizon\" haze stars spot shadows=off; y up",
-                "mesh": "shape=box|sphere|cylinder|capsule|cone|torus|wedge|pyramid|plane|lathe|mountain|flag|sea|pipe|leaf|cut size=\"w h d\" round tube arc profile path d bend seed snow wave wind length shore",
-                "all": "id pos turn scale color shine metal opacity texture surface=wood|planks|stone|marble|brushed|crust|brick|grass|fabric|rock|water grain flat glow from to, <skin>HTML</skin>",
-                "tags": "<text size depth edge font weight>, <model src play speed>, <group float>, <thing name colors>, <light pos color power reach to cone beam>, <flame size power>, <particles rate life speed spread size grow gravity>, <shot on angle height clear fill time push still>, <mood at over light>, <let name=formula>",
-                "formulas": "every number takes {t}"
-            },
-            "script": "<script>emit(html)</script> runs once; <draw js=\"f\"/> in <svg> draws f(t, frame) every frame", "parts": parts::NAMES, "things": {"use": "<thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"main second light dark\"/> inside an <svg>; x and y are its middle", "count": things::all().len(), "find": "postyframes things <word> lists the ones that match"},
+            "world": "a 3D scene: <world light=\"day\"><set name=\"meadow\"/><thing name=\"tent\" id=\"tent\"/><shot on=\"tent\" angle=\"{20 - t*4}\" clear=\"top 30%\"/></world>. Every 3D tag (set, mesh, thing, model, text, skin, group, light, flame, particles, shot, mood, let) with its attributes: postyframes schema 3d, or the schema tool with part 3d. Read it before writing a <world>", "script": "<script>emit(html)</script> runs once; <draw js=\"f\"/> in <svg> draws f(t, frame) every frame", "parts": parts::NAMES, "things": {"use": "<thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"main second light dark\"/> inside an <svg>; x and y are its middle", "count": things::all().len(), "find": "postyframes things <word>"},
             "more": {"parts": "postyframes parts", "scenes": "postyframes scene", "examples": "postyframes style", "rules for a good film": "postyframes guide"}
         });
         println!("{schema}");
@@ -764,12 +790,14 @@ fn run() -> Result<bool, String> {
         if let Some((_, out)) = jobs.iter().find(|j| Path::new(&j.1).exists()) {
             return Err(format!("{out} is already there. Give another name with -o, or remove it first"));
         }
+        let mut solid = false;
         for (pick, out) in jobs {
             let (film, said) = brief::start(&text, pick)?;
+            solid |= film.contains("<world");
             std::fs::write(&out, film).map_err(|e| format!("can't write {out}: {e}"))?;
             print!("Wrote {out}. {said}");
         }
-        println!("{}", brief::NEXT);
+        println!("{}", if solid { brief::NEXT_3D } else { brief::NEXT });
         return Ok(true);
     }
     if command == "style" {

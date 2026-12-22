@@ -144,7 +144,7 @@ pub fn tell(film: &Film) -> String {
                 said.push((t, n.label.clone(), f.ink.clone()));
             }
             match &n.kind {
-                Kind::Drawing(d) => {
+                Kind::Drawing(d) if !d.photo => {
                     let mut here: BTreeMap<i64, (Rect, f64, f64)> = BTreeMap::new();
                     for (i, r, o, turn) in &f.parts {
                         let key = d.pieces[*i].groups.last().map_or(-(*i as i64) - 1, |g| *g as i64);
@@ -342,5 +342,5 @@ pub fn tell(film: &Film) -> String {
     if enters >= 3 && (fades + cuts) * 2 > enters {
         out += "More than half of the entrances are fades or cuts. Give the main things a movement: motion=\"fall\", \"stamp\", \"settle\", \"gather\", or animation: rise, pop, from-left.\n";
     }
-    out + &stage(film, &props, &said, step)
+    out + &stage(film, &props, &said, step) + &crate::lens::tell(film)
 }
