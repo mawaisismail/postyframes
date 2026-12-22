@@ -1,0 +1,22 @@
+name: Something went wrong in a film
+description: Wrong picture, wrong or missing warning, crash, or slow
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: The smallest film that shows it
+      description: No private names, brands or paths, please.
+      render: html
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Command, result, and what you expected
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version and system
+      placeholder: postyframes version, macOS, Linux or Windows
+    validations:
+      required: true

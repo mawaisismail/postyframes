@@ -1,0 +1,17 @@
+name: Something is missing
+description: A feature, a 3D object, or something the guide did not tell you
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What film were you making, and what could you not do?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What did you do instead?
+  - type: checkboxes
+    attributes:
+      label: Will you build it?
+      options:
+        - label: I would like to open a pull request for this
