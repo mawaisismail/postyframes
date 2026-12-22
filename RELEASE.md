@@ -1,3 +1,5 @@
+- v0.9.17: `<shot>` places the 3D camera for you: name the objects and the side to keep free for words, and the engine frames them, follows them and glides to the next shot. `motion` tells where every named 3D object is, when an edge cuts it and which words it is behind; `check` names the object and the seconds (`cut-3d`, `words-over-3d`). `<let>` works inside `<world>`. `motion` and `check` now count 3D movement as movement. `start` writes its 3D films with a `<shot>`.
+
 - v0.9.16: 3D surfaces with grain and relief (`surface="wood"`, stone, marble, brushed, crust, brick, grass, fabric, rock), new shapes (`lathe`, `capsule`, `mountain` with snow, a waving `flag`), `<flame>` that flickers and lights the scene, floors that melt into the background, a visible sun in the sky, and much sharper shadows (a large floor no longer spreads the shadow detail thin).
 
 - v0.9.15: 3D parts move as one in a `<group>` (nested, with its own turn, scale, fade and times), `<light>` puts a lamp in the scene, a torus can be part of a ring (`arc="180"`), `size` and `opacity` take formulas, and 3D letters drawn from overlapping strokes (K, x, t) no longer show cracks.

@@ -1682,6 +1682,51 @@ fn start_writes_a_3d_film_for_a_3d_brief() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+const CHESS: &str = r##"<mesh shape="plane" size="40 1 40" color="#334433"/><let go="ramp(t, 1, 2)"/><group id="queen" pos="{-3 + 2*go} 0 0"><mesh shape="box" size="0.6 2 0.6" pos="0 1 0" color="#ff0000"/></group><mesh id="king" shape="box" size="0.6 2.4 0.6" pos="1 1.2 0" color="#0000ff"/>"##;
+
+fn chess(dir: &std::path::Path, name: &str, camera: &str, extra: &str) -> String {
+    let f = dir.join(format!("{name}.html"));
+    std::fs::write(&f, format!(r##"<film width="360" height="360" fps="10"><scene duration="3s" style="padding:0px"><world {camera} background="#101010" style="position:absolute; inset:0px">{CHESS}{extra}</world><h1 id="say" style="position:absolute; left:30px; right:30px; top:20px; margin:0; font-size:44px; color:#fff">Your move</h1></scene></film>"##)).unwrap();
+    f.to_str().unwrap().to_string()
+}
+
+#[test]
+fn a_shot_frames_the_named_objects_and_keeps_words_free() {
+    let d = temp("shot3d");
+    for (name, extra) in [("both", r##"<shot on="queen king" clear="top 30%"/>"##), ("high", r##"<shot on="#queen #king" clear="top 30%" height="high" angle="{40 - t*20}" push="1.05"/>"##), ("still", r##"<shot on="queen king" clear="top 30%" still/>"##), ("two", r##"<shot on="queen king" clear="top 30%"/><shot at="1s" on="queen king" angle="-30" clear="top 30%"/>"##)] {
+        let f = chess(&d, name, "", extra);
+        let (code, text) = run(&["motion", &f]);
+        assert_eq!(code, 0, "{text}");
+        for who in ["#queen", "#king"] {
+            let line = text.lines().find(|l| l.trim().starts_with(who)).unwrap_or_else(|| panic!("{text}"));
+            assert!(line.contains("0.0–3.0 s whole") && !line.contains("CUT") && !line.contains("BEHIND"), "{name}: {text}");
+        }
+        let (code, text) = run(&["check", &f]);
+        assert!(code == 0 && !text.contains("cut-3d") && !text.contains("words-over-3d"), "{name}: {text}");
+    }
+    let (code, text) = run(&["check", &chess(&d, "typo", "", r##"<shot on="quen"/>"##)]);
+    assert!(code != 0 && text.contains("#queen, #king"), "{text}");
+    let (code, text) = run(&["check", &chess(&d, "side", "", r##"<shot clear="up 30%"/>"##)]);
+    assert!(code != 0 && text.contains("top 30%"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn motion_and_check_name_the_3d_object_that_is_cut_or_behind_words() {
+    let d = temp("cut3d");
+    let cut = chess(&d, "cut", r##"camera="2.7 1.2 5" look="2.7 1.2 0" fov="40""##, "");
+    let (_, text) = run(&["motion", &cut]);
+    let line = |who: &str| text.lines().find(|l| l.trim().starts_with(who)).unwrap_or_else(|| panic!("{text}")).to_string();
+    assert!(line("#king").contains("CUT by the left edge"), "{text}");
+    assert!(line("#queen").contains("out of the picture"), "{text}");
+    let (_, text) = run(&["check", &cut]);
+    assert!(text.contains("cut-3d") && text.contains("#king is cut off by the left edge"), "{text}");
+    let close = chess(&d, "close", r##"camera="1 1.4 3.4" look="1 1.4 0" fov="40""##, "");
+    let (_, text) = run(&["motion", &close]);
+    assert!(text.contains("BEHIND THE WORDS #say"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
 fn world_pixel(dir: &std::path::Path, name: &str, world: &str, at: &str, x: u32, y: u32) -> [u8; 3] {
     let (f, png) = (dir.join(format!("{name}.html")), dir.join(format!("{name}-{at}.png")));
     std::fs::write(&f, format!(r##"<film width="320" height="320" fps="10"><scene duration="2s"><world camera="0 0 5" look="0 0 0" fov="40" background="#000000" {world}</world></scene></film>"##)).unwrap();

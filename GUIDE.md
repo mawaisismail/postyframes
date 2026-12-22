@@ -194,20 +194,32 @@ Inside `<svg>`, any number of a shape, its `transform`, `opacity` and `stroke-wi
 A product shot that judges rate well: a light mood, a floor for the shadow, a printed label, the words in their own clear space above, a slow camera move.
 
 ```html
-<world light="studio" camera="{5.6*sin(0.25 - t*0.12)} {1.9 - t*0.1} {5.6*cos(0.25 - t*0.12)}" look="0 0.8 0" fov="34" style="position: absolute; left: 0px; top: 300px; width: 1080px; height: 780px">
+<world light="studio" fov="34" style="position: absolute; inset: 0px">
   <mesh shape="plane" size="30 1 30" color="#2a2420" shine="0.3"/>
-  <mesh shape="cylinder" size="0.9 1.7 0.9" pos="0 0.85 0" color="#c9ccd1" metal="0.3" shine="0.85" turn="0 {t*12} 0">
+  <mesh id="can" shape="cylinder" size="0.9 1.7 0.9" pos="0 0.85 0" color="#c9ccd1" metal="0.3" shine="0.85" turn="0 {t*12} 0">
     <skin width="1024" height="512">
       <div style="position:absolute; inset:0; background:linear-gradient(180deg,#123a5c,#0b2238)"></div>
       <div style="position:absolute; left:0; right:0; top:190px; text-align:center; font-size:76px; font-weight:800; color:#f4efe6">ORBIT</div>
       <div style="position:absolute; left:0; right:0; top:300px; text-align:center; font-size:28px; letter-spacing:8px; color:#8fd0ff">COLD BREW</div>
     </skin>
   </mesh>
+  <shot on="can" angle="{20 - t*4}" height="low" clear="top 30%" push="1.06"/>
 </world>
 <h1 style="position:absolute; left:80px; right:80px; top:90px; margin:0; font-size:120px; line-height:1; color:#f4efe6; text-align:center">Steeped 18 hours</h1>
 ```
 
 - A real 3D scene with depth, soft shadows, sun and sky light, drawn without a browser. It fills its box like a video; leave out `background` and what is behind it shows through.
+- **Let `<shot>` place the camera.** You cannot see the frame while you write, so do not work out camera positions by hand: name what must be in the picture and what must stay free, and the engine finds the place where those objects fill the rest. It follows them while they move and stays above the floor.
+
+  ```html
+  <shot on="king" height="low" angle="{30 - t*3}" clear="top 30%"/>            the king, words above
+  <shot at="2.4s" on="queen king" angle="10" clear="left 45%"/>                 glides over in 1.2 s to hold both, words on the left
+  <shot at="6s" time="0" on="king" height="high" push="1.1"/>                   a cut, looking down, slowly closer
+  ```
+
+  `on` lists the ids of meshes, models or groups (leave it out for everything but the floor). `angle` is where the camera stands in degrees around them (0 in front, 90 on the right), `height` is `low`, `eye`, `high`, `top` or degrees; both take formulas, for a slow turn. `clear` keeps a side free for words (`top 30%`, or two sides: `top 20% left 40%`). `fill` (default 0.95) is how much of the free part they take, above 1 crops in for a close-up. `time` is the travel from the shot before, `push` the zoom by the end, `still` holds one place instead of following. With a `<shot>` the world's `camera`, `look` and `orbit` are not used.
+- **Give every object the brief names an `id`** (`<group id="lamp">`). `postyframes motion` then tells, without a picture, where each one is, when an edge cuts it, when it is out of the picture and which words it is behind; `check` warns `cut-3d` and `words-over-3d` with the object's name and the seconds.
+- `<let open="ramp(t, 1, 2)"/>` inside `<world>` names a value for every formula in it: `turn="0 0 {-80*open}"`.
 - Give things a real surface: `surface="wood"`, `stone`, `marble`, `brushed` (metal), `crust` (bread, pastry), `brick`, `grass`, `fabric` or `rock`, tinted by `color`, with fine relief that catches the light. `grain="2"` makes the pattern twice as large. Plain colour on every object looks like a toy: a table is wood, a plinth is marble or stone, a floor outdoors is grass, a watch case is `metal="1" surface="brushed"`.
 - `<mesh shape>`: `box`, `sphere`, `cylinder`, `capsule` (rounded ends: loaves, pills, bars), `cone`, `torus`, `wedge` (a roof), `pyramid`, `plane`. `round="0.08"` rounds a box's edges (blocks look made, not toy-like); `tube="0.08"` makes a torus a thin ring instead of a donut; `arc="180"` keeps only half of it (with `turn="90 0 0"` it stands up as an arch: a padlock's shackle, a cup's handle). `size` is wide, high, deep (one number for all three). `<model src>` loads a local `.glb` or `.gltf` with its colours and texture, made 1 unit large and standing on y 0. Use `.glb` in the web library.
 - `<text size="1" depth="0.2" color="#d4a64a" edge="#7a5a20" metal="1">Halo</text>`: solid 3D letters in the film's font (`font="Inter"`, `weight="700"` to change), standing on y 0 and centred on x 0, facing the camera. `size` is the letter size in units, `edge` colours the sides.
@@ -225,7 +237,7 @@ A product shot that judges rate well: a light mood, a floor for the shadow, a pr
 - `postyframes start brief.md --film N -o filmN.html` writes a first 3D film when the brief says 3D: light from the mood, a floor, the main object, the words timed in clear space. Keep that light and that space, then build what the brief describes: the other objects, how they move, and the close.
 - Start every world from a light mood: `light="day"` (sun, blue sky, haze), `golden` (low warm sun), `studio` (dark stage, pool of light, for products and metal), `soft` (bright, shadowless-looking, for clean product shots) or `night`. Anything you also give (`sun`, `sunlight` (the sun's colour), `sky`, `ground`, `background`, `haze`) wins. Colour the things themselves: a grey world looks unfinished.
 - `background="sky #4a82cf"` draws a real sky (that colour overhead, paler at the horizon); `haze="40"` fades far things into it, for depth.
-- Keep words off the 3D objects: give them clear space above or beside (frame the camera for it). `check` warns `words-over-3d` when they sit on one.
+- Keep words off the 3D objects: give them clear space above or beside (`clear` on a `<shot>`). `check` warns `words-over-3d` when they sit on one.
 - Keep the brief's mood. A bright, fresh or clean brief gets `light="soft"` or `day` and dark words; only a night, luxury or tech brief gets a dark world with light words. Never darken or recolour the whole world to make words readable (judges mark murky, maroon or tinted scenes down hard): move the words into clear space, or change the words' colour.
 - `spot="3"` on `<world>` lights a pool of that size around the look point and lets the rest fall dark, like a studio: put a dark `plane` under the objects and their shadows land in the light. Metal and glossy things (`shine` above 0.55) reflect a studio of soft lights, so gold and chrome read as real.
 - A model switches animations with a crossfade: `play="Run, Walk 6.5s"`. `speed` takes a formula, like `speed="{max(0.5, 1.4 - t*0.1)}"`, to slow a run down.

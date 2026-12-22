@@ -437,7 +437,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
     let parts = |f: &crate::draw::Fact| -> Vec<Rect> {
         match &node((f.scene, f.node)).kind {
             Kind::Drawing(_) => f.drawn.clone(),
-            Kind::Clip(c) if c.boxes.is_some() => f.drawn.clone(),
+            Kind::Clip(c) if c.spots.is_some() => f.drawn.clone(),
             _ => vec![f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(f.rect)],
         }
     };
@@ -477,26 +477,59 @@ pub fn check(film: &Film) -> Vec<Problem> {
             out.push(Problem { error: false, code: "first-frame", text: text.into(), place, time: Some((0.0, 0.3)) });
         }
     }
-    let mut over3d: BTreeMap<Id, (usize, f64, f64, f64)> = BTreeMap::new();
+    let mut over3d: BTreeMap<Id, (usize, f64, f64, f64, String)> = BTreeMap::new();
+    let mut cut3d: BTreeMap<(Id, usize), (usize, f64, f64, f64, Rect)> = BTreeMap::new();
     for m in &all {
-        let worlds: Vec<Rect> = m.facts.iter().filter(|f| f.opacity > 0.3 && matches!(&node((f.scene, f.node)).kind, Kind::Clip(c) if c.boxes.is_some())).flat_map(|f| f.drawn.iter().copied()).filter(|r| r.area() < w * h * 0.85).collect();
-        if worlds.is_empty() {
+        let mut solid: Vec<(Rect, &str)> = vec![];
+        for f in m.facts.iter().filter(|f| f.opacity > 0.3) {
+            let Kind::Clip(crate::clip::Clip { spots: Some(s), .. }) = &node((f.scene, f.node)).kind else { continue };
+            for (i, full, seen) in &f.props {
+                let (name, named) = &s.names[*i];
+                if !named {
+                    if seen.width() > 1.0 && seen.height() > 1.0 && area(*seen) < w * h * 0.6 {
+                        solid.push((*seen, name));
+                    }
+                    continue;
+                }
+                let share = area(*seen) / area(*full).max(1.0);
+                if share > 0.2 && share < 0.9 && area(*full) < w * h * 1.5 {
+                    let e = cut3d.entry(((f.scene, f.node), *i)).or_insert((0, m.t, m.t, 1.0, *full));
+                    e.0 += 1;
+                    e.2 = m.t;
+                    if share < e.3 {
+                        (e.3, e.4) = (share, *full);
+                    }
+                }
+            }
+        }
+        if solid.is_empty() {
             continue;
         }
         for f in m.facts.iter().filter(|f| f.node > 0 && f.opacity > 0.5 && !f.ink.is_empty() && matches!(node((f.scene, f.node)).kind, Kind::Text(_))) {
             let ink: f64 = f.ink.iter().map(|r| r.area()).sum();
-            let hit: f64 = f.ink.iter().map(|r| worlds.iter().map(|b| area(r.intersect(*b))).fold(0.0, f64::max)).sum();
+            let hit: f64 = f.ink.iter().map(|r| solid.iter().map(|b| area(r.intersect(b.0))).sum::<f64>().min(r.area())).sum();
             if ink > 0.0 && hit / ink > 0.3 {
-                let e = over3d.entry((f.scene, f.node)).or_insert((0, m.t, m.t, 0.0));
+                let most = |b: &(Rect, &str)| f.ink.iter().map(|r| area(r.intersect(b.0))).sum::<f64>();
+                let who = solid.iter().max_by(|a, b| most(a).total_cmp(&most(b))).map_or(String::new(), |b| b.1.to_string());
+                let e = over3d.entry((f.scene, f.node)).or_insert((0, m.t, m.t, 0.0, String::new()));
                 e.0 += 1;
                 e.2 = m.t;
-                e.3 = e.3.max(hit / ink);
+                if hit / ink > e.3 {
+                    (e.3, e.4) = (hit / ink, who);
+                }
             }
         }
     }
-    for (id, (n, a, b, share)) in over3d {
+    for (id, (n, a, b, share, who)) in over3d {
         if n as f64 / film.fps as f64 >= 0.4 {
-            out.push(Problem { error: false, code: "words-over-3d", text: format!("{} sits over the 3D object ({:.0}% of its letters) for {:.1} s. Words on a shiny or busy object are hard to read and look unfinished: give them clear space beside or above the object (move the camera or the object). Keep the scene's colours as the brief asks: do not darken or tint the whole scene to make words readable", node(id).label, share * 100.0, n as f64 / film.fps as f64), place: film.scenes[id.0].id.clone(), time: Some((a, b)) });
+            out.push(Problem { error: false, code: "words-over-3d", text: format!("{} sits over the 3D object {who} ({:.0}% of its letters) for {:.1} s. Words on a shiny or busy object are hard to read and look unfinished: give them clear space beside or above it. <shot clear=\"top 30%\"/> places the camera so that part stays free. Keep the scene's colours as the brief asks: do not darken or tint the whole scene to make words readable", node(id).label, share * 100.0, n as f64 / film.fps as f64), place: film.scenes[id.0].id.clone(), time: Some((a, b)) });
+        }
+    }
+    for ((id, i), (n, a, b, share, r)) in cut3d {
+        let Kind::Clip(crate::clip::Clip { spots: Some(s), .. }) = &node(id).kind else { continue };
+        if n as f64 / film.fps as f64 >= 1.0 {
+            let sides: Vec<&str> = [(r.x0 < 0.0, "left"), (r.x1 > w, "right"), (r.y0 < 0.0, "top"), (r.y1 > h, "bottom")].iter().filter(|x| x.0).map(|x| x.1).collect();
+            out.push(Problem { error: false, code: "cut-3d", text: format!("{} is cut off by the {} edge for {:.1} s (at worst only {:.0}% of it shows). <shot on=\"{}\"/> keeps it whole in the picture", s.names[i].0, sides.join(" and "), n as f64 / film.fps as f64, share * 100.0, s.names[i].0), place: film.scenes[id.0].id.clone(), time: Some((a, b)) });
         }
     }
     let mut arriving: HashMap<Id, (Rect, usize, f64)> = HashMap::new();

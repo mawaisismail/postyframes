@@ -39,17 +39,110 @@ thread_local! {
     pub static ENTERS: std::cell::RefCell<Vec<(f64, f64, u8)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+type Stage = BTreeMap<(usize, usize, usize), Vec<(f64, Rect, Rect)>>;
+type Said = Vec<(f64, String, Vec<Rect>)>;
+
+fn stage(film: &Film, props: &Stage, said: &Said, step: f64) -> String {
+    let (w, h) = (film.w as f64, film.h as f64);
+    let place = |r: &Rect| {
+        let c = r.center();
+        let x = if c.x < w * 0.36 { "left" } else if c.x > w * 0.64 { "right" } else { "centre" };
+        let y = if c.y < h * 0.36 { "top " } else if c.y > h * 0.64 { "bottom " } else { "" };
+        format!("{y}{x}, {:.0}×{:.0}% of the picture", r.width() / w * 100.0, r.height() / h * 100.0)
+    };
+    let mut out = String::new();
+    let mut named = 0;
+    for ((scene, n, i), seen) in props {
+        let Kind::Clip(crate::clip::Clip { spots: Some(s), .. }) = &film.scenes[*scene].nodes[*n].kind else { continue };
+        let (name, id) = &s.names[*i];
+        if !id {
+            continue;
+        }
+        named += 1;
+        if named > 24 {
+            continue;
+        }
+        let state = |x: &(f64, Rect, Rect)| {
+            let share = x.2.width().max(0.0) * x.2.height().max(0.0) / x.1.area().max(1.0);
+            if share > 0.95 { 0u8 } else if share > 0.02 { 1 } else { 2 }
+        };
+        let mut runs: Vec<(u8, usize, usize)> = vec![];
+        for k in 0..seen.len() {
+            let gap = k > 0 && seen[k].0 - seen[k - 1].0 > step * 1.5;
+            match runs.last_mut() {
+                Some(r) if r.0 == state(&seen[k]) && !gap => r.2 = k,
+                _ => runs.push((state(&seen[k]), k, k)),
+            }
+        }
+        let mut said_of = vec![];
+        for (st, a, b) in runs.iter().filter(|r| r.2 > r.1 + 1 || runs.len() == 1).take(8) {
+            let (x, y) = (&seen[*a], &seen[*b]);
+            let when = format!("{:.1}–{:.1} s", x.0, y.0 + step);
+            said_of.push(match st {
+                0 => {
+                    let far = (x.1.center() - y.1.center()).hypot() > w.min(h) * 0.05 || (x.1.area() / y.1.area().max(1.0)).ln().abs() > 0.2;
+                    if far { format!("{when} whole, from {} to {}", place(&x.1), place(&y.1)) } else { format!("{when} whole, {}", place(&x.1)) }
+                }
+                1 => {
+                    let worst = seen[*a..=*b].iter().min_by(|p, q| (p.2.area() / p.1.area().max(1.0)).total_cmp(&(q.2.area() / q.1.area().max(1.0)))).unwrap_or(x);
+                    let sides: Vec<&str> = [(worst.1.x0 < 0.0, "left"), (worst.1.x1 > w, "right"), (worst.1.y0 < 0.0, "top"), (worst.1.y1 > h, "bottom")].iter().filter(|x| x.0).map(|x| x.1).collect();
+                    format!("{when} CUT by the {} edge (down to {:.0}% of it)", sides.join(" and "), worst.2.area() / worst.1.area().max(1.0) * 100.0)
+                }
+                _ => format!("{when} out of the picture"),
+            });
+        }
+        let mut hits: Vec<(String, f64, f64)> = vec![];
+        for x in seen {
+            for (_, label, ink) in said.iter().filter(|s| (s.0 - x.0).abs() < step * 0.4) {
+                let all: f64 = ink.iter().map(|r| r.area()).sum();
+                let hit: f64 = ink.iter().map(|r| { let q = r.intersect(x.2); q.width().max(0.0) * q.height().max(0.0) }).sum();
+                if hit > all * 0.12 {
+                    match hits.iter_mut().find(|e| e.0 == *label) {
+                        Some(e) => e.2 = x.0,
+                        None => hits.push((label.clone(), x.0, x.0)),
+                    }
+                }
+            }
+        }
+        said_of.extend(hits.iter().filter(|e| e.2 - e.1 > 0.15).map(|e| format!("BEHIND THE WORDS {} {:.1}–{:.1} s", e.0, e.1, e.2)));
+        out += &format!("  {name}  {}\n", said_of.join("; "));
+    }
+    match (props.is_empty(), named) {
+        (true, _) => String::new(),
+        (_, 0) => "\n3D: give the objects the brief names an id, like <group id=\"lamp\">, and this tells where each one is in the picture, when an edge cuts it and which words it touches.\n".into(),
+        _ => format!("\n3D objects in the picture:\n{out}"),
+    }
+}
+
 pub fn tell(film: &Film) -> String {
     let step = (2.0 / film.fps as f64).max(1.0 / 20.0);
     let side = (film.w as f64).min(film.h as f64);
     let count = (film.dur / step).ceil() as usize;
     let mut all: BTreeMap<(usize, usize, i64), (String, Vec<Seen>)> = BTreeMap::new();
+    let (mut props, mut said): (Stage, Said) = (BTreeMap::new(), vec![]);
+    let mut glides: Vec<usize> = vec![];
     draw::TELL.store(true, std::sync::atomic::Ordering::Relaxed);
     for k in 0..count {
         let t = (k as f64 * step).min(film.dur - 0.001);
         let shot = draw::shot(film, t);
         for f in &shot.facts {
             let n = &film.scenes[f.scene].nodes[f.node];
+            if let Kind::Clip(c) = &n.kind {
+                if let Some(s) = &c.spots {
+                    let i = c.index(t - film.scenes[f.scene].start);
+                    if let (Some(a), Some(b)) = (s.eye.get(i), s.eye.get(i + 1)) {
+                        if a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.0008) {
+                            glides.push(k);
+                        }
+                    }
+                }
+            }
+            for (i, full, seen) in &f.props {
+                props.entry((f.scene, f.node, *i)).or_default().push((t, *full, *seen));
+            }
+            if matches!(n.kind, Kind::Text(_)) && f.opacity > 0.4 && !f.ink.is_empty() {
+                said.push((t, n.label.clone(), f.ink.clone()));
+            }
             match &n.kind {
                 Kind::Drawing(d) => {
                     let mut here: BTreeMap<i64, (Rect, f64, f64)> = BTreeMap::new();
@@ -82,6 +175,16 @@ pub fn tell(film: &Film) -> String {
     draw::TELL.store(false, std::sync::atomic::Ordering::Relaxed);
     let mut lines: Vec<Line> = vec![];
     let mut busy = vec![false; count + 1];
+    glides.iter().for_each(|k| busy[*k] = true);
+    for seen in props.values() {
+        for x in seen.windows(2).filter(|x| x[1].2.width() > 1.0 && x[1].2.height() > 1.0) {
+            let (a, b) = (x[0].1, x[1].1);
+            if (a.center() - b.center()).hypot() > side * 0.0012 || (a.width() - b.width()).abs() + (a.height() - b.height()).abs() > side * 0.0016 {
+                busy[((x[1].0 / step).round() as usize).min(count)] = true;
+                busy[((x[0].0 / step).round() as usize).min(count)] = true;
+            }
+        }
+    }
     for ((scene, _, _), (who, seen)) in &all {
         let s = &film.scenes[*scene];
         let (start, end) = (s.start, (s.start + s.dur).min(film.dur));
@@ -239,5 +342,5 @@ pub fn tell(film: &Film) -> String {
     if enters >= 3 && (fades + cuts) * 2 > enters {
         out += "More than half of the entrances are fades or cuts. Give the main things a movement: motion=\"fall\", \"stamp\", \"settle\", \"gather\", or animation: rise, pop, from-left.\n";
     }
-    out
+    out + &stage(film, &props, &said, step)
 }

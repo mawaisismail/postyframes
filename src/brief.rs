@@ -373,10 +373,18 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let size = if tall { (w * 0.13).round() } else { (h * 0.12).round() };
     let back = if mood_word == "day" || mood_word == "night" { String::new() } else { format!(" background=\"#{ground}\"") };
     let rings = what.contains("rings");
-    let (dist, aim) = if tall { (if rings { 11.0 } else if what.contains("loaf") { 9.0 } else { 6.6 }, 1.35) } else if what.contains("loaf") { (5.6, 1.3) } else if rings { (6.4, 1.5) } else { (5.2, 1.25) };
+    let (dist, aim) = if tall { (if rings { 11.0 } else if what.contains("loaf") { 9.0 } else { 6.6 }, 1.35) } else if what.contains("loaf") { (5.6, 1.3) } else if rings { (6.4, 1.5) } else { (6.2, 1.5) };
     let lines = if tall && body.iter().any(|x| x.chars().count() > 14) { 2 } else { 1 };
     let main = dur - close;
-    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\">\n  <style>\n    film {{ background: #{ground}; color: #{ink} }}\n    .word {{ position: absolute; left: {edge}px; right: {edge}px; top: {}px; margin: 0px; font-size: {size}px; font-weight: 800; line-height: 1.05; text-align: center }}\n  </style>\n  <scene id=\"main\" duration=\"{dur:.1}s\" style=\"padding: 0px\">\n  <world light=\"{mood_word}\"{back} camera=\"{{{dist}*sin(0.35 - t*0.05)}} {{1.7 - 0.04*t}} {{{dist}*cos(0.35 - t*0.05)}}\" look=\"0 {aim} 0\" fov=\"34\" style=\"position: absolute; inset: 0px\">\n    <mesh shape=\"plane\" size=\"60 1 60\" color=\"{floor}\"{}/>\n{hero}  </world>\n", (h * 0.07).round(), if floor == "#7fae6b" { " surface=\"grass\"" } else { " shine=\"0.2\"" });
+    let drops = hero.contains("max(0, 5");
+    let room = ((h * 0.07 + size * if tall { 1.5 * lines as f64 } else { 2.2 } + if tag.is_some() { size * 0.6 } else { 0.0 }) / h * 100.0).round().clamp(20.0, 45.0);
+    let (eye, hero, shot) = if drops {
+        (format!("camera=\"{{{dist}*sin(0.35 - t*0.05)}} {{1.7 - 0.04*t}} {{{dist}*cos(0.35 - t*0.05)}}\" look=\"0 {aim} 0\""), hero, String::new())
+    } else {
+        let height = if what.contains("loaf") { 22 } else { 10 };
+        (String::new(), format!("    <group id=\"hero\">\n{hero}    </group>\n"), format!("    <shot on=\"hero\" angle=\"{{20 - t*3}}\" height=\"{height}\" clear=\"top {room}%\" push=\"1.05\"/>\n"))
+    };
+    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\">\n  <style>\n    film {{ background: #{ground}; color: #{ink} }}\n    .word {{ position: absolute; left: {edge}px; right: {edge}px; top: {}px; margin: 0px; font-size: {size}px; font-weight: 800; line-height: 1.05; text-align: center }}\n  </style>\n  <scene id=\"main\" duration=\"{dur:.1}s\" style=\"padding: 0px\">\n  <world light=\"{mood_word}\"{back} {eye} fov=\"34\" style=\"position: absolute; inset: 0px\">\n    <mesh shape=\"plane\" size=\"60 1 60\" color=\"{floor}\"{}/>\n{hero}{shot}  </world>\n", (h * 0.07).round(), if floor == "#7fae6b" { " surface=\"grass\"" } else { " shine=\"0.2\"" });
     let mut plan = String::new();
     let slot = if body.is_empty() { main } else { main / body.len() as f64 };
     for (i, word) in body.iter().enumerate() {

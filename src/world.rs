@@ -265,6 +265,40 @@ impl Num {
     }
 }
 
+thread_local! {
+    static LETS: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn spell(f: &str, lets: &[(String, String)]) -> String {
+    let mut f = f.to_string();
+    for _ in 0..8 {
+        let next = swap(&f, lets);
+        if next == f || next.len() > 4000 {
+            return next;
+        }
+        f = next;
+    }
+    f
+}
+
+fn swap(f: &str, lets: &[(String, String)]) -> String {
+    let mut out = String::new();
+    let mut word = String::new();
+    for c in f.chars().chain([' ']) {
+        if c.is_alphanumeric() || c == '_' {
+            word.push(c);
+            continue;
+        }
+        match lets.iter().find(|l| l.0 == word.to_ascii_lowercase()) {
+            Some(l) => out += &format!("({})", l.1),
+            None => out += &word,
+        }
+        word.clear();
+        out.push(c);
+    }
+    out.trim_end().to_string()
+}
+
 fn nums(v: &str, want: usize, fill: f32) -> Result<Vec<Num>, String> {
     let mut parts = vec![];
     let (mut depth, mut cur) = (0, String::new());
@@ -288,7 +322,7 @@ fn nums(v: &str, want: usize, fill: f32) -> Result<Vec<Num>, String> {
     let mut out = parts
         .iter()
         .map(|p| match p.trim().strip_prefix('{').and_then(|x| x.strip_suffix('}')) {
-            Some(f) => formula::read(f, &Names::new(), false).map(Num::Live),
+            Some(f) => formula::read(&LETS.with_borrow(|l| spell(f, l)), &Names::new(), false).map(Num::Live),
             None => p.trim().parse::<f32>().map(Num::Still).map_err(|_| format!("\"{p}\" is not a number or a {{formula}}")),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -327,6 +361,26 @@ fn srgb(c: f32) -> u8 {
     let c = c.clamp(0.0, 1.0);
     let s = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
     (s * 255.0 + 0.5) as u8
+}
+
+struct Shot {
+    at: f64,
+    end: f64,
+    time: f64,
+    who: Vec<usize>,
+    angle: Num,
+    height: Num,
+    free: [f32; 4],
+    fill: f32,
+    push: f32,
+    still: bool,
+    sets: Vec<Vec<V3>>,
+}
+
+struct Prop {
+    name: String,
+    named: bool,
+    who: Vec<usize>,
 }
 
 struct Lamp {
@@ -373,6 +427,9 @@ pub struct World {
     things: Vec<Thing>,
     groups: Vec<Group>,
     lamps: Vec<Lamp>,
+    shots: Vec<Shot>,
+    props: Vec<Prop>,
+    floor: Option<f32>,
     camera: Vec<Num>,
     look: Vec<Num>,
     fov: Num,
@@ -398,6 +455,9 @@ fn shown(e: scraper::ElementRef) -> Option<(f64, f64)> {
 
 fn gather<'a>(e: scraper::ElementRef<'a>, inside: &[usize], groups: &mut Vec<Group>, out: &mut Vec<(scraper::ElementRef<'a>, Vec<usize>)>) -> Result<(), String> {
     for c in e.children().filter_map(scraper::ElementRef::wrap) {
+        if c.value().name() == "let" {
+            continue;
+        }
         if c.value().name() != "group" {
             out.push((c, inside.to_vec()));
             continue;
@@ -743,7 +803,7 @@ fn shape(kind: &str, size: [f32; 3], n: usize, tube: f32, round: f32, arc: f32) 
     Ok(m)
 }
 
-pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPath]) -> Result<World, String> {
+pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::kurbo::BezPath]) -> Result<World, String> {
     let mut texts = texts.iter();
     let mood: &[(&str, &str)] = match e.value().attr("light").map(str::trim) {
         None => &[],
@@ -754,13 +814,25 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
         Some("night") => &[("sun", "1 1.4 1"), ("sunlight", "#9fb6ff"), ("sky", "#3a4a78"), ("ground", "#141824"), ("background", "sky #0d1630"), ("haze", "45")],
         Some(v) => return Err(format!("light=\"{v}\" is not a light. Use day, golden, studio, soft or night (each sets sun, sky, ground, background and haze; any of those you also give wins)")),
     };
+    let mut lets: Vec<(String, String)> = vec![];
+    for l in e.descendants().filter_map(scraper::ElementRef::wrap).filter(|c| c.value().name() == "let" && !c.ancestors().filter_map(scraper::ElementRef::wrap).any(|x| x.value().name() == "skin")) {
+        lets.extend(l.value().attrs().map(|(n, v)| (n.to_ascii_lowercase(), v.trim().trim_start_matches('{').trim_end_matches('}').to_string())));
+    }
+    LETS.with_borrow_mut(|l| *l = lets);
     let a = |k: &str| e.value().attr(k).or_else(|| mood.iter().find(|m| m.0 == k).map(|m| m.1));
     let triple = |k: &str, d: &str| nums(a(k).unwrap_or(d), 3, 0.0).map_err(|m| format!("{k}: {m}"));
     let mut things = vec![];
     let (mut groups, mut parts) = (vec![], vec![]);
     gather(e, &[], &mut groups, &mut parts)?;
     let mut lamps = vec![];
+    let mut aims = vec![];
+    let mut props: Vec<Prop> = vec![];
+    let mut floor: Option<f32> = None;
     for (c, inside) in parts {
+        if c.value().name() == "shot" {
+            aims.push(c);
+            continue;
+        }
         if c.value().name() == "light" {
             let get = |k: &str, d: &str, want: usize| nums(c.value().attr(k).unwrap_or(d), want, 0.0).map_err(|m| format!("<light> {k}: {m}"));
             lamps.push(Lamp { pos: get("pos", "0 1 0", 3)?, color: colour(c.value().attr("color").unwrap_or("#ffd9a0")).map_err(|m| format!("<light> color: {m}"))?, power: get("power", "1", 1)?.remove(0), reach: get("reach", "4", 1)?.remove(0), inside, show: shown(c), flame: None, grow: Num::Still(1.0) });
@@ -827,7 +899,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
                 }
                 m
             }
-            other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/>, <model src=\"chair.glb\"/>, <text>Halo</text>, <particles/>, <flame/>, <light pos=\"0 1 0\"/> or a <group> of them")),
+            other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/>, <model src=\"chair.glb\"/>, <text>Halo</text>, <particles/>, <flame/>, <light pos=\"0 1 0\"/>, <shot/> or a <group> of them")),
         };
         if let Some(cv) = g("color") {
             let c = colour(cv).map_err(|m| format!("{place} color: {m}"))?;
@@ -946,16 +1018,78 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
             None if tag == "particles" => Some(0.0),
             None => None,
         };
+        let me = things.len();
+        for name in std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).filter_map(|x| x.value().attr("id")) {
+            let name = format!("#{name}");
+            match props.iter_mut().find(|p| p.name == name) {
+                Some(p) => p.who.push(me),
+                None => props.push(Prop { name, named: true, who: vec![me] }),
+            }
+        }
+        if tag == "mesh" && g("shape") == Some("plane") {
+            floor = Some(num3("pos", "0 0 0", 0.0)?[1].at(0.0)).filter(|_| inside.is_empty()).or(floor);
+        }
         things.push(Thing { mesh, surface, wave, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && g("shape") == Some("plane"), endless, emit, show: shown(c) });
     }
     if things.is_empty() {
         return Err("<world> is empty. Put shapes in it: <mesh shape=\"box\" color=\"#e4572e\" turn=\"0 {t*40} 0\"/>".into());
     }
+    let whole: Vec<usize> = (0..things.len()).filter(|k| !things[*k].ground).collect();
+    for k in &whole {
+        let th: &Thing = &things[*k];
+        if props.iter().filter(|p| !p.named).count() < 400 && th.emit.is_none() && th.flame.is_none() && !th.mesh.mats.iter().any(|m| m.glow || m.alpha < 0.5) {
+            let near = props.iter().filter(|p| p.named && p.who.contains(k)).min_by_key(|p| p.who.len()).map(|p| p.name.clone());
+            props.push(Prop { name: near.unwrap_or(format!("object {}", k + 1)), named: false, who: vec![*k] });
+        }
+    }
+    let mut shots: Vec<Shot> = vec![];
+    for c in aims {
+        let g = |k: &str| c.value().attr(k);
+        let secs = |k: &str, d: f64| g(k).map(|v| v.trim_end_matches('s').parse::<f64>().map_err(|_| format!("<shot> {k}=\"{v}\" is a time, like {k}=\"2.5s\""))).transpose().map(|v| v.unwrap_or(d));
+        let part = |k: &str, d: f32| g(k).map(|v| v.parse::<f32>().map_err(|_| format!("<shot> {k}=\"{v}\" is a number, like {k}=\"{d}\""))).transpose().map(|v| v.unwrap_or(d));
+        let mut who = vec![];
+        for n in g("on").unwrap_or("").split_whitespace() {
+            let n = format!("#{}", n.trim_start_matches('#'));
+            let p = props.iter().find(|p| p.named && p.name == n).ok_or_else(|| {
+                let known: Vec<&str> = props.iter().filter(|p| p.named).map(|p| p.name.as_str()).collect();
+                format!("<shot> on=\"{n}\" is not in this world. {}", if known.is_empty() { "Give the object an id, like <group id=\"lamp\">".to_string() } else { format!("It has {}", known.join(", ")) })
+            })?;
+            who.extend(&p.who);
+        }
+        if who.is_empty() {
+            who = whole.clone();
+        }
+        let level = match g("height") {
+            Some("low") => "5",
+            Some("eye") => "12",
+            Some("high") => "35",
+            Some("top") => "80",
+            Some(v) => v,
+            None => "12",
+        };
+        let mut free = [0.06f32, 0.06, 0.94, 0.94];
+        let words: Vec<&str> = g("clear").unwrap_or("").split_whitespace().collect();
+        for w in words.chunks(2) {
+            let size = w.get(1).and_then(|v| v.trim_end_matches('%').parse::<f32>().ok()).filter(|v| (0.0..=80.0).contains(v));
+            let (Some(size), Some(side)) = (size, ["left", "top", "right", "bottom"].iter().position(|s| *s == w[0])) else {
+                return Err("<shot> clear is the part of the picture to leave free for words, like clear=\"top 30%\" or clear=\"left 45%\"".into());
+            };
+            free[side] = if side < 2 { size / 100.0 + 0.02 } else { 0.98 - size / 100.0 };
+        }
+        if free[2] - free[0] < 0.1 || free[3] - free[1] < 0.1 {
+            return Err("<shot> clear leaves no room for the objects".into());
+        }
+        shots.push(Shot { at: secs("at", 0.0)?, end: long, time: secs("time", 1.2)?.max(0.0), who, angle: nums(g("angle").unwrap_or("20"), 1, 0.0).map_err(|m| format!("<shot> angle: {m}"))?.remove(0), height: nums(level, 1, 0.0).map_err(|m| format!("<shot> height: {m}. Or use low, eye, high or top"))?.remove(0), free, fill: part("fill", 0.95)?, push: part("push", 1.0)?, still: g("still").is_some(), sets: vec![] });
+    }
+    shots.sort_by(|a, b| a.at.total_cmp(&b.at));
     let sun = nums(a("sun").unwrap_or("-1 2 1.5"), 3, 0.0)?.iter().map(|n| n.at(0.0)).collect::<Vec<_>>();
-    Ok(World {
+    let mut made = World {
         things,
         groups,
         lamps,
+        shots,
+        props,
+        floor,
         camera: triple("camera", "0 1.6 5")?,
         look: triple("look", "0 0.3 0")?,
         fov: nums(a("fov").unwrap_or("35"), 1, 35.0)?.remove(0),
@@ -976,7 +1110,9 @@ pub fn read(e: scraper::ElementRef, dir: &Path, texts: &[vello_cpu::kurbo::BezPa
         shadows: a("shadows") != Some("off"),
         spot: a("spot").map(|v| v.parse::<f32>().map_err(|_| format!("spot=\"{v}\" is the size of the pool of light around the look point, in units, like spot=\"3\""))).transpose()?.map(|v| v.max(0.1)),
         orbit: a("orbit").map(|v| v.trim_end_matches('s').parse::<f64>().map_err(|_| format!("orbit=\"{v}\" is the time of one turn, like orbit=\"12s\""))).transpose()?,
-    })
+    };
+    made.plan();
+    Ok(made)
 }
 
 struct Lit {
@@ -995,6 +1131,30 @@ fn turned(p: V3, r: V3) -> V3 {
     let p = [p[0] * cz - p[1] * sz, p[0] * sz + p[1] * cz, p[2]];
     let p = [p[0], p[1] * cx - p[2] * sx, p[1] * sx + p[2] * cx];
     [p[0] * cy + p[2] * sy, p[1], -p[0] * sy + p[2] * cy]
+}
+
+const SHOT_RATE: f64 = 10.0;
+
+impl Shot {
+    fn solve(&self, points: &[V3], angle: f32, height: f32, fill: f32, f: f32, aspect: f32) -> [f32; 8] {
+        let [l, tp, r, b] = self.free;
+        let (cx, cy, hw, hh) = ((l + r) / 2.0, (tp + b) / 2.0, (r - l) / 2.0 * fill, (b - tp) / 2.0 * fill);
+        let (x0, x1) = (((cx - hw) * 2.0 - 1.0) * aspect / f, ((cx + hw) * 2.0 - 1.0) * aspect / f);
+        let (y0, y1) = ((1.0 - (cy + hh) * 2.0) / f, (1.0 - (cy - hh) * 2.0) / f);
+        let (right, up, fwd) = axes(angle, height);
+        let span = |d: V3, lo: f32, hi: f32| {
+            let (a, b) = points.iter().fold((f32::MIN, f32::MAX), |(a, b), p| (a.max(dot(*p, d) - hi * dot(*p, fwd)), b.min(dot(*p, d) - lo * dot(*p, fwd))));
+            (a, b, (b - a) / (hi - lo).max(1e-4))
+        };
+        let (hx, hy) = (span(right, x0, x1), span(up, y0, y1));
+        let front = points.iter().map(|p| dot(*p, fwd)).fold(f32::MAX, f32::min);
+        let ez = hx.2.min(hy.2).min(front - 0.1);
+        let ex = ((hx.0 + x1 * ez) + (hx.1 + x0 * ez)) / 2.0;
+        let ey = ((hy.0 + y1 * ez) + (hy.1 + y0 * ez)) / 2.0;
+        let (lo, hi) = points.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
+        let c = mul(add(lo, hi), 0.5);
+        [c[0], c[1], c[2], angle, height, dot(c, fwd) - ez, ex - dot(c, right), ey - dot(c, up)]
+    }
 }
 
 impl World {
@@ -1111,19 +1271,7 @@ impl World {
         let (bw, bh) = (w * ss, h * ss);
         let tris = self.placed(t);
         let fades = self.fades(t);
-        let mut eye: V3 = [0, 1, 2].map(|i| self.camera[i].at(t));
-        let look: V3 = [0, 1, 2].map(|i| self.look[i].at(t));
-        if let Some(o) = self.orbit {
-            let a = (t / o * std::f64::consts::TAU) as f32;
-            let r = ((eye[0] - look[0]).powi(2) + (eye[2] - look[2]).powi(2)).sqrt();
-            let a0 = (eye[0] - look[0]).atan2(eye[2] - look[2]);
-            eye = [look[0] + r * (a0 + a).sin(), eye[1], look[2] + r * (a0 + a).cos()];
-        }
-        let fwd = norm(sub(look, eye));
-        let right = norm(cross(fwd, [0.0, 1.0, 0.0]));
-        let up = cross(right, fwd);
-        let f = 1.0 / (self.fov.at(t).clamp(5.0, 150.0).to_radians() / 2.0).tan();
-        let aspect = bw as f32 / bh as f32;
+        let View { eye, focus: look, fwd, right, up, f, aspect } = self.view(t, bw, bh);
         let mat_of = |who: usize, m: u16| {
             let ms = &self.things[who].mesh.mats;
             &ms[(m as usize).min(ms.len() - 1)]
@@ -1518,38 +1666,155 @@ impl World {
         })
     }
 
-    pub fn outline(&self, t: f64, w: usize, h: usize) -> [u16; 4] {
-        let tris = self.placed(t);
-        let mut eye: V3 = [0, 1, 2].map(|i| self.camera[i].at(t));
-        let look: V3 = [0, 1, 2].map(|i| self.look[i].at(t));
-        if let Some(o) = self.orbit {
-            let a = (t / o * std::f64::consts::TAU) as f32;
-            let r = ((eye[0] - look[0]).powi(2) + (eye[2] - look[2]).powi(2)).sqrt();
-            let a0 = (eye[0] - look[0]).atan2(eye[2] - look[2]);
-            eye = [look[0] + r * (a0 + a).sin(), eye[1], look[2] + r * (a0 + a).cos()];
-        }
-        let fwd = norm(sub(look, eye));
-        let right = norm(cross(fwd, [0.0, 1.0, 0.0]));
-        let up = cross(right, fwd);
+    fn view(&self, t: f64, w: usize, h: usize) -> View {
         let f = 1.0 / (self.fov.at(t).clamp(5.0, 150.0).to_radians() / 2.0).tan();
         let aspect = w as f32 / h as f32;
-        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        for p in tris.iter().filter(|t| !self.things[t.who].ground).flat_map(|t| t.p.iter()) {
-            let d = sub(*p, eye);
-            let z = dot(d, fwd);
-            let (sx, sy) = if z > 0.05 {
-                ((dot(d, right) * f / aspect / z + 1.0) * 0.5 * w as f32, (1.0 - dot(d, up) * f / z) * 0.5 * h as f32)
-            } else {
-                (if dot(d, right) < 0.0 { f32::MIN } else { f32::MAX }, if dot(d, up) > 0.0 { f32::MIN } else { f32::MAX })
-            };
-            (x0, y0, x1, y1) = (x0.min(sx), y0.min(sy), x1.max(sx), y1.max(sy));
-        }
-        if x1 <= x0 || y1 <= y0 {
-            return [0; 4];
-        }
-        let c = |v: f32, m: usize| v.clamp(0.0, m as f32) as u16;
-        [c(x0, w), c(y0, h), c(x1.ceil(), w), c(y1.ceil(), h)]
+        let (eye, look, focus) = match self.shots.iter().rposition(|s| t >= s.at).or((!self.shots.is_empty()).then_some(0)) {
+            Some(k) => {
+                let mut a = self.aim(k, t, f, aspect);
+                let s = &self.shots[k];
+                if k > 0 && t < s.at + s.time {
+                    let b = self.aim(k - 1, t, f, aspect);
+                    let u = ((t - s.at) / s.time) as f32;
+                    let u = u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
+                    a = std::array::from_fn(|i| b[i] + (a[i] - b[i]) * u);
+                }
+                let (right, up, fwd) = axes(a[3], a[4]);
+                let focus = [a[0], a[1], a[2]];
+                let look = add(focus, add(mul(right, a[6]), mul(up, a[7])));
+                (sub(look, mul(fwd, a[5])), look, focus)
+            }
+            None => {
+                let mut eye: V3 = [0, 1, 2].map(|i| self.camera[i].at(t));
+                let look: V3 = [0, 1, 2].map(|i| self.look[i].at(t));
+                if let Some(o) = self.orbit {
+                    let a = (t / o * std::f64::consts::TAU) as f32;
+                    let r = ((eye[0] - look[0]).powi(2) + (eye[2] - look[2]).powi(2)).sqrt();
+                    let a0 = (eye[0] - look[0]).atan2(eye[2] - look[2]);
+                    eye = [look[0] + r * (a0 + a).sin(), eye[1], look[2] + r * (a0 + a).cos()];
+                }
+                (eye, look, look)
+            }
+        };
+        let fwd = norm(sub(look, eye));
+        let right = norm(cross(fwd, [0.0, 1.0, 0.0]));
+        View { eye, focus, fwd, right, up: cross(right, fwd), f, aspect }
     }
+
+    fn aim(&self, k: usize, t: f64, f: f32, aspect: f32) -> [f32; 8] {
+        let s = &self.shots[k];
+        let end = self.shots.get(k + 1).map_or(s.end, |n| n.at + n.time);
+        let t = t.clamp(s.at, end.max(s.at));
+        let gone = ((t - s.at) / (end - s.at).max(1e-3)) as f32;
+        let fill = (s.fill * (1.0 + (s.push - 1.0) * gone)).clamp(0.05, 3.0);
+        let last = s.sets.len() - 1;
+        let x = (t - s.at) * SHOT_RATE;
+        let mut height = s.height.at(t).clamp(-30.0, 88.0);
+        let angle = s.angle.at(t).to_radians();
+        loop {
+            let (mut sum, mut weight) = ([0.0f32; 8], 0.0f32);
+            let from = (x - 5.0).ceil().max(0.0) as usize;
+            for i in from.min(last)..=((x + 5.0).floor() as usize).min(last) {
+                let w = (1.0 - ((i as f64 - x) / 5.5).powi(2)).max(0.0) as f32 + 1e-4;
+                let a = s.solve(&s.sets[i], angle, height.to_radians(), fill, f, aspect);
+                (0..8).for_each(|c| sum[c] += a[c] * w);
+                weight += w;
+            }
+            let a = sum.map(|v| v / weight);
+            let (right, up, fwd) = axes(angle, height.to_radians());
+            let eye = sub(add([a[0], a[1], a[2]], add(mul(right, a[6]), mul(up, a[7]))), mul(fwd, a[5]));
+            if self.floor.is_some_and(|y| eye[1] < y + 0.08) && height < 60.0 {
+                height += 1.0;
+                continue;
+            }
+            return a;
+        }
+    }
+
+    fn plan(&mut self) {
+        let dirs: Vec<V3> = (0..72).map(|i| {
+            let y = 1.0 - (i as f32 + 0.5) / 36.0;
+            let (a, r) = (i as f32 * 2.399_963, (1.0 - y * y).sqrt());
+            [r * a.cos(), y, r * a.sin()]
+        }).collect();
+        let sets: Vec<Vec<Vec<V3>>> = (0..self.shots.len())
+            .map(|k| {
+                let s = &self.shots[k];
+                let end = self.shots.get(k + 1).map_or(s.end, |n| n.at + n.time);
+                let n = ((end - s.at).max(0.0) * SHOT_RATE).ceil() as usize + 1;
+                let outer: Vec<Vec<V3>> = (0..n).into_par_iter().map(|i| {
+                    let mut best = vec![(f32::MIN, [0.0f32; 3]); dirs.len()];
+                    for l in self.placed((s.at + i as f64 / SHOT_RATE).min(s.end - 1e-3)).iter().filter(|l| s.who.contains(&l.who)) {
+                        for p in l.p {
+                            for (b, d) in best.iter_mut().zip(&dirs) {
+                                let v = dot(p, *d);
+                                if v > b.0 {
+                                    *b = (v, p);
+                                }
+                            }
+                        }
+                    }
+                    best.into_iter().filter(|b| b.0 > f32::MIN).map(|b| b.1).collect()
+                }).collect();
+                let wide = if s.still { n } else { 7 };
+                (0..n).map(|i| {
+                    let mut p: Vec<V3> = outer[i.saturating_sub(wide)..(i + wide + 1).min(n)].concat();
+                    p.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                    p.dedup();
+                    p
+                }).collect()
+            })
+            .collect();
+        for (s, x) in self.shots.iter_mut().zip(sets) {
+            let known = x.iter().find(|p| !p.is_empty()).cloned().unwrap_or(vec![[0.0; 3]]);
+            let mut held = known;
+            s.sets = x.into_iter().map(|p| { if !p.is_empty() { held = p; } held.clone() }).collect();
+        }
+    }
+
+    pub fn spots(&self, t: f64, w: usize, h: usize) -> Vec<[f32; 4]> {
+        let v = self.view(t, w, h);
+        let mut own = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; self.things.len()];
+        for tri in self.placed(t) {
+            for p in tri.p {
+                let d = sub(p, v.eye);
+                let z = dot(d, v.fwd).max(0.05);
+                let (x, y) = ((dot(d, v.right) * v.f / v.aspect / z + 1.0) * 0.5 * w as f32, (1.0 - dot(d, v.up) * v.f / z) * 0.5 * h as f32);
+                let b = &mut own[tri.who];
+                *b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+            }
+        }
+        let far = 20.0 * (w + h) as f32;
+        self.props.iter().map(|p| {
+            let b = p.who.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, k| { let b = own[*k]; [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])] });
+            if b[2] <= b[0] { [0.0; 4] } else { b.map(|v| v.clamp(-far, far)) }
+        }).collect()
+    }
+
+    pub fn eye(&self, t: f64) -> [f32; 6] {
+        let v = self.view(t, 100, 100);
+        [v.eye[0], v.eye[1], v.eye[2], v.fwd[0], v.fwd[1], v.fwd[2]]
+    }
+
+    pub fn names(&self) -> Vec<(String, bool)> {
+        self.props.iter().map(|p| (p.name.clone(), p.named)).collect()
+    }
+}
+
+struct View {
+    eye: V3,
+    focus: V3,
+    fwd: V3,
+    right: V3,
+    up: V3,
+    f: f32,
+    aspect: f32,
+}
+
+fn axes(angle: f32, height: f32) -> (V3, V3, V3) {
+    let fwd = [-angle.sin() * height.cos(), -height.sin(), -angle.cos() * height.cos()];
+    let right = norm(cross(fwd, [0.0, 1.0, 0.0]));
+    (right, cross(right, fwd), fwd)
 }
 
 type Corner = (V3, V3, V3, [f32; 2], V3);
@@ -1804,6 +2069,6 @@ pub fn extrude(path: &vello_cpu::kurbo::BezPath, size: f32, depth: f32) -> Resul
     Ok(m)
 }
 
-pub fn outlines(world: &World, frames: usize, fps: f64, w: usize, h: usize) -> Vec<[u16; 4]> {
-    (0..frames).into_par_iter().map(|i| world.outline(i as f64 / fps, w, h)).collect()
+pub fn spots(world: &World, frames: usize, fps: f64, w: usize, h: usize) -> Vec<Vec<[f32; 4]>> {
+    (0..frames).into_par_iter().map(|i| world.spots(i as f64 / fps, w, h)).collect()
 }

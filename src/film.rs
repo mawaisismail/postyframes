@@ -783,12 +783,12 @@ impl Loader<'_> {
         let cache = self.dir.join(".postyframes");
         let tag = crate::world::tag(&e.html(), w, h, fps, frames);
         let dir = crate::world::folder(&cache, tag);
-        match crate::world::read(e, self.dir, &texts) {
+        match crate::world::read(e, self.dir, self.scene.1, &texts) {
             Ok(world) => {
                 let world = std::sync::Arc::new(world);
-                let boxes: Vec<[u16; 4]> = crate::world::outlines(&world, frames, fps, w, h);
+                let spots = crate::clip::Spots { names: world.names(), at: crate::world::spots(&world, frames, fps, w, h), eye: (0..frames).map(|i| world.eye(i as f64 / fps)).collect() };
                 crate::clip::live(tag, w as u16, h as u16, std::sync::Arc::new(move |i| world.frame(i as f64 / fps, w, h)));
-                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, boxes: Some(std::sync::Arc::new(boxes)) })
+                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, spots: Some(std::sync::Arc::new(spots)) })
             }
             Err(m) => {
                 self.fail("world", place, m);
