@@ -1,3 +1,5 @@
+- v0.9.18: a sea (`shape="sea"`) with rolling waves, foam and a shore that washes up the beach, still water (`surface="water"`), `float` for things that ride the waves, and spotlights (`<light to cone beam>`) with real shadows and light seen in the air. A dark scene's floor melts into its background too.
+
 - v0.9.17: `<shot>` places the 3D camera for you: name the objects and the side to keep free for words, and the engine frames them, follows them and glides to the next shot. `motion` tells where every named 3D object is, when an edge cuts it and which words it is behind; `check` names the object and the seconds (`cut-3d`, `words-over-3d`). `<let>` works inside `<world>`. `motion` and `check` now count 3D movement as movement. `start` writes its 3D films with a `<shot>`.
 
 - v0.9.16: 3D surfaces with grain and relief (`surface="wood"`, stone, marble, brushed, crust, brick, grass, fabric, rock), new shapes (`lathe`, `capsule`, `mountain` with snow, a waving `flag`), `<flame>` that flickers and lights the scene, floors that melt into the background, a visible sun in the sky, and much sharper shadows (a large floor no longer spreads the shadow detail thin).

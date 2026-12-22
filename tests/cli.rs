@@ -1682,6 +1682,52 @@ fn start_writes_a_3d_film_for_a_3d_brief() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+#[test]
+fn a_spotlight_lights_its_cone_and_throws_a_shadow() {
+    let d = temp("cone3d");
+    let world = |cone: &str, block: &str| format!(r##"light="night" shadows {FULL}<mesh shape="box" size="4 4 0.1" pos="0 0 -0.5" color="#ffffff"/>{block}<light pos="0 0 3" to="0 0 0" {cone} color="#ffffff" power="4" reach="9"/>"##);
+    let open = world(r#"cone="20" beam="0""#, "");
+    let (mid, side) = (world_pixel(&d, "open", &open, "0.0", 160, 160), world_pixel(&d, "open", &open, "0.0", 70, 160));
+    assert!(mid[0] as i32 > side[0] as i32 + 60, "the light stays in its cone: {mid:?} {side:?}");
+    let block = world(r#"cone="40" beam="0""#, r##"<mesh shape="box" size="0.3 0.3 0.05" pos="0.35 0 0.6" color="#ff0000"/>"##);
+    let bare = world(r#"cone="40" beam="0""#, "");
+    let (dark, lit) = (world_pixel(&d, "block", &block, "0.0", 205, 160), world_pixel(&d, "bare", &bare, "0.0", 205, 160));
+    assert!(dark != lit, "something should stand in the light: {dark:?} {lit:?}");
+    let beam = |b: &str| format!(r##"{FULL}<mesh shape="box" size="0.1" pos="0 -9 0" color="#ffffff"/><light pos="0 1.5 0" to="0 -2 0" cone="40" beam="{b}" color="#ffffff" power="3" reach="6"/>"##);
+    assert!(world_pixel(&d, "air", &beam("0.5"), "0.0", 160, 160)[0] > 25, "the beam is seen in the air");
+    assert!(world_pixel(&d, "air0", &beam("0"), "0.0", 160, 160)[0] < 5);
+    assert!(world_pixel(&d, "air", &beam("0.5"), "0.0", 20, 160)[0] < 5, "nothing outside the beam");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_sea_moves_and_carries_what_floats() {
+    let d = temp("sea3d");
+    let f = d.join("sea.html");
+    let film = |float: &str| format!(r##"<film width="360" height="360" fps="10"><scene duration="3s" style="padding:0px"><world light="day" camera="0 2 9" look="0 0.5 0" style="position:absolute; inset:0px"><mesh id="sea" shape="sea" size="24 1.2 16" color="#1f8fa6"/><group id="board" {float} pos="0 0.1 2"><mesh shape="box" size="1 0.1 0.4" color="#ff3300"/></group></world></scene></film>"##);
+    let mut places = vec![];
+    for float in ["", "float"] {
+        std::fs::write(&f, film(float)).unwrap();
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let tops: Vec<Option<u32>> = ["0.5", "1.2", "2.0"].iter().map(|t| {
+            let png = d.join("s.png");
+            assert_eq!(run(&["still", f.to_str().unwrap(), "--at", t, "-o", png.to_str().unwrap()]).0, 0);
+            let img = image::open(&png).unwrap().to_rgb8();
+            (0..img.height()).find(|y| { let p = img.get_pixel(180 * img.width() / 360, *y).0; p[0] > 120 && p[2] < 90 })
+        }).collect();
+        places.push(tops);
+    }
+    let seen: Vec<u32> = places[1].iter().flatten().copied().collect();
+    assert!(seen.len() == 3 && seen.iter().max().unwrap() - seen.iter().min().unwrap() >= 3, "the board should ride the waves: {places:?}");
+    let (_, text) = run(&["motion", f.to_str().unwrap()]);
+    assert!(text.contains("#board") && !text.contains("#sea"), "{text}");
+    std::fs::write(&f, film("").replace("shape=\"box\"", "shape=\"box\" surface=\"water\"")).unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code != 0 && text.contains("shape=\"sea\""), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
 const CHESS: &str = r##"<mesh shape="plane" size="40 1 40" color="#334433"/><let go="ramp(t, 1, 2)"/><group id="queen" pos="{-3 + 2*go} 0 0"><mesh shape="box" size="0.6 2 0.6" pos="0 1 0" color="#ff0000"/></group><mesh id="king" shape="box" size="0.6 2.4 0.6" pos="1 1.2 0" color="#0000ff"/>"##;
 
 fn chess(dir: &std::path::Path, name: &str, camera: &str, extra: &str) -> String {
