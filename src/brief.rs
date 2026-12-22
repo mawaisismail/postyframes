@@ -320,9 +320,11 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
 fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64, hues: &[String], mood: &str, seen: &str, title: &str, tag: Option<&str>, body: &[String], light: impl Fn(&str) -> f64) -> (String, String) {
     let seen_l = seen.to_lowercase();
     let has = |t: &str, k: &[&str]| k.iter().any(|x| t.contains(x));
-    let outdoor = has(&seen_l, &["road", "street", "forest", "trail", "park", "field", "garden", "beach", "house", "trees", "woods", "grass"]);
-    let night = has(&seen_l, &["night", "tonight"]) && !has(mood, &["bright", "fresh"]);
-    let dark_mood = has(mood, &["premium", "luxur", "elegant", "refined", "cool", "tech", "bold"]) && !has(mood, &["bright", "fresh", "playful", "friendly"]);
+    let seen_words: Vec<&str> = seen_l.split(|c: char| !c.is_alphanumeric()).collect();
+    let sees = |k: &[&str]| k.iter().any(|x| seen_words.iter().any(|w| w == x || w.strip_suffix('s') == Some(x) || w.strip_suffix("es") == Some(x)));
+    let outdoor = sees(&["road", "street", "forest", "trail", "park", "field", "garden", "beach", "house", "trees", "woods", "grass", "mountain", "valley", "sunrise"]);
+    let night = sees(&["night", "tonight"]) && !has(mood, &["bright", "fresh"]);
+    let dark_mood = sees(&["candle", "flame", "lantern"]) || has(mood, &["premium", "luxur", "elegant", "refined", "cool", "tech", "bold"]) && !has(mood, &["bright", "fresh", "playful", "friendly"]);
     let mood_word = if outdoor { "day" } else if night { "night" } else if dark_mood { "studio" } else { "soft" };
     let by_light = |dark: bool| hues.iter().cloned().max_by(|a, b| if dark { light(b).total_cmp(&light(a)) } else { light(a).total_cmp(&light(b)) }).unwrap_or_default();
     let (ground, ink) = match mood_word {
@@ -333,9 +335,9 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let accent = hues.iter().find(|x| **x != ground && **x != ink).cloned().unwrap_or_else(|| ink.clone());
     let second = hues.iter().find(|x| **x != ground && **x != ink && **x != accent).cloned().unwrap_or_else(|| accent.clone());
     let model = part.split('`').find(|x| x.ends_with(".glb") || x.ends_with(".gltf")).map(str::to_string);
-    let floor = if has(&seen_l, &["road", "street"]) {
+    let floor = if sees(&["road", "street"]) {
         format!("#{}", by_light(true))
-    } else if has(&seen_l, &["forest", "park", "field", "garden", "trees", "woods", "grass", "trail"]) {
+    } else if sees(&["forest", "park", "field", "garden", "trees", "woods", "grass", "trail", "mountain", "valley"]) {
         "#7fae6b".to_string()
     } else {
         format!("#{ground}")
@@ -345,13 +347,23 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
     let (hero, what) = if let Some(m) = &model {
         (format!("    <model src=\"{m}\" pos=\"0 0 0\" scale=\"2\" turn=\"0 {{-20 + t*6}} 0\"/>\n"), format!("the model {m}"))
-    } else if has(&seen_l, &[" can", "can "]) {
+    } else if sees(&["can"]) {
         (format!("    <mesh shape=\"cylinder\" size=\"0.9 1.7 0.9\" pos=\"0 0.85 0\" color=\"#c9ccd1\" metal=\"0.3\" shine=\"0.85\" turn=\"0 {{18*sin(t*0.6)}} 0\">{}</mesh>\n", skin_label(&accent, &safe(brand))), "a labelled can".into())
-    } else if has(&seen_l, &["glass", "bottle"]) {
+    } else if sees(&["candle"]) {
+        ("    <mesh shape=\"box\" size=\"14 0.3 8\" pos=\"0 -0.15 0\" color=\"#8a5230\" surface=\"wood\" shine=\"0.4\"/>\n    <mesh shape=\"cylinder\" size=\"1.2 1 1.2\" pos=\"0 0.5 0\" color=\"#f4eadb\"/>\n    <mesh shape=\"cylinder\" size=\"0.03 0.14 0.03\" pos=\"0 1.05 0\" color=\"#2a1610\"/>\n    <flame pos=\"0 1.08 0\" size=\"0.42\" scale=\"{0.3 + 0.7*min(1, t*2)}\"/>\n".to_string(), "a burning candle on a wooden table".into())
+    } else if sees(&["watch", "clock"]) {
+        (format!("    <group pos=\"0 0.95 0\" turn=\"{{-8 + t}} {{-24 + t*3}} 0\">\n      <mesh shape=\"cylinder\" size=\"1.6 0.26 1.6\" turn=\"90 0 0\" color=\"#c7cdd3\" metal=\"1\" shine=\"0.85\" surface=\"brushed\"/>\n      <mesh shape=\"torus\" size=\"1.62\" tube=\"0.05\" turn=\"90 0 0\" pos=\"0 0 0.13\" color=\"#e3e7ea\" metal=\"1\" shine=\"0.95\"/>\n      <mesh shape=\"cylinder\" size=\"1.42 0.02 1.42\" turn=\"90 0 0\" pos=\"0 0 0.135\" color=\"#16181b\"/>\n{}      <group turn=\"0 0 -52\"><mesh shape=\"box\" size=\"0.06 0.4 0.02\" pos=\"0 0.17 0.16\" color=\"#f4f4f2\"/></group>\n      <group turn=\"0 0 {{52 - t/10}}\"><mesh shape=\"box\" size=\"0.045 0.58 0.02\" pos=\"0 0.25 0.175\" color=\"#f4f4f2\"/></group>\n      <group turn=\"0 0 {{-6*floor(t)}}\"><mesh shape=\"box\" size=\"0.018 0.74 0.02\" pos=\"0 0.25 0.19\" color=\"#{accent}\"/></group>\n    </group>\n", (0..12).map(|i| format!("      <group turn=\"0 0 {}\"><mesh shape=\"box\" size=\"0.035 0.12 0.02\" pos=\"0 0.6 0.15\" color=\"#c7cdd3\"/></group>\n", i * 30)).collect::<String>()), "a watch with ticking hands".into())
+    } else if sees(&["speaker"]) {
+        (format!("    <group pos=\"0 0.8 0\" turn=\"0 {{-25 + t*4}} 0\">\n      <mesh shape=\"sphere\" size=\"1.6\" color=\"#{accent}\" shine=\"0.7\"/>\n      <mesh shape=\"sphere\" size=\"1.24 1.24 0.52\" pos=\"0 0 0.6\" color=\"#1b1c20\" surface=\"fabric\"/>\n      <mesh shape=\"torus\" size=\"1.3\" tube=\"0.05\" turn=\"90 0 0\" pos=\"0 0 0.6\" color=\"#e3e7ea\" metal=\"1\" shine=\"0.9\"/>\n    </group>\n"), "a round speaker with a fabric grille".into())
+    } else if sees(&["mountain", "peak", "summit"]) {
+        ("    <mesh shape=\"mountain\" size=\"5 1.9 5\" pos=\"0 0 -1.5\" snow=\"0.6\"/>\n    <mesh shape=\"mountain\" seed=\"4\" size=\"8 1.9 6\" pos=\"-5 0 -7\" snow=\"0.7\"/>\n    <mesh shape=\"mountain\" seed=\"7\" size=\"8 2.1 6\" pos=\"5 0 -7\" snow=\"0.7\"/>\n".to_string(), "a mountain with two more behind it".into())
+    } else if sees(&["loaf", "bread", "bakery"]) {
+        ("    <mesh shape=\"box\" size=\"2.6 0.14 1.4\" round=\"0.06\" pos=\"0 0.07 0\" color=\"#a86b3c\" surface=\"wood\"/>\n    <mesh shape=\"capsule\" size=\"0.85 1.7 0.8\" turn=\"0 0 90\" pos=\"-0.1 0.54 0\" color=\"#c98a48\" surface=\"crust\"/>\n    <particles pos=\"-0.1 0.9 0\" rate=\"10\" life=\"1.6\" speed=\"0 0.5 0\" spread=\"0.3\" size=\"0.1\" grow=\"3\" color=\"#ffffff\" opacity=\"0.12\"/>\n".to_string(), "a loaf on a wooden board with steam".into())
+    } else if sees(&["glass", "bottle"]) {
         (format!("    <mesh shape=\"cylinder\" size=\"0.9 1.7 0.9\" pos=\"0 0.85 0\" color=\"#eef7ff\" opacity=\"0.2\" shine=\"1\"/>\n    <mesh shape=\"cylinder\" size=\"0.8 1.1 0.8\" pos=\"0 0.57 0\" color=\"#{accent}\" opacity=\"0.55\" shine=\"1\"/>\n    <particles pos=\"0 0.1 0\" rate=\"25\" life=\"1.2\" speed=\"0 0.95 0\" spread=\"0.12\" size=\"0.04\" color=\"#ffffff\" opacity=\"0.8\" shine=\"1\"/>\n"), "a glass with bubbles".into())
-    } else if has(&seen_l, &["ring"]) {
+    } else if sees(&["ring"]) && ["gold", "silver", "jewel", "diamond"].iter().any(|k| part.to_lowercase().contains(k)) {
         (["-1.1", "0", "1.1"].iter().enumerate().map(|(i, x)| format!("    <mesh shape=\"torus\" size=\"1\" tube=\"0.09\" color=\"#d4a64a\" metal=\"1\" shine=\"0.95\" pos=\"{x} 0.9 0\" turn=\"90 {} {{t*{}}}\"/>\n", i * 40, 20 + i * 8)).collect(), "three gold rings".into())
-    } else if has(&seen_l, &["block", "cube", "box", "stack"]) {
+    } else if sees(&["block", "cube", "box", "stack"]) {
         ([(&accent, 0.3), (&second, 0.9), (&ink, 1.5)].iter().enumerate().map(|(i, (c, y))| format!("    <mesh shape=\"box\" size=\"{} 0.6 0.9\" round=\"0.1\" color=\"#{c}\" shine=\"0.7\" pos=\"0 {{{y} + max(0, 5 - 12*max(0, t + 0.6 - {})^2)}} 0\" turn=\"0 {} 0\"/>\n", 1.2 - i as f64 * 0.1, i as f64 * 0.7, i as i32 * 12 - 12)).collect(), "a stack of rounded blocks falling into place".into())
     } else {
         (format!("    <mesh shape=\"box\" size=\"1.2\" round=\"0.12\" color=\"#{accent}\" shine=\"0.7\" pos=\"0 0.6 0\" turn=\"0 {{t*15}} 0\"/>\n"), "a rounded block (swap in the brief's object)".into())
@@ -361,10 +373,10 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let size = if tall { (w * 0.13).round() } else { (h * 0.12).round() };
     let back = if mood_word == "day" || mood_word == "night" { String::new() } else { format!(" background=\"#{ground}\"") };
     let rings = what.contains("rings");
-    let (dist, aim) = if tall { (if rings { 11.0 } else { 6.6 }, 1.35) } else if rings { (6.4, 1.5) } else { (5.2, 1.25) };
+    let (dist, aim) = if tall { (if rings { 11.0 } else if what.contains("loaf") { 9.0 } else { 6.6 }, 1.35) } else if what.contains("loaf") { (5.6, 1.3) } else if rings { (6.4, 1.5) } else { (5.2, 1.25) };
     let lines = if tall && body.iter().any(|x| x.chars().count() > 14) { 2 } else { 1 };
     let main = dur - close;
-    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\">\n  <style>\n    film {{ background: #{ground}; color: #{ink} }}\n    .word {{ position: absolute; left: {edge}px; right: {edge}px; top: {}px; margin: 0px; font-size: {size}px; font-weight: 800; line-height: 1.05; text-align: center }}\n  </style>\n  <scene id=\"main\" duration=\"{dur:.1}s\" style=\"padding: 0px\">\n  <world light=\"{mood_word}\"{back} camera=\"{{{dist}*sin(0.35 - t*0.05)}} {{1.7 - 0.04*t}} {{{dist}*cos(0.35 - t*0.05)}}\" look=\"0 {aim} 0\" fov=\"34\" style=\"position: absolute; inset: 0px\">\n    <mesh shape=\"plane\" size=\"40 1 40\" color=\"{floor}\" shine=\"0.2\"/>\n{hero}  </world>\n", (h * 0.07).round());
+    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\">\n  <style>\n    film {{ background: #{ground}; color: #{ink} }}\n    .word {{ position: absolute; left: {edge}px; right: {edge}px; top: {}px; margin: 0px; font-size: {size}px; font-weight: 800; line-height: 1.05; text-align: center }}\n  </style>\n  <scene id=\"main\" duration=\"{dur:.1}s\" style=\"padding: 0px\">\n  <world light=\"{mood_word}\"{back} camera=\"{{{dist}*sin(0.35 - t*0.05)}} {{1.7 - 0.04*t}} {{{dist}*cos(0.35 - t*0.05)}}\" look=\"0 {aim} 0\" fov=\"34\" style=\"position: absolute; inset: 0px\">\n    <mesh shape=\"plane\" size=\"60 1 60\" color=\"{floor}\"{}/>\n{hero}  </world>\n", (h * 0.07).round(), if floor == "#7fae6b" { " surface=\"grass\"" } else { " shine=\"0.2\"" });
     let mut plan = String::new();
     let slot = if body.is_empty() { main } else { main / body.len() as f64 };
     for (i, word) in body.iter().enumerate() {

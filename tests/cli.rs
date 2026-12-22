@@ -1669,7 +1669,7 @@ fn start_writes_a_3d_film_for_a_3d_brief() {
     let d = temp("start3d");
     let (b, f) = (d.join("brief.md"), d.join("f.html"));
     let brief = |mood: &str, seen: &str| format!("# Two short 3D films\n\n## 1. Orbit (coffee)\n- **Shape:** Square (1080x1080). **Length:** 8 seconds.\n- **On-screen words, in order:** \"Cold brew\" / \"Orbit\"\n- **Mood:** {mood}\n- **Colours:** Espresso (#2B1B14), cream (#F3E6D3), ice (#9CC9E8)\n- **What is seen and moves:** {seen}\n");
-    for (mood, seen, light, part) in [("Cool, premium", "A metal can turns slowly.", "light=\"studio\"", "<skin"), ("Fresh, bright", "A tall glass with bubbles.", "light=\"soft\"", "<particles"), ("Playful", "A cube on a road.", "light=\"day\"", "shape=\"box\"")] {
+    for (mood, seen, light, part) in [("Cool, premium", "A metal can turns slowly.", "light=\"studio\"", "<skin"), ("Fresh, bright", "A tall glass with bubbles.", "light=\"soft\"", "<particles"), ("Playful", "A cube on a road.", "light=\"day\"", "shape=\"box\""), ("Warm", "A candle burns.", "light=\"studio\"", "<flame"), ("Playful", "A round speaker drops in, rings spread.", "light=\"soft\"", "surface=\"fabric\"")] {
         std::fs::write(&b, brief(mood, seen)).unwrap();
         let _ = std::fs::remove_file(&f);
         let (code, text) = run(&["start", b.to_str().unwrap(), "--film", "1", "-o", f.to_str().unwrap()]);
@@ -1746,5 +1746,42 @@ fn letters_from_overlapping_strokes_have_no_cracks() {
         red += (p[0] > 60 && p[1] < 60) as usize;
     }
     assert!(green > 3000 && red * 12 < green, "green {green} red {red}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn surfaces_shapes_and_flames_draw() {
+    let d = temp("surface3d");
+    let spread = |name: &str| {
+        let img = image::open(d.join(format!("{name}-0.5.png"))).unwrap().to_rgb8();
+        let v: Vec<f64> = (130..190).flat_map(|y| (130..190).map(move |x| (x, y))).map(|(x, y)| img.get_pixel(x, y)[1] as f64).collect();
+        let mean = v.iter().sum::<f64>() / v.len() as f64;
+        (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / v.len() as f64).sqrt()
+    };
+    world_pixel(&d, "plain", &format!(r##"light="soft" {FULL}<mesh shape="box" size="2" color="#a87040"/>"##), "0.5", 160, 160);
+    let plain = spread("plain");
+    for s in ["wood", "stone", "marble", "brushed", "crust", "brick", "grass", "fabric", "rock"] {
+        world_pixel(&d, s, &format!(r##"light="soft" {FULL}<mesh shape="box" size="2" color="#a87040" surface="{s}"/>"##), "0.5", 160, 160);
+        assert!(spread(s) > plain + 0.4, "{s} should have a pattern: {} against {plain}", spread(s));
+    }
+    for (name, tag) in [("jar", r##"<mesh shape="lathe" profile="0 -1, 0.8 -1, 0.8 0.6, 0.3 1" color="#ff4040"/>"##), ("pill", r##"<mesh shape="capsule" size="1 2 1" color="#ff4040"/>"##), ("peak", r##"<mesh shape="mountain" size="3 2 3" pos="0 -1 0" color="#ff4040"/>"##), ("flag", r##"<mesh shape="flag" size="2 1.4" pos="-1 0 0" color="#ff4040"/>"##), ("fire", r##"<flame pos="0 -1 0" size="2"/>"##)] {
+        let p = world_pixel(&d, name, &format!(r##"light="soft" {FULL}{tag}"##), "0.5", 160, 170);
+        assert!(p[0] > 60 && p[0] > p[2], "{name}: {p:?}");
+    }
+    let f = d.join("bad.html");
+    std::fs::write(&f, r##"<film width="320" height="320" fps="10"><scene duration="1s"><world><mesh shape="box" surface="wod"/></world></scene></film>"##).unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code != 0 && text.contains("wood, stone"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_wide_table_on_the_floor_has_no_stripes() {
+    let d = temp("acne3d");
+    let world = r##"light="studio" style="position:absolute; inset:0px"><mesh shape="box" size="14 0.3 8" pos="0 -0.95 0" color="#a87040"/><mesh shape="plane" size="60 1 60" pos="0 -0.8 0" color="#2030a0"/>"##;
+    world_pixel(&d, "table", world, "0.0", 160, 250);
+    let img = image::open(d.join("table-0.0.png")).unwrap().to_rgb8();
+    let worst = (200..310).flat_map(|y| (40..279).map(move |x| (x, y))).map(|(x, y)| (img.get_pixel(x, y)[0] as i32 - img.get_pixel(x + 1, y)[0] as i32).abs()).max().unwrap();
+    assert!(worst < 6, "the bare table should be even, neighbours differ by {worst}");
     std::fs::remove_dir_all(d).unwrap();
 }
