@@ -715,6 +715,7 @@ pub struct World {
     air: Air,
     moods: Vec<(f64, f64, Air)>,
     shadows: bool,
+    aa: usize,
     orbit: Option<f64>,
 }
 
@@ -1721,6 +1722,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
         air,
         moods,
         shadows: a("shadows") != Some("off"),
+        aa: a("aa").map(|v| v.parse::<usize>().ok().filter(|n| (1..=4).contains(n)).ok_or(format!("aa=\"{v}\" is how many samples each pixel takes across and down, 1 to 4, like aa=\"3\" (2 if not given)"))).transpose()?.unwrap_or(2),
         orbit: a("orbit").map(|v| v.trim_end_matches('s').parse::<f64>().map_err(|_| format!("orbit=\"{v}\" is the time of one turn, like orbit=\"12s\""))).transpose()?,
     };
     made.plan();
@@ -1974,7 +1976,7 @@ impl World {
     }
 
     pub fn frame(&self, t: f64, w: usize, h: usize) -> Vec<u8> {
-        let ss = 2usize;
+        let ss = self.aa;
         let (bw, bh) = (w * ss, h * ss);
         let tris = self.placed(t);
         let fades = self.fades(t);
@@ -2076,7 +2078,6 @@ impl World {
         }
         let whole = |q: &Sub| -> &Lit { if q.cut { &extra[q.full as usize] } else { &tris[q.full as usize] } };
         subs.sort_by(|a, b| a.clear.cmp(&b.clear).then(if a.clear { b.far.total_cmp(&a.far) } else { std::cmp::Ordering::Equal }));
-        debug_assert!(ss == 2);
         let lamps: Vec<Bulb> = self
             .lamps
             .iter()
@@ -2425,7 +2426,7 @@ impl World {
                             continue;
                         }
                         let at = |x: usize, y: usize| -> [f32; 3] {
-                            let (col, gloss, _) = shade(&subs[id as usize], share(id, ((tx + x) * ss + 1) as f32, ((ty + y) * ss + 1) as f32));
+                            let (col, gloss, _) = shade(&subs[id as usize], share(id, ((tx + x) * ss + ss / 2) as f32, ((ty + y) * ss + ss / 2) as f32));
                             [0, 1, 2].map(|c| col[c] + gloss[c])
                         };
                         let c = [at(0, 0), at(3, 0), at(0, 3), at(3, 3)];
@@ -2448,7 +2449,7 @@ impl World {
                             for x in 0..4 {
                                 let v = [blend(x, y, 0), blend(x, y, 1), blend(x, y, 2), 1.0];
                                 let i = spot(tx + x, ty + y);
-                                for j in [i, i + 1, i + bw, i + bw + 1] {
+                                for j in (0..ss * ss).map(|s| i + s / ss * bw + s % ss) {
                                     px[j] = v;
                                 }
                                 ready[(ty + y - b0) * w + tx + x] = true;
@@ -2461,25 +2462,26 @@ impl World {
                         if ready[(y - b0) * w + x] {
                             continue;
                         }
-                        let spots: [usize; 4] = [0, 1, 2, 3].map(|s| ((y - b0) * ss + s / 2) * bw + x * ss + s % 2);
-                        let mut done = [false; 4];
-                        for a in 0..4 {
+                        let all = ss * ss;
+                        let spots: [usize; 16] = std::array::from_fn(|s| ((y - b0) * ss + s / ss) * bw + x * ss + s % ss);
+                        let mut done = [false; 16];
+                        for a in 0..all {
                             let id = vis[spots[a]];
                             if done[a] || id == u32::MAX {
                                 continue;
                             }
                             let (mut mx, mut my, mut n) = (0.0f32, 0.0f32, 0.0f32);
-                            for b in a..4 {
+                            for b in a..all {
                                 if vis[spots[b]] == id {
                                     done[b] = true;
-                                    mx += (x * ss + b % 2) as f32 + 0.5;
-                                    my += (y * ss + b / 2) as f32 + 0.5;
+                                    mx += (x * ss + b % ss) as f32 + 0.5;
+                                    my += (y * ss + b / ss) as f32 + 0.5;
                                     n += 1.0;
                                 }
                             }
                             let (col, gloss, _) = shade(&subs[id as usize], share(id, mx / n, my / n));
                             let c = [col[0] + gloss[0], col[1] + gloss[1], col[2] + gloss[2], 1.0];
-                            for b in a..4 {
+                            for b in a..all {
                                 if vis[spots[b]] == id {
                                     px[spots[b]] = c;
                                 }
@@ -2503,7 +2505,7 @@ impl World {
                         let nx = (x as f32 + 0.5) / w as f32 * 2.0 - 1.0;
                         let ny = 1.0 - (y as f32 + 0.5) / h as f32 * 2.0;
                         let d = add(fwd, add(mul(right, nx * aspect / f), mul(up, ny / f)));
-                        let ends = [0, 1].map(|k| (1.0 / z[((y - b0) * ss + k) * bw + x * ss + k]).min(1e4));
+                        let ends = [0, ss - 1].map(|k| (1.0 / z[((y - b0) * ss + k) * bw + x * ss + k]).min(1e4));
                         let mut glow = [0.0f32; 3];
                         for l in &lamps {
                             let k = if (ends[0] - ends[1]).abs() < ends[0] * 0.05 { l.beam(eye, d, ends[0]) } else { (l.beam(eye, d, ends[0]) + l.beam(eye, d, ends[1])) * 0.5 };

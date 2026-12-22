@@ -1622,6 +1622,28 @@ fn a_3d_colour_can_change() {
 }
 
 #[test]
+fn a_world_takes_more_samples_with_aa() {
+    let dir = temp("world-aa");
+    let f = dir.join("a.html");
+    let shot = |aa: &str| {
+        std::fs::write(&f, format!("<film width=\"160\" height=\"160\" style=\"background: #fff\"><scene duration=\"1s\"><world {aa} camera=\"0 0 4\" look=\"0 0 0\" style=\"position: absolute; inset: 0px\"><mesh shape=\"torus\" size=\"2.5\" tube=\"0.03\" turn=\"70 20 0\" color=\"#e4572e\"/></world></scene></film>")).unwrap();
+        let png = dir.join("s.png");
+        let (code, out) = run(&["still", f.to_str().unwrap(), "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{out}");
+        image::open(&png).unwrap().to_rgb8().into_raw()
+    };
+    let plain = shot("");
+    assert!(shot("aa=\"2\"") == plain);
+    for aa in ["1", "3", "4"] {
+        let other = shot(&format!("aa=\"{aa}\""));
+        assert!(other != plain && plain.iter().zip(&other).filter(|(a, b)| a.abs_diff(**b) > 60).count() * 50 < plain.len(), "aa={aa}");
+    }
+    std::fs::write(&f, "<film width=\"160\" height=\"160\"><scene duration=\"1s\"><world aa=\"9\"><mesh/></world></scene></film>").unwrap();
+    let (_, out) = run(&["check", f.to_str().unwrap()]);
+    assert!(out.contains("1 to 4"), "{out}");
+}
+
+#[test]
 fn a_comparison_in_a_formula_keeps_the_next_element() {
     let dir = temp("lessthan");
     let f = dir.join("a.html");
