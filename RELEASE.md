@@ -1,3 +1,5 @@
+- v0.9.19: 3D is much faster. Two 10 second 3D films rendered in about 53 s instead of 231 s, with 3.7 GB of memory at the peak instead of 6.6 GB, and a still or a check of a 3D film takes 4 to 9 times less processor work. The pictures are the same. Rendering a film with a sea could stop with an error on machines with several processor cores: fixed.
+
 - v0.9.18: a sea (`shape="sea"`) with rolling waves, foam and a shore that washes up the beach, still water (`surface="water"`), `float` for things that ride the waves, and spotlights (`<light to cone beam>`) with real shadows and light seen in the air. A dark scene's floor melts into its background too.
 
 - v0.9.17: `<shot>` places the 3D camera for you: name the objects and the side to keep free for words, and the engine frames them, follows them and glides to the next shot. `motion` tells where every named 3D object is, when an edge cuts it and which words it is behind; `check` names the object and the seconds (`cut-3d`, `words-over-3d`). `<let>` works inside `<world>`. `motion` and `check` now count 3D movement as movement. `start` writes its 3D films with a `<shot>`.

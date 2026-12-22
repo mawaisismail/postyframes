@@ -1722,6 +1722,9 @@ fn a_sea_moves_and_carries_what_floats() {
     assert!(seen.len() == 3 && seen.iter().max().unwrap() - seen.iter().min().unwrap() >= 3, "the board should ride the waves: {places:?}");
     let (_, text) = run(&["motion", f.to_str().unwrap()]);
     assert!(text.contains("#board") && !text.contains("#sea"), "{text}");
+    let mp4 = d.join("sea.mp4");
+    let (code, text) = run(&["render", f.to_str().unwrap(), "-o", mp4.to_str().unwrap()]);
+    assert!(code == 0 && mp4.exists(), "{text}");
     std::fs::write(&f, film("").replace("shape=\"box\"", "shape=\"box\" surface=\"water\"")).unwrap();
     let (code, text) = run(&["check", f.to_str().unwrap()]);
     assert!(code != 0 && text.contains("shape=\"sea\""), "{text}");

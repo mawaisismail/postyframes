@@ -134,7 +134,8 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let (made, drawn) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let spare: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(vec![]);
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let cores = std::env::var("PF_CORES").ok().and_then(|v| v.parse().ok()).unwrap_or((all / 3).clamp(2, 4));
+    let solid = film.scenes.iter().any(|s| s.nodes.iter().any(|n| matches!(&n.kind, crate::film::Kind::Clip(c) if c.spots.is_some())));
+    let cores = std::env::var("PF_CORES").ok().and_then(|v| v.parse().ok()).unwrap_or(if solid && !set.light { (all * 4 / 5).max(2) } else { (all / 3).clamp(2, 4) });
     let lanes = std::env::var("PF_LANES").ok().and_then(|v| v.parse().ok()).unwrap_or(if set.light { 1 } else { (all / 3).clamp(1, 2) });
     let batch = 4;
     let hands = rayon::ThreadPoolBuilder::new().num_threads(cores).build().map_err(|e| e.to_string())?;
