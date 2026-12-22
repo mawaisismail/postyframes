@@ -1,0 +1,49 @@
+<film width="1080" height="1920" fps="30" grain="2">
+  <style>
+    film { background: #dfeadb; color: #1f3a2b; font-family: "Inter", sans-serif }
+    .s { padding: 0; gap: 0 }
+    .t { position: absolute; left: 6fu; right: 6fu; top: 8fu; margin: 0; text-align: center; font-family: "Bricolage Grotesque"; font-weight: 800; font-size: 16fu; line-height: 0.98; letter-spacing: -0.04em }
+    [data-shape="square"] .t { font-size: 18.4fu; top: 6fu }
+    .end { position: absolute; left: 4fu; right: 4fu; top: 7fu; display: flex; flex-direction: column; align-items: center; gap: 4fu; text-align: center }
+    .name { margin: 0; font-family: "Bricolage Grotesque"; font-weight: 800; font-size: 15.5fu; line-height: 0.98; letter-spacing: -0.04em }
+    .cta { margin: 0; font-size: 6.6fu; font-weight: 700; color: #9a3f19 }
+  </style>
+  <scene id="pot" class="s" duration="12.5s">
+    <world light="day" fov="30" background="#dfeadb" style="position: absolute; inset: 0px">
+      <let soil="ramp(t, 2.9, 4.4)" pour="ramp(t, 2.3, 2.9) - ramp(t, 4.4, 4.9)" tip="ramp(t, 5.3, 5.8) - ramp(t, 7.1, 7.6)" grow="ramp(t, 7.7, 10.4)"/>
+      <mesh shape="plane" size="40 1 40" color="#a9845f" surface="planks"/>
+      <thing name="table" colors="#b9854f #8a5a33"/>
+      <thing name="pot" id="pot" pos="0 1.2 0" soil="{0.906*soil}" to="7.65s"/>
+      <thing name="plant" id="plant" pos="0 1.2 0" grow="{grow}" from="7.65s"/>
+      <thing name="succulent" pos="-0.72 1.2 -0.42" scale="0.55"/>
+
+      <group id="scoop" pos="{3 - 2.55*ramp(t, 1.9, 2.7) + 2.55*ramp(t, 4.5, 5.2)} 2.7 0" turn="0 0 {115*pour}" from="1.9s" to="5.2s">
+        <mesh shape="lathe" profile="0 -0.25, 0.13 -0.24, 0.19 0.24, 0.17 0.24, 0.11 -0.21, 0 -0.21" color="#8d999f" metal="0.5" surface="brushed"/>
+        <mesh shape="capsule" size="0.09 0.28 0.09" pos="0 -0.36 0" color="#8a5a33" surface="wood"/>
+      </group>
+      <particles pos="0.33 2.43 0" rate="90" life="0.5" speed="-0.3 -0.45 0" spread="0.09" size="0.075" gravity="4" color="#4a3022" from="2.85s" to="4.4s"/>
+
+      <group id="can" pos="{-3.2 + 2.6*ramp(t, 4.8, 5.5) - 2.6*ramp(t, 7.2, 7.9)} 2.6 0" turn="0 0 {-38*tip}" scale="0.85" from="4.8s" to="7.9s">
+        <mesh shape="cylinder" size="0.6 0.62 0.6" color="#3f7f78" shine="0.6" metal="0.3" surface="brushed"/>
+        <mesh shape="torus" size="0.52" tube="0.09" arc="180" pos="0 0.31 0" turn="90 0 0" color="#c9a15a" metal="1"/>
+        <mesh shape="pipe" path="0.26 -0.18 0, 0.5 0.02 0, 0.74 0.24 0" tube="0.04" color="#3f7f78" shine="0.6" metal="0.3"/>
+        <mesh shape="cone" size="0.18 0.14 0.18" pos="0.78 0.28 0" turn="0 0 132" color="#c9a15a" metal="1"/>
+      </group>
+      <particles pos="0.11 2.37 0" rate="110" life="0.46" speed="0.35 -0.45 0" spread="0.08" size="0.045" gravity="4" color="#6fb7dd" shine="1" opacity="0.85" from="5.75s" to="7.1s"/>
+
+      <shot on="pot" height="21" angle="14" clear="top 34%" fill="0.8" push="1.08" still/>
+      <shot at="1.8s" time="1s" on="pot" height="29" angle="0" clear="top 32%" fill="0.52"/>
+      <shot at="7.6s" time="1.2s" on="plant" height="14" angle="-10" clear="top 34%" fill="0.95"/>
+      <shot at="10.2s" time="0.9s" on="plant" height="12" angle="-4" clear="top 38%" fill="1" push="1.04"/>
+    </world>
+
+    <h1 class="t" until="2.4s">Got an empty pot?</h1>
+    <h1 class="t" at="2.4s" until="5.1s" style="animation: rise 0.3s">We add the soil.</h1>
+    <h1 class="t" at="5.1s" until="7.8s" style="animation: rise 0.3s">We water it in.</h1>
+    <h1 class="t" at="7.8s" until="10.3s" style="animation: rise 0.3s">And it grows.</h1>
+    <div class="end">
+      <h1 class="name" at="10.3s" style="animation: rise 0.4s">Thimblemoss Nursery</h1>
+      <p class="cta" at="10.8s">Bring us your empty pot.</p>
+    </div>
+  </scene>
+</film>

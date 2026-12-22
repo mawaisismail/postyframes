@@ -66,6 +66,7 @@ Most wanted: checks that catch mistakes agents really make, 3D objects and place
 - `examples/inposty/film.html`: voice, music and effects, timed to the words
 - `examples/library.html`: a year in numbers
 - `examples/kite.html`: a sale with a deadline
+- `examples/nursery.html`: a plant nursery in a 3D world: an empty pot gets soil, water and a plant
 
 ## Films from other people
 
