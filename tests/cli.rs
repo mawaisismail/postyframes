@@ -943,7 +943,9 @@ fn the_format_is_told_as_json() {
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert!(v["film"]["feel"].as_array().unwrap().iter().any(|f| f == "calm"));
     assert!(v["animations"].as_array().unwrap().iter().any(|f| f == "rise") && v["parts"].as_array().unwrap().iter().any(|f| f == "ending"));
-    assert!(v["scene"]["changes"].as_array().unwrap().iter().any(|f| f == "dissolve") && text.len() < 3000, "{}", text.len());
+    assert!(v["scene"]["changes"].as_array().unwrap().iter().any(|f| f == "dissolve") && text.len() < 3600, "{}", text.len());
+    let world = v["world"].to_string();
+    assert!(["wedge", "pyramid", "round", "tube", "arc", "<text", "<let", "<shot", "<mood", "fov", "spot", "shadows", "light=day"].iter().all(|w| world.contains(w)), "{world}");
 }
 
 #[test]
