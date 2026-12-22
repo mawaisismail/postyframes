@@ -582,7 +582,26 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     if command == "things" {
-        let asked: Vec<String> = std::env::args().skip(2).collect();
+        let mut asked: Vec<String> = std::env::args().skip(2).collect();
+        if asked.first().is_some_and(|a| a.eq_ignore_ascii_case("3d")) {
+            asked.remove(0);
+            let all = things::solids();
+            let some = asked.first().map(|_| things::find_solids(&asked.join(" ")));
+            if let Some(found) = some {
+                if found.is_empty() {
+                    return Err(format!("no 3D object matches \"{}\". `postyframes things 3d` lists all of them", asked.join(" ")));
+                }
+                for s in found {
+                    println!("<thing name=\"{}\" id=\"{}\" pos=\"0 0 0\" colors=\"{}\"{}/>\n  {}", s.name, s.name, s.colors.join(" "), s.joints.iter().map(|j| format!(" {}=\"{}\"", j.0, j.1)).collect::<String>(), s.note);
+                }
+                return Ok(true);
+            }
+            println!("Ready 3D objects for inside a <world>: <thing name=\"cup\" id=\"cup\" pos=\"1 0 0\" turn=\"0 30 0\" colors=\"#c8714a\"/>. They stand on y 0 and face the camera. Joints are attributes that take formulas, like steer=\"{{20*sin(t)}}\".");
+            for s in all {
+                println!("  {:<12} {}{}", s.name, s.note, if s.joints.is_empty() { String::new() } else { format!("  Joints: {}", s.joints.iter().map(|j| j.0).collect::<Vec<_>>().join(", ")) });
+            }
+            return Ok(true);
+        }
         if let Some((name, _, body)) = asked.first().and_then(|n| things::all().into_iter().find(|t| t.0 == n)) {
             println!("<thing name=\"{name}\" x=\"540\" y=\"900\" size=\"600\" colors=\"#main #second #light #dark\"/> inside an <svg>. x and y are its middle, size its width and height.\nIt takes id, style (animation), at, until, opacity, transform and motion.{}\nTo change its drawing, paste its shapes instead (a 100 by 100 box; a line \"- name\" starts a part):\n{}", { let p = things::parts(body); if p.is_empty() { String::new() } else { format!("\nParts you can move on their own (give the thing an id, then style #id-part in CSS; they move in the object's 100-unit box): {}. Example: #jar-lid {{ transform-origin: 20% 50%; animation: tip 0.6s 2s both }}", p.join(", ")) } }, things::coloured(body, "#main #second #light #dark"));
             return Ok(true);

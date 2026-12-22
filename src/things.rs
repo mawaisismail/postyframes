@@ -1,8 +1,75 @@
 const ALL: &str = include_str!("../assets/things.txt");
+const SOLID: &str = include_str!("../assets/solids.txt");
 const USUAL: [&str; 4] = ["#e4572e", "#f5b841", "#fff4e0", "#2a1c14"];
 
 pub fn all() -> Vec<(&'static str, &'static str, &'static str)> {
-    ALL.split("\n= ")
+    list(ALL)
+}
+
+pub fn solids() -> Vec<Solid> {
+    list(SOLID)
+        .into_iter()
+        .map(|(name, also, body)| {
+            let mut s = Solid { name, also, colors: vec![], joints: vec![], note: "", body: "" };
+            let mut rest = body;
+            while let Some(line) = rest.lines().next() {
+                if let Some(v) = line.strip_prefix("colors: ") {
+                    s.colors = v.split_whitespace().collect();
+                } else if let Some(v) = line.strip_prefix("joints: ") {
+                    s.joints = v.split_whitespace().filter_map(|j| j.split_once('=')).collect();
+                } else if let Some(v) = line.strip_prefix("note: ") {
+                    s.note = v;
+                } else {
+                    break;
+                }
+                rest = rest[line.len()..].trim_start_matches('\n');
+            }
+            s.body = rest;
+            s
+        })
+        .collect()
+}
+
+pub struct Solid {
+    pub name: &'static str,
+    pub also: &'static str,
+    pub colors: Vec<&'static str>,
+    pub joints: Vec<(&'static str, &'static str)>,
+    pub note: &'static str,
+    pub body: &'static str,
+}
+
+pub fn find_solids(words: &str) -> Vec<Solid> {
+    let words: Vec<String> = words.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 1).map(str::to_string).collect();
+    solids().into_iter().filter(|s| words.iter().any(|w| s.name.split('-').any(|n| n == w) || s.also.split(' ').any(|a| a == w))).collect()
+}
+
+fn solid(name: &str, attrs: &str) -> Result<String, String> {
+    let Some(s) = solids().into_iter().find(|s| s.name == name) else {
+        let near: Vec<&str> = find_solids(name).iter().map(|s| s.name).collect();
+        return Err(format!("\"{name}\" is not a 3D object of the library. {}`postyframes things 3d` lists all of them", if near.is_empty() { String::new() } else { format!("Close: {}. ", near.join(", ")) }));
+    };
+    let given: Vec<&str> = value(attrs, "colors").unwrap_or("").split_whitespace().collect();
+    let mut body = s.body.to_string();
+    for (i, key) in ["$a", "$b", "$c", "$d"].iter().enumerate() {
+        body = body.replace(key, given.get(i).or(s.colors.get(i)).copied().unwrap_or("#888888"));
+    }
+    let mut joints = s.joints.clone();
+    joints.sort_by_key(|j| std::cmp::Reverse(j.0.len()));
+    for (joint, usual) in joints {
+        let v = value(attrs, joint).unwrap_or(usual).trim().trim_start_matches('{').trim_end_matches('}');
+        body = body.replace(&format!("@{joint}"), &format!("({v})"));
+    }
+    if let Some(id) = value(attrs, "id") {
+        body = body.replace("id=\"", &format!("id=\"{id}-"));
+    }
+    let kept: String = ["id", "pos", "turn", "scale", "opacity", "from", "to", "float"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((*k == "float" && attrs.split_whitespace().any(|w| w == "float")).then(|| " float".to_string()))).collect();
+    let body = crate::formula::repeat(&body, &crate::formula::Names::new(), &mut 200_000)?;
+    Ok(format!("<group{kept}>{body}</group>"))
+}
+
+fn list(all: &'static str) -> Vec<(&'static str, &'static str, &'static str)> {
+    all.split("\n= ")
         .filter_map(|block| {
             let block = block.strip_prefix("= ").unwrap_or(block);
             let (head, body) = block.split_once('\n')?;
@@ -67,6 +134,14 @@ pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
         out.push_str(&rest[..i]);
         let attrs = rest[i + 6..end].trim_end_matches('/');
         let name = value(attrs, "name").unwrap_or("");
+        if out.matches("<world").count() > out.matches("</world").count() {
+            match solid(name, attrs) {
+                Ok(x) => out += &x,
+                Err(m) => bad.push(("<thing>".to_string(), m)),
+            }
+            rest = rest[end + 1..].trim_start_matches("</thing>");
+            continue;
+        }
         let size = value(attrs, "size").and_then(|v| v.trim_end_matches("px").parse::<f64>().ok()).unwrap_or(300.0);
         let (x, y) = (value(attrs, "x").unwrap_or("0"), value(attrs, "y").unwrap_or("0"));
         let kept: String = ["id", "class", "style", "at", "until", "opacity", "transform", "motion"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\""))).collect();

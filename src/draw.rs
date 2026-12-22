@@ -1013,7 +1013,40 @@ impl Canvas {
         let area = if near { seen_through(m, ink).inflate(2.0, 2.0).intersect(full) } else { full };
         let (x0, x1, y0, y1) = (area.x0 as usize, area.x1.ceil() as usize, area.y0 as usize, area.y1.ceil() as usize);
         for (y, row) in out.data_mut().chunks_exact_mut(w as usize).enumerate().take(y1).skip(y0) {
+            let lines = [0, 1].map(|n| {
+                let v = y as f64 + 0.5 + k[n];
+                [0, 3, 6].map(|r| back[r + 1] * v + back[r + 2])
+            });
             for (x, px) in row.iter_mut().enumerate().take(x1).skip(x0) {
+                let mut total = [0u32; 4];
+                let inside = lines.iter().all(|l| {
+                    k.iter().all(|sx| {
+                        let at = x as f64 + 0.5 + sx;
+                        let z = back[6] * at + l[2];
+                        if z <= 1e-6 {
+                            return false;
+                        }
+                        let z = 1.0 / z;
+                        let (u, v) = (((back[0] * at + l[0]) * z - 0.5) as f32, ((back[3] * at + l[1]) * z - 0.5) as f32);
+                        if !(u >= 0.0 && v >= 0.0 && u < (wide - 1) as f32 && v < (high - 1) as f32) {
+                            return false;
+                        }
+                        let (c, d) = (u as usize, v as usize);
+                        let (fu, fv) = (((u - c as f32) * 256.0) as u32, ((v - d as f32) * 256.0) as u32);
+                        let o = d * line + c * 4;
+                        let (Some(top), Some(low)) = (src.get(o..o + 8), src.get(o + line..o + line + 8)) else { return false };
+                        let share = [(256 - fu) * (256 - fv), fu * (256 - fv), (256 - fu) * fv, fu * fv];
+                        for n in 0..4 {
+                            total[n] += top[n] as u32 * share[0] + top[n + 4] as u32 * share[1] + low[n] as u32 * share[2] + low[n + 4] as u32 * share[3];
+                        }
+                        true
+                    })
+                });
+                if inside {
+                    let v = total.map(|s| ((s + (1 << 17)) >> 18) as u8);
+                    *px = vello_cpu::color::PremulRgba8 { r: v[0], g: v[1], b: v[2], a: v[3] };
+                    continue;
+                }
                 let mut sum = [0.0f64; 4];
                 for (sx, sy) in k.iter().flat_map(|a| k.iter().map(move |b| (*a, *b))) {
                     let Some((u, v)) = project(&back, x as f64 + 0.5 + sx, y as f64 + 0.5 + sy) else { continue };
