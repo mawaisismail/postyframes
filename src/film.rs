@@ -761,9 +761,9 @@ impl Loader<'_> {
 
     fn world(&mut self, e: ElementRef, place: &str, style: &Style) -> Option<Clip> {
         let texts: Vec<vello_cpu::kurbo::BezPath> = e
-            .children()
+            .descendants()
             .filter_map(ElementRef::wrap)
-            .filter(|c| c.value().name() == "text")
+            .filter(|c| c.value().name() == "text" && !c.ancestors().filter_map(ElementRef::wrap).any(|x| x.value().name() == "skin"))
             .map(|c| {
                 let mut st = style.clone();
                 st.size = 100.0;

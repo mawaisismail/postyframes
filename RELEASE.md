@@ -1,3 +1,5 @@
+- v0.9.15: 3D parts move as one in a `<group>` (nested, with its own turn, scale, fade and times), `<light>` puts a lamp in the scene, a torus can be part of a ring (`arc="180"`), `size` and `opacity` take formulas, and 3D letters drawn from overlapping strokes (K, x, t) no longer show cracks.
+
 - v0.9.14: `start` writes a 3D film for a 3D brief: light chosen from the mood, a floor, the main object (the given model, a labelled can, a glass with bubbles, rings or blocks), the words timed in clear space above it.
 
 - v0.9.13: glass bends what is behind it (a screen-space lens on clear, glossy things). The guide and the `words-over-3d` warning now say to keep the brief's mood and move or recolour words, instead of darkening the whole scene (a blind round showed makers darkening bright briefs to pass the readability checks).

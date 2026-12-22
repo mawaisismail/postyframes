@@ -1681,3 +1681,70 @@ fn start_writes_a_3d_film_for_a_3d_brief() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+fn world_pixel(dir: &std::path::Path, name: &str, world: &str, at: &str, x: u32, y: u32) -> [u8; 3] {
+    let (f, png) = (dir.join(format!("{name}.html")), dir.join(format!("{name}-{at}.png")));
+    std::fs::write(&f, format!(r##"<film width="320" height="320" fps="10"><scene duration="2s"><world camera="0 0 5" look="0 0 0" fov="40" background="#000000" {world}</world></scene></film>"##)).unwrap();
+    let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "-o", png.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    image::open(&png).unwrap().to_rgb8().get_pixel(x, y).0
+}
+
+const FULL: &str = r##"style="position:absolute; inset:0px">"##;
+
+#[test]
+fn a_group_moves_turns_and_fades_its_parts() {
+    let d = temp("group3d");
+    let world = format!(r##"{FULL}<group pos="0 {{t - 1}} 0" turn="0 0 90" opacity="{{min(1, 2 - t)}}"><group pos="1 0 0"><mesh shape="box" size="0.5" color="#ff0000"/></group></group>"##);
+    let up = world_pixel(&d, "g", &world, "1.0", 160, 72);
+    assert!(up[0] > 90 && up[1] < 60, "the turned part should be above the middle: {up:?}");
+    let side = world_pixel(&d, "g", &world, "1.0", 248, 160);
+    assert!(side[0] < 20, "nothing should be left at the unturned place: {side:?}");
+    let low = world_pixel(&d, "g", &world, "0.0", 160, 160);
+    assert!(low[0] > 90, "the group should have moved: {low:?}");
+    let faint = world_pixel(&d, "g", &world, "1.8", 160, 2);
+    let faded = (0..100).map(|y| world_pixel_of(&d, "g", "1.8", 160, y)[0]).max().unwrap();
+    assert!(faded > 10 && faded < up[0], "the part should be fading: {faded} {faint:?}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+fn world_pixel_of(dir: &std::path::Path, name: &str, at: &str, x: u32, y: u32) -> [u8; 3] {
+    image::open(dir.join(format!("{name}-{at}.png"))).unwrap().to_rgb8().get_pixel(x, y).0
+}
+
+#[test]
+fn a_size_formula_grows_a_shape_and_an_arc_is_part_of_a_ring() {
+    let d = temp("arc3d");
+    let bar = format!(r##"{FULL}<mesh shape="box" size="0.4 {{0.2 + t}} 0.4" color="#00ff00"/>"##);
+    assert!(world_pixel(&d, "bar", &bar, "0.0", 160, 110)[1] < 20);
+    assert!(world_pixel(&d, "bar", &bar, "1.5", 160, 110)[1] > 90);
+    let arch = format!(r##"{FULL}<mesh shape="torus" arc="180" size="2" tube="0.15" color="#ff0000" turn="90 0 0"/>"##);
+    assert!(world_pixel(&d, "arch", &arch, "0.0", 160, 85)[0] > 60, "the top of the arch");
+    assert!(world_pixel(&d, "arch", &arch, "0.0", 160, 235)[0] < 20, "no bottom half");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_lamp_lights_what_is_near_it() {
+    let d = temp("lamp3d");
+    let scene = |lamp: &str| format!(r##"light="night" {FULL}<mesh shape="box" size="2" color="#ffffff"/>{lamp}"##);
+    let dark = world_pixel(&d, "off", &scene(""), "0.5", 160, 160);
+    let lit = world_pixel(&d, "on", &scene(r##"<light pos="0 0 2" color="#ff8000" power="2" reach="5"/>"##), "0.5", 160, 160);
+    assert!(lit[0] > dark[0] + 40 && lit[0] > lit[2], "{dark:?} {lit:?}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn letters_from_overlapping_strokes_have_no_cracks() {
+    let d = temp("letters3d");
+    let world = format!(r##"{FULL}<text size="2.4" depth="0.2" color="#00ff00" edge="#ff0000" pos="0 -1.2 0">K</text>"##);
+    world_pixel(&d, "k", &world, "0.0", 160, 160);
+    let img = image::open(d.join("k-0.0.png")).unwrap().to_rgb8();
+    let (mut green, mut red) = (0, 0);
+    for p in img.pixels() {
+        green += (p[1] > 90 && p[0] < 80) as usize;
+        red += (p[0] > 60 && p[1] < 60) as usize;
+    }
+    assert!(green > 3000 && red * 12 < green, "green {green} red {red}");
+    std::fs::remove_dir_all(d).unwrap();
+}
