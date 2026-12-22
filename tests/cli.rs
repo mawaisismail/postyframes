@@ -1587,6 +1587,21 @@ fn a_script_loads_a_library_from_the_film_folder() {
 }
 
 #[test]
+fn a_growing_capsule_keeps_round_ends() {
+    let dir = temp("capsule-grow");
+    let f = dir.join("a.html");
+    let shot = |size: &str| {
+        std::fs::write(&f, format!("<film width=\"320\" height=\"320\" style=\"background: #fff\"><scene duration=\"2s\"><world camera=\"0 1 4\" look=\"0 1 0\" style=\"position: absolute; inset: 0px\"><mesh shape=\"capsule\" size=\"{size}\" pos=\"-0.6 1 0\"/><mesh shape=\"box\" round=\"0.15\" size=\"{size}\" pos=\"0.6 1 0\"/></world></scene></film>")).unwrap();
+        let png = dir.join("s.png");
+        run(&["still", f.to_str().unwrap(), "--at", "2", "-o", png.to_str().unwrap()]);
+        image::open(&png).unwrap().to_rgb8().into_raw()
+    };
+    let (still, grown) = (shot("0.5 2 0.5"), shot("0.5 {1 + t*0.5} 0.5"));
+    let off = still.iter().zip(&grown).filter(|(a, b)| a.abs_diff(**b) > 24).count();
+    assert!(off * 200 < still.len(), "{off} of {} values differ", still.len());
+}
+
+#[test]
 fn a_comparison_in_a_formula_keeps_the_next_element() {
     let dir = temp("lessthan");
     let f = dir.join("a.html");
