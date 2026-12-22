@@ -4,21 +4,18 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 use vello_cpu::{Pixmap, color::PremulRgba8};
 
-type Live = Arc<dyn Fn(usize) -> Vec<u8> + Send + Sync>;
+pub type Draw = dyn Fn(usize) -> Vec<u8> + Send + Sync;
 
-pub static LIVE: Mutex<Vec<(u64, Live, u16, u16)>> = Mutex::new(Vec::new());
+static LIVE: Mutex<Vec<(u64, Weak<Draw>, u16, u16)>> = Mutex::new(Vec::new());
 
-pub fn live(tag: u64, w: u16, h: u16, draw: Live) {
+pub fn live(tag: u64, w: u16, h: u16, draw: &Arc<Draw>) {
     if let Ok(mut l) = LIVE.lock() {
-        l.retain(|x| x.0 != tag);
-        l.push((tag, draw, w, h));
-        if l.len() > 16 {
-            l.remove(0);
-        }
+        l.retain(|x| x.1.strong_count() > 0);
+        l.push((tag, Arc::downgrade(draw), w, h));
     }
 }
 
@@ -26,6 +23,7 @@ pub struct Spots {
     pub names: Vec<(String, bool)>,
     pub at: Vec<Vec<[f32; 4]>>,
     pub eye: Vec<[f32; 6]>,
+    pub draw: Arc<Draw>,
 }
 
 pub struct Clip {
@@ -104,7 +102,7 @@ pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
             map.recompute_may_have_transparency();
             Arc::new(map)
         }
-        Err(_) => match LIVE.lock().ok().and_then(|l| l.iter().find(|x| x.0 == tag).map(|x| (x.1.clone(), x.2, x.3))) {
+        Err(_) => match LIVE.lock().ok().and_then(|l| l.iter().filter(|x| x.0 == tag).find_map(|x| Some((x.1.upgrade()?, x.2, x.3)))) {
             Some((draw, w, h)) => {
                 let rgba = draw(i);
                 let mut map = Pixmap::new(w, h);

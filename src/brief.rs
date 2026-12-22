@@ -345,10 +345,13 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let label_size = |word: &str| ((290.0 / (0.58 * word.chars().count().max(1) as f64)) as i32).clamp(24, 110);
     let skin_label = |base: &str, word: &str| format!("<skin width=\"1024\" height=\"512\"><div style=\"position:absolute; inset:0; background:#{base}\"></div><div style=\"position:absolute; left:0; right:0; top:{}px; text-align:center; font-size:{fs}px; line-height:1; font-weight:800; color:#{ink2}\">{word}</div></skin>", 256 - label_size(word) / 2, fs = label_size(word), ink2 = if light(base) > 0.4 { "16161a" } else { "f7f4ee" });
     let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+    let ready: Vec<(bool, crate::things::Solid)> = crate::things::seen(seen).into_iter().filter(|(_, s)| s.name != "loaf" && !(s.name == "drinking-glass" && seen.to_lowercase().contains("bubble")) && !(s.name == "cardboard-box" && sees(&["block", "cube", "stack"]))).collect();
     let (hero, what) = if let Some(m) = &model {
         (format!("    <model src=\"{m}\" pos=\"0 0 0\" scale=\"2\" turn=\"0 {{-20 + t*6}} 0\"/>\n"), format!("the model {m}"))
     } else if sees(&["can"]) {
         (format!("    <mesh shape=\"cylinder\" size=\"0.9 1.7 0.9\" pos=\"0 0.85 0\" color=\"#c9ccd1\" metal=\"0.3\" shine=\"0.85\" turn=\"0 {{18*sin(t*0.6)}} 0\">{}</mesh>\n", skin_label(&accent, &safe(brand))), "a labelled can".into())
+    } else if let Some((_, s)) = ready.first().filter(|r| r.0 || !sees(&["speaker", "mountain", "peak", "summit", "loaf", "bread", "bakery", "glass", "ring", "block", "cube", "stack"])) {
+        (format!("    {}\n", s.tag("it")), format!("a ready 3D {} from the library", s.name))
     } else if sees(&["candle"]) {
         ("    <mesh shape=\"box\" size=\"14 0.3 8\" pos=\"0 -0.15 0\" color=\"#8a5230\" surface=\"wood\" shine=\"0.4\"/>\n    <mesh shape=\"cylinder\" size=\"1.2 1 1.2\" pos=\"0 0.5 0\" color=\"#f4eadb\"/>\n    <mesh shape=\"cylinder\" size=\"0.03 0.14 0.03\" pos=\"0 1.05 0\" color=\"#2a1610\"/>\n    <flame pos=\"0 1.08 0\" size=\"0.42\" scale=\"{0.3 + 0.7*min(1, t*2)}\"/>\n".to_string(), "a burning candle on a wooden table".into())
     } else if sees(&["watch", "clock"]) {
@@ -399,6 +402,6 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     }
     film += "  </scene>\n</film>\n";
     plan += &format!("  {main:>4.1}–{dur:.1} s  the close: \"{title}\"{}\n", tag.map_or(String::new(), |t| format!(" with \"{t}\" under it")));
-    let said = format!("{brand}: {w}×{h}, {dur} s, 3D world, light=\"{mood_word}\" (from the mood), ground #{ground}, words #{ink}, accent #{accent}. The words sit in the clear space above the object; the world fills the frame and holds {what}: build the brief's scene from there, keep the light mood and the clear band.\n{plan}");
+    let said = format!("{brand}: {w}×{h}, {dur} s, 3D world, light=\"{mood_word}\" (from the mood), ground #{ground}, words #{ink}, accent #{accent}. The words sit in the clear space above the object; the world fills the frame and holds {what}: build the brief's scene from there, keep the light mood and the clear band.{}\n{plan}", if ready.is_empty() { " `postyframes things 3d` lists ready 3D objects.".to_string() } else { format!(" Ready 3D objects that fit: {}. `postyframes things 3d` lists all.", ready.iter().take(8).map(|(_, s)| s.name).collect::<Vec<_>>().join(", ")) });
     (film, said)
 }

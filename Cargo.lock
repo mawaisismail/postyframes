@@ -1094,7 +1094,7 @@ dependencies = [
 
 [[package]]
 name = "postyframes"
-version = "0.9.20"
+version = "0.9.21"
 dependencies = [
  "bzip2-rs",
  "earcutr",

@@ -456,7 +456,42 @@ impl Bulb {
     }
 }
 
+struct Blocks {
+    n: usize,
+    ends: Vec<[f32; 2]>,
+}
+
+impl Blocks {
+    fn new(depth: &[f32], size: usize) -> Self {
+        let n = size.div_ceil(16);
+        let mut ends = vec![[f32::MAX, f32::MIN]; n * n];
+        for (y, line) in depth.chunks_exact(size).enumerate() {
+            for (e, part) in ends[y / 16 * n..].iter_mut().zip(line.chunks(16)) {
+                let (lo, hi) = part.iter().fold((e[0], e[1]), |(a, b), v| (if *v < a { *v } else { a }, if *v > b { *v } else { b }));
+                *e = [lo, hi];
+            }
+        }
+        Blocks { n, ends }
+    }
+
+    fn sure(&self, x: f32, y: f32, reach: f32, from: f32, to: f32, size: usize) -> Option<f32> {
+        if !(x >= reach && y >= reach && x + reach < size as f32 && y + reach < size as f32) {
+            return None;
+        }
+        let (x0, x1, y0, y1) = ((x - reach) as usize / 16, (x + reach) as usize / 16, (y - reach) as usize / 16, (y + reach) as usize / 16);
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for v in y0..=y1 {
+            for e in &self.ends[v * self.n + x0..=v * self.n + x1] {
+                lo = lo.min(e[0]);
+                hi = hi.max(e[1]);
+            }
+        }
+        if to <= lo { Some(1.0) } else if from > hi { Some(0.0) } else { None }
+    }
+}
+
 struct ConeShadow {
+    blocks: Blocks,
     size: usize,
     depth: Vec<f32>,
     at: V3,
@@ -470,7 +505,7 @@ impl ConeShadow {
     fn new(tris: &[&Lit], at: V3, dir: V3, half: f32, reach: f32) -> Self {
         let size = 720usize;
         let right = norm(cross(dir, if dir[1].abs() > 0.99 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
-        let mut s = ConeShadow { size, depth: vec![0.0; size * size], at, right, up: cross(right, dir), dir, k: size as f32 / 2.0 / (half * 1.03).tan() };
+        let mut s = ConeShadow { blocks: Blocks { n: 0, ends: vec![] }, size, depth: vec![0.0; size * size], at, right, up: cross(right, dir), dir, k: size as f32 / 2.0 / (half * 1.03).tan() };
         for t in tris {
             let q = t.p.map(|p| s.project(p));
             if q.iter().any(|v| v[2] < 0.04) || q.iter().all(|v| v[2] > reach) {
@@ -500,6 +535,7 @@ impl ConeShadow {
             }
         }
         s.depth.iter_mut().for_each(|d| *d = if *d > 0.0 { 1.0 / *d } else { f32::MAX });
+        s.blocks = Blocks::new(&s.depth, size);
         s
     }
 
@@ -516,6 +552,9 @@ impl ConeShadow {
         let px = far / self.k;
         let q = self.project(add(p, mul(n, px * 3.0 + 0.004)));
         let bias = px * 3.0 + 0.004;
+        if let Some(v) = self.blocks.sure(q[0], q[1], 5.0, q[2] - bias, q[2] - bias, self.size) {
+            return v;
+        }
         let mut lit = 0.0;
         for dy in -2i32..=2 {
             for dx in -2i32..=2 {
@@ -1742,7 +1781,17 @@ impl World {
             back_dir(add(fwd, add(mul(right, nx * aspect / f), mul(up, ny / f))))
         };
         let casters: Vec<&Lit> = tris.iter().filter(|t| self.things[t.who].emit.is_none() && fades[t.who] >= 0.5 && !self.things[t.who].ground && !mat_of(t.who, t.mat).glow && !(mat_of(t.who, t.mat).blend && mat_of(t.who, t.mat).alpha < 0.5)).collect();
-        let shadow = if self.shadows && !casters.is_empty() { Some(ShadowMap::new(&casters, self.sun)) } else { None };
+        let faced: Vec<&Lit> = casters
+            .iter()
+            .copied()
+            .filter(|t| {
+                !self.things[t.who].closed || {
+                    let geo = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]));
+                    dot(geo, add(t.n[0], add(t.n[1], t.n[2]))).signum() * dot(geo, self.sun) >= 0.0
+                }
+            })
+            .collect();
+        let shadow = if self.shadows && !casters.is_empty() { Some(ShadowMap::new(&faced, self.sun)) } else { None };
         let near = 0.05f32;
         struct Sub {
             scr: [[f32; 3]; 3],
@@ -2436,6 +2485,7 @@ fn clip_near(cam: &[V3; 3], tri: &Lit, near: f32) -> Vec<Corner> {
 }
 
 struct ShadowMap {
+    blocks: Blocks,
     size: usize,
     depth: Vec<f32>,
     right: V3,
@@ -2454,7 +2504,7 @@ impl ShadowMap {
         let dir = mul(sun, -1.0);
         let right = norm(cross(dir, if dir[1].abs() > 0.99 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
         let up = cross(right, dir);
-        let mut s = ShadowMap { size, depth: vec![f32::MAX; size * size], right, up, dir, centre, reach };
+        let mut s = ShadowMap { blocks: Blocks { n: 0, ends: vec![] }, size, depth: vec![f32::MAX; size * size], right, up, dir, centre, reach };
         for t in tris {
             let q = t.p.map(|p| s.project(p));
             let area = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1]);
@@ -2476,6 +2526,7 @@ impl ShadowMap {
                 }
             }
         }
+        s.blocks = Blocks::new(&s.depth, size);
         s
     }
 
@@ -2494,6 +2545,10 @@ impl ShadowMap {
         let lean = [dot(n, self.right), dot(n, self.up)].map(|v| (v / face.max(0.05)).clamp(-6.0, 6.0) * px);
         let bias = px * 2.0;
         let q = self.project(add(p, mul(n, px * 1.5)));
+        let swing = (lean[0].abs() + lean[1].abs()) * 7.0;
+        if let Some(v) = self.blocks.sure(q[0], q[1], 7.0, q[2] - swing - bias, q[2] + swing - bias, self.size) {
+            return v;
+        }
         let test = |x: i32, y: i32| -> f32 {
             if x < 0 || y < 0 || x >= self.size as i32 || y >= self.size as i32 {
                 return 1.0;

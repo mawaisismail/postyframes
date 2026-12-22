@@ -44,6 +44,37 @@ pub fn find_solids(words: &str) -> Vec<Solid> {
     solids().into_iter().filter(|s| words.iter().any(|w| s.name.split('-').any(|n| n == w) || s.also.split(' ').any(|a| a == w))).collect()
 }
 
+pub fn seen(text: &str) -> Vec<(bool, Solid)> {
+    let words: Vec<String> = text.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(str::to_string).collect();
+    let at = |w: &str| words.iter().position(|x| x == w || x.strip_suffix('s') == Some(w) || x.strip_suffix("es") == Some(w));
+    let game = ["chess", "queen", "bishop", "rook", "pawn"].iter().any(|w| at(w).is_some());
+    let mut found: Vec<((usize, usize), Solid)> = solids()
+        .into_iter()
+        .filter_map(|s| {
+            let parts: Vec<&str> = s.name.split('-').collect();
+            let all: Vec<usize> = parts.iter().filter_map(|p| at(p)).collect();
+            let place = if all.len() == parts.len() {
+                (0, all.into_iter().min()?)
+            } else {
+                let last = parts.last().filter(|_| (parts[0] != "chess" || game) && s.name != "drinking-glass").and_then(|p| at(p));
+                match last {
+                    Some(i) => (1, i),
+                    None => (2, s.also.split_whitespace().filter(|w| w.len() > 3).filter_map(at).min()?),
+                }
+            };
+            Some((place, s))
+        })
+        .collect();
+    found.sort_by_key(|f| f.0);
+    found.into_iter().map(|f| (f.0.0 < 2, f.1)).collect()
+}
+
+impl Solid {
+    pub fn tag(&self, id: &str) -> String {
+        format!("<thing name=\"{}\" id=\"{id}\" pos=\"0 0 0\" colors=\"{}\"{}/>", self.name, self.colors.join(" "), self.joints.iter().map(|j| format!(" {}=\"{}\"", j.0, j.1)).collect::<String>())
+    }
+}
+
 fn solid(name: &str, attrs: &str) -> Result<String, String> {
     let Some(s) = solids().into_iter().find(|s| s.name == name) else {
         let near: Vec<&str> = find_solids(name).iter().map(|s| s.name).collect();

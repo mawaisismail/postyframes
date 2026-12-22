@@ -1669,7 +1669,7 @@ fn start_writes_a_3d_film_for_a_3d_brief() {
     let d = temp("start3d");
     let (b, f) = (d.join("brief.md"), d.join("f.html"));
     let brief = |mood: &str, seen: &str| format!("# Two short 3D films\n\n## 1. Orbit (coffee)\n- **Shape:** Square (1080x1080). **Length:** 8 seconds.\n- **On-screen words, in order:** \"Cold brew\" / \"Orbit\"\n- **Mood:** {mood}\n- **Colours:** Espresso (#2B1B14), cream (#F3E6D3), ice (#9CC9E8)\n- **What is seen and moves:** {seen}\n");
-    for (mood, seen, light, part) in [("Cool, premium", "A metal can turns slowly.", "light=\"studio\"", "<skin"), ("Fresh, bright", "A tall glass with bubbles.", "light=\"soft\"", "<particles"), ("Playful", "A cube on a road.", "light=\"day\"", "shape=\"box\""), ("Warm", "A candle burns.", "light=\"studio\"", "<flame"), ("Playful", "A round speaker drops in, rings spread.", "light=\"soft\"", "surface=\"fabric\"")] {
+    for (mood, seen, light, part) in [("Cool, premium", "A metal can turns slowly.", "light=\"studio\"", "<skin"), ("Fresh, bright", "A tall glass with bubbles.", "light=\"soft\"", "<particles"), ("Playful", "A cube on a road.", "light=\"day\"", "shape=\"box\""), ("Warm", "A candle burns.", "light=\"studio\"", "<thing name=\"candle\""), ("Playful", "A round speaker drops in, rings spread.", "light=\"soft\"", "surface=\"fabric\"")] {
         std::fs::write(&b, brief(mood, seen)).unwrap();
         let _ = std::fs::remove_file(&f);
         let (code, text) = run(&["start", b.to_str().unwrap(), "--film", "1", "-o", f.to_str().unwrap()]);
@@ -1877,5 +1877,68 @@ fn a_wide_table_on_the_floor_has_no_stripes() {
     let img = image::open(d.join("table-0.0.png")).unwrap().to_rgb8();
     let worst = (200..310).flat_map(|y| (40..279).map(move |x| (x, y))).map(|(x, y)| (img.get_pixel(x, y)[0] as i32 - img.get_pixel(x + 1, y)[0] as i32).abs()).max().unwrap();
     assert!(worst < 6, "the bare table should be even, neighbours differ by {worst}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn ready_3d_objects_are_drawn_and_their_joints_move() {
+    let d = temp("solids");
+    let (code, all) = run(&["things", "3d"]);
+    assert_eq!(code, 0, "{all}");
+    let line = all.lines().find(|l| l.contains("chess-queen")).unwrap();
+    let bare: String = line.split('(').enumerate().map(|(i, p)| if i == 0 { p } else { p.split_once(')').unwrap().1 }).collect();
+    let names: Vec<&str> = bare.split(", ").map(str::trim).collect();
+    assert!(names.len() >= 80, "{} objects", names.len());
+    let film = |inside: &str| format!("<film width=\"320\" height=\"320\" fps=\"30\"><scene duration=\"1s\" style=\"padding:0px\"><world light=\"soft\" style=\"position:absolute; inset:0px\">{inside}<shot/></world></scene></film>");
+    let f = d.join("f.html");
+    let every: String = names.iter().enumerate().map(|(i, n)| format!("<thing name=\"{n}\" id=\"o{i}\" pos=\"{} 0 {}\"/>", i % 10 * 5, i / 10 * 5)).collect();
+    std::fs::write(&f, film(&every)).unwrap();
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(text.contains("0 errors"), "{text}");
+    let shot = |inside: &str| -> Vec<u8> {
+        std::fs::write(&f, film(inside)).unwrap();
+        let png = d.join("f.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&png).unwrap().to_rgb8().into_raw()
+    };
+    assert!(shot("<thing name=\"laptop\" open=\"0\"/>") != shot("<thing name=\"laptop\" open=\"{t*2}\"/>"));
+    assert!(shot("<thing name=\"scooter\"/>") != shot("<thing name=\"scooter\" colors=\"#ff0000\"/>"));
+    assert!(shot("<thing name=\"gear\"/>") != shot("<thing name=\"gear\" spin=\"15\"/>"));
+    assert!(shot("<mesh shape=\"pipe\" path=\"0 0 0, 0 1 0, 1 1 0\" tube=\"0.1\"/>") != shot("<mesh shape=\"leaf\" size=\"0.5 1 1.4\"/>"));
+    std::fs::write(&f, film("<thing name=\"scoter\"/>")).unwrap();
+    assert!(run(&["check", f.to_str().unwrap()]).1.contains("things 3d"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn start_uses_a_ready_3d_object_when_the_brief_names_one() {
+    let d = temp("startsolid");
+    let (b, f) = (d.join("brief.md"), d.join("f.html"));
+    for (seen, name) in [("An electric scooter rides down a street.", "scooter"), ("A desk lamp bends over a book.", "desk-lamp"), ("The white queen takes the king.", "chess-queen")] {
+        std::fs::write(&b, format!("# One 3D film\n\n## 1. Drift\n- **Shape:** Wide (1920x1080). **Length:** 8 seconds.\n- **On-screen words, in order:** \"Go now\" / \"Drift\"\n- **Mood:** Fresh\n- **Colours:** Blue (#2b6fed), white (#ffffff), ink (#101828)\n- **What is seen and moves:** {seen}\n")).unwrap();
+        let _ = std::fs::remove_file(&f);
+        let (code, text) = run(&["start", b.to_str().unwrap(), "--film", "1", "-o", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let film = std::fs::read_to_string(&f).unwrap();
+        assert!(film.contains(&format!("<thing name=\"{name}\"")), "{seen}: {film}");
+        assert!(run(&["check", f.to_str().unwrap()]).1.contains(" 0 errors"));
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_film_with_many_3d_scenes_draws_every_one() {
+    let d = temp("many3d");
+    let f = d.join("f.html");
+    let scenes: String = (0..20).map(|i| format!("<scene duration=\"0.5s\" style=\"padding:0px\"><world light=\"soft\" background=\"#204060\" style=\"position:absolute; inset:0px\"><mesh shape=\"box\" size=\"1\" pos=\"{} 0 0\" color=\"#ff8000\"/></world></scene>", i as f64 * 0.01)).collect();
+    std::fs::write(&f, format!("<film width=\"160\" height=\"160\" fps=\"10\"><style>film {{ background: #ffffff }}</style>{scenes}</film>")).unwrap();
+    for at in ["0.2", "9.8"] {
+        let png = d.join("f.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let p = *image::open(&png).unwrap().to_rgb8().get_pixel(4, 4);
+        assert!(p[0] < 120, "the scene at {at} s is blank: {p:?}");
+    }
     std::fs::remove_dir_all(d).unwrap();
 }

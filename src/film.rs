@@ -786,8 +786,8 @@ impl Loader<'_> {
         match crate::world::read(e, self.dir, self.scene.1, &texts) {
             Ok(world) => {
                 let world = std::sync::Arc::new(world);
-                let spots = crate::clip::Spots { names: world.names(), at: crate::world::spots(&world, frames, fps, w, h), eye: (0..frames).map(|i| world.eye(i as f64 / fps)).collect() };
-                crate::clip::live(tag, w as u16, h as u16, std::sync::Arc::new(move |i| world.frame(i as f64 / fps, w, h)));
+                let spots = crate::clip::Spots { names: world.names(), at: crate::world::spots(&world, frames, fps, w, h), eye: (0..frames).map(|i| world.eye(i as f64 / fps)).collect(), draw: std::sync::Arc::new(move |i| world.frame(i as f64 / fps, w, h)) };
+                crate::clip::live(tag, w as u16, h as u16, &spots.draw);
                 Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, spots: Some(std::sync::Arc::new(spots)) })
             }
             Err(m) => {

@@ -592,14 +592,12 @@ fn run() -> Result<bool, String> {
                     return Err(format!("no 3D object matches \"{}\". `postyframes things 3d` lists all of them", asked.join(" ")));
                 }
                 for s in found {
-                    println!("<thing name=\"{}\" id=\"{}\" pos=\"0 0 0\" colors=\"{}\"{}/>\n  {}", s.name, s.name, s.colors.join(" "), s.joints.iter().map(|j| format!(" {}=\"{}\"", j.0, j.1)).collect::<String>(), s.note);
+                    println!("{}\n  {}", s.tag(s.name), s.note);
                 }
                 return Ok(true);
             }
             println!("Ready 3D objects for inside a <world>: <thing name=\"cup\" id=\"cup\" pos=\"1 0 0\" turn=\"0 30 0\" colors=\"#c8714a\"/>. They stand on y 0 and face the camera. Joints are attributes that take formulas, like steer=\"{{20*sin(t)}}\".");
-            for s in all {
-                println!("  {:<12} {}{}", s.name, s.note, if s.joints.is_empty() { String::new() } else { format!("  Joints: {}", s.joints.iter().map(|j| j.0).collect::<Vec<_>>().join(", ")) });
-            }
+            println!("{}\n`postyframes things 3d scooter` shows one with its size, colours and joints; words like coffee or travel also work.", all.iter().map(|s| if s.joints.is_empty() { s.name.to_string() } else { format!("{} ({})", s.name, s.joints.iter().map(|j| j.0).collect::<Vec<_>>().join(", ")) }).collect::<Vec<_>>().join(", "));
             return Ok(true);
         }
         if let Some((name, _, body)) = asked.first().and_then(|n| things::all().into_iter().find(|t| t.0 == n)) {
@@ -610,7 +608,7 @@ fn run() -> Result<bool, String> {
         if found.is_empty() {
             return Err(format!("no drawn object matches \"{}\". `postyframes things` lists all of them", asked.join(" ")));
         }
-        println!("Drawn objects, flat shapes in the colours you give: <thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"#e4572e #4f9d69 #f5ead4 #2a1c14\"/> inside an <svg> (colours: main, second, light, dark).\n{}\n`postyframes things pot` shows one with its shapes, to change or move a part.", found.join(" "));
+        println!("Drawn objects, flat shapes in the colours you give: <thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"#e4572e #4f9d69 #f5ead4 #2a1c14\"/> inside an <svg> (colours: main, second, light, dark).\n{}\n`postyframes things pot` shows one with its shapes, to change or move a part. `postyframes things 3d` lists the 3D objects for a <world>.", found.join(" "));
         return Ok(true);
     }
     if command == "measure" {
