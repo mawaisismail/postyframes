@@ -1865,7 +1865,7 @@ fn surfaces_shapes_and_flames_draw() {
     let f = d.join("bad.html");
     std::fs::write(&f, r##"<film width="320" height="320" fps="10"><scene duration="1s"><world><mesh shape="box" surface="wod"/></world></scene></film>"##).unwrap();
     let (code, text) = run(&["check", f.to_str().unwrap()]);
-    assert!(code != 0 && text.contains("wood, stone"), "{text}");
+    assert!(code != 0 && text.contains("wood, planks, stone"), "{text}");
     std::fs::remove_dir_all(d).unwrap();
 }
 
@@ -1939,6 +1939,86 @@ fn a_film_with_many_3d_scenes_draws_every_one() {
         assert_eq!(code, 0, "{text}");
         let p = *image::open(&png).unwrap().to_rgb8().get_pixel(4, 4);
         assert!(p[0] < 120, "the scene at {at} s is blank: {p:?}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn light_changes_during_a_scene() {
+    let d = temp("mood");
+    let f = d.join("f.html");
+    let film = |moods: &str| format!("<film width=\"160\" height=\"160\" fps=\"10\"><scene duration=\"4s\" style=\"padding:0px\"><world light=\"day\" camera=\"0 1 6\" look=\"0 1.6 0\" style=\"position:absolute; inset:0px\">{moods}<mesh shape=\"box\" size=\"1\"/></world></scene></film>");
+    let sky = |moods: &str, at: &str| {
+        std::fs::write(&f, film(moods)).unwrap();
+        let png = d.join("f.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let p = image::open(&png).unwrap().to_rgb8().get_pixel(6, 70).0;
+        p.map(|c| c as i32)
+    };
+    let turn = "<mood at=\"1s\" over=\"2s\" light=\"golden\"/>";
+    assert_eq!(sky("", "0.5"), sky(turn, "0.5"));
+    let (day, half, late) = (sky("", "3.5"), sky(turn, "2"), sky(turn, "3.5"));
+    assert!(day[2] > day[0] && late[0] > late[2] + 20, "{day:?} {late:?}");
+    assert!(half[2] < day[2] && half[2] > late[2], "{day:?} {half:?} {late:?}");
+    std::fs::write(&f, film(turn)).unwrap();
+    let (_, text) = run(&["motion", f.to_str().unwrap()]);
+    assert!(!text.contains("still 0.0–4.0"), "{text}");
+    for (moods, says) in [("<mood light=\"golden\"/>", "needs at="), ("<mood at=\"1s\"/>", "what the light becomes"), ("<mood at=\"1s\" light=\"dusk\"/>", "is not a light")] {
+        std::fs::write(&f, film(moods)).unwrap();
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert!(code != 0 && text.contains(says), "{text}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_night_sky_has_stars_and_they_can_be_turned_off() {
+    let d = temp("stars");
+    let f = d.join("f.html");
+    let bright = |extra: &str| {
+        std::fs::write(&f, format!("<film width=\"640\" height=\"640\" fps=\"10\"><scene duration=\"1s\" style=\"padding:0px\"><world light=\"night\" {extra} camera=\"0 1 6\" look=\"0 4 0\" style=\"position:absolute; inset:0px\"><mesh shape=\"box\" size=\"0.1\"/></world></scene></film>")).unwrap();
+        let png = d.join("f.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&png).unwrap().to_rgb8().pixels().filter(|p| p[0] > 110).count()
+    };
+    assert_eq!(bright("stars=\"0\""), 0);
+    let (some, many) = (bright(""), bright("stars=\"3\""));
+    assert!(some > 3 && many > some, "{some} {many}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_named_object_that_touches_the_words_is_warned() {
+    let d = temp("named3d");
+    let shot = chess(&d, "touch", "camera=\"0 1.2 4.4\" look=\"0 0.9 0\"", "");
+    let (_, text) = run(&["check", &shot]);
+    assert!(text.contains("words-over-3d"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_film_size_in_one_word_is_explained() {
+    let d = temp("filmsize");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film size=\"1920x1080\"><scene duration=\"1s\"><h1>Hi</h1></scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code != 0 && text.contains("width=\"1080\""), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_bar_over_a_3d_scene_is_warned_and_a_calm_wall_is_not() {
+    let d = temp("bar3d");
+    let f = d.join("f.html");
+    let film = |world: &str, bar: &str| format!(r##"<film width="540" height="960" fps="10"><scene duration="2s" style="padding:0px"><world light="soft" camera="0 1.4 6" look="0 1.4 0" style="position:absolute; {world}"><mesh shape="plane" size="20 1 20" color="#cbb08a"/><mesh shape="box" size="9 5 0.1" pos="0 2.5 -2" color="#bfe0d2"/><mesh shape="box" size="1 1 1" pos="0 0.5 0" color="#e4572e"/></world>{bar}<h1 style="position:absolute; left:40px; right:40px; top:60px; margin:0; font-size:70px; color:#222">Crumbs? Gone.</h1></scene></film>"##);
+    let full = "inset:0px";
+    for (world, bar, warned) in [(full, "", false), (full, r##"<div style="position:absolute; left:0px; top:0px; width:540px; height:240px; background:#fff8ee"></div>"##, true), ("left:0px; top:260px; width:540px; height:700px", "", true)] {
+        std::fs::write(&f, film(world, bar)).unwrap();
+        let (_, text) = run(&["check", f.to_str().unwrap()]);
+        assert_eq!(text.contains("bar-over-3d"), warned, "{text}");
+        assert!(!text.contains("words-over-3d"), "{text}");
     }
     std::fs::remove_dir_all(d).unwrap();
 }

@@ -22,7 +22,7 @@ pub fn live(tag: u64, w: u16, h: u16, draw: &Arc<Draw>) {
 pub struct Spots {
     pub names: Vec<(String, bool)>,
     pub at: Vec<Vec<[f32; 4]>>,
-    pub eye: Vec<[f32; 6]>,
+    pub eye: Vec<[f32; 7]>,
     pub draw: Arc<Draw>,
 }
 

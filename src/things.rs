@@ -22,7 +22,7 @@ pub fn solids() -> Vec<Solid> {
                 } else {
                     break;
                 }
-                rest = rest[line.len()..].trim_start_matches('\n');
+                rest = rest[line.len()..].trim_start_matches(['\r', '\n']);
             }
             s.body = rest;
             s

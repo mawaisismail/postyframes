@@ -1264,8 +1264,8 @@ note: A round flowering bush, 0.95 high and 1.7 wide. Colours: leaves, lighter l
 <mesh shape="sphere" size="0.085 0.085 0.085" pos="-0.154 0.868 -0.091" color="$c" shine="0.4" detail="16"/>
 = house | home cottage building family real estate village
 colors: #f2e3c4 #b8503c #2f6f8f #fbf8f1
-joints: door=0
-note: A gabled house with chimney, 3.9 high and 3.5 wide. door swings the front door open, 0 to 1. Colours: walls, roof, door, window trim.
+joints: door=0 light=0
+note: A gabled house with chimney, 3.9 high and 3.5 wide. door swings the front door open, light switches the windows on for the evening, both 0 to 1. Colours: walls, roof, door, window trim.
 <group id="walls">
 <mesh shape="box" size="3.14 0.22 2.54" pos="0 0.11 0" color="#9a938a" round="0.04" surface="stone"/>
 <mesh shape="box" size="3 2.1 2.4" pos="0 1.25 0" color="$a" round="0.03"/>
@@ -1290,17 +1290,20 @@ note: A gabled house with chimney, 3.9 high and 3.5 wide. door swings the front 
 <mesh shape="box" size="1.1 0.09 0.36" pos="-0.55 1.72 1.35" color="$b" round="0.03"/>
 <mesh shape="box" size="0.94 0.89 0.07" pos="0.7 1.18 1.205" color="$d" round="0.02"/>
 <mesh shape="box" size="0.8 0.75 0.03" pos="0.7 1.18 1.233" color="#3d5874" round="0.008" shine="1"/>
+<mesh shape="box" size="0.78 0.73 0.03" pos="0.7 1.18 1.237" color="#ffd27a" glow="1" light="off" opacity="{@light}"/>
 <mesh shape="box" size="0.045 0.75 0.02" pos="0.7 1.18 1.253" color="$d" round="0.006"/>
 <mesh shape="box" size="0.8 0.045 0.02" pos="0.7 1.18 1.253" color="$d" round="0.006"/>
 <mesh shape="box" size="1.06 0.08 0.16" pos="0.7 0.715 1.24" color="$d" round="0.025"/>
 <mesh shape="box" size="0.56 0.56 0.07" pos="0 2.72 1.195" color="$d" round="0.02"/>
 <mesh shape="box" size="0.42 0.42 0.03" pos="0 2.72 1.223" color="#3d5874" round="0.008" shine="1"/>
+<mesh shape="box" size="0.40 0.40 0.03" pos="0 2.72 1.227" color="#ffd27a" glow="1" light="off" opacity="{@light}"/>
 <mesh shape="box" size="0.045 0.42 0.02" pos="0 2.72 1.243" color="$d" round="0.006"/>
 <mesh shape="box" size="0.42 0.045 0.02" pos="0 2.72 1.243" color="$d" round="0.006"/>
 <mesh shape="box" size="0.68 0.08 0.16" pos="0 2.42 1.23" color="$d" round="0.025"/>
 <group pos="-1.5 1.3 0.1" turn="0 -90 0">
 <mesh shape="box" size="0.74 0.79 0.07" pos="0 0 0" color="$d" round="0.02"/>
 <mesh shape="box" size="0.6 0.65 0.03" pos="0 0 0.028" color="#3d5874" round="0.008" shine="1"/>
+<mesh shape="box" size="0.58 0.63 0.03" pos="0 0 0.032" color="#ffd27a" glow="1" light="off" opacity="{@light}"/>
 <mesh shape="box" size="0.045 0.65 0.02" pos="0 0 0.048" color="$d" round="0.006"/>
 <mesh shape="box" size="0.6 0.045 0.02" pos="0 0 0.048" color="$d" round="0.006"/>
 <mesh shape="box" size="0.86 0.08 0.16" pos="0 -0.415 0.035" color="$d" round="0.025"/>
@@ -1308,6 +1311,7 @@ note: A gabled house with chimney, 3.9 high and 3.5 wide. door swings the front 
 <group pos="1.5 1.3 0.1" turn="0 90 0">
 <mesh shape="box" size="0.74 0.79 0.07" pos="0 0 0" color="$d" round="0.02"/>
 <mesh shape="box" size="0.6 0.65 0.03" pos="0 0 0.028" color="#3d5874" round="0.008" shine="1"/>
+<mesh shape="box" size="0.58 0.63 0.03" pos="0 0 0.032" color="#ffd27a" glow="1" light="off" opacity="{@light}"/>
 <mesh shape="box" size="0.045 0.65 0.02" pos="0 0 0.048" color="$d" round="0.006"/>
 <mesh shape="box" size="0.6 0.045 0.02" pos="0 0 0.048" color="$d" round="0.006"/>
 <mesh shape="box" size="0.86 0.08 0.16" pos="0 -0.415 0.035" color="$d" round="0.025"/>
@@ -1315,10 +1319,12 @@ note: A gabled house with chimney, 3.9 high and 3.5 wide. door swings the front 
 <group pos="0 1.3 -1.2" turn="0 180 0">
 <mesh shape="box" size="0.94 0.84 0.07" pos="0 0 0" color="$d" round="0.02"/>
 <mesh shape="box" size="0.8 0.7 0.03" pos="0 0 0.028" color="#3d5874" round="0.008" shine="1"/>
+<mesh shape="box" size="0.78 0.68 0.03" pos="0 0 0.032" color="#ffd27a" glow="1" light="off" opacity="{@light}"/>
 <mesh shape="box" size="0.045 0.7 0.02" pos="0 0 0.048" color="$d" round="0.006"/>
 <mesh shape="box" size="0.8 0.045 0.02" pos="0 0 0.048" color="$d" round="0.006"/>
 <mesh shape="box" size="1.06 0.08 0.16" pos="0 -0.44 0.035" color="$d" round="0.025"/>
 </group>
+<light pos="0.7 1.1 2" color="#ffb85c" power="{0.8*@light}" reach="3"/>
 = shop | store storefront cafe boutique market retail business
 colors: #f1dcc0 #d8473f #2f6b63 #3a3430
 joints: door=0
@@ -1651,8 +1657,10 @@ note: An inflatable beach ball, 0.72 high and wide. Colours: three gore colours 
 </group>
 = tent | camping camp outdoor adventure shelter
 colors: #f08a2e #c9561f #5b5348
-note: A ridge tent with an open front and guy ropes, 1.55 high, 3.2 wide with ropes and 3.5 deep. Colours: canvas, seams and flaps, groundsheet.
+joints: open=1
+note: A ridge tent with an open front and guy ropes, 1.55 high, 3.2 wide with ropes and 3.5 deep. Colours: canvas, seams and flaps, groundsheet. open 0 to 1 raises it from flat cloth on the ground to standing (open="{ramp(t, 0.2, 1)}").
 <mesh shape="box" size="2.32 0.04 2.22" pos="0 0.02 0" color="$c" round="0.012"/>
+<group scale="1 {max(0.03, @open)} 1">
 <group id="canvas">
 <group pos="0 0.78 0" turn="0 90 0">
 <mesh shape="wedge" size="2.2 1.5 2.3" pos="0 0 0" color="$a" shine="0.12"/>
@@ -1679,6 +1687,7 @@ note: A ridge tent with an open front and guy ropes, 1.55 high, 3.2 wide with ro
 <mesh shape="pipe" color="#8b929b" tube="0.02" path="1.53 0.09 -0.7, 1.57 0.02 -0.7"/>
 <mesh shape="pipe" color="#f4efe4" tube="0.008" path="0.6 0.757 0.7, 1.55 0.02 0.7"/>
 <mesh shape="pipe" color="#8b929b" tube="0.02" path="1.53 0.09 0.7, 1.57 0.02 0.7"/>
+</group>
 = sailboat | boat yacht sailing sea ocean water marina
 colors: #f7f3ea #1f4e79 #fdfaf3 #e8503f
 note: A sailing yacht with mainsail and jib, bow towards +x, 3.85 high and 3.3 long; its keel line sits on y 0, so lower it into water. Colours: hull, bottom, sails, stripe and pennant.
@@ -2642,3 +2651,121 @@ note: A glass jar of jam with a paper label and a metal lid, 1.7 high and 1.34 w
 <mesh shape="torus" size="1.04 1.04 1.04" pos="0 1.485 0" color="$a" tube="0.05" metal="0.6" shine="0.7" detail="64"/>
 <mesh shape="torus" size="1.02 1.02 1.02" pos="0 1.665 0" color="$a" tube="0.06" metal="0.6" shine="0.7" detail="64"/>
 <mesh shape="cylinder" size="0.82 0.04 0.82" pos="0 1.685 0" color="$a" metal="0.6" shine="0.7" detail="64"/>
+= wind-turbine | windmill wind turbine energy renewable power green hill electricity farm
+colors: #f7f8f8 #c9d0d6 #e4572e
+joints: spin=0 face=0
+note: A three-blade wind turbine, 8 high to the hub and 11.7 to the blade tip, facing the viewer. spin turns the blades in degrees (spin="{-60*t}"), face turns the head on its tower. Colours: tower and blades, joints, warning light. Give each one a different start: spin="{40 - 60*t}".
+<mesh shape="lathe" profile="0 0, 0.62 0, 0.62 0.12, 0.44 0.14, 0.36 2.6, 0.27 5.4, 0.2 7.7, 0 7.7" color="$a" shine="0.4"/>
+<mesh shape="cylinder" size="0.46 0.1 0.46" pos="0 7.72 0" color="$b" shine="0.4"/>
+<mesh shape="box" size="0.24 0.62 0.03" pos="0 0.5 0.41" color="$b" round="0.02"/>
+<group pos="0 8 0" turn="0 {@face} 0">
+<mesh shape="box" size="0.62 0.6 1.7" pos="0 0.02 -0.35" color="$a" round="0.2" shine="0.5"/>
+<mesh shape="box" size="0.63 0.06 1.2" pos="0 -0.1 -0.4" color="$b" round="0.02"/>
+<mesh shape="sphere" size="0.12" pos="0 0.38 -0.85" color="$c" glow="1"/>
+<group pos="0 0 0.72" turn="0 0 {@spin}">
+<group turn="90 0 0"><mesh shape="lathe" profile="0 -0.26, 0.3 -0.26, 0.31 -0.1, 0.28 0.14, 0.17 0.36, 0 0.46" color="$b" shine="0.6"/></group>
+<group turn="0 0 0"><group turn="0 14 0"><mesh shape="cut" d="M20 0 C10 20 4 42 6 70 L24 330 Q28 338 32 330 L44 70 C46 40 40 16 34 0 Z" size="0.46 3.6 0.07" pos="0.03 0.1 0" color="$a" shine="0.5"/></group></group>
+<group turn="0 0 120"><group turn="0 14 0"><mesh shape="cut" d="M20 0 C10 20 4 42 6 70 L24 330 Q28 338 32 330 L44 70 C46 40 40 16 34 0 Z" size="0.46 3.6 0.07" pos="0.03 0.1 0" color="$a" shine="0.5"/></group></group>
+<group turn="0 0 240"><group turn="0 14 0"><mesh shape="cut" d="M20 0 C10 20 4 42 6 70 L24 330 Q28 338 32 330 L44 70 C46 40 40 16 34 0 Z" size="0.46 3.6 0.07" pos="0.03 0.1 0" color="$a" shine="0.5"/></group></group>
+</group>
+</group>
+= robot-vacuum | robot vacuum cleaner hoover floor cleaning smart home roomba crumbs
+colors: #fbfbf9 #2a2d33 #ff8a3d
+joints: brush=0 light=1
+note: A round robot vacuum, 0.86 wide and 0.26 high, driving towards the viewer (+z). brush turns the side brush in degrees, light 0 to 1 is its lamp and status ring. Colours: top, body, light. Drive it with a <group> whose pos and turn follow the same path, look down at 25 to 40 degrees and stay close: it is a low object. Its home is robot-dock.
+<mesh shape="lathe" profile="0 0.035, 0.4 0.035, 0.425 0.05, 0.43 0.08, 0.43 0.15, 0.42 0.17, 0.405 0.178, 0 0.178" detail="96" color="$b" shine="0.5"/>
+<mesh shape="lathe" profile="0 0.17, 0.39 0.17, 0.4 0.178, 0.4 0.19, 0.385 0.2, 0 0.206" detail="96" color="$a" shine="0.65"/>
+<group turn="0 180 0"><mesh shape="torus" size="0.87 0.6 0.87" tube="0.03" pos="0 0.1 0" color="#15171a"/></group>
+<mesh shape="torus" size="0.36 0.36 0.36" tube="0.05" pos="0 0.204 -0.08" color="$c" glow="1" opacity="{@light}"/>
+<mesh shape="lathe" profile="0 0, 0.13 0, 0.135 0.01, 0.13 0.055, 0.115 0.065, 0 0.067" pos="0 0.2 -0.08" color="$b" shine="0.7"/>
+<mesh shape="cylinder" size="0.1 0.008 0.1" pos="0 0.27 -0.08" color="$a" shine="0.6"/>
+<mesh shape="box" size="0.12 0.012 0.035" pos="0 0.206 0.22" color="$b" round="0.005" shine="0.6"/>
+<mesh shape="box" size="0.24 0.035 0.03" pos="0 0.125 0.434" color="$c" round="0.008" glow="1" opacity="{@light}"/>
+<light pos="0 0.13 0.62" color="$c" power="{0.5*@light}" reach="1.1"/>
+<mesh shape="cylinder" size="0.1 0.05 0.1" pos="-0.3 0.05 0" turn="0 0 90" color="#1d1f23"/>
+<mesh shape="cylinder" size="0.1 0.05 0.1" pos="0.3 0.05 0" turn="0 0 90" color="#1d1f23"/>
+<group pos="0.3 0.04 0.3" turn="0 {@brush} 0">
+<mesh shape="cylinder" size="0.06 0.02 0.06" color="$c"/>
+<mesh shape="pipe" tube="0.006" path="0 0 0, 0.130 -0.012 0.000" color="#f2f2ee"/>
+<mesh shape="pipe" tube="0.006" path="0 0 0, 0.040 -0.012 0.124" color="#f2f2ee"/>
+<mesh shape="pipe" tube="0.006" path="0 0 0, -0.105 -0.012 0.076" color="#f2f2ee"/>
+<mesh shape="pipe" tube="0.006" path="0 0 0, -0.105 -0.012 -0.076" color="#f2f2ee"/>
+<mesh shape="pipe" tube="0.006" path="0 0 0, 0.040 -0.012 -0.124" color="#f2f2ee"/>
+</group>
+= robot-dock | charging dock station robot vacuum home base charger
+colors: #fbfbf9 #2a2d33 #ff8a3d
+joints: light=1
+note: The charging station of robot-vacuum, 0.62 wide, 0.72 high and 0.75 deep, open to the viewer (+z). Put it against a wall, never on the robot's path; the parked robot stands at its pos plus 0 0.02 0.3. light 0 to 1 is the lamp. Colours: body, ramp, light.
+<mesh shape="box" size="0.62 0.7 0.24" pos="0 0.36 -0.26" color="$a" round="0.08" shine="0.6"/>
+<mesh shape="box" size="0.44 0.2 0.02" pos="0 0.14 -0.135" color="$b" round="0.01" shine="0.5"/>
+<mesh shape="box" size="0.6 0.025 0.62" pos="0 0.0125 0.12" color="$b" round="0.01" shine="0.4"/>
+<mesh shape="box" size="0.05 0.012 0.14" pos="-0.1 0.026 -0.02" color="#d9a441" metal="1" shine="0.8"/>
+<mesh shape="box" size="0.05 0.012 0.14" pos="0.1 0.026 -0.02" color="#d9a441" metal="1" shine="0.8"/>
+<mesh shape="box" size="0.24 0.028 0.02" pos="0 0.52 -0.138" color="$c" round="0.008" glow="1" opacity="{@light}"/>
+<light pos="0 0.52 0.08" color="$c" power="{0.7*@light}" reach="1.4"/>
+= telescope | telescope stars astronomy observatory space night sky planet brass
+colors: #d9a441 #6b3f26 #1f1c22
+joints: tilt=25 pan=0
+note: A polished brass telescope on a wooden tripod, about 2.1 high and 2.3 long, pointing to +x (right). tilt lifts the front in degrees (0 level, 60 high), pan turns it on the tripod. Colours: brass, wood, dark parts. Brass needs light: in a night scene put <light pos="-1 2.6 2.2" color="#ffd9a0" power="1.6" reach="6"/> beside it.
+<mesh shape="pipe" tube="0.034" path="0.000 1.3 0.070, 0.000 0.62 0.340" sharp color="$b" shine="0.5" surface="wood"/>
+<mesh shape="pipe" tube="0.024" path="0.000 0.67 0.320, 0.000 0.03 0.580" sharp color="$b" shine="0.5" surface="wood"/>
+<mesh shape="sphere" size="0.09 0.08 0.09" pos="0.000 0.645 0.330" color="$a" metal="1" shine="0.8"/>
+<mesh shape="cylinder" size="0.07 0.05 0.07" pos="0.000 0.025 0.585" color="#1d1b1a"/>
+<mesh shape="pipe" tube="0.012" path="0 0.72 0, 0.000 0.7 0.300" color="$a" metal="1" shine="0.8"/>
+<mesh shape="pipe" tube="0.034" path="-0.061 1.3 -0.035, -0.294 0.62 -0.170" sharp color="$b" shine="0.5" surface="wood"/>
+<mesh shape="pipe" tube="0.024" path="-0.277 0.67 -0.160, -0.502 0.03 -0.290" sharp color="$b" shine="0.5" surface="wood"/>
+<mesh shape="sphere" size="0.09 0.08 0.09" pos="-0.286 0.645 -0.165" color="$a" metal="1" shine="0.8"/>
+<mesh shape="cylinder" size="0.07 0.05 0.07" pos="-0.507 0.025 -0.293" color="#1d1b1a"/>
+<mesh shape="pipe" tube="0.012" path="0 0.72 0, -0.260 0.7 -0.150" color="$a" metal="1" shine="0.8"/>
+<mesh shape="pipe" tube="0.034" path="0.061 1.3 -0.035, 0.294 0.62 -0.170" sharp color="$b" shine="0.5" surface="wood"/>
+<mesh shape="pipe" tube="0.024" path="0.277 0.67 -0.160, 0.502 0.03 -0.290" sharp color="$b" shine="0.5" surface="wood"/>
+<mesh shape="sphere" size="0.09 0.08 0.09" pos="0.286 0.645 -0.165" color="$a" metal="1" shine="0.8"/>
+<mesh shape="cylinder" size="0.07 0.05 0.07" pos="0.507 0.025 -0.293" color="#1d1b1a"/>
+<mesh shape="pipe" tube="0.012" path="0 0.72 0, 0.260 0.7 -0.150" color="$a" metal="1" shine="0.8"/>
+<mesh shape="lathe" profile="0 1.22, 0.11 1.22, 0.13 1.26, 0.13 1.32, 0.07 1.36, 0.06 1.46, 0 1.46" color="$a" metal="1" shine="0.85"/>
+<group pos="0 1.56 0" turn="0 {@pan} 0">
+<mesh shape="pipe" tube="0.03" path="0 -0.12 0.17, 0 0.02 0.17" sharp color="$a" metal="1" shine="0.85"/>
+<mesh shape="pipe" tube="0.03" path="0 -0.12 -0.17, 0 0.02 -0.17" sharp color="$a" metal="1" shine="0.85"/>
+<mesh shape="box" size="0.09 0.05 0.4" pos="0 -0.12 0" color="$a" round="0.02" metal="1" shine="0.85"/>
+<group turn="0 0 {@tilt}">
+<group turn="0 0 -90">
+<mesh shape="lathe" detail="72" profile="0 -0.5, 0.115 -0.5, 0.115 0.62, 0.15 0.66, 0.15 0.72, 0.135 0.74, 0.135 1.06, 0.17 1.08, 0.175 1.2, 0.155 1.21, 0.15 1.1, 0 1.1" color="$a" metal="1" shine="0.88"/>
+<mesh shape="lathe" detail="64" profile="0.114 -0.34, 0.121 -0.34, 0.121 0.44, 0.114 0.44" color="$b" shine="0.55" surface="wood"/>
+<mesh shape="lathe" detail="64" profile="0 -0.8, 0.075 -0.8, 0.075 -0.52, 0.13 -0.51, 0.13 -0.44, 0 -0.44" color="$a" metal="1" shine="0.88"/>
+<mesh shape="lathe" detail="48" profile="0 -1, 0.05 -1, 0.075 -0.97, 0.07 -0.91, 0.052 -0.89, 0.052 -0.78, 0 -0.78" color="$c" shine="0.7"/>
+<mesh shape="cylinder" size="0.3 0.01 0.3" pos="0 1.14 0" color="#3a5f93" shine="0.95"/>
+</group>
+<mesh shape="cylinder" size="0.1 0.42 0.1" turn="90 0 0" color="$a" metal="1" shine="0.88"/>
+<group pos="-0.12 0.2 0" turn="0 0 -90"><mesh shape="lathe" detail="40" profile="0 -0.26, 0.022 -0.26, 0.028 0.2, 0.038 0.22, 0.038 0.3, 0 0.3" color="$c" metal="0.4" shine="0.8"/></group>
+<mesh shape="box" size="0.03 0.1 0.03" pos="-0.26 0.15 0" color="$a" metal="1" shine="0.85"/>
+<mesh shape="box" size="0.03 0.1 0.03" pos="0.06 0.15 0" color="$a" metal="1" shine="0.85"/>
+</group>
+</group>
+= campfire | camp fire bonfire flame logs camping night warm wood
+colors: #6a432b #8d8a88
+joints: fire=1
+note: A ring of stones with crossed logs and a living fire, 1.35 wide and about 1.1 high when it burns. fire 0 to 1 lights it: flame, embers and the warm light on everything near. Colours: logs, stones. In a night scene the fire is the light: keep things within 4 units so they catch it.
+<mesh shape="cylinder" size="0.98 0.03 0.98" pos="0 0.015 0" color="#2a2422" surface="stone"/>
+<mesh shape="sphere" detail="20" size="0.213 0.170 0.170" pos="0.560 0.061 0.000" turn="0 90 0" color="$b" surface="stone"/>
+<mesh shape="sphere" detail="20" size="0.244 0.195 0.195" pos="0.471 0.070 0.303" turn="0 57 0" color="$b" surface="stone"/>
+<mesh shape="sphere" detail="20" size="0.275 0.220 0.220" pos="0.233 0.079 0.509" turn="0 25 0" color="$b" surface="stone"/>
+<mesh shape="sphere" detail="20" size="0.228 0.183 0.183" pos="-0.080 0.066 0.554" turn="0 -8 0" color="$b" surface="stone"/>
+<mesh shape="sphere" detail="20" size="0.259 0.208 0.208" pos="-0.367 0.075 0.423" turn="0 -41 0" color="$b" surface="stone"/>
+<mesh shape="sphere" detail="20" size="0.213 0.170 0.170" pos="-0.537 0.061 0.158" turn="0 -74 0" color="$b" surface="stone"/>
+<mesh shape="sphere" detail="20" size="0.244 0.195 0.195" pos="-0.537 0.070 -0.158" turn="0 -106 0" color="$b" surface="stone"/>
+<mesh shape="sphere" detail="20" size="0.275 0.220 0.220" pos="-0.367 0.079 -0.423" turn="0 -139 0" color="$b" surface="stone"/>
+<mesh shape="sphere" detail="20" size="0.228 0.183 0.183" pos="-0.080 0.066 -0.554" turn="0 -172 0" color="$b" surface="stone"/>
+<mesh shape="sphere" detail="20" size="0.259 0.208 0.208" pos="0.233 0.075 -0.509" turn="0 -205 0" color="$b" surface="stone"/>
+<mesh shape="sphere" detail="20" size="0.213 0.170 0.170" pos="0.471 0.061 -0.303" turn="0 -237 0" color="$b" surface="stone"/>
+<group turn="0 17 0"><group pos="0.2 0.17 0" turn="0 0 62"><mesh shape="cylinder" detail="18" size="0.1 0.56 0.1" color="$a" surface="wood"/><mesh shape="cylinder" detail="18" size="0.085 0.565 0.085" color="#c79a68"/></group></group>
+<group turn="0 89 0"><group pos="0.2 0.17 0" turn="0 0 62"><mesh shape="cylinder" detail="18" size="0.1 0.56 0.1" color="$a" surface="wood"/><mesh shape="cylinder" detail="18" size="0.085 0.565 0.085" color="#c79a68"/></group></group>
+<group turn="0 161 0"><group pos="0.2 0.17 0" turn="0 0 62"><mesh shape="cylinder" detail="18" size="0.1 0.56 0.1" color="$a" surface="wood"/><mesh shape="cylinder" detail="18" size="0.085 0.565 0.085" color="#c79a68"/></group></group>
+<group turn="0 233 0"><group pos="0.2 0.17 0" turn="0 0 62"><mesh shape="cylinder" detail="18" size="0.1 0.56 0.1" color="$a" surface="wood"/><mesh shape="cylinder" detail="18" size="0.085 0.565 0.085" color="#c79a68"/></group></group>
+<group turn="0 305 0"><group pos="0.2 0.17 0" turn="0 0 62"><mesh shape="cylinder" detail="18" size="0.1 0.56 0.1" color="$a" surface="wood"/><mesh shape="cylinder" detail="18" size="0.085 0.565 0.085" color="#c79a68"/></group></group>
+<mesh shape="sphere" size="0.34 0.1 0.34" pos="0 0.07 0" color="#ff6a1f" glow="1" light="off" opacity="{@fire}"/>
+<group pos="0 0.1 0" scale="{max(0.001, @fire)}">
+<flame size="0.85" light="off"/>
+<group pos="0.13 0 0.1"><flame size="0.5" light="off"/></group>
+<group pos="-0.14 0 0.05"><flame size="0.56" light="off"/></group>
+</group>
+<light pos="0 0.75 0.1" color="#ff9440" power="{@fire*(2.3 + 0.25*sin(t*13) + 0.2*sin(t*7.3))}" reach="7"/>
