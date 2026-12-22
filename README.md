@@ -94,6 +94,8 @@ docker run --rm -v "$PWD:/films" postyframes render film.html -o film.mp4
 
 Nothing else is needed: no browser, no Node. A long film can be shared between machines that see the same folder: `--part 1/4` to `--part 4/4`, then the same command without `--part` joins it. The voice and the listening need the internet once, and keep what they download in `/cache`.
 
+**Cores.** `render` draws with all but one of the machine's cores. Set `PF_CORES=4` to use fewer and keep the machine free for other work, and `PF_LANES` for how many parts of the film are drawn side by side (2 is usually the fastest). `--light` uses few cores and little memory.
+
 ## Install
 
 ## Without ffmpeg
