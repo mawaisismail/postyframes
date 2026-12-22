@@ -1,3 +1,5 @@
+- v0.9.12: the web library runs a film's JavaScript itself, with the page's own JavaScript engine (in a hidden frame, the same global-script rules as the command-line tool), so raw films with `<script>` and `<draw js>` play in the browser. Checked in headless Chrome.
+
 - v0.9.11: films with JavaScript play in the browser player: `embed --live` runs the scripts once and ships the finished film.
 
 - v0.9.10: `<particles>` in 3D worlds (bubbles, smoke, flame, sparks) and `glow` for things that give light.

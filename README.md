@@ -83,7 +83,7 @@ The built-in voice is Kokoro. It runs on your computer and needs [uv](https://do
 
 ## Not there yet
 
-JavaScript runs when a film is drawn or made into a live page; a raw film handed straight to the web library must have its scripts run first (`embed --live` does that). 3D has no physics and no real refraction yet. On Windows it is experimental.
+JavaScript runs everywhere: in the command-line tool with its own engine, and in the web library with the page's own JavaScript (the live player hands it over; a page of your own passes the five `pf` imports the live player defines). 3D has no physics and no real refraction yet. On Windows it is experimental.
 
 ## On a server
 

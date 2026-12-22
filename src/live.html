@@ -48,9 +48,32 @@
   const v = { paused: true, at: 0, loop: true, drawn: -1 };
   let engine = null, opening = null, last = 0;
   const show = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  const host = (memory) => {
+    let box = null, last = new Uint8Array(0), said = "";
+    const text = (p, n) => new TextDecoder().decode(new Uint8Array(memory().buffer, p, n));
+    const give = (v, bad) => { last = new TextEncoder().encode(String(v)); return bad ? -last.length - 1 : last.length; };
+    const run = (code) => {
+      let err = null;
+      box.onerror = (m) => { err = String(m).replace(/^Uncaught /, ""); return true; };
+      const s = box.document.createElement("script");
+      s.textContent = code;
+      box.document.head.appendChild(s);
+      s.remove();
+      return err;
+    };
+    return { pf: {
+      js_start: (p, n) => { const f = document.createElement("iframe"); f.style.display = "none"; document.body.appendChild(f); box = f.contentWindow; box.emit = (v) => { said += String(v); }; return run(text(p, n)) ? -1 : 0; },
+      js_eval: (p, n) => { said = ""; const err = run(text(p, n)); return err ? give(err, true) : give(said); },
+      js_has: (p, n) => (typeof box[text(p, n)] === "function" ? 1 : 0),
+      js_call: (p, n, t, k) => { try { const v = box[text(p, n)](t, k); if (v == null) return 0; return typeof v === "string" ? give(v) : give("must return the shapes as a string", true); } catch (e) { return give((e && e.message) || e, true); } },
+      js_read: (p) => { new Uint8Array(memory().buffer, p, last.length).set(last); },
+    } };
+  };
   const open = () => (opening ||= (async () => {
     const got = await Promise.all(["postyframes.wasm", "film.html", ...film.files].map((f) => fetch(f).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(f + " is missing"))))));
-    const x = (await WebAssembly.instantiate(got[0], {})).instance.exports;
+    let x = null;
+    const x0 = (await WebAssembly.instantiate(got[0], host(() => x.memory))).instance.exports;
+    x = x0;
     const put = (bytes) => {
       const at = x.pf_alloc(bytes.length);
       new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);

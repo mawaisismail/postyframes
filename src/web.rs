@@ -41,17 +41,7 @@ mod sound;
 mod style;
 mod tell;
 mod things;
-#[cfg(not(target_arch = "wasm32"))]
 mod script;
-#[cfg(target_arch = "wasm32")]
-mod script {
-    pub fn expand(src: &str, _: &std::path::Path, bad: &mut Vec<(String, String)>) -> String {
-        if src.contains("<script") || src.contains("<draw") {
-            bad.push(("<script>".into(), "the web library draws films whose scripts have run: make the page with `postyframes embed --live`, which runs them first".into()));
-        }
-        src.to_string()
-    }
-}
 mod vector;
 mod model;
 mod world;
