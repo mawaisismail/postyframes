@@ -5,8 +5,9 @@ use crate::{
     vector::{Ink, fit, trim},
 };
 use std::{
+    collections::VecDeque,
     hash::{DefaultHasher, Hash, Hasher},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 use vello_cpu::{
     Image, ImageSource, Pixmap, RenderContext, RenderSettings, Resources,
@@ -357,8 +358,8 @@ fn way(p: &BezPath, f: &mut impl FnMut(&[f64])) {
 }
 
 impl Op {
-    fn feed(&self, h: &mut DefaultHasher) {
-        let mut f = |v: &[f64]| v.iter().for_each(|x| ((x * 1024.0).round() as i64).hash(h));
+    fn feed(&self, h: &mut DefaultHasher, exact: bool) {
+        let mut f = |v: &[f64]| v.iter().for_each(|x| if exact { x.to_bits().hash(h) } else { ((x * 1024.0).round() as i64).hash(h) });
         match self {
             Op::Layer(o) => f(&[1.0, *o as f64]),
             Op::Clip(p, t) => {
@@ -406,14 +407,20 @@ impl Op {
                         f(&[14.0, 0.0]);
                     }
                     Shape2::Shadow(r, a, b) => f(&[5.0, r.x0, r.y0, r.x1, r.y1, *a as f64, *b as f64]),
-                    Shape2::Line(p, w, _) => {
+                    Shape2::Line(p, w, soft) => {
                         way(p, &mut f);
                         f(&[6.0, *w]);
+                        if exact {
+                            soft.hash(h);
+                        }
                     }
                     Shape2::Pen(p, s) => {
                         way(p, &mut f);
                         f(&[13.0, s.width, s.dash_offset]);
                         f(&s.dash_pattern);
+                        if exact {
+                            format!("{s:?}").hash(h);
+                        }
                     }
                     Shape2::Clip(_, tag, i, p, m) => {
                         f(&m.as_coeffs());
@@ -444,8 +451,38 @@ impl Op {
 
 pub fn fingerprint(ops: &[Op]) -> u64 {
     let mut h = DefaultHasher::new();
-    ops.iter().for_each(|o| o.feed(&mut h));
+    ops.iter().for_each(|o| o.feed(&mut h, false));
     h.finish()
+}
+
+fn same_picture(ops: &[Op], text: bool, size: (u16, u16)) -> u64 {
+    let mut h = DefaultHasher::new();
+    (text, size).hash(&mut h);
+    ops.iter().for_each(|o| o.feed(&mut h, true));
+    h.finish()
+}
+
+const FLAT_BYTES: usize = 48 << 20;
+
+static FLATS: Mutex<VecDeque<Flat>> = Mutex::new(VecDeque::new());
+
+#[derive(Clone)]
+struct Flat {
+    key: u64,
+    map: Arc<Pixmap>,
+    ink: Option<Rect>,
+}
+
+fn inked(map: &Pixmap) -> Option<Rect> {
+    let mut ink: Option<Rect> = None;
+    for (y, row) in map.data_as_u8_slice().chunks_exact(map.width() as usize * 4).enumerate() {
+        if let Some(a) = row.as_chunks::<4>().0.iter().position(|p| p[3] > 0) {
+            let b = row.as_chunks::<4>().0.iter().rposition(|p| p[3] > 0).unwrap_or(a);
+            let r = Rect::new(a as f64, y as f64, b as f64 + 1.0, y as f64 + 1.0);
+            ink = Some(ink.map_or(r, |i| i.union(r)));
+        }
+    }
+    ink
 }
 
 struct Walk<'a> {
@@ -995,33 +1032,47 @@ pub struct Canvas {
 
 impl Canvas {
     pub fn new(film: &Film) -> Canvas {
+        Canvas::sized(film.w, film.h)
+    }
+
+    fn sized(w: u16, h: u16) -> Canvas {
         let set = RenderSettings { num_threads: 0, ..Default::default() };
-        Canvas { cx: RenderContext::new_with(film.w, film.h, set), res: Resources::new(), map: Pixmap::new(film.w, film.h), sum: vec![], grain: vec![], side: None, hold: vec![] }
+        Canvas { cx: RenderContext::new_with(w, h, set), res: Resources::new(), map: Pixmap::new(w, h), sum: vec![], grain: vec![], side: None, hold: vec![] }
+    }
+
+    fn flat(&mut self, ops: &[Op], text: bool) -> Flat {
+        let (w, h) = (self.map.width(), self.map.height());
+        let key = same_picture(ops, text, (w, h));
+        if let Ok(mut kept) = FLATS.lock()
+            && let Some(f) = kept.iter().position(|f| f.key == key).and_then(|i| kept.remove(i))
+        {
+            kept.push_front(f.clone());
+            return f;
+        }
+        let side = self.side.get_or_insert_with(|| Box::new(Canvas::sized(w, h)));
+        side.draw(ops, text);
+        let ink = inked(&side.map);
+        let room = (FLAT_BYTES / (w as usize * h as usize * 4)).max(1);
+        let old = FLATS.lock().ok().and_then(|mut kept| if kept.len() >= room { kept.pop_back() } else { None });
+        let spare = old.and_then(|f| Arc::into_inner(f.map)).filter(|m| (m.width(), m.height()) == (w, h)).unwrap_or_else(|| Pixmap::new(w, h));
+        let made = Flat { key, map: Arc::new(std::mem::replace(&mut side.map, spare)), ink };
+        if let Ok(mut kept) = FLATS.lock() {
+            kept.push_front(made.clone());
+            kept.truncate(room);
+        }
+        made
     }
 
     fn tilted(&mut self, ops: &[Op], text: bool, m: &[f64; 9]) -> Pixmap {
         let (w, h) = (self.map.width(), self.map.height());
-        let mut side = self.side.take().unwrap_or_else(|| {
-            let set = RenderSettings { num_threads: 0, ..Default::default() };
-            Box::new(Canvas { cx: RenderContext::new_with(w, h, set), res: Resources::new(), map: Pixmap::new(w, h), sum: vec![], grain: vec![], side: None, hold: vec![] })
-        });
-        side.draw(ops, text);
+        let flat = self.flat(ops, text);
         let (wide, high) = (w as i64, h as i64);
         let back = undo(m);
         let mut out = Pixmap::new(w, h);
-        let src = side.map.data_as_u8_slice();
+        let src = flat.map.data_as_u8_slice();
         let k = [-0.25, 0.25];
         let line = w as usize * 4;
-        let mut ink: Option<Rect> = None;
-        for (y, row) in src.chunks_exact(line).enumerate() {
-            if let Some(a) = row.as_chunks::<4>().0.iter().position(|p| p[3] > 0) {
-                let b = row.as_chunks::<4>().0.iter().rposition(|p| p[3] > 0).unwrap_or(a);
-                let r = Rect::new(a as f64, y as f64, b as f64 + 1.0, y as f64 + 1.0);
-                ink = Some(ink.map_or(r, |i| i.union(r)));
-            }
-        }
-        let Some(ink) = ink else {
-            self.side = Some(side);
+        let Some(ink) = flat.ink else {
             return out;
         };
         let near = [(ink.x0, ink.y0), (ink.x1, ink.y0), (ink.x0, ink.y1), (ink.x1, ink.y1)].iter().all(|p| project(m, p.0, p.1).is_some());
@@ -1084,7 +1135,6 @@ impl Canvas {
             }
         }
         out.recompute_may_have_transparency();
-        self.side = Some(side);
         out
     }
 
@@ -1263,10 +1313,7 @@ impl Canvas {
 
     fn behind(&mut self, ops: &[Op], text: bool) -> Pixmap {
         let (w, h) = (self.map.width(), self.map.height());
-        let mut side = self.side.take().unwrap_or_else(|| {
-            let set = RenderSettings { num_threads: 0, ..Default::default() };
-            Box::new(Canvas { cx: RenderContext::new_with(w, h, set), res: Resources::new(), map: Pixmap::new(w, h), sum: vec![], grain: vec![], side: None, hold: vec![] })
-        });
+        let mut side = self.side.take().unwrap_or_else(|| Box::new(Canvas::sized(w, h)));
         side.draw(ops, text);
         let out = side.map.clone();
         self.side = Some(side);
@@ -1466,4 +1513,35 @@ pub fn samples(a: &Shot, b: &Shot) -> usize {
         }
     }
     if far < 0.6 { 1 } else { (far / 1.5).ceil().clamp(4.0, 32.0) as usize }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(x: f64) -> Vec<Op> {
+        vec![Op::Draw(Shape2::Path(Rect::new(x, 10.0, x + 20.0, 40.0).to_path(0.1)), Paint::Solid(AlphaColor::BLACK), Affine::IDENTITY, 1.0)]
+    }
+
+    fn tilted(x: f64, turn: f64) -> Vec<Op> {
+        let mut ops = vec![Op::Tilt(plane((0.0, turn), Point::new(32.0, 32.0), 100.0))];
+        ops.extend(block(x));
+        ops.push(Op::Pop);
+        ops
+    }
+
+    #[test]
+    fn a_tilted_group_is_drawn_once_while_it_does_not_change() {
+        let mut canvas = Canvas::sized(64, 64);
+        let first = canvas.flat(&block(5.0), true).map;
+        assert!(Arc::ptr_eq(&first, &Canvas::sized(64, 64).flat(&block(5.0), true).map));
+        assert!(!Arc::ptr_eq(&first, &canvas.flat(&block(5.000_001), true).map));
+        assert!(!Arc::ptr_eq(&first, &canvas.flat(&block(5.0), false).map));
+        for (x, turn) in [(5.0, 20.0), (5.0, -15.0), (30.0, 20.0), (5.0, 20.0)] {
+            let ops = tilted(x, turn);
+            let reused = canvas.draw(&ops, true).to_vec();
+            FLATS.lock().unwrap().clear();
+            assert_eq!(reused, Canvas::sized(64, 64).draw(&ops, true));
+        }
+    }
 }
