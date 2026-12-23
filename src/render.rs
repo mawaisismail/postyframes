@@ -457,7 +457,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                 let mut enc = match cisco {
                     Some(_) => None,
                     None => Some(
-                        ffmpeg(&["-filter_threads", "1", "-thread_queue_size", "1", "-f", "rawvideo", "-pix_fmt", input, "-s", &size, "-r", &rate, "-i", "-"])
+                        ffmpeg(&["-filter_threads", "1", "-f", "rawvideo", "-pix_fmt", input, "-s", &size, "-r", &rate, "-i", "-"])
                             .args(&coding)
                             .args(["-threads", THREADS, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", &name])
                             .stdin(Stdio::piped())

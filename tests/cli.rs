@@ -5760,8 +5760,10 @@ fn words_without_spaces_are_split_and_marked() {
     std::fs::write(&f, r##"<film width="1280" height="720" fps="30"><style>film { background: #ffffff; color: #101010 }</style><scene id="a" duration="3s"><h1 id="w" style="font-size: 70px">这个工作室作品多，工作很好</h1><mark on="'工作'" look="box" at="0s" time="0.1s"/></scene></film>"##).unwrap();
     let (_, text) = run(&["facts", file, "--at", "1"]);
     let row = text.lines().find(|l| l.contains("mark ")).unwrap_or_default().to_string();
-    let left: f64 = row.split("target x ").nth(1).and_then(|r| r.split(' ').next()).and_then(|v| v.parse().ok()).unwrap_or(0.0);
-    assert!(left > 640.0, "{text}");
+    let number = |from: &str, after: &str| -> f64 { from.split(after).nth(1).map(|r| r.trim_start().chars().take_while(|c| c.is_ascii_digit()).collect::<String>()).and_then(|v| v.parse().ok()).unwrap_or(0.0) };
+    let line = text.lines().find(|l| l.contains("#w ")).unwrap_or_default();
+    let (start, wide) = (number(line, "  x "), number(line.split("  y ").nth(1).unwrap_or_default(), "  "));
+    assert!(wide > 0.0 && number(&row, "target x ") > start + wide / 2.0, "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
 
