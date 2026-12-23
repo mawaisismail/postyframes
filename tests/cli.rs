@@ -6388,6 +6388,10 @@ fn unsupported_at_rules_give_specific_advice_and_line_numbers() {
         assert!(text.contains(want), "missing {want} in:\n{text}");
         assert!(!text.contains(forbid), "unexpected {forbid} in:\n{text}");
     }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn ordered_list_warns_when_items_lack_digits_and_is_silent_when_numbered() {
     let d = temp("ol-list");
     let f = d.join("f.html");
@@ -6403,5 +6407,25 @@ fn ordered_list_warns_when_items_lack_digits_and_is_silent_when_numbered() {
     let (code, text) = run(&["check", f.to_str().unwrap()]);
     assert_eq!(code, 0, "{text}");
     assert!(!text.contains("<li>1. Open the box</li>"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn pre_and_code_draw_monospace_and_pre_keeps_breaks_and_indent() {
+    let d = temp("pre-code");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film width=\"1080\" height=\"1080\" fps=\"30\"><scene duration=\"1s\"><pre id=\"tight\" style=\"font-size:40px\">a\nb</pre><pre id=\"indent\" style=\"font-size:40px\">a\n    b</pre><p id=\"ci\" style=\"font-size:40px\">Run <code>iiii</code></p><p id=\"cm\" style=\"font-size:40px\">Run <code>mmmm</code></p></scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "0.5"]);
+    assert_eq!(code, 0, "{facts}");
+    let line_of = |id: &str| facts.lines().find(|l| l.contains(id)).unwrap_or_else(|| panic!("{id} missing in\n{facts}"));
+    let width_of = |id: &str| -> f64 {
+        line_of(id).split("  ").find(|p| p.contains('×')).unwrap().split('×').next().unwrap().parse().unwrap()
+    };
+    assert!(line_of("#tight").contains("on baselines y "), "{facts}");
+    assert!(line_of("#indent").contains("on baselines y "), "{facts}");
+    assert!(width_of("#indent") > width_of("#tight") + 60.0, "expected indent width:\n{facts}");
+    assert!((width_of("#ci") - width_of("#cm")).abs() <= 1.0, "expected fixed-width <code>:\n{facts}");
     std::fs::remove_dir_all(d).unwrap();
 }

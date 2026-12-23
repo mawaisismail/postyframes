@@ -360,8 +360,8 @@ pub const PACKED: [&[u8]; 5] = [
 ];
 
 const SILENT: [&str; 7] = ["style", "voice", "audio", "sound", "camera", "story", crate::marks::TAG];
-const INLINE: [&str; 12] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small"];
-const BLOCK: [&str; 26] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video"];
+const INLINE: [&str; 13] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small", "code"];
+const BLOCK: [&str; 27] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video", "pre"];
 
 fn defaults(tag: &str) -> &'static str {
     match tag {
@@ -374,6 +374,7 @@ fn defaults(tag: &str) -> &'static str {
         "u" => "text-decoration:underline",
         "s" | "del" => "text-decoration:line-through",
         "small" | "figcaption" => "font-size:0.75em",
+        "code" | "pre" => "font-family: monospace",
         _ => "",
     }
 }
@@ -1810,14 +1811,18 @@ impl Loader<'_> {
         path
     }
 
-    fn gather(&mut self, e: ElementRef, span: usize, d: &mut Draft, place: &str) {
+    fn gather(&mut self, e: ElementRef, span: usize, d: &mut Draft, place: &str, keep: bool) {
+        let keep = keep || e.value().name() == "pre";
         for c in e.children() {
             match c.value() {
                 Dom::Text(t) => {
                     let case = d.spans[span].style.case;
                     for ch in t.chars() {
-                        let ch = if ch.is_whitespace() { ' ' } else { ch };
-                        if ch == ' ' && (d.text.is_empty() || d.text.ends_with([' ', '\n'])) {
+                        if keep && ch == '\r' {
+                            continue;
+                        }
+                        let ch = if !keep && ch.is_whitespace() { ' ' } else if keep && ch == '\t' { ' ' } else { ch };
+                        if !keep && ch == ' ' && (d.text.is_empty() || d.text.ends_with([' ', '\n'])) {
                             continue;
                         }
                         let at = d.text.len();
@@ -1833,8 +1838,10 @@ impl Loader<'_> {
                     }
                 }
                 Dom::Element(x) if x.name() == "br" => {
-                    while d.text.ends_with(' ') {
-                        d.text.pop();
+                    if !keep {
+                        while d.text.ends_with(' ') {
+                            d.text.pop();
+                        }
                     }
                     d.text.push('\n');
                 }
@@ -1859,7 +1866,7 @@ impl Loader<'_> {
                     let looks = self.looks(k, &parent, &place).into_iter().map(|l| (l.0, l.1)).collect();
                     d.spans.push(Span { style, moves, looks });
                     let from = d.text.len();
-                    self.gather(k, d.spans.len() - 1, d, &place);
+                    self.gather(k, d.spans.len() - 1, d, &place, keep);
                     if let Some(n) = k.value().attr(crate::marks::WRAP) {
                         self.wrapped.push((n.to_string(), from, d.text.clone()));
                     }
@@ -1908,7 +1915,7 @@ impl Loader<'_> {
         let mut d = Draft { text: String::new(), runs: vec![], spans: vec![], stagger: vec![], split: false, count: None, fit: 0 };
         let inner = style.clone();
         d.spans.push(Span { style: inner, moves: if mode.is_some() { moves.into_iter().filter(|m| m.anim.name != "leave").collect() } else { vec![] }, looks: vec![] });
-        self.gather(e, 0, &mut d, place);
+        self.gather(e, 0, &mut d, place, false);
         while d.text.ends_with([' ', '\n']) {
             d.text.pop();
         }
@@ -3052,6 +3059,9 @@ fn typefaces(dir: &Path) -> Result<FontContext, String> {
         let mut cx = FontContext::new();
         for data in PACKED {
             cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
+        }
+        if let Some(id) = cx.collection.family_id("JetBrains Mono") {
+            cx.collection.set_generic_families(parley::fontique::GenericFamily::Monospace, std::iter::once(id));
         }
         std::sync::Mutex::new(cx)
     });
