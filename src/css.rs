@@ -109,6 +109,16 @@ pub fn weight(sel: &str) -> (usize, usize, usize) {
     (ids, classes, tags)
 }
 
+fn unsupported_at(head: &str) -> String {
+    let name = head.split(|c: char| c.is_whitespace() || matches!(c, '(' | ';' | '{')).next().unwrap_or(head);
+    match name {
+        "@font-face" => format!("{name} is not supported. Put font files in a \"fonts\" folder beside the film"),
+        "@media" | "@supports" => format!("{name} is not supported. The film has one fixed size, so write the rule without the wrapper"),
+        "@import" => format!("{name} is not supported. Put the CSS into the film's <style>"),
+        _ => format!("{name} is not supported"),
+    }
+}
+
 pub fn parse(src: &str, first: usize, sheet: &mut Sheet) -> Result<(), (usize, String)> {
     let src = blank_comments(src);
     let (mut rest, mut line) = (src.as_str(), first);
@@ -150,7 +160,7 @@ pub fn parse(src: &str, first: usize, sheet: &mut Sheet) -> Result<(), (usize, S
             frames.sort_by(|a, b| a.0.total_cmp(&b.0));
             sheet.keyframes.insert(name.trim().to_string(), frames);
         } else if head.starts_with('@') {
-            return Err((at, format!("{} is not supported. Put font files in a \"fonts\" folder beside the film", head.split_whitespace().next().unwrap_or(head))));
+            return Err((at, unsupported_at(head)));
         } else {
             let d = decls(body, body_line)?;
             for sel in split_top(head, ',') {
@@ -162,7 +172,14 @@ pub fn parse(src: &str, first: usize, sheet: &mut Sheet) -> Result<(), (usize, S
         rest = &rest[close + 1..];
     }
     let tail = rest.trim();
-    if tail.is_empty() { Ok(()) } else { Err((line, format!("unexpected \"{tail}\""))) }
+    if tail.is_empty() {
+        Ok(())
+    } else if tail.starts_with('@') {
+        let at = line + lines(&rest[..rest.len() - rest.trim_start().len()]);
+        Err((at, unsupported_at(tail)))
+    } else {
+        Err((line, format!("unexpected \"{tail}\"")))
+    }
 }
 
 pub const BUILT_IN: &str = "
