@@ -357,7 +357,6 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     let mut crossed: BTreeMap<(Id, usize, Id, usize), Seen> = BTreeMap::new();
     let mut lettered: BTreeMap<(Id, usize), Word> = BTreeMap::new();
     let mut close: BTreeMap<(Id, usize, Id, usize), Seen> = BTreeMap::new();
-    let frame = Rect::new(0.0, 0.0, w, h);
     let calm = |i: usize, id: Id, piece: usize, r: Rect| all.get(i + 1).is_some_and(|n| n.facts.iter().filter(|f| (f.scene, f.node) == id).flat_map(|f| &f.words).any(|b| b.0 == piece && (b.1.x0 - r.x0).abs() < 1.5 && (b.1.y0 - r.y0).abs() < 1.5));
     let mut blanks: Vec<Problem> = vec![];
     let mut gaps: Vec<Problem> = vec![];
@@ -533,7 +532,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                     let room = a.2.x0.min(w - a.2.x1).min(a.2.y0).min(h - a.2.y1);
                     let least = if h > w * 1.2 { if a.2.x0.min(w - a.2.x1) < a.2.y0.min(h - a.2.y1) { w * 0.035 } else { h * 0.03 } } else { w.min(h) * 0.03 };
                     if m.lens && !film.scenes[a.0.0].looks.is_empty() {
-                    } else if rests && cut > 3.0 && area(a.2.intersect(frame)) > area(a.2) * 0.15 {
+                    } else if rests && cut > 3.0 {
                         (e.cut, e.by) = (e.cut + step, e.by.max(cut));
                     } else if rests && cut <= 3.0 && room < least {
                         (e.near, e.tight) = (e.near + step, e.tight.max(least - room));

@@ -6343,3 +6343,21 @@ fn a_landing_after_the_end_of_its_scene_is_told() {
     assert!(!check.contains("never seen"), "{check}");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn svg_text_outside_the_frame_is_reported_off_screen() {
+    let d = temp("svg-offscreen");
+    let f = d.join("f.html");
+    let film = |x: &str| format!("<film width=\"1080\" height=\"1080\" fps=\"30\"><scene duration=\"4s\" style=\"background:#000\"><svg viewBox=\"0 0 1080 1080\" style=\"position:absolute;left:0;top:0;width:1080px;height:1080px\"><text x=\"{x}\" y=\"700\" font-size=\"200\" fill=\"#fff\">SALE</text></svg></scene></film>");
+    std::fs::write(&f, film("1200")).unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert_eq!(code, 1, "{text}");
+    let off = text.lines().find(|l| l.contains("off-screen")).unwrap_or_else(|| panic!("missing off-screen in:\n{text}"));
+    assert!(off.contains("SALE"), "{off}");
+    assert!(off.contains(" px"), "{off}");
+
+    std::fs::write(&f, film("200")).unwrap();
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(!text.contains("off-screen"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
