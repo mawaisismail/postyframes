@@ -1,0 +1,23 @@
+<film width="1080" height="1920" fps="30" feel="premium">
+<style>
+ .w { position:absolute; margin:0px; font-weight:800; letter-spacing:-0.03em; line-height:1.02; text-align:center }
+ @keyframes in0 { from { transform: translateY(26px) scale(0.93) } to { transform: translateY(0px) scale(1) } }
+ @keyframes up { from { opacity:0; transform: translateY(60px) } to { opacity:1; transform: translateY(0px) } }
+ @keyframes brand { from { opacity:0; transform: scale(0.8) } to { opacity:1; transform: scale(1) } }
+ film { background:{{ground | #EFE3D0}}; color:{{words | #16243F}} }
+ .w1 { left:60px; right:60px; top:140px; height:330px }
+ .w3 { left:80px; right:80px; top:150px; height:270px; color:{{words | #16243F}} }
+ .rule { position:absolute; left:390px; width:300px; height:18px; border-radius:9px; top:440px; background:{{suitcase | #F0624D}} }
+</style>
+<scene duration="10s" style="padding:0px">
+<world light="soft" background="{{ground | #EFE3D0}}" sun="0.6 1 0.7" fov="34" camera="{(6.000 + (-0.300)*ramp(t,0.00,2.00) + (1.300)*ramp(t,2.00,3.80) + (-0.200)*ramp(t,3.80,6.30) + (0.100)*ramp(t,6.30,7.20) + (-0.800)*ramp(t,7.20,8.80) + (-0.250)*ramp(t,8.80,10.00))*sin((8.000 + (10.000)*ramp(t,0.00,2.00) + (8.000)*ramp(t,2.00,3.80) + (4.000)*ramp(t,3.80,5.00) + (-66.000)*ramp(t,5.00,6.30) + (6.000)*ramp(t,6.30,7.20) + (42.000)*ramp(t,7.20,8.60) + (-6.000)*ramp(t,8.60,10.00))*0.01745)} {2.300 + (0.700)*ramp(t,0.00,3.80) + (0.200)*ramp(t,3.80,5.50) + (-0.400)*ramp(t,5.50,7.20) + (-0.700)*ramp(t,7.20,8.80)} {(0.000 + (-1.200)*ramp(t,3.00,4.60) + (1.400)*ramp(t,7.20,8.60)) + (6.000 + (-0.300)*ramp(t,0.00,2.00) + (1.300)*ramp(t,2.00,3.80) + (-0.200)*ramp(t,3.80,6.30) + (0.100)*ramp(t,6.30,7.20) + (-0.800)*ramp(t,7.20,8.80) + (-0.250)*ramp(t,8.80,10.00))*cos((8.000 + (10.000)*ramp(t,0.00,2.00) + (8.000)*ramp(t,2.00,3.80) + (4.000)*ramp(t,3.80,5.00) + (-66.000)*ramp(t,5.00,6.30) + (6.000)*ramp(t,6.30,7.20) + (42.000)*ramp(t,7.20,8.60) + (-6.000)*ramp(t,8.60,10.00))*0.01745)}" look="0 {1.420 + (0.130)*ramp(t,0.00,2.00) + (-0.300)*ramp(t,2.00,3.80) + (0.370)*ramp(t,7.20,8.60)} {0.000 + (-1.200)*ramp(t,3.00,4.60) + (1.400)*ramp(t,7.20,8.60)}" style="position:absolute;inset:0px">
+<mesh shape="plane" size="60 1 60" color="{{ground | #EFE3D0}}" shine="0.15"/>
+<group id="frame" pos="0 {-2.200 + (2.200)*ramp(t,2.90,3.90) + (-2.400)*ramp(t,7.90,8.80)} 0" from="2.9s" to="8.85s"><mesh shape="box" size="0.07 1.8 0.07" pos="-0.74 0.9 -2.1" color="{{words | #16243F}}" round="0.02"/><mesh shape="box" size="0.07 1.8 0.07" pos="0.74 0.9 -2.1" color="{{words | #16243F}}" round="0.02"/><mesh shape="box" size="1.55 0.07 0.07" pos="0 1.8 -2.1" color="{{words | #16243F}}" round="0.02"/><mesh shape="box" size="0.07 1.8 0.07" pos="-0.74 0.9 -1.1" color="{{words | #16243F}}" round="0.02"/><mesh shape="box" size="0.07 1.8 0.07" pos="0.74 0.9 -1.1" color="{{words | #16243F}}" round="0.02"/><mesh shape="box" size="1.55 0.07 0.07" pos="0 1.8 -1.1" color="{{words | #16243F}}" round="0.02"/><mesh shape="box" size="0.07 0.07 1.0" pos="-0.74 1.8 -1.6" color="{{words | #16243F}}" /><mesh shape="box" size="0.07 0.04 1.0" pos="-0.74 0.02 -1.6" color="{{words | #16243F}}" /><mesh shape="box" size="0.07 0.07 1.0" pos="0.74 1.8 -1.6" color="{{words | #16243F}}" /><mesh shape="box" size="0.07 0.04 1.0" pos="0.74 0.02 -1.6" color="{{words | #16243F}}" /></group>
+<group id="case" pos="{-0.920 + (0.920)*ramp(t,-1.30,1.60)} {0.000} {0.000 + (-1.600)*ramp(t,3.90,5.00) + (2.050)*ramp(t,7.20,8.50)}" turn="0 {38.000 + (-24.000)*ramp(t,0.00,1.80) + (-14.000)*ramp(t,3.00,3.80) + (-24.000)*ramp(t,7.20,8.50) + (6.000)*ramp(t,8.50,10.00)} 0">
+<thing name="suitcase" id="it" colors="{{suitcase | #F0624D}} {{words | #16243F}} #fff6e6" handle="{0.000 + (1.000)*ramp(t,1.90,2.80) + (-1.000)*ramp(t,3.25,3.80) + (1.000)*ramp(t,8.40,9.20)}"/>
+</group>
+</world><h1 class="w w1" fit="2" style="animation: in0 0.6s soft both" until="3.8s">{{first_line | Pack for three days}}</h1>
+<h1 class="w w1" fit="2" at="3.8s" style="animation: up 0.4s soft both" until="7.7s">{{second_line | Fits every cabin}}</h1>
+<h1 class="w w3" fit="1" at="7.7s" style="animation: brand 0.6s soft both">{{name | Wayfare}}</h1><div class="rule" decorative at="8.0s" style="animation: stretch 0.5s soft both"></div>
+</scene>
+</film>

@@ -1,0 +1,50 @@
+<film width="1080" height="1080" fps="30" feel="calm">
+  <style>
+    film { background: {{sky | #2B2A4A}}; color: {{words | #EADBBF}} }
+    .word { position: absolute; left: 40px; right: 40px; top: 36px; height: 290px; margin: 0px; font-weight: 800; line-height: 1; letter-spacing: -0.035em; text-align: center }
+  </style>
+<script>
+function world() {
+  let pines = "";
+  const T = [[-4.6,-2.4,1.0],[-3.2,-4,1.25],[-1.4,-4.8,1.0],[0.5,-4.4,1.3],[2.3,-4.8,1.05],[3.9,-3.6,1.2],[5,-1.8,0.95],[-5.6,0,0.9],[5.6,0.8,0.85],[-6,-4,1.2],[6,-5,1.3],[-2.4,-6.5,1.3],[1.6,-7,1.5],[4,-7,1.2],[-4.5,-7,1.4],[-6,3,0.9],[6,3.5,0.8],[0,-9,1.6]];
+  T.forEach((p,i) => pines += `<thing name="pine" pos="${p[0]} 0 ${p[1]}" scale="${p[2]*(p[1] < -2 ? 0.66 : 0.8)}" colors="{{pines | #23453A}} #2f5c4c #4a3426"/>`);
+  let stars = "", logs = "", stones = "";
+  for (let i = 0; i < 70; i++) stars += `<mesh shape="sphere" size="${0.05+0.07*random(i+4)}" pos="${-22+44*random(i)} ${3+13*random(i+50)} -18" color="#EADBBF" glow/>`;
+  for (let i = 0; i < 4; i++) logs += `<mesh shape="capsule" size="0.16 0.95 0.16" turn="0 ${i*45} 80" pos="0 0.13 0" color="#6a3f24" surface="wood"/>`;
+  for (let i = 0; i < 10; i++) stones += `<mesh shape="sphere" size="0.26 0.18 0.24" pos="${(0.6*Math.cos(i*0.628)).toFixed(2)} 0.07 ${(0.6*Math.sin(i*0.628)).toFixed(2)}" color="#8a8494" surface="rock"/>`;
+  return `<world light="golden" background="{{sky | #2B2A4A}}" sky="#8a7cb8" ground="#2c2440" sunlight="#ffbe92" sun="-0.6 0.6 0.8" fov="34" style="position: absolute; inset: 0px"
+   camera="{(11.6 - 1.2*ramp(t,0,8))*sin(-0.55 + 0.72*ramp(t,0,8.2))} {3.5 - 0.6*ramp(t,0,8.2)} {(11.6 - 1.2*ramp(t,0,8))*cos(-0.55 + 0.72*ramp(t,0,8.2))}"
+   look="0 2.6 -0.2">
+    <let up="ramp(t, -0.2, 1.7)"/>
+    <mesh shape="plane" size="60 1 60" color="#3b5a3f" surface="grass" grain="2"/>
+    <mesh shape="cylinder" size="6.4 0.02 5.4" pos="0 0.01 0.2" color="#8a6a4a" surface="stone"/>
+    ${stars}${pines}
+    <group id="tent" pos="-0.95 0 -0.6" turn="0 28 0">
+      <group scale="{0.62 + 0.38*up}">
+        <thing name="tent" pos="0 0 0" colors="{{tent | #EADBBF}} {{tent_edge | #F07A2C}} #2B2A4A"/>
+      </group>
+    </group>
+    <group id="fire" pos="0.85 0 1.15">
+      ${stones}${logs}
+      <flame pos="0 0.14 0" size="0.85" power="2" from="1.9s"/>
+      <flame pos="0.17 0.12 0.08" size="0.45" light="off" from="2.1s"/>
+      <particles pos="0 0.8 0" rate="16" life="1.3" speed="0 1.5 0" spread="0.55" size="0.05" grow="0.4" color="#ffb347" glow from="2.2s"/>
+    </group>
+    <group id="lantern" pos="1.35 0 -0.55">
+      <mesh shape="box" size="0.5 0.45 0.5" round="0.05" pos="0 0.22 0" color="#6a3f24" surface="wood"/>
+      <mesh shape="cylinder" size="0.34 0.08 0.34" pos="0 0.49 0" color="#1b1a2c"/>
+      <mesh shape="cylinder" size="0.26 0.4 0.26" pos="0 0.73 0" color="#6d6a80" shine="0.9" to="4.1s"/>
+      <mesh shape="cylinder" size="0.27 0.4 0.27" pos="0 0.73 0" color="#ffd98a" glow from="4.1s"/>
+      <mesh shape="cone" size="0.4 0.2 0.4" pos="0 1.03 0" color="#1b1a2c"/>
+      <mesh shape="torus" arc="180" size="0.3" tube="0.02" turn="90 0 0" pos="0 1.1 0" color="#1b1a2c"/>
+    </group>
+  </world>`;
+}
+</script>
+  <scene id="main" duration="10s" style="padding: 0px">
+    <script>emit(world());</script>
+    <h1 class="word" fit="2" until="3.8s">{{first_line | Sleep under the pines}}</h1>
+    <h1 class="word" fit="2" at="3.8s" style="animation: rise 0.5s soft both" until="7.6s">{{second_line | Open till November}}</h1>
+    <h1 class="word" fit="1" at="7.6s" style="animation: rise 0.7s soft both; top: 60px; height: 200px">{{name | Emberwood}}</h1>
+  </scene>
+</film>

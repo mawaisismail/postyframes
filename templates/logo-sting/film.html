@@ -1,0 +1,62 @@
+<film width="1920" height="1080" fps="30">
+<script>
+const FILM = {
+  logo_file:    "logo.svg",
+  name:         "Arcwell",
+  line:         "Built to stay.",
+
+  logo_colour:  "#e9b765",
+  material:     "metal",
+  thickness:    0.42,
+  light_moving: "#fff2dc",
+  light_left:   "#ffb27a",
+  light_right:  "#7fb6ff",
+  room_colour:  "#0b0d14",
+  word_colour:  "#f6efe2",
+};
+</script>
+<script src="solid-logo.js"></script>
+<script type="module">
+const F = FILM;
+const metal = F.material === "metal";
+const drawing = await (await fetch(F.logo_file)).text();
+const square = innerWidth < innerHeight * 1.3;
+const far = square ? 1.12 : 1;
+const look = { wide: square ? 2.3 : 3.7, high: 2.1, deep: F.thickness, edge: 0.035, colour: F.logo_colour, metal: metal ? 1 : 0, shine: metal ? 0.86 : 0.7 };
+const logo = solidLogo(drawing, look), mirror = solidLogo(drawing, { ...look, mirrored: true });
+const mid = logo.high / 2, floor = -0.045;
+const arrive = "(1 - (1 - line(t, -0.1, 2.2))^2.6)";
+const pass = "line(t, 0, 1.6)^1.25";
+const words = "ramp(t, 1.5, 2.5)";
+const again = "line(t, 1.15, 4.3)";
+const cover = "(0.8 + 0.195*ramp(t, 1.35, 2.1))";
+const turn = `turn="0 {-80*(1 - ${arrive}) - 5 + 2.4*t} 0"`;
+const lamps = (way) => `
+    <light pos="{-1.9 + 5*${pass}} ${way * mid} 1.5" color="${F.light_moving}" power="{1.5*(1 - ramp(t, 1.4, 1.9))}" reach="4.2"/>
+    <light pos="{-3.6 + 7*${again}} ${way * (mid + 0.8)} 3" color="${F.light_moving}" power="{1.7*sin(3.14159*${again}^0.5)}" reach="6"/>
+    <light pos="-3.4 ${way * (mid + 1.4)} -2.2" to="0 ${way * mid} 0" cone="60" beam="0" color="${F.light_left}" power="{1.2 + 3.6*ramp(t, 0.6, 2.2)}" reach="9"/>
+    <light pos="3.4 ${way * (mid + 0.6)} -2.2" to="0 ${way * mid} 0" cone="60" beam="0" color="${F.light_right}" power="{1.2 + 3*ramp(t, 0.6, 2.2)}" reach="9"/>`;
+emit(`
+<style>
+  film { background: ${F.room_colour}; color: ${F.word_colour}; font-family: "Bricolage Grotesque" }
+  .word { position: absolute; left: 10%; width: 80%; margin: 0px; text-align: center; line-height: 1 }
+</style>
+<scene id="main" duration="4.8s" style="padding: 0px">
+  <world light="studio" background="${F.room_colour}" sky="#232838" ground="${F.room_colour}" fov="30" camera="0 {${mid} + 0.1 - 0.3*${words}} {(5.6 + 1.7*${words} - 0.08*t)*${far}}" look="0 {${mid} - 0.56*${words}} 0" style="position: absolute; inset: 0px">
+    <group id="logo" ${turn}>${logo.solid}</group>
+    <group id="mirrored" pos="0 ${2 * floor} 0" ${turn}>${mirror.solid}</group>
+    <mesh shape="box" size="0.035 16 0.035" pos="{-1.9 + 5*${pass}} 0 1.5" color="${F.light_moving}" glow light="off" to="1.8s"/>
+    <mesh shape="plane" size="60 1 60" pos="0 ${floor} 0" color="#000000" shine="0" opacity="{${cover}}"/>
+    <mesh shape="plane" size="60 1 60" pos="0 ${floor + 0.002} 0" color="${F.room_colour}" glow light="off" opacity="{${cover}}"/>
+    ${lamps(1)}
+  </world>
+  <h1 id="name" class="word" fit="1" at="2.15s" style="top: 67%; height: 18%; font-weight: 800; letter-spacing: -0.02em; animation: rise 0.6s soft both">${F.name}</h1>
+  <p id="line" class="word" fit="1" at="2.45s" style="top: 87%; height: 6%; font-weight: 500; animation: rise 0.6s soft both">${F.line}</p>
+  <sound name="swell" start="0.8s" volume="0.9"/>
+  <sound name="whoosh" start="0s" volume="0.6"/>
+  <sound name="hit" start="1.95s" volume="0.9"/>
+  <sound name="ding" start="2.15s" volume="0.6"/>
+  <sound name="ding" start="3.1s" volume="0.25"/>
+</scene>`);
+</script>
+</film>

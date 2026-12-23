@@ -1,0 +1,90 @@
+<film width="1080" height="1080" fps="30">
+<script>
+const FILM = {
+  fact_1:        "Thirty hours of music",
+  fact_2:        "Rain does not stop it",
+  fact_3:        "Fills the whole garden",
+  product_name:  "Morrow",
+  last_line:     "The speaker that lives outside",
+  word_on_product: "morrow",
+
+  rain:          "yes",
+  sound_waves:   "yes",
+
+  cloth_colour:  "#b0442b",
+  metal_colour:  "#d9a565",
+  strap_colour:  "#6e3c22",
+  light_colour:  "#ffb066",
+  room_colour:   "#1d3a52",
+  room_light:    "#6fb0e0",
+  word_colour:   "#fff3e2",
+  accent_colour: "#ffb869",
+};
+</script>
+<script>
+const F = FILM;
+const near = "(1 - ramp(t, -0.9, 2.4))", a = "ramp(t, 2.1, 4.5)", b = "ramp(t, 4.8, 7.0)", c = "ramp(t, 7.4, 9.2)";
+const wake = "ramp(t, 0.05, 1.1)";
+const answer = "(t > 9.7 ? min(1, (t - 9.7)/0.12)*exp(-(t - 9.7)*2.4) : 0)";
+const beat = `(0.55 + 0.45*bass(t) + 2.2*${answer})`;
+const wide = (k) => "ilj.,'|!".includes(k) ? 0.29 : "frtI-".includes(k) ? 0.4 : "mM".includes(k) ? 0.9 : "wW".includes(k) ? 0.76 : k === " " ? 0.28 : k === k.toUpperCase() ? 0.72 : 0.61;
+const letter = Math.min(0.17, 1.0 / [...F.word_on_product].reduce((s, k) => s + wide(k), 0));
+let along = -[...F.word_on_product].reduce((s, k) => s + wide(k), 0) / 2;
+const badge = [...F.word_on_product].map((k) => {
+  const at = (along + wide(k) / 2) * letter / 0.745;
+  along += wide(k);
+  return k === " " ? "" : `<text size="${letter.toFixed(3)}" depth="0.03" pos="${(0.745 * Math.sin(at)).toFixed(4)} 0.42 ${(0.745 * Math.cos(at)).toFixed(4)}" turn="0 ${(at * 57.296).toFixed(2)} 0" color="${F.metal_colour}" metal="1" weight="700">${k}</text>`;
+}).join("");
+const speaker = `
+      <mesh shape="torus" size="1.3" tube="0.03" pos="0 0.05 0" color="${F.light_colour}" glow detail="80"/>
+      <mesh shape="lathe" profile="0.6 0.07, 0.68 0.08, 0.7 0.1, 0.7 0.19, 0.68 0.21, 0.6 0.21" color="${F.metal_colour}" metal="1" shine="0.9" detail="96"/>
+      <mesh shape="lathe" profile="0.66 0.2, 0.73 0.3, 0.765 0.6, 0.775 1.0, 0.765 1.4, 0.73 1.7, 0.66 1.8" color="${F.cloth_colour}" surface="fabric" grain="1.6" detail="96"/>
+      <mesh shape="lathe" profile="0.62 1.79, 0.68 1.8, 0.7 1.82, 0.7 1.9, 0.67 1.935, 0.58 1.94, 0.56 1.92, 0.56 1.86" color="${F.metal_colour}" metal="1" shine="0.9" detail="96"/>
+      <mesh shape="cylinder" size="1.13 0.02 1.13" pos="0 1.885 0" color="#0b0c0f" shine="0.95" detail="80"/>
+      <mesh shape="torus" size="0.86" tube="0.03" pos="0 1.9 0" color="#1c130d ${F.light_colour} {ramp(t, -0.3, 0.9)}" glow detail="80"/>
+      <mesh shape="lathe" profile="0 1.89, 0.24 1.89, 0.25 1.9, 0.25 1.96, 0.23 1.975, 0 1.975" color="${F.metal_colour}" metal="1" shine="0.9" detail="96"/>
+      <mesh shape="pipe" path="-0.74 1.84 0, -0.72 2.02 0, -0.45 2.2 0, 0 2.26 0, 0.45 2.2 0, 0.72 2.02 0, 0.74 1.84 0" tube="0.04" color="${F.strap_colour}" shine="0.3"/>
+      <mesh shape="sphere" size="0.13" pos="-0.72 1.86 0" color="${F.metal_colour}" metal="1" shine="0.9"/>
+      <mesh shape="sphere" size="0.13" pos="0.72 1.86 0" color="${F.metal_colour}" metal="1" shine="0.9"/>
+      ${badge}
+`;
+const rounds = "{-128 + 72*ramp(t, -2.5, 8.2) + 56*ramp(t, 8.1, 9.9)}";
+const lights = `
+    <light pos="0 1.2 -3.2" to="0 2.2 -5.5" cone="140" beam="0" color="${F.room_light}" power="{0.8 + 2.2*${wake}}" reach="8"/>
+    <light pos="0 2.2 0.1" color="${F.light_colour}" power="{0.9*${beat}}" reach="2.2"/>
+    <light pos="0 0.2 1.1" color="${F.light_colour}" power="{0.7*${beat}}" reach="2.4"/>
+    <light pos="-3.6 1.5 -1.6" to="0 1.3 0" cone="28" beam="0" color="#ffd2a6" power="{3.2*${wake}}" reach="9"/>
+    <light pos="3.6 1.5 -1.6" to="0 1.3 0" cone="28" beam="0" color="#9cc4ff" power="{3*${wake}}" reach="9"/>
+    <light pos="-2.6 2.4 3.8" to="0 1.2 0" cone="28" beam="0" color="#fff0dc" power="{1.6*${wake}}" reach="10"/>
+`;
+const mirrored = lights.split("\n").filter((l) => !l.includes(F.room_light)).join("\n").replace(/(pos|to)="(\S+) (\S+) (\S+)"/g, (m, k, x, y, z) => `${k}="${x} ${-y} ${z}"`).replace(/power="\{(.*?)\}"/g, 'power="{0.8*($1)}"');
+emit(`
+<style>
+  film { background: #06080c; color: ${F.word_colour}; font-family: "Bricolage Grotesque" }
+  .big { position: absolute; left: 70px; width: 940px; margin: 0px; text-align: center; font-weight: 800; line-height: 0.98; letter-spacing: -0.02em }
+</style>
+<audio src="3-am-west-end.mp3" volume="0.42" fade-out="1.4s"/>
+<scene id="main" duration="11s" style="padding: 0px">
+  <world light="studio" background="#05080c" sky="#1a2230" ground="#0c0a0a" sunlight="#4a5060" fov="30" camera="{-3.0*${near} + 0.8*${a} - 1.5*${b} + 0.7*${c}} {3.7 - 0.5*${near} - 2.2*${a} - 0.85*${b} + 0.65*${c} - 0.03*t} {5.0 - 1.9*${near} + 3.3*${a} - 1.6*${b} + 1.9*${c} - 0.02*t}" look="0 {2.0 + 0.08*${near} - 0.75*${a} + 0.24*${b} - 0.14*${c}} 0" style="position: absolute; inset: 0px">
+    <mesh shape="box" size="60 40 0.2" pos="0 0 -5.5" color="${F.room_colour}"/>
+    <group id="speaker" turn="0 ${rounds} 0">${speaker}</group>
+    <group id="reflection" scale="1 -1 1" turn="0 ${rounds} 0">${speaker}</group>
+    <mesh shape="plane" size="11.8 1 60" pos="0 0 24.4" color="#020305" opacity="0.62"/>
+    ${F.rain === "yes" ? `<repeat n="80" as="i"><mesh shape="cylinder" size="0.008 0.3 0.008" detail="8" turn="0 0 -4" pos="{-3 + 6*random(i)} {4.4 - ((t*7 + 9*random(i + 200)) % 4.4)} {-3.4 + 4.6*random(i + 400)}" color="#cfe6ff" glow light="off" shadow="off" opacity="{(0.12 + 0.2*random(i + 600))*ramp(t, 2.6, 2.9)*(1 - ramp(t, 4.7, 5.3))}" from="2.6s" to="5.3s"/></repeat>` : ""}
+    ${F.sound_waves === "yes" ? `<repeat n="4" as="i"><group turn="90 0 0" pos="0 0.012 0"><mesh shape="cut" size="{(1.5 + 4.6*(((t - 5.2)*0.55 + i/4) % 1))} {(1.5 + 4.6*(((t - 5.2)*0.55 + i/4) % 1))} 0.004" pos="0 {-(1.5 + 4.6*(((t - 5.2)*0.55 + i/4) % 1))/2} 0" d="M0 100A100 100 0 1 0 200 100A100 100 0 1 0 0 100ZM1.4 100A98.6 98.6 0 1 1 198.6 100A98.6 98.6 0 1 1 1.4 100Z" color="#030406 ${F.light_colour} {0.8*ramp(t, 5.2, 5.9)*(1 - ramp(t, 7.3, 7.9))*(1 - (((t - 5.2)*0.55 + i/4) % 1))^1.5}" glow light="off" opacity="{ramp(t, 5.3, 5.6)*(1 - ramp(t, 7.6, 7.9))}" from="5.3s" to="7.9s"/></group></repeat>` : ""}
+    ${F.sound_waves === "yes" ? `<group turn="90 0 0" pos="0 0.012 0"><mesh shape="cut" size="{1.5 + 6*line(t, 9.7, 10.9)} {1.5 + 6*line(t, 9.7, 10.9)} 0.004" pos="0 {-(1.5 + 6*line(t, 9.7, 10.9))/2} 0" d="M0 100A100 100 0 1 0 200 100A100 100 0 1 0 0 100ZM1.4 100A98.6 98.6 0 1 1 198.6 100A98.6 98.6 0 1 1 1.4 100Z" color="#030406 ${F.light_colour} {1 - line(t, 9.7, 10.8)}" glow light="off" opacity="{1 - ramp(t, 10.6, 10.9)}" from="9.7s" to="10.95s"/></group>` : ""}
+    ${lights}
+    ${mirrored}
+  </world>
+  <sound name="swell" start="0s" volume="0.4"/>
+  <sound name="whoosh" start="2.6s" volume="0.36"/>
+  <sound name="whoosh" start="5.3s" volume="0.36"/>
+  <h1 id="fact-1" class="big" fit="2" until="2.6s" style="top: 28px; height: 216px">${F.fact_1}</h1>
+  <h1 id="fact-2" class="big" fit="2" at="2.75s" until="5.3s" style="top: 28px; height: 216px; animation: drop 0.45s soft both">${F.fact_2}</h1>
+  <h1 id="fact-3" class="big" fit="2" at="5.45s" until="7.9s" style="top: 28px; height: 216px; animation: drop 0.45s soft both">${F.fact_3}</h1>
+  <sound name="ding" start="9.68s" volume="0.35"/>
+  <h1 id="name" class="big" fit="1" at="8.05s" style="top: 48px; height: 170px; color: ${F.accent_colour}; animation: rise 0.5s soft both">${F.product_name}</h1>
+  <p id="line" class="big" fit="1" at="8.4s" style="top: 226px; height: 54px; font-weight: 600; letter-spacing: -0.01em; animation: rise 0.5s soft both">${F.last_line}</p>
+</scene>`)
+</script>
+</film>

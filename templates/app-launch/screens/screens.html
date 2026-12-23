@@ -1,0 +1,70 @@
+<film width="860" height="1864" fps="10">
+  <script>
+  function face(x, y, r, bg, skin, hair, kind, shirt) {
+    const h = {
+      bob: `<path d="M-46 6C-50 -58 50 -58 46 6L46 34C36 38 30 30 32 8C10 4 -10 -8 -16 -20C-22 -6 -30 4 -32 8C-30 30 -36 38 -46 34Z" fill="${hair}"/>`,
+      short: `<path d="M-37 -2C-44 -54 44 -58 38 -2C32 -14 28 -22 20 -26C4 -18 -16 -18 -28 -22C-32 -16 -35 -10 -37 -2Z" fill="${hair}"/>`,
+      curly: `<g fill="${hair}"><circle cx="-34" cy="-14" r="17"/><circle cx="-22" cy="-34" r="18"/><circle cx="0" cy="-42" r="19"/><circle cx="22" cy="-34" r="18"/><circle cx="34" cy="-14" r="17"/></g>`,
+      bun: `<circle cx="0" cy="-56" r="17" fill="${hair}"/><path d="M-38 0C-44 -50 44 -50 38 0C30 -20 14 -28 0 -28C-14 -28 -30 -20 -38 0Z" fill="${hair}"/>`
+    }[kind];
+    return `<g transform="translate(${x} ${y}) scale(${r / 80})"><clipPath id="f${x}${y}"><circle cx="0" cy="0" r="80"/></clipPath><g clip-path="url(#f${x}${y})"><circle cx="0" cy="0" r="80" fill="${bg}"/><path d="M-62 96C-62 52 -30 46 0 46C30 46 62 52 62 96Z" fill="${shirt}"/><path d="M-13 24H13V50C13 60 -13 60 -13 50Z" fill="${skin}"/><ellipse cx="0" cy="0" rx="36" ry="41" fill="${skin}"/>${h}<circle cx="-13" cy="3" r="4" fill="#1a1410"/><circle cx="13" cy="3" r="4" fill="#1a1410"/><path d="M-11 18C-5 25 5 25 11 18" fill="none" stroke="#1a1410" stroke-width="4" stroke-linecap="round"/></g></g>`;
+  }
+  const people = [
+    ["Ines", "#ffc52e", "#e8b08a", "#3b1f14", "bob", "#0f5c47"],
+    ["Tomas", "#8fd0ff", "#f2c7a3", "#c4571f", "short", "#1a1410"],
+    ["Noor", "#ffb3a0", "#b9764c", "#1a1410", "bun", "#ff5a1f"],
+    ["You", "#a9e2c3", "#8a5434", "#1a1410", "curly", "#fff8ec"]
+  ];
+  const status = c => `<svg viewBox="0 0 860 100" style="position: absolute; left: 0px; top: 0px; width: 860px"><text x="88" y="70" font-size="34" font-weight="700" fill="${c}">20:14</text><rect x="718" y="45" width="56" height="28" rx="9" fill="none" stroke="${c}" stroke-width="4"/><rect x="724" y="51" width="36" height="16" rx="4" fill="${c}"/><path d="M660 72V62M674 72V56M688 72V48" stroke="${c}" stroke-width="8" stroke-linecap="round" fill="none"/></svg>`;
+  </script>
+  <style>
+    film { background: #fff8ec; color: #1a1410; font-family: "Bricolage Grotesque" }
+    p, h1 { position: absolute; margin: 0px; line-height: 1 }
+    .btn { position: absolute; left: 50px; top: 1610px; width: 760px; height: 160px; border-radius: 80px; background: #ff5a1f; color: #1a1410; font-size: 66px; font-weight: 800; display: flex; align-items: center; justify-content: center }
+    .big { left: 56px; font-size: 96px; font-weight: 800; letter-spacing: -0.04em }
+    .sub { left: 60px; font-size: 42px; font-weight: 500; color: #7a6a58 }
+  </style>
+  <scene duration="1s" style="background: #fff8ec">
+    <script>emit(status("#1a1410"))</script>
+    <h1 class="big" style="top: 170px">Casa Verano</h1>
+    <p class="sub" style="top: 290px">Friday dinner, table 9</p>
+    <svg viewBox="0 0 860 1864" style="position: absolute; left: 0px; top: 0px; width: 860px">
+      <path d="M50 420Q50 390 80 390H780Q810 390 810 420V1476L772 1510L734 1476L696 1510L658 1476L620 1510L582 1476L544 1510L506 1476L468 1510L430 1476L392 1510L354 1476L316 1510L278 1476L240 1510L202 1476L164 1510L126 1476L88 1510L50 1476Z" fill="#fff"/>
+      <path d="M100 1160H760" stroke="#1a1410" stroke-width="5" stroke-dasharray="4 16" stroke-linecap="round" fill="none"/>
+      <script>
+      [["Paella for four","46.00"],["Artichokes","12.40"],["Tomato bread","7.00"],["Lemon tart, two","13.00"],["Water","8.00"]].forEach(([a,b],i)=>emit(`<text x="100" y="${500+i*132}" font-size="52" font-weight="600" fill="#1a1410">${a}</text><text x="760" y="${500+i*132}" text-anchor="end" font-size="52" font-weight="700" fill="#1a1410">${b}</text><path d="M100 ${548+i*132}H760" stroke="#f3e8d6" stroke-width="4" fill="none" opacity="${i<4?1:0}"/>`));
+      </script>
+      <text x="100" y="1244" font-size="52" font-weight="600" fill="#7a6a58">Total</text>
+      <text x="766" y="1408" text-anchor="end" font-size="176" font-weight="800" letter-spacing="-7" fill="#1a1410">$86.40</text>
+    </svg>
+    <div class="btn">Split it</div>
+  </scene>
+  <scene duration="1s" style="background: #fff8ec">
+    <script>emit(status("#1a1410"))</script>
+    <h1 class="big" style="top: 170px">Who was there?</h1>
+    <p class="sub" style="top: 290px">Tap a face to add it</p>
+    <svg viewBox="0 0 860 1864" style="position: absolute; left: 0px; top: 0px; width: 860px">
+      <script>
+      people.forEach((p,i)=>{const x=50+(i%2)*390,y=390+Math.floor(i/2)*440;emit(`<rect x="${x}" y="${y}" width="370" height="416" rx="54" fill="#fff"/>`+face(x+185,y+168,122,p[1],p[2],p[3],p[4],p[5])+`<text x="${x+185}" y="${y+372}" text-anchor="middle" font-size="54" font-weight="700" fill="#1a1410">${p[0]}</text><circle cx="${x+290}" cy="${y+82}" r="38" fill="#0f5c47" stroke="#fff" stroke-width="8"/><path d="M${x+273} ${y+83}l12 13l22 -25" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`)});
+      </script>
+      <rect x="50" y="1290" width="760" height="270" rx="54" fill="#ffc52e"/>
+      <text x="100" y="1372" font-size="50" font-weight="600" fill="#1a1410">Each of you pays</text>
+      <text x="96" y="1514" font-size="146" font-weight="800" letter-spacing="-6" fill="#1a1410">$21.60</text>
+    </svg>
+    <div class="btn">Ask everyone</div>
+  </scene>
+  <scene duration="1s" style="background: #0f5c47; color: #fff8ec">
+    <script>emit(status("#fff8ec"))</script>
+    <svg viewBox="0 0 860 1864" style="position: absolute; left: 0px; top: 0px; width: 860px">
+      <circle cx="430" cy="330" r="150" fill="#ffc52e"/>
+      <path d="M362 336l46 48l92 -104" fill="none" stroke="#1a1410" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="430" y="620" text-anchor="middle" font-size="124" font-weight="800" letter-spacing="-5" fill="#fff8ec">All settled</text>
+      <text x="430" y="694" text-anchor="middle" font-size="46" font-weight="500" fill="#d3efdf">$86.40 paid in one minute</text>
+      <script>
+      const when=["just now","12 s ago","31 s ago","first"];
+      people.forEach((p,i)=>{const y=770+i*196;emit(`<rect x="50" y="${y}" width="760" height="176" rx="50" fill="#1b6f58"/>`+face(144,y+88,64,p[1],p[2],p[3],p[4],p[5])+`<text x="236" y="${y+82}" font-size="54" font-weight="700" fill="#fff8ec">${p[0]}</text><text x="236" y="${y+134}" font-size="38" font-weight="500" fill="#d3efdf">${when[i]}</text><text x="764" y="${y+108}" text-anchor="end" font-size="58" font-weight="800" fill="#ffc52e">$21.60</text>`)});
+      </script>
+    </svg>
+    <div class="btn" style="background: #fff8ec">Done</div>
+  </scene>
+</film>

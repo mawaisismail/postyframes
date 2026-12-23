@@ -1,0 +1,27 @@
+<film width="1080" height="1080" fps="30">
+  <source name="price" from="prices.json" at="price" as="$0.00"/>
+  <style>
+    film { background: {{ground | #ffc94d}}; color: {{words | #2b1a14}}; font-family: "Bricolage Grotesque"; --accent: {{accent | #e4483a}} }
+    .name { position: absolute; left: 60px; top: 56px; width: 960px; font-weight: 800; text-align: center }
+    .price { position: absolute; left: 230px; top: 250px; width: 620px; font-size: 190px; font-weight: 800; text-align: center }
+    .shop { position: absolute; left: 60px; top: 56px; width: 960px; font-weight: 800; text-align: center }
+  </style>
+  <scene duration="4.4s" style="padding: 0px">
+    <world light="day" aa="3" background="{{ground | #ffc94d}}" style="position: absolute; inset: 0px">
+      <mesh shape="plane" size="60 1 60" color="{{ground | #ffc94d}}"/>
+      <thing name="cup" id="cup" colors="#fffaf0 {{drink_colour | #5a2f1a}} {{accent | #e4483a}}" fill="{ramp(t, 0, 1.6)}" turn="0 -30 0"/>
+      <shot on="cup" angle="-14" height="26" fill="0.94" clear="top 43%" move="orbit" by="26"/>
+    </world>
+    <h1 class="name" fit="1">{{drink | Flat white}}</h1>
+    <p id="price" class="price" in="pop" at="0.5s">{{price}}</p>
+    <mark on="#price" look="ring" hand at="1.5s"/>
+  </scene>
+  <scene duration="2.6s" transition="push" style="padding: 0px">
+    <world light="day" aa="3" background="{{ground | #ffc94d}}" style="position: absolute; inset: 0px">
+      <mesh shape="plane" size="60 1 60" color="{{ground | #ffc94d}}"/>
+      <thing name="takeaway-cup" id="go" colors="#fffaf0 {{accent | #e4483a}} {{words | #2b1a14}}" turn="0 {-20 + 22*t} 0"/>
+      <shot on="go" angle="-10" height="14" fill="0.96" clear="top 40%" move="approach"/>
+    </world>
+    <h1 class="shop" fit="2">{{shop | Corner Kettle}}</h1>
+  </scene>
+</film>

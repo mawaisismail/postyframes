@@ -1,0 +1,64 @@
+<film width="1920" height="1080" fps="30" feel="calm">
+  <style>
+    film { background: {{sky | #0E1430}}; color: {{words | #F1ECDD}}; font-family: "Instrument Serif" }
+    .word { position: absolute; left: 100px; top: 90px; width: 860px; height: 350px; margin: 0px; font-weight: 400; line-height: 0.98 }
+  </style>
+<script>
+const piv = [-1.6, 1.75, 0], pl = [3.15, 4.75, -3];
+const d = [pl[0]-piv[0], pl[1]-piv[1], pl[2]-piv[2]];
+const yaw = Math.atan2(-d[2], d[0])*180/Math.PI, pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]))*180/Math.PI;
+function world() {
+  let stars = "";
+  for (let i = 0; i < 260; i++) {
+    const x = -38 + 76*random(i), y = -1 + 27*random(i+500), s = 0.05 + 0.13*Math.pow(random(i+900), 3);
+    stars += `<mesh shape="sphere" size="${s}" pos="${x.toFixed(2)} ${y.toFixed(2)} -22" color="{{words | #F1ECDD}}" glow${i%9==0 ? ` opacity="{0.6 + 0.4*sin(t*3 + ${i})}"` : ""}/>`;
+  }
+  let rail = `<mesh shape="box" size="24 0.14 0.22" pos="0 0.95 -2.6" color="{{railing | #5B4B9A}}"/>`;
+  for (let i = -16; i <= 16; i++) rail += `<mesh shape="cylinder" size="0.13 0.95 0.13" pos="${i*0.65} 0.47 -2.6" color="{{railing | #5B4B9A}}"/>`;
+  let slabs = "";
+  return `<world light="night" background="{{sky | #0E1430}}" sky="#8d86c8" ground="#2a2550" sun="-0.4 0.8 0.7" sunlight="#ffe9bd" fov="34" style="position: absolute; inset: 0px"
+   camera="{-1.2 + 0.5*ramp(t,0,3.4) + 3.6*ramp(t,3.6,6.2) - 2.3*ramp(t,6.7,8.6)} {2.5 + 1.6*ramp(t,3.6,6.2) - 1.1*ramp(t,6.7,8.6)} {9.2 - 0.6*ramp(t,0,3.4) - 3.2*ramp(t,3.6,6.2) + 4.2*ramp(t,6.7,8.6)}"
+   look="{-1.5 + 0.4*ramp(t,0.8,3.4) + 3.2*ramp(t,3.6,6.2) - 2.0*ramp(t,6.7,8.6)} {2.35 + 0.5*ramp(t,0.8,3.4) + 1.9*ramp(t,3.6,6.2) - 2.1*ramp(t,6.7,8.6)} {-2.2*ramp(t,3.6,6.2) + 1.2*ramp(t,6.7,8.6)}">
+    <let aim="ramp(t, -0.6, 3.2)"/>
+    ${stars}
+    <mesh shape="plane" size="40 1 9" pos="0 0 1.5" color="#4a4470" surface="stone" grain="2"/>
+    ${rail}
+    <group id="scope">
+      <mesh shape="pipe" path="-1.6 1.6 0, -2.35 0 0.45" tube="0.07" color="#7a4a26" surface="wood"/>
+      <mesh shape="pipe" path="-1.6 1.6 0, -0.85 0 0.45" tube="0.07" color="#7a4a26" surface="wood"/>
+      <mesh shape="pipe" path="-1.6 1.6 0, -1.6 0 -0.75" tube="0.07" color="#7a4a26" surface="wood"/>
+      <mesh shape="sphere" size="0.3" pos="-1.6 1.66 0" color="{{metal | #C9A24B}}" metal="0.8" shine="0.8"/>
+      <group pos="-1.6 1.85 0" turn="0 {mix(8, ${yaw.toFixed(1)}, aim)} 0">
+        <group turn="0 0 {mix(-6, ${pitch.toFixed(1)}, aim)}">
+          <mesh shape="cylinder" size="0.46 1.9 0.46" turn="0 0 -90" pos="0.3 0 0" color="{{metal | #C9A24B}}" metal="0.65" shine="0.8"/>
+          <mesh shape="cylinder" size="0.58 0.42 0.58" turn="0 0 -90" pos="1.35 0 0" color="{{metal | #C9A24B}}" metal="0.65" shine="0.8"/>
+          <mesh shape="cylinder" size="0.62 0.09 0.62" turn="0 0 -90" pos="1.56 0 0" color="{{words | #F1ECDD}}"/>
+          <mesh shape="cylinder" size="0.52 0.1 0.52" turn="0 0 -90" pos="0.35 0 0" color="#5a3d1a"/>
+          <mesh shape="cylinder" size="0.26 0.5 0.26" turn="0 0 -90" pos="-0.85 0 0" color="{{metal | #C9A24B}}" metal="0.65" shine="0.8"/>
+          <mesh shape="cylinder" size="0.32 0.14 0.32" turn="0 0 -90" pos="-1.16 0 0" color="#20180c"/>
+        </group>
+      </group>
+    </group>
+    <group id="planet" pos="3.15 4.75 -3" scale="{0.95 + 0.3*ramp(t,3.6,6.4)}">
+      <group turn="30 0 -17">
+        <mesh shape="sphere" size="2" turn="0 {t*16} 0" shine="0.25" color="#ffffff">
+          <skin width="1024" height="512"><div style="position:absolute; inset:0; background:linear-gradient(180deg,{{railing | #5B4B9A}} 0%,{{planet | #8a74c4}} 12%,{{words | #F1ECDD}} 23%,{{metal | #C9A24B}} 33%,{{words | #F1ECDD}} 42%,#e3c678 53%,{{planet | #8a74c4}} 64%,{{metal | #C9A24B}} 75%,{{railing | #5B4B9A}} 88%)"></div><div style="position:absolute; left:200px; top:280px; width:150px; height:66px; border-radius:33px; background:#a9612f"></div><div style="position:absolute; left:700px; top:150px; width:110px; height:40px; border-radius:20px; background:{{words | #F1ECDD}}"></div></skin>
+        </mesh>
+        <mesh shape="torus" size="2.6 0.02 2.6" tube="0.022" color="{{planet | #8a74c4}}" glow/>
+        <mesh shape="torus" size="2.8 0.02 2.8" tube="0.022" color="{{metal | #C9A24B}}" glow/>
+        <mesh shape="torus" size="2.96 0.02 2.96" tube="0.022" color="{{metal | #C9A24B}}" glow/>
+        <mesh shape="torus" size="3.12 0.02 3.12" tube="0.022" color="{{words | #F1ECDD}}" glow/>
+        <mesh shape="torus" size="3.36 0.02 3.36" tube="0.022" color="{{metal | #C9A24B}}" glow/>
+        <mesh shape="torus" size="3.52 0.02 3.52" tube="0.022" color="#a98a45" glow/>
+        </group>
+    </group>
+  </world>`;
+}
+</script>
+  <scene id="main" duration="10s" style="padding: 0px">
+    <script>emit(world());</script>
+    <h1 class="word" fit="2" until="3.8s">{{first_line | Look a little further}}</h1>
+    <h1 class="word" fit="2" at="3.8s" style="animation: rise 0.5s soft both" until="7.6s">{{second_line | Open every clear night}}</h1>
+    <h1 class="word" fit="1" at="8.1s" style="animation: rise 0.7s soft both; top: 60px; width: 1000px; height: 300px">{{name | Northstar}}</h1>
+  </scene>
+</film>

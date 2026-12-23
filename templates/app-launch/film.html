@@ -1,0 +1,98 @@
+<film width="1080" height="1920" fps="30" feel="snappy">
+  <script>
+  const app = {
+    name:        "{{name | Pennywren}}",
+    line:        "{{line | Out today. Free to start.}}",
+    icon:        "{{icon | screens/icon.svg}}",
+
+    step1_words: "{{step1_words | Who owes what?}}",
+    step2_words: "{{step2_words | Pick who was there}}",
+    step3_words: "{{step3_words | Everyone pays. Done.}}",
+
+    screen1:     "{{screen1 | screens/1.webp}}",
+    screen2:     "{{screen2 | screens/2.webp}}",
+    screen3:     "{{screen3 | screens/3.webp}}",
+
+    colour1:     "{{colour1 | #ff5a1f}}",
+    colour2:     "{{colour2 | #0f5c47}}",
+    colour3:     "{{colour3 | #ffc52e}}",
+    words1:      "{{words1 | #1a1410}}",
+    words2:      "{{words2 | #fff8ec}}",
+    words3:      "{{words3 | #1a1410}}",
+
+    tap1_percent: [50, 90.7],   zoom1_percent: [5.8, 63, 88.4, 14],     screen1_ground: "#fff8ec",
+    tap2_percent: [50, 90.7],   zoom2_percent: [5.8, 69.2, 88.4, 14.5], screen2_ground: "#fff8ec",
+    tap3_percent: [50, 90.7],   zoom3_percent: [5.8, 41.3, 88.4, 9.5],  screen3_ground: "#0f5c47"
+  };
+  </script>
+
+  <style>
+    film { font-family: "Bricolage Grotesque"; background: #1a1410 }
+    .fill { position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px }
+    .words { position: absolute; left: 70px; top: 96px; width: 940px; height: 320px; display: flex; align-items: center; justify-content: center }
+    .words h1 { width: 940px; margin: 0px; text-align: center; font-weight: 800; letter-spacing: -0.045em; line-height: 0.94 }
+    .phone { position: absolute; left: 179px; top: 454px; width: 722px; height: 1528px; border-radius: 104px; background: linear-gradient(120deg, #57504a, #16110e 22%, #16110e 78%, #4a433d); box-shadow: 0px 50px 90px #0000004d }
+    .glass { position: absolute; left: 16px; top: 16px; width: 690px; height: 1496px; border-radius: 88px; overflow: hidden }
+    .screen { position: absolute; left: 0px; top: 0px; width: 690px; height: 1496px; overflow: hidden }
+    .slice { position: absolute; left: 0px; width: 690px; overflow: hidden }
+    .slice img { position: absolute; left: 0px; width: 690px; height: 1496px }
+    .lift { position: absolute; overflow: hidden; border-radius: 45px; box-shadow: 0px 26px 60px #00000059 }
+    .lift img { position: absolute; width: 690px; height: 1496px }
+    .island { position: absolute; left: 263px; top: 38px; width: 196px; height: 54px; border-radius: 27px; background: #0c0908 }
+    .dot { position: absolute; width: 150px; height: 150px; border-radius: 75px; background: #ffffffd9; border: 8px solid #1a1410; box-shadow: 0px 14px 34px #00000066 }
+    .ring { position: absolute; width: 150px; height: 150px; border-radius: 75px; border: 12px solid #ffffff }
+    @keyframes wave { from { transform: scale(0.8); opacity: 1 } to { transform: scale(3.6); opacity: 0 } }
+    @keyframes arrive { from { transform: translate(60px, 150px) rotateY(-34deg) rotateX(14deg) rotate(7deg) scale(1.12) } to { transform: translate(0px, 0px) rotateY(0deg) rotateX(0deg) rotate(0deg) scale(1) } }
+    @keyframes sway { from { transform: rotateY(-5deg) rotateX(2deg) } to { transform: rotateY(5deg) rotateX(-1deg) } }
+    @keyframes press { 0% { transform: scale(1) } 40% { transform: scale(0.968) } 100% { transform: scale(1) } }
+    @keyframes lift { 0% { transform: scale(1) rotate(0deg) } 24% { transform: scale(1.56) rotate(-2.6deg) } 36% { transform: scale(1.48) rotate(-1.4deg) } 84% { transform: scale(1.52) rotate(-0.6deg) } 99% { transform: scale(1) rotate(0deg); opacity: 1 } 100% { transform: scale(1) rotate(0deg); opacity: 0 } }
+    @keyframes stay { 0% { transform: scale(1) rotate(0deg) } 60% { transform: scale(1.54) rotate(-2.6deg) } 100% { transform: scale(1.46) rotate(-1.4deg) } }
+    @keyframes slice { from { transform: translateY(170px) } to { transform: translateY(0px) } }
+    @keyframes up { from { transform: translateY(0px); opacity: 1 } to { transform: translateY(-90px); opacity: 0 } }
+    @keyframes finger { 0% { transform: translate(230px, 260px) scale(1.25); opacity: 0 } 25% { opacity: 1 } 70% { transform: translate(0px, 0px) scale(1.12) } 82% { transform: translate(0px, 0px) scale(0.74); opacity: 1 } 100% { transform: translate(0px, 0px) scale(1.15); opacity: 0 } }
+    @keyframes lean { from { transform: translateY(0px) scale(1) } to { transform: translateY(420px) scale(0.98) } }
+    @keyframes left { from { transform: translate(0px, 1500px) rotate(0deg) scale(0.9) } to { transform: translate(-330px, 560px) rotate(-10deg) scale(0.9) } }
+    @keyframes right { from { transform: translate(0px, 1500px) rotate(0deg) scale(0.9) } to { transform: translate(330px, 560px) rotate(10deg) scale(0.9) } }
+    @keyframes nod { 0% { transform: rotate(0deg) } 30% { transform: rotate(-9deg) } 65% { transform: rotate(6deg) } 100% { transform: rotate(0deg) } }
+  </style>
+
+  <audio src="arpent-cut.mp3" volume="0.36" fade-out="1.2s"/>
+
+  <scene id="launch" duration="10.8s">
+    <script>
+    const step = 2.5, last = 3 * step;
+    const S = [1, 2, 3].map(i => ({ words: app["step" + i + "_words"], pic: app["screen" + i], colour: app["colour" + i], ink: app["words" + i], tap: app["tap" + i + "_percent"], zoom: app["zoom" + i + "_percent"], back: app["screen" + i + "_ground"] }));
+    const px = p => [195 + 6.9 * p[0], 470 + 14.96 * p[1]];
+    const size = w => { const n = w.length, longest = Math.max(...w.split(" ").map(x => x.length)); return Math.round(n < 9 ? 220 : Math.min(172, 1700 / Math.max(longest, n > 34 ? (n / 3 + 4) * 0.9 : n / 2 + 2))); };
+    const pieces = [0, 18.5, 31, 44, 56, 67.5, 84, 100];
+    const wide = app.line.length > 34 ? 760 : Math.min(900, app.line.length * 37);
+    const picture = (s, move) => pieces.slice(0, -1).map((a, k) => `<div class="slice" style="top: ${a * 14.96}px; height: ${(pieces[k + 1] - a) * 14.96 + 1}px; ${move === null ? "" : `animation: slice 0.55s ${(move + k * 0.05).toFixed(2)}s soft both`}"><img src="${s.pic}" style="top: ${-a * 14.96}px"/></div>`).join("");
+
+    let ground = `<rect width="1080" height="1920" fill="${S[0].colour}"/>`;
+    [S[1], S[2], S[0]].forEach((s, i) => { const [x, y] = px(S[i].tap), a = (i + 1) * step; ground += `<circle cx="${x}" cy="${y}" r="{2150 * ramp(t, ${a}, ${a + 0.62})}" fill="${s.colour}" opacity="{t > ${a} ? 1 : 0}"/>`; });
+    emit(`<svg class="fill" viewBox="0 0 1080 1920" decorative>${ground}</svg>`);
+    emit(`<div class="fill" decorative style="background: radial-gradient(circle at 50% 56%, #ffffff3d 0%, #ffffff00 52%); animation: drift 7s infinite"></div>`);
+
+    S.forEach((s, i) => { const a = i * step; emit(`<div class="words" until="${a + step + 0.36}s" style="color: ${s.ink}; animation: up 0.28s ${a + step + 0.02}s ease-in forwards"><h1 split="words" stagger="0.1s" at="${i ? a + 0.4 : 0}s" style="font-size: ${size(s.words)}px; animation: rise 0.4s ${i ? 0 : -0.3}s soft both">${s.words}</h1></div>`); });
+
+    [[0, "left", 0.1], [1, "right", 0.18]].forEach(([n, side, wait]) => emit(`<div class="phone" at="${last + wait}s" style="animation: ${side} 0.85s soft both"><div class="glass">${picture(S[n], null)}</div><div class="island"></div></div>`));
+
+    let screens = `<div class="screen" style="background: ${S[0].back}">${picture(S[0], null)}</div>`;
+    [1, 2].forEach(i => { const a = i * step, c = S[i - 1].tap; screens += `<div class="screen" at="${a}s" style="background: ${S[i].back}; animation: fade 0.03s both, ring${i} 0.5s soft forwards">${picture(S[i], 0.02)}</div>`; });
+    emit(`<style>${[1, 2].map(i => { const c = S[i - 1].tap; return `@keyframes ring${i} { from { clip-path: circle(0% at ${c[0]}% ${c[1]}%) } to { clip-path: circle(150% at ${c[0]}% ${c[1]}%) } }`; }).join(" ")}</style>`);
+
+    const lift = (s, at, time, move) => { const [l, t, w, h] = s.zoom; return `<div class="lift" at="${at}s" ${time ? `until="${at + time + 0.35}s"` : ""} style="left: ${16 + 6.9 * l}px; top: ${16 + 14.96 * t}px; width: ${6.9 * w}px; height: ${14.96 * h}px; animation: fade 0.03s both, ${move} ${time || 0.7}s soft forwards" sound="pop"><img src="${s.pic}" style="left: ${-6.9 * l}px; top: ${-14.96 * t}px"/></div>`; };
+    const lifts = S.map((s, i) => lift(s, i * step + 0.75, 1.5, "lift")).join("") + lift(S[2], last + 1.2, 0, "stay");
+    const presses = S.map((s, i) => `press 0.4s ${(i + 1) * step - 0.1}s`).join(", ");
+    emit(`<div id="phone" style="position: absolute; inset: 0px; animation: lean 0.8s ${last + 0.05}s soft both"><div style="position: absolute; inset: 0px; animation: arrive 1.5s soft both, ${presses}"><div style="position: absolute; inset: 0px; animation: sway 2.5s ease-in-out infinite alternate"><div class="phone"><div class="glass">${screens}</div><div class="island"></div>${lifts}</div></div></div></div>`);
+
+    
+
+    S.forEach((s, i) => { const [x, y] = px(s.tap), a = (i + 1) * step; emit(`<div class="dot" decorative at="${a - 0.62}s" until="${a + 0.45}s" style="left: ${x - 75}px; top: ${y - 75}px; animation: finger 0.8s linear forwards"></div><div class="ring" decorative at="${a - 0.02}s" until="${a + 0.8}s" style="left: ${x - 75}px; top: ${y - 75}px; animation: fade 0.03s both, wave 0.5s soft forwards"></div><sound name="click" start="${a}s"/><sound name="whoosh" start="${a + 0.02}s"/>`); });
+
+    emit(`<div at="${last + 0.35}s" style="position: absolute; left: 400px; top: 110px; width: 280px; height: 280px; animation: pop 0.55s spring both, nod 0.7s 1.7s ease-in-out"><img src="${app.icon}" style="width: 280px; height: 280px"/></div>`);
+    emit(`<div at="${last + 0.5}s" style="position: absolute; left: 60px; top: 420px; width: 960px; height: 230px; display: flex; align-items: center; justify-content: center; color: ${S[0].ink}; animation: rise 0.5s soft both"><h1 fit="1" style="width: ${Math.min(960, app.name.length * 122)}px; margin: 0px; text-align: center; font-weight: 800; letter-spacing: -0.05em; line-height: 1">${app.name}</h1></div>`);
+    emit(`<p at="${last + 0.8}s" fit="${app.line.length > 34 ? 2 : 1}" style="position: absolute; left: ${540 - wide / 2}px; top: 664px; width: ${wide}px; margin: 0px; text-align: center; font-size: 72px; font-weight: 600; letter-spacing: -0.02em; color: ${S[0].ink}">${app.line}</p><sound name="ding" start="${last + 0.5}s"/>`);
+    </script>
+  </scene>
+</film>

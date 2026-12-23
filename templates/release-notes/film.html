@@ -1,0 +1,187 @@
+<film width="1920" height="1080" fps="30" feel="snappy">
+  <script>
+  const release = {
+    name:            "{{name | Mossbook}}",
+    old_version:     "{{old_version | 4.1}}",
+    new_version:     "{{new_version | 4.2}}",
+    opening:         "{{opening | Three things changed}}",
+    last_line:       "{{last_line | Update today}}",
+    button:          "{{button | Update}}",
+    button_done:     "{{button_done | Up to date}}",
+
+    change1:         "{{change1 | Find it while you type}}",
+    change1_typed:   "{{change1_typed | lem}}",
+    change1_list:    "{{change1_list | Moving house, Lease signed, Lemon cake, Lena turns six, Lentil soup, Letter to school}}",
+    change1_found:   "{{change1_found | Four lemons, 200 g sugar, bake for 40 minutes}}",
+
+    change2:         "{{change2 | Opens in half the time}}",
+    change2_before:  "{{change2_before | 4.8}}",
+    change2_after:   "{{change2_after | 2.4}}",
+    change2_unit:    "{{change2_unit | s}}",
+
+    change3:         "{{change3 | Readable in full sun}}",
+    change3_setting: "{{change3_setting | Theme}}",
+    change3_from:    "{{change3_from | Dark}}",
+    change3_to:      "{{change3_to | Light}}",
+
+    accent:          "{{accent | #c8f550}}",
+    on_accent:       "{{on_accent | #12161c}}",
+    dark_ground:     "{{dark_ground | #12161c}}",
+    dark_window:     "{{dark_window | #1e252f}}",
+    dark_words:      "{{dark_words | #f3f6f0}}",
+    light_ground:    "{{light_ground | #e6ebe3}}",
+    light_window:    "{{light_window | #ffffff}}",
+    light_words:     "{{light_words | #12161c}}"
+  };
+  </script>
+
+  <style>
+    film { font-family: "JetBrains Mono" }
+    .all { position: absolute; left: 0px; top: 0px; width: 1920px; height: 1080px }
+    .say { position: absolute; left: 90px; top: 330px; width: 680px; margin: 0px; font-weight: 800; letter-spacing: -0.06em; line-height: 1.02 }
+    @keyframes gone { from { transform: translateY(0px); opacity: 1 } to { transform: translateY(-60px); opacity: 0 } }
+  </style>
+
+  <script>
+  const D = { ground: release.dark_ground, win: release.dark_window, ink: release.dark_words }, L = { ground: release.light_ground, win: release.light_window, ink: release.light_words };
+  const A1 = 1.75, A2 = 4.67, A3 = 7.3, TAP = 8.35, END = 9.25;
+  const X = 850, Y = 110, W = 980, H = 860, M = 0.6;
+  const go = (t, a, d) => { const p = clamp((t - a) / d, 0, 1); return 1 - Math.pow(1 - p, 4); };
+  const esc = s => s.replace(/&(?!\w+;)/g, "&amp;").replace(/</g, "&lt;");
+  const fitw = (s, max, room) => Math.min(max, room / (Math.max(1, s.length) * M));
+  const text = (s, x, y, size, fill, more) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${size.toFixed(1)}" fill="${fill}" ${more || `font-weight="700"`}>${esc(s)}</text>`;
+  const box = (x, y, w, h, r, fill, more) => `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(0, w).toFixed(1)}" height="${Math.max(0, h).toFixed(1)}" rx="${r}" fill="${fill}" ${more || ""}/>`;
+  const hand = (x, y, press) => `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(1.9 - 0.3 * press).toFixed(3)})"><path d="M0 0L0 46L12 36L20 55L29 51L21 33L37 33Z" fill="#12161c" stroke="#ffffff" stroke-width="4" stroke-linejoin="round"/></g>`;
+
+  const items = release.change1_list.split(",").map(s => s.trim()).slice(0, 6), typed = release.change1_typed;
+  const keyAt = i => A1 + 0.75 + i * (0.72 / typed.length), hits = k => items.map(s => s.toLowerCase().includes(typed.slice(0, k).toLowerCase()));
+  const steps = Array.from({ length: typed.length + 1 }, (_, k) => hits(k));
+
+  function find(t) {
+    let out = box(X + 44, Y + 44, W - 88, 124, 30, release.accent, ""), n = 0;
+    while (n < typed.length && t >= keyAt(n)) n++;
+    const word = typed.slice(0, n);
+    out += text(word, X + 164, Y + 130, 68, release.on_accent, `font-weight="800"`);
+    out += `<circle cx="${X + 102}" cy="${Y + 101}" r="21" fill="none" stroke="${release.on_accent}" stroke-width="9"/><path d="M${X + 117} ${Y + 117}l17 17" stroke="${release.on_accent}" stroke-width="10" stroke-linecap="round" fill="none"/>`;
+    if (n < typed.length || Math.sin(t * 11) > 0) out += box(X + 168 + n * 68 * M, Y + 72, 7, 70, 3, release.on_accent);
+    const last = keyAt(typed.length - 1), open = go(t, last + 0.22, 0.5);
+    let y = Y + 204;
+    items.forEach((s, i) => {
+      let show = go(t, A1 - 0.25 + i * 0.05, 0.4), keep = 1;
+      for (let k = 1; k <= n; k++) if (!steps[k][i] && steps[k - 1][i]) keep = 1 - go(t, keyAt(k - 1), 0.3);
+        else if (!steps[k][i]) keep = Math.min(keep, 1 - go(t, keyAt(k - 1), 0.3));
+      const final = i === steps[typed.length].indexOf(true); if (steps[typed.length][i] && !final) keep *= 1 - open; const h = 88 * keep + (final ? 520 * open : 0);
+      if (keep > 0.02) {
+        const size = mix(fitw(s, 66, W - 150), fitw(s, 90, W - 180), final ? open : 0), tx = X + 74 + 24 * (final ? open : 0) + (1 - show) * 90, ty = y + 62 + (final ? 60 * open : 0), at = s.toLowerCase().indexOf(word.toLowerCase());
+        let row = "";
+        if (final && open > 0) row += box(X + 44, y, W - 88, h, 30, "#ffffff", `fill-opacity="${(0.08 * open).toFixed(3)}"`);
+        if (n && at >= 0) row += box(tx + at * size * M - 4, ty - size * 0.84, n * size * M + 8, size * 1.12, 10, release.accent);
+        if (n && at >= 0) [[s.slice(0, at), 0, D.ink], [s.slice(at, at + n), at, release.on_accent], [s.slice(at + n), at + n, D.ink]].forEach(([w, k, c]) => { const gap = w.length - w.trimStart().length; if (w.trim()) row += text(w.trim(), tx + (k + gap) * size * M, ty, size, c); });
+        else row += text(s, tx, ty, size, D.ink);
+        if (final && open > 0.3) { const words = release.change1_found.split(" "), lines = [""]; words.forEach(w => { if ((lines[lines.length - 1] + " " + w).length > 21) lines.push(w); else lines[lines.length - 1] = (lines[lines.length - 1] + " " + w).trim(); }); lines.slice(0, 4).forEach((l, k) => row += text(l, tx, ty + 124 + k * 84, 62, D.ink, `font-weight="500" opacity="${(0.86 * go(t, last + 0.4 + k * 0.09, 0.3)).toFixed(2)}"`)); }
+        out += `<g opacity="${(keep * show).toFixed(3)}">${row}</g>`;
+      }
+      y += (88 + 14) * keep + (h > 100 ? 520 * open : 0);
+    });
+    return out;
+  }
+
+  const before = +release.change2_before, after = +release.change2_after, full = 1.75, slow = before >= after ? full : full * before / after, quick = slow * after / before;
+  function race(t) {
+    let out = "";
+    [[release.old_version, before, slow, 0], [release.new_version, after, quick, 1]].forEach(([v, sec, d, good], r) => {
+      const p = clamp((t - A2 - 0.35) / d, 0, 1), y = Y + 52 + r * 398, done = p >= 1, pop = done ? 1 + 0.12 * Math.exp(-(t - A2 - 0.35 - d) * 7) : 1, cols = 14, rows = 3, cw = (W - 104) / cols, ch = 72;
+      const c = good ? release.accent : D.ink, num = (sec * p).toFixed(1) + " " + release.change2_unit;
+      out += text(v, X + 54, y + 92, 68, D.ink, `font-weight="500" opacity="0.8"`);
+      const size = 112 * pop; out += text(num, X + W - 54 - num.length * size * M, y + 96, size, c, `font-weight="800"`);
+      for (let k = 0; k < cols * rows; k++) { const on = clamp(p * cols * rows - k, 0, 1), x = X + 52 + Math.floor(k / rows) * cw, yy = y + 132 + (k % rows) * ch, wave = good && done ? Math.max(0, 1 - Math.abs((t - A2 - 0.35 - d) * 34 - Math.floor(k / rows)) / 2) : 0; out += box(x + 5, yy + 5 - 14 * wave, cw - 10, ch - 10, 9, D.ink, `fill-opacity="0.1"`); if (on > 0) out += box(x + 5 + (cw - 10) * (1 - on) / 2, yy + 5 + (ch - 10) * (1 - on) / 2 - 14 * wave, (cw - 10) * on, (ch - 10) * on, 9, c, good ? "" : `fill-opacity="0.62"`); }
+    });
+    return out;
+  }
+
+  function theme(t, C) {
+    const on = go(t, TAP, 0.35), half = (W - 108) / 2, sx = X + 54 + half * on;
+    let out = text(release.change3_setting, X + 58, Y + 150, fitw(release.change3_setting, 96, W - 120), C.ink, `font-weight="800"`);
+    out += box(X + 54, Y + 220, W - 108, 190, 50, C.ink, `fill-opacity="0.12"`) + box(sx + 10, Y + 230, half - 20, 170, 42, release.accent);
+    [[release.change3_from, 0], [release.change3_to, 1]].forEach(([w, k]) => { const size = fitw(w, 76, half - 90), here = k ? on : 1 - on; out += text(w, X + 54 + half * (k + 0.5) - w.length * size * M / 2, Y + 342, size, here > 0.5 ? release.on_accent : C.ink, `font-weight="800"`); });
+    [[0.94, 34], [0.8, 34], [0.88, 34], [0.97, 34], [0.55, 34]].forEach(([w, h], i) => out += box(X + 58, Y + 476 + i * 76, (W - 116) * w * go(t, A3 + 0.2 + i * 0.07, 0.5), h, 17, C.ink, `fill-opacity="${i ? 0.24 : 0.8}"`));
+    return out;
+  }
+
+  const win = (C, dx, sh) => `<g transform="translate(${dx.toFixed(1)} 0)">` + box(X, Y, W, H, 44, C.win) + `</g>`;
+  const soft = (o, x) => o > 0.005 ? `opacity="${o.toFixed(3)}" transform="translate(0 ${x.toFixed(1)})"` : `opacity="0"`;
+
+  function show(t) {
+    let out = version(t);
+    if (t > A1 - 0.3) {
+      const dx = (1 - go(t, A1 - 0.3, 0.6)) * 1150;
+      out += `<g transform="translate(${dx.toFixed(1)} 0)">` + box(X, Y, W, H, 44, D.win);
+      if (t < A2 + 0.2) out += `<g ${soft(1 - go(t, A2 - 0.05, 0.22), -80 * go(t, A2 - 0.05, 0.25))}>${find(t)}</g>`;
+      if (t > A2 && t < A3 + 0.2) out += `<g ${soft(go(t, A2, 0.3) * (1 - go(t, A3 - 0.05, 0.22)), 80 * (1 - go(t, A2, 0.4)) - 80 * go(t, A3 - 0.05, 0.25))}>${race(t)}</g>`;
+      if (t > A3) out += `<g ${soft(go(t, A3, 0.3), 80 * (1 - go(t, A3, 0.4)))}>${theme(t, D)}</g>`;
+      out += `</g>`;
+    }
+    if (t > A3) out += third(t, D);
+    return out;
+  }
+  const tapx = X + 54 + (W - 108) * 0.75, tapy = Y + 330;
+  function third(t, C) {
+    const fs = saySize(release.change3), lines = [""]; release.change3.split(" ").forEach(w => { const n = lines.length - 1; if (lines[n] && (lines[n] + " " + w).length * fs * 0.54 > 690) lines.push(w); else lines[n] = (lines[n] + " " + w).trim(); });
+    let out = "", k = 0; lines.forEach((l, i) => { let x = 90; l.split(" ").forEach(w => { const p = go(t, A3 + 0.05 + 0.07 * k++, 0.4); out += text(w, x, 330 + fs * (0.87 + 1.02 * i) + 60 * (1 - p), fs, C.ink, `font-weight="800" letter-spacing="${(-0.06 * fs).toFixed(2)}" opacity="${p.toFixed(3)}"`); x += (w.length + 1) * fs * 0.54; }); }); return out;
+  }
+  function light(t) { if (t < TAP) return ""; const g = clamp((t - END + 0.05) / 0.24, 0, 1); return box(0, 0, 1920, 1080, 0, L.ground) + (g < 1 ? `<g opacity="${(1 - g).toFixed(3)}">` + roll(9, 90, 210, 108, L.ink) + `</g>` : "") + (g < 1 ? `<g transform="translate(${(-900 * g * g).toFixed(1)} 0)">${third(t, L)}</g>` : "") + (t > END ? close(t) : "") + (t < END + 0.4 ? `<g transform="translate(${(1300 * Math.pow(clamp((t - END + 0.05) / 0.26, 0, 1), 2)).toFixed(1)} 0)">` + box(X, Y, W, H, 44, L.win) + theme(t, L) + `</g>` : ""); }
+  function pointer(t) {
+    let out = "";
+    if (t > A3 + 0.35 && t < END - 0.05) { const p = go(t, A3 + 0.35, 0.65), press = Math.max(0, 1 - Math.abs(t - TAP) / 0.12); out += hand(mix(1500, tapx, p), mix(1180, tapy, p), press); }
+    if (t > END + 0.75) { const p = go(t, END + 0.75, 0.5), press = Math.max(0, 1 - Math.abs(t - END - 1.3) / 0.12); out += hand(mix(2000, 1762, p), mix(1150, 822, p), press); }
+    return out;
+  }
+  function roll(t, x, y, size, ink) {
+    const a = release.old_version, b = release.new_version, cw = size * 0.6, n = Math.max(a.length, b.length), h = size * 0.98;
+    let out = "";
+    for (let i = 0; i < b.length; i++) {
+      const same = a[i] === b[i], p = go(t, 0.1 + i * 0.05, 0.6), cx = x + i * cw;
+      if (same) { out += text(b[i], cx, y, size, ink, `font-weight="800"`); continue; }
+      out += box(cx + cw * 0.01, y - size * 0.86, cw * 0.98, size * 0.99, size * 0.09, release.accent);
+      const id = "r" + i + Math.round(size);
+      out += `<g clip-path="url(#${id})">` + (p < 1 && a[i] ? text(a[i], cx, y + h * p, size, release.on_accent, `font-weight="800"`) : "") + text(b[i], cx, y - h * (1 - p), size, release.on_accent, `font-weight="800"`) + `</g><clipPath id="${id}"><rect x="${cx}" y="${y - size * 0.86}" width="${cw}" height="${size * 0.99}"/></clipPath>`;
+    }
+    return out;
+  }
+  const big = Math.min(790, 1740 / (release.new_version.length * M)), end = Math.min(620, 1700 / (release.new_version.length * M));
+  function version(t) {
+    const p = go(t, A1 - 0.3, 0.55), size = mix(big, 108, p), w = release.new_version.length * size * M;
+    return roll(t, mix(960 - w / 2, 90, p), mix(960, 210, p), size, D.ink);
+  }
+  const lastLines = [""]; release.last_line.split(" ").forEach(w => { const n = lastLines.length - 1; if (release.last_line.length > 17 && n < 1 && (lastLines[n] + " " + w).length > release.last_line.length / 2 + 2) lastLines.push(w); else lastLines[n] = (lastLines[n] + " " + w).trim(); });
+  function close(t) {
+    const p = go(t, END + 0.16, 0.5), nw = fitw(release.name, 400, 1810), s = 330, press = go(t, END + 1.3, 0.75);
+    let out = `<g opacity="${p.toFixed(3)}" transform="translate(0 ${((1 - p) * 90).toFixed(1)})">` + text(release.name, 90 - nw * 0.05, 96 + nw * 0.76, nw, L.ink, `font-weight="800" letter-spacing="${(-nw * 0.03).toFixed(1)}"`) + `</g>`;
+    const q = go(t, END + 0.22, 0.6); out += `<g transform="translate(${((1 - q) * -900).toFixed(1)} 0)">` + roll(9, 90, 870, Math.min(500, 760 / (release.new_version.length * M)), L.ink) + `</g>`;
+    const r = go(t, END + 0.3, 0.6), done = press >= 0.995, label = done ? release.button_done : release.button, ls = fitw(label, 84, 720);
+    out += `<g transform="translate(0 ${((1 - r) * 500).toFixed(1)})">` + lastLines.map((l, i) => text(l, 1010, 624 - (lastLines.length - 1 - i) * 82, fitw(l, lastLines.length > 1 ? 76 : 92, 820), L.ink)).join("") + box(1010, 700, 820, 190, 50, L.ink) + `` + (press > 0 ? box(1010, 700, mix(110, 820, press), 190, 50, release.accent) : "") + text(label, 1420 - label.length * ls * M / 2, 824, ls, press > 0.5 ? release.on_accent : L.ground, `font-weight="800"`) + `</g>`;
+    return out;
+  }
+  const saySize = s => { const long = Math.max(...s.split(" ").map(w => w.length)); return Math.round(Math.min(136, 680 / (long * 0.55), s.length > 26 ? 104 : 136)); };
+  </script>
+
+  <audio src="limit-70-cut.mp3" volume="0.34" fade-out="0.8s"/>
+
+  <scene id="notes" duration="12s">
+    <script>
+    emit(`<div class="all" decorative style="background: ${D.ground}"></div><div class="all" decorative style="background: radial-gradient(circle at 70% 50%, ${release.accent}2e 0%, ${release.accent}00 55%)"></div>`);
+    emit(`<h1 until="${A1 - 0.05}s" style="position: absolute; left: 90px; top: 62px; width: 1780px; margin: 0px; font-size: ${Math.min(150, 1740 / (release.opening.length * 0.555))}px; font-weight: 800; letter-spacing: -0.05em; line-height: 1; color: ${D.ink}; animation: gone 0.22s ${A1 - 0.3}s ease-in forwards">${release.opening}</h1>`);
+    </script>
+    <svg class="all" viewBox="0 0 1920 1080"><draw js="show"/></svg>
+    <script>
+    [[release.change1, A1, A2], [release.change2, A2, A3]].forEach(([w, a, b]) => emit(`<div class="all" until="${b + 0.1}s" style="animation: gone 0.22s ${b - 0.12}s ease-in forwards"><h1 class="say" split="words" stagger="0.07s" at="${a + 0.05}s" style="font-size: ${saySize(w)}px; color: ${D.ink}; animation: rise 0.35s both">${w}</h1></div>`));
+    emit(`<sound name="hit" start="0.2s" volume="0.3"/><sound name="whoosh" start="${A1 - 0.3}s" volume="0.3"/><sound name="pop" start="${keyAt(typed.length - 1) + 0.25}s"/><sound name="ding" start="${A2 + 0.35 + quick}s"/><sound name="click" start="${TAP}s"/><sound name="whoosh" start="${TAP + 0.03}s" volume="0.3"/><sound name="click" start="${END + 1.3}s"/><sound name="pop" start="${END + 1.85}s"/>`);
+    for (let i = 0; i < typed.length; i++) emit(`<sound name="tick" start="${keyAt(i).toFixed(2)}s"/>`);
+    </script>
+    <svg class="all" viewBox="0 0 1920 1080" at="7.5s" style="animation: fade 0.03s both">
+      <script>emit(`<clipPath id="sun"><circle cx="${tapx}" cy="${tapy}" r="{2100 * (1 - (1 - clamp((t - ${TAP}) / 0.8, 0, 1)) ^ 3)}"/></clipPath>`);</script>
+      <g clip-path="url(#sun)"><draw js="light"/></g>
+      <draw js="pointer"/>
+    </svg>
+  </scene>
+</film>

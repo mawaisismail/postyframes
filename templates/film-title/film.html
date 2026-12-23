@@ -1,0 +1,74 @@
+<film width="1920" height="1080" fps="30">
+<audio src="ice-and-snow.mp3" volume="0.7" fade-out="1.6s"/>
+<script>
+const FILM = {
+  title:         "The Long Quiet",
+  before_title:  "A film by Ines Varga",
+  after_title:   "Winter 2031",
+
+  letter_font:   "Bricolage Grotesque",
+  letter_colour: "#d9c7ae",
+  light_colour:  "#ffb163",
+  fog_colour:    "#5f7f8c",
+  night_colour:  "#081014",
+  small_words:   "#f3e9da",
+};
+</script>
+<script type="module">
+const F = FILM;
+const long = (s) => [...s].reduce((n, c) => n + (/[iljI.,'!:|]/.test(c) ? 0.28 : /[ tfr]/.test(c) ? 0.36 : /[mwMW]/.test(c) ? 0.86 : /[A-Z]/.test(c) ? 0.64 : 0.55), 0);
+const all = F.title.trim().split(/\s+/);
+let rows = [F.title.trim()];
+if (long(rows[0]) > 8.4 && all.length > 1) {
+  let best = 1e9;
+  for (let i = 1; i < all.length; i++) {
+    const pair = [all.slice(0, i).join(" "), all.slice(i).join(" ")], w = Math.max(...pair.map(long));
+    if (w < best) { best = w; rows = pair; }
+  }
+}
+const size = Math.min(8.6 / Math.max(...rows.map(long)), rows.length > 1 ? 1.35 : 2.1);
+const wide = Math.max(...rows.map(long)) * size, high = size * (0.74 + 0.98 * (rows.length - 1));
+const back = "(0.05 + 0.95*mix(line(t, 0, 5.2), ramp(t, 0, 4.8), 0.7))";
+const lit = "ramp(t, 3.2, 4.4)";
+const letters = rows.map((r, i) => `<text id="row${i + 1}" size="${size.toFixed(3)}" depth="${(size * 0.34).toFixed(3)}" pos="0 ${((rows.length - 1 - i) * size * 0.98).toFixed(3)} 0" color="${F.letter_colour}" metal="1" shine="0.72" font="${F.letter_font}" weight="800">${r}</text>`).join("");
+const ray = (i, at, w, o) => `<g opacity="{${o}*(0.6 + 0.4*sin(t*0.9 + ${i * 1.7}))*(0.5 + 0.5*${lit})}" transform="rotate({${(at - 960) * -0.034} + 1.6*sin(t*0.35 + ${i})} ${at} 520)"><rect x="${at - w / 2}" y="-420" width="${w}" height="1500" fill="url(#shaft)"/></g>`;
+const fog = (name, y, h, o) => `<img src="fog.png" decorative style="position: absolute; left: 0px; top: ${y}px; width: 3300px; object-fit: contain; height: ${h}px; opacity: ${o}; animation: ${name} 9s linear both"/>`;
+emit(`
+<style>
+  film { background: ${F.night_colour}; color: ${F.small_words}; font-family: "${F.letter_font}" }
+  .all { position: absolute; inset: 0px }
+  .word { position: absolute; left: 10%; width: 80%; margin: 0px; text-align: center; line-height: 1; font-weight: 500 }
+  @keyframes far { from { transform: translateX(-900px) } to { transform: translateX(-540px) } }
+  @keyframes near { from { transform: translateX(-120px) } to { transform: translateX(-900px) } }
+  @keyframes low { from { transform: translateX(-1300px) } to { transform: translateX(-280px) } }
+</style>
+<scene id="main" duration="9s" style="padding: 0px">
+  <svg decorative viewBox="0 0 1920 1080" class="all">
+    <defs>
+      <radialGradient id="air"><stop offset="0" stop-color="${F.fog_colour}"/><stop offset="0.5" stop-color="${F.fog_colour}" stop-opacity="0.5"/><stop offset="1" stop-color="${F.fog_colour}" stop-opacity="0"/></radialGradient>
+      <radialGradient id="sun"><stop offset="0" stop-color="${F.light_colour}"/><stop offset="0.3" stop-color="${F.light_colour}" stop-opacity="0.5"/><stop offset="1" stop-color="${F.light_colour}" stop-opacity="0"/></radialGradient>
+      <linearGradient id="shaft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${F.light_colour}" stop-opacity="0"/><stop offset="0.5" stop-color="${F.light_colour}"/><stop offset="1" stop-color="${F.light_colour}" stop-opacity="0"/></linearGradient>
+    </defs>
+    <ellipse cx="960" cy="640" rx="1500" ry="900" fill="url(#air)"/>
+    <ellipse cx="{960 + 420*(1 - ${back})}" cy="520" rx="820" ry="500" fill="url(#sun)" opacity="{0.5 + 0.45*${lit}}"/>
+  </svg>
+  ${fog('far', -120, 1238, 0.4)}
+  <svg decorative viewBox="0 0 1920 1080" class="all" style="filter: blur(24px); mix-blend-mode: screen">${ray(1, 280, 130, 0.3)}${ray(2, 610, 100, 0.36)}${ray(3, 880, 170, 0.4)}${ray(4, 1180, 110, 0.36)}${ray(5, 1560, 150, 0.3)}</svg>
+  <world sky="#121f25" ground="${F.night_colour}" sun="1.5 0.9 -3" sunlight="#5a4a38" fov="32" camera="{${(-0.62 * wide).toFixed(2)}*(1 - ${back})} {0.1 + ${(high * 0.4).toFixed(2)}*${back}} {2.3 + 7.9*${back} - 0.13*t}" look="{${(-0.2 * wide).toFixed(2)}*(1 - ${back})} {${(high * 0.62).toFixed(2)} - ${(high * 0.12).toFixed(2)}*${back}} 0" class="all">
+    ${letters}
+    <light pos="{4*(1 - ${back})} ${(high * 0.7).toFixed(2)} -3.4" color="${F.light_colour}" power="{7 + 6*${lit}}" reach="12"/>
+    <light pos="{-6 + 5.6*line(t, 2.6, 6.4)} ${(high + 1.6).toFixed(2)} 5" color="#fff1dc" power="{1.15*${lit}}" reach="16"/>
+    <light pos="{2 + 4.6*line(t, 3.6, 9)} ${(high * 0.4).toFixed(2)} 4.4" color="${F.light_colour}" power="{0.8*${lit}}" reach="14"/>
+  </world>
+  ${fog('near', 215, 1238, 0.62)}
+  ${fog('low', 480, 1238, 0.7)}
+  <svg decorative viewBox="0 0 1920 1080" class="all">
+    <defs><radialGradient id="edge" cx="0.5" cy="0.5" r="0.75"><stop offset="0.5" stop-color="${F.night_colour}" stop-opacity="0"/><stop offset="1" stop-color="${F.night_colour}" stop-opacity="0.95"/></radialGradient></defs>
+    <rect x="0" y="0" width="1920" height="1080" fill="url(#edge)"/>
+  </svg>
+  <p id="before" class="word" fit="1" at="4.3s" style="top: 14%; height: 6.2%; animation: fade 1.1s soft both">${F.before_title}</p>
+  <p id="after" class="word" fit="1" at="5.3s" style="top: 80%; height: 6.2%; animation: fade 1.1s soft both">${F.after_title}</p>
+  <sound name="swell" start="2.55s" volume="0.22"/>
+</scene>`);
+</script>
+</film>

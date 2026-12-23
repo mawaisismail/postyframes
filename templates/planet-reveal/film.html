@@ -1,0 +1,65 @@
+<film width="1920" height="1080" fps="30">
+<script>
+const FILM = {
+  question:      "Which planet would float?",
+  planet_name:   "Saturn",
+  fact:          "Lighter than water, litre for litre.",
+  channel_name:  "Little Orbit",
+  channel_line:  "Space for curious kids",
+
+  planet_colours: ["#8f6c42", "#d9b27a", "#f3dfb2", "#e2b879", "#b98a55", "#7d5d3d"],
+  rings:          "yes",
+  ring_colour:    "#ecd6b0",
+  air_colour:     "#ffd9a0",
+  sun_colour:     "#fff0d8",
+  word_colour:    "#fff6e6",
+  accent_colour:  "#ffc65c",
+  ocean:          "yes",
+  ocean_colour:   "#0f5a78",
+};
+</script>
+<script>
+const F = FILM, n = F.planet_colours.length;
+const bands = F.planet_colours.map((c, i) => `${c} ${Math.round(i * 100 / (n - 1))}%`).join(", ");
+const back = "ramp(t, 1.7, 4.4)", dip = F.ocean === "yes" ? "ramp(t, 4.7, 6.7)" : "0";
+const cx = `(-0.95 - 0.33*${back} + 0.12*${dip} + 0.015*t)`, cy = `(0.55 + 0.75*${back} - 0.75*${dip})`, cz = `(5.3 + 4.9*${back} - 0.09*t)`, up = `(0.12 + 0.33*${back})`;
+const D = `sqrt(${cy}*${cy} + ${cz}*${cz})`, px = `(960 - 2015*${cx}/${D})`, py = `(540 + 2015*${up}/${D})`, grown = F.rings === "yes" ? "1" : `(1 + 0.4*${back})`, pr = `(2015*1.2*${grown}/sqrt(${D}*${D} - 1.44))`;
+const lines = (words) => words.length > 40 ? 3 : 2;
+const sweep = "ramp(t, -0.6, 3.9)";
+const sx = `(-1.5 - 0.3*${sweep})`, sz = `(-1.75 + 3.3*${sweep})`;
+const glow = (thick, out, soft, strong) => `<svg decorative viewBox="0 0 1920 1080" style="position: absolute; inset: 0px; mix-blend-mode: screen; filter: blur(${soft}px)"><g transform="translate({${px}} {${py}}) rotate(-15)" opacity="{(${strong})*(1 - 0.55*${sweep})*(1 - ${dip})}"><curve u="-1 1" x="-cos(u*1.35 + 0.4)*${pr}*${out}" y="-sin(u*1.35 + 0.4)*${pr}*${out}*0.93" thick="{${pr}*${thick}*max(0, cos(u*1.57))^0.8}" fill="${F.air_colour}"/></g></svg>`;
+emit(`
+<style>
+  film { background: #02030a; color: ${F.word_colour}; font-family: "Bricolage Grotesque" }
+  .big { position: absolute; left: 110px; margin: 0px; font-weight: 800; line-height: 0.98; letter-spacing: -0.02em }
+</style>
+<audio src="infinite-wonder.mp3" volume="0.5" fade-out="1.6s"/>
+<scene id="main" duration="10.6s" style="padding: 0px">
+  <img src="stars.jpg" decorative style="position: absolute; left: -60px; top: -70px; width: 2160px; animation: sky 10.6s linear both"/>
+  <world sun="{${sx}} {0.5 + 1.1*${sweep}} {${sz}}" sunlight="${F.sun_colour}" sky="#121830" ground="#040406" fov="30" camera="{${cx}} {${cy} + ${up}} {${cz}}" look="{${cx}} {${up}} 0" style="position: absolute; inset: 0px">
+    <group id="planet" scale="{${grown}}" pos="0 {${dip}*0.07*sin(t*2.1)} 0" turn="{15 - 3*${dip} + ${dip}*1.6*sin(t*1.7)} 0 {15 + ${dip}*2.2*sin(t*1.3)}">
+      <mesh id="ball" shape="sphere" size="2.4 2.2 2.4" detail="160" turn="0 {-40 + t*9} 0" shine="0.05">
+        <skin width="2048" height="1024">
+          <div style="position: absolute; inset: 0px; background: linear-gradient(180deg, ${bands})"></div>
+          <img src="clouds.png" style="position: absolute; left: 0px; top: 0px; width: 2048px; height: 1024px"/>
+        </skin>
+      </mesh>
+      ${F.rings === "yes" ? `<group turn="90 0 0"><mesh id="rings" shape="cut" size="5.6 5.6 0.01" pos="0 -2.8 0" d="M0 100A100 100 0 1 0 200 100A100 100 0 1 0 0 100ZM44 100A56 56 0 1 1 156 100A56 56 0 1 1 44 100Z" texture="rings.png" color="${F.ring_colour}"/></group>` : ""}
+    </group>
+    ${F.ocean === "yes" ? `<mesh id="ocean" shape="sea" size="60 0 40" length="2.6" pos="0 {-5.2 + 4.68*${dip}} -9" color="${F.ocean_colour}" from="4.5s" opacity="{ramp(t, 4.5, 6.0)}"/>` : ""}
+  </world>
+  ${glow(0.05, 1.0, 14, 0.75)}
+  ${glow(0.012, 0.995, 2, 0.9)}
+  ${F.ocean === "yes" ? `<svg decorative viewBox="0 0 1920 1080" style="position: absolute; inset: 0px; mix-blend-mode: screen"><defs><linearGradient id="mist" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${F.ocean_colour}" stop-opacity="0"/><stop offset="0.75" stop-color="${F.ocean_colour}" stop-opacity="0.75"/><stop offset="1" stop-color="${F.ocean_colour}" stop-opacity="0"/></linearGradient></defs><rect x="0" y="{540 - 2015*${cy}/${cz} - 300}" width="1920" height="400" fill="url(#mist)" opacity="{${dip}}"/></svg>` : ""}
+  <h1 id="question" class="big" fit="${lines(F.question)}" until="2.6s" style="top: 100px; width: 800px; height: 330px">${F.question}</h1>
+  <sound name="swell" start="1.35s" volume="0.25"/>
+  <sound name="whoosh" start="4.8s" volume="0.22"/>
+  <sound name="ding" start="2.7s" volume="0.3"/>
+  <h1 id="planet-name" class="big" fit="1" at="2.65s" until="5s" style="top: 100px; width: 900px; height: 330px; color: ${F.accent_colour}; animation: rise 0.6s soft both">${F.planet_name}</h1>
+  <h1 id="fact" class="big" fit="${lines(F.fact)}" at="5.15s" until="8s" style="top: 100px; width: 1000px; height: 300px; animation: rise 0.5s soft both">${F.fact}</h1>
+  <h1 id="channel" class="big" fit="1" at="8.1s" style="top: 100px; width: 900px; height: 230px; color: ${F.accent_colour}; animation: rise 0.6s soft both">${F.channel_name}</h1>
+  <p id="line" class="big" fit="${lines(F.channel_line) - 1}" at="8.4s" style="top: 330px; width: ${F.channel_line.length > 40 ? 900 : 760}px; height: ${F.channel_line.length > 40 ? 110 : 80}px; font-weight: 600; letter-spacing: -0.01em; animation: rise 0.6s soft both">${F.channel_line}</p>
+  <style>@keyframes sky { from { transform: translate(0px, 0px) } to { transform: translate(-70px, 10px) } }</style>
+</scene>`)
+</script>
+</film>
