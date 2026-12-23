@@ -6343,3 +6343,50 @@ fn a_landing_after_the_end_of_its_scene_is_told() {
     assert!(!check.contains("never seen"), "{check}");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn unsupported_at_rules_give_specific_advice_and_line_numbers() {
+    let d = temp("at-rules");
+    let f = d.join("f.html");
+    let cases = [
+        (
+            "<film width=\"320\" height=\"320\">\n<style>\n@font-face { font-family: A }\n</style>\n<scene duration=\"1s\"><h1>A</h1></scene></film>",
+            "line 3",
+            "@font-face is not supported. Put font files in a \"fonts\" folder beside the film",
+            "one fixed size",
+        ),
+        (
+            "<film width=\"320\" height=\"320\">\n<style>\n@media (max-width:600px){h1{color:red}}\n</style>\n<scene duration=\"1s\"><h1>A</h1></scene></film>",
+            "line 3",
+            "@media is not supported. The film has one fixed size, so write the rule without the wrapper",
+            "fonts",
+        ),
+        (
+            "<film width=\"320\" height=\"320\">\n<style>\n@supports (display:grid){h1{color:red}}\n</style>\n<scene duration=\"1s\"><h1>A</h1></scene></film>",
+            "line 3",
+            "@supports is not supported. The film has one fixed size, so write the rule without the wrapper",
+            "fonts",
+        ),
+        (
+            "<film width=\"320\" height=\"320\">\n<style>\n@import url(x.css);\n</style>\n<scene duration=\"1s\"><h1>A</h1></scene></film>",
+            "line 3",
+            "@import is not supported. Put the CSS into the film's <style>",
+            "fonts",
+        ),
+        (
+            "<film width=\"320\" height=\"320\">\n<style>\nh1 { color: #fff }\n@import url(x.css);\n</style>\n<scene duration=\"1s\"><h1>A</h1></scene></film>",
+            "line 4",
+            "@import is not supported. Put the CSS into the film's <style>",
+            "fonts",
+        ),
+    ];
+    for (html, line, want, forbid) in cases {
+        std::fs::write(&f, html).unwrap();
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert_eq!(code, 1, "{text}");
+        assert!(text.contains(line), "missing {line} in:\n{text}");
+        assert!(text.contains(want), "missing {want} in:\n{text}");
+        assert!(!text.contains(forbid), "unexpected {forbid} in:\n{text}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
