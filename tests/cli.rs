@@ -6429,3 +6429,56 @@ fn pre_and_code_draw_monospace_and_pre_keeps_breaks_and_indent() {
     assert!((width_of("#ci") - width_of("#cm")).abs() <= 1.0, "expected fixed-width <code>:\n{facts}");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn svg_text_outside_the_frame_is_reported_off_screen() {
+    let d = temp("svg-offscreen");
+    let f = d.join("f.html");
+    let film = |x: &str| format!("<film width=\"1080\" height=\"1080\" fps=\"30\"><scene duration=\"4s\" style=\"background:#000\"><svg viewBox=\"0 0 1080 1080\" style=\"position:absolute;left:0;top:0;width:1080px;height:1080px\"><text x=\"{x}\" y=\"700\" font-size=\"200\" fill=\"#fff\">SALE</text></svg></scene></film>");
+    std::fs::write(&f, film("1200")).unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert_eq!(code, 1, "{text}");
+    let off = text.lines().find(|l| l.contains("off-screen")).unwrap_or_else(|| panic!("missing off-screen in:\n{text}"));
+    assert!(off.contains("SALE"), "{off}");
+    assert!(off.contains(" px"), "{off}");
+
+    std::fs::write(&f, film("200")).unwrap();
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(!text.contains("off-screen"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn render_gif_errors_without_ffmpeg_and_refuses_transparent() {
+    let d = temp("gif-errors");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film width=\"120\" height=\"120\" fps=\"30\"><scene duration=\"1s\" style=\"background:#123\"><h1>Hi</h1></scene></film>").unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(["render", f.to_str().unwrap(), "-o", d.join("a.gif").to_str().unwrap()]).env("PATH", d.join("empty")).output().unwrap();
+    let text = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success(), "{text}");
+    assert!(text.contains("ffmpeg") && text.contains("gif"), "{text}");
+
+    std::fs::write(&f, "<film width=\"120\" height=\"120\" fps=\"30\"><style>film { background: transparent }</style><scene duration=\"1s\"><h1>Hi</h1></scene></film>").unwrap();
+    let (code, text) = run(&["render", f.to_str().unwrap(), "-o", d.join("clear.gif").to_str().unwrap()]);
+    assert_ne!(code, 0, "{text}");
+    assert!(text.contains("see-through") && text.contains("webm"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn render_writes_a_gif_with_the_films_size_and_length() {
+    let d = temp("gif-render");
+    let f = d.join("f.html");
+    let out = d.join("a.gif");
+    std::fs::write(&f, "<film width=\"160\" height=\"120\" fps=\"30\"><scene duration=\"1s\" style=\"background:#123\"><h1 style=\"color:#fff\">Hi</h1></scene></film>").unwrap();
+    let (code, text) = run(&["render", f.to_str().unwrap(), "-o", out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let probe = Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=format_name,duration:stream=width,height", "-of", "csv=p=0"]).arg(&out).output().unwrap();
+    assert!(probe.status.success());
+    let info = String::from_utf8_lossy(&probe.stdout);
+    assert!(info.contains("160,120"), "{info}");
+    assert!(info.contains("gif"), "{info}");
+    let dur: f64 = info.lines().last().unwrap_or("").split(',').nth(1).unwrap_or("0").trim().parse().unwrap_or(0.0);
+    assert!((dur - 1.0).abs() < 0.15, "unexpected duration {dur} in:\n{info}");
+    std::fs::remove_dir_all(d).unwrap();
+}
