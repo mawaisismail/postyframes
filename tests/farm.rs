@@ -434,6 +434,11 @@ fn joining_many_films_never_clears_the_pieces_of_the_next_one() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+fn names_in(zip: &[u8]) -> String {
+    let heads = (0..zip.len().saturating_sub(46)).filter(|i| zip[*i..].starts_with(b"PK\x01\x02"));
+    heads.filter_map(|i| zip.get(i + 46..i + 46 + u16::from_le_bytes([zip[i + 28], zip[i + 29]]) as usize)).map(|n| String::from_utf8_lossy(n) + "\n").collect()
+}
+
 #[test]
 fn sources_scripts_marks_and_languages_come_out_the_same_on_other_machines() {
     let d = temp("whole-toolbox");
@@ -469,7 +474,7 @@ fn sources_scripts_marks_and_languages_come_out_the_same_on_other_machines() {
     let pack = d.join("de.pack");
     let (code, text) = run(&["pack", s(&f), "--languages", s(&words), "--language", "de", "-o", s(&pack)]);
     assert_eq!(code, 0, "{text}");
-    let names = Command::new("unzip").args(["-l", s(&pack)]).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap();
+    let names = names_in(&std::fs::read(&pack).unwrap());
     assert!(names.contains("lib.js") && names.contains("bars.json") && !names.contains("facts.json") && !names.contains("words.csv"), "{names}");
     std::fs::rename(&home, d.join("gone")).unwrap();
     let parts: Vec<PathBuf> = (1..=2).map(|k| {

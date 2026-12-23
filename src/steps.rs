@@ -150,14 +150,14 @@ fn call(command: &str, args: &[String]) -> Option<String> {
         "look" | "sheet" | "still" => Some(rest(Call::new("look").with("films", if plain.len() > 1 { format!("[{}]", plain.join(", ")) } else { one(0) }), &["out"])),
         "render" if plain.len() > 1 => {
             let to = flag("out").unwrap_or("out".into());
-            Some(plain.iter().map(|f| rest(Call::new("render").with("film", f.clone()).with("out", format!("{to}/{}.mp4", f.rsplit('/').next().unwrap_or(f).trim_end_matches(".html"))), &["out"])).collect::<Vec<_>>().join(", "))
+            Some(plain.iter().map(|f| rest(Call::new("render").with("film", f.clone()).with("out", format!("{to}/{}.mp4", f.rsplit(std::path::is_separator).next().unwrap_or(f).trim_end_matches(".html"))), &["out"])).collect::<Vec<_>>().join(", "))
         }
         "render" if flag("languages").is_some() => Some(rest(Call::new("render").with("film", one(0)), &[])),
         "stale" | "refresh" => Some(rest(Call::new(if command == "stale" { "stale" } else { "refresh" }).with("folder", one(0)), &[])),
         "render" => {
             let c = Call::new("render").with("film", one(0));
             Some(rest(match flag("out") {
-                Some(o) if !o.contains('.') => c.with("out", format!("{o}/{}.mp4", one(0).rsplit('/').next().unwrap_or("film").trim_end_matches(".html"))),
+                Some(o) if !o.contains('.') => c.with("out", format!("{o}/{}.mp4", one(0).rsplit(std::path::is_separator).next().unwrap_or("film").trim_end_matches(".html"))),
                 Some(o) => c.with("out", o),
                 None => c,
             }, &["out"]))

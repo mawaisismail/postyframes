@@ -162,7 +162,7 @@ fn pack_up(a: &Args, tasks: &[Task]) -> Result<bool, String> {
 fn every(files: &[String]) -> Result<Vec<String>, String> {
     let mut out = vec![];
     for f in files {
-        let (dir, name) = f.rsplit_once('/').map_or((".", f.as_str()), |(d, n)| (if d.is_empty() { "/" } else { d }, n));
+        let (dir, name) = f.rfind(std::path::is_separator).map_or((".", f.as_str()), |i| (&f[..=i], &f[i + 1..]));
         let Some((a, b)) = name.split_once('*').filter(|_| !Path::new(f).exists()) else {
             out.push(f.clone());
             continue;
