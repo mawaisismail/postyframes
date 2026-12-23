@@ -6343,3 +6343,38 @@ fn a_landing_after_the_end_of_its_scene_is_told() {
     assert!(!check.contains("never seen"), "{check}");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn render_gif_errors_without_ffmpeg_and_refuses_transparent() {
+    let d = temp("gif-errors");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film width=\"120\" height=\"120\" fps=\"30\"><scene duration=\"1s\" style=\"background:#123\"><h1>Hi</h1></scene></film>").unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(["render", f.to_str().unwrap(), "-o", d.join("a.gif").to_str().unwrap()]).env("PATH", d.join("empty")).output().unwrap();
+    let text = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success(), "{text}");
+    assert!(text.contains("ffmpeg") && text.contains("gif"), "{text}");
+
+    std::fs::write(&f, "<film width=\"120\" height=\"120\" fps=\"30\"><style>film { background: transparent }</style><scene duration=\"1s\"><h1>Hi</h1></scene></film>").unwrap();
+    let (code, text) = run(&["render", f.to_str().unwrap(), "-o", d.join("clear.gif").to_str().unwrap()]);
+    assert_ne!(code, 0, "{text}");
+    assert!(text.contains("see-through") && text.contains("webm"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn render_writes_a_gif_with_the_films_size_and_length() {
+    let d = temp("gif-render");
+    let f = d.join("f.html");
+    let out = d.join("a.gif");
+    std::fs::write(&f, "<film width=\"160\" height=\"120\" fps=\"30\"><scene duration=\"1s\" style=\"background:#123\"><h1 style=\"color:#fff\">Hi</h1></scene></film>").unwrap();
+    let (code, text) = run(&["render", f.to_str().unwrap(), "-o", out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let probe = Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=format_name,duration:stream=width,height", "-of", "csv=p=0"]).arg(&out).output().unwrap();
+    assert!(probe.status.success());
+    let info = String::from_utf8_lossy(&probe.stdout);
+    assert!(info.contains("160,120"), "{info}");
+    assert!(info.contains("gif"), "{info}");
+    let dur: f64 = info.lines().last().unwrap_or("").split(',').nth(1).unwrap_or("0").trim().parse().unwrap_or(0.0);
+    assert!((dur - 1.0).abs() < 0.15, "unexpected duration {dur} in:\n{info}");
+    std::fs::remove_dir_all(d).unwrap();
+}

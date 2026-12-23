@@ -360,13 +360,21 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let title = out.display().to_string();
     crate::beat::now(format!("finding what has to be drawn for {title}"));
     let kind = out.extension().map_or(String::new(), |e| e.to_string_lossy().to_ascii_lowercase());
+    let gif = kind == "gif";
     let kind = match kind.as_str() {
         "mp4" | "webm" | "mov" => kind.as_str(),
-        _ => return Err(format!("{} must end in .mp4, or in .webm or .mov for a see-through video", out.display())),
+        "gif" => "mp4",
+        _ => return Err(format!("{} must end in .mp4, .gif, or in .webm or .mov for a see-through video", out.display())),
     };
     crate::film::free(out)?;
+    if film.clear && gif {
+        return Err("this film has a see-through background, and .gif here can't hold that. Use -o film.webm for the web, or -o film.mov for video editors".into());
+    }
     if film.clear && kind == "mp4" {
         return Err("this film has a see-through background, and .mp4 can't hold that. Use -o film.webm for the web, or -o film.mov for video editors".into());
+    }
+    if gif && Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_err() {
+        return Err("ffmpeg was not found. Making a .gif needs ffmpeg".into());
     }
     let (own, saved) = coder(kind)?;
     let fps = film.fps as usize;
@@ -588,10 +596,14 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let caught = caught.into_inner().unwrap_or_default();
     let looks = spots.iter().map(|&(i, k)| ((i * fps + k) as f64 / fps as f64, caught.get(&source(i, k)).map_or_else(|| Look::Kept(plan[i].1.clone(), k), |x| Look::Drawn(x.clone())))).collect();
     let done = Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), looks };
-    let ending = out.extension().map_or("mp4".into(), |e| e.to_string_lossy().to_string());
+    let ending = if gif { "gif".into() } else { out.extension().map_or("mp4".into(), |e| e.to_string_lossy().to_string()) };
     let fresh = out.with_file_name(format!(".{}-{}.{ending}", out.file_stem().map_or("film".into(), |s| s.to_string_lossy().to_string()), std::process::id()));
+    let mp4 = gif.then(|| cache.join(format!("gif-{}.mp4", std::process::id())));
     let failed = |e: String| {
         let _ = fs::remove_file(&fresh);
+        if let Some(m) = &mp4 {
+            let _ = fs::remove_file(m);
+        }
         format!("could not write {}: {e}", out.display())
     };
     let mut used: HashSet<PathBuf> = plan.iter().map(|p| p.1.clone()).collect();
@@ -606,12 +618,24 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         }
         Ok(())
     };
+    let finish_gif = |src: &Path| -> Result<(), String> {
+        let ok = ffmpeg(&["-y", "-i"]).arg(src).args(["-vf", "fps=15,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse", "-loop", "0"]).arg(&fresh).status().map_err(|e| e.to_string())?.success();
+        let _ = fs::remove_file(src);
+        if !ok {
+            return Err(failed("could not make the .gif with ffmpeg".into()));
+        }
+        Ok(())
+    };
     if own.is_some() {
-        let mut file = std::io::BufWriter::new(fs::File::create(&fresh).map_err(|e| failed(e.to_string()))?);
+        let target = mp4.as_deref().unwrap_or(&fresh);
+        let mut file = std::io::BufWriter::new(fs::File::create(target).map_err(|e| failed(e.to_string()))?);
         crate::h264::mp4(plan.len(), &|i| fs::read(&plan[i].1).map_err(|e| e.to_string()), (film.w as u32, film.h as u32, film.fps), &mut file).map_err(&failed)?;
         drop(file);
+        if let Some(m) = &mp4 {
+            finish_gif(m)?;
+        }
         end(&used)?;
-        if !film.cues.is_empty() {
+        if !film.cues.is_empty() && !gif {
             eprintln!("warning: the film's sound was left out. Mixing sound needs ffmpeg; the picture was written with Cisco's OpenH264 encoder");
         }
         return Ok(done);
@@ -619,17 +643,21 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let list = cache.join(format!("list-{}.txt", std::process::id()));
     let names: String = plan.iter().filter_map(|p| p.1.file_name()).map(|n| format!("file '{}'\n", n.to_string_lossy())).collect();
     fs::write(&list, names).map_err(|e| e.to_string())?;
-    let sound = if film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, total as f64 / film.fps as f64, cache)?) };
+    let sound = if gif || film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, total as f64 / film.fps as f64, cache)?) };
     used.extend(sound.clone());
     let (list_name, sound_name) = (list.to_string_lossy().to_string(), sound.map(|s| s.to_string_lossy().to_string()));
     let mut join = vec!["-f", "concat", "-safe", "0", "-i", &list_name];
     if let Some(s) = &sound_name {
         join.extend(["-i", s, "-map", "0:v", "-map", "1:a"]);
     }
-    let ok = ffmpeg(&join).args(["-c:v", "copy", "-c:a", if kind == "webm" { "libopus" } else { "copy" }]).args(if kind == "webm" { &["-b:a", "160k"][..] } else { &["-movflags", "+faststart"][..] }).arg(&fresh).status().map_err(|e| e.to_string())?.success();
+    let target = mp4.as_deref().unwrap_or(&fresh);
+    let ok = ffmpeg(&join).args(["-c:v", "copy", "-c:a", if kind == "webm" { "libopus" } else { "copy" }]).args(if kind == "webm" { &["-b:a", "160k"][..] } else { &["-movflags", "+faststart"][..] }).arg(target).status().map_err(|e| e.to_string())?.success();
     let _ = fs::remove_file(&list);
     if !ok {
         return Err(failed("is the disk full?".into()));
+    }
+    if let Some(m) = &mp4 {
+        finish_gif(m)?;
     }
     end(&used)?;
     Ok(done)
