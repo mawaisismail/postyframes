@@ -155,6 +155,7 @@ fn plain(text: &str) -> Vec<(char, usize, usize)> {
 }
 
 pub fn places(text: &str, phrase: &str) -> Vec<(usize, usize)> {
+    let source = text;
     let (text, want) = (plain(text), plain(phrase));
     if want.is_empty() || want.len() > text.len() {
         return vec![];
@@ -164,7 +165,9 @@ pub fn places(text: &str, phrase: &str) -> Vec<(usize, usize)> {
         let edge = |a: Option<&(char, usize, usize)>, b: char| a.is_none_or(|a| !(a.0.is_alphanumeric() && b.is_alphanumeric()));
         edge(i.checked_sub(1).and_then(|k| text.get(k)), want[0].0) && edge(text.get(i + want.len()), want[want.len() - 1].0)
     };
-    let whole: Vec<usize> = hits.iter().copied().filter(|i| word(*i)).collect();
+    let starts = if want.iter().any(|w| crate::lang::close_script(w.0)) { crate::lang::starts(source) } else { vec![] };
+    let begins = |k: usize| text.get(k).is_none_or(|x| starts.binary_search(&x.1).is_ok() || !x.0.is_alphanumeric() && !crate::lang::mark_of(x.0));
+    let whole: Vec<usize> = hits.iter().copied().filter(|i| if starts.is_empty() { word(*i) } else { begins(*i) && begins(i + want.len()) }).collect();
     let pick = if whole.is_empty() { hits } else { whole };
     pick.into_iter().map(|i| (text[i].1, text[i + want.len() - 1].2)).collect()
 }

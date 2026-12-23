@@ -1,9 +1,10 @@
 const TEXT: &str = include_str!("../GUIDE.md");
 pub const PAGE: usize = 17_500;
 const FIRST: [&str; 5] = ["# How to write a PostyFrames film", "## The way to work", "## Sizes", "## Parts", "## Good films"];
-const APART: [(&str, &[&str]); 7] = [
+const APART: [(&str, &[&str]); 8] = [
     ("3d", &["## 3D worlds"]),
     ("falls", &["## Things that fall"]),
+    ("causes", &["## Causes and promises"]),
     ("marks", &["## Marks: point at a word, a row or a thing"]),
     ("js", &["## JavaScript", "## JavaScript libraries"]),
     ("sound", &["## Sound"]),
@@ -113,7 +114,7 @@ pub fn guide(asked: &[String]) -> Result<String, String> {
     let end = match pages.get(at) {
         Some(next) if topics(next).is_empty() => format!("Part {at} of {} ends here. Next: {}", pages.len(), call(name, at + 1)),
         Some(next) => format!("Part {at} of {} ends here. Next, before you write: {} ({})", pages.len(), call(name, at + 1), topics(next)),
-        None if name.is_empty() => format!("The guide ends here. Only when the film needs it: {} (a <world>), {} (things that fall, bounce, stack), {} (rings, arrows, labels), {} (scripts, formulas that draw, libraries), {} (voice, music, captions), {} (many versions, languages, values from files), {} (several computers)", call("3d", 1), call("falls", 1), call("marks", 1), call("js", 1), call("sound", 1), call("data", 1), call("machines", 1)),
+        None if name.is_empty() => format!("The guide ends here. Only when the film needs it: {} (a <world>), {} (things that fall, bounce, stack), {} (one thing sets off the next, promises), {} (rings, arrows, labels), {} (scripts, formulas that draw, libraries), {} (voice, music, captions), {} (many versions, languages, values from files), {} (several computers)", call("3d", 1), call("falls", 1), call("causes", 1), call("marks", 1), call("js", 1), call("sound", 1), call("data", 1), call("machines", 1)),
         None => format!("This chapter ends here. Next: write the film, then `postyframes look film.html`. The main text is {}", call("", 1)),
     };
     Ok(format!("{body}\n\n{end}\n"))

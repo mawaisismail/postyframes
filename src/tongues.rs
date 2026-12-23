@@ -1,7 +1,7 @@
 use crate::{
     check,
     film::{self, Film, Kind, Problem},
-    lang::{HEARD, PACKED, SEEN, base, close_script, right_to_left},
+    lang::{HEARD, PACKED, SEEN, base, close_script, right_to_left, time},
     stale::{self, Spot, Way},
     truth,
 };
@@ -72,19 +72,6 @@ pub fn column(file: &str, lang: &str) -> Result<Pairs, String> {
 
 pub fn count(text: &str) -> usize {
     text.replace("<br>", " ").chars().filter(|c| !matches!(*c as u32, 0x0300..=0x036f | 0x0591..=0x05c7 | 0x064b..=0x065f | 0x0e31 | 0x0e34..=0x0e3a | 0x0e47..=0x0e4e | 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x2069 | 0xfe00..=0xfe0f)).count()
-}
-
-pub fn time(lang: &str, text: &str) -> f64 {
-    let text = text.replace("<br>", " ");
-    let letters = text.chars().filter(|c| c.is_alphanumeric()).count() as f64;
-    let words = text.split_whitespace().count() as f64;
-    0.35 + match base(lang).as_str() {
-        "zh" => letters * 0.12,
-        "ja" => letters * 0.13,
-        "ko" => letters * 0.09,
-        "th" | "lo" | "km" | "my" => letters * 0.055,
-        _ => (words * 0.21).max(letters * 0.045),
-    }
 }
 
 fn sample(lang: &str, own: &str) -> Vec<String> {
@@ -493,6 +480,7 @@ pub fn stills(file: &str, words_file: &str, only: Option<&str>, size: Option<(u3
     for (i, p) in all.iter().enumerate() {
         image::imageops::replace(&mut page, *p, (8 + (i % columns) as u32 * w) as i64, (8 + (i / columns) as u32 * h) as i64);
     }
+    crate::film::free(out)?;
     image::DynamicImage::ImageRgba8(page).to_rgb8().save(out).map_err(|e| format!("can't write {out}: {e}"))?;
     println!("{out}  {}: {}", if across > 1 { "one language in each row" } else { "left to right, then down" }, which.join(", "));
     Ok(true)

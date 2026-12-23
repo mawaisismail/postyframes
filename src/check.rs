@@ -582,7 +582,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                     if !s.names[*i].1 {
                         continue;
                     }
-                    let share = area(*seen) / area(*full).max(1.0);
+                    let share = crate::tell::share(*full, *seen, w, h);
                     if share > 0.2 && share < 0.9 && area(*full) < w * h * 1.5 {
                         let e = cut3d.entry(((f.scene, f.node), *i)).or_insert((0, m.t, m.t, 1.0, *full));
                         e.0 += 1;
@@ -814,17 +814,17 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         let Kind::Text(x) = &node(*id).kind else { continue };
         let scene = &film.scenes[id.0];
         let here: Vec<_> = film.said.iter().filter(|s| s.1 >= scene.start - 0.05 && s.1 < scene.start + scene.dur).cloned().collect();
-        if let Some((start, end)) = crate::sound::span(&here, &x.words).filter(|s| x.words.split_whitespace().count() > 1 && *to > s.0 && *to < s.1 - 0.15) {
+        if let Some((start, end)) = crate::sound::span(&here, &x.words).filter(|s| crate::lang::starts(&x.words).len() > 1 && *to > s.0 && *to < s.1 - 0.15) {
             out.push(Problem { error: false, code: "voice-short", text: format!("{} is gone at {to:.1} s, but the voice says these words from {start:.1} to {end:.1} s. Keep it {:.1} s longer, or say less", node(*id).label, end - to), place: place.clone(), time: Some((*to, end)) });
         }
         if node(*id).quiet {
             continue;
         }
         let words = x.words.split_whitespace().count();
-        let need = 0.35 + words as f64 * 0.21;
+        let need = if crate::lang::foreign(&film.lang, &x.words) { crate::lang::time(&film.lang, &x.words) } else { 0.35 + words as f64 * 0.21 };
         let caption = node(*id).parents.iter().any(|p| film.scenes[id.0].nodes[*p].label == ".pf-caps");
         if to - from + 1e-6 < need && !caption {
-            let text = format!("{} has {words} words but is readable for only {:.1} s. It needs about {need:.1} s", name(*id), to - from);
+            let text = format!("{} has {} but is readable for only {:.1} s. It needs about {need:.1} s", name(*id), if crate::lang::foreign("", &x.words) { crate::lang::size(&x.words) } else { format!("{words} words") }, to - from);
             out.push(Problem { error: false, code: "too-fast", text, place: place.clone(), time: Some((*from, *to)) });
         }
         let least = if words > 1 && x.words.chars().any(char::is_lowercase) && to - from < film.dur * 0.9 && !caption { 0.043 } else { 0.033 };
@@ -833,6 +833,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
         }
     }
+    out.extend(crate::bounce::check(film));
     for (i, s) in film.scenes.iter().enumerate().skip(1) {
         if s.over <= 0.0 {
             continue;

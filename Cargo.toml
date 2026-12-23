@@ -1,6 +1,6 @@
 [package]
 name = "postyframes"
-version = "0.9.27"
+version = "0.9.28"
 edition = "2024"
 description = "A video engine that AI agents can question. Web style code in, film facts and video out. By Inposty."
 license = "Apache-2.0"
@@ -18,6 +18,7 @@ path = "src/main.rs"
 
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 parley = { version = "0.14", features = ["complex-scripts"] }
 rayon = "1.12.0"
 scraper = "0.29"
@@ -27,6 +28,7 @@ glifo = "0.6"
 skrifa = "0.50"
 velato = { version = "0.13", default-features = false }
 vello_cpu = "0.5"
+fearless_simd = "1.3"
 ego-tree = "0.11.1"
 earcutr = "0.5.0"
 gltf = { version = "1.4", default-features = false, features = ["import", "utils", "names"] }

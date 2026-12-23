@@ -517,12 +517,6 @@ pub fn shrink(bytes: usize) {
     }
 }
 
-#[cfg(test)]
-pub fn forget() {
-    SCALED.lock().unwrap().clear();
-    BASES.lock().unwrap().clear();
-}
-
 fn trim(l: &mut Kept) {
     while l.len() > 1 && l.iter().map(|x| x.2.data().len() * 4).sum::<usize>() > room() {
         l.pop_front();
@@ -544,6 +538,15 @@ pub fn scaled(src: &Pixmap, look: (u64, usize), m: &Affine, seen: Rect) -> Optio
     let made = Arc::new(resize(src, [c[0], c[3], c[4], c[5]], at));
     keep(key, at, made.clone());
     Some((made, Point::new(at[0] as f64, at[1] as f64)))
+}
+
+pub fn forget() {
+    if let Ok(mut l) = BASES.lock() {
+        l.clear();
+    }
+    if let Ok(mut l) = SCALED.lock() {
+        l.clear();
+    }
 }
 
 fn shape(op: &Op) -> Option<u64> {

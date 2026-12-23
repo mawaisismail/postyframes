@@ -1,13 +1,14 @@
-use crate::{draw, film::{Enter, Film, Kind}};
-use vello_cpu::kurbo::Rect;
+use crate::{draw::{self, Op, Shape2}, film::{Enter, Film, Kind}};
+use vello_cpu::kurbo::{PathEl, Point, Rect};
+use rayon::prelude::*;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
-struct Seen {
-    t: f64,
-    r: Rect,
-    o: f64,
-    turn: f64,
+pub struct Seen {
+    pub t: f64,
+    pub r: Rect,
+    pub o: f64,
+    pub turn: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -57,8 +58,76 @@ fn path(film: &Film, (scene, node, key): (usize, usize, i64)) -> String {
     format!(" {} ", out.join(" "))
 }
 
+pub type Key = (usize, usize, i64);
+
+fn titled(film: &Film, (scene, node, key): Key, apart: bool) -> String {
+    let n = &film.scenes[scene].nodes[node];
+    match &n.kind {
+        Kind::Drawing(d) if !d.photo => {
+            let word = d.pieces.iter().enumerate().find(|(i, p)| p.word.is_some() && p.groups.last().map_or(-(*i as i64) - 1, |g| *g as i64) == key).and_then(|p| p.1.word.as_ref()).map_or(String::new(), |w| format!(" \"{}\"", w.0));
+            let name = if key >= 0 { d.groups[key as usize].name.clone() } else {
+                let p = (-key - 1) as usize;
+                d.named.iter().find(|n| n.1 == (p..p + 1)).map_or("shape".to_string(), |n| n.0.clone())
+            };
+            format!("{} › {name}{word}", n.label)
+        }
+        Kind::Text(x) if x.split && apart => format!("{}, letter by letter", n.label),
+        _ => n.label.clone(),
+    }
+}
+
+fn placed(film: &Film, shot: &draw::Shot, t: f64) -> Vec<(Key, Seen)> {
+    let mut out = vec![];
+    for f in &shot.facts {
+        let n = &film.scenes[f.scene].nodes[f.node];
+        match &n.kind {
+            Kind::Drawing(d) if !d.photo => {
+                let mut here: BTreeMap<i64, (Rect, f64, f64)> = BTreeMap::new();
+                for (i, r, o, turn) in &f.parts {
+                    let key = d.pieces[*i].groups.last().map_or(-(*i as i64) - 1, |g| d.groups[*g].twin.unwrap_or(*g) as i64);
+                    here.entry(key).and_modify(|e| *e = (e.0.union(*r), e.1.max(*o), e.2)).or_insert((*r, *o, *turn));
+                }
+                out.extend(here.into_iter().map(|(key, (r, o, turn))| ((f.scene, f.node, key), Seen { t, r, o, turn })));
+            }
+            Kind::Box if n.moves.is_empty() && n.flight.is_none() && n.track.is_none() && n.acts.is_none() => {}
+            _ if f.opacity <= 0.02 => {}
+            _ => {
+                let apart = matches!(&n.kind, Kind::Text(x) if x.split) && f.ink.len() > 1;
+                let r = if apart { f.ink[0] } else { f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(f.rect) };
+                out.push(((f.scene, f.node, 0), Seen { t, r, o: f.opacity, turn: f.turn }));
+            }
+        }
+    }
+    out
+}
+
 fn span(a: f64, b: f64) -> String {
     format!("{a:5.2}–{b:.2}s")
+}
+
+pub type Track = (Key, String, Vec<Seen>);
+
+pub fn tracks(film: &Film, step: f64, from: f64, to: f64, only: Option<&std::collections::BTreeSet<Key>>) -> Vec<Track> {
+    let n = ((to - from) / step).ceil() as usize;
+    draw::TELL.store(true, std::sync::atomic::Ordering::Relaxed);
+    let seen: Vec<Vec<(Key, bool, Seen)>> = (0..n).into_par_iter().map(|k| {
+        let t = (from + k as f64 * step).min(film.dur - 0.001);
+        let shot = draw::shot(film, t);
+        let root: Vec<Option<Rect>> = film.scenes.iter().enumerate().map(|(i, _)| shot.facts.iter().find(|f| f.scene == i && f.node == 0).map(|f| f.rect)).collect();
+        placed(film, &shot, t).into_iter().filter(|p| only.is_none_or(|o| o.contains(&p.0))).map(|(key, mut s)| {
+            if let Some(r) = root[key.0].filter(|r| r.width() > 1.0 && r.height() > 1.0) {
+                let (kx, ky) = (film.w as f64 / r.width(), film.h as f64 / r.height());
+                s.r = Rect::new((s.r.x0 - r.x0) * kx, (s.r.y0 - r.y0) * ky, (s.r.x1 - r.x0) * kx, (s.r.y1 - r.y0) * ky);
+            }
+            (key, shot.facts.iter().any(|f| (f.scene, f.node) == (key.0, key.1) && f.ink.len() > 1), s)
+        }).collect()
+    }).collect();
+    draw::TELL.store(false, std::sync::atomic::Ordering::Relaxed);
+    let mut all: BTreeMap<Key, (String, Vec<Seen>)> = BTreeMap::new();
+    for (key, apart, s) in seen.into_iter().flatten() {
+        all.entry(key).or_insert_with(|| (titled(film, key, apart), vec![])).1.push(s);
+    }
+    all.into_iter().map(|(k, (w, s))| (k, w, s)).collect()
 }
 
 fn way(dx: f64, dy: f64) -> String {
@@ -79,6 +148,14 @@ thread_local! {
 
 type Stage = BTreeMap<(usize, usize, usize), Vec<(f64, Rect, Rect)>>;
 type Said = Vec<(f64, String, Vec<Rect>)>;
+
+pub fn share(full: Rect, seen: Rect, w: f64, h: f64) -> f64 {
+    let c = full.center();
+    if full.area() < 1.0 {
+        return f64::from(c.x >= 0.0 && c.y >= 0.0 && c.x <= w && c.y <= h);
+    }
+    seen.width().max(0.0) * seen.height().max(0.0) / full.area()
+}
 
 fn stage(film: &Film, props: &Stage, said: &Said, step: f64) -> String {
     let (w, h) = (film.w as f64, film.h as f64);
@@ -101,7 +178,7 @@ fn stage(film: &Film, props: &Stage, said: &Said, step: f64) -> String {
             continue;
         }
         let state = |x: &(f64, Rect, Rect)| {
-            let share = x.2.width().max(0.0) * x.2.height().max(0.0) / x.1.area().max(1.0);
+            let share = share(x.1, x.2, w, h);
             if share > 0.95 { 0u8 } else if share > 0.02 { 1 } else { 2 }
         };
         let mut runs: Vec<(u8, usize, usize)> = vec![];
@@ -225,6 +302,96 @@ pub fn events(film: &Film) -> Vec<Event> {
     out
 }
 
+fn outline(op: &Op) -> Option<(bool, Vec<Point>)> {
+    let (clip, path, at) = match op {
+        Op::Clip(p, t) | Op::Blend(_, _, p, t) => (true, p, *t),
+        Op::Draw(Shape2::Path(p) | Shape2::Even(p) | Shape2::Pen(p, _) | Shape2::Line(p, ..), _, t, a) if *a > 0.02 => (false, p, *t),
+        _ => return None,
+    };
+    let spot = |e: &PathEl| match e {
+        PathEl::MoveTo(p) | PathEl::LineTo(p) | PathEl::QuadTo(_, p) | PathEl::CurveTo(_, _, p) => Some(at * *p),
+        PathEl::ClosePath => None,
+    };
+    Some((clip, path.elements().iter().filter_map(spot).collect()))
+}
+
+fn apart(a: &[Point], b: &[Point], frame: Rect) -> f64 {
+    let hold = |p: &Point| Point::new(p.x.clamp(frame.x0, frame.x1), p.y.clamp(frame.y0, frame.y1));
+    if a.len() == b.len() {
+        return a.iter().zip(b).map(|(a, b)| hold(a).distance(hold(b))).fold(0.0, f64::max);
+    }
+    let round = |v: &[Point]| v.iter().map(hold).fold(None, |r: Option<Rect>, p| Some(r.map_or(Rect::from_points(p, p), |r| r.union_pt(p))));
+    match (round(a), round(b)) {
+        (Some(a), Some(b)) => [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1].iter().fold(0.0, |m, v| v.abs().max(m)),
+        _ => 0.0,
+    }
+}
+
+fn hushed(film: &Film, step: f64, count: usize, busy: &mut [bool]) -> Vec<Line> {
+    let least = (film.w as f64).min(film.h as f64) * 0.0016;
+    let (w, h) = (film.w as usize, film.h as usize);
+    let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
+    let when = |k: usize| (k as f64 * step).min(film.dur - 0.001);
+    let mut found: BTreeMap<(String, &'static str), Vec<usize>> = BTreeMap::new();
+    let skins: Vec<(usize, f64, Vec<(String, Vec<(f64, f64)>)>)> = film.scenes.iter().enumerate().flat_map(|(i, s)| s.nodes.iter().filter_map(move |n| match &n.kind {
+        Kind::Clip(crate::clip::Clip { spots: Some(p), .. }) => Some((i, s.start, p.world.get().as_ref().as_ref().map_or(vec![], |w| w.skins()))),
+        _ => None,
+    })).collect();
+    for (_, start, all) in &skins {
+        for (who, runs) in all {
+            for k in (0..count).filter(|k| runs.iter().any(|r| when(*k) + step > start + r.0 + 1e-6 && when(*k) < start + r.1 - 1e-6)) {
+                found.entry((who.clone(), "the picture on its skin moves")).or_default().push(k);
+            }
+        }
+    }
+    let mut last: Option<(usize, draw::Shot)> = None;
+    for k in (0..count.saturating_sub(1)).filter(|k| !busy[*k] && !busy[*k + 1]) {
+        let one = match last.take() {
+            Some((i, s)) if i == k => s,
+            _ => draw::shot(film, when(k)),
+        };
+        let two = draw::shot(film, when(k + 1));
+        for f in &one.facts {
+            let Some(g) = two.facts.iter().find(|g| (g.scene, g.node) == (f.scene, f.node)) else { continue };
+            let n = &film.scenes[f.scene].nodes[f.node];
+            match &n.kind {
+                Kind::Clip(crate::clip::Clip { spots: Some(s), .. }) if f.opacity > 0.02 => {
+                    let start = film.scenes[f.scene].start;
+                    let held = s.world.get();
+                    for who in held.as_ref().as_ref().map_or(vec![], |x| x.shift(when(k) - start, when(k + 1) - start, w, h, least)) {
+                        found.entry((who, "moves")).or_default().push(k);
+                    }
+                }
+                Kind::Drawing(_) if f.opacity > 0.02 && f.ops.2 - f.ops.0 == g.ops.2 - g.ops.0 => {
+                    let pairs = one.ops[f.ops.0..f.ops.2].iter().zip(&two.ops[g.ops.0..g.ops.2]);
+                    let far = pairs.filter_map(|(a, b)| Some((outline(a)?, outline(b)?))).filter(|(a, b)| a.0 == b.0 && apart(&a.1, &b.1, frame) > least).map(|x| x.0.0).max();
+                    if let Some(clip) = far {
+                        found.entry((n.label.clone(), if clip { "the edge that cuts it (clip or mask) moves" } else { "its shape changes" })).or_default().push(k);
+                    }
+                }
+                _ => {}
+            }
+        }
+        last = Some((k + 1, two));
+    }
+    let mut out = vec![];
+    for ((who, what), at) in found {
+        let mut runs: Vec<(usize, usize)> = vec![];
+        for k in at {
+            (busy[k], busy[k + 1]) = (true, true);
+            match runs.last_mut() {
+                Some(r) if k - r.1 <= 2 => r.1 = k,
+                _ => runs.push((k, k)),
+            }
+        }
+        for (a, b) in runs.into_iter().filter(|r| r.1 > r.0) {
+            let (from, to) = (when(a), when(b + 1));
+            out.push(Line { from, rest: to, to, who: who.clone(), what: what.into(), fade: false, enter: false, sig: String::new() });
+        }
+    }
+    out
+}
+
 fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
     let side = (film.w as f64).min(film.h as f64);
     let count = (film.dur / step).ceil() as usize;
@@ -253,33 +420,9 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
             if matches!(n.kind, Kind::Text(_)) && f.opacity > 0.4 && !f.ink.is_empty() {
                 said.push((t, n.label.clone(), f.ink.clone()));
             }
-            match &n.kind {
-                Kind::Drawing(d) if !d.photo => {
-                    let mut here: BTreeMap<i64, (Rect, f64, f64)> = BTreeMap::new();
-                    for (i, r, o, turn) in &f.parts {
-                        let key = d.pieces[*i].groups.last().map_or(-(*i as i64) - 1, |g| d.groups[*g].twin.unwrap_or(*g) as i64);
-                        here.entry(key).and_modify(|e| *e = (e.0.union(*r), e.1.max(*o), e.2)).or_insert((*r, *o, *turn));
-                    }
-                    for (key, (r, o, turn)) in here {
-                        let e = all.entry((f.scene, f.node, key)).or_insert_with(|| {
-                            let word = d.pieces.iter().enumerate().find(|(i, p)| p.word.is_some() && p.groups.last().map_or(-(*i as i64) - 1, |g| *g as i64) == key).and_then(|p| p.1.word.as_ref()).map_or(String::new(), |w| format!(" \"{}\"", w.0));
-                            let name = if key >= 0 { d.groups[key as usize].name.clone() } else { "shape".to_string() };
-                            (format!("{} › {name}{word}", n.label), vec![])
-                        });
-                        e.1.push(Seen { t, r, o, turn });
-                    }
-                }
-                Kind::Box if n.moves.is_empty() && n.flight.is_none() && n.track.is_none() && n.acts.is_none() => {}
-                _ => {
-                    if f.opacity <= 0.02 {
-                        continue;
-                    }
-                    let apart = matches!(&n.kind, Kind::Text(x) if x.split) && f.ink.len() > 1;
-                    let r = if apart { f.ink[0] } else { f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(f.rect) };
-                    let who = if apart { format!("{}, letter by letter", n.label) } else { n.label.clone() };
-                    all.entry((f.scene, f.node, 0)).or_insert_with(|| (who, vec![])).1.push(Seen { t, r, o: f.opacity, turn: f.turn });
-                }
-            }
+        }
+        for (key, seen) in placed(film, &shot, t) {
+            all.entry(key).or_insert_with(|| (titled(film, key, shot.facts.iter().any(|f| (f.scene, f.node) == (key.0, key.1) && f.ink.len() > 1)), vec![])).1.push(seen);
         }
     }
     draw::TELL.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -412,10 +555,12 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
             }
         }
     }
+    let quiet = hushed(film, step, count, &mut busy);
     let events = lines.iter().map(|l| Event { from: l.from, rest: l.rest, to: l.to, who: l.who.clone(), what: l.what.clone(), weight: if l.enter || l.who.starts_with("scene ") { 0.0 } else if l.what.starts_with("changes") { 0.12 } else { 0.05 } }).collect();
     let enters = lines.iter().filter(|l| l.enter).count();
     let fades = lines.iter().filter(|l| l.enter && l.fade).count();
     let cuts = lines.iter().filter(|l| l.what.starts_with("appears at once")).count();
+    lines.extend(quiet);
     lines.sort_by(|a, b| a.sig.cmp(&b.sig).then(a.from.total_cmp(&b.from)));
     let mut packed: Vec<Line> = vec![];
     let mut i = 0;
@@ -487,5 +632,5 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
     if enters >= 3 && (fades + cuts) * 2 > enters {
         out += "More than half of the entrances are fades or cuts. Give the main things a movement: motion=\"fall\", \"stamp\", \"settle\", \"gather\", or animation: rise, pop, from-left.\n";
     }
-    (out + &stage(film, &props, &said, step) + &crate::lens::tell(film) + &crate::physics::tell(film), events)
+    (out + &crate::bounce::tell(film) + &stage(film, &props, &said, step) + &crate::lens::tell(film) + &crate::physics::tell(film), events)
 }

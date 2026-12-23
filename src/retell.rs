@@ -159,6 +159,7 @@ pub fn ask(film: &Film, file: &Path, size: Size, out: Option<String>) -> Result<
     let dir = out.map_or_else(|| folder(file), PathBuf::from);
     std::fs::create_dir_all(&dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
     let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
+    (1..=6).try_for_each(|n| crate::film::free(dir.join(format!("{n}.png"))))?;
     (1..=6).for_each(|n| drop(std::fs::remove_file(dir.join(format!("{n}.png")))));
     let pictures = list.par_iter().map(|o| cut(base, o)).collect::<Result<Vec<_>, String>>()?;
     let mut names = vec![];

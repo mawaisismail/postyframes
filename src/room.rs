@@ -205,6 +205,20 @@ unsafe impl GlobalAlloc for Counted {
     }
 }
 
+pub fn relieve() {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+        }
+        unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
+    }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 pub fn used() -> usize {
     LIVE.load(Ordering::Relaxed).max(0) as usize
 }
@@ -345,6 +359,18 @@ pub fn free() -> Option<usize> {
 
 pub fn asked() -> Option<usize> {
     std::env::var("PF_MEMORY").ok()?.trim().parse::<usize>().ok().filter(|m| *m > 0).map(|m| m * MB)
+}
+
+#[cfg(target_os = "macos")]
+pub fn whole() -> usize {
+    let (mut size, mut wide) = (0u64, 8usize);
+    let got = unsafe { libc::sysctlbyname(c"hw.memsize".as_ptr(), (&raw mut size).cast(), &mut wide, std::ptr::null_mut(), 0) };
+    if got == 0 { size as usize } else { 0 }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn whole() -> usize {
+    0
 }
 
 pub fn cores(all: usize) -> usize {

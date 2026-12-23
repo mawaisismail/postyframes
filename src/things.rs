@@ -1,5 +1,6 @@
 const ALL: &str = include_str!("../assets/things.txt");
 const SOLID: &str = include_str!("../assets/solids.txt");
+const PAIRED: [&str; 15] = ["traffic-light", "diamond-ring", "printing-press", "marble-run", "food-truck", "paint-tin", "brick-oven", "price-tag", "barber-pole", "menu-board", "pottery-wheel", "bird-feeder", "ice-lolly", "sewing-machine", "t-shirt"];
 const USUAL: [&str; 4] = ["#e4572e", "#f5b841", "#fff4e0", "#2a1c14"];
 
 pub fn all() -> Vec<(&'static str, &'static str, &'static str)> {
@@ -56,7 +57,7 @@ pub fn seen(text: &str) -> Vec<(bool, Solid)> {
             let place = if all.len() == parts.len() {
                 (0, all.into_iter().min()?)
             } else {
-                let last = parts.last().filter(|_| (parts[0] != "chess" || game) && s.name != "drinking-glass").and_then(|p| at(p));
+                let last = parts.last().filter(|_| (parts[0] != "chess" || game) && s.name != "drinking-glass" && !PAIRED.contains(&s.name)).and_then(|p| at(p));
                 match last {
                     Some(i) => (1, i),
                     None => (2, s.also.split_whitespace().filter(|w| w.len() > 3).filter_map(at).min()?),
@@ -77,6 +78,9 @@ impl Solid {
 
 fn solid(name: &str, attrs: &str, bad: &mut Vec<(String, String)>) -> Result<String, String> {
     let Some(s) = solids().into_iter().find(|s| s.name == name) else {
+        if let Some(tag) = crate::objects::thing(name, attrs) {
+            return Ok(tag);
+        }
         let near: Vec<&str> = find_solids(name).iter().map(|s| s.name).collect();
         return Err(format!("\"{name}\" is not a 3D object of the library. {}`postyframes things 3d` lists all of them", if near.is_empty() { String::new() } else { format!("Close: {}. ", near.join(", ")) }));
     };
@@ -98,9 +102,10 @@ fn solid(name: &str, attrs: &str, bad: &mut Vec<(String, String)>) -> Result<Str
     } else {
         body = body.replace(" id=\"", " data-part=\"");
     }
-    let kept: String = ["id", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound", "avoid"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((["float", "falls", "lands"].contains(k) && attrs.split_whitespace().any(|w| w == *k)).then(|| format!(" {k}")))).collect();
+    let kept: String = ["id", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "made", "tips", "soft", "sound", "avoid"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((["float", "falls", "lands"].contains(k) && attrs.split_whitespace().any(|w| w == *k)).then(|| format!(" {k}")))).collect();
     let body = crate::formula::repeat(&body, &crate::formula::Names::new(), &mut 200_000)?;
-    Ok(format!("<group{kept}>{body}</group>"))
+    let made = crate::stuff::of_thing(name).map_or(String::new(), |m| format!(" data-made=\"{m}\""));
+    Ok(format!("<group{kept}{made}>{body}</group>"))
 }
 
 pub fn list(all: &'static str) -> Vec<(&'static str, &'static str, &'static str)> {
@@ -179,9 +184,9 @@ pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
         }
         let size = value(attrs, "size").and_then(|v| v.trim_end_matches("px").parse::<f64>().ok()).unwrap_or(300.0);
         let (x, y) = (value(attrs, "x").unwrap_or("0"), value(attrs, "y").unwrap_or("0"));
-        let kept: String = ["id", "class", "style", "at", "until", "opacity", "transform", "motion", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((["falls", "lands", "solid"].contains(k) && attrs.split_whitespace().any(|w| w == *k)).then(|| format!(" {k}")))).collect();
+        let kept: String = ["id", "class", "style", "at", "until", "opacity", "transform", "motion", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "made", "tips", "soft", "sound"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((["falls", "lands", "solid"].contains(k) && attrs.split_whitespace().any(|w| w == *k)).then(|| format!(" {k}")))).collect();
         match all().into_iter().find(|t| t.0 == name) {
-            Some((_, _, body)) => out += &format!("<g data-thing=\"{name}\"{kept}><g transform=\"translate({x} {y}) scale({}) translate(-50 -50)\">{}</g></g>", size / 100.0, coloured(&parted(body, value(attrs, "id")), value(attrs, "colors").unwrap_or(""))),
+            Some((_, _, body)) => out += &format!("<g data-thing=\"{name}\"{}{kept}><g transform=\"translate({x} {y}) scale({}) translate(-50 -50)\">{}</g></g>", crate::stuff::of_thing(name).map_or(String::new(), |m| format!(" data-made=\"{m}\"")), size / 100.0, coloured(&parted(body, value(attrs, "id")), value(attrs, "colors").unwrap_or(""))),
             None => {
                 let near = search(name);
                 bad.push(("<thing>".to_string(), format!("\"{name}\" is not in the library. {}`postyframes things` lists all of them", if near.is_empty() { String::new() } else { format!("Close: {}. ", near.join(", ")) })));

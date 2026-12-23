@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub type V = [f64; 3];
 pub type Q = [f64; 4];
@@ -114,7 +115,13 @@ pub struct Hull {
 #[derive(Clone)]
 pub enum Part {
     Ball(V, f64),
-    Hull(Hull),
+    Hull(Arc<Hull>),
+}
+
+impl From<Hull> for Part {
+    fn from(h: Hull) -> Part {
+        Part::Hull(Arc::new(h))
+    }
 }
 
 fn ring_of(pts: &[V], who: &[usize], n: V) -> Vec<usize> {
@@ -318,7 +325,32 @@ impl Part {
     fn moved(&self, by: V) -> Part {
         match self {
             Part::Ball(c, r) => Part::Ball(add(*c, by), *r),
-            Part::Hull(h) => Part::Hull(Hull { pts: h.pts.iter().map(|p| add(*p, by)).collect(), faces: h.faces.iter().map(|f| Face { n: f.n, d: f.d + dot(f.n, by), ring: f.ring.clone() }).collect(), mid: add(h.mid, by) }),
+            Part::Hull(h) => Part::from(Hull { pts: h.pts.iter().map(|p| add(*p, by)).collect(), faces: h.faces.iter().map(|f| Face { n: f.n, d: f.d + dot(f.n, by), ring: f.ring.clone() }).collect(), mid: add(h.mid, by) }),
+        }
+    }
+
+    pub fn holds(&self, other: &Part, slack: f64) -> bool {
+        let pts: Vec<(V, f64)> = match other {
+            Part::Ball(c, r) => vec![(*c, *r)],
+            Part::Hull(h) => h.pts.iter().map(|p| (*p, 0.0)).collect(),
+        };
+        match self {
+            Part::Ball(c, r) => pts.iter().all(|(p, k)| len(sub(*p, *c)) + k < r + slack),
+            Part::Hull(h) => h.faces.iter().all(|f| pts.iter().all(|(p, k)| dot(f.n, sub(*p, h.pts[f.ring[0]])) + k < slack)),
+        }
+    }
+
+    pub fn low(&self, under: f64) -> Vec<V> {
+        match self {
+            Part::Ball(c, r) => vec![sub(*c, [0.0, *r, 0.0])],
+            Part::Hull(h) => h.pts.iter().filter(|p| p[1] <= under).copied().collect(),
+        }
+    }
+
+    pub fn far(&self, q: Q, d: V) -> f64 {
+        match self {
+            Part::Ball(c, r) => dot(rot(q, *c), d) + r,
+            Part::Hull(h) => h.pts.iter().map(|p| dot(rot(q, *p), d)).fold(f64::MIN, f64::max),
         }
     }
 
@@ -351,6 +383,8 @@ pub struct Body {
     pub fixed: bool,
     pub team: usize,
     pub calm: f64,
+    pub steady: bool,
+    pub roll: f64,
 }
 
 impl Body {
@@ -379,13 +413,30 @@ impl Body {
         let s = sub(hi, lo);
         let size = if flat { (s[0] + s[1]) / 2.0 } else { (s[0] + s[1] + s[2]) / 3.0 };
         let parts = parts.iter().map(|p| p.moved(mul(at, -1.0))).collect();
-        Body { parts, rest: at, at, q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], mass: mass * weight, spin, free: 0.0, here: 0.0, asleep: false, grip: 0.55, bounce: 0.25, size, hang: None, drive: None, fixed: false, team: 0, calm: 0.0 }
+        Body { parts, rest: at, at, q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], mass: mass * weight, spin, free: 0.0, here: 0.0, asleep: false, grip: 0.55, bounce: 0.25, size, hang: None, drive: None, fixed: false, team: 0, calm: 0.0, steady: false, roll: 0.025 }
     }
 
     pub fn wall(parts: Vec<Part>, grip: f64, bounce: f64) -> Body {
         let (lo, hi) = parts.iter().map(Part::reach).fold(([f64::MAX; 3], [f64::MIN; 3]), |a, b| ([0, 1, 2].map(|i| a.0[i].min(b.0[i])), [0, 1, 2].map(|i| a.1[i].max(b.1[i]))));
         let size = if parts.is_empty() { 1.0 } else { len(sub(hi, lo)) / 3.0 };
-        Body { parts, rest: [0.0; 3], at: [0.0; 3], q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], mass: 0.0, spin: [[0.0; 3]; 3], free: f64::MAX, here: 0.0, asleep: false, grip, bounce, size, hang: None, drive: None, fixed: true, team: 0, calm: 0.0 }
+        Body { parts, rest: [0.0; 3], at: [0.0; 3], q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], mass: 0.0, spin: [[0.0; 3]; 3], free: f64::MAX, here: 0.0, asleep: false, grip, bounce, size, hang: None, drive: None, fixed: true, team: 0, calm: 0.0, steady: false, roll: 0.025 }
+    }
+
+    pub fn mark(&self, put: &mut dyn FnMut(f64)) {
+        let some = |v: Option<V>| v.map_or([f64::MAX; 3], |v| v);
+        let flags = [self.asleep, self.fixed, self.steady].map(|v| v as u8 as f64);
+        let all = self.rest.into_iter().chain(self.at).chain(self.q).chain(self.v).chain(self.w).chain(some(self.hang)).chain(flags);
+        all.chain([self.mass, self.free, self.here, self.grip, self.bounce, self.size, self.calm, self.roll, self.team as f64, self.parts.len() as f64]).for_each(&mut *put);
+        for p in &self.parts {
+            match p {
+                Part::Ball(c, r) => c.iter().chain([r]).for_each(|v| put(*v)),
+                Part::Hull(h) => h.pts.iter().flatten().for_each(|v| put(*v)),
+            }
+        }
+        for (p, q, on) in self.drive.iter().flatten() {
+            p.iter().chain(q).for_each(|v| put(*v));
+            put(*on as u8 as f64);
+        }
     }
 
     pub fn ball(&self) -> Option<f64> {
@@ -409,7 +460,7 @@ pub struct Touch {
     pub a: usize,
     pub b: usize,
     pub speed: f64,
-    pub up: f64,
+    pub n: V,
 }
 
 pub struct Run {
@@ -782,8 +833,8 @@ fn softness(hertz: f64, damp: f64) -> Soft {
     Soft { rate: w / a1, mass: a2 * a3, push: a3 }
 }
 
-pub fn run(bodies: &[Body], planes: &[Plane], gravity: f64, long: f64, flat: bool) -> Run {
-    let mut all: Vec<Body> = bodies.to_vec();
+pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: bool) -> Run {
+    let mut all: Vec<Body> = bodies;
     let real = all.len();
     all.extend(planes.iter().map(|_| Body::wall(vec![], 0.55, 0.0)));
     let n = all.len();
@@ -803,6 +854,14 @@ pub fn run(bodies: &[Body], planes: &[Plane], gravity: f64, long: f64, flat: boo
     let mut held: Vec<V> = vec![[0.0; 3]; n];
     let hooks: Vec<Option<V>> = all.iter().map(|b| b.hang.map(|h| rot(back(b.q), sub(h, b.at)))).collect();
     let planes_at = |i: usize| &planes[i - real];
+    let mut walled = false;
+    let mut pressed = vec![false; n];
+    let (mut away, mut posed) = (vec![false; real], vec![None::<(V, Q)>; real]);
+    let reach: Vec<f64> = all[..real].iter().map(|b| b.parts.iter().map(|p| match p {
+        Part::Ball(c, r) => len(*c) + r,
+        Part::Hull(h) => h.pts.iter().map(|p| len(*p)).fold(0.0, f64::max),
+    }).fold(0.0, f64::max)).collect();
+    let mut boxes: Vec<(V, V, f64)> = vec![([0.0; 3], [0.0; 3], 0.0); real];
     for step in 0..steps {
         let t = step as f64 * DT;
         let mut changed = false;
@@ -846,18 +905,39 @@ pub fn run(bodies: &[Body], planes: &[Plane], gravity: f64, long: f64, flat: boo
             continue;
         }
         for i in 0..real {
-            if live(&all, i) || all[i].drive.is_some() || (im[i] > 0.0 && step == 0) {
+            if live(&all, i) || (im[i] > 0.0 && step == 0) {
                 shown[i] = all[i].parts.iter().map(|p| show(p, all[i].at, all[i].q)).collect();
             }
             if im[i] > 0.0 {
                 ii[i] = if flat { all[i].spin } else { turned(&all[i].spin, all[i].q) };
             }
         }
-        let boxes: Vec<(V, V, f64)> = (0..real).map(|i| {
+        for i in (0..real).filter(|i| all[*i].drive.is_none()).chain((0..real).filter(|i| all[*i].drive.is_some())) {
+            if walled && all[i].fixed && all[i].drive.is_none() {
+                continue;
+            }
+            if all[i].drive.is_some() {
+                let (at, r) = (all[i].at, reach[i]);
+                let quick = (len(all[i].v) + len(all[i].w) * all[i].size) * DT;
+                let near = (0..real).any(|j| im[j] > 0.0 && there[j] && {
+                    let near = quick + boxes[j].2 + all[i].size.min(all[j].size) * 0.03 + r * 1.0001;
+                    (0..3).all(|k| boxes[j].0[k] <= at[k] + near && boxes[j].1[k] >= at[k] - near)
+                });
+                away[i] = !near;
+                if !near {
+                    boxes[i] = (sub(at, [r; 3]), add(at, [r; 3]), quick);
+                    continue;
+                }
+                if posed[i] != Some((all[i].at, all[i].q)) {
+                    shown[i] = all[i].parts.iter().map(|p| show(p, all[i].at, all[i].q)).collect();
+                    posed[i] = Some((all[i].at, all[i].q));
+                }
+            }
             let (lo, hi) = shown[i].iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(lo, hi), s| ([0, 1, 2].map(|k| lo[k].min(s.lo[k])), [0, 1, 2].map(|k| hi[k].max(s.hi[k]))));
             let quick = (len(all[i].v) + len(all[i].w) * all[i].size) * DT;
-            (lo, hi, quick)
-        }).collect();
+            boxes[i] = (lo, hi, quick);
+        }
+        walled = true;
         let mut order: Vec<usize> = (0..real).filter(|i| there[*i]).collect();
         order.sort_by(|a, b| boxes[*a].0[0].total_cmp(&boxes[*b].0[0]).then(a.cmp(b)));
         let mut fresh: Vec<Contact> = vec![];
@@ -869,7 +949,7 @@ pub fn run(bodies: &[Body], planes: &[Plane], gravity: f64, long: f64, flat: boo
                 if boxes[j].0[0] > boxes[i].1[0] + boxes[i].2 + widest + slack + 0.2 * all[i].size {
                     break;
                 }
-                if im[i] == 0.0 && im[j] == 0.0 || all[i].team > 0 && all[i].team == all[j].team {
+                if away[i] || away[j] || im[i] == 0.0 && im[j] == 0.0 || all[i].team > 0 && all[i].team == all[j].team {
                     continue;
                 }
                 let near = boxes[i].2 + boxes[j].2 + slack;
@@ -986,7 +1066,7 @@ pub fn run(bodies: &[Body], planes: &[Plane], gravity: f64, long: f64, flat: boo
                 all[b].w = add(all[b].w, times(&ii[b], cross(rb, p)));
             }
         };
-        let mut rests = vec![false; n];
+        let mut rests: Vec<bool> = (0..n).map(|i| pressed[i] && all[i].ball().is_some()).collect();
         for c in &fresh {
             if c.pts.iter().any(|p| p.push > 0.0) {
                 (rests[c.key.0 as usize], rests[c.key.2 as usize]) = (true, true);
@@ -998,11 +1078,22 @@ pub fn run(bodies: &[Body], planes: &[Plane], gravity: f64, long: f64, flat: boo
                     continue;
                 }
                 all[i].v[1] -= gravity * H;
-                let slow = if hooks[i].is_some() { 0.35 } else if rests[i] { if all[i].ball().is_some() { 0.55 } else { 1.2 } } else { 0.02 };
+                let slow = if hooks[i].is_some() { 0.35 } else if rests[i] { if all[i].ball().is_some() { 0.0 } else { 1.2 } } else { 0.02 };
                 all[i].w = mul(all[i].w, 1.0 / (1.0 + H * slow));
+                if let (true, Some(r)) = (rests[i], all[i].ball()) {
+                    let less = all[i].roll * gravity / r * (ii[i][2][2] * r * r / im[i] + 1.0) * H;
+                    let quick = len(all[i].w);
+                    all[i].w = if quick <= less { [0.0; 3] } else { mul(all[i].w, 1.0 - less / quick) };
+                }
                 if all[i].calm > 0.0 && t > tame[i] && t < tame[i] + 0.7 {
                     let k = 1.0 / (1.0 + H * all[i].calm);
                     (all[i].v[0], all[i].v[2]) = (all[i].v[0] * k, all[i].v[2] * k);
+                }
+                if all[i].steady && t > tame[i] {
+                    let q = all[i].q;
+                    let s = if q[3] < 0.0 { -2.0 } else { 2.0 };
+                    let pull = mul([q[0], q[1], q[2]], s * 1600.0 * H);
+                    all[i].w = mul(sub(all[i].w, pull), 1.0 / (1.0 + H * 80.0));
                 }
                 if hooks[i].is_some() {
                     all[i].v = mul(all[i].v, 1.0 / (1.0 + H * 0.35));
@@ -1125,10 +1216,17 @@ pub fn run(bodies: &[Body], planes: &[Plane], gravity: f64, long: f64, flat: boo
             let who = (c.key.0 as usize, c.key.2 as usize);
             let new = last.insert(who, step).is_none_or(|l| l + 6 < step);
             let hard = c.pts.iter().map(|p| -p.before).fold(0.0, f64::max);
+            if new && hard > 0.3 {
+                for (i, o) in [who, (who.1, who.0)] {
+                    if all[i].steady && tame[i] < t - 0.3 && (im[o] > 0.0 || driven(&all, o)) {
+                        all[i].steady = false;
+                    }
+                }
+            }
             if new {
                 (tame[who.0], tame[who.1]) = (tame[who.0].min(t), tame[who.1].min(t));
                 let soon = c.pts.iter().filter(|p| p.before < -1e-6).map(|p| (p.gap / -p.before).clamp(0.0, DT)).fold(DT, f64::min);
-                touches.push(Touch { t: t + soon, a: who.0, b: who.1, speed: hard, up: c.n[1] });
+                touches.push(Touch { t: t + soon, a: who.0, b: who.1, speed: hard, n: c.n });
             }
         }
         let mut root: Vec<usize> = (0..n).collect();
@@ -1171,6 +1269,10 @@ pub fn run(bodies: &[Body], planes: &[Plane], gravity: f64, long: f64, flat: boo
             if on[i] && least[top(&mut root, i)] > if all[i].hang.is_some() { 0.6 } else { 0.25 } {
                 (all[i].asleep, all[i].v, all[i].w) = (true, [0.0; 3], [0.0; 3]);
             }
+        }
+        pressed.fill(false);
+        for c in fresh.iter().filter(|c| c.pts.iter().any(|p| p.most > 0.0)) {
+            (pressed[c.key.0 as usize], pressed[c.key.2 as usize]) = (true, true);
         }
         old = fresh;
     }

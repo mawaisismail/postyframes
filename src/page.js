@@ -428,6 +428,7 @@ function parse(s, ns, parent) {
   for (const n of out) n.parentNode = null;
   return out;
 }
+const filled = (el, inside) => VOID.has(el.localName) || el.shut && !inside ? el.raw : `${el.shut ? el.raw.replace(/\/\s*>$/, ">") : el.raw}${inside}</${el.localName}>`;
 const write = (n) => {
   if (n.nodeType === 3) return n.raw ?? words(n._data);
   if (n.nodeType === 8) return "";
@@ -942,7 +943,7 @@ const put = (r, up) => {
   const el = r.el, part = r.gone !== null || r.born > up.born || r.was !== null;
   const inner = () => r.words !== null ? r.words : r.kids.map((k) => put(k, r)).join("");
   let tag = el.localName;
-  if (r.untouched && !r.steps.size && !part && tag !== "canvas" && !r.fixed) { if (el.raw === undefined) return ""; return VOID.has(tag) || el.shut ? el.raw : `${el.raw}${inner()}</${tag}>`; }
+  if (r.untouched && !r.steps.size && !part && tag !== "canvas" && !r.fixed) { if (el.raw === undefined) return ""; return filled(el, inner()); }
   const a = new Map(r.first);
   for (const [k, s] of r.steps) if (k === "style") a.set("data-pf-style", code(s, true)); else a.set(k, `{@${code(s)}}`);
   if (r.steps.size || part || r.live) a.set("data-pf", [r.id, r.born > up.born || r.was !== null ? r.born : "-", r.gone ?? "-", r.was ?? "-"].join(" "));
@@ -1063,7 +1064,8 @@ G.__page = {
       if (n.nodeType !== 1) return n.nodeType === 3 ? n.raw ?? words(n._data) : n.raw ?? "";
       if (n === film) return `${n.raw && !n.touched && !n.restyled ? n.raw : `<film${vary(n).map(([k, v]) => ` ${k}="${quoted(v)}"`).join("")}>`}${head.childNodes.filter((c) => c.localName === "style").map((c) => `<style>${known(c.textContent)}</style>`).join("")}${n.childNodes.map((c) => { if (c.localName === "script") return ""; const s = scenes.find((s) => s.node === c); if (s) return `${s.root ? put(s.root, s.root) : ""}`; if (c.nodeType === 1 && !["style", "audio", "sound", "camera", "voice"].includes(c.localName)) no(`<${c.localName}> put straight into <film>`, "Append it to an element inside a <scene>"); return out(c); }).join("")}</film>`;
       if (n.localName === "script") return "";
-      return `${n.raw ?? `<${n.localName}${vary(n).map(([k, v]) => ` ${k}="${quoted(v)}"`).join("")}>`}${VOID.has(n.localName) || n.shut ? "" : `${n.childNodes.map(out).join("")}</${n.localName}>`}`;
+      if (n.raw !== undefined) return filled(n, n.childNodes.map(out).join(""));
+      return `<${n.localName}${vary(n).map(([k, v]) => ` ${k}="${quoted(v)}"`).join("")}>${VOID.has(n.localName) ? "" : `${n.childNodes.map(out).join("")}</${n.localName}>`}`;
     };
     return holder.childNodes.map(out).join("");
   },

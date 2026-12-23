@@ -524,7 +524,7 @@ fn words_that_change_the_line_never_cross_words_that_stay() {
         assert!(seen > 100_000, "{seen}");
     }
     if std::env::var_os("MARKS_KEEP").is_none() {
-        std::fs::remove_dir_all(d).unwrap();
+        let _ = std::fs::remove_dir_all(d);
     }
 }
 
@@ -539,7 +539,7 @@ fn facts_say_when_a_ring_has_no_room() {
     let (small, large) = (say(18), say(90));
     assert!(small.contains("There is no more room between them"), "{small}");
     assert!(large.contains("its line is") && !large.contains("There is no more room"), "{large}");
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
@@ -556,7 +556,7 @@ fn a_mark_takes_the_thing_not_the_scene_and_its_label_stays_beside_it() {
     write("<mark on=\"#price\" look=\"arrow\" label=\"keeps warm for hours\" size=\"60\" at=\"0.1s\"/>");
     let text = run(&["check", f.to_str().unwrap()]).1;
     assert!(!text.contains("lies on its own target"), "{text}");
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
@@ -585,5 +585,5 @@ fn a_mark_stands_right_on_the_words_of_every_language() {
     std::fs::write(&f, film("<mark on=\"'10 minutes'\" look=\"box\"/>")).unwrap();
     let text = run(&["check", f.to_str().unwrap(), "--languages", words.to_str().unwrap()]).1;
     assert!(text.contains("The words differ in each language"), "{text}");
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }

@@ -12,13 +12,15 @@ pub struct Found {
     pub took: f64,
     pub sheet: Option<(image::RgbaImage, f64)>,
     pub line: String,
+    pub kept: Vec<String>,
+    pub aside: Option<String>,
 }
 
 impl Found {
     pub fn told(&self) -> Vec<Problem> {
         let mut out = check::short(self.list[..self.extra].to_vec());
         out.extend_from_slice(&self.list[self.extra..]);
-        out.sort_by_key(|p| !p.error);
+        out.sort_by_key(|p| (!p.error, !matches!(p.code, "broken" | "expect")));
         out
     }
 }
@@ -63,6 +65,8 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
     crate::clear::BARE.set(false);
     let mut list = whole.list;
     let extra = list.len();
+    let (kept, broken) = crate::expect::answers(film);
+    list.extend(broken);
     let first = || film.scenes.first().map_or(String::new(), |s| s.id.clone());
     let [closing, opening] = crate::read(film).2;
     if let Some((said, at, size)) = opening.filter(|l| film.dur >= 4.0 && l.2 < film.w.min(film.h) as f64 * 0.12) {
@@ -72,11 +76,11 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
         let place = film.scenes.iter().rfind(|s| s.start <= at).map_or(String::new(), |s| s.id.clone());
         list.push(Problem { error: false, code: "small-close", text: format!("the closing words \"{}\" are {size:.0} px. They are the largest words of the close. In well rated films the close is large: about {:.0} px here, or as large as the width allows, on two lines if the name is long", said.chars().take(40).collect::<String>(), film.w.min(film.h) as f64 * 0.2), place, time: Some((at, at)) });
     }
-    let asked = Path::new(file).parent().unwrap_or(Path::new("")).join("brief.md");
-    if let (Ok(text), Some(src)) = (std::fs::read_to_string(&asked), src) {
-        let pick = Path::new(file).file_stem().and_then(|s| s.to_string_lossy().chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().ok());
-        list.extend(brief::problems(film, &crate::note::strip(src), &text, pick));
+    let (asked, aside) = crate::past::brief(film, Path::new(file));
+    if let Some(src) = src.filter(|_| !asked.is_empty()) {
+        list.extend(brief::problems(film, &crate::note::strip(src), &asked, None));
     }
+    list.extend(crate::meant::problems(film, wishes));
     list.extend(crate::wish::problems(film, wishes));
     let took = start.elapsed().as_secs_f64() * 1000.0;
     let fine = !list.iter().any(|p| p.error);
@@ -84,7 +88,7 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
     let mut quiet = vec![];
     if film.dur >= 3.0 {
         if fine || !sheet {
-            let at: Vec<f64> = crate::moments(film).into_iter().map(|t| t.min(film.dur - 0.01)).collect();
+            let at: Vec<f64> = crate::render::moments(film).into_iter().map(|t| t.min(film.dur - 0.01)).collect();
             made = if sheet { crate::page(film, &at).ok() } else { None };
             let fill = made.as_ref().map_or_else(|| {
                 let all = fills(film, &at, old);
@@ -120,10 +124,10 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
         if let Some(low) = spans.iter().map(|s| s.2).reduce(f64::min) {
             let when = spans.iter().take(4).map(|s| if s.1 > s.0 { format!("{:.1}–{:.1} s", s.0, s.1 + 0.25) } else { format!("{:.1} s", s.0) }).collect::<Vec<_>>().join(", ");
             let text = format!("the frame is almost empty at {when}: only {:.0}% of it has something in it. Keep the last thing on screen until the next has arrived, or bring the next in earlier and bigger", low * 100.0);
-            list.push(Problem { error: false, code: "sparse", text, place: first(), time: Some((spans[0].0, spans[spans.len() - 1].1)) });
+            list.push(Problem { error: false, code: "sparse", text, place: film.scenes.iter().rfind(|s| s.start <= spans[0].0 + 0.01).map_or_else(first, |s| s.id.clone()), time: Some((spans[0].0, spans[spans.len() - 1].1)) });
         }
     }
     let (sounds, line) = crate::hear::problems(film);
     list.extend(sounds);
-    Found { list, extra, quiet, moments: whole.moments, reads: whole.reads, fine, took, sheet: made, line }
+    Found { list, extra, quiet, moments: whole.moments, reads: whole.reads, fine, took, sheet: made, line, kept, aside }
 }

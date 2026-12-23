@@ -1094,13 +1094,15 @@ dependencies = [
 
 [[package]]
 name = "postyframes"
-version = "0.9.27"
+version = "0.9.28"
 dependencies = [
  "bzip2-rs",
  "earcutr",
  "ego-tree",
+ "fearless_simd",
  "glifo",
  "gltf",
+ "icu_segmenter",
  "image",
  "libc",
  "openh264",

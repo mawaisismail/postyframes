@@ -19,6 +19,11 @@ fn run(args: &[&str]) -> (i32, String) {
     (o.status.code().unwrap(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
 }
 
+fn alone(args: &[&str]) -> (i32, String) {
+    let o = pf().env("PF_DRAW", "processor").args(args).output().unwrap();
+    (o.status.code().unwrap(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
+}
+
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("postyframes-farm-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -86,7 +91,7 @@ fn a_packed_film_is_drawn_in_parts_that_share_nothing() {
     std::fs::create_dir_all(&home).unwrap();
     let f = film(&home);
     let whole = d.join("whole.mp4");
-    let (code, text) = run(&["render", s(&f), "-o", s(&whole), "--set", "who=Ada"]);
+    let (code, text) = alone(&["render", s(&f), "-o", s(&whole), "--set", "who=Ada"]);
     assert_eq!(code, 0, "{text}");
     let pack = d.join("film.pack");
     let (code, text) = run(&["pack", s(&f), "-o", s(&pack), "--set", "who=Ada"]);
@@ -139,7 +144,7 @@ fn a_packed_film_is_drawn_in_parts_that_share_nothing() {
     assert!(code == 2 && text.contains("the pieces 0-7"), "{text}");
     let (code, text) = run(&["part", s(&parts[0]), "--part", "1/2"]);
     assert!(code == 2 && text.contains("is not a pack"), "{text}");
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
@@ -164,7 +169,7 @@ fn a_pack_never_writes_outside_its_folder() {
     z.finish().unwrap();
     let (code, text) = run(&["part", s(&f), "--part", "1/1"]);
     assert!(code == 2 && text.contains("made by postyframes 0.1.0") && text.contains("same version"), "{text}");
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
@@ -184,7 +189,7 @@ fn machines_draw_a_film_together_even_when_one_dies() {
     };
     let (one, two) = (copy("one", &f), copy("two", &f));
     let (x, y) = (d.join("x.mp4"), d.join("y.mp4"));
-    assert_eq!(run(&["render", s(&one), "-o", s(&x)]).0, 0);
+    assert_eq!(alone(&["render", s(&one), "-o", s(&x)]).0, 0);
     let on = format!("{},{}", a.1, b.1);
     let (code, text) = run(&["machines", &on]);
     assert!(code == 0 && text.matches("ready: postyframes").count() == 2, "{text}");
@@ -196,7 +201,7 @@ fn machines_draw_a_film_together_even_when_one_dies() {
     assert!(text.contains("joined from 8 pieces"), "nothing was left to draw, so no machine is needed: {text}");
 
     let (one, two) = (copy("three", &big), copy("four", &big));
-    assert_eq!(run(&["render", s(&one), "-o", s(&x)]).0, 0);
+    assert_eq!(alone(&["render", s(&one), "-o", s(&x)]).0, 0);
     let mut going = pf().env("PF_TOKEN", TOKEN).args(["render", s(&two), "-o", s(&y), "--on", &on]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let start = Instant::now();
     let drawn = |name: &str| std::fs::read_dir(d.join(name).join("films")).unwrap().flatten().flat_map(|f| std::fs::read_dir(f.path().join(".postyframes")).into_iter().flatten().flatten()).filter(|f| f.path().extension().is_some_and(|e| e == "mp4") && !f.file_name().to_string_lossy().contains("part")).count();
@@ -217,7 +222,7 @@ fn machines_draw_a_film_together_even_when_one_dies() {
     let (code, text) = run(&["render", s(&lone), "-o", s(&y), "--on", &format!("here,{}", b.1)]);
     assert!(code == 0 && text.contains("here  8 pieces"), "{text}");
     drop(a);
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
@@ -263,7 +268,7 @@ fn the_render_server_is_closed_by_default() {
     let o = pf().env("PF_TOKEN", TOKEN.replace('0', "9")).args(["render", s(&f), "-o", s(&d.join("o.mp4")), "--on", &shut.1]).output().unwrap();
     assert!(String::from_utf8_lossy(&o.stderr).contains("token is missing or wrong"));
     drop((open, shut));
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
@@ -281,7 +286,7 @@ fn many_versions_are_spread_over_machines() {
     assert!(to_draw < 32, "seconds that all versions share are drawn once: {text}");
     let alone = temp("many-alone");
     let g = film(&alone);
-    run(&["render", s(&g), "--data", s(&csv), "-o", s(&alone.join("out"))]);
+    self::alone(&["render", s(&g), "--data", s(&csv), "-o", s(&alone.join("out"))]);
     for (i, n) in ["Ada", "Bob", "Cleo", "Dan"].iter().enumerate() {
         assert_eq!(frames(&d.join(format!("out/{n}.mp4"))), frames(&alone.join(format!("out/f-{}.mp4", i + 1))), "{n}");
     }
@@ -300,8 +305,8 @@ fn many_versions_are_spread_over_machines() {
     let (code, text) = run(&["render", s(&f), "--data", s(&csv), "-o", s(&d.join("same.mp4")), "--on", &on]);
     assert!(code == 2 && text.contains("-o is a folder"), "{text}");
     drop((a, b));
-    std::fs::remove_dir_all(d).unwrap();
-    std::fs::remove_dir_all(alone).unwrap();
+    let _ = std::fs::remove_dir_all(d);
+    let _ = std::fs::remove_dir_all(alone);
 }
 
 #[test]
@@ -321,7 +326,7 @@ fn agents_reach_the_render_machines_over_mcp() {
     for want in ["checksum", "missing: pieces 0-7", "nothing listens there"] {
         assert!(text.contains(want), "{want} missing in {text}");
     }
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }
 
 #[cfg(unix)]
@@ -339,7 +344,7 @@ fn the_recipe_for_task_machines_draws_its_share() {
     }
     let (code, text) = run(&["join", s(&pack), s(&out.join("1.part")), s(&out.join("2.part")), "-o", s(&d.join("f.mp4"))]);
     assert_eq!(code, 0, "{text}");
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
@@ -364,7 +369,7 @@ fn a_pack_brings_video_voice_words_and_models_along() {
 <scene duration="2.5s"><voice src="talk.wav" words="talk.json"/><h1 split="voice">Order ahead</h1><video src="clip.mp4" loop style="width: 160px; height: 120px"></video><svg viewBox="0 0 100 100" style="width: 90px"><circle cx="50" cy="50" r="{20 + 25*bass(t)}" fill="#ffd65a"/></svg></scene>
 <scene duration="2s"><world light="soft"><model src="m/tri.gltf" scale="1.5" color="#e4572e"/></world></scene></film>"##).unwrap();
     let whole = d.join("whole.mp4");
-    let (code, text) = run(&["render", s(&f), "-o", s(&whole)]);
+    let (code, text) = alone(&["render", s(&f), "-o", s(&whole)]);
     assert_eq!(code, 0, "{text}");
     let pack = d.join("f.pack");
     let (code, text) = run(&["pack", s(&f), "-o", s(&pack)]);
@@ -377,7 +382,7 @@ fn a_pack_brings_video_voice_words_and_models_along() {
     let (code, text) = run(&["join", s(&pack), s(&part), "-o", s(&o)]);
     assert_eq!(code, 0, "{text}");
     assert_eq!(frames(&whole), frames(&o));
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
@@ -404,7 +409,7 @@ fn a_machine_without_the_font_draws_nothing() {
     new.finish().unwrap();
     let (code, text) = run(&["part", s(&other), "--part", "1/2", "-o", s(&d.join("1.part"))]);
     assert!(code == 2 && text.contains("a font that this machine does not have") && !d.join("1.part").exists(), "{text}");
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
@@ -431,7 +436,7 @@ fn joining_many_films_never_clears_the_pieces_of_the_next_one() {
     }
     let told: serde_json::Value = serde_json::from_str(go(true).trim()).unwrap();
     assert!(told["films"].as_array().unwrap().iter().all(|f| f["drawn_here"] == 0) && told["machines"].as_array().unwrap().is_empty(), "{told}");
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
 }
 
 fn names_in(zip: &[u8]) -> String {
@@ -455,7 +460,7 @@ fn sources_scripts_marks_and_languages_come_out_the_same_on_other_machines() {
 <scene id="b" duration="1.5s" enter="push 0.4s"><h1>{{head | Order now}}</h1></scene></film>"##).unwrap();
     let direct = d.join("direct");
     let words = home.join("words.csv");
-    let (code, text) = run(&["render", s(&f), "--languages", s(&words), "-o", s(&direct)]);
+    let (code, text) = alone(&["render", s(&f), "--languages", s(&words), "-o", s(&direct)]);
     assert_eq!(code, 0, "{text}");
     let _ = std::fs::remove_dir_all(home.join(".postyframes"));
     let a = serve(&d, "a", true, &[]);
@@ -487,5 +492,36 @@ fn sources_scripts_marks_and_languages_come_out_the_same_on_other_machines() {
     let (code, text) = run(&["join", s(&pack), s(&parts[0]), s(&parts[1]), "-o", s(&o)]);
     assert_eq!(code, 0, "{text}");
     assert_eq!(frames(&direct.join("f-de.mp4")), frames(&o));
-    std::fs::remove_dir_all(d).unwrap();
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_3d_film_for_other_machines_is_drawn_by_the_processor_everywhere() {
+    let d = temp("solid");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="320" height="320" fps="10"><scene duration="3s" style="padding: 0px"><sound name="pop" start="1s"/><world light="day" camera="{t*0.2} 1.6 6" look="0 0.6 0" style="position: absolute; inset: 0px"><mesh shape="plane" size="30 1 30" color="#b98a5a" surface="planks"/><mesh shape="sphere" size="1.2" pos="0 0.6 0" color="#d9a441" metal="1" shine="0.9"/><mesh shape="box" size="0.8 0.8 0.8" pos="1.4 0.4 {t*0.3}" color="#c0392b"/></world></scene></film>"##).unwrap();
+    let plain = d.join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    std::fs::copy(&f, plain.join("f.html")).unwrap();
+    let o = pf().env("PF_DRAW", "processor").args(["render", s(&plain.join("f.html")), "-o", s(&plain.join("o.mp4"))]).output().unwrap();
+    assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("3D by the processor"));
+    let want = frames(&plain.join("o.mp4"));
+    let (code, text) = run(&["render", s(&f), "-o", s(&d.join("own.mp4"))]);
+    assert_eq!(code, 0, "{text}");
+    let pack = d.join("f.pack");
+    assert_eq!(run(&["pack", s(&f), "-o", s(&pack)]).0, 0);
+    let part = d.join("a.part");
+    let (code, text) = run(&["part", s(&pack), "--pieces", "0-1", "-o", s(&part)]);
+    assert_eq!(code, 0, "{text}");
+    let o = d.join("joined.mp4");
+    let (code, text) = run(&["join", s(&pack), s(&part), "--fill", "-o", s(&o)]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(frames(&o), want);
+    let a = serve(&d, "a", true, &[]);
+    let far = d.join("far.mp4");
+    let (code, text) = run(&["render", s(&f), "-o", s(&far), "--on", &format!("here,{}", a.1)]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(frames(&far), want);
+    drop(a);
+    let _ = std::fs::remove_dir_all(d);
 }

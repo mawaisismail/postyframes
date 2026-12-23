@@ -51,7 +51,7 @@ There is no browser inside. `render` needs `ffmpeg`, or, for a silent `.mp4`, th
 
 How to write a film: [GUIDE.md](GUIDE.md), or `postyframes guide`.
 
-**On several machines.** `postyframes serve` makes any computer a render machine, and `render film.html --on here,render1` shares the film by measured work, moves work away from a slow or dead machine, and gives the same frames and sound as one computer. Machines that share nothing use `pack`, `part` and `join`: one file with the film, one file from each machine. [parts.yml](.github/workflows/parts.yml) does this on GitHub runners, free for public repositories. How, and how to keep it safe: `postyframes guide machines`.
+**On several machines.** `postyframes serve` makes any computer a render machine, and `render film.html --on here,render1` shares the film by measured work, moves work away from a slow or dead machine, and gives the same frames and sound as one computer (a `<world>` as the processor draws it, see Graphics chip). Machines that share nothing use `pack`, `part` and `join`: one file with the film, one file from each machine. [parts.yml](.github/workflows/parts.yml) does this on GitHub runners, free for public repositories. How, and how to keep it safe: `postyframes guide machines`.
 
 ## Not there yet
 
@@ -147,7 +147,7 @@ Your agent has limits, and PostyFrames keeps to them:
 
 ### Closed machines
 
-With no network and a home folder that cannot be written, everything works that needs no download: `guide`, `check`, `facts`, `look`, `hear` for a film and `render`. PostyFrames writes only beside the film, in `.postyframes`, and in the system's folder for temporary files. The network is needed for the install, `codec get` (from `ciscobinary.openh264.org`), the voices, the music and for writing down spoken words. Do these before the machine is closed: `postyframes fetch voice` (or `fetch voice fr`) and `postyframes fetch music` during setup. `PF_STORE` sets the folder; the default is `~/.postyframes`.
+With no network and a home folder that cannot be written, everything works that needs no download: `guide`, `check`, `facts`, `look`, `hear` for a film and `render`. PostyFrames writes only beside the film, in `.postyframes`, and in the system's folder for temporary files. The network is needed for the install, `codec get` (from `ciscobinary.openh264.org`), the voices, the music and for writing down spoken words. Do these before the machine is closed: `postyframes fetch voice` (or `fetch voice fr`), `postyframes fetch music` and `postyframes fetch object NAME` during setup. `PF_STORE` sets the folder; the default is `~/.postyframes`.
 
 The install needs `github.com` and `*.githubusercontent.com`:
 
@@ -222,6 +222,8 @@ Nothing else is needed: no browser, no Node. [compose.yml](recipes/compose.yml) 
 
 ## Without ffmpeg
 
+**Graphics chip.** On a Mac with an Apple chip, `render` and `still` draw a `<world>` on the graphics chip. Everywhere else, for a film with real `glass` or a `<skin>` that moves, and when the chip fails, the processor draws it and nothing stops. `check` measures on small pictures that the processor draws on every machine. The two look the same but are not equal byte for byte, so a film is always drawn in one way only, and `render` says which: `3D by the graphics chip` or `3D by the processor`. `--part`, `--light`, `--on`, `pack` and a `PF_MEMORY` under 600 use the processor, so parts from different machines fit together. `PF_DRAW=processor` turns the chip off, for example to compare pictures from two machines; the processor works on eight pixels at once, and `PF_DRAW=plain` makes it work on one at a time (slower, at most 1 or 2 of 255 different); `PF_DRAW=chip` uses it with `--part`, `--light` and little memory too.
+
 On a machine with no `ffmpeg`, run `postyframes codec get` once. It downloads Cisco's OpenH264 encoder (about 0.5 MB) from Cisco's own server into `~/.postyframes/codec` (or `PF_CODEC_DIR`), checks it against Cisco's published checksum, and from then on `render film.html -o film.mp4` writes an H.264 `.mp4` with no other program. A film's sound, and `.webm` and `.mov` output, still need `ffmpeg`.
 
 `postyframes codec` shows its state, `codec off` and `codec on` switch it, `codec remove` deletes it, `codec license` prints its terms. `PF_ENCODER=openh264` uses it also when `ffmpeg` is installed.
@@ -252,6 +254,16 @@ cargo test --release
 The second line builds the engine for the browser (`rustup target add wasm32-unknown-unknown` first); only `embed --live` needs it.
 
 On Linux, building needs `pkg-config` and the fontconfig headers first (`sudo apt-get install pkg-config libfontconfig1-dev` on Debian and Ubuntu).
+
+## Credits for the 3D objects
+
+`postyframes things 3d forklift` finds objects that `postyframes fetch object` brings to your computer, one at a time. They are not part of PostyFrames and are not made by us. Thank you to their makers:
+
+- **NVIDIA**: the real-looking objects are from [SimReady Assets](https://huggingface.co/datasets/nvidia/simready-assets) by NVIDIA, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: converted to GLB by [CodePawl](https://huggingface.co/datasets/codepawl/simready-glb), then simplified and given plainer materials by PostyFrames. A film with one of them owes NVIDIA a credit line; `check` and `render` print it, and `render` writes it beside the video.
+- **Kenney**: low-poly objects from [kenney.nl](https://kenney.nl), CC0 1.0.
+- **Quaternius**: low-poly objects from [quaternius.com](https://quaternius.com), CC0 1.0.
+
+NVIDIA, Kenney, Quaternius and CodePawl have no part in PostyFrames and do not endorse it.
 
 ## Who built this
 

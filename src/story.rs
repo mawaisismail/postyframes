@@ -4,7 +4,7 @@ use ego_tree::NodeId;
 use std::collections::HashSet;
 use vello_cpu::kurbo::{Point, Vec2};
 
-const VERBS: &str = "add #x, remove #x, #x becomes #y, #x becomes the next scene, click #x, tap #x, type #x, mark #x name, unmark #x name, move #x before #y (after, first, last), count #x, look #x, read #x, wait 0.5s";
+const VERBS: &str = "add #x, remove #x, #x becomes #y, #x becomes the next scene, click #x, tap #x, type #x, mark #x name, unmark #x name, move #x before #y (after, first, last), count #x, look #x, read #x, wait 0.5s, drop #x (it falls in and comes to rest at its place), let #x fall, push #x to #y (it hits #y)";
 const GLIDE: Ease = Ease::Bezier(0.3, 0.0, 0.0, 1.0);
 const SETTLE: Ease = Ease::Bezier(0.16, 1.0, 0.3, 1.0);
 const CURSOR: &str = "<svg id=\"pf-cursor\" decorative viewBox=\"0 0 40 44\" style=\"position: absolute; left: 0px; top: 0px; width: 7.6vmin; z-index: 9999; filter: drop-shadow(0px 0.5vmin 0.9vmin #00000055)\"><path d=\"M5.2 3.6C4 3 2.8 4 3.2 5.3L13.2 37.4C13.7 39 15.8 39.1 16.5 37.6L22 25.8L34.2 21.2C35.8 20.6 35.9 18.5 34.4 17.8Z\" fill=\"#111214\" stroke=\"#ffffff\" stroke-width=\"2.6\" stroke-linejoin=\"round\"/></svg>";
@@ -394,6 +394,9 @@ enum Act {
     Look(String),
     Read(String),
     Wait(f64),
+    Drop(Vec<String>),
+    Fall(Vec<String>),
+    Push(String, String),
 }
 
 struct Step {
@@ -425,6 +428,10 @@ fn steps(text: &str) -> Result<Vec<Step>, String> {
                 [a, "becomes", "the", "next", "scene"] if named(a) => Act::Leave(own(0)),
                 [a, "becomes", b] if named(a) && named(b) => Act::Become(own(0), own(2)),
                 [v @ ("click" | "tap"), a] if named(a) => Act::Click(own(1), *v == "tap"),
+                ["drop", a, "on", b] if named(a) && named(b) => Act::Drop(vec![own(1)]),
+                ["drop", x @ ..] if !x.is_empty() && x.iter().all(|s| named(s)) => Act::Drop(x.iter().map(|s| s.to_string()).collect()),
+                ["let", x @ .., "fall"] if !x.is_empty() && x.iter().all(|s| named(s)) => Act::Fall(x.iter().map(|s| s.to_string()).collect()),
+                ["push", a, "to", b] if named(a) && named(b) => Act::Push(own(1), own(3)),
                 ["type", a] if named(a) => Act::Type(own(1)),
                 [v @ ("mark" | "unmark"), a, c] if named(a) => Act::Mark(own(1), c.trim_start_matches('.').to_string(), *v == "mark"),
                 ["move", a, "first" | "last"] if named(a) => Act::Move(own(1), own(2)),
@@ -614,7 +621,7 @@ impl Loader<'_> {
         let (mut gone, mut here) = (HashSet::new(), HashSet::new());
         for a in all.iter().flat_map(|s| &s.acts) {
             let (comes, stays): (Vec<&String>, Vec<&String>) = match a {
-                Act::Add(n) => (n.iter().collect(), vec![]),
+                Act::Add(n) | Act::Drop(n) => (n.iter().collect(), vec![]),
                 Act::Become(a, b) => (vec![b], vec![a]),
                 Act::Remove(n) => (vec![], n.iter().collect()),
                 Act::Leave(a) => (vec![], vec![a]),
@@ -628,6 +635,17 @@ impl Loader<'_> {
             });
         }
         gone
+    }
+
+    fn ask(&mut self, clean: &Html, id: NodeId, node: usize, change: impl FnOnce(&mut crate::physics::Ask)) {
+        if let Some(w) = self.wishes.iter_mut().find(|w| w.node == node && w.group.is_none()) {
+            change(&mut w.ask);
+            return;
+        }
+        let Some(e) = clean.tree.get(id).and_then(ElementRef::wrap) else { return };
+        let mut ask = crate::physics::Ask { ids: e.value().id().map(|i| format!("#{i}")).into_iter().collect(), label: format!("<{}>", e.value().name()), mass: 1.0, ..Default::default() };
+        change(&mut ask);
+        self.wishes.push(crate::physics::Wish { node, group: None, ask });
     }
 
     pub fn play(&mut self, clean: &Html, scene: ElementRef, base: &Style, first: f64, dur: Option<f64>) -> Option<Played> {
@@ -687,7 +705,9 @@ impl Loader<'_> {
             let mut want: Vec<(&String, bool)> = vec![];
             for a in &step.acts {
                 match a {
-                    Act::Add(n) => want.extend(n.iter().map(|x| (x, false))),
+                    Act::Add(n) | Act::Drop(n) => want.extend(n.iter().map(|x| (x, false))),
+                    Act::Fall(n) => want.extend(n.iter().map(|x| (x, true))),
+                    Act::Push(a, b) => want.extend([(a, true), (b, true)]),
                     Act::Remove(n) => want.extend(n.iter().map(|x| (x, true))),
                     Act::Become(a, b) => want.extend([(a, true), (b, false)]),
                     Act::Look(a) if a == "all" => {}
@@ -708,7 +728,7 @@ impl Loader<'_> {
             let mut soon = gone.clone();
             for a in &step.acts {
                 match a {
-                    Act::Add(n) => n.iter().flat_map(|n| find(clean, id, n)).for_each(|i| {
+                    Act::Add(n) | Act::Drop(n) => n.iter().flat_map(|n| find(clean, id, n)).for_each(|i| {
                         soon.remove(&i);
                     }),
                     Act::Become(_, b) => find(clean, id, b).iter().for_each(|i| {
@@ -741,7 +761,7 @@ impl Loader<'_> {
             let was = now.clone();
             for a in &step.acts {
                 match a {
-                    Act::Add(n) => n.iter().flat_map(|n| find(clean, id, n)).for_each(|i| {
+                    Act::Add(n) | Act::Drop(n) => n.iter().flat_map(|n| find(clean, id, n)).for_each(|i| {
                         relaid = true;
                         gone.remove(&i);
                     }),
@@ -1028,6 +1048,54 @@ impl Loader<'_> {
                         did.push(format!("holds {time:.2} s: {n} words to read"));
                         next = next.max(start + time);
                         stop = stop.max(start + time);
+                    }
+                    Act::Drop(names) => {
+                        let list: Vec<NodeId> = names.iter().flat_map(|n| find(clean, id, n)).collect();
+                        let gap = step.long.map_or(0.18 * pace, |l| l / list.len().max(1) as f64);
+                        let first = turn + 0.55;
+                        for (k, i) in list.iter().enumerate() {
+                            let at = first + gap * k as f64;
+                            self.arrive((*i, 0), turn, pace, &index, &mut tracks, &mut fresh, &now, false);
+                            if let Some(t) = tracks.get_mut(&(*i, 0)) {
+                                t.seen = vec![(turn, 0.001, 1.0)];
+                            }
+                            if let Some(n) = index.get(&(*i, 0)) {
+                                self.ask(clean, *i, *n, |a| a.lands = Some((Some(at), a.lands.and_then(|l| l.1))));
+                            }
+                        }
+                        let end = first + gap * list.len().saturating_sub(1) as f64;
+                        did.push(format!("{} falls in and touches down at {:.2} s", names.join(" "), self.scene.0 + end));
+                        next = next.max(end + 0.25);
+                        stop = stop.max(end + 0.6);
+                    }
+                    Act::Fall(names) => {
+                        for i in names.iter().flat_map(|n| find(clean, id, n)) {
+                            if let Some(n) = index.get(&(i, 0)) {
+                                self.ask(clean, i, *n, |a| a.falls = Some(Some(turn)));
+                            }
+                        }
+                        did.push(format!("{} is let go", names.join(" ")));
+                        next = next.max(turn + 0.9);
+                        stop = stop.max(turn + 1.4);
+                    }
+                    Act::Push(a, b) => {
+                        let hit = turn + step.long.unwrap_or(0.5);
+                        for (name, runs) in [(b, false), (a, true)] {
+                            for i in find(clean, id, name) {
+                                if let Some(n) = index.get(&(i, 0)) {
+                                    self.ask(clean, i, *n, |x| {
+                                        if runs {
+                                            (x.falls, x.push) = (Some(Some(turn)), Some(crate::physics::Push::At(b.clone(), hit)));
+                                        } else if !x.moves() {
+                                            x.falls = Some(None);
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                        did.push(format!("{a} is pushed and hits {b} at {:.2} s", self.scene.0 + hit));
+                        next = next.max(hit + 0.3);
+                        stop = stop.max(hit + 1.0);
                     }
                     Act::Wait(s) => {
                         did.push(format!("holds {s:.2} s"));

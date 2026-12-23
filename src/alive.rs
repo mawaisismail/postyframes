@@ -320,6 +320,13 @@ fn quiet(all: &[f64], end: f64) -> Vec<(f64, f64)> {
     out.into_iter().filter(|r| r.1 - r.0 >= 4).map(|r| (r.0 as f64 * STEP, r.1 as f64 * STEP)).collect()
 }
 
+pub fn swings(draft: &str, path: &Path) -> String {
+    let Some(f) = tags(draft, "film").first().copied().filter(|_| draft.contains("<shot")) else { return draft.to_string() };
+    let text = swap(draft, f, &put(&draft[f.0..f.1], "alive", "yes"));
+    let _rough = Small::on();
+    film::read(&text, path).ok().filter(|r| r.1.iter().all(|p| !p.error)).map_or(draft.to_string(), |r| flow(&text, r.0.dur))
+}
+
 pub fn start(draft: &str, path: &Path) -> (String, String) {
     let Some(f) = tags(draft, "film").first().copied() else { return (draft.to_string(), String::new()) };
     let text = swap(draft, f, &put(&draft[f.0..f.1], "alive", "yes"));

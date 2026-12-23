@@ -54,7 +54,7 @@ pub fn finish(film: &mut Film, cache: &Path, raw: &str) {
             if crate::clip::rough() { stage.sketch(i as f64 / fps, w, h) } else { stage.frame(i as f64 / fps, w, h) }
         });
         (c.tag, c.dir) = (mark, crate::world::folder(cache, mark));
-        let quick = QUICK.get();
+        let quick = QUICK.get() || crate::cause::draft();
         c.spots = Some(Arc::new(crate::clip::Spots {
             names: world.names(),
             at: if quick { vec![vec![[0.0; 4]; world.names().len()]; frames] } else { crate::alive::boxes_of(world, frames, fps, w, h) },
@@ -240,20 +240,29 @@ fn with(line: &str, key: &str, value: &str) -> String {
     format!("{}{value}{}", &line[..a], &line[b..])
 }
 
+const TRIES: usize = 32;
+
 pub fn mend(src: String, path: &Path) -> String {
     let sum = |t: &[(f64, f64, f64)]| t.iter().map(|f| f.2).sum::<f64>();
     let get = |line: &str, key: &str| crate::things::value(line, key).map(str::to_string);
     let (mut best, Some(mut left)) = (src.clone(), if src.contains("<shot") { trouble(&src, path) } else { None }) else { return src };
+    let mut spent = 0;
     for _ in 0..3 {
         let Some(worst) = left.iter().max_by(|a, b| a.2.total_cmp(&b.2)).copied() else { break };
         let lines: Vec<String> = best.lines().map(str::to_string).collect();
         let shots: Vec<(usize, f64)> = lines.iter().enumerate().filter(|(_, l)| l.trim_start().starts_with("<shot")).map(|(i, l)| (i, get(l, "at").and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(0.0))).collect();
         let mut all: Vec<String> = vec![];
         shots.iter().filter_map(|s| get(&lines[s.0], "on")).flat_map(|v| v.split_whitespace().map(str::to_string).collect::<Vec<_>>()).for_each(|id| if !all.contains(&id) { all.push(id) });
-        let mut tries: Vec<String> = vec![];
+        let mut tries: Vec<(usize, usize, String)> = vec![];
         for (k, (i, _)) in shots.iter().enumerate().filter(|(k, s)| s.1 < worst.1 && shots.get(k + 1).is_none_or(|n| n.1 + 1.2 > worst.0)) {
             let line = &lines[*i];
-            let mut put = |l: String| if l != *line { let mut now = lines.clone(); now[*i] = l; tries.push(now.join("\n") + "\n") };
+            let mut rank = 0;
+            let mut put = |l: String| {
+                rank += 1;
+                if l != *line {
+                    tries.push((rank, *i, l));
+                }
+            };
             let wide = with(line, "on", &all.join(" "));
             put(wide.clone());
             let num = |key: &str| get(line, key).and_then(|v| v.parse::<f64>().ok());
@@ -271,14 +280,36 @@ pub fn mend(src: String, path: &Path) -> String {
             }
         }
         let mut found: Option<(String, Vec<(f64, f64, f64)>)> = None;
-        for t in tries {
+        tries.sort_by_key(|t| t.0);
+        let mut good: Vec<(usize, String, f64)> = vec![];
+        for (_, i, l) in tries.into_iter().take(TRIES.saturating_sub(spent + 1)) {
+            spent += 1;
+            let mut now = lines.clone();
+            now[i] = l.clone();
+            let t = now.join("\n") + "\n";
             let Some(f) = trouble(&t, path) else { continue };
+            if sum(&f) < sum(&left) {
+                match good.iter_mut().find(|g| g.0 == i) {
+                    Some(g) if g.2 <= sum(&f) => {}
+                    Some(g) => (g.1, g.2) = (l, sum(&f)),
+                    None => good.push((i, l, sum(&f))),
+                }
+            }
             let done = f.is_empty();
             if found.as_ref().is_none_or(|x| sum(&f) < sum(&x.1)) {
                 found = Some((t, f));
             }
             if done {
                 break;
+            }
+        }
+        if good.len() > 1 && spent < TRIES && found.as_ref().is_some_and(|x| !x.1.is_empty()) {
+            spent += 1;
+            let mut now = lines.clone();
+            good.into_iter().for_each(|(i, l, _)| now[i] = l);
+            let t = now.join("\n") + "\n";
+            if let Some(f) = trouble(&t, path).filter(|f| found.as_ref().is_some_and(|x| sum(f) < sum(&x.1))) {
+                found = Some((t, f));
             }
         }
         let Some((now, found)) = found else { break };
@@ -321,6 +352,6 @@ mod tests {
         let walked: Vec<String> = crate::check::check(&film).into_iter().filter(|p| p.code == "words-over-3d").map(|p| p.text).collect();
         assert!(!all.is_empty());
         assert_eq!(all, walked);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

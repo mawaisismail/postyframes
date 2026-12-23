@@ -342,8 +342,13 @@ pub struct Film {
     pub grain: f64,
     pub clear: bool,
     pub notes: Vec<Problem>,
+    pub moments: Vec<crate::cause::Moment>,
+    pub causes: Vec<crate::cause::Cause>,
+    pub pledges: Vec<crate::expect::Pledge>,
     pub falls: Vec<(usize, crate::physics::Told)>,
     pub credits: Vec<String>,
+    pub lang: String,
+    pub name: Option<String>,
 }
 
 pub const PACKED: [&[u8]; 5] = [
@@ -848,7 +853,7 @@ impl Loader<'_> {
     }
 
     fn effect(&mut self, name: &str, start: f64, volume: f64, place: &str) {
-        if !EFFECTS.contains(&name) {
+        if !EFFECTS.contains(&name) && !crate::sound::struck(name) {
             self.fail("sound", place, format!("there is no sound called \"{name}\". Use {}", EFFECTS.join(", ")));
             return;
         }
@@ -1169,6 +1174,11 @@ impl Loader<'_> {
         for (name, at, volume) in &told.sounds {
             self.effect(name, self.scene.0 + at, *volume, place);
         }
+        if self.auto.0 && !self.ghost {
+            for (name, at, volume) in &told.quiet {
+                self.effect(name, self.scene.0 + at, *volume, place);
+            }
+        }
         match self.falls.iter_mut().find(|f| f.0 == scene) {
             Some(f) => {
                 f.1.events.extend(told.events);
@@ -1179,7 +1189,7 @@ impl Loader<'_> {
     }
 
     fn world(&mut self, e: ElementRef, place: &str, style: &Style) -> Option<Clip> {
-        let texts: Vec<vello_cpu::kurbo::BezPath> = e
+        let texts: Vec<crate::world::Lettered> = e
             .descendants()
             .filter_map(ElementRef::wrap)
             .filter(|c| c.value().name() == "text" && !c.ancestors().filter_map(ElementRef::wrap).any(|x| x.value().name() == "skin"))
@@ -1193,7 +1203,32 @@ impl Loader<'_> {
                     st.weight = w;
                 }
                 let words = c.text().collect::<String>();
-                self.line(words.trim(), &st).0
+                let words = words.trim();
+                let whole = self.line(words, &st).0;
+                let by = c.value().attr("split").map(str::trim);
+                if !matches!(by, Some("letters" | "words")) {
+                    return (whole, vec![]);
+                }
+                let mut each: Vec<(String, vello_cpu::kurbo::BezPath)> = vec![];
+                let ends: Vec<usize> = words.char_indices().map(|(i, c)| i + c.len_utf8()).collect();
+                let mut from = 0;
+                for (k, end) in ends.iter().enumerate() {
+                    let c = &words[from..*end];
+                    let last = k + 1 == ends.len() || words[*end..].starts_with(char::is_whitespace);
+                    if c.trim().is_empty() {
+                        from = *end;
+                        continue;
+                    }
+                    if by == Some("words") && !last {
+                        continue;
+                    }
+                    let (mut path, own) = self.line(c, &st);
+                    let x = self.line(&words[..*end], &st).1 - own;
+                    path.apply_affine(Affine::translate((x as f64, 0.0)));
+                    each.push((c.to_string(), path));
+                    from = *end;
+                }
+                (whole, each)
             })
             .collect();
         let said = crate::known::world(e);
@@ -1250,7 +1285,7 @@ impl Loader<'_> {
         let wish = Wish { skip, start, length, speed: speed.unwrap_or(1.0), repeat, most: (self.w as u32, self.h as u32), fps: self.fps };
         let file = match inside(self.dir, src) {
             Ok(p) => {
-                TAKEN.with_borrow_mut(|t| t.push(src.to_string()));
+                took(src.to_string());
                 p
             }
             Err(m) => {
@@ -1821,13 +1856,18 @@ impl Loader<'_> {
 
     fn spoken(&mut self, text: &str, place: &str) -> Vec<f64> {
         let same = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
-        let want: Vec<String> = text.split_whitespace().map(same).collect();
-        let said: Vec<(String, f64)> = self.said.iter().map(|w| (same(&w.0), w.1)).filter(|w| !w.0.is_empty()).collect();
+        let close = text.chars().any(crate::lang::close_script);
+        let want: Vec<String> = crate::lang::words(text).into_iter().map(same).collect();
+        let said: Vec<(String, f64)> = self.said.iter().map(|w| (same(&w.0), w.1, w.2)).filter(|w| !w.0.is_empty()).flat_map(|(w, a, b)| {
+            let n = w.chars().count() as f64;
+            if close { w.chars().enumerate().map(|(i, c)| (c.to_string(), a + (b - a) * i as f64 / n)).collect() } else { vec![(w, a)] }
+        }).collect();
         let follow = |from: usize| {
             let mut next = from;
             want.iter().map(|w| {
-                let hit = (next..said.len().min(next + 5)).find(|i| said[*i].0 == *w)?;
-                next = hit + 1;
+                let long = if close { w.chars().count().max(1) } else { 1 };
+                let hit = (next..said.len().min(next + 5 * long)).find(|i| said[*i..said.len().min(i + long)].iter().map(|s| s.0.as_str()).collect::<String>() == *w)?;
+                next = hit + long;
                 Some((said[hit].1 - 0.08).max(0.0))
             }).collect::<Vec<_>>()
         };
@@ -1872,13 +1912,13 @@ impl Loader<'_> {
                 self.fail("attribute", place, format!("split=\"{mode}\" is not supported. Use words, letters or voice"));
             }
             let (mut part, mut out) = (0, vec![]);
+            let starts = if mode == "letters" { crate::lang::letters(&d.text) } else { crate::lang::starts(&d.text) };
             for (r, s, _) in std::mem::take(&mut d.runs) {
                 let mut at = r.start;
                 let text = &d.text[r.clone()];
-                for (i, c) in text.char_indices() {
+                for (i, _) in text.char_indices() {
                     let p = r.start + i;
-                    let fresh = if mode == "letters" { !c.is_whitespace() } else { !c.is_whitespace() && (p == 0 || d.text[..p].ends_with(char::is_whitespace)) };
-                    if fresh && p > 0 {
+                    if p > 0 && starts.binary_search(&p).is_ok() {
                         if p > at {
                             out.push((at..p, s, part));
                         }
@@ -1957,13 +1997,13 @@ impl Loader<'_> {
         for w in words {
             let fresh = groups.last().is_none_or(|g: &Vec<(String, f64, f64)>| {
                 let long: usize = g.iter().map(|x| room(&x.0)).sum::<usize>() + room(&w.0);
-                long > most || g.last().is_some_and(|x| x.0.ends_with(['.', '!', '?', ',', ':', ';']) && (long > most / 2 || !x.0.ends_with(',')) || w.1 - x.2 > 0.6)
+                long > most || g.last().is_some_and(|x| crate::lang::stops(&x.0) && (long > most / 2 || !x.0.ends_with([',', '，', '、'])) || w.1 - x.2 > 0.6)
             });
             if fresh { groups.push(vec![w]) } else if let Some(g) = groups.last_mut() { g.push(w) }
         }
         let wide = |g: &[(String, f64, f64)]| g.iter().map(|x| room(&x.0)).sum::<usize>();
         for i in 1..groups.len() {
-            let near = groups[i - 1].last().is_some_and(|x| !x.0.ends_with(['.', '!', '?', ',', ':', ';']) && groups[i][0].1 - x.2 <= 0.6);
+            let near = groups[i - 1].last().is_some_and(|x| !crate::lang::stops(&x.0) && groups[i][0].1 - x.2 <= 0.6);
             while near && most > 1 && groups[i - 1].len() > 1 {
                 let size = groups[i - 1].last().map_or(0, |x| room(&x.0));
                 if wide(&groups[i]) + size > wide(&groups[i - 1]) - size {
@@ -2784,7 +2824,28 @@ pub fn inside(dir: &Path, src: &str) -> Result<PathBuf, String> {
     if !real.is_file() {
         return Err(format!("\"{src}\" is not a file"));
     }
+    if let Ok(mut all) = OURS.lock() {
+        all.insert(real);
+    }
     Ok(file)
+}
+
+static OURS: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+pub fn ours(file: &Path) {
+    if let (Ok(p), Ok(mut all)) = (file.canonicalize(), OURS.lock()) {
+        all.insert(p);
+    }
+}
+
+pub fn free(out: impl AsRef<Path>) -> Result<(), String> {
+    let out = out.as_ref();
+    let taken = out.canonicalize().is_ok_and(|p| p.is_file() && OURS.lock().is_ok_and(|a| a.contains(&p)));
+    if !taken {
+        return Ok(());
+    }
+    let kind = out.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
+    Err(format!("{} is a file this film uses, so nothing was written over it. Give another name with -o, like -o out{kind}", out.display()))
 }
 
 pub static VALUES: std::sync::RwLock<Vec<(String, String)>> = std::sync::RwLock::new(vec![]);
@@ -2820,7 +2881,7 @@ thread_local! {
     pub static FACES: std::cell::RefCell<Vec<FontData>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn took(name: String) {
+pub fn took(name: String) {
     TAKEN.with_borrow_mut(|t| {
         if !t.contains(&name) {
             t.push(name);
@@ -2856,6 +2917,7 @@ pub fn fetch(dir: &Path, src: &str) -> Result<Vec<u8>, String> {
 
 pub fn source(path: &Path, shape: Option<(u32, u32)>) -> Result<String, String> {
     let src = std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    ours(path);
     shaped(&src, path, shape)
 }
 
@@ -2917,6 +2979,18 @@ fn branded(src: &str, path: &Path) -> Result<String, String> {
     Ok(format!("{}{tag}{feel}><style>film {{ {css}}}</style>{rest}", &src[..open]))
 }
 
+fn called(src: &str, path: &Path) -> Option<String> {
+    let tag = src[src.find("<film")?..].split('>').next()?;
+    let inner = |s: &str, k: &str| s.split_once(&format!(" {k}=\"")).and_then(|x| x.1.split_once('"')).map(|x| x.0.trim().to_string()).filter(|v| !v.is_empty());
+    let own = || {
+        let file = inner(tag, "brand")?;
+        let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let text = String::from_utf8(fetch(dir, &file).ok()?).ok()?;
+        brand(&text).ok()?.into_iter().find(|f| f.0 == "name").map(|f| f.1)
+    };
+    src.split("<ending").skip(1).filter_map(|e| inner(e.split('>').next()?, "name")).last().or_else(own)
+}
+
 pub fn joined(src: &str, path: &Path) -> Result<String, String> {
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mut out = String::new();
@@ -2958,6 +3032,7 @@ fn typefaces(dir: &Path) -> Result<FontContext, String> {
         files.sort();
         for f in files {
             let data = std::fs::read(&f).map_err(|e| format!("can't read {}: {e}", f.display()))?;
+            ours(&f);
             f.file_name().into_iter().for_each(|n| took(format!("fonts/{}", n.to_string_lossy())));
             let _: Vec<(FamilyId, _)> = cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
         }
@@ -2995,21 +3070,46 @@ pub fn measure(src: &str, dir: &Path) -> Result<String, String> {
     Ok(film.scenes.iter().flat_map(|s| &s.nodes).filter(|n| n.page > 0).map(|n| format!("{} {:.3} {:.3} {:.3} {:.3} {:.3}", n.page, n.rect.x0, n.rect.y0, n.rect.width(), n.rect.height(), n.style.size)).collect::<Vec<_>>().join("\n"))
 }
 
+pub fn inner(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
+    let faces = FACES.take();
+    let kept = sound::KEPT.take();
+    let heard = formula::HEARD.take();
+    let (clock, here, feel) = (formula::CLOCK.get(), HERE.get(), crate::style::FEEL.get());
+    let made = read(src, path);
+    FACES.with_borrow_mut(|f| f.splice(0..0, faces).for_each(drop));
+    sound::KEPT.with_borrow_mut(|k| k.splice(0..0, kept).for_each(drop));
+    formula::HEARD.set(heard);
+    formula::CLOCK.set(clock);
+    HERE.set(here);
+    crate::style::FEEL.set(feel);
+    made
+}
+
 pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     let raw = src;
     FACES.with_borrow_mut(|f| f.clear());
     let src = &joined(src, path)?;
+    let name = called(src, path);
     let src = &branded(src, path)?;
-    sound::KEPT.with_borrow_mut(|k| k.clear());
     let mut bad = vec![];
     let src = &crate::note::strip(src);
     let src = &crate::script::expand(src, path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")), &mut bad);
     let src = &crate::note::strip(src);
     let wide = src.contains("data-shape=\"wide\"");
+    formula::HEARD.set(Some((0.0, Default::default())));
+    crate::cause::solve(src, &mut |text| {
+        let (mut film, wrong) = build(text, raw, path, wide, bad.clone())?;
+        film.name.clone_from(&name);
+        Ok((film, wrong))
+    })
+}
+
+fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, String)>) -> Result<(Film, Vec<Problem>), String> {
+    sound::KEPT.with_borrow_mut(|k| k.clear());
     let heard: formula::Heard = Default::default();
     formula::HEARD.set(Some((0.0, heard.clone())));
-    let src = crate::formula::repeat(&formula::tidy(src), &Names::new(), &mut 20_000_000)?;
-    let mut src = story::expand(&src);
+    let draft = crate::cause::draft();
+    let mut src = story::expand(src);
     src = crate::moves::expand(&src, &mut bad);
     src = crate::parts::expand(&src, &mut bad, &mut 0, wide);
     src = crate::alive::expand(&src);
@@ -3302,13 +3402,16 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         }
     }
     formula::HEARD.set(None);
-    if std::sync::Arc::strong_count(&heard) > 1 {
+    if !draft && std::sync::Arc::strong_count(&heard) > 1 {
         match sound::bands(&l.cues, l.total, &cache) {
             Ok(v) => drop(heard.set(v)),
             Err(m) => l.problems.push(Problem { error: true, code: "sound", text: format!("loud(), bass(), mid() and high() need the sound of the film: {m}"), place: "film".into(), time: None }),
         }
     }
-    let mut film = Film { w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], falls: std::mem::take(&mut l.falls), credits: std::mem::take(&mut l.credits) };
+    let mut film = Film { w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), lang: root.value().attr("lang").unwrap_or("").to_string(), name: None };
+    if !draft {
+        film.credits.extend(crate::objects::owed(path.parent().unwrap_or(Path::new("")), &src));
+    }
     if alive {
         crate::alive::push(&mut film);
     }
@@ -3367,7 +3470,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
             n.moves.push(Move { anim, frames: Arc::new(Frames(vec![from, to])) });
         }
     }
-    if l.auto.0 {
+    if l.auto.0 && !draft {
         crate::tell::ENTERS.with_borrow_mut(|e| e.clear());
         let _ = crate::tell::tell(&film);
         let mut found = crate::tell::ENTERS.with_borrow_mut(std::mem::take);
@@ -3388,7 +3491,13 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         }
     }
     let later = std::mem::take(&mut l.later);
-    crate::marks::finish(&mut film, &mut l.problems, &later);
+    if !draft {
+        let given = VALUES.read().map_err(|_| "values")?.clone();
+        for (text, place, error) in crate::truth::wrong(root, &given) {
+            l.problems.push(Problem { error, code: if error { "value" } else { "no-effect" }, text, place, time: None });
+        }
+        crate::marks::finish(&mut film, &mut l.problems, &later);
+    }
     if l.problems.iter().all(|p| !p.error) {
         film.notes = std::mem::take(&mut l.problems);
     }

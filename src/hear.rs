@@ -573,7 +573,7 @@ fn called(cue: &Cue, words: &[(String, f64, f64)]) -> String {
         return if said.is_empty() { "voice".into() } else { format!("voice \"{}{}\"", said[..said.len().min(7)].join(" "), if said.len() > 7 { " …" } else { "" }) };
     }
     match &cue.source {
-        Source::Effect(e) => e.clone(),
+        Source::Effect(e) => e.split(' ').next().unwrap_or(e).to_string(),
         Source::File(p, _) => p.file_name().map_or("sound".into(), |n| n.to_string_lossy().to_string()),
     }
 }

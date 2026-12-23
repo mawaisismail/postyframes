@@ -43,6 +43,7 @@ pub struct Log {
     pub answered: BTreeMap<String, String>,
     pub found: Option<Found>,
     pub retell: Value,
+    pub made: Option<String>,
 }
 
 fn seal(file: &Path, size: Size) -> String {
@@ -101,6 +102,7 @@ impl Log {
         Log {
             all: v["versions"].as_array().into_iter().flatten().filter_map(|k| Some(Kept { n: k["n"].as_u64()? as usize, by: word(&k["by"])?, when: k["when"].as_u64()?, hash: word(&k["hash"])?, errors: k["errors"].as_u64().map(|e| e as usize), warnings: k["warnings"].as_u64().unwrap_or(0) as usize, looks: k["looks"].as_array().into_iter().flatten().map(look).collect(), out: word(&k["out"]) })).collect(),
             retell: v["retell"].clone(),
+            made: word(&v["made"]),
             found: v["seal"].as_str().map(|s| Found { seal: s.to_string(), list: v["found"].as_array().into_iter().flatten().filter_map(|p| Some(Problem { error: p[0] == true, code: Box::leak(word(&p[1])?.into_boxed_str()), text: word(&p[2])?, place: word(&p[3])?, time: p[4].as_f64().zip(p[5].as_f64()) })).collect() }),
             checked: v["checked"].as_u64().map(|n| n as usize),
             answered: v["answered"].as_object().into_iter().flatten().filter_map(|(k, s)| Some((k.clone(), word(s)?))).collect(),
@@ -111,7 +113,7 @@ impl Log {
         let all: Vec<Value> = self.all.iter().map(|k| json!({"n": k.n, "by": k.by, "when": k.when, "hash": k.hash, "errors": k.errors, "warnings": k.warnings, "looks": k.looks.iter().map(|l| json!({"at": l.at, "whole": l.whole})).collect::<Vec<_>>(), "out": k.out})).collect();
         let found: Vec<Value> = self.found.iter().flat_map(|f| &f.list).map(|p| json!([p.error, p.code, p.text, p.place, p.time.map(|t| t.0), p.time.map(|t| t.1)])).collect();
         let _ = std::fs::create_dir_all(home(file));
-        let _ = put(&home(file).join("log.json"), &json!({"seal": self.found.as_ref().map(|f| &f.seal), "found": found, "versions": all, "retell": self.retell, "checked": self.checked, "answered": self.answered}).to_string());
+        let _ = put(&home(file).join("log.json"), &json!({"seal": self.found.as_ref().map(|f| &f.seal), "found": found, "versions": all, "retell": self.retell, "made": self.made, "checked": self.checked, "answered": self.answered}).to_string());
     }
 
     pub fn keep(&mut self, file: &Path, now: &Text, by: &str) -> usize {
@@ -190,8 +192,9 @@ pub fn whole(file: &Path, t: &Text) -> String {
     t.parts.iter().filter(|p| p.0.ends_with(".html")).fold(drawn(file, t), |all, (_, p)| all + "\n" + p)
 }
 
-pub fn start(file: &Path) {
+pub fn start(file: &Path, brief: &Path) {
     let mut log = Log::open(file);
+    log.made = std::fs::canonicalize(brief).ok().map(|p| p.to_string_lossy().to_string());
     if let Ok(t) = text(file) {
         let n = log.keep(file, &t, "start");
         log.checked = Some(n).filter(|n| *n > 0);
@@ -248,9 +251,22 @@ pub fn number(file: &Path) -> Option<usize> {
     file.file_stem().and_then(|s| s.to_string_lossy().chars().filter(char::is_ascii_digit).collect::<String>().parse().ok())
 }
 
-pub fn brief(file: &Path) -> String {
-    let text = std::fs::read_to_string(file.parent().unwrap_or(Path::new("")).join("brief.md")).unwrap_or_default();
-    crate::brief::section(&text, number(file)).unwrap_or_default()
+fn beside(file: &Path) -> PathBuf {
+    file.parent().unwrap_or(Path::new("")).join("brief.md")
+}
+
+pub fn brief(film: &Film, file: &Path) -> (String, Option<String>) {
+    let path = beside(file);
+    let Some(part) = std::fs::read_to_string(&path).ok().and_then(|t| crate::brief::section(&t, number(file)).ok()) else { return Default::default() };
+    let log = Log::open(file);
+    let made = match &log.made {
+        Some(from) => std::fs::canonicalize(&path).is_ok_and(|p| p.to_string_lossy() == *from),
+        None => log.all.first().is_some_and(|k| k.by == "start"),
+    };
+    match crate::brief::stranger(film, &part).filter(|_| !made) {
+        Some(name) => (String::new(), Some(format!("{} was left out: \"{name}\" and most of its words are not in this film. If it is the brief of this film: `postyframes brief {} {}`", path.display(), path.display(), file.display()))),
+        None => (part, None),
+    }
 }
 
 pub fn ago(when: u64) -> String {

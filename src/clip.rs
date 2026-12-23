@@ -29,14 +29,18 @@ pub struct Small;
 
 impl Small {
     pub fn on() -> Small {
-        SMALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if SMALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+            crate::draw::forget();
+        }
         Small
     }
 }
 
 impl Drop for Small {
     fn drop(&mut self) {
-        SMALL.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        if SMALL.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) == 1 {
+            crate::draw::forget();
+        }
     }
 }
 
@@ -177,6 +181,7 @@ impl Pic {
 }
 
 pub static RECALL: AtomicUsize = AtomicUsize::new(24);
+pub static EACH: AtomicUsize = AtomicUsize::new(24);
 
 type Seen = VecDeque<((u64, usize), Arc<Pixmap>)>;
 static RECENT: Mutex<Seen> = Mutex::new(VecDeque::new());
@@ -343,6 +348,18 @@ impl Clip {
     }
 }
 
+pub fn leave(gone: &[(u64, usize)]) {
+    if let Ok(mut r) = RECENT.lock() {
+        r.retain(|x| !gone.contains(&(x.0.0 ^ (rough() as u64) << 48, x.0.1)));
+    }
+}
+
+pub fn forget() {
+    if let Ok(mut r) = RECENT.lock() {
+        r.clear();
+    }
+}
+
 pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
     let key = (tag ^ (rough() as u64) << 48, i);
     if let Ok(mut r) = RECENT.lock()
@@ -374,6 +391,11 @@ pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
     };
     if let Ok(mut r) = RECENT.lock() {
         r.push_back((key, made.clone()));
+        if r.iter().filter(|x| x.0.0 == key.0).count() > EACH.load(Ordering::Relaxed)
+            && let Some(old) = r.iter().position(|x| x.0.0 == key.0)
+        {
+            r.remove(old);
+        }
         while r.len() > RECALL.load(Ordering::Relaxed) {
             r.pop_front();
         }

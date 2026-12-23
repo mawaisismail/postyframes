@@ -49,7 +49,7 @@ pub fn section(brief: &str, pick: Option<usize>) -> Result<String, String> {
         return Ok(brief.to_string());
     }
     let n = pick.ok_or(format!("the brief has {} films. Say which one: `--film 2`", heads.len()))?;
-    let at = heads.iter().position(|h| brief[*h..].lines().next().is_some_and(|l| l.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse() == Ok(n))).or((n >= 1 && n <= heads.len()).then(|| n - 1)).ok_or(format!("the brief has no film {n}"))?;
+    let at = heads.iter().position(|h| brief[*h..].lines().next().is_some_and(|l| l.trim_start_matches(['#', ' ']).chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect::<String>().parse() == Ok(n))).or((n >= 1 && n <= heads.len()).then(|| n - 1)).ok_or(format!("the brief has no film {n}"))?;
     Ok(brief[heads[at]..heads.get(at + 1).copied().unwrap_or(brief.len())].to_string())
 }
 
@@ -127,7 +127,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                 out += &format!("error  \"{w}\" is never on screen. The brief asks for these exact words\n");
             }
             Some(at) => {
-                let need = (0.25 * w.split_whitespace().count() as f64).max(0.7);
+                let need = if crate::lang::foreign("", w) { crate::lang::time(&film.lang, w) } else { 0.25 * w.split_whitespace().count() as f64 }.max(0.7);
                 let note = if at + 0.35 < last { format!("  warning: the brief puts it after the word before it, here it comes {:.1} s earlier", last - at) } else if i + 1 == words.len() && words.len() > 1 && seen[i].1 < 1.5 {
                     format!("  warning: these are the closing words and they are on screen for only {:.1} s. Hold the close at least 1.5 s, large and still", seen[i].1)
                 } else if seen[i].1 < need { format!("  warning: on screen for only {:.1} s, too short to read", seen[i].1) } else { String::new() };
@@ -298,6 +298,31 @@ pub fn problems(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Vec<
     out
 }
 
+fn name(part: &str) -> String {
+    let head = part.lines().find(|l| l.starts_with("## ")).or(part.lines().next()).unwrap_or("").trim_start_matches(['#', ' ']).trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
+    head.split('(').next().unwrap_or(head).trim().to_string()
+}
+
+pub fn stranger(film: &Film, part: &str) -> Option<String> {
+    let mut all = vec![];
+    for n in film.scenes.iter().flat_map(|s| &s.nodes) {
+        match &n.kind {
+            Kind::Text(x) => all.push(plain(&x.words)),
+            Kind::Drawing(d) => all.extend(d.pieces.iter().filter_map(|p| p.word.as_ref()).map(|w| plain(&w.0))),
+            _ => {}
+        }
+    }
+    let shown = format!(" {} ", all.join(" "));
+    let has = |s: &str| {
+        let k = plain(s);
+        !k.is_empty() && (shown.contains(&format!(" {k} ")) || k.chars().count() >= 6 && shown.replace(' ', "").contains(&k.replace(' ', "")))
+    };
+    let own = name(part);
+    let words = part.lines().find(|l| l.to_lowercase().contains("words")).map(quoted).filter(|w| !w.is_empty()).unwrap_or_else(|| quoted(part));
+    let there = words.iter().filter(|w| has(w)).count();
+    (!has(&own) && (there == 0 || there * 2 < words.len())).then_some(own)
+}
+
 pub fn films(text: &str) -> usize {
     text.lines().filter(|l| l.strip_prefix("## ").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))).count()
 }
@@ -306,16 +331,46 @@ pub const NEXT: &str = "Every word of the brief is placed large and timed in its
 
 pub const NEXT_3D: &str = "This is a draft of the whole film: the objects, their movements, the light and the camera follow the brief. Look at it (postyframes sheet), then make it yours: check each beat against the brief, give plain things a surface, put more of the brief's world around the main object, and keep the main object large, whole and moving from the first frame. Camera moves: approach, orbit, rise, lower, fly-over, follow, reveal, handover. The chapter about <world>, read it before you edit: postyframes guide 3d";
 
-pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String> {
+fn labelled(part: &str, key: &str) -> String {
+    let named = |l: &&str| !l.starts_with('#') && { let low = l.to_lowercase(); low.match_indices(key).any(|(i, _)| low[i..].chars().take(30).take_while(|c| *c != '.' && *c != '"').any(|c| c == ':')) };
+    part.lines().find(named).or_else(|| part.lines().find(|l| l.to_lowercase().contains(key))).unwrap_or("").to_string()
+}
+
+fn says(text: &str, words: &[&str]) -> bool {
+    let low = text.to_lowercase();
+    low.split(|c: char| !c.is_alphanumeric()).any(|w| words.iter().any(|k| w.strip_prefix(k).is_some_and(|end| k.len() > 4 || ["", "s", "er", "ly", "ness", "th"].contains(&end))) || words.iter().any(|k| k.contains(' ') && low.contains(k)))
+}
+
+fn seconds_in(line: &str) -> Option<f64> {
+    let low = line.to_lowercase();
+    let fits = |x: &f64| *x >= 3.0 && *x <= 120.0;
+    let mut all = vec![];
+    for (i, w) in low.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter(|w| !w.is_empty()).map(|w| (w.as_ptr() as usize - low.as_ptr() as usize, w)) {
+        let Some(v) = w.trim_matches('.').parse::<f64>().ok().filter(fits) else { continue };
+        let unit: String = low[i + w.len()..].trim_start_matches([' ', '-']).chars().take_while(|c| c.is_alphabetic()).collect();
+        all.push((["s", "sec", "secs", "second", "seconds"].contains(&unit.as_str()), v));
+    }
+    all.iter().find(|x| x.0).or(all.first()).map(|x| x.1)
+}
+
+fn solid(text: &str) -> bool {
+    let low = text.to_lowercase();
+    let no = ["no ", "not ", "without ", "avoid ", "never "];
+    low.split_whitespace().filter(|w| !w.contains(['#', '/', '`', '_', '.']) || w.ends_with('.') && !w.starts_with(['#', '/', '`'])).any(|w| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric());
+        w == "3d" || w.starts_with("3d-") && !w.starts_with("3d-print")
+    }) && !low.match_indices("3d").all(|(i, _)| no.iter().any(|n| low[..i].ends_with(n)))
+}
+
+pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String, crate::plot::Plot), String> {
     let part = section(text, pick)?;
-    let line = |k: &str| part.lines().find(|l| l.to_lowercase().contains(k)).unwrap_or("").to_string();
-    let head = part.lines().find(|l| l.starts_with("## ")).or(part.lines().next()).unwrap_or("").trim_start_matches(['#', ' ']).trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
-    let brand = head.split('(').next().unwrap_or(head).trim().to_string();
+    let line = |k: &str| labelled(&part, k);
+    let brand = name(&part);
     let shape = line("shape").to_lowercase();
     let sized = shape.split(|c: char| !(c.is_ascii_digit() || c == 'x' || c == '×')).find_map(|w| w.split_once(['x', '×']).and_then(|(a, b)| Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?))));
     let (w, h) = sized.filter(|(a, b)| *a >= 200.0 && *b >= 200.0).unwrap_or(if shape.contains("wide") { (1920.0, 1080.0) } else if shape.contains("square") { (1080.0, 1080.0) } else { (1080.0, 1920.0) });
     let mood = line("mood").to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| mood.contains(w));
+    let has = |words: &[&str]| says(&mood, words);
     let feel = if has(&["calm", "cosy", "cozy", "gentle", "quiet", "soft", "warm", "reassur", "trust", "tidy"]) {
         " feel=\"calm\""
     } else if has(&["premium", "elegant", "refined", "luxur", "minimal", "bookish", "crafted"]) {
@@ -330,14 +385,17 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
         ""
     };
     let long = line("length");
-    let dur = long.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter_map(|x| x.parse::<f64>().ok()).find(|x| *x >= 3.0 && *x <= 120.0).unwrap_or(10.0);
+    let dur = seconds_in(&long).unwrap_or(10.0);
     let mut words = quoted(&line("words"));
     if words.is_empty() {
         words = quoted(&part);
     }
     let mut hues: Vec<String> = vec![];
     for (i, _) in part.match_indices('#') {
-        let hex: String = part[i + 1..].chars().take_while(char::is_ascii_hexdigit).collect();
+        let hex: String = part[i + 1..].chars().take_while(|c| c.is_alphanumeric()).collect();
+        if part[..i].ends_with(char::is_alphanumeric) || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
         if hex.len() == 6 && !hues.contains(&hex.to_lowercase()) {
             hues.push(hex.to_lowercase());
         }
@@ -369,8 +427,11 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
     };
     let close = (dur * 0.24).clamp(2.4, 3.4);
     let main = dur - close;
-    if text.to_lowercase().contains("3d") {
-        return Ok(world_start(&part, &brand, (w, h), dur, close, &hues, &mood, &line("seen"), &title, tag.as_deref(), &body, light));
+    if solid(text) {
+        let meant = crate::meant::main(&part, &line("seen"));
+        let (film, said, plot) = world_start(&part, &brand, (w, h), dur, close, &hues, &mood, &line("seen"), &title, tag.as_deref(), &body, light);
+        let (film, said) = meant.note(film, said, false);
+        return Ok((film, said + &meant.others(&line("seen")), plot));
     }
     let tall = h > w * 1.2;
     let edge = (w.min(h) * 0.074).round();
@@ -383,31 +444,48 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String), String
     };
     let all = crate::things::all();
     let found = all.iter().filter_map(|t| at_word(t.0).map(|i| (i, t.0))).min().or_else(|| all.iter().filter_map(|t| t.1.split_whitespace().filter(|w| w.len() > 3).filter_map(|w| at_word(w)).min().map(|i| (i, t.0))).min());
+    let meant = crate::meant::main(&part, &line("seen")).flatten();
+    let named = found.filter(|f| at_word(f.1).is_some()).map(|f| f.1);
+    let gone = meant.not_drawn(found.map(|f| f.1));
+    let blank = gone && named.is_none();
+    let found = found.filter(|_| !blank);
     let other = hues[1..].iter().find(|x| **x != accent && **x != ink).cloned().unwrap_or(if light(&accent) > 0.4 { "2a1c14".into() } else { "f5b841".into() });
     let dark = if light(&ink) < 0.2 { ink.clone() } else { "1c1c24".to_string() };
     let size = (w * 0.86).min(stage_high * 0.94).round();
     let main_hue = if light(&accent) < 0.06 || accent == dark { other.clone() } else { accent.clone() };
     let other = if main_hue == other { accent.clone() } else { other };
-    let object = found.map_or(String::new(), |(_, name)| format!("      <thing name=\"{name}\" id=\"{name}\" x=\"{}\" y=\"{}\" size=\"{size}\" colors=\"#{main_hue} #{other} #fff8ee #{dark}\" style=\"animation: zoom 0.9s overshoot both, float 3s ease-in-out 0.9s infinite alternate\"/>\n", (w / 2.0).round(), (stage_high / 2.0).round()));
-    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\"{feel}>\n  <style>\n    film {{ background: #{ground}; color: #{ink}; --accent: #{accent} }}\n    .word {{ position: absolute; left: {edge}px; top: {top}px; width: {}px; height: {high}px; font-weight: 800; line-height: 1; letter-spacing: -0.02em }}\n    #stage {{ position: absolute; left: 0px; top: {stage_top}px; width: {w}px; height: {stage_high}px }}\n  </style>\n  <scene id=\"main\" duration=\"{main:.1}s\" style=\"padding: 0px\">\n    <svg id=\"stage\" viewBox=\"0 0 {w} {stage_high}\">\n{object}    </svg>\n", w - 2.0 * edge);
+    let object = found.map_or_else(|| if blank { meant.flat(w, stage_high, &main_hue) } else { String::new() }, |(_, name)| format!("      <thing name=\"{name}\" id=\"{name}\" x=\"{}\" y=\"{}\" size=\"{size}\" colors=\"#{main_hue} #{other} #fff8ee #{dark}\" style=\"animation: zoom 0.9s overshoot both, float 3s ease-in-out 0.9s infinite alternate\"/>\n", (w / 2.0).round(), (stage_high / 2.0).round()));
+    let flat = if blank { None } else { crate::plot::flat(&line("seen"), (w, stage_high), main, &format!("#{main_hue} #{other} #fff8ee #{dark}"), &dark, if light(&ground) > 0.6 { &dark } else { "ffffff" }) };
+    let (style, object, found, mut plot) = match flat {
+        Some(f) => (f.style, f.things, all.iter().find(|t| t.0 == f.hero).map(|t| (0, t.0)), f.plot),
+        None => (String::new(), object, found, crate::plot::Plot { hero: found.map_or(String::new(), |f| format!("#{}", f.1)), ..Default::default() }),
+    };
+    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\"{feel}>\n  <style>\n    film {{ background: #{ground}; color: #{ink}; --accent: #{accent} }}\n    .word {{ position: absolute; left: {edge}px; top: {top}px; width: {}px; height: {high}px; font-weight: 800; line-height: 1; letter-spacing: -0.02em }}\n    #stage {{ position: absolute; left: 0px; top: {stage_top}px; width: {w}px; height: {stage_high}px }}\n{style}  </style>\n  <scene id=\"main\" duration=\"{main:.1}s\" style=\"padding: 0px\">\n    <svg id=\"stage\" viewBox=\"0 0 {w} {stage_high}\">\n{object}    </svg>\n", w - 2.0 * edge);
     let mut plan = String::new();
     let slot = if body.is_empty() { main } else { main / body.len() as f64 };
     for (i, word) in body.iter().enumerate() {
         let (from, to) = (i as f64 * slot, (i + 1) as f64 * slot);
-        let when = if i == 0 { String::new() } else { format!(" at=\"{from:.1}s\" style=\"animation: rise 0.28s soft both\"") };
+        let when = if i == 0 { String::new() } else { format!(" at=\"#words{i} leaves\" style=\"animation: rise 0.28s soft both\"") };
+        let id = format!(" id=\"words{}\"", i + 1);
+        plot.causes.extend((i > 0).then(|| (format!("#words{i} leaves"), format!("{from:.1}s"))));
         let gone = if i + 1 == body.len() { String::new() } else { format!(" until=\"{to:.1}s\"") };
-        film += &format!("    <h1 class=\"word\" fit=\"2\"{when}{gone}>{}</h1>\n", safe(word));
+        film += &format!("    <h1{id} class=\"word\" fit=\"2\"{when}{gone}>{}</h1>\n", safe(word));
         plan += &format!("  {from:>4.1}–{to:.1} s  \"{word}\"\n");
     }
     film += &format!("  </scene>\n  <scene id=\"close\" duration=\"{close:.1}s\" enter=\"{}\">\n    <ending name=\"{}\"{}>\n{}    </ending>\n  </scene>\n</film>\n", if found.is_some() { "open #stage 0.6s" } else { "wipe 0.6s" }, safe(&title), tag.as_ref().map_or(String::new(), |t| format!(" line=\"{}\"", safe(t))), found.map_or(String::new(), |(_, name)| format!("      <svg viewBox=\"0 0 100 100\" style=\"width: 100%\"><thing name=\"{name}\" x=\"50\" y=\"50\" size=\"100\" colors=\"#{main_hue} #{other} #fff8ee #{dark}\"/></svg>\n")));
     plan += &format!("  {main:>4.1}–{dur:.1} s  the close: \"{title}\"{}\n", tag.as_ref().map_or(String::new(), |t| format!(" with \"{t}\" under it")));
     let drawn = found.map_or(String::new(), |(_, name)| format!(" It holds a drawn {name} from the library (postyframes things): keep it, change it or use another"));
     let said = format!("{brand}: {w}×{h}, {dur} s, ground #{ground}, words #{ink}, accent #{accent}. Stage: <svg id=\"stage\"> viewBox 0 0 {w} {stage_high}.{drawn}\n{plan}");
-    Ok((film, said))
+    Ok(if blank {
+        let (film, said) = meant.note(film, said, true);
+        (film, said, plot)
+    } else {
+        (film, said + &meant.swapped(named.filter(|_| gone)), plot)
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
-fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64, hues: &[String], mood: &str, seen: &str, title: &str, tag: Option<&str>, body: &[String], light: impl Fn(&str) -> f64) -> (String, String) {
+fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64, hues: &[String], mood: &str, seen: &str, title: &str, tag: Option<&str>, body: &[String], light: impl Fn(&str) -> f64) -> (String, String, crate::plot::Plot) {
     let seen_l = seen.to_lowercase();
     let has = |t: &str, k: &[&str]| k.iter().any(|x| t.contains(x));
     let seen_words: Vec<&str> = seen_l.split(|c: char| !c.is_alphanumeric()).collect();
@@ -438,10 +516,13 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let label_size = |word: &str| ((290.0 / (0.58 * word.chars().count().max(1) as f64)) as i32).clamp(24, 110);
     let skin_label = |base: &str, word: &str| format!("<skin width=\"1024\" height=\"512\"><div style=\"position:absolute; inset:0; background:#{base}\"></div><div style=\"position:absolute; left:0; right:0; top:{}px; text-align:center; font-size:{fs}px; line-height:1; font-weight:800; color:#{ink2}\">{word}</div></skin>", 256 - label_size(word) / 2, fs = label_size(word), ink2 = if light(base) > 0.4 { "16161a" } else { "f7f4ee" });
     let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
-    let ready: Vec<(bool, crate::things::Solid)> = crate::things::seen(seen).into_iter().filter(|(_, s)| s.name != "loaf" && !(s.name == "drinking-glass" && seen.to_lowercase().contains("bubble")) && !(s.name == "cardboard-box" && sees(&["block", "cube", "stack"]))).collect();
+    let ready: Vec<(bool, crate::things::Solid)> = crate::things::seen(seen).into_iter().filter(|(_, s)| s.name != "loaf" && s.name != "camera" && !(s.name == "loudspeaker" && sees(&["speaker"])) && !(s.name == "diamond-ring" && sees(&["ring"])) && !(["tree", "pine"].contains(&s.name) && sees(&["mountain", "peak", "summit"])) && !(s.name == "drinking-glass" && seen.to_lowercase().contains("bubble")) && !(s.name == "cardboard-box" && sees(&["block", "cube", "stack"]))).collect();
+    let ready = crate::meant::first(ready);
     let (hero, what) = if let Some(m) = &model {
         (format!("    <model src=\"{m}\" pos=\"0 0 0\" scale=\"2\" turn=\"0 {{-20 + t*6}} 0\"/>\n"), format!("the model {m}"))
-    } else if sees(&["can"]) {
+    } else if let Some((raw, what)) = crate::meant::raw(&accent) {
+        (raw, what)
+    } else if crate::meant::a_can(seen) {
         (format!("    <mesh shape=\"cylinder\" size=\"0.9 1.7 0.9\" pos=\"0 0.85 0\" color=\"#c9ccd1\" metal=\"0.3\" shine=\"0.85\" turn=\"0 {{18*sin(t*0.6)}} 0\">{}</mesh>\n", skin_label(&accent, &safe(brand))), "a labelled can".into())
     } else if let Some((_, s)) = ready.first().filter(|r| r.0 || !sees(&["speaker", "mountain", "peak", "summit", "loaf", "bread", "bakery", "glass", "ring", "block", "cube", "stack"])) {
         (format!("    {}\n", s.tag("it")), format!("a ready 3D {} from the library", s.name))
@@ -460,7 +541,7 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     } else if sees(&["ring"]) && ["gold", "silver", "jewel", "diamond"].iter().any(|k| part.to_lowercase().contains(k)) {
         (["-1.1", "0", "1.1"].iter().enumerate().map(|(i, x)| format!("    <mesh shape=\"torus\" size=\"1\" tube=\"0.09\" color=\"#d4a64a\" metal=\"1\" shine=\"0.95\" pos=\"{x} 0.9 0\" turn=\"90 {} {{t*{}}}\"/>\n", i * 40, 20 + i * 8)).collect(), "three gold rings".into())
     } else if sees(&["block", "cube", "box", "stack"]) {
-        ([(&accent, 0.3), (&second, 0.9), (&ink, 1.5)].iter().enumerate().map(|(i, (c, y))| format!("    <mesh shape=\"box\" size=\"{} 0.6 0.9\" round=\"0.1\" color=\"#{c}\" shine=\"0.7\" pos=\"0 {{{y} + max(0, 5 - 12*max(0, t + 0.6 - {})^2)}} 0\" turn=\"0 {} 0\"/>\n", 1.2 - i as f64 * 0.1, i as f64 * 0.7, i as i32 * 12 - 12)).collect(), "a stack of rounded blocks falling into place".into())
+        ([(&accent, 0.3), (&second, 0.9), (&ink, 1.5)].iter().enumerate().map(|(i, (c, y))| format!("    <mesh id=\"block{}\" shape=\"box\" size=\"{} 0.6 0.9\" round=\"0.1\" color=\"#{c}\" shine=\"0.7\" pos=\"0 {y} 0\" turn=\"0 {} 0\" lands=\"{:.1}s\"/>\n", i + 1, [1.2, 1.1, 1.0][i], i as i32 * 12 - 12, 0.3 + i as f64 * 0.6)).collect(), "a stack of rounded blocks falling into place".into())
     } else {
         (format!("    <mesh shape=\"box\" size=\"1.2\" round=\"0.12\" color=\"#{accent}\" shine=\"0.7\" pos=\"0 0.6 0\" turn=\"0 {{t*15}} 0\"/>\n"), "a rounded block (swap in the brief's object)".into())
     };
@@ -478,6 +559,8 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let head = part.lines().take(4).filter(|l| l.starts_with("## ") || l.to_lowercase().contains("purpose")).collect::<Vec<_>>().join(" ");
     let made = crate::stage::build(&crate::stage::Ask { seen, head: &head, size: (w, h), main, hues: &named, body, fresh: has(mood, &["bright", "fresh"]), raw: (!library).then_some((hero, what.clone())), light: mood_word, floor, back: ground.clone() });
     let (ink, second) = (made.ink, made.second);
+    let mut plot = made.plot;
+    plot.title = "#name".into();
     let tall = h > w * 1.2;
     let edge = (w.min(h) * 0.074).round();
     let rim = if made.left { 0.12 } else if tall { 0.07 } else { 0.05 };
@@ -490,18 +573,24 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let slot = if body.is_empty() { main } else { main / body.len() as f64 };
     for (i, word) in body.iter().enumerate() {
         let (from, to) = (i as f64 * slot, (i + 1) as f64 * slot);
-        let when = if i == 0 { String::new() } else { format!(" at=\"{from:.1}s\" style=\"animation: rise 0.28s soft both\"") };
-        film += &format!("    <h1 class=\"word\" fit=\"{}\"{when} until=\"{to:.1}s\">{}</h1>\n", lines(word), safe(word));
+        let when = if i == 0 { String::new() } else { format!(" at=\"#words{i} leaves\" style=\"animation: rise 0.28s soft both\"") };
+        let id = format!(" id=\"words{}\"", i + 1);
+        plot.causes.extend((i > 0).then(|| (format!("#words{i} leaves"), format!("{from:.1}s"))));
+        film += &format!("    <h1{id} class=\"word\" fit=\"{}\"{when} until=\"{to:.1}s\">{}</h1>\n", lines(word), safe(word));
         plan += &format!("  {from:>4.1}–{to:.1} s  \"{word}\"\n");
     }
     let broad = if made.left { format!("; width: {}px", (wide + w * 0.04).round()) } else { String::new() };
     let room = if tag.is_some() { format!("; height: {}px", (high * 0.68).round()) } else { String::new() };
-    film += &format!("    <h1 class=\"word\" fit=\"1\" at=\"{main:.1}s\" style=\"animation: rise 0.4s soft both{room}{broad}\">{}</h1>\n", safe(title));
+    film += &format!("    <h1 id=\"name\" class=\"word\" fit=\"1\" at=\"{}\" style=\"animation: rise 0.4s soft both{room}{broad}\">{}</h1>\n", if body.is_empty() { format!("{main:.1}s") } else { format!("#words{} leaves", body.len()) }, safe(title));
+    if !body.is_empty() {
+        plot.causes.push((format!("#words{} leaves", body.len()), format!("{main:.1}s")));
+    }
     if let Some(t) = tag {
-        film += &format!("    <p class=\"word\" fit=\"1\" at=\"{:.1}s\" style=\"animation: rise 0.4s soft both; top: {}px; height: {}px; font-weight: 600\">{}</p>\n", main + 0.3, (top + high * 0.74).round(), (high * 0.26).round(), safe(t));
+        film += &format!("    <p class=\"word\" fit=\"1\" at=\"#name starts + 0.3s\" style=\"animation: rise 0.4s soft both; top: {}px; height: {}px; font-weight: 600\">{}</p>\n", (top + high * 0.74).round(), (high * 0.26).round(), safe(t));
+        plot.causes.push(("#name starts + 0.3s".into(), format!("{:.1}s", main + 0.3)));
     }
     film += "  </scene>\n</film>\n";
     plan += &format!("  {main:>4.1}–{dur:.1} s  the close: \"{title}\"{}\n", tag.map_or(String::new(), |t| format!(" with \"{t}\" under it")));
     let said = format!("{brand}: {w}×{h}, {dur} s, 3D world, light=\"{}\", words #{ink}, second colour #{second}. {}. Every beat is a named value in <let>: change its two times to move it. Every <shot> has a move and the ids it holds.\n{plan}", made.light, made.said);
-    (film, said)
+    (film, said, plot)
 }

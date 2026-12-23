@@ -1,6 +1,8 @@
-use crate::world::{Mat, Mesh, Tex, lin};
+use crate::world::{Ink, Mat, Mesh, Tex, lin};
 use std::path::Path;
 use std::sync::Arc;
+
+pub const MAKER: &str = "postyframes object";
 
 type V3 = [f32; 3];
 type M4 = [[f32; 4]; 4];
@@ -244,39 +246,59 @@ impl Rig {
     }
 }
 
-fn texture(img: &gltf::image::Data, tint: [f32; 4]) -> Option<Arc<Tex>> {
+pub fn credit(glb: &[u8]) -> Option<String> {
+    let n = u32::from_le_bytes(glb.get(12..16)?.try_into().ok()?) as usize;
+    let doc: serde_json::Value = serde_json::from_slice(glb.get(20..20 + n)?).ok()?;
+    (doc["asset"]["generator"] == MAKER).then(|| doc["asset"]["copyright"].as_str().map(str::to_string)).flatten()
+}
+
+type Raw = Option<Arc<Vec<[u8; 3]>>>;
+
+fn raw(img: &gltf::image::Data) -> Raw {
     let step = match img.format {
         gltf::image::Format::R8G8B8 => 3,
         gltf::image::Format::R8G8B8A8 => 4,
         _ => return None,
     };
-    let px = img.pixels.chunks(step).map(|c| [lin(c[0] as f32 / 255.0) * tint[0], lin(c[1] as f32 / 255.0) * tint[1], lin(c[2] as f32 / 255.0) * tint[2]]).collect();
-    let a = (step == 4).then(|| img.pixels.chunks(4).map(|c| c[3]).collect());
+    Some(Arc::new(crate::world::levels(img.width, img.height, img.pixels.chunks_exact(step).map(|c| [c[0], c[1], c[2]]).collect())))
+}
+
+fn texture(img: &gltf::image::Data, kept: &mut Raw, tint: [f32; 4], holes: bool) -> Option<Arc<Tex>> {
+    if kept.is_none() {
+        *kept = raw(img);
+    }
+    let px = Ink::small(kept.clone()?, [tint[0], tint[1], tint[2]]);
+    let a = (holes && img.format == gltf::image::Format::R8G8B8A8).then(|| img.pixels.chunks_exact(4).map(|c| c[3]).collect());
     Some(Arc::new(Tex { w: img.width, h: img.height, px, a }))
 }
 
 pub fn load(dir: &Path, src: &str, play: Option<&str>) -> Result<(Mesh, Option<Rig>), String> {
     let read = |e: gltf::Error| format!("the model \"{src}\" can't be read: {e}");
     let (doc, buffers, images) = if src.to_ascii_lowercase().ends_with(".gltf") && !cfg!(target_arch = "wasm32") {
-        crate::film::TAKEN.with_borrow_mut(|t| t.push(src.to_string()));
+        crate::film::took(src.to_string());
         gltf::import(crate::film::inside(dir, src)?).map_err(read)?
     } else {
-        gltf::import_slice(crate::film::fetch(dir, src)?).map_err(read)?
+        let bytes = match src.strip_prefix("object:") {
+            Some(name) => crate::objects::read(dir, name)?,
+            None => crate::film::fetch(dir, src)?,
+        };
+        gltf::import_slice(bytes).map_err(read)?
     };
+    let ours = doc.as_json().asset.generator.as_deref() == Some(MAKER);
+    let mut kept: Vec<Raw> = vec![None; images.len()];
     let mut mats: Vec<Mat> = doc
         .materials()
         .map(|m| {
             let p = m.pbr_metallic_roughness();
             let f = p.base_color_factor();
-            let tint = [lin(f[0]), lin(f[1]), lin(f[2]), f[3]];
-            let tex = p.base_color_texture().and_then(|t| images.get(t.texture().source().index())).and_then(|i| texture(i, tint));
+            let tint = if ours { f } else { [lin(f[0]), lin(f[1]), lin(f[2]), f[3]] };
             let (cut, blend) = match m.alpha_mode() {
                 gltf::material::AlphaMode::Mask => (Some(m.alpha_cutoff().unwrap_or(0.5)), false),
                 gltf::material::AlphaMode::Blend => (None, true),
                 _ => (None, false),
             };
-            let tex = tex.map(|t| if blend || cut.is_some() { t } else { Arc::new(Tex { w: t.w, h: t.h, px: t.px.clone(), a: None }) });
-            Mat { color: [tint[0], tint[1], tint[2]], texture: tex, metal: p.metallic_factor().clamp(0.0, 1.0), rough: p.roughness_factor().clamp(0.0, 1.0), alpha: if blend { tint[3] } else { 1.0 }, cut, blend, glow: false }
+            let tex = p.base_color_texture().map(|t| t.texture().source().index()).and_then(|k| texture(images.get(k)?, &mut kept[k], tint, blend || cut.is_some()));
+            Mat { color: [tint[0], tint[1], tint[2]], texture: tex, metal: p.metallic_factor().clamp(0.0, 1.0), rough: p.roughness_factor().clamp(0.0, 1.0), alpha: if blend { tint[3] } else { 1.0 }, cut, blend, glow: ours && m.emissive_factor().iter().any(|v| *v > 0.0) }
         })
         .collect();
     let plain = mats.len();

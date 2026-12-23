@@ -385,7 +385,8 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     let small = map(&full);
     let id = "photo";
     let mut say = String::new();
-    let save = |p: RgbaImage, name: &str| image::DynamicImage::ImageRgba8(p).to_rgb8().save(name).map_err(|e| format!("can't write {name}: {e}"));
+    crate::film::ours(Path::new(&file));
+    let save = |p: RgbaImage, name: &str| crate::film::free(name).and_then(|_| image::DynamicImage::ImageRgba8(p).to_rgb8().save(name).map_err(|e| format!("can't write {name}: {e}")));
     if let Some(c) = cell {
         let (s, fine) = pick(&c, size)?;
         say += &format!("{c}  is  {}  of {file} ({}×{} px): exact\n  use: <mark on=\"#{id} {}\" look=\"ring\"/>\n", s.tell(), size.0, size.1, s.tell());

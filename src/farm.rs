@@ -23,7 +23,7 @@ pub struct Task {
 }
 
 fn settings(a: &Args) -> Set {
-    Set { blur: a.blur, draft: a.draft, light: false, part: None, only: None }
+    Set { blur: a.blur, draft: a.draft, light: false, part: None, only: None, plain: true }
 }
 
 fn ending(out: &str) -> Result<String, String> {
@@ -89,7 +89,7 @@ fn spread_out(a: &Args, tasks: &[Task], on: &str) -> Result<bool, String> {
     if !works.is_empty() {
         let costs: Vec<f64> = works.iter().flat_map(|w| w.pieces.iter().map(|p| p.1)).collect();
         let sum: f64 = costs.iter().sum();
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let cores = crate::room::cores(std::thread::available_parallelism().map_or(1, |n| n.get()));
         if !a.json {
             eprintln!("{} piece{} to draw (a piece is one second of film){}{}. Measured work: {} of one processor core, the lightest piece {:.2} s, the heaviest {:.2} s. This computer alone would need about {}", costs.len(), if costs.len() == 1 { "" } else { "s" }, if twice > 0 { format!(", {twice} more are the same as one of them") } else { String::new() }, if kept > 0 { format!(", {kept} are kept from before") } else { String::new() }, clock(sum), costs.iter().copied().fold(f64::MAX, f64::min), costs.iter().copied().fold(0.0, f64::max), clock(sum / (cores as f64 * 0.8) + 0.5));
         }
@@ -111,7 +111,7 @@ fn spread_out(a: &Args, tasks: &[Task], on: &str) -> Result<bool, String> {
         let Some(film) = crate::open(&t.file, a.json, a.size)? else { continue };
         let d = render::render(&film, Path::new(&t.out), &pack::home(&t.file), &set)?;
         crate::stale::remember(&t.file, &t.out, &t.way, &t.row)?;
-        let sheet = crate::overview(&film, &t.out, &pack::home(&t.file))?;
+        let sheet = crate::overview(&film, &t.out, &pack::home(&t.file), d.looks)?;
         let notes = crate::past::checked(&film, Path::new(&t.file), a.size, "render", None, Some(&t.out)).notes.into_iter().chain(crate::owes(&film)).collect::<Vec<_>>();
         if a.json {
             made.push(json!({"film": t.out, "length": film.dur, "pieces": d.pieces, "drawn_here": d.made, "sheet": sheet, "notes": notes}));
@@ -323,6 +323,7 @@ fn machines(a: &Args) -> Result<bool, String> {
 }
 
 pub fn here(dir: &str, pieces: &str) -> Result<bool, String> {
+    crate::world::chip::choose(false);
     let dir = Path::new(dir);
     let list = std::fs::read(dir.join(pack::LIST)).map_err(|e| e.to_string())?;
     let about = pack::About::read(&list)?;
@@ -335,6 +336,9 @@ pub fn here(dir: &str, pieces: &str) -> Result<bool, String> {
 }
 
 pub fn command(command: &str, a: &Args) -> Result<Option<bool>, String> {
+    if matches!(command, "part" | "join" | "pack") || command == "render" && a.on.is_some() {
+        crate::world::chip::choose(false);
+    }
     Ok(Some(match command {
         "part" => part(a)?,
         "join" => join(a)?,

@@ -227,8 +227,9 @@ pub fn tell(film: &Film, file: &Path, size: Size, list: &[Problem]) -> Result<St
     tail += &if film.cues.is_empty() { "Sound: none\n".to_string() } else { format!("Sound: {}{}\n", film.cues.iter().take(3).map(|c| format!("{} {:.1}–{:.1}", same::sound(c), c.start, c.end)).collect::<Vec<_>>().join(", "), if film.cues.len() > 3 { format!(" and {} more", film.cues.len() - 3) } else { String::new() }) };
     let home = file.parent().unwrap_or(Path::new(""));
     let mut files: Vec<String> = text.parts.keys().take(4).cloned().collect();
-    if home.join("brief.md").is_file() {
-        let name = past::brief(file).lines().find(|l| l.starts_with("## ")).map_or(String::new(), |l| format!(" (\"{}\")", tree::short(l.trim_start_matches(['#', ' ']), 40)));
+    let (brief, aside) = past::brief(film, file);
+    if aside.is_none() && home.join("brief.md").is_file() {
+        let name = brief.lines().find(|l| l.starts_with("## ")).map_or(String::new(), |l| format!(" (\"{}\")", tree::short(l.trim_start_matches(['#', ' ']), 40)));
         files.insert(0, format!("brief.md{name}"));
     }
     if !files.is_empty() {

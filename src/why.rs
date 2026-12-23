@@ -1579,6 +1579,7 @@ fn decide(p: &Problem) -> &'static str {
         "voice-words" | "voice-language" | "voice-gone" => "what is said and by whom: the words of the line, its language and its speaker",
         "voice-short" | "music-short" => "how picture and sound end together: the check names the seconds that are missing",
         "brief" | "note" => "what was asked for: read the brief or the note again, and change the film or the note",
+        "bounce" => "does something push it at that moment? If so leave it, or show what does. If not, lower the rebound, or let the engine bounce it with lands",
         "physics" => "how it should fall: change where it starts, what it lands on, or its time",
         "no-effect" => "none about the picture: what is written here does nothing, so it can go",
         _ => "is it meant? If so leave it. If not, change what the cause above names",

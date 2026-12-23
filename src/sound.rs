@@ -446,7 +446,52 @@ impl Noise {
     }
 }
 
+type Struck = (&'static str, &'static [(f64, f64, f64)], (f64, f64, f64));
+
+const STRUCK: [Struck; 12] = [
+    ("wood", &[(240.0, 0.8, 0.05), (610.0, 0.5, 0.035), (1080.0, 0.25, 0.02)], (2500.0, 0.5, 0.012)),
+    ("metal", &[(620.0, 0.4, 0.5), (1470.0, 0.32, 0.38), (2590.0, 0.22, 0.28), (4010.0, 0.12, 0.2), (5800.0, 0.06, 0.12)], (6000.0, 0.3, 0.006)),
+    ("stone", &[(330.0, 0.5, 0.03), (890.0, 0.45, 0.02), (1900.0, 0.25, 0.012)], (3500.0, 0.7, 0.02)),
+    ("glass", &[(1900.0, 0.4, 0.22), (3350.0, 0.3, 0.16), (5200.0, 0.18, 0.1), (7600.0, 0.08, 0.07)], (7000.0, 0.2, 0.004)),
+    ("ceramic", &[(1150.0, 0.55, 0.09), (2480.0, 0.35, 0.06), (4200.0, 0.18, 0.04)], (5000.0, 0.4, 0.008)),
+    ("plastic", &[(420.0, 0.6, 0.03), (980.0, 0.45, 0.022), (1800.0, 0.2, 0.015)], (3000.0, 0.5, 0.01)),
+    ("rubber", &[(95.0, 0.9, 0.07), (190.0, 0.35, 0.04), (520.0, 0.12, 0.02)], (700.0, 0.5, 0.015)),
+    ("paper", &[(150.0, 0.5, 0.03), (320.0, 0.3, 0.02)], (1800.0, 0.9, 0.035)),
+    ("cloth", &[(80.0, 0.7, 0.05)], (500.0, 1.0, 0.05)),
+    ("food", &[(110.0, 0.7, 0.04)], (900.0, 0.8, 0.03)),
+    ("leather", &[(130.0, 0.8, 0.055), (300.0, 0.35, 0.035)], (1400.0, 0.5, 0.012)),
+    ("air", &[(170.0, 0.7, 0.06), (340.0, 0.3, 0.04)], (1200.0, 0.3, 0.02)),
+];
+
+pub fn struck(name: &str) -> bool {
+    STRUCK.iter().any(|s| Some(s.0) == name.split(' ').next())
+}
+
+fn strike(name: &str) -> Option<Vec<[f32; 2]>> {
+    let mut p = name.split(' ');
+    let first = p.next()?;
+    let (_, tones, noise) = STRUCK.iter().find(|s| s.0 == first)?;
+    let pitch: f64 = p.next().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    let force: f64 = p.next().and_then(|v| v.parse().ok()).unwrap_or(0.6);
+    let long = tones.iter().map(|t| t.2).fold(noise.2, f64::max) * 7.0 / pitch.sqrt();
+    let n = (long * RATE) as usize;
+    let mut hiss = Noise(0x2545_f491, 0.0);
+    Some((0..n).map(|i| {
+        let t = i as f64 / RATE;
+        let on = 1.0 - (-t * (1200.0 + 2400.0 * force)).exp();
+        let ring: f64 = tones.iter().enumerate().map(|(k, (f, g, d))| {
+            let bright = force.powf(k as f64 * 0.45);
+            (TAU * f * pitch * t).sin() * g * bright * (-t * pitch.sqrt() / d).exp()
+        }).sum();
+        let v = (ring + hiss.next(noise.0 * (0.5 + force)) * noise.1 * (-t / noise.2).exp()) * on * ((1.0 - i as f64 / n as f64) * 12.0).min(1.0) * 0.8;
+        [v as f32, v as f32]
+    }).collect())
+}
+
 fn effect(name: &str) -> Vec<[f32; 2]> {
+    if let Some(v) = strike(name) {
+        return v;
+    }
     let len = match name {
         "whoosh" => 0.6,
         "swell" => 1.2,

@@ -168,7 +168,7 @@ impl About {
     }
 
     pub fn set(&self, only: Option<Vec<usize>>) -> Set {
-        Set { blur: self.blur, draft: self.draft, light: false, part: None, only }
+        Set { blur: self.blur, draft: self.draft, light: false, part: None, only, plain: true }
     }
 
     pub fn saved(&self) -> &str {
@@ -250,8 +250,10 @@ pub fn make(film: &Film, file: &str, size: Option<(u32, u32)>, name: &str, kind:
         if !safe(&n) {
             return Err(format!("\"{n}\" can't be packed. Write its path from the film's folder, in plain names: no \"..\", no name that starts with a dot"));
         }
-        let path = dir.join(&n);
-        film::inside(dir, &n)?;
+        let path = crate::objects::place(dir, &n);
+        if path == dir.join(&n) {
+            film::inside(dir, &n)?;
+        }
         let (sum, bytes) = digest_file(&path)?;
         items.push(Item { name: n, sum, bytes, from: From::Path(path) });
     }
@@ -324,7 +326,7 @@ fn worked() -> f64 {
 
 pub fn costs(film: &Film, about: &About, set: &Set) -> Vec<f64> {
     use rayon::prelude::*;
-    let (pieces, plan) = render::plan(film, Path::new(""), set, about.saved());
+    let (pieces, plan, _) = render::plan(film, Path::new(""), set, about.saved());
     let mut at: Vec<f64> = [0.5, 0.85, 0.15].iter().flat_map(|k| film.scenes.iter().enumerate().map(move |(i, s)| s.start + k * (film.scenes.get(i + 1).map_or(film.dur, |n| n.start) - s.start))).collect();
     let step = at.len().div_ceil(48).max(1);
     at = at.into_iter().step_by(step).collect();

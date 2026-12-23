@@ -343,7 +343,7 @@ impl World {
         }
         if want.iter().any(|w| *w) {
             let mut made: Vec<Vec<Tri>> = (0..pick.len()).map(|_| vec![]).collect();
-            for l in self.set_of(t, false, Some(&want)) {
+            for l in self.set_of(t, false, Some(&want)).iter() {
                 made[l.who].push(Tri { p: l.p, mat: l.mat });
             }
             let made: Vec<_> = made.into_iter().enumerate().filter(|(k, _)| want[*k]).map(|(k, m)| (k, std::sync::Arc::new(m))).collect();
@@ -357,7 +357,8 @@ impl World {
 
     fn still(&self, who: usize, t: f64, v: &View, size: f32) -> bool {
         let mid = |t: f64| {
-            let c = self.corners(who, t, &self.at_all(t));
+            let at = if self.things[who].inside.is_empty() { vec![] } else { self.at_all(t) };
+            let c = self.corners(who, t, &at);
             World::seen(v, mul(add(c[0], c[7]), 0.5))
         };
         match (mid(t), mid(t + 0.15)) {

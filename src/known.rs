@@ -24,23 +24,23 @@ type Row = (&'static str, Want);
 const ALWAYS: [&str; 5] = ["id", "class", "style", "at", "title"];
 const PAGE: [&str; 18] = ["until", "sound", "depth", "decorative", "join", "path", "time", "ease", "arc", "turn", "loop", "motion", "split", "stagger", "volume", "enter", "hidden", "lang"];
 const AIR: [Row; 8] = [("sun", Live), ("sunlight", Colour), ("sky", Colour), ("ground", Colour), ("background", Colour), ("haze", Live), ("spot", Live), ("stars", Live)];
-const WORLD: [Row; 10] = [("drift", Number), ("clear", Free), ("light", Free), ("camera", Live), ("look", Live), ("fov", Live), ("orbit", Plain), ("shadows", Off), ("aa", Plain), ("gravity", Plain)];
+const WORLD: [Row; 12] = [("wet", Plain), ("focus", Free), ("drift", Number), ("clear", Free), ("light", Free), ("camera", Live), ("look", Live), ("fov", Live), ("orbit", Plain), ("shadows", Off), ("aa", Plain), ("gravity", Plain)];
 const PLACED: [Row; 7] = [("avoid", Free), ("pos", Live), ("turn", Live), ("scale", Live), ("opacity", Live), ("from", Time), ("to", Time)];
-const LOOKS: [Row; 16] = [("color", Mixed), ("glass", Free), ("shine", Plain), ("metal", Plain), ("texture", Free), ("surface", Free), ("grain", Plain), ("snow", Plain), ("glow", Flag), ("light", Off), ("shadow", Off), ("flat", Flag), ("soft", Flag), ("sway", Live), ("oneside", Flag), ("mirror", Flag)];
-const BODY: [Row; 9] = [("falls", Moment), ("lands", Moment), ("push", Free), ("hang", Free), ("solid", Off), ("bounce", Plain), ("mass", Plain), ("grip", Plain), ("sound", Free)];
+const LOOKS: [Row; 17] = [("color", Mixed), ("glass", Free), ("shine", Plain), ("metal", Plain), ("texture", Free), ("surface", Free), ("grain", Plain), ("snow", Plain), ("glow", Flag), ("light", Off), ("shadow", Off), ("flat", Flag), ("soft", Free), ("sway", Live), ("oneside", Flag), ("mirror", Flag), ("wet", Plain)];
+const BODY: [Row; 12] = [("soft", Free), ("tips", Free), ("made", Free), ("falls", Moment), ("lands", Moment), ("push", Free), ("hang", Free), ("solid", Off), ("bounce", Plain), ("mass", Plain), ("grip", Plain), ("sound", Free)];
 const GROUP: [Row; 3] = [("float", Flag), ("shadow", Off), ("scenery", Flag)];
 const LIGHT: [Row; 8] = [("pos", Live), ("color", Colour), ("power", Live), ("reach", Live), ("to", Live), ("cone", Live), ("beam", Live), ("from", Time)];
 const MODEL: [Row; 3] = [("src", Free), ("play", Free), ("speed", Live)];
-const TEXT: [Row; 5] = [("size", Plain), ("depth", Plain), ("edge", Colour), ("font", Free), ("weight", Number)];
+const TEXT: [Row; 7] = [("split", Free), ("stagger", Plain), ("size", Plain), ("depth", Plain), ("edge", Colour), ("font", Free), ("weight", Number)];
 const FLAME: [Row; 2] = [("size", Plain), ("power", Live)];
 const PARTICLES: [Row; 8] = [("rate", Plain), ("life", Plain), ("speed", Three), ("spread", Plain), ("size", Plain), ("grow", Plain), ("gravity", Plain), ("seed", Plain)];
 const SHOT: [Row; 13] = [("drift", Number), ("on", Free), ("move", Free), ("by", Plain), ("over", Plain), ("at", Plain), ("time", Plain), ("angle", Live), ("height", Live), ("clear", Free), ("fill", Plain), ("push", Plain), ("still", Flag)];
 const MOOD: [Row; 3] = [("at", Plain), ("over", Plain), ("light", Free)];
 const SKIN: [Row; 2] = [("width", Whole), ("height", Whole)];
-pub const THING: [&str; 20] = ["avoid", "name", "id", "colors", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound"];
+pub const THING: [&str; 23] = ["soft", "tips", "made", "avoid", "name", "id", "colors", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound"];
 const READY: [Row; 3] = [("name", Free), ("colors", Free), ("float", Flag)];
 const MESH: [Row; 2] = [("shape", Free), ("size", Size)];
-const SHAPED: [(Row, &str); 32] = [
+const SHAPED: [(Row, &str); 34] = [
     (("round", Plain), "box sweep"),
     (("tube", Number), "torus pipe"),
     (("arc", Plain), "torus"),
@@ -49,7 +49,9 @@ const SHAPED: [(Row, &str); 32] = [
     (("path", Free), "pipe"),
     (("sharp", Flag), "pipe"),
     (("bend", Live), "leaf"),
-    (("d", Free), "cut"),
+    (("d", Free), "cut pressed"),
+    (("deep", Plain), "pressed"),
+    (("ink", Colour), "pressed"),
     (("wave", Live), "flag"),
     (("wind", Plain), "flag sea"),
     (("length", Plain), "sea plane"),
@@ -136,9 +138,9 @@ fn rows(tag: &str) -> Vec<Row> {
         "light" => LIGHT.to_vec(),
         "shot" => SHOT.to_vec(),
         "skin" => SKIN.to_vec(),
-        "mesh" => [&MESH[..], &PLACED[..], &looks(&[])[..], &BODY[..]].concat(),
-        "model" => [&MODEL[..], &PLACED[..], &looks(&["light"])[..], &BODY[..]].concat(),
-        "text" => [&TEXT[..], &PLACED[..], &looks(&["light"])[..], &BODY[..]].concat(),
+        "mesh" => [&MESH[..], &PLACED[..], &looks(&["soft"])[..], &BODY[..]].concat(),
+        "model" => [&MODEL[..], &PLACED[..], &looks(&["light", "soft"])[..], &BODY[..]].concat(),
+        "text" => [&TEXT[..], &PLACED[..], &looks(&["light", "soft"])[..], &BODY[..]].concat(),
         "flame" => [&FLAME[..], &PLACED[..], &looks(&["shine", "metal", "shadow"])[..]].concat(),
         "particles" => [&PARTICLES[..], &PLACED.iter().filter(|r| r.0 != "turn").copied().collect::<Vec<Row>>()[..], &looks(&["light", "shadow", "flat", "sway"])[..]].concat(),
         _ => vec![],

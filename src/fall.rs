@@ -1,5 +1,5 @@
 use super::{Course, Group, Mesh, Num, Thing, V3, World, turned};
-use crate::bodies::{Body, Hull, Part, Plane, RATE, V, add as plus, cross, dot, len, mul as by, rot, sin_cos, sub as less, unit};
+use crate::bodies::{back, level, Body, Hull, Part, Plane, RATE, V, add as plus, cross, dot, len, mul as by, rot, sin_cos, sub as less, unit};
 use crate::physics::{self, Ask, Item, Path, Stage, WORDS, even};
 use std::sync::Arc;
 
@@ -11,7 +11,22 @@ pub fn along(p: &Path, k: usize, t: f64) -> f32 {
     if k < 3 {
         return less(at, rot(q, p.com))[k] as f32;
     }
-    physics::euler(q)[k - 3] as f32
+    if k < 6 {
+        return physics::euler(q)[k - 3] as f32;
+    }
+    let g = p.give(t);
+    let way = if g.way[1] < 0.0 { by(g.way, -1.0) } else { g.way };
+    let up = [0.0, 1.0, 0.0];
+    let side = cross(up, way);
+    let q = if g.tall == 1.0 { [0.0, 0.0, 0.0, 1.0] } else { level([side[0], side[1], side[2], 1.0 + dot(up, way)]) };
+    (match k {
+        7..10 => -rot(back(q), at)[k - 7],
+        10..13 => physics::euler(back(q))[k - 10],
+        14 => g.tall,
+        13 | 15 => 1.0 / g.tall.sqrt(),
+        16..19 => physics::euler(q)[k - 16],
+        _ => at[k - 19] + g.off[k - 19],
+    }) as f32
 }
 
 pub fn ask(c: scraper::ElementRef) -> Result<Option<Ask>, String> {
@@ -22,12 +37,31 @@ pub fn ask(c: scraper::ElementRef) -> Result<Option<Ask>, String> {
     let ids: Vec<String> = std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).filter_map(|x| x.value().id()).map(|i| format!("#{i}")).collect();
     let label = format!("<{}>", v.name());
     let place = ids.first().filter(|_| v.id().is_some()).cloned().unwrap_or(label.clone());
-    if ["lands", "falls", "push", "hang"].iter().any(|k| v.attr(k).is_some()) {
+    if ["lands", "falls", "push", "hang", "tips"].iter().any(|k| v.attr(k).is_some()) {
         if let Some(k) = ["pos", "turn", "scale", "size"].iter().find(|k| v.attr(k).is_some_and(|x| x.contains('{'))) {
             return Err(format!("{place} {k} has a formula, and it also falls: only one can move it. Give {k} plain numbers"));
         }
     }
-    Ask::read(&|k| v.attr(k).map(str::to_string), ids, label).map_err(|m| format!("{place} {m}"))
+    let look = |e: scraper::ElementRef| {
+        let v = e.value();
+        v.attr("data-made").and_then(crate::stuff::find).map(|s| s.name).or(crate::stuff::of_look(v.attr("surface"), v.attr("metal").and_then(|m| m.parse().ok()), v.attr("glass").is_some()))
+    };
+    let made = look(c).or_else(|| c.descendants().skip(1).filter_map(scraper::ElementRef::wrap).find_map(look));
+    let get = |k: &str| if k == "data-made" { made.map(str::to_string) } else { v.attr(k).map(str::to_string) };
+    Ask::read(&get, ids, label).map_err(|m| format!("{place} {m}"))
+}
+
+pub fn letter(ask: Option<Ask>, c: scraper::ElementRef, which: Option<(usize, &str)>) -> Result<Option<Ask>, String> {
+    let (Some(mut a), Some((k, word))) = (ask.clone(), which) else { return Ok(ask) };
+    let gap = c.value().attr("stagger").map(|v| v.trim().trim_end_matches('s').parse::<f64>().map_err(|_| format!("<text> stagger=\"{v}\" is the time between two letters, like stagger=\"0.1s\""))).transpose()?.unwrap_or(0.08) * k as f64;
+    a.label = format!("{} \"{word}\"", a.ids.first().cloned().unwrap_or("<text>".into()));
+    if let Some((Some(t), _)) = &mut a.lands {
+        *t += gap;
+    }
+    if let Some(Some(t)) = &mut a.falls {
+        *t += gap;
+    }
+    Ok(Some(a))
 }
 
 fn wide(p: V3) -> V {
@@ -171,6 +205,21 @@ fn full(h: &Hull) -> f64 {
     h.faces.iter().map(|f| (1..f.ring.len() - 1).map(|i| dot(h.pts[f.ring[0]], cross(h.pts[f.ring[i]], h.pts[f.ring[i + 1]])) / 6.0).sum::<f64>()).sum::<f64>().abs()
 }
 
+fn globe(pts: &[V]) -> Option<Part> {
+    let (lo, hi) = pts.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
+    let (mid, wide) = (by(plus(lo, hi), 0.5), less(hi, lo));
+    let r = (wide[0] + wide[1] + wide[2]) / 6.0;
+    if pts.len() < 60 || wide.iter().any(|w| (w / 2.0 - r).abs() > r * 0.03) {
+        return None;
+    }
+    let ways = (0..27).map(|k| [k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1].map(|v| v as f64)).filter(|d| len(*d) > 0.5).map(unit);
+    let even_out = ways.into_iter().all(|d| {
+        let far = pts.iter().map(|p| (0..3).map(|i| (p[i] - mid[i]) * d[i]).sum::<f64>()).fold(f64::MIN, f64::max);
+        (far - r).abs() < r * 0.04
+    });
+    even_out.then(|| Part::Ball(mid, even(r)))
+}
+
 fn whole(m: &Mesh, s: &Seat) -> Option<Part> {
     let pts: Vec<V> = m.pos.iter().map(|p| set(s, *p)).collect();
     let (lo, hi) = pts.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
@@ -182,15 +231,15 @@ fn whole(m: &Mesh, s: &Seat) -> Option<Part> {
     let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
     let corners: Vec<V> = (0..8).map(|k| set(s, [0, 1, 2].map(|i| if k >> i & 1 == 0 { lo[i] } else { hi[i] }))).collect();
     if let Some(b) = Hull::new(&corners).filter(|b| pts.len() == 24 || volume(m, s) > full(b) * 0.94) {
-        return Some(Part::Hull(b));
+        return Some(Part::from(b));
     }
     if let Some(p) = round(m) {
         let h = Hull::new(&ring(&p).into_iter().map(|p| set(s, p)).collect::<Vec<V>>());
         if h.is_some() {
-            return h.map(Part::Hull);
+            return h.map(Part::from);
         }
     }
-    hull(&pts).map(Part::Hull)
+    hull(&pts).map(Part::from)
 }
 
 fn shell(m: &Mesh, s: &Seat, out: &mut Vec<Part>) {
@@ -204,7 +253,7 @@ fn shell(m: &Mesh, s: &Seat, out: &mut Vec<Part>) {
             continue;
         }
         let d = by(unit(n), -thick);
-        out.extend(Hull::new(&[p[0], p[1], p[2], plus(p[0], d), plus(p[1], d), plus(p[2], d)]).map(Part::Hull));
+        out.extend(Hull::new(&[p[0], p[1], p[2], plus(p[0], d), plus(p[1], d), plus(p[2], d)]).map(Part::from));
     }
 }
 
@@ -247,7 +296,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
     let gravity = physics::pull(gravity.map(str::to_string))?;
     let solid = |th: &Thing| th.emit.is_none() && th.flame.is_none() && th.sea.is_none() && !th.leafy && !th.soft && !th.mesh.tri.is_empty();
     let mut taken = vec![false; w.things.len()];
-    let mut stage = Stage { items: vec![], planes: vec![], gravity, flat: false, long, unit: 1.0 };
+    let mut stage = Stage { items: vec![], planes: vec![], gravity, flat: false, placed: false, long, unit: 1.0 };
     let mut owners: Vec<Option<(bool, usize)>> = vec![];
     let list: Vec<(bool, usize)> = groups.iter().map(|g| (true, *g)).chain(singles.iter().map(|i| (false, *i))).collect();
     for (grouped, k) in list {
@@ -260,21 +309,41 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
         let Some(ask) = (if grouped { w.groups[k].ask.clone() } else { w.things[k].ask.clone() }) else { continue };
         let name = ask.ids.first().cloned().unwrap_or(ask.label.clone());
         let hard: Vec<usize> = who.iter().copied().filter(|i| solid(&w.things[*i]) && w.things[*i].ask.as_ref().is_none_or(|a| a.solid != Some(false))).collect();
-        let mut parts: Vec<Part> = hard.iter().filter_map(|i| whole(&w.things[*i].mesh, &w.seat(*i, 0.0))).collect();
+        let text = !grouped && w.things[k].kind == "text" && ask.lands.is_some();
+        let mut parts: Vec<Part> = hard.iter().filter_map(|i| {
+            let (m, s) = (&w.things[*i].mesh, w.seat(*i, 0.0));
+            if text {
+                let (l, h) = w.bulk[*i];
+                return Hull::new(&(0..8).map(|c| set(&s, [0, 1, 2].map(|a| if c >> a & 1 == 0 { l[a] } else { h[a] }))).collect::<Vec<V>>()).map(Part::from);
+            }
+            whole(m, &s)
+        }).collect();
         let bulk = |p: &Part| {
             let (l, h) = p.reach();
             let s = less(h, l);
             s[0].max(s[1]).max(s[2])
         };
         let most = parts.iter().map(bulk).fold(0.0, f64::max);
-        if parts.len() > 14 {
+        let ball = if parts.len() > 1 { globe(&hard.iter().flat_map(|i| {
+            let s = w.seat(*i, 0.0);
+            w.things[*i].mesh.pos.iter().map(move |p| set(&s, *p)).collect::<Vec<V>>()
+        }).collect::<Vec<V>>()) } else { None };
+        if let Some(b) = ball {
+            parts = vec![b];
+        } else if parts.len() > 14 {
             let cloud: Vec<V> = hard.iter().flat_map(|i| {
                 let s = w.seat(*i, 0.0);
                 w.things[*i].mesh.pos.iter().map(move |p| set(&s, *p)).collect::<Vec<V>>()
             }).collect();
-            parts = hull(&cloud).map(Part::Hull).into_iter().collect();
+            parts = hull(&cloud).map(Part::from).into_iter().collect();
         } else if parts.len() > 1 {
             parts.retain(|p| bulk(p) > most * 0.04);
+            let inside: Vec<bool> = (0..parts.len()).map(|i| (0..parts.len()).any(|j| i != j && (bulk(&parts[j]) > bulk(&parts[i]) * 1.0001 || matches!((&parts[j], &parts[i]), (Part::Ball(..), Part::Hull(_)))) && parts[j].holds(&parts[i], most * 0.03))).collect();
+            let mut k = 0;
+            parts.retain(|_| {
+                k += 1;
+                !inside[k - 1]
+            });
         }
         if parts.is_empty() {
             return Err(format!("{name} has nothing solid in it that could fall"));
@@ -282,6 +351,9 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
         let mut body = Body::new(parts, false, ask.mass);
         body.hang = ask.hang.as_ref().map(|h| [h[0], h[1], h.get(2).copied().unwrap_or(0.0)]);
         physics::finish(&mut body, &ask);
+        if let Some(t) = w.things[who[0]].letters.filter(|_| text) {
+            body.team = t;
+        }
         let origin = if grouped {
             let chain = &w.things[who[0]].inside;
             let at = chain.iter().position(|g| *g == k).unwrap_or(0);
@@ -300,6 +372,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
         owners.push(Some((grouped, k)));
     }
     let mut floor: Option<f64> = None;
+    let mut props: Vec<usize> = vec![];
     for i in (0..w.things.len()).filter(|i| !taken[*i]) {
         let th = &w.things[i];
         let scenery = th.inside.iter().any(|g| w.groups[*g].scenery);
@@ -310,6 +383,9 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
         let said = asks.first().map(|a| (*a).clone());
         let low = w.seat(i, 0.0);
         if scenery {
+            if solid(th) && !th.ground && th.sway.is_none() && th.wave.is_none() && th.show.is_none() {
+                props.push(i);
+            }
             continue;
         }
         if th.ground && !flat(th) {
@@ -331,7 +407,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
             let deep: Vec<V> = pts.iter().map(|p| plus(*p, by(up, -0.25))).collect();
             pts.extend(deep);
             if let Some(h) = hull(&pts) {
-                add_wall(&mut stage, &mut owners, vec![Part::Hull(h)], said, name, w, i, long);
+                add_wall(&mut stage, &mut owners, vec![Part::from(h)], said, name, w, i, long);
             }
             continue;
         }
@@ -350,6 +426,28 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
             add_wall(&mut stage, &mut owners, parts, said, name, w, i, long);
         }
     }
+    let movers = owners.iter().filter(|o| o.is_some()).count();
+    let mut near: Vec<(f64, usize)> = props.into_iter().filter_map(|i| {
+        let s = w.seat(i, 0.0);
+        let (l, h) = w.bulk[i];
+        let mid = set(&s, [0, 1, 2].map(|k| (l[k] + h[k]) / 2.0));
+        let wide = (0..3).map(|k| len(s.0[k]) * (h[k] - l[k]) as f64).fold(0.0, f64::max) / 2.0;
+        let far = stage.items[..movers].iter().map(|m| ((m.body.rest[0] - mid[0]).powi(2) + (m.body.rest[2] - mid[2]).powi(2)).sqrt() - wide).fold(f64::MAX, f64::min);
+        (far < 6.0).then_some((far, i))
+    }).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    for (_, i) in near.into_iter().take(160) {
+        let th = &w.things[i];
+        let Some(part) = whole(&th.mesh, &w.seat(i, 0.0)) else { continue };
+        let grip = crate::stuff::of_look(None, None, th.glass.is_some()).and_then(crate::stuff::find).map_or(0.55, |s| s.grip);
+        let wall = Body::wall(vec![part], grip, 0.0);
+        let deep = stage.items[..movers].iter().any(|m| crate::bodies::touching(&m.body, &wall, [0.0; 3], 0.0, false).is_some_and(|d| d < -0.02 * m.body.size));
+        if !deep {
+            stage.placed = true;
+            stage.items.push(Item { ask: Ask { label: format!("the {} of the place", if th.kind.is_empty() { "furniture" } else { th.kind }), mass: 1.0, ..Default::default() }, body: wall, origin: [0.0; 3], drop: 1.0 });
+            owners.push(None);
+        }
+    }
     let base = floor.or(w.floor.map(|f| f as f64).filter(|_| w.groups.iter().any(|g| g.scenery)));
     if let Some(y) = base {
         stage.planes.push((Plane { n: [0.0, 1.0, 0.0], d: even(y), only: None }, "the floor".into()));
@@ -364,7 +462,15 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
         let one = || Num::Still(1.0);
         let fall = Group { pos: vec![part(0), part(1), part(2)], turn: vec![part(3), part(4), part(5)], scale: vec![one(), one(), one()], fade: part(6), show: None, float: false, scenery: false, far: false, ask: None };
         w.groups.push(fall);
-        let last = |inside: &mut Vec<usize>| inside.push(new);
+        if !path.give.is_empty() {
+            for k in [7, 13] {
+                let scale = if k == 7 { vec![one(), one(), one()] } else { (13..16).map(part).collect() };
+                let (turn, pos) = if k == 7 { (10, 7) } else { (16, 19) };
+                w.groups.push(Group { pos: (pos..pos + 3).map(part).collect(), turn: (turn..turn + 3).map(part).collect(), scale, fade: one(), show: None, float: false, scenery: false, far: false, ask: None });
+            }
+        }
+        let made = w.groups.len();
+        let last = |inside: &mut Vec<usize>| inside.extend(new..made);
         if grouped {
             w.things.iter_mut().filter(|t| t.inside.contains(&k)).for_each(|t| last(&mut t.inside));
             w.lamps.iter_mut().filter(|l| l.inside.contains(&k)).for_each(|l| last(&mut l.inside));
@@ -376,7 +482,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
     }
     if w.shots.iter().any(|s| s.path == Some(Course::Follow)) {
         let first: Vec<_> = w.shots.iter_mut().map(|s| std::mem::take(&mut s.sets)).collect();
-        w.plan();
+        w.plan(None);
         for (s, old) in w.shots.iter_mut().zip(first) {
             if s.path != Some(Course::Follow) {
                 s.sets = old;

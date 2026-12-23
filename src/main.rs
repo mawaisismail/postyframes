@@ -17,15 +17,18 @@ mod spread;
 mod artwork;
 mod attempt;
 mod bodies;
+mod bounce;
 mod back;
 mod beat;
 mod brief;
+mod cause;
 mod check;
 mod clear;
 mod clip;
 mod css;
 mod doubt;
 mod draw;
+mod expect;
 mod film;
 mod fit;
 mod formula;
@@ -37,15 +40,20 @@ mod icons;
 mod lang;
 mod jobs;
 mod lens;
+mod light;
 mod lottie;
 mod memo;
+mod meant;
 mod moves;
 mod mcp;
 mod named;
 mod note;
 mod parts;
+mod outline;
 mod physics;
+mod stuff;
 mod past;
+mod plot;
 mod preview;
 mod render;
 mod retell;
@@ -71,6 +79,7 @@ mod steps;
 mod style;
 mod tell;
 mod things;
+mod track;
 mod tree;
 mod tongues;
 mod truth;
@@ -78,6 +87,7 @@ mod vector;
 mod voice;
 mod music;
 mod model;
+mod objects;
 mod wish;
 mod known;
 mod why;
@@ -96,7 +106,7 @@ Start with `postyframes guide`. With a written brief: `postyframes start brief.m
 
 Begin
   guide                             how to write a film, in parts: each ends with the name of the next. A chapter more, when the film needs it:
-                                    guide 3d, guide falls, guide marks, guide js, guide sound, guide data, guide machines
+                                    guide 3d, guide falls, guide causes, guide marks, guide js, guide sound, guide data, guide machines
   start   brief.md                  a first film for each film of a written brief (film1.html, film2.html …): size,
                                     colours, every word large and timed. One film: --film 2 -o name.html
   style   [name]                    finished films in three styles, to learn from
@@ -120,7 +130,7 @@ Find
   hear    talk.mp4 -o talk.json     write down the spoken words and when each is said
 
 Ask, in words and numbers
-  check   film.html                 find mistakes in every frame, without rendering
+  check   film.html                 find mistakes in every frame, and answer each <expect> promise, without rendering
   why     film.html                 for each finding: the line of the film that causes it, and a change that was tried and works
                                     Only one: why film.html contrast, or '#note', --at 2.5
   try     film.html '#title font-size 180px'   what a change would do, without writing it: findings that go and come, what moves
@@ -169,8 +179,10 @@ Several machines
   join    film.pack *.part -o film.mp4      put the parts together. It names what is missing; --fill draws that here
 
 Set up
-  fetch   voice fr | music          download once what voices or music need, for films made later without network.
-                                    fetch voice: all languages. PF_STORE sets the folder
+  fetch   voice fr | music | object forklift
+                                    download once what voices, music or a 3D object need, for films made later without
+                                    network. fetch voice: all languages. object with -o assets: into the film's folder.
+                                    PF_STORE sets the folder
   mcp                               let an AI agent use all of this over MCP
   codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
   version                           which version this is
@@ -405,6 +417,7 @@ fn open(path: &str, json: bool, size: Option<(u32, u32)>) -> Result<Option<Film>
     beat::now(format!("reading {path}"));
     let (film, problems) = film::load(Path::new(path), size)?;
     if problems.is_empty() {
+        world::chip::choose(!render::glass(&film));
         return Ok(Some(film));
     }
     report(&problems, json, "The film can't be read yet", &[]);
@@ -420,15 +433,11 @@ fn chapter_3d(path: &str, size: Option<(u32, u32)>) {
     }
 }
 
-fn moments(film: &Film) -> Vec<f64> {
-    (0..12).map(|i| if i == 0 { 0.0 } else { film.dur * (i as f64 + 0.4) / 12.0 }).collect()
-}
-
 fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
     let frame = vello_cpu::kurbo::Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let short = film.w.min(film.h) as f64;
     let mut lines: Vec<((usize, usize, usize), String, f64, f64, f64, f64)> = vec![];
-    let mut busy: Vec<(f64, usize)> = vec![];
+    let mut busy: Vec<(f64, usize, bool)> = vec![];
     let step = 0.1;
     let mut t = 0.0;
     while t < film.dur {
@@ -450,7 +459,7 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
                 _ => {}
             }
         }
-        busy.push((t, now.iter().map(|n| n.1.split_whitespace().filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() > 1).count()).sum()));
+        busy.push((t, now.iter().map(|n| lang::words(&n.1).into_iter().filter(|w| w.chars().any(lang::close_script) || w.chars().filter(|c| c.is_alphabetic()).count() > 1).count()).sum(), now.iter().any(|n| n.1.chars().any(char::is_alphanumeric))));
         for (key, said, size, area) in now {
             let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
             if said.is_empty() {
@@ -461,13 +470,13 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
                 None => lines.push((key, said, t, step, size, area)),
             }
         }
-        t += step;
+        t = busy.len() as f64 * step;
     }
     let mut out = String::new();
     let mut fine = true;
     for (_, said, at, held, size, _) in &lines {
         let count = said.split_whitespace().count() as f64;
-        let need = (0.3 + 0.25 * count).max(0.8);
+        let need = if lang::foreign(&film.lang, said) { lang::time(&film.lang, said) } else { 0.3 + 0.25 * count }.max(0.8);
         let mut notes = vec![];
         if *held + 0.05 < need {
             notes.push(format!("needs {need:.1} s to be read"));
@@ -478,15 +487,39 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
         fine &= notes.is_empty();
         out += &format!("{}  \"{}\" from {at:.1} s, on screen {held:.1} s, {size:.0} px{}\n", if notes.is_empty() { "ok     " } else { "warning" }, said.chars().take(48).collect::<String>(), if notes.is_empty() { String::new() } else { format!(": {}", notes.join("; ")) });
     }
-    if let Some((at, most)) = busy.iter().copied().max_by_key(|b| b.1).filter(|b| b.1 > 14) {
+    if let Some((at, most, _)) = busy.iter().copied().max_by_key(|b| b.1).filter(|b| b.1 > 14) {
         fine = false;
         out += &format!("warning  {most} words are on screen together at {at:.1} s: a viewer reads about 4 words a second, show fewer at once\n");
     }
     if lines.is_empty() {
         out += "no words in this film\n";
     }
+    let mut gaps: Vec<(f64, f64)> = vec![];
+    for (k, b) in busy.iter().enumerate().filter(|(_, b)| !b.2) {
+        match gaps.last_mut() {
+            Some(g) if k > 0 && !busy[k - 1].2 => g.1 = (b.0 + step).min(film.dur),
+            _ => gaps.push((b.0, (b.0 + step).min(film.dur))),
+        }
+    }
+    let voice = |a: f64, b: f64| film.said.iter().any(|w| w.1 < b - 0.1 && w.2 > a + 0.1);
+    if let Some((a, b)) = gaps.iter().copied().max_by(|x, y| (x.1 - x.0).total_cmp(&(y.1 - y.0)).then(y.0.total_cmp(&x.0))).filter(|g| g.1 - g.0 > 0.25 && !lines.is_empty()) {
+        out += &format!("longest time without words on screen: {:.1} s, from {a:.1} to {b:.1} s{}\n", b - a, if voice(a, b) { ", and the voice speaks in it" } else { "" });
+    } else if !lines.is_empty() {
+        out += "there are words on screen all the time\n";
+    }
     let last = lines.iter().filter(|l| l.1.chars().filter(|c| c.is_alphabetic()).count() > 1 && l.2 + l.3 >= film.dur - 0.6).max_by(|a, b| a.4.total_cmp(&b.4)).filter(|l| lines.len() > 1 && l.5 < film.w as f64 * film.h as f64 * 0.08).map(|l| (l.1.clone(), l.2, l.4));
     let open = lines.iter().filter(|l| l.1.chars().filter(|c| c.is_alphabetic()).count() > 1 && l.2 <= 1.0).max_by(|a, b| a.4.total_cmp(&b.4)).map(|l| (l.1.clone(), l.2, l.4));
+    let same = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let name = film.name.clone().map(|n| (n, "the name")).or(last.as_ref().map(|l| (l.0.clone(), "the closing words")));
+    if let Some((name, what)) = name.filter(|n| !same(&n.0).is_empty()) {
+        let short: String = name.chars().take(48).collect();
+        let first = lines.iter().filter(|l| same(&l.1).contains(&same(&name))).map(|l| l.2).reduce(f64::min);
+        let heard = sound::span(&film.said, &name).map_or(String::new(), |s| format!(". The voice says {} at {:.1} s", if what == "the name" { "it" } else { "them" }, s.0));
+        out += &match first {
+            Some(t) => format!("{what} \"{short}\" first {} at {t:.1} s of {:.1} s{heard}\n", if what == "the name" { "comes" } else { "come" }, film.dur),
+            None => format!("{what} \"{short}\" {} never on screen as words{heard}\n", if what == "the name" { "is" } else { "are" }),
+        };
+    }
     (out, fine, [last, open])
 }
 
@@ -584,25 +617,30 @@ fn busy(full: &image::RgbaImage) -> Vec<f64> {
     vec![all as f64 / 144.0, busy[0] as f64, busy[1] as f64, busy[2] as f64]
 }
 
-fn page(film: &Film, times: &[f64]) -> Result<(image::RgbaImage, f64), String> {
-    let columns = if film.w > film.h { 3 } else { 6 }.min(times.len());
-    let wide = (920 / columns) as u32;
-    let high = (wide as f64 * film.h as f64 / film.w as f64).round() as u32;
-    let rows = times.len().div_ceil(columns) as u32;
+fn tiles(film: &Film, all: &[image::RgbaImage]) -> image::RgbaImage {
+    let (columns, (wide, high)) = (render::columns(film, all.len()), render::tile(film, all.len()));
+    let rows = all.len().div_ceil(columns) as u32;
     let mut page = image::RgbaImage::from_pixel(columns as u32 * (wide + 8) + 8, rows * (high + 8) + 8, image::Rgba([128, 128, 128, 255]));
+    for (i, small) in all.iter().enumerate() {
+        image::imageops::replace(&mut page, small, (8 + (i % columns) as u32 * (wide + 8)) as i64, (8 + (i / columns) as u32 * (high + 8)) as i64);
+    }
+    page
+}
+
+fn page(film: &Film, times: &[f64]) -> Result<(image::RgbaImage, f64), String> {
+    let (wide, high) = render::tile(film, times.len());
     let mut canvas = draw::Canvas::new(film);
-    let mut fill = 0.0;
-    for (i, t) in times.iter().enumerate() {
+    let (mut fill, mut all) = (0.0, vec![]);
+    for t in times {
         let px = render::over_grey(canvas.average(film, t.min(film.dur - 0.01), 1, 0.0));
         let full = image::RgbaImage::from_raw(film.w as u32, film.h as u32, px).ok_or("the picture could not be made")?;
         let cells = busy(&full);
         let part = cells[0];
         memo::put(found::mark(film, t.min(film.dur - 0.01)), &cells);
         fill += part / times.len().max(1) as f64;
-        let small = image::imageops::resize(&full, wide, high, image::imageops::FilterType::Triangle);
-        image::imageops::replace(&mut page, &small, (8 + (i % columns) as u32 * (wide + 8)) as i64, (8 + (i / columns) as u32 * (high + 8)) as i64);
+        all.push(image::imageops::resize(&full, wide, high, image::imageops::FilterType::Triangle));
     }
-    Ok((page, fill))
+    Ok((tiles(film, &all), fill))
 }
 
 fn numbered(list: &[Problem]) {
@@ -624,13 +662,14 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, qui
     let wishes = past::text(Path::new(file)).map(|t| past::whole(Path::new(file), &t)).unwrap_or_default();
     let all = found::find(&film, file, src.as_deref(), &wishes, true, None);
     memo::close();
-    let (list, fine, took, sheet, line) = (all.told(), all.fine, all.took, all.sheet, all.line);
+    let (list, fine, took, sheet, line, kept, promised, aside) = (all.told(), all.fine, all.took, all.sheet, all.line, all.kept, film.pledges.len(), all.aside);
     let n = (film.dur * film.fps as f64).round();
-    let times = moments(&film);
+    let times = render::moments(&film);
     if quiet {
         return Ok(Some((film, fine, list)));
     }
-    let after = past::checked(&film, Path::new(file), size, "check", Some(&list), None);
+    let mut after = past::checked(&film, Path::new(file), size, "check", Some(&list), None);
+    after.notes.extend(aside);
     let doubts = doubt::lines(&doubt::ask(&film, Path::new(file), &list, true));
     let errors = list.iter().filter(|p| p.error).count();
     let head = format!("{file}: {n} frames checked in {took:.0} ms, film length {:.2} s", film.dur);
@@ -640,13 +679,21 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, qui
         after.notes.iter().for_each(|n| println!("{n}"));
         return Ok(Some((film, fine, list)));
     }
-    report(&list, json, &head, &[("notes", &after.notes), ("not_measured", &doubts)]);
+    report(&list, json, &head, &[("notes", &after.notes), ("not_measured", &doubts), ("kept", &kept)]);
     if !json {
         after.notes.iter().for_each(|n| println!("{n}"));
     }
     if !json {
+        kept.iter().for_each(|k| println!("kept    {k}"));
+        if promised > 0 {
+            println!("Promises: {} of {promised} kept", kept.len());
+        }
         let told = tell::tell(&film);
-        let end: Vec<&str> = told.lines().skip_while(|l| !l.is_empty()).filter(|l| !l.is_empty()).collect();
+        let mut hops = false;
+        let end: Vec<&str> = told.lines().skip_while(|l| !l.is_empty()).filter(|l| {
+            hops = (hops || l.starts_with("Up and down again")) && !l.is_empty();
+            !hops && !l.is_empty()
+        }).collect();
         println!("Movement: {}", end.join(" ").replace("Something moves during ", "moving ").replace(" of the film.", ";").replace(" things enter: ", " enter, ").replace(" only fade in, ", " fade only, ").replace(" appear with no movement.", " with no movement;").replace("Nothing moves: ", "still "));
         if !line.is_empty() {
             println!("{line} {file}");
@@ -677,27 +724,30 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
         let _small = clip::Small::on();
         check::check(film).into_iter().filter(|p| p.error).count()
     };
-    let d = render::render(film, Path::new(out), &home, &render::Set { blur: a.blur, draft: a.draft, light: a.light, part: a.part, only: None })?;
+    let d = render::render(film, Path::new(out), &home, &render::Set { blur: a.blur, draft: a.draft, light: a.light, part: a.part, only: None, plain: false })?;
+    let way = d.chip.map_or("", |c| if c { ", 3D by the graphics chip" } else { ", 3D by the processor" });
     if let Some((k, n)) = a.part {
-        println!("part {k} of {n} is in {}: made {} pieces. When all parts are there, run the same command without --part", home.display(), d.made);
+        println!("part {k} of {n} is in {}: made {} pieces{way}. When all parts are there, run the same command without --part", home.display(), d.made);
         return Ok(());
     }
     let after = past::checked(film, Path::new(file), a.size, "render", None, Some(out));
-    println!("{out}  {:.1}s of film in {:.2}s. Made {} of {} pieces, drew {} of {} frames", film.dur, start.elapsed().as_secs_f64(), d.made, d.pieces, d.drawn, d.frames);
+    println!("{out}  {:.1}s of film in {:.2}s. Made {} of {} pieces, drew {} of {} frames{way}", film.dur, start.elapsed().as_secs_f64(), d.made, d.pieces, d.drawn, d.frames);
     owed(film);
+    beside(film, out).iter().for_each(|n| println!("{n}"));
     after.notes.iter().for_each(|n| println!("{n}"));
     if errors > 0 {
         println!("This film has {errors} error{}. Run: postyframes check {file}", if errors == 1 { "" } else { "s" });
     }
-    println!("Look at the whole film before you hand it over: {}", overview(film, out, &home)?.display());
+    println!("Look at the whole film before you hand it over: {}", overview(film, out, &home, d.looks)?.display());
     Ok(())
 }
 
-fn overview(film: &Film, out: &str, home: &Path) -> Result<PathBuf, String> {
+fn overview(film: &Film, out: &str, home: &Path, looks: Vec<(f64, render::Look)>) -> Result<PathBuf, String> {
     beat::now(format!("drawing the sheet of {out}"));
     let sheet = home.join(format!("{}-sheet.png", Path::new(out).file_stem().map_or("film".into(), |s| s.to_string_lossy())));
-    let (whole, _) = page(film, &moments(film))?;
+    let whole = tiles(film, &render::stills(film, looks, render::tile(film, render::LOOKS))?);
     std::fs::create_dir_all(home).map_err(|e| format!("can't make {}: {e}", home.display()))?;
+    film::free(&sheet)?;
     image::DynamicImage::ImageRgba8(whole).to_rgb8().save(&sheet).map_err(|e| format!("can't write {}: {e}", sheet.display()))?;
     Ok(sheet)
 }
@@ -708,6 +758,14 @@ fn owes(film: &Film) -> Option<String> {
 
 fn owed(film: &Film) {
     owes(film).iter().for_each(|n| println!("{n}"));
+}
+
+fn beside(film: &Film, out: &str) -> Option<String> {
+    if !film.credits.iter().any(|c| c.contains("3D model")) {
+        return None;
+    }
+    let to = Path::new(out).with_extension("credits.txt");
+    std::fs::write(&to, film.credits.join("\n") + "\n").ok().map(|_| format!("The credits are also in {}: put them into the description of the video", to.display()))
 }
 
 fn look(a: &Args) -> Result<bool, String> {
@@ -783,6 +841,7 @@ fn look(a: &Args) -> Result<bool, String> {
             y += s.height() + gap;
         }
         let file = if i == 0 { base.clone() } else { format!("{}-{}.png", base.trim_end_matches(".png"), i + 1) };
+        film::free(&file)?;
         image::DynamicImage::ImageRgba8(page).to_rgb8().save(&file).map_err(|e| format!("can't write {file}: {e}"))?;
         println!("{file}  {} film{}, in this order{}", list.len(), if list.len() == 1 { "" } else { "s" }, if many > 1 { format!(". Picture {} of {many}", i + 1) } else { String::new() });
     }
@@ -895,12 +954,36 @@ fn tell_sound(ears: &hear::Ears, out: Option<&str>) -> Result<bool, String> {
     match out {
         Some(_) if ears.film && ears.parts.is_empty() => println!("No picture was made: there is no sound to draw."),
         Some(out) => {
+            film::free(out)?;
             hear::picture(ears)?.save(out).map_err(|e| format!("can't write {out}: {e}"))?;
             println!("\n{out}  a picture of the sound: its shape, the levels, and what starts when");
         }
         None => println!("\nA picture of the sound: add -o sound.png"),
     }
     Ok(true)
+}
+
+struct Drafted {
+    film: String,
+    said: String,
+    lively: String,
+    more: String,
+    wishes: usize,
+}
+
+fn drafted(text: &str, pick: Option<usize>, out: &Path) -> Result<Drafted, String> {
+    let (film, said, plot) = brief::start(text, pick)?;
+    let part = brief::section(text, pick)?;
+    cause::keep(true);
+    world::trying(true);
+    let film = plot::settle(film, &plot, out);
+    let (film, wishes) = wish::first(&film, text, &part);
+    let film = clear::mend(alive::swings(&film, out), out);
+    let (film, lively) = alive::start(&film, out);
+    let (film, more) = plot::renew(film, out);
+    world::trying(false);
+    cause::keep(false);
+    Ok(Drafted { film, said, lively, more, wishes })
 }
 
 fn run() -> Result<bool, String> {
@@ -949,18 +1032,23 @@ fn run() -> Result<bool, String> {
         if asked.first().is_some_and(|a| a.eq_ignore_ascii_case("3d")) {
             asked.remove(0);
             let all = things::solids();
-            let some = asked.first().map(|_| things::find_solids(&asked.join(" ")));
-            if let Some(found) = some {
-                if found.is_empty() {
-                    return Err(format!("no 3D object matches \"{}\". `postyframes things 3d` lists all of them", asked.join(" ")));
+            if !asked.is_empty() {
+                let words = asked.join(" ");
+                let (found, more) = (things::find_solids(&words), objects::list(&words));
+                if found.is_empty() && more.is_none() {
+                    return Err(format!("no 3D object matches \"{words}\", built in or to fetch. `postyframes things 3d` lists all that are built in"));
+                }
+                if !found.is_empty() && more.is_some() {
+                    println!("Built in, plain smooth shapes with colours and joints to set:");
                 }
                 for s in found {
                     println!("{}\n  {}", s.tag(s.name), s.note);
                 }
+                more.iter().for_each(|m| print!("{m}"));
                 return Ok(true);
             }
             println!("Ready 3D objects for inside a <world>: <thing name=\"cup\" id=\"cup\" pos=\"1 0 0\" turn=\"0 30 0\" colors=\"#c8714a\"/>. They stand on y 0 and face the camera. Joints are attributes that take formulas, like steer=\"{{20*sin(t)}}\".");
-            println!("{}\n`postyframes things 3d scooter` shows one with its size, colours and joints; words like coffee or travel also work. `postyframes sets` lists ready places to put them in.", all.iter().map(|s| if s.joints.is_empty() { s.name.to_string() } else { format!("{} ({})", s.name, s.joints.iter().map(|j| j.0).collect::<Vec<_>>().join(", ")) }).collect::<Vec<_>>().join(", "));
+            println!("{}\n`postyframes things 3d scooter` shows one with its size, colours and joints; words like coffee or travel also work. `postyframes sets` lists ready places to put them in.\n{}", all.iter().map(|s| if s.joints.is_empty() { s.name.to_string() } else { format!("{} ({})", s.name, s.joints.iter().map(|j| j.0).collect::<Vec<_>>().join(", ")) }).collect::<Vec<_>>().join(", "), objects::counts());
             return Ok(true);
         }
         if let Some((name, _, body)) = asked.first().and_then(|n| things::all().into_iter().find(|t| t.0 == n)) {
@@ -1009,6 +1097,7 @@ fn run() -> Result<bool, String> {
         return farm::here(&std::env::args().nth(2).unwrap_or_default(), &std::env::args().nth(3).unwrap_or_default());
     }
     let a = args()?;
+    a.files.iter().chain(&a.data).chain(&a.languages).for_each(|f| film::ours(Path::new(f)));
     if !a.json && matches!(command.as_str(), "check" | "look" | "brief") {
         fit::begin(if command == "look" { fit::FAILS - fit::TAIL } else { fit::FAILS }, if command == "brief" { 1 } else { a.files.len() });
     }
@@ -1036,7 +1125,8 @@ fn run() -> Result<bool, String> {
         let said = match a.files.first().map(String::as_str) {
             Some("voice" | "voices") => voice::fetch(&a.files[1..])?,
             Some("music") => music::fetch(&a.files[1..])?,
-            _ => return Err("fetch what? postyframes fetch voice (all), postyframes fetch voice fr de, or postyframes fetch music. PF_STORE sets the folder".into()),
+            Some("object" | "objects") => objects::fetch(&a.files[1..], a.out.as_deref())?,
+            _ => return Err("fetch what? postyframes fetch voice (all), postyframes fetch voice fr de, postyframes fetch music, or postyframes fetch object forklift. PF_STORE sets the folder".into()),
         };
         println!("{said}");
         return Ok(true);
@@ -1099,9 +1189,10 @@ fn run() -> Result<bool, String> {
         }
         let changes: Vec<&str> = film::CHANGES.split([',', ' ']).filter(|w| !w.is_empty() && *w != "or").collect();
         let schema = json!({
-            "film": {"width": "even number, 64 to 4096", "height": "the same", "fps": "10 to 120 (30)", "feel": style::FEELS, "lang": "voice: en fr de es it pt nl", "sound": "auto: an effect for each entrance", "alive": "yes", "contains": ["style", "scene", "note", "source"]},
+            "film": {"width": "even, 64 to 4096", "height": "same", "fps": "10 to 120 (30)", "feel": style::FEELS, "lang": "voice: en fr de es it pt nl", "sound": "auto: an effect for each entrance", "alive": "yes", "contains": ["style", "scene", "note", "source"]},
             "scene": {"id": "name", "duration": "2.5s, voice or story", "enter": "<change> <seconds>, like fade 0.5s", "changes": changes, "camera": "1 to 2: push in", "contains": "HTML elements, svg, parts, camera, voice"},
-            "element": {"at": "1.2s, or spoken words: when it appears", "until": "when it leaves", "motion": ["crumble", "fall", "stamp", "settle", "unfold", "hinge", "roll", "gather", "scatter"], "fit": "largest size in 1 to 8 lines", "split": ["words", "letters", "voice"], "stagger": "seconds between pieces", "count-from": "first number", "style": "CSS, with animation: <name> <seconds> <easing> <delay>"},
+            "element": {"at": "when it appears: 1.2s, spoken words, or a cause: #lid starts|lands|ends|leaves + 0.3s, #a meets #b", "until": "when it leaves, same", "motion": ["crumble", "fall", "stamp", "settle", "unfold", "hinge", "roll", "gather", "scatter"], "fit": "largest size in 1 to 8 lines", "split": ["words", "letters", "voice"], "stagger": "seconds between pieces", "count-from": "number", "style": "CSS, with animation: <name> <seconds> <easing> <delay>"},
+            "expect": {"use": "<expect what=\"#lid\" touches=\"#jar\"/>: check answers", "kinds": expect::KINDS},
             "story": "one event a line, timed for you: <story>add #a; type #a; click #b; #b becomes #c; mark #c on; remove #a; count #n; look #c; read #c; #c becomes the next scene</story>",
             "animations": css::BUILT_IN_NAMES,
             "easings": ["linear", "ease", "ease-in", "ease-out", "ease-in-out", "soft", "snap", "spring", "bounce", "elastic", "overshoot", "anticipate", "cubic-bezier(a, b, c, d)"],
@@ -1150,14 +1241,14 @@ fn run() -> Result<bool, String> {
         }
         let mut solid = false;
         for (pick, out) in jobs {
-            let (film, said) = brief::start(&text, pick)?;
-            let (film, wishes) = wish::first(&film, &text, &brief::section(&text, pick)?);
+            let Drafted { film, said, lively, more, wishes } = drafted(&text, pick, Path::new(&out))?;
             solid |= film.contains("<world");
-            let film = clear::mend(film, Path::new(&out));
-            let (film, lively) = alive::start(&film, Path::new(&out));
             std::fs::write(&out, film).map_err(|e| format!("can't write {out}: {e}"))?;
-            past::start(Path::new(&out));
-            print!("Wrote {out}. {said}{lively}");
+            past::start(Path::new(&out), Path::new(file));
+            print!("Wrote {out}. {said}{more}{lively}");
+            if solid {
+                objects::named(&brief::section(&text, pick)?).iter().filter(|n| n.split('`').nth(1).is_none_or(|c| !said.contains(c))).for_each(|n| println!("  {n}"));
+            }
             if wishes > 0 {
                 println!("  {wishes} wish{} of the brief written into it as <note>: check repeats a note when an edit touches what it is about", if wishes == 1 { "" } else { "es" });
             }
@@ -1204,6 +1295,7 @@ fn run() -> Result<bool, String> {
             }
         } else {
             let out = a.out.clone().unwrap_or(own);
+            film::free(&out)?;
             let _ = std::fs::remove_file(&out);
             match sound::hear(Path::new(src), Path::new(&out), &Path::new(&out).parent().unwrap_or(Path::new("")).join(".postyframes/voice"), a.files.get(1).map(String::as_str)) {
                 Ok(s) => {
@@ -1344,6 +1436,7 @@ fn run() -> Result<bool, String> {
         }
         let (page, text) = see::around(&film, t, a.over, a.on.as_deref())?;
         let out = a.out.unwrap_or("move.png".into());
+        film::free(&out)?;
         image::DynamicImage::ImageRgba8(page).to_rgb8().save(&out).map_err(|e| format!("can't write {out}: {e}"))?;
         past::looked(&film, Path::new(file), &(0..8).map(|i| t + a.over * (i as f64 / 7.0 - 0.5)).collect::<Vec<_>>(), false);
         println!("{text}{out}");
@@ -1404,7 +1497,7 @@ fn run() -> Result<bool, String> {
             tell_sound(&hear::film(&film, file, true)?, a.out.as_deref())
         }
         "motion" => {
-            print!("{}{}", tell::tell(&film), alive::tell(&film));
+            print!("{}{}{}", tell::tell(&film), alive::tell(&film), cause::tell(&film));
             Ok(true)
         }
         "embed" => {
@@ -1413,6 +1506,7 @@ fn run() -> Result<bool, String> {
                 return Err("embed writes a folder: -o folder".into());
             }
             std::fs::create_dir_all(&dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
+            ["index.html", "poster.jpg", "film.html", "film.mp4", "film.webm", "sound.json", "sound.m4a", "postyframes.wasm"].iter().try_for_each(|n| film::free(dir.join(n)))?;
             let title: String = Path::new(file).file_stem().map_or("film".into(), |s| s.to_string_lossy().chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).collect());
             let frame = format!("<iframe src=\"{}/index.html\" style=\"width: 100%; aspect-ratio: {} / {}; border: 0\" allow=\"fullscreen\" loading=\"lazy\" title=\"{title}\"></iframe>", dir.file_name().map_or("embed".into(), |n| n.to_string_lossy().to_string()), film.w, film.h);
             if a.live {
@@ -1437,7 +1531,8 @@ fn run() -> Result<bool, String> {
                         continue;
                     }
                     let to = dir.join(f);
-                    std::fs::create_dir_all(to.parent().unwrap_or(&dir)).and_then(|_| std::fs::copy(home.join(f), &to)).map_err(|e| format!("can't copy {f}: {e}"))?;
+                    film::free(&to)?;
+                    std::fs::create_dir_all(to.parent().unwrap_or(&dir)).and_then(|_| std::fs::copy(objects::place(home, f), &to)).map_err(|e| format!("can't copy {f}: {e}"))?;
                     if f.ends_with(".html") {
                         let text = std::fs::read_to_string(&to).map_err(|e| format!("can't read {f}: {e}"))?;
                         std::fs::write(&to, note::strip(&text)).map_err(|e| format!("can't write {f}: {e}"))?;
@@ -1497,9 +1592,9 @@ fn run() -> Result<bool, String> {
             let Some(&t) = a.at.first().filter(|_| a.at.len() == 1) else {
                 let seen = see::facts(&film, if a.big { 24 } else { 12 }, &a.at)?;
                 if a.json {
-                    println!("{}", json!({"moments": seen.times, "facts": seen.text}));
+                    println!("{}", json!({"moments": seen.times, "facts": seen.text, "causes": cause::tell(&film)}));
                 } else {
-                    print!("{}", seen.text);
+                    print!("{}{}", seen.text, cause::tell(&film));
                 }
                 return Ok(true);
             };
@@ -1531,7 +1626,7 @@ fn run() -> Result<bool, String> {
                     let text = if size > 0.0 { format!("  text {size:.0}px{}", see::baselines(&f.base)) } else { String::new() };
                     let moving = if speed > 1.0 { format!("  moving {speed:.0}px/s") } else { String::new() };
                     let fade = if f.opacity < 0.995 { format!("  opacity {:.2}", f.opacity) } else { String::new() };
-                    println!("{}{}  x {:.0}  y {:.0}  {:.0}×{:.0}{text}{fade}{moving}", "  ".repeat(n.parents.len()), n.title(here), r.x0, r.y0, r.width(), r.height());
+                    println!("{}{}  x {:.0}  y {:.0}  {:.0}×{:.0}{text}{fade}{moving}{}", "  ".repeat(n.parents.len()), n.title(here), r.x0, r.y0, r.width(), r.height(), cause::of(&film, f.scene, &n.label));
                     if let Kind::Clip(clip::Clip { spots: Some(s), .. }) = &n.kind {
                         let after = soon.facts.iter().find(|g| (g.scene, g.node) == (f.scene, f.node));
                         for (i, full, seen) in f.props.iter().filter(|p| s.names[p.0].1).take(40) {
@@ -1557,16 +1652,24 @@ fn run() -> Result<bool, String> {
                         }
                         for (g, r, seen) in named.iter().take(24) {
                             let fade = if *seen < 0.995 { format!("  opacity {seen:.2}") } else { String::new() };
-                            println!("{}{}  x {:.0}  y {:.0}  {:.0}×{:.0}  drawn{fade}", "  ".repeat(n.parents.len() + 1), d.groups[*g].name, r.x0, r.y0, r.width(), r.height());
+                            println!("{}{}  x {:.0}  y {:.0}  {:.0}×{:.0}  drawn{fade}{}", "  ".repeat(n.parents.len() + 1), d.groups[*g].name, r.x0, r.y0, r.width(), r.height(), cause::of(&film, f.scene, &d.groups[*g].name));
                         }
                     }
                 }
             }
             if a.json {
                 let camera = now.lens.map(|(z, c)| json!({"zoom": (z * 100.0).round() / 100.0, "x": c.x.round(), "y": c.y.round(), "on": on}));
-                println!("{}", json!({"time": t, "camera": camera, "story": told.iter().map(|l| json!({"line": l.line, "from": scene.start + l.from, "to": scene.start + l.to, "does": l.did})).collect::<Vec<_>>(), "elements": items, "marks": marks}));
+                let at = film.scenes.iter().position(|s| std::ptr::eq(s, scene)).unwrap_or(0);
+                let mut all = json!({"time": t, "camera": camera, "story": told.iter().map(|l| json!({"line": l.line, "from": scene.start + l.from, "to": scene.start + l.to, "does": l.did})).collect::<Vec<_>>(), "elements": items, "marks": marks});
+                if !film.causes.is_empty() {
+                    all["causes"] = cause::json(&film, at);
+                }
+                println!("{all}");
             } else {
                 marks.iter().for_each(|m| println!("{m}"));
+                let at = film.scenes.iter().position(|s| std::ptr::eq(s, scene)).unwrap_or(0);
+                let shown: Vec<&str> = now.facts.iter().flat_map(|f| { let n = &film.scenes[f.scene].nodes[f.node]; let inner: Vec<&str> = if let Kind::Drawing(d) = &n.kind { d.groups.iter().map(|g| g.name.as_str()).collect() } else { vec![] }; inner.into_iter().chain([n.label.as_str()]) }).collect();
+                print!("{}", cause::rest(&film, at, &shown));
             }
             Ok(true)
         }
@@ -1592,6 +1695,7 @@ fn run() -> Result<bool, String> {
                         let wide = if film.w >= film.h { 960 } else { (960.0 * film.w as f64 / film.h as f64) as u32 };
                         (see::draw_marks(&film, &list, &marks[i], wide)?, format!("{:.2}s  boxes: {}", marks[i].t, if marks[i].on.is_empty() { "none at this moment".into() } else { marks[i].on.iter().map(|o| (o.0 + 1).to_string()).collect::<Vec<_>>().join(", ") }))
                     };
+                    film::free(&file)?;
                     image::DynamicImage::ImageRgba8(page).to_rgb8().save(&file).map_err(|e| format!("can't write {file}: {e}"))?;
                     println!("{file}  {text}");
                 }
@@ -1603,6 +1707,7 @@ fn run() -> Result<bool, String> {
                 let px = canvas.average(&film, *t, 1, 0.0);
                 let file = if times.len() == 1 { name.clone() } else { format!("{}-{t}.png", name.trim_end_matches(".png")) };
                 if film.clear {
+                    film::free(&file)?;
                     image::save_buffer(&file, &render::straight(px), film.w as u32, film.h as u32, image::ExtendedColorType::Rgba8).map_err(|e| format!("can't write {file}: {e}"))?;
                     println!("{file}  {t:.2}s  {:.0} ms, see-through", ms());
                     continue;
@@ -1610,12 +1715,14 @@ fn run() -> Result<bool, String> {
                 let rgb: Vec<u8> = px.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
                 let long = film.w.max(film.h) as f64;
                 if a.big || long <= 960.0 {
+                    film::free(&file)?;
                     image::save_buffer(&file, &rgb, film.w as u32, film.h as u32, image::ExtendedColorType::Rgb8).map_err(|e| format!("can't write {file}: {e}"))?;
                     println!("{file}  {t:.2}s  {:.0} ms", ms());
                     continue;
                 }
                 let (w, h) = ((film.w as f64 * 960.0 / long).round() as u32, (film.h as f64 * 960.0 / long).round() as u32);
                 let full = image::RgbImage::from_raw(film.w as u32, film.h as u32, rgb).ok_or("the picture has the wrong size")?;
+                film::free(&file)?;
                 image::imageops::resize(&full, w, h, image::imageops::FilterType::CatmullRom).save(&file).map_err(|e| format!("can't write {file}: {e}"))?;
                 println!("{file}  {t:.2}s  {:.0} ms  {w}×{h}, --big for all {}×{} pixels", ms(), film.w, film.h);
             }
@@ -1625,6 +1732,7 @@ fn run() -> Result<bool, String> {
         "sheet" => {
             let seen = see::facts(&film, 12, &a.at)?;
             let file = a.out.unwrap_or("sheet.png".into());
+            film::free(&file)?;
             image::DynamicImage::ImageRgba8(see::sheet(&film, &seen, a.big, false)?).to_rgb8().save(&file).map_err(|e| format!("can't write {file}: {e}"))?;
             past::looked(&film, Path::new(a.files.first().map_or("", String::as_str)), &seen.times, a.at.is_empty());
             println!("{file}  left to right, then down:");
@@ -1674,5 +1782,18 @@ fn main() -> ExitCode {
             eprintln!("{e}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_draft_with_causes_asks_the_physics_only_a_few_times() {
+        let brief = "# Brief\nEach film is a real 3D scene.\n\n## 1. Parcelo (moving boxes)\n- **Shape:** Tall (1080x1920). **Length:** 10 seconds.\n- **On-screen words, in order:** \"Pack less stress\" / \"We carry it all\" / \"Parcelo\"\n- **Mood:** Friendly, cheerful\n- **Colours:** Cardboard (#C99A62), teal (#1F8A8C), cream (#FFF6E6), coral (#F2705B)\n- **What is seen and moves:** An open cardboard box stands on the floor. A lamp, a ball, a stack of books and a small chair hop into it one by one. The flaps fold shut and a strip of tape runs across. More closed boxes stack up around it, and the camera pulls back to show the neat stack for the close.\n";
+        crate::physics::WORK.set((0, 0.0));
+        let made = crate::drafted(brief, Some(1), std::path::Path::new("count-test.html")).unwrap_or_else(|m| panic!("{m}"));
+        let (runs, seconds) = crate::physics::WORK.with_borrow(|w| *w);
+        assert!(made.film.contains(" ends + "), "{}", made.film);
+        assert!(runs > 0 && runs <= 60 && seconds < 600.0, "the physics ran {runs} times over {seconds:.0} s of falling");
     }
 }

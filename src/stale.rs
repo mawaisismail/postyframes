@@ -461,7 +461,7 @@ fn pair(was: &str, now: &str) -> (String, String) {
 }
 
 fn settings(way: &Way) -> render::Set {
-    render::Set { blur: way.blur, draft: way.draft, light: false, part: None, only: None }
+    render::Set { blur: way.blur, draft: way.draft, light: false, part: None, only: None, plain: false }
 }
 
 fn study(file: &Path, v: &Video) -> Report {
@@ -574,7 +574,7 @@ fn study(file: &Path, v: &Video) -> Report {
     }
     let end = Path::new(&v.video).extension().map_or("mp4".into(), |e| e.to_string_lossy().to_string());
     let saved = render::coder(&end).map_or(end.clone(), |c| c.1.to_string());
-    let (pieces, plan) = render::plan(&new, &dir.join(".postyframes"), &settings(&v.way), &saved);
+    let (pieces, plan, _) = render::plan(&new, &dir.join(".postyframes"), &settings(&v.way), &saved);
     after.frames = pieces.last().map_or(0, |p| p.1);
     after.pieces = pieces.len();
     after.again = plan.iter().filter(|p| !p.1.exists()).count();
@@ -630,6 +630,10 @@ impl Report {
         }
     }
 
+    fn asks(&self, name: &str) -> bool {
+        fs::read_to_string(&self.file).ok().and_then(|t| crate::film::joined(&t, &self.file).ok()).is_none_or(|t| truth::asks(&crate::note::strip(&t), name))
+    }
+
     fn state(&self) -> &'static str {
         if self.gone() { "source gone" } else if self.stale() { "out of date" } else { "true" }
     }
@@ -654,7 +658,7 @@ impl Report {
             if !c.spoken.is_empty() {
                 when.push(format!("spoken at {}", c.spoken.iter().map(|t| format!("{t:.1} s")).collect::<Vec<_>>().join(", ")));
             }
-            out += &format!("    {}\n", if when.is_empty() { "nothing on screen or in the voice changes".into() } else { when.join(", ") });
+            out += &format!("    {}\n", if when.is_empty() { format!("nothing on screen or in the voice changes{}", if self.asks(&c.name) { String::new() } else { format!(": {0} is not used in this film. Write {{{{{0}}}}} where its value belongs", c.name) }) } else { when.join(", ") });
         }
         if let Some(m) = &self.broken {
             out += &format!("  {m}\n");
@@ -832,7 +836,7 @@ pub fn refresh(places: &[String], out: Option<&str>) -> Result<bool, String> {
             fs::create_dir_all(home(&target)).map_err(|e| format!("can't make {}: {e}", home(&target).display()))?;
             let d = render::render(&film, &target, &home(&r.file).join(".postyframes"), &settings(&v.way))?;
             remember(&r.file.to_string_lossy(), &target.to_string_lossy(), &Way { file: v.way.file.as_ref().map(|f| home(&r.file).join(f).to_string_lossy().to_string()), ..v.way.clone() }, &row)?;
-            let notes = crate::past::checked(&film, &r.file, v.way.size, "render", None, Some(&target.to_string_lossy())).notes.into_iter().chain(crate::owes(&film)).collect::<Vec<_>>();
+            let notes = crate::past::checked(&film, &r.file, v.way.size, "render", None, Some(&target.to_string_lossy())).notes.into_iter().chain(crate::owes(&film)).chain(crate::beside(&film, &target.to_string_lossy())).collect::<Vec<_>>();
             Ok((film.dur, d, notes))
         });
         match done {

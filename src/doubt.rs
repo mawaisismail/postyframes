@@ -247,7 +247,7 @@ pub fn ask(film: &Film, file: &Path, list: &[Problem], open: bool) -> Vec<Doubt>
     let src = past::whole(file, &text);
     let log = Log::open(file);
     let s = Story::new(film, &src, same::pace(film.dur, film.dur));
-    let brief = past::brief(file);
+    let brief = past::brief(film, file).0;
     let mut out = vec![];
     crossings(&s, &mut out);
     letters_on_pictures(&s, list, &mut out);
@@ -306,6 +306,7 @@ pub fn show(film: &Film, file: &Path, all: &[Doubt], out: &str) -> Result<(), St
         imageops::replace(&mut page, p, x, 10);
         x += p.width() as i64 + 10;
     }
+    crate::film::free(out)?;
     image::DynamicImage::ImageRgba8(page).to_rgb8().save(out).map_err(|e| format!("can't write {out}: {e}"))?;
     past::looked(film, file, &all.iter().flat_map(|d| if d.more.is_empty() { vec![d.t] } else { d.more.clone() }).collect::<Vec<_>>(), false);
     let mut log = Log::open(file);

@@ -2,13 +2,15 @@ use crate::{
     draw::{Canvas, fingerprint, samples, shot},
     film::{Film, Kind},
     room::{self, Gate, MB},
+    world::chip,
 };
+use image::RgbaImage;
 use rayon::prelude::*;
 use std::{
     fs,
     hash::{DefaultHasher, Hash, Hasher},
-    collections::{HashMap, HashSet},
-    io::Write,
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -21,6 +23,7 @@ pub struct Set {
     pub light: bool,
     pub part: Option<(usize, usize)>,
     pub only: Option<Vec<usize>>,
+    pub plain: bool,
 }
 
 pub struct Done {
@@ -28,6 +31,13 @@ pub struct Done {
     pub made: usize,
     pub frames: usize,
     pub drawn: usize,
+    pub chip: Option<bool>,
+    pub looks: Vec<(f64, Look)>,
+}
+
+pub enum Look {
+    Drawn(RgbaImage),
+    Kept(PathBuf, usize),
 }
 
 thread_local! {
@@ -39,7 +49,7 @@ pub fn passing(line: &str) -> bool {
     line.ends_with(" seconds drawn") || line.ends_with("Going on with the rest") || line.contains(" pieces drawn, about ")
 }
 
-const LOOK: u32 = 22;
+const LOOK: u32 = 24;
 const SHUTTER: f64 = 0.3;
 
 #[cfg(test)]
@@ -91,6 +101,90 @@ pub fn over_grey(mut px: Vec<u8>) -> Vec<u8> {
     px
 }
 
+pub const LOOKS: usize = 12;
+
+pub fn moments(film: &Film) -> Vec<f64> {
+    (0..LOOKS).map(|i| if i == 0 { 0.0 } else { film.dur * (i as f64 + 0.4) / LOOKS as f64 }).collect()
+}
+
+pub fn columns(film: &Film, n: usize) -> usize {
+    if film.w > film.h { 3 } else { 6 }.min(n)
+}
+
+pub fn tile(film: &Film, n: usize) -> (u32, u32) {
+    let wide = (920 / columns(film, n)) as u32;
+    (wide, (wide as f64 * film.h as f64 / film.w as f64).round() as u32)
+}
+
+fn small(px: Vec<u8>, film: &Film, (w, h): (u32, u32)) -> Option<RgbaImage> {
+    let full = RgbaImage::from_raw(film.w as u32, film.h as u32, over_grey(px))?;
+    Some(image::imageops::resize(&full, w, h, image::imageops::FilterType::Triangle))
+}
+
+fn decoded(film: &Film, piece: &Path, frames: &[usize], size: (u32, u32)) -> Option<Vec<RgbaImage>> {
+    let name = piece.to_string_lossy().to_string();
+    let pick = frames.iter().map(|k| format!("eq(n\\,{k})")).collect::<Vec<_>>().join("+");
+    let way = format!("select={pick},setpts=N/FRAME_RATE/TB,scale=in_color_matrix=bt709:in_range=tv:flags=bilinear+accurate_rnd+full_chroma_int");
+    let coder: &[&str] = if film.clear && name.ends_with(".webm") { &["-c:v", "libvpx-vp9"] } else { &[] };
+    let mut run = ffmpeg(&["-threads", "1", "-filter_threads", "1"])
+        .args(coder)
+        .args(["-i", &name, "-vf", &way, "-frames:v", &frames.len().to_string(), "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut pipe = run.stdout.take()?;
+    let made = frames
+        .iter()
+        .map(|_| {
+            let mut px = vec![0; film.w as usize * film.h as usize * 4];
+            pipe.read_exact(&mut px).ok()?;
+            px.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[3] < 255).for_each(|p| {
+                let a = p[3] as u32;
+                p[..3].iter_mut().for_each(|c| *c = ((*c as u32 * a + 127) / 255) as u8);
+            });
+            small(px, film, size)
+        })
+        .collect();
+    drop(pipe);
+    let _ = run.wait();
+    made
+}
+
+pub fn stills(film: &Film, looks: Vec<(f64, Look)>, size: (u32, u32)) -> Result<Vec<RgbaImage>, String> {
+    let mut wanted: BTreeMap<&Path, BTreeSet<usize>> = BTreeMap::new();
+    let slow = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(n.kind, Kind::Clip(_)));
+    for (_, look) in &looks {
+        if let Look::Kept(piece, k) = look
+            && slow
+        {
+            wanted.entry(piece).or_default().insert(*k);
+        }
+    }
+    let read: HashMap<(PathBuf, usize), RgbaImage> = wanted
+        .into_par_iter()
+        .filter(|(piece, _)| piece.extension().is_none_or(|e| e != "264"))
+        .filter_map(|(piece, frames)| {
+            let frames: Vec<usize> = frames.into_iter().collect();
+            let made = decoded(film, piece, &frames, size)?;
+            Some(frames.into_iter().zip(made).map(|(k, x)| ((piece.to_path_buf(), k), x)).collect::<Vec<_>>())
+        })
+        .flatten()
+        .collect();
+    let mut canvas = None;
+    looks
+        .into_iter()
+        .map(|(t, look)| match look {
+            Look::Drawn(x) => Ok(x),
+            Look::Kept(piece, k) => match read.get(&(piece, k)) {
+                Some(x) => Ok(x.clone()),
+                None => small(canvas.get_or_insert_with(|| Canvas::new(film)).average(film, t, 1, 0.0), film, size).ok_or("the picture could not be made".into()),
+            },
+        })
+        .collect()
+}
+
 fn ffmpeg(args: &[&str]) -> Command {
     let mut c = Command::new("ffmpeg");
     c.args(["-hide_banner", "-loglevel", "error", "-y"]).args(args);
@@ -114,10 +208,21 @@ const THREADS: &str = "3";
 pub const CALM: Duration = Duration::from_secs(600);
 pub static HOLD: AtomicBool = AtomicBool::new(false);
 
+pub fn worlds(film: &Film) -> impl Iterator<Item = &crate::world::Lend> {
+    film.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| match &n.kind {
+        Kind::Clip(c) => c.spots.as_ref().map(|s| &*s.world),
+        _ => None,
+    })
+}
+
+pub fn glass(film: &Film) -> bool {
+    worlds(film).any(|w| w.glass)
+}
+
 fn fit(px: usize, solid: bool, light: bool, all: usize, used: usize, limit: usize) -> Plan {
     let cores = room::cores(if light { (all / 3).clamp(2, 4) } else { all.saturating_sub(1).max(2) });
     let mut lanes = std::env::var("PF_LANES").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(if light { 1 } else { (all / 3).clamp(1, 2) });
-    let (store, shelf) = ((limit / 8).clamp(16 * MB, 144 * MB), (limit / 16).clamp(8 * MB, 64 * MB));
+    let (store, shelf) = ((limit / 8).clamp(16 * MB, 144 * MB), (limit / 16).clamp(8 * MB, if solid { 16 * MB } else { 64 * MB }));
     let flat = px * 30 + 6 * MB;
     let guess = if solid { flat + 100 * MB } else { flat };
     let lane = 60 * MB + px * (30 + BATCH * 3 / 2);
@@ -184,7 +289,7 @@ pub fn there(p: &Path) -> bool {
     fs::metadata(p).is_ok_and(|m| m.len() > 0)
 }
 
-pub type Seconds = (Vec<(usize, usize)>, Vec<(Vec<(u64, usize)>, std::path::PathBuf)>);
+pub type Seconds = (Vec<(usize, usize)>, Vec<(Vec<(u64, usize)>, std::path::PathBuf)>, bool);
 
 pub fn coder(kind: &str) -> Result<(Option<std::path::PathBuf>, &str), String> {
     let asked = std::env::var("PF_ENCODER").is_ok_and(|v| v == "openh264");
@@ -205,26 +310,49 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
     let total = (film.dur * film.fps as f64).round() as usize;
     let open = SHUTTER / film.fps as f64;
     let pieces: Vec<(usize, usize)> = (0..total).step_by(fps).map(|a| (a, (a + fps).min(total))).collect();
-    let plan = pieces
+    let solid = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
+    let keys: Vec<Vec<(u64, usize)>> = pieces
         .par_iter()
         .map(|&(a, b)| {
-            let mut h = DefaultHasher::new();
-            (env!("CARGO_PKG_VERSION"), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, saved, THREADS).hash(&mut h);
-            let frames = (a..b)
+            (a..b)
                 .map(|f| {
                     let t = f as f64 / fps as f64;
                     let x = shot(film, t);
                     let y = shot(film, t + open);
                     let n = if set.blur { samples(&x, &y) } else { 1 };
-                    let key = if n > 1 { fingerprint(&x.ops) ^ fingerprint(&y.ops).rotate_left(17) } else { fingerprint(&x.ops) };
-                    (key, n).hash(&mut h);
-                    (key, n)
+                    (if n > 1 { fingerprint(&x.ops) ^ fingerprint(&y.ops).rotate_left(17) } else { fingerprint(&x.ops) }, n)
                 })
-                .collect();
-            (frames, cache.join(format!("{:016x}.{saved}", h.finish())))
+                .collect()
         })
         .collect();
-    (pieces, plan)
+    let names = |chip: bool| -> Vec<PathBuf> {
+        keys.iter()
+            .map(|frames| {
+                let mut h = DefaultHasher::new();
+                (env!("CARGO_PKG_VERSION"), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, saved, THREADS).hash(&mut h);
+                if solid && std::env::var("PF_DRAW").is_ok_and(|v| v == "plain") {
+                    "plain".hash(&mut h);
+                }
+                if chip {
+                    "chip".hash(&mut h);
+                }
+                frames.iter().for_each(|x| x.hash(&mut h));
+                cache.join(format!("{:016x}.{saved}", h.finish()))
+            })
+            .collect()
+    };
+    let (ours, other) = (names(false), if solid { names(true) } else { vec![] });
+    let some = |p: &[PathBuf]| p.iter().any(|p| there(p));
+    let shared = set.plain || set.only.is_some();
+    let able = solid && !shared && !glass(film) && !(set.light && !chip::asked()) && !(room::asked().is_some_and(|m| m < 600 * MB) && !chip::asked()) && chip::able();
+    let chip = solid && !shared
+        && if set.part.is_some() || chip::asked() {
+            able && chip::asked()
+        } else {
+            other.iter().all(|p| there(p)) || able && (some(&other) || !some(&ours))
+        };
+    let plan = keys.into_iter().zip(if chip { other } else { ours }).collect();
+    (pieces, plan, chip)
 }
 
 pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, String> {
@@ -236,6 +364,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         "mp4" | "webm" | "mov" => kind.as_str(),
         _ => return Err(format!("{} must end in .mp4, or in .webm or .mov for a see-through video", out.display())),
     };
+    crate::film::free(out)?;
     if film.clear && kind == "mp4" {
         return Err("this film has a see-through background, and .mp4 can't hold that. Use -o film.webm for the web, or -o film.mov for video editors".into());
     }
@@ -243,16 +372,21 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let fps = film.fps as usize;
     let total = (film.dur * film.fps as f64).round() as usize;
     let open = SHUTTER / film.fps as f64;
-    let (pieces, plan) = plan(film, cache, set, saved);
+    let (pieces, plan, chip) = plan(film, cache, set, saved);
+    let solid = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
+    if solid {
+        chip::choose(chip);
+    }
+    let able = chip && chip::able();
     let (made, drawn) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let spare: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(vec![]);
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let solid = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
     let free = room::free();
     let limit = room::asked().unwrap_or(free.unwrap_or((4096 * MB as u64).min(usize::MAX as u64) as usize) / 10 * 7);
     let limit = if set.light { limit.min(300 * MB) } else { limit };
     let px = film.w as usize * film.h as usize;
-    let plan_room = fit(px, solid, set.light, all, room::used().saturating_sub(room::stored()), limit);
+    let chips = if able { chip::room(px, worlds(film).map(|w| w.aa).max().unwrap_or(2), worlds(film).map(|w| w.size).max().unwrap_or(0), limit / 4) } else { 0 };
+    let plan_room = fit(px, solid, set.light, all, room::used().saturating_sub(room::stored()) + chips, limit);
     let Plan { cores, lanes, .. } = plan_room;
     let least = plan_room.rest + px * 30;
     let whole = room::asked().or(free).unwrap_or(usize::MAX);
@@ -262,10 +396,12 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     room::shrink(plan_room.store, plan_room.shelf);
     crate::reuse::shrink(plan_room.reuse);
     crate::clip::RECALL.store((cores * 3 + 2).min(24), Ordering::Relaxed);
+    crate::clip::EACH.store(cores + 2, Ordering::Relaxed);
     let wanted = fit(px, solid, set.light, all, 0, usize::MAX / 2).cores;
     if cores < wanted && !set.light {
         eprintln!("Memory: {} may be used, so {cores} of {wanted} frames are drawn at a time", amount(limit));
     }
+    chip::turns(if able { chip::at_once(cores, room::whole()) } else { usize::MAX });
     let gate = Gate::new(plan_room.room, plan_room.guess);
     let heavy = AtomicBool::new(false);
     let mut first: HashMap<&Path, usize> = HashMap::new();
@@ -279,6 +415,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     }
     let mine = |i: usize| set.only.as_ref().is_none_or(|o| o.contains(&i)) && set.part.is_none_or(|(k, n)| i % n == k - 1);
     let frames = |ready: bool| plan.iter().enumerate().filter(|(i, p)| mine(*i) && !(ready && !there(&p.1) && first.get(p.1.as_path()) == Some(i))).map(|(_, p)| p.0.len()).sum();
+    room::relieve();
     crate::beat::count(format!("drawing {title}"), frames(true), frames(false));
     let told = AtomicUsize::new(0);
     let batch = BATCH;
@@ -287,10 +424,20 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let rate = fps.to_string();
     let quality: &[&str] = if set.draft { &["-preset", "ultrafast", "-crf", "20"] } else { &["-preset", "veryfast", "-crf", "16"] };
     let (input, coding): (&str, Vec<&str>) = match kind {
-        "webm" => ("rgba", vec!["-vf", "scale=out_color_matrix=bt709:out_range=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", "-b:v", "0", "-crf", if set.draft { "34" } else { "20" }, "-deadline", "good", "-cpu-used", if set.draft { "8" } else { "4" }]),
-        "mov" => ("rgba", vec!["-vf", "scale=out_color_matrix=bt709:out_range=tv,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0"]),
-        _ => ("yuv420p", [&["-vf", "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libx264"], quality, &["-x264-params", "rc-lookahead=3:sync-lookahead=0:sliced-threads=1", "-video_track_timescale", "90000"]].concat()),
+        "webm" => ("rgba", vec!["-vf", "scale=out_color_matrix=bt709:out_range=tv,setsar=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", "-b:v", "0", "-crf", if set.draft { "34" } else { "20" }, "-deadline", "good", "-cpu-used", if set.draft { "8" } else { "4" }]),
+        "mov" => ("rgba", vec!["-vf", "scale=out_color_matrix=bt709:out_range=tv,setsar=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0"]),
+        _ => ("yuv420p", [&["-vf", "setsar=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libx264"], quality, &["-x264-params", "rc-lookahead=3:sync-lookahead=0:sliced-threads=1", "-video_track_timescale", "90000"]].concat()),
     };
+    let size_of_look = tile(film, LOOKS);
+    let start = |i: usize, k: usize| plan[i].0[..k].iter().rposition(|x| *x != plan[i].0[k]).map_or(0, |j| j + 1);
+    let spots: Vec<(usize, usize)> = if set.part.is_some() || set.only.is_some() || total == 0 {
+        vec![]
+    } else {
+        moments(film).into_iter().map(|t| ((t * fps as f64).round() as usize).min(total - 1)).map(|f| (f / fps, f % fps)).collect()
+    };
+    let source = |i: usize, k: usize| (first.get(plan[i].1.as_path()).copied().unwrap_or(i), start(i, k));
+    let wanted: HashSet<(usize, usize)> = spots.iter().map(|&(i, k)| source(i, k)).collect();
+    let caught: std::sync::Mutex<HashMap<(usize, usize), RgbaImage>> = std::sync::Mutex::new(HashMap::new());
     let next = AtomicUsize::new(0);
     let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     let one = |i: usize| -> Result<(), String> {
@@ -310,7 +457,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                 let mut enc = match cisco {
                     Some(_) => None,
                     None => Some(
-                        ffmpeg(&["-f", "rawvideo", "-pix_fmt", input, "-s", &size, "-r", &rate, "-i", "-"])
+                        ffmpeg(&["-filter_threads", "1", "-thread_queue_size", "1", "-f", "rawvideo", "-pix_fmt", input, "-s", &size, "-r", &rate, "-i", "-"])
                             .args(&coding)
                             .args(["-threads", THREADS, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", &name])
                             .stdin(Stdio::piped())
@@ -335,18 +482,24 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                                 CANVAS.with_borrow_mut(|c| {
                                     let c = c.get_or_insert_with(|| Canvas::new(film));
                                     let mut rgba = std::mem::take(&mut c.hold);
-                                    let peak = room::peak(|| c.average_into(film, t, n, open, &mut rgba)).1;
+                                    let (seen, peak) = room::peak(|| c.picture(film, t, n, open, &mut rgba));
                                     gate.learn(scene, peak + px * 8);
                                     if peak > plan_room.room + plan_room.limit / 8 && !heavy.swap(true, Ordering::Relaxed) {
                                         eprintln!("warning: one frame of scene \"{}\" needs about {} of memory, more than the {} this render may use. It is drawn alone. Fewer or smaller things in that <world> need less", film.scenes[scene].id, amount(plan_room.rest + peak), amount(limit));
                                     }
+                                    if wanted.contains(&(i, k))
+                                        && let Some(x) = small(seen.to_vec(), film, size_of_look)
+                                        && let Ok(mut all) = caught.lock()
+                                    {
+                                        all.insert((i, k), x);
+                                    }
                                     let mut image = spare.lock().map_or(vec![], |mut s| s.pop().unwrap_or_default());
                                     if input == "rgba" {
                                         image.clear();
-                                        image.extend_from_slice(&rgba);
+                                        image.extend_from_slice(seen);
                                         unmix(&mut image);
                                     } else {
-                                        yuv_into(&rgba, film.w as usize, film.h as usize, &mut image);
+                                        yuv_into(seen, film.w as usize, film.h as usize, &mut image);
                                     }
                                     c.hold = rgba;
                                     image
@@ -384,6 +537,10 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                     let _ = fs::remove_file(&part);
                     return Err(why);
                 }
+                if able && !chip::able() {
+                    let _ = fs::remove_file(&part);
+                    return Err(String::new());
+                }
                 fs::rename(&part, path).map_err(|e| e.to_string())?;
                 let done = told.fetch_add(1, Ordering::Relaxed) + 1;
                 let (todo, tenth) = (pieces.len() - ready, (pieces.len() - ready).div_ceil(10));
@@ -412,18 +569,25 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
             });
         }
     });
+    if able && !chip::able() {
+        CANVAS.take();
+        drop(hands);
+        return render(film, out, cache, set);
+    }
     if let Some(e) = failed.into_inner().ok().flatten() {
         return Err(e);
     }
     if set.part.is_some() || set.only.is_some() {
-        return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner() });
+        return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), looks: vec![] });
     }
     crate::beat::now(format!("putting {title} together"));
     CANVAS.take();
     drop(hands);
     room::shrink(0, 8 * MB);
     crate::reuse::shrink(0);
-    let done = Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner() };
+    let caught = caught.into_inner().unwrap_or_default();
+    let looks = spots.iter().map(|&(i, k)| ((i * fps + k) as f64 / fps as f64, caught.get(&source(i, k)).map_or_else(|| Look::Kept(plan[i].1.clone(), k), |x| Look::Drawn(x.clone())))).collect();
+    let done = Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), looks };
     let ending = out.extension().map_or("mp4".into(), |e| e.to_string_lossy().to_string());
     let fresh = out.with_file_name(format!(".{}-{}.{ending}", out.file_stem().map_or("film".into(), |s| s.to_string_lossy().to_string()), std::process::id()));
     let failed = |e: String| {
@@ -486,8 +650,8 @@ mod tests {
     fn a_piece_made_with_other_encoder_settings_has_another_name() {
         use super::*;
         let film = crate::film::read("<film width=\"64\" height=\"64\" fps=\"30\"><scene duration=\"1s\"><h1>Hi</h1></scene></film>", Path::new("f.html")).unwrap().0;
-        let set = Set { blur: true, draft: false, light: false, part: None, only: None };
-        let (_, made) = plan(&film, Path::new(""), &set, "mp4");
+        let set = Set { blur: true, draft: false, light: false, part: None, only: None, plain: false };
+        let (_, made, _) = plan(&film, Path::new(""), &set, "mp4");
         let name = |threads: Option<&str>| {
             let mut h = DefaultHasher::new();
             let old = (env!("CARGO_PKG_VERSION"), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, "mp4");
@@ -498,5 +662,21 @@ mod tests {
         };
         assert_eq!(made[0].1, name(Some(THREADS)));
         assert!(made[0].1 != name(None) && made[0].1 != name(Some("2")));
+    }
+
+    #[test]
+    fn the_chip_holds_no_more_memory_than_was_set_aside() {
+        use super::*;
+        let film = crate::film::read(r##"<film width="720" height="720"><scene duration="1s" style="padding: 0px"><world light="day" camera="0 1.6 6" look="0 0.6 0" style="position: absolute; inset: 0px"><mesh shape="plane" size="30 1 30" color="#b98a5a" surface="planks"/><mesh shape="sphere" size="1.2" pos="0 0.6 {t}" color="#cfe8ff" opacity="0.25" shine="0.95"/></world></scene></film>"##, Path::new("held.html")).unwrap().0;
+        if !chip::able() {
+            return;
+        }
+        let world = worlds(&film).next().unwrap();
+        let most = chip::room(720 * 720, world.aa, world.size, usize::MAX);
+        (0..12).into_par_iter().for_each(|i| {
+            Canvas::new(&film).average(&film, i as f64 / 12.0, 1, 0.0);
+        });
+        let held = chip::held();
+        assert!(held > 0 && held <= most, "{held} of {most}");
     }
 }

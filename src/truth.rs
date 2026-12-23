@@ -7,6 +7,7 @@ pub struct Fact {
     pub from: String,
     pub at: String,
     pub said: String,
+    pub used: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -28,7 +29,58 @@ thread_local! {
 const KNOWN: &str = "name, from, at, as, times, round and join";
 
 pub fn value(name: &str) -> Option<String> {
-    USED.with_borrow(|u| u.iter().find(|f| f.name.eq_ignore_ascii_case(name)).map(|f| f.said.clone()))
+    USED.with_borrow_mut(|u| u.iter_mut().find(|f| f.name.eq_ignore_ascii_case(name)).map(|f| {
+        f.used = true;
+        f.said.clone()
+    }))
+}
+
+pub fn asks(text: &str, name: &str) -> bool {
+    text.split("{{").skip(1).any(|x| x.split(['|', '}']).next().is_some_and(|n| n.trim().eq_ignore_ascii_case(name)))
+}
+
+pub fn single(text: &str, name: &str) -> bool {
+    let b = text.as_bytes();
+    let want = name.as_bytes();
+    (0..b.len()).filter(|i| b[*i] == b'{' && (*i == 0 || !matches!(b[i - 1], b'{' | b'$' | b'\\'))).any(|i| {
+        let Some(j) = b[i + 1..].iter().position(|c| *c == b'}').map(|j| i + 1 + j) else { return false };
+        b.get(j + 1) != Some(&b'}') && b[i + 1..j].trim_ascii().eq_ignore_ascii_case(want)
+    })
+}
+
+pub fn wrong(root: scraper::ElementRef, given: &[(String, String)]) -> Vec<(String, String, bool)> {
+    use scraper::ElementRef;
+    let all: Vec<(String, bool, bool)> = USED.with_borrow(|u| u.iter().map(|f| (f.name.clone(), f.used, true)).collect::<Vec<_>>()).into_iter().chain(given.iter().map(|g| (g.0.clone(), true, false))).collect();
+    if all.is_empty() {
+        return vec![];
+    }
+    let code = |e: ElementRef| {
+        let v = e.value();
+        let sign = |s: &str| s.split(|c: char| !c.is_alphanumeric()).any(|w| ["code", "mono", "monospace", "terminal", "editor"].contains(&w.to_lowercase().as_str()));
+        ["code", "pre", "kbd", "samp", "style", "script", "note", "title"].contains(&v.name()) || v.id().is_some_and(sign) || v.classes().any(sign) || v.attr("style").is_some_and(|s| s.to_lowercase().contains("mono"))
+    };
+    let mut out = vec![];
+    for (name, used, source) in all {
+        let own = root.descendants().filter_map(ElementRef::wrap).any(|e| e.value().name() == "let" && e.value().attr(&name.to_lowercase()).is_some());
+        let mut hit = None;
+        for n in root.descendants().filter(|_| !own) {
+            let said = match (n.value().as_text(), ElementRef::wrap(n)) {
+                (Some(t), _) => single(t, &name),
+                (_, Some(e)) => ["label", "line"].iter().any(|k| e.value().attr(k).is_some_and(|v| single(v, &name))) || e.value().name() == "ending" && e.value().attr("name").is_some_and(|v| single(v, &name)),
+                _ => false,
+            };
+            if said && !n.ancestors().filter_map(ElementRef::wrap).any(code) {
+                hit = ElementRef::wrap(n).or_else(|| n.parent().and_then(ElementRef::wrap)).map(crate::film::bare);
+                break;
+            }
+        }
+        match hit {
+            Some(place) => out.push((format!("{{{name}}} is shown as text, not as its value. Write it with two braces: {{{{{name}}}}}"), place, true)),
+            None if source && !used => out.push((format!("<source name=\"{name}\"> is not used in this film. Write {{{{{name}}}}} where its value belongs, or take the source out"), "film".into(), false)),
+            None => {}
+        }
+    }
+    out
 }
 
 pub fn names() -> String {
@@ -395,7 +447,7 @@ pub fn begin(src: &str, path: &Path, given: &[(String, String)]) -> Result<Strin
         }
         let old = OLD.with_borrow(|o| o.get(&a.name).cloned());
         match old.map_or_else(|| a.read(dir), Ok) {
-            Ok(said) => used.push(Fact { name: a.name, from: a.from, at: a.at, said }),
+            Ok(said) => used.push(Fact { name: a.name, from: a.from, at: a.at, said, used: false }),
             Err(m) => bad.push(format!("source {}: {m}", a.name)),
         }
     }

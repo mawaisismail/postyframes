@@ -1,10 +1,10 @@
-use crate::bodies::{self, Body, Hull, Part, Plane, Q, RATE, Run, V, about, add, back, len, level, mul, over, rot, spun, sub, touching, unit};
+use crate::bodies::{self, dot, cross, Body, Hull, Part, Plane, Q, RATE, Run, V, about, add, back, len, level, mul, over, rot, spun, sub, touching, unit};
 use crate::film::{Film, Frame, Frames, Kind, Move, Node, Span};
 use crate::style::{Anim, Ease, Len, Tf};
 use std::sync::Arc;
 use vello_cpu::kurbo::{Affine, BezPath, PathEl, Point, Rect, flatten};
 
-pub const WORDS: [&str; 8] = ["falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip"];
+pub const WORDS: [&str; 10] = ["tips", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "made"];
 const PULL: f64 = 9.8;
 const DROP: f64 = 0.85;
 
@@ -22,12 +22,15 @@ pub struct Ask {
     pub lands: Option<(Option<f64>, Option<f64>)>,
     pub push: Option<Push>,
     pub hang: Option<Vec<f64>>,
+    pub tips: Option<(f64, V)>,
     pub solid: Option<bool>,
     pub bounce: Option<f64>,
     pub mass: f64,
     pub grip: Option<f64>,
     pub sound: Option<(String, f64)>,
     pub gap: Option<f64>,
+    pub made: Option<&'static str>,
+    pub soft: Option<f64>,
 }
 
 #[allow(dead_code)]
@@ -46,6 +49,7 @@ pub struct Told {
     pub lines: Vec<String>,
     pub notes: Vec<String>,
     pub sounds: Vec<(String, f64, f64)>,
+    pub quiet: Vec<(String, f64, f64)>,
 }
 
 fn seconds(v: &str) -> Option<f64> {
@@ -89,11 +93,37 @@ impl Ask {
             }
             a.hang = Some(n);
         }
+        if let Some(v) = get("tips") {
+            let bad = || format!("tips=\"{v}\" is when it falls over and to which side, like tips=\"1.5s\" or tips=\"1.5s left\" (right, left, front, back)");
+            let mut p = v.split_whitespace();
+            let t = p.next().and_then(seconds).ok_or_else(bad)?;
+            let way = match p.next() {
+                None | Some("right") => [1.0, 0.0, 0.0],
+                Some("left") => [-1.0, 0.0, 0.0],
+                Some("front") => [0.0, 0.0, 1.0],
+                Some("back") => [0.0, 0.0, -1.0],
+                _ => return Err(bad()),
+            };
+            if a.lands.is_some() || a.push.is_some() || a.falls.is_some() {
+                return Err("tips stands alone: it is when a standing thing falls over. Leave out lands, falls and push".into());
+            }
+            a.falls = Some(Some(t));
+            a.tips = Some((t, way));
+        }
         a.solid = get("solid").map(|v| v.trim() != "off");
         let number = |k: &str, lo: f64, hi: f64, how: &str| get(k).map(|v| v.trim().parse::<f64>().ok().filter(|x| (lo..=hi).contains(x)).ok_or(format!("{k}=\"{v}\" is a number from {lo} to {hi}: {how}"))).transpose();
         a.bounce = number("bounce", 0.0, 0.95, "0 stops dead, 0.8 is a rubber ball")?;
-        a.mass = number("mass", 0.01, 100.0, "how heavy it is for its size, 1 is usual")?.unwrap_or(1.0);
+        a.made = match get("made") {
+            Some(v) => Some(crate::stuff::find(v.trim()).ok_or(format!("made=\"{v}\" is what it is made of: {}", crate::stuff::names()))?.name),
+            None => get("data-made").and_then(|v| crate::stuff::find(&v)).map(|s| s.name),
+        };
+        a.mass = number("mass", 0.01, 100.0, "how heavy it is for its size, 1 is usual")?.or(a.stuff().map(|s| s.mass)).unwrap_or(1.0);
         a.grip = number("grip", 0.0, 2.0, "0 is ice, 0.5 is usual, 1 is rubber")?;
+        a.soft = match get("soft").filter(|_| a.moves()) {
+            None => None,
+            Some(v) if v.trim().is_empty() => Some(0.5),
+            Some(_) => number("soft", 0.0, 1.0, "how much it squashes when it hits something: 0.2 is a football, 0.5 a cushion, 1 jelly")?.filter(|v| *v > 0.0),
+        };
         a.gap = get("stagger").and_then(|v| seconds(&v));
         if let Some(v) = get("sound") {
             let (n, g) = v.split_once(' ').map_or((v.as_str(), 0.5), |(n, g)| (n, g.trim().parse().unwrap_or(0.5)));
@@ -112,6 +142,14 @@ impl Ask {
             return Err("solid=\"off\" is for things that stand still: what falls always touches the others".into());
         }
         Ok(Some(a))
+    }
+
+    pub fn stuff(&self) -> Option<&'static crate::stuff::Stuff> {
+        self.made.and_then(crate::stuff::find)
+    }
+
+    fn springs(&self) -> bool {
+        self.bounce.or(self.stuff().map(|s| s.bounce)).is_some_and(|b| b > 0.45)
     }
 
     pub fn moves(&self) -> bool {
@@ -135,6 +173,7 @@ pub struct Stage {
     pub planes: Vec<(Plane, String)>,
     pub gravity: f64,
     pub flat: bool,
+    pub placed: bool,
     pub long: f64,
     pub unit: f64,
 }
@@ -144,7 +183,20 @@ pub struct Path {
     pub here: f64,
     pub com: V,
     pub steps: Vec<(V, Q)>,
+    pub give: Vec<Give>,
 }
+
+#[derive(Clone, Copy, Debug)]
+pub struct Give {
+    pub off: V,
+    pub way: V,
+    pub tall: f64,
+}
+
+type Dips = Vec<(f64, f64)>;
+type Ride = Option<(usize, f64, f64)>;
+
+const WHOLE: Give = Give { off: [0.0; 3], way: [0.0, 1.0, 0.0], tall: 1.0 };
 
 fn between(a: Q, b: Q, k: f64) -> Q {
     let s = if a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0.0 { -1.0 } else { 1.0 };
@@ -152,6 +204,15 @@ fn between(a: Q, b: Q, k: f64) -> Q {
 }
 
 impl Path {
+    pub fn give(&self, t: f64) -> Give {
+        let Some(end) = self.give.len().checked_sub(1) else { return WHOLE };
+        let x = (t * RATE).clamp(0.0, end as f64);
+        let i = x.floor() as usize;
+        let k = x - i as f64;
+        let (a, b) = (self.give[i], self.give[(i + 1).min(end)]);
+        Give { off: add(a.off, mul(sub(b.off, a.off), k)), way: if a.tall == 1.0 { b.way } else { a.way }, tall: a.tall + (b.tall - a.tall) * k }
+    }
+
     pub fn at(&self, t: f64) -> (V, Q) {
         let x = (t * RATE).clamp(0.0, (self.steps.len() - 1) as f64);
         let i = (x.floor() as usize).min(self.steps.len().saturating_sub(2));
@@ -161,7 +222,7 @@ impl Path {
     }
 }
 
-const TILTS: [(f64, f64); 5] = [(15.0, 130.0), (9.0, 60.0), (5.0, 20.0), (2.0, 0.0), (0.0, 0.0)];
+const TILTS: [(f64, f64); 6] = [(15.0, 130.0), (9.0, 60.0), (5.0, 20.0), (2.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
 
 #[derive(Clone)]
 struct Try {
@@ -220,6 +281,7 @@ impl Plan<'_> {
             b.q = level(spun(about(axis, -spin * (t - gone)), land));
             b.w = mul(axis, spin);
             (b.here, b.free) = (start, start);
+            b.steady = y.kind == 5;
             return b;
         }
         let free = it.ask.falls.flatten();
@@ -231,7 +293,20 @@ impl Plan<'_> {
             Some(Push::At(..)) => b.free = f64::MAX,
             None => {}
         }
-        if self.held[i] && it.ask.hang.is_none() {
+        if !pushed && !b.asleep && free.is_some_and(|t| t > 0.0) {
+            b.free = f64::MAX;
+        }
+        if let Some((_, way)) = it.ask.tips {
+            let way = if self.s.flat && way[2] != 0.0 { [1.0, 0.0, 0.0] } else { way };
+            let low = b.parts.iter().map(|p| p.reach().0[1]).fold(f64::MAX, f64::min);
+            let foot = b.parts.iter().flat_map(|p| p.low(low + b.size * 0.02)).map(|p| dot(p, way)).fold(0.0, f64::max);
+            let arm = add(mul(way, -foot), [0.0, -low, 0.0]);
+            let rise = (len(arm) + low).max(b.size * 0.002);
+            let far = dot(arm, arm) + b.size * b.size * 0.22;
+            let w = mul(cross([0.0, 1.0, 0.0], way), (2.6 * g * rise / far).sqrt().max(0.25));
+            (b.w, b.v) = (w, cross(w, arm));
+        }
+        if self.held[i] && it.ask.hang.is_none() && it.ask.tips.is_none() {
             if let Some(r) = b.ball() {
                 b.w = [b.v[2] / r, 0.0, -b.v[0] / r];
             }
@@ -241,7 +316,9 @@ impl Plan<'_> {
 
     fn go(&self, long: f64, pushed: bool) -> Run {
         let all: Vec<Body> = (0..self.s.items.len()).map(|i| self.launch(i, pushed)).collect();
-        bodies::run(&all, &self.planes, self.s.gravity, long, self.s.flat)
+        #[cfg(test)]
+        WORK.with_borrow_mut(|w| (w.0, w.1) = (w.0 + 1, w.1 + long));
+        bodies::run(all, &self.planes, self.s.gravity, long, self.s.flat)
     }
 
     fn settled(&self, r: &Run, i: usize, down: f64) -> (V, Q, f64) {
@@ -307,6 +384,13 @@ pub fn neat(v: f64) -> String {
     if s == "-0" { "0".into() } else { s.to_string() }
 }
 
+const BEYOND: f64 = 30.0;
+
+#[cfg(test)]
+thread_local! {
+    pub static WORK: std::cell::RefCell<(usize, f64)> = const { std::cell::RefCell::new((0, 0.0)) };
+}
+
 impl Stage {
     fn place(&self, p: V) -> String {
         if self.flat { format!("{:.0} {:.0}", p[0] * self.unit, -p[1] * self.unit) } else { format!("{} {} {}", neat(p[0]), neat(p[1]), neat(p[2])) }
@@ -323,7 +407,51 @@ impl Stage {
         }
     }
 
-    pub fn solve(mut self) -> (Vec<Option<Path>>, Told) {
+    fn mark(&self) -> (u64, u64) {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let (mut a, mut b) = (DefaultHasher::new(), DefaultHasher::new());
+        b.write_u8(7);
+        let mut put = |v: f64| {
+            a.write_u64(v.to_bits());
+            b.write_u64(v.to_bits());
+        };
+        [self.gravity, self.long, self.unit, self.flat as u8 as f64, self.items.len() as f64, self.planes.len() as f64].into_iter().for_each(&mut put);
+        for (p, _) in &self.planes {
+            p.n.into_iter().chain([p.d, p.only.map_or(-1.0, |o| o as f64)]).for_each(&mut put);
+        }
+        for it in &self.items {
+            it.body.mark(&mut put);
+            it.origin.into_iter().chain([it.drop]).for_each(&mut put);
+        }
+        for h in [&mut a, &mut b] {
+            for it in &self.items {
+                format!("{:?}", it.ask).hash(h);
+            }
+            for p in &self.planes {
+                p.1.hash(h);
+            }
+        }
+        (a.finish(), b.finish())
+    }
+
+    pub fn solve(self) -> (Vec<Option<Path>>, Told) {
+        type Known = std::collections::HashMap<(u64, u64), (Vec<Option<Path>>, Told)>;
+        static KNOWN: std::sync::LazyLock<std::sync::Mutex<Known>> = std::sync::LazyLock::new(Default::default);
+        let mark = self.mark();
+        if let Some(k) = KNOWN.lock().ok().and_then(|k| k.get(&mark).cloned()) {
+            return k;
+        }
+        let out = self.work();
+        if let Ok(mut k) = KNOWN.lock() {
+            if k.len() >= 24 {
+                k.clear();
+            }
+            k.insert(mark, out.clone());
+        }
+        out
+    }
+
+    fn work(mut self) -> (Vec<Option<Path>>, Told) {
         let mut told = Told::default();
         let n = self.items.len();
         if self.gravity <= 0.0 && self.items.iter().any(|i| i.ask.lands.is_some()) {
@@ -355,14 +483,15 @@ impl Stage {
         let wants: Vec<Option<f64>> = self.items.iter().map(|i| i.ask.lands.and_then(|l| l.0)).collect();
         let crowd = wants.iter().flatten().count();
         if crowd > 24 {
-            self.items.iter_mut().filter(|i| i.ask.lands.is_some() && i.ask.bounce.is_none()).for_each(|i| i.body.bounce = 0.04);
+            self.items.iter_mut().filter(|i| i.ask.lands.is_some() && !i.ask.springs()).for_each(|i| i.body.bounce = 0.04);
         }
         let tries = (0..n).map(|i| Try { kind: if crowd > 60 { 4 } else if crowd > 24 { 1 } else { 0 }, off: [0.0; 3], turn: [0.0, 0.0, 0.0, 1.0], time: wants[i].unwrap_or(0.0), aim: [0.0; 3], lob: 0.0 }).collect();
         let mut plan = Plan { s: &self, held: looked.iter().map(|l| l.0).collect(), tries, planes: self.planes.iter().map(|p| p.0).collect() };
-        let landing: Vec<usize> = (0..n).filter(|i| wants[*i].is_some()).collect();
+        let landing: Vec<usize> = (0..n).filter(|i| wants[*i].is_some_and(|t| t <= self.long + BEYOND)).collect();
         let mut wrong: Vec<Option<(V, Q)>> = vec![None; n];
-        let end = landing.iter().filter_map(|i| wants[*i]).fold(0.0, f64::max) + 1.8;
+        let end = landing.iter().filter_map(|i| wants[*i]).fold(0.0, f64::max) + if landing.iter().any(|i| self.items[*i].ask.springs()) { 3.6 } else { 1.8 };
         let mut best: Option<(f64, Vec<Try>)> = None;
+        let (mut stuck, mut was) = (0, f64::MAX);
         for round in 0..match landing.len() { 0 => 0, 1..=24 => 16, 25..=60 => 9, 61..=150 => 6, _ => 4 } {
             let r = plan.go(end, false);
             let mut worst = 0.0f64;
@@ -385,7 +514,7 @@ impl Stage {
                 } else {
                     let up = rot(q, if self.flat { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] });
                     let right = if self.flat { up[0] } else { up[1] };
-                    if right < 0.9985 || off[1].abs() > b.size * 0.06 || long > 0.75 && y.kind + 1 < TILTS.len() && self.items[i].ask.push.is_none() && self.items[i].ask.bounce.is_none() {
+                    if right < 0.9985 || off[1].abs() > b.size * 0.06 || long > 0.75 && y.kind + 1 < TILTS.len() && self.items[i].ask.push.is_none() && !self.items[i].ask.springs() {
                         bad += 10.0;
                         if y.kind + 1 < TILTS.len() {
                             y.kind += 1;
@@ -404,7 +533,9 @@ impl Stage {
             if best.as_ref().is_none_or(|b| worst < b.0) {
                 best = Some((worst, plan.tries.clone()));
             }
-            if worst < 0.003 * landing.len() as f64 {
+            stuck = if best.as_ref().is_some_and(|b| b.0 < worst * 0.98) || round > 0 && worst > was * 0.98 { stuck + 1 } else { 0 };
+            was = worst;
+            if worst < 0.003 * landing.len() as f64 || self.placed && stuck > 2 {
                 break;
             }
             plan.tries = next;
@@ -520,18 +651,187 @@ impl Stage {
                     told.notes.push(format!("{} can't come to rest where you placed it: it ends {} away{}. Give it flat ground there, or more room", it.ask.name(), self.far(far), if tip > 0.12 { format!(", turned by {:.0}°", (tip.min(2.0) / 2.0).asin().to_degrees() * 2.0) } else { String::new() }));
                 }
             }
-            paths.push(Some(Path { here: if it.ask.lands.is_some() && b.here > 1e-6 { b.here } else { 0.0 }, com: it.body.rest, steps }));
+            paths.push(Some(Path { here: if it.ask.lands.is_some() && b.here > 1e-6 { b.here } else { 0.0 }, com: it.body.rest, steps, give: vec![] }));
         }
-        self.report(&plan, &r, &paths, &mut told);
+        let (dips, rides) = self.squash(&r, &mut paths);
+        self.report(&plan, &r, &paths, (&dips, &rides), &mut told);
         (paths, told)
     }
 
-    fn report(&self, plan: &Plan, r: &Run, paths: &[Option<Path>], told: &mut Told) {
+    fn squash(&self, r: &Run, paths: &mut [Option<Path>]) -> (Vec<Dips>, Vec<Ride>) {
+        let n = self.items.len();
+        let mut dips = vec![vec![]; n];
+        let mut rides: Vec<Ride> = vec![None; n];
+        let weak = |j: usize, mass: f64| self.items.get(j).and_then(|x| x.ask.soft).map_or(0.0, |s| 0.075 * s * mass.sqrt());
+        if (0..n).all(|i| weak(i, 1.0) == 0.0) {
+            return (dips, rides);
+        }
+        let most = if self.flat { 0.42 } else { 0.55 };
+        let cap = |x: f64| most * (1.0 - (-x / most).exp());
+        let mut gives: Vec<Vec<Give>> = (0..n).map(|i| if weak(i, 1.0) > 0.0 || paths[i].is_some() && r.touches.iter().any(|t| t.a == i && weak(t.b, 1.0) > 0.0 || t.b == i && weak(t.a, 1.0) > 0.0) { paths[i].as_ref().map_or(vec![], |p| vec![WHOLE; p.steps.len()]) } else { vec![] }).collect();
+        let mut moves: Vec<(usize, usize, usize, Give)> = vec![];
+        let hits: Vec<&bodies::Touch> = r.touches.iter().filter(|t| t.speed > 0.3).collect();
+        for i in 0..n {
+            let Some(p) = &paths[i] else { continue };
+            let mine: Vec<&&bodies::Touch> = hits.iter().filter(|t| t.a == i || t.b == i).collect();
+            let end = p.steps.len() - 1;
+            for (order, t) in mine.iter().enumerate() {
+                let (j, d) = if t.a == i { (t.b, t.n) } else { (t.a, mul(t.n, -1.0)) };
+                let (own, other) = (weak(i, self.items[i].ask.mass), weak(j, self.items[i].ask.mass));
+                let k = (t.t * RATE) as usize;
+                if own + other == 0.0 || k < 1 || k + 2 > end {
+                    continue;
+                }
+                let speed = |a: usize| dot(mul(sub(p.steps[a + 1].0, p.steps[a].0), RATE), d);
+                let (before, after) = (speed(k - 1), speed(k + 1));
+                let jump = before - after;
+                if before < 0.3 || jump < 0.3 * t.speed {
+                    continue;
+                }
+                let far = |who: usize, q: Q, d: V| self.items[who].body.parts.iter().map(|x| x.far(q, d)).fold(1e-6, f64::max);
+                let h = far(i, p.steps[k].1, d);
+                let seen = paths.get(j).and_then(|x| x.as_ref()).filter(|_| other > 0.0).map(|x| (far(j, x.steps[k].1, mul(d, -1.0)), far(j, x.steps[k].1, d)));
+                let deep = [cap(own * before) * h, seen.map_or(0.0, |s| cap(other * before) * (s.0 + s.1))];
+                let goal = deep[0].hypot(deep[1]);
+                if goal < 1e-6 {
+                    continue;
+                }
+                let share = deep[0] * deep[0] / (goal * goal);
+                let next = mine[order + 1..].iter().map(|x| x.t).find(|x| *x > t.t + 0.05).unwrap_or(self.long + 1.0);
+                let start = p.at(t.t).0;
+                let gap = |x: f64| dot(sub(start, p.at(t.t + x).0), d).max(0.0);
+                let hops = after < -0.15 * before;
+                let push = |x: f64, long: f64| if x < long { jump * x * (1.0 - x / long).powi(2) } else { 0.0 };
+                let (mut lo, mut long) = (0.0, (0.9 * (next - t.t)).min(0.7));
+                if hops {
+                    let dip = |long: f64| (1..32).map(|m| m as f64 / 32.0 * long).map(|x| push(x, long) - gap(x)).fold(0.0, f64::max);
+                    if dip(long) > goal {
+                        for _ in 0..24 {
+                            let mid = (lo + long) / 2.0;
+                            if dip(mid) > goal { long = mid } else { lo = mid }
+                        }
+                    }
+                }
+                let turns = 0.738 * jump / goal;
+                let leave = (1..=(long * 960.0) as usize).map(|m| m as f64 / 960.0).find(|x| *x > 0.01 && push(*x, long) <= gap(*x)).unwrap_or(long);
+                let slope = (((push(leave - 0.004, long) - gap(leave - 0.004)) / 0.004) * share / h).max(0.0);
+                let beat = (std::f64::consts::PI / leave.max(0.02)).max(slope / 0.22);
+                let mut low = (0.0, 0.0);
+                for m in k + 1..=end {
+                    let x = m as f64 / RATE - t.t;
+                    if x < 0.0 || m as f64 / RATE > next || x > 6.0 {
+                        if x > 0.0 { break } else { continue }
+                    }
+                    let fade = 1.0 - (x / (next - t.t)).powi(6);
+                    let (off, pressed) = if hops {
+                        let pressed = (push(x, long) - gap(x)).max(0.0);
+                        if x < leave { (push(x, long), pressed) } else {
+                            let y = x - leave;
+                            let ring = -slope / beat * (-0.22 * beat * y).exp() * bodies::sin_cos(beat * y).0 * (1.0 - (y / (next - t.t - leave).max(0.01)).min(1.0)).powi(2);
+                            let below = (-ring * h - gap(x) + push(x, long)).max(0.0);
+                            (push(x, long) - below, if share > 0.0 { ring * h / share } else { 0.0 })
+                        }
+                    } else {
+                        let v = jump / (turns * 0.9755) * (-0.22 * turns * x).exp() * bodies::sin_cos(turns * 0.9755 * x).0 * fade;
+                        (v, if v > 0.0 { (v - gap(x)).max(0.0) } else { v })
+                    };
+                    if pressed > low.1 {
+                        low = (m as f64 / RATE, pressed);
+                    }
+                    let mut put = |who: usize, off: V, way: V, tall: f64| {
+                        if let Some(g) = gives[who].get_mut(m) {
+                            let less = (g.tall - 1.0).abs() < (tall - 1.0).abs();
+                            *g = Give { off: add(g.off, off), way: if less { way } else { g.way }, tall: if dot(g.way, way).abs() > 0.9 { (g.tall + tall - 1.0).max(1.0 - most) } else if less { tall } else { g.tall } };
+                        }
+                    };
+                    put(i, mul(d, off), d, 1.0 - share * pressed / h);
+                    if own > 0.0 {
+                        moves.push((i, j, m, Give { off: mul(d, off), way: d, tall: 1.0 - share * pressed / h }));
+                    }
+                    if let Some((near, back)) = seen {
+                        let part = (1.0 - share) * pressed;
+                        put(j, mul(d, part * back / (near + back)), d, 1.0 - part / (near + back));
+                        moves.push((j, i, m, Give { off: mul(d, part * back / (near + back)), way: d, tall: 1.0 - part / (near + back) }));
+                    }
+                }
+                if own > 0.0 {
+                    dips[i].push((low.0, 1.0 - share * low.1 / h));
+                }
+                if let Some((near, back)) = seen {
+                    dips[j].push((low.0, 1.0 - (1.0 - share) * low.1 / (near + back)));
+                }
+            }
+        }
+        for (j, other, m, g) in moves {
+            if (g.tall - 1.0).abs() < 0.002 && len(g.off) < self.items[j].body.size * 0.002 {
+                continue;
+            }
+            let posed = |i: usize| {
+                let mut b = self.items[i].body.clone();
+                (b.at, b.q) = paths[i].as_ref()?.steps[m];
+                Some(b)
+            };
+            let Some(under) = posed(j) else { continue };
+            let shift = |p: V| {
+                let r = sub(p, under.at);
+                let along = dot(r, g.way);
+                let side = if self.flat { 1.0 / g.tall } else { 1.0 / g.tall.sqrt() };
+                add(g.off, add(mul(g.way, along * (g.tall - 1.0)), mul(sub(r, mul(g.way, along)), side - 1.0)))
+            };
+            let mut taken = vec![j, other];
+            let mut open = vec![(under.clone(), None::<V>)];
+            while let Some((low, whole)) = open.pop() {
+                for i in 0..n {
+                    if taken.contains(&i) || paths[i].as_ref().is_none_or(|p| m as f64 / RATE + 1e-9 < p.here) {
+                        continue;
+                    }
+                    let Some(b) = posed(i) else { continue };
+                    let near = b.size * 0.08;
+                    if len(sub(b.at, low.at)) > (b.size + low.size) * 2.0 {
+                        continue;
+                    }
+                    let down = |b: &Body| b.parts.iter().map(|x| x.far(b.q, [0.0, -1.0, 0.0])).fold(f64::MIN, f64::max);
+                    let foot = [b.at[0], b.at[1] - down(&b), b.at[2]];
+                    if foot[1] < low.at[1] {
+                        continue;
+                    }
+                    let Some(gap) = touching(&b, &low, [0.0; 3], near, self.flat) else { continue };
+                    let held = 1.0 - (gap.max(0.0) / near).min(1.0);
+                    let by = whole.unwrap_or_else(|| { let s = shift(foot); [g.off[0], s[1], g.off[2]] });
+                    let by = mul(by, held);
+                    if gives[i].is_empty() {
+                        gives[i] = vec![WHOLE; paths[i].as_ref().map_or(0, |p| p.steps.len())];
+                    }
+                    gives[i][m].off = add(gives[i][m].off, by);
+                    if len(by) > rides[i].map_or(self.items[i].body.size * 0.04, |r| r.1) {
+                        rides[i] = Some((j, len(by), m as f64 / RATE));
+                    }
+                    taken.push(i);
+                    open.push((b, Some(by)));
+                }
+            }
+        }
+        for (p, g) in paths.iter_mut().zip(gives) {
+            if let Some(p) = p.as_mut().filter(|_| g.iter().any(|g| g.tall != 1.0 || g.off != [0.0; 3])) {
+                p.give = g;
+            }
+        }
+        dips.iter_mut().for_each(|d| d.sort_by(|a, b| a.0.total_cmp(&b.0)));
+        (dips, rides)
+    }
+
+    fn report(&self, plan: &Plan, r: &Run, paths: &[Option<Path>], (dips, rides): (&[Dips], &[Ride]), told: &mut Told) {
         let n = self.items.len();
         let mut lines: Vec<(usize, String, Option<f64>)> = vec![];
         let mut lost = vec![];
         for i in 0..n {
             let (it, Some(p)) = (&self.items[i], &paths[i]) else { continue };
+            if p.here >= self.long {
+                if let Some(t) = it.ask.lands.and_then(|l| l.0) {
+                    told.notes.push(format!("{} lands at {} s, but its scene ends at {} s, so it is never seen. Let it land before the end, or make the scene longer", it.ask.name(), neat(t), neat(self.long)));
+                }
+                continue;
+            }
             let size = it.body.size;
             let end = p.steps[p.steps.len() - 1];
             let off = |a: &(V, Q), b: &(V, Q)| {
@@ -543,8 +843,11 @@ impl Stage {
             let rest = p.steps.iter().rposition(|s| off(s, &end) > size * 0.006).map_or(0, |k| k + 1);
             let before = p.steps[p.steps.len().saturating_sub(20)];
             let rest = if rest + 12 >= p.steps.len() && off(&before, &end) > size * 0.006 { None } else { Some(rest as f64 / RATE) };
+            let wobbly = p.give.iter().rposition(|g| (g.tall - 1.0).abs() > 0.01 || len(g.off) > size * 0.01).map_or(0.0, |k| (k + 1) as f64 / RATE);
+            let rest = rest.map(|t| t.max(wobbly));
             let begin = it.ask.falls.flatten().unwrap_or(p.here);
-            let mut touched: Vec<(f64, usize, f64, f64)> = r.touches.iter().filter(|t| t.a == i || t.b == i).map(|t| (t.t, if t.a == i { t.b } else { t.a }, t.speed, if t.a == i { -t.up } else { t.up })).collect();
+            let mut touched: Vec<(f64, usize, f64, f64)> = r.touches.iter().filter(|t| t.a == i || t.b == i).map(|t| (t.t, if t.a == i { t.b } else { t.a }, t.speed, if t.a == i { -t.n[1] } else { t.n[1] })).collect();
+            touched.retain(|t| t.0 + 1e-6 >= it.ask.falls.flatten().unwrap_or(0.0));
             if it.ask.lands.is_none() && plan.held[i] {
                 touched.retain(|t| t.0 > begin + 0.06 && (t.2 > 0.25 || t.2 > 0.1 && self.items.get(t.1).is_some_and(|o| !o.body.fixed)));
             }
@@ -568,23 +871,36 @@ impl Stage {
                     o.ask.ids.iter().filter(|x| !it.ask.ids.contains(x)).for_each(|x| put("meets", Some(x.clone()), t.0, t.2));
                 }
             }
-            if let Some((name, gain)) = &it.ask.sound {
+            {
+                let own = it.ask.sound.clone().filter(|s| s.0 != "auto");
+                let gain = it.ask.sound.as_ref().map_or(0.5, |s| s.1);
+                let list = if it.ask.sound.is_some() { &mut told.sounds } else { &mut told.quiet };
                 let mut last = -1.0;
                 for t in touched.iter().filter(|t| t.2 > 0.7).take(40) {
-                    if t.0 - last > 0.11 && told.sounds.iter().filter(|s| (s.1 - t.0).abs() < 0.03).count() < 2 && told.sounds.len() < 60 {
+                    if t.0 - last > 0.11 && list.iter().filter(|s| (s.1 - t.0).abs() < 0.03).count() < 2 && list.len() < 60 {
                         last = t.0;
-                        told.sounds.push((name.clone(), t.0, gain * (t.2 / 6.0).clamp(0.12, 1.0)));
+                        let force = (t.2 / 6.0).clamp(0.12, 1.0);
+                        let name = own.as_ref().map_or_else(|| format!("{} {:.2} {force:.2}", it.ask.made.unwrap_or("wood"), (0.6 / size.max(0.02)).sqrt().clamp(0.55, 2.2)), |s| s.0.clone());
+                        list.push((name, t.0, gain * force));
                     }
                 }
             }
             let mut said = vec![];
             match (&it.ask.lands, start) {
                 (Some(_), _) => said.push(format!("comes down from {} s", neat(p.here))),
-                (None, Some(t)) => said.push(format!("{} at {} s", if it.ask.push.is_some() { "sets off" } else if it.ask.hang.is_some() { "swings" } else if plan.held[i] { "is moved" } else { "falls" }, neat(t))),
+                (None, Some(t)) => said.push(format!("{} at {} s", if it.ask.tips.is_some() { "tips over" } else if it.ask.push.is_some() { "sets off" } else if it.ask.hang.is_some() { "swings" } else if plan.held[i] { "is moved" } else { "falls" }, neat(t))),
                 (None, None) => said.push("stands still the whole time".into()),
             }
             if let Some(l) = lands.first() {
                 said.push(format!("lands at {} s{}{}", neat(l.0), if self.planes.get(l.1.wrapping_sub(n)).is_some_and(|p| p.0.only.is_some()) { String::new() } else { format!(" on {}", self.who(l.1)) }, if lands.len() > 1 { format!(" (again {})", lands[1..].iter().take(4).map(|l| neat(l.0)).collect::<Vec<_>>().join(", ")) } else { String::new() }));
+            }
+            let deep: Vec<&(f64, f64)> = dips[i].iter().filter(|d| d.1 < 0.985).collect();
+            if let Some(d) = deep.first() {
+                let more: Vec<String> = deep[1..].iter().take(3).map(|d| format!("{:.0}% at {} s", d.1 * 100.0, neat(d.0))).collect();
+                said.push(format!("squashes to {:.0}% at {} s{}", d.1 * 100.0, neat(d.0), if more.is_empty() { String::new() } else { format!(" (again {})", more.join(", ")) }));
+            }
+            if let Some((on, far, t)) = rides[i] {
+                said.push(format!("rides on {} as it squashes, {} at most, at {} s", self.who(on), self.far(far), neat(t)));
             }
             let mut met: Vec<(String, f64, f64)> = vec![];
             for t in touched.iter().filter(|t| t.1 < n && lands.first().is_none_or(|l| l.0 != t.0 || l.1 != t.1)) {
@@ -697,7 +1013,7 @@ fn part(pts: &[[f64; 2]], unit: f64) -> Option<Part> {
     if hull.pts.len() >= 10 && (w - h).abs() < 0.03 * w && near > most * 0.95 {
         return Some(Part::Ball([mid[0], mid[1], 0.0], (w + h) / 4.0));
     }
-    Some(Part::Hull(hull))
+    Some(Part::from(hull))
 }
 
 fn area(p: &[[f64; 2]]) -> f64 {
@@ -727,7 +1043,7 @@ fn walls(lines: &[Vec<[f64; 2]>], fill: bool, thick: f64, unit: f64, out: &mut V
             let k = thick.max(4.0) / 2.0 / long;
             let s = [-d[1] * k, d[0] * k];
             let quad = [[w[0][0] + s[0], w[0][1] + s[1]], [w[1][0] + s[0], w[1][1] + s[1]], [w[1][0] - s[0], w[1][1] - s[1]], [w[0][0] - s[0], w[0][1] - s[1]]];
-            out.extend(Hull::flat(&scaled(&quad, unit), 8).map(Part::Hull));
+            out.extend(Hull::flat(&scaled(&quad, unit), 8).map(Part::from));
         }
     }
 }
@@ -757,14 +1073,23 @@ fn frames(p: &Path, c: Point, local: Affine, o: Point, unit: f64, long: f64) -> 
     let inv = local.inverse();
     let flip = if local.determinant() < 0.0 { -1.0 } else { 1.0 };
     let mut last = 0.0;
-    let all: Vec<(f64, f64, f64)> = p.steps.iter().map(|(at, q)| {
+    let lean = { let c = local.as_coeffs(); c[1].atan2(c[0]) };
+    let mut slant = 0.0;
+    let all: Vec<[f64; 5]> = p.steps.iter().enumerate().map(|(k, (at, q))| {
+        let g = p.give.get(k).copied().unwrap_or(WHOLE);
+        if let Some(w) = p.give.get(k).filter(|g| g.tall != 1.0).or(p.give.get(k + 1).filter(|g| g.tall != 1.0)) {
+            let w = if w.way[1] < 0.0 { mul(w.way, -1.0) } else { w.way };
+            slant = (-w[1]).atan2(w[0]);
+        }
+        let at = add(*at, g.off);
+        let press = if g.tall == 1.0 { Affine::IDENTITY } else { Affine::rotate(slant) * Affine::scale_non_uniform(g.tall, 1.0 / g.tall) * Affine::rotate(-slant) };
         let raw = -2.0 * q[2].atan2(q[3]);
         let turn = last + { let d = raw - last; d - std::f64::consts::TAU * (d / std::f64::consts::TAU).round() };
         last = turn;
-        let d = Affine::translate((at[0] * unit, -at[1] * unit)) * Affine::rotate(turn) * Affine::translate(-c.to_vec2());
+        let d = Affine::translate((at[0] * unit, -at[1] * unit)) * press * Affine::rotate(turn) * Affine::translate(-c.to_vec2());
         let m = inv * d * local;
         let to = m * o - o;
-        (to.x, to.y, (turn * flip).to_degrees())
+        [to.x, to.y, (turn * flip).to_degrees(), g.tall, ((slant - lean) * flip).to_degrees()]
     }).collect();
     let scale = local.determinant().abs().sqrt().max(1e-9);
     let (near, tip) = (0.12 / scale, 0.08);
@@ -779,7 +1104,7 @@ fn frames(p: &Path, c: Point, local: Affine, o: Point, unit: f64, long: f64) -> 
             let fine = (from + 1..n).all(|k| {
                 let x = (k - from) as f64 / (n - from) as f64;
                 let m = all[k];
-                (a.0 + (b.0 - a.0) * x - m.0).abs() < near && (a.1 + (b.1 - a.1) * x - m.1).abs() < near && (a.2 + (b.2 - a.2) * x - m.2).abs() < tip
+                (a[0] + (b[0] - a[0]) * x - m[0]).abs() < near && (a[1] + (b[1] - a[1]) * x - m[1]).abs() < near && (a[2] + (b[2] - a[2]) * x - m[2]).abs() < tip && (a[3] + (b[3] - a[3]) * x - m[3]).abs() < 0.002 && a[4] == m[4]
             });
             let still = a == b;
             if !fine && !still {
@@ -791,7 +1116,11 @@ fn frames(p: &Path, c: Point, local: Affine, o: Point, unit: f64, long: f64) -> 
         from = to;
     }
     let span = end as f64 / RATE;
-    let made = keep.into_iter().map(|k| Frame { at: k as f64 / end as f64, tf: Some(vec![Tf::Move(Len::Px(all[k].0), Len::Px(all[k].1)), Tf::Rotate(all[k].2)]), ..Default::default() }).collect();
+    let made = if p.give.is_empty() {
+        keep.into_iter().map(|k| Frame { at: k as f64 / end as f64, tf: Some(vec![Tf::Move(Len::Px(all[k][0]), Len::Px(all[k][1])), Tf::Rotate(all[k][2])]), ..Default::default() }).collect()
+    } else {
+        keep.into_iter().map(|k| Frame { at: k as f64 / end as f64, tf: Some(vec![Tf::Move(Len::Px(all[k][0]), Len::Px(all[k][1])), Tf::Rotate(all[k][4]), Tf::Scale(all[k][3], 1.0 / all[k][3]), Tf::Rotate(all[k][2] - all[k][4])]), ..Default::default() }).collect()
+    };
     let _ = long;
     Move { anim: Anim { name: "fade".into(), dur: span, delay: 0.0, ease: Ease::Linear, count: 1.0, alternate: false, reverse: false, before: true, after: true }, frames: Arc::new(Frames(made)) }
 }
@@ -837,7 +1166,7 @@ pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Optio
     if !["all", "", "floor", "off"].contains(&edges) {
         return Err(format!("solid=\"{edges}\" on a <scene> is which edges of the picture stop things: all (floor and sides, the usual), floor or off"));
     }
-    let mut stage = Stage { items: vec![], planes: vec![], gravity, flat: true, long, unit };
+    let mut stage = Stage { items: vec![], planes: vec![], gravity, flat: true, placed: false, long, unit };
     if edges != "off" {
         stage.planes.push((Plane { n: [0.0, 1.0, 0.0], d: -h / unit, only: None }, "the bottom edge".into()));
         if edges != "floor" {
@@ -1052,15 +1381,19 @@ pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Optio
 }
 
 pub fn finish(b: &mut Body, a: &Ask) {
-    if let Some(v) = a.bounce {
+    let stuff = a.stuff().filter(|_| a.moves());
+    if let Some(v) = a.bounce.or(stuff.map(|s| s.bounce).filter(|v| a.lands.is_none() || a.springs() || *v < 0.18).map(|v| if a.lands.is_some() { v.min(0.55) } else { v })) {
         b.bounce = v;
     } else if a.lands.is_some() {
         b.bounce = 0.18;
     }
+    if let Some(s) = a.stuff() {
+        b.roll = s.roll;
+    }
     if a.lands.is_some() && a.push.is_none() {
         b.calm = 9.0;
     }
-    if let Some(v) = a.grip {
+    if let Some(v) = a.grip.or(a.stuff().map(|s| s.grip)) {
         b.grip = v;
     }
 }

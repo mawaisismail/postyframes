@@ -1,0 +1,152 @@
+= cup: mug teacup coffee-cup tea-cup
+= wineglass: wine-glass goblet champagne-glass
+= takeaway-cup: paper-cup coffee-to-go
+= headphones: headset
+= laptop: computer notebook-computer
+= phone: smartphone cellphone mobile-phone iphone
+= sofa: couch settee loveseat
+= clock: alarm-clock
+= tyre: tire car-wheel car-tyre car-tire alloy-wheel
+= bicycle: bike push-bike road-bike city-bike
+= truck: lorry
+= van: delivery-van
+= bus: coach city-bus school-bus
+= airplane: plane aeroplane aircraft propeller-plane
+= balloon: hot-air-balloon hot-air-balloons
+= sailboat: sailing-boat sail-boat yacht sailing-yacht
+= ferry: ferryboat ferry-boat passenger-ferry harbour-ferry harbor-ferry car-ferry
+= printing-press: hand-press letterpress-press iron-press letterpress printing-machine
+= bird-feeder: birdfeeder bird-table
+= bird: robin songbird
+= marble-run: ball-run marble-track
+= wristwatch: watch wrist-watch
+= boot: hiking-boot walking-boot work-boot winter-boot
+= pottery-wheel: potters-wheel potter-s-wheel potter-wheel
+= ice-lolly: popsicle ice-pop icelolly lolly
+= beanie: bobble-hat woolly-hat woolly-beanie knitted-hat winter-hat wool-hat
+= yarn: ball-of-wool ball-of-yarn wool-ball yarn-ball
+= barber-pole: barbers-pole barber-s-pole
+= bouquet: bunch-of-flowers bouquet-of-flowers bunch-of-roses flower-bouquet
+= calendar: desk-calendar calendar-page wall-calendar
+= t-shirt: tshirt tee tee-shirt
+= price-tag: sale-tag gift-tag
+= wrench: spanner
+= menu-board: chalkboard blackboard sandwich-board pavement-sign chalkboard-sign
+= brick-oven: pizza-oven stone-oven wood-oven bread-oven wood-fired-oven
+= tooth: teeth molar
+= tap: faucet kitchen-tap mixer-tap
+= paint-tin: paint-can paint-bucket tin-of-paint can-of-paint
+= diamond-ring: engagement-ring wedding-ring
+= sewing-machine: sewing-machine
+= food-truck: burger-truck taco-truck street-food-truck ice-cream-van ice-cream-truck coffee-truck food-van
+= espresso-machine: coffee-machine coffee-maker
+= robot-vacuum: vacuum-robot robot-hoover robot-vacuum-cleaner
+= washing-machine: washer
+= credit-card: bank-card debit-card payment-card
+= piggy-bank: money-box
+= frying-pan: skillet frying-pan
+= pill-bottle: pills-bottle
+= turntable: record-player
+= loudspeaker: loud-speaker hifi-speaker
+= game-controller: gamepad controller joystick
+= drone: quadcopter
+= watering-can: watering-can
+= takeaway-cup: coffee-to-go-cup
+= dropper-bottle: serum-bottle
+= ice-cream: icecream ice-cream-cone
+= soda-can: drinks-can beer-can cola-can
+= magnifier: magnifying-glass
+= pine: christmas-tree fir-tree pine-tree
+= palm: palm-tree
+= campfire: camp-fire
+= shopping-cart: shopping-trolley
+= deck-chair: deckchair sun-lounger
+= pet-bowl: dog-bowl cat-bowl food-bowl
+= dog: puppy
+~ car: taxi cab jeep suv limousine sedan coupe sports-car racing-car race-car police-car convertible | a sign, stripe or roof line of its own
+~ van: camper-van campervan minibus ambulance minivan camper | its own windows, stripe or roof
+~ truck: fire-truck fire-engine pickup-truck pickup rubbish-truck tow-truck dump-truck | what it carries at the back: a ladder, an open bed, a crane
+~ bus: tram trolleybus double-decker | rails and a pole on the roof, or a second row of windows
+~ ferry: boat ship cruise-ship tugboat speedboat motorboat fishing-boat water-taxi steamer houseboat | its own cabin, mast or nets
+~ bird: sparrow pigeon parrot finch canary owl dove budgie | its own colours, beak and tail
+~ guitar: ukulele violin cello banjo | its own body outline, and a bow for a violin or cello
+~ suitcase: briefcase toolbox | one flat body and a single handle, without wheels
+~ shopping-bag: handbag tote-bag paper-bag purse laundry-bag | its own handles and clasp
+~ phone: tablet ipad e-reader | a wider screen
+~ wind-turbine: windmill | a stone or wooden tower and four broad sails
+~ cupcake: muffin | no icing, a brown domed top
+~ donut: bagel pretzel | no icing; a pretzel is one crossed rope
+~ boot: slipper sandal high-heel shoe-boot | the height of its shaft and heel
+~ tennis-racket: badminton-racket squash-racket padel-racket | a longer or shorter head
+~ basketball: volleyball bowling-ball golf-ball tennis-ball baseball | its own seams, dimples or holes
+~ jar: tin-jar tea-tin honey-jar candle-jar | its lid and label
+~ loaf: baguette bread-roll | its length and the cuts on top
+~ bed: cot bunk-bed crib | bars at the sides, or a second level with a ladder
+~ stool: bar-stool footstool | its height
+~ house: cabin shed greenhouse barn tree-house dog-house birdhouse bungalow | its own walls, roof and door
+~ tower: hotel office-block hospital | a sign and an entrance
+~ shop: bakery cafe restaurant pharmacy market-stall kiosk | its sign and what stands in the window
+# wheels 3 2 1.6: tractor | car truck | very large back wheels, small front ones, an open seat, an upright exhaust
+# wheels 2.2 1.3 0.8: motorcycle motorbike moped vespa motor-scooter | bicycle scooter | two fat wheels, a tank, a long seat, a round headlight, handlebars
+# wheels 4.4 1.9 1.3: train locomotive steam-train tram-car railway | bus truck | rails under it, a round boiler with a chimney, or a pointed nose with a row of windows
+# wheels 3 2.4 1.8: digger excavator bulldozer forklift | truck tyre | an arm in three parts with a bucket, tracks in place of wheels, a cab
+# wheels 1.6 1.3 0.9: wheelbarrow pram pushchair stroller lawn-mower lawnmower mower wheelchair | shopping-cart bicycle | one or four small wheels low down, long handles at the back
+# wheels 2.6 1.2 1.2: caravan trailer golf-cart kart go-kart cargo-bike | van car | its open or closed body and the bar in front
+# hull 3.2 0.9 0.8: kayak canoe rowing-boat gondola raft submarine jet-ski | sailboat ferry surfboard | a long thin body with pointed ends, the seat hole, a paddle
+# wings 3.6 1.2 3.4: helicopter glider hang-glider paraglider jet spaceplane | airplane drone | the rotor on top and the thin tail, or very long wings
+# cross 4 2.4 1: bridge footbridge aqueduct viaduct | tower lighthouse | two piers, a long deck, arches under it or cables above it
+# tall 1.4 3.6 1.4: crane water-tower chimney oil-rig ski-lift pylon | tower wind-turbine | a mast and a long arm at the top with a hook
+# tall 0.7 2.6 0.7: totem statue lamp-post flagpole signpost scarecrow fountain sculpture | street-lamp trophy | its outline from the front: what sticks out left and right
+# house 3 2.6 2.4: church castle temple pagoda school factory museum stadium theatre | house tower | what stands on its roof: a spire, battlements, a dome, chimneys
+# layers 1.4 1.8 1.4: beehive hive wedding-cake | cardboard-box house birthday-cake | a gap line between the layers, the small opening or what stands on top
+# house 1.6 2 1.6: well phone-box photo-booth sauna doghouse chicken-coop rabbit-hutch hutch coop | house shop | its layers or slats and the small opening
+# machine 1.2 2 1: fridge refrigerator freezer vending-machine boiler water-heater server cash-machine atm locker wardrobe | washing-machine table | its door lines, handle and what shines on the front
+# machine 1.6 1.4 1.4: printer copier oven cooker stove microwave dishwasher toaster coffee-grinder grinder heater air-conditioner sewing-table kiln jukebox pinball-machine slot-machine 3d-printer lathe | washing-machine espresso-machine blender | its opening, its knobs or buttons and the part that moves
+# table 2 1.8 1.6: loom weaving-loom spinning-wheel | sewing-machine table | four posts and two beams, rows of threads, a roll of cloth at the front, a bench
+# machine 2.2 1.5 0.8: piano grand-piano upright-piano organ synthesizer keyboard accordion harmonium | table guitar | a row of white and black keys, the open lid, three legs
+# round 1.6 1.2 1.6: drum drum-kit barrel hot-tub cooking-pot saucepan casserole cauldron bucket basin bathtub laundry-basket basket bee-smoker | bowl jar pot | its rim, its handles and the rings around it
+# round 1.6 0.5 1.6: cymbal pie pancake pancakes cheese quiche tart plate ferris-wheel waffle trampoline record tambourine | pizza donut coin | its edge and the pattern on its face
+# ball 1.4 1.4 1.4: orange lemon lime peach tomato pumpkin melon watermelon coconut onion cabbage berry cherry plum egg ornament bauble disco-ball snow-globe balloon-ball pearl | apple beach-ball globe | its stalk, leaf, stripes or cut face
+# long 2.2 0.6 0.6: banana carrot cucumber hot-dog hotdog burrito sandwich corn chilli cigar trumpet flute saxophone trombone telescope-lens torch flashlight candle-stick rolling-pin baseball-bat cricket-bat hockey-stick pen ruler | loaf pencil hammer | its bend, its ends and what lies along it
+# tool 0.6 2.2 0.3: axe saw shovel spade rake broom mop screwdriver drill pliers fork spoon knife whisk ladle spatula comb hairbrush razor shaver hairdryer hair-dryer vacuum-cleaner fishing-rod key-ring plunger chainsaw lawn-rake trowel | hammer wrench paint-brush | a thin handle and the head: its teeth, blade, prongs or bristles
+# four 2.2 1.6 0.8: cat horse cow sheep goat pig rabbit fox bear lion tiger elephant donkey camel deer hamster mouse-animal wolf unicorn dinosaur giraffe zebra llama alpaca | dog teddy-bear piggy-bank | its ears, tail, neck and the colour of its coat
+# swim 2.2 1 0.6: fish shark whale dolphin goldfish salmon tuna turtle crab lobster octopus seal | sushi bird | its tail fin, back fin and eye
+# wings-small 1.4 1 1.2: bee butterfly dragonfly ladybird ladybug bat moth wasp penguin duck goose swan chicken hen rooster flamingo eagle | bird drone | its wings, stripes, beak or feelers
+# person 0.9 2.4 0.6: person man woman boy girl child baby runner dancer chef barber doctor nurse teacher waiter farmer astronaut snowman robot robot-man mannequin angel knight-in-armour player cyclist swimmer worker | teddy-bear sneaker | clothes, hair and one tool in the hand; a pose with bent arms and legs
+# cloth 1.6 1.8 0.4: dress skirt jacket coat jumper sweater hoodie trousers jeans apron towel blanket curtain-rail scarf sock socks mitten mittens glove gloves shirt suit uniform kimono sleeping-bag rug pillow cushion | t-shirt beanie yarn | its outline laid flat, its folds, buttons and pockets
+# sheet 1.4 1.8 0.1: poster letter envelope newspaper magazine map passport ticket invitation card menu photo painting picture-frame mirror window door gate certificate newspaper-stand playing-card postcard brochure flyer stamp | book calendar credit-card | its frame or fold, and lines or a picture on it
+# sheet 2.2 1.4 0.2: tv television monitor screen billboard whiteboard solar-panel solar-panels signboard banner projector-screen radiator fence net | laptop menu-board | its stand or posts and what the surface shows
+# seat 1.6 1.5 1: rocking-chair swing hammock throne barber-chair dentist-chair office-chair cinema-seat bench-press treadmill rowing-machine exercise-bike | chair armchair bench | what it hangs or rocks on, the back and the seat
+# table 2.2 1.2 1.2: workbench billiard-table pool-table table-tennis-table ping-pong-table foosball-table counter sink kitchen-island cot-bed ironing-board barbecue grill bbq fireplace aquarium fish-tank sandbox | table stool | what lies on it or in it
+# bottle 0.7 2 0.7: thermos flask vacuum-flask wine-bottle champagne-bottle milk-bottle baby-bottle fire-extinguisher gas-bottle shaker cocktail-shaker lava-lamp hourglass test-tube watering-bottle oxygen-tank | bottle jar spray-bottle | its neck, cap and label
+# box 1.4 1 1: treasure-chest toolchest radio amplifier battery first-aid-kit lunchbox jewellery-box music-box soap soap-bar brick bar-of-soap sponge tea-box crate fridge-box suitcase-stand matchbox safe cassette typewriter cash-register till aquarium-box | cardboard-box gift padlock | its lid, clasp and what is on the front
+# ring 1.8 1.8 0.2: wheel bicycle-wheel bike-wheel cart-wheel wagon-wheel | bicycle tyre | a hub in the middle and thin spokes from hub to rim
+# ring 1.6 1.6 0.3: ring bracelet necklace crown tiara wreath belt horseshoe hula-hoop life-ring lifebuoy anchor steering-wheel | diamond-ring tyre medal | what hangs on it or crosses it
+# food 1.6 0.8 1.2: taco steak chicken-leg roast-chicken cookie biscuit dumpling dumplings fries chips noodles ramen pasta spaghetti salad curry soup rice omelette kebab popcorn chocolate chocolate-bar macaron macarons brownie cheesecake | burger bowl sushi | the plate or dish under it, its layers and colours
+? robot: vacuum hoover clean cleans cleaning floor carpet dust dock = robot-vacuum
+? press: print printed prints printing printer letterpress ink inked paper invitations cards studio = printing-press
+? ring: diamond engagement wedding proposal = diamond-ring
+? tap: sink plumber plumbers plumbing bathroom basin faucet dripping leak leaks leaking = tap
+? cone: ice scoop scoops gelato = ice-cream
+? marble: run runs track tracks = marble-run
+- tap: *
+- marble: *
+- tag: *
+- tyre: bicycle bike bicycles bikes
+- tower: marble marbles clay blocks bricks cubes
+- bowl: marble marbles
+? wheel: potter pottery clay = pottery-wheel
+? wheel: garage tyre tire tyres tires mechanic workshop rim = tyre
+? umbrella: beach sand seaside surf sunshade terrace pool sunny = parasol
+? balloon: party birthday helium string strings confetti children = #ball
+? board: menu chalk cafe specials = menu-board
+? tag: price sale discount bargain = price-tag
+? pole: barber barbershop haircut = barber-pole
+? wool: knit knitting knitted needles crochet yarn = yarn
+? oven: pizza pizzas bakery bread stone brick wood-fired = brick-oven
+? bat: cricket baseball ball = #long
+? mouse: cheese = #four
+? crane: origami paper folded = #wings-small
+? plant: power nuclear factory chemical treatment = #house
+? feeder: bird birds garden = bird-feeder
+? shears: hair salon tailor fabric ribbon = scissors

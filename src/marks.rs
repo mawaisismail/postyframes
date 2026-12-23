@@ -311,8 +311,8 @@ fn attached(l: &Loader, w: Want) -> Want {
 }
 
 fn tail(words: &str, b: usize) -> u32 {
-    let more: usize = words[b..].chars().take_while(|c| matches!(c, '.' | ',' | '!' | '?' | ';' | ':' | '\u{2026}' | ')' | '\u{201d}' | '\u{2019}' | '"' | '%' | '\u{060c}' | '\u{061f}')).map(char::len_utf8).sum();
-    let free = more > 0 && words[b + more..].chars().next().is_none_or(char::is_whitespace);
+    let more: usize = words[b..].chars().take_while(|c| matches!(c, '.' | ',' | '!' | '?' | ';' | ':' | '\u{2026}' | ')' | '\u{201d}' | '\u{2019}' | '"' | '%' | '\u{060c}' | '\u{061f}' | '。' | '，' | '、' | '！' | '？' | '」' | '』' | '）')).map(char::len_utf8).sum();
+    let free = more > 0 && words[b + more..].chars().next().is_none_or(|c| c.is_whitespace() || crate::lang::close_script(c));
     if free { more as u32 } else { 0 }
 }
 
