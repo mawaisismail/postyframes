@@ -96,35 +96,195 @@ fn blend(a: &Style, b: &Style, p: f64, (ra, rb): (Rect, Rect)) -> Style {
     s
 }
 
+struct Letter {
+    at: Point,
+    size: f64,
+    coords: Vec<i16>,
+    fade: f64,
+    row: usize,
+    said: (u32, u32),
+    ink: Rect,
+}
+
+struct Word {
+    letters: std::ops::Range<usize>,
+    from: Rect,
+    to: Rect,
+    turns: bool,
+}
+
+struct Swap {
+    fades: Vec<bool>,
+    out: f64,
+    back: f64,
+}
+
+fn letters(g: &[Glyphs]) -> Vec<Letter> {
+    g.iter().flat_map(|r| r.glyphs.iter().enumerate().map(|(i, x)| Letter {
+        at: Point::new(x.x as f64, x.y as f64),
+        size: r.size as f64,
+        coords: r.coords.clone(),
+        fade: r.fade as f64,
+        row: r.row,
+        said: r.at.get(i).copied().unwrap_or((0, 0)),
+        ink: crate::spot::letter_box(r, i, Affine::IDENTITY).unwrap_or(Rect::ZERO),
+    })).collect()
+}
+
+fn between(a: Rect, b: Rect, p: f64) -> Rect {
+    Rect::new(mix(a.x0, b.x0, p), mix(a.y0, b.y0, p), mix(a.x1, b.x1, p), mix(a.y1, b.y1, p))
+}
+
+fn over(a: Rect, b: Rect) -> f64 {
+    let (w, h) = (a.x1.min(b.x1) - a.x0.max(b.x0), a.y1.min(b.y1) - a.y0.max(b.y0));
+    if w > 0.5 && h > 0.5 { w * h } else { 0.0 }
+}
+
+fn said_words(x: &[Letter], y: &[Letter]) -> Vec<Word> {
+    let mut out: Vec<Word> = vec![];
+    let mut open = false;
+    for i in 0..y.len() {
+        if y[i].ink.area() <= 0.0 || x[i].ink.area() <= 0.0 {
+            open = false;
+            continue;
+        }
+        let next = i > 0 && x[i].row == x[i - 1].row && y[i].row == y[i - 1].row && (y[i].said.0 <= y[i - 1].said.1 && y[i].said.1 >= y[i - 1].said.0);
+        match out.last_mut().filter(|_| open && next) {
+            Some(w) => (w.letters.end, w.from, w.to) = (i + 1, w.from.union(x[i].ink), w.to.union(y[i].ink)),
+            None => out.push(Word { letters: i..i + 1, from: x[i].ink, to: y[i].ink, turns: x[i].row != y[i].row }),
+        }
+        open = true;
+    }
+    out
+}
+
+fn ride(r: Rect, home: &Letter, now: Point, size: f64) -> Rect {
+    (Affine::translate(now.to_vec2()) * Affine::scale(size / home.size.max(0.01)) * Affine::translate(-home.at.to_vec2())).transform_rect_bbox(r)
+}
+
+fn swap(x: &[Letter], y: &[Letter], words: &[Word]) -> Option<Swap> {
+    if !words.iter().any(|w| w.turns) {
+        return None;
+    }
+    let cross = |a: &Word, b: &Word| {
+        let rest = over(a.from, b.from).max(over(a.to, b.to)) + a.to.area().min(b.to.area()) * 0.01;
+        (1..20).any(|n| { let p = n as f64 / 20.0; over(between(a.from, a.to, p), between(b.from, b.to, p)) > rest })
+    };
+    let n = words.len();
+    let mut pairs = vec![];
+    for i in (0..n).filter(|i| words[*i].turns) {
+        pairs.extend((0..n).filter(|j| *j != i && !(words[*j].turns && *j < i) && cross(&words[i], &words[*j])).map(|j| (i, j)));
+    }
+    let mut fades = vec![false; n];
+    while let Some(w) = (0..n).filter(|i| words[*i].turns && !fades[*i]).map(|i| (i, pairs.iter().filter(|p| (p.0 == i || p.1 == i) && !fades[p.0] && !fades[p.1]).count())).filter(|c| c.1 > 0).max_by_key(|c| c.1) {
+        fades[w.0] = true;
+    }
+    if !fades.contains(&true) {
+        return None;
+    }
+    loop {
+        let (mut out, mut back, mut more) = (0.4f64, 0.6f64, None);
+        for i in (0..n).filter(|i| fades[*i]) {
+            for j in (0..n).filter(|j| !fades[*j]) {
+                for k in 1..20 {
+                    let p = k as f64 / 20.0;
+                    let (now, size) = (x[0].at.lerp(y[0].at, p), mix(x[0].size, y[0].size, p));
+                    let other = between(words[j].from, words[j].to, p);
+                    let least = words[i].to.area().min(words[j].to.area()) * 0.01;
+                    let early = p < out && over(ride(words[i].from, &x[0], now, size), other) > over(words[i].from, words[j].from) + least;
+                    let late = p > back && over(ride(words[i].to, &y[0], now, size), other) > over(words[i].to, words[j].to) + least;
+                    if (early && p < 0.13 || late && p > 0.87) && words[j].turns {
+                        more = Some(j);
+                    }
+                    if early {
+                        out = p;
+                    }
+                    if late {
+                        back = p;
+                    }
+                }
+            }
+        }
+        match more {
+            Some(j) => fades[j] = true,
+            None => return Some(Swap { fades, out: out.max(0.1), back: back.min(0.9) }),
+        }
+    }
+}
+
 fn flow(a: &[Glyphs], b: &[Glyphs], p: f64) -> Vec<Glyphs> {
-    let flat = |g: &[Glyphs]| g.iter().flat_map(|r| r.glyphs.iter().map(|x| (x.id, x.x, x.y, r.size, r.coords.clone())).collect::<Vec<_>>()).collect::<Vec<_>>();
-    let (x, y) = (flat(a), flat(b));
-    let same = x.len() == y.len() && x.iter().zip(&y).all(|(q, r)| q.0 == r.0);
-    if !same || p >= 1.0 {
+    let count = |g: &[Glyphs]| g.iter().map(|r| r.glyphs.len()).sum::<usize>();
+    if p >= 1.0 || count(a) != count(b) || !a.iter().flat_map(|r| &r.glyphs).zip(b.iter().flat_map(|r| &r.glyphs)).all(|(q, r)| q.id == r.id) {
         return b.to_vec();
     }
-    let (mut out, mut i) = (b.to_vec(), 0);
-    for run in &mut out {
-        let was = run.rect;
-        let (mut dx, mut dy, mut size, mut n) = (0.0, 0.0, run.size, 0.0);
-        for g in &mut run.glyphs {
-            let from = &x[i];
-            (g.x, g.y) = (mix(from.1 as f64, g.x as f64, p) as f32, mix(from.2 as f64, g.y as f64, p) as f32);
-            (dx, dy, n) = (dx + (g.x - y[i].1) as f64, dy + (g.y - y[i].2) as f64, n + 1.0);
-            size = mix(from.3 as f64, y[i].3 as f64, p) as f32;
-            if from.4.len() == run.coords.len() {
-                run.coords = from.4.iter().zip(&y[i].4).map(|(q, r)| mix(*q as f64, *r as f64, p).round() as i16).collect();
+    let (x, y) = (letters(a), letters(b));
+    let mut gone = vec![false; y.len()];
+    let plan = if x.iter().zip(&y).any(|(q, r)| q.row != r.row) {
+        let words = said_words(&x, &y);
+        let plan = swap(&x, &y, &words);
+        if let Some(s) = &plan {
+            words.iter().zip(&s.fades).filter(|w| *w.1).for_each(|w| gone[w.0.letters.clone()].fill(true));
+        }
+        plan
+    } else {
+        None
+    };
+    let (mut out, mut first) = (vec![], 0);
+    for run in b {
+        let n = run.glyphs.len();
+        let mut from = 0;
+        while from < n {
+            let fades = gone[first + from];
+            let to = (from + 1..n).find(|i| gone[first + i] != fades).unwrap_or(n);
+            let mut part = run.clone();
+            let mut was = run.rect;
+            if to - from < n {
+                part.glyphs = run.glyphs[from..to].to_vec();
+                part.at = run.at.get(from..to).unwrap_or(&[]).into();
+                let ends = (if from == 0 { was.x0 } else { run.glyphs[from].x as f64 }, if to == n { was.x1 } else { run.glyphs[to].x as f64 });
+                (was.x0, was.x1) = (ends.0.min(ends.1), ends.0.max(ends.1));
+                let cut = |r: Rect| Rect::new(if from == 0 { r.x0 } else { was.x0 }, r.y0, if to == n { r.x1 } else { was.x1 }, r.y1);
+                (part.underline, part.struck) = (run.underline.map(cut), run.struck.map(cut));
             }
-            i += 1;
+            let (mut dx, mut dy, mut size) = (0.0, 0.0, run.size as f64);
+            let still = plan.as_ref().filter(|_| fades).map(|s| (p < (s.out + s.back) / 2.0, s));
+            for (i, g) in part.glyphs.iter_mut().enumerate() {
+                let (q, r) = (&x[first + from + i], &y[first + from + i]);
+                let at = match still {
+                    Some((early, _)) => {
+                        let (home, own) = if early { (&x[0], q) } else { (&y[0], r) };
+                        let k = mix(x[0].size, y[0].size, p) / home.size.max(0.01);
+                        size = own.size * k;
+                        x[0].at.lerp(y[0].at, p) + (own.at - home.at) * k
+                    }
+                    None => {
+                        size = mix(q.size, r.size, p);
+                        q.at.lerp(r.at, p)
+                    }
+                };
+                (g.x, g.y) = (at.x as f32, at.y as f32);
+                (dx, dy) = (dx + at.x - r.at.x, dy + at.y - r.at.y);
+                if q.coords.len() == part.coords.len() {
+                    part.coords = q.coords.iter().zip(&r.coords).map(|(q, r)| mix(*q as f64, *r as f64, p).round() as i16).collect();
+                }
+            }
+            let old = x[first + from].fade;
+            part.fade = match still {
+                Some((true, s)) => old * (1.0 - p / s.out).clamp(0.0, 1.0),
+                Some((_, s)) => ((p - s.back) / (1.0 - s.back)).clamp(0.0, 1.0),
+                None => mix(old, 1.0, p),
+            } as f32;
+            let k = size / (run.size as f64).max(0.01);
+            part.size = size as f32;
+            let many = (to - from) as f64;
+            part.rect = Rect::from_center_size(was.center() + Vec2::new(dx / many, dy / many), (was.width() * k, was.height() * k));
+            let home = part.rect.origin();
+            let place = |r: Rect| Rect::new(home.x + (r.x0 - was.x0) * k, home.y + (r.y0 - was.y0) * k, home.x + (r.x1 - was.x0) * k, home.y + (r.y1 - was.y0) * k);
+            (part.underline, part.struck, part.ink) = (part.underline.map(place), part.struck.map(place), crate::spot::run_box(&part).unwrap_or(place(part.ink)));
+            out.push(part);
+            from = to;
         }
-        let k = (size / run.size.max(0.01)) as f64;
-        run.size = size;
-        if n > 0.0 {
-            let c = was.center() + Vec2::new(dx / n, dy / n);
-            run.rect = Rect::from_center_size(c, (was.width() * k, was.height() * k));
-        }
-        let place = |r: Rect| Rect::new(run.rect.x0 + (r.x0 - was.x0) * k, run.rect.y0 + (r.y0 - was.y0) * k, run.rect.x0 + (r.x1 - was.x0) * k, run.rect.y0 + (r.y1 - was.y0) * k);
-        (run.underline, run.struck) = (run.underline.map(place), run.struck.map(place));
+        first += n;
     }
     out
 }
@@ -430,6 +590,7 @@ impl Loader<'_> {
 
     fn twin(&mut self, d: &Html, scene: NodeId, base: &Style, gone: &HashSet<NodeId>) -> Result<HashMap<Key, Snap>, String> {
         let kept = (std::mem::take(&mut self.nodes), std::mem::take(&mut self.ids), std::mem::take(&mut self.named), std::mem::take(&mut self.flights), std::mem::replace(&mut self.tree, TaffyTree::new()));
+        self.past.clear();
         let (problems, cues, auto) = (self.problems.len(), self.cues.len(), self.auto);
         self.tree.disable_rounding();
         self.gone = gone.clone();
@@ -744,7 +905,7 @@ impl Loader<'_> {
                         let (Some(&ia), Some(&ib)) = (index.get(&ka), index.get(&kb)) else { continue };
                         let turn = turn + 0.06;
                         let from = tracks[&ka].at(turn);
-                        let ink = |s: &Snap| s.glyphs.as_ref().and_then(|g| g.iter().map(|g| g.rect).reduce(|a, b| a.union(b)));
+                        let ink = |s: &Snap| s.glyphs.as_ref().and_then(|g| g.iter().map(|g| g.ink).reduce(|a, b| a.union(b)));
                         let solid = !from.style.fills.is_empty() || from.style.border.0 > 0.0;
                         self.arrive(kb, turn, pace, &index, &mut tracks, &mut fresh, &now, false);
                         let goal = now.get(&kb).cloned().unwrap_or_else(|| from.clone());
@@ -753,7 +914,7 @@ impl Loader<'_> {
                         let text = |s: &Self, i: Option<usize>| i.and_then(|i| if let Kind::Text(x) = &s.nodes[i].kind { Some(x.words.clone()) } else { None });
                         let same = text(self, ta).is_some() && text(self, ta) == text(self, tb);
                         let mut start = goal.clone();
-                        start.rect = if solid { from.rect } else { ink(&from).map_or(from.rect, |r| r.inflate(r.height() * 0.12, 0.0)) };
+                        start.rect = if solid { from.rect } else { ink(&from).map_or(from.rect, |r| r.inflate(r.height() * 0.2, r.height() * 0.16)) };
                         (start.style.fills, start.style.radius, start.style.shadows, start.style.border, start.style.opacity) = (from.style.fills.clone(), from.style.radius, from.style.shadows.clone(), from.style.border, from.style.opacity);
                         start.style.clip = !goal.style.fills.is_empty();
                         if !solid {

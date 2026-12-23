@@ -140,6 +140,7 @@ pub struct Style {
     pub tf: Vec<Tf>,
     pub origin: (Len, Len),
     pub anims: Vec<Anim>,
+    pub flip: bool,
     pub vars: Arc<HashMap<String, String>>,
 }
 
@@ -182,6 +183,7 @@ impl Style {
             tf: vec![],
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
             anims: vec![],
+            flip: false,
             vars: Arc::default(),
         }
     }
@@ -211,6 +213,7 @@ impl Style {
             tf: vec![],
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
             anims: vec![],
+            flip: false,
             ..self.clone()
         }
     }

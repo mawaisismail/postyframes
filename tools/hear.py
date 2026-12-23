@@ -1,32 +1,132 @@
 # /// script
 # requires-python = ">=3.10,<3.13"
-# dependencies = ["faster-whisper>=1.1,<2", "numpy"]
+# dependencies = ["faster-whisper==1.2.1", "numpy"]
 # [tool.uv]
 # exclude-newer = "2026-12-01T00:00:00Z"
 # ///
-import json, os, subprocess, sys
+import difflib, json, os, re, subprocess, sys
 
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
-job = json.load(sys.stdin)
+answer = os.fdopen(os.dup(1), "w", encoding="utf-8")
+os.dup2(2, 1)
 import numpy as np
 from faster_whisper import WhisperModel
+from faster_whisper.tokenizer import Tokenizer
 
-raw = subprocess.run(["ffmpeg", "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", job["media"], "-i", job["sound"], "-vn", "-f", "f32le", "-ac", "1", "-ar", "16000", "-"], capture_output=True).stdout
-sound = np.frombuffer(raw, dtype=np.float32)
+KNOWN = {"base": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66"}
+RATE = 16000
+models = {}
 
-name = job.get("model") or "base"
-try:
-    model = WhisperModel(name, device="cpu", compute_type="int8", local_files_only=True)
-except Exception:
-    model = WhisperModel(name, device="cpu", compute_type="int8")
-parts, info = model.transcribe(sound, language=job.get("language"), word_timestamps=True, vad_filter=True)
-words = []
-for w in (w for p in parts for w in p.words or [] if w.word.strip()):
-    if words and not w.word.startswith(" ") and info.language not in ("zh", "ja", "th"):
-        words[-1][0] += w.word.strip()
-        words[-1][2] = round(w.end, 3)
-    else:
-        words.append([w.word.strip(), round(w.start, 3), round(w.end, 3)])
-if not words:
-    sys.exit("no speech was heard in this file")
-json.dump({"words": words, "length": info.duration, "language": info.language}, open(job["json"], "w"), ensure_ascii=False)
+
+def model_of(name):
+    if name not in models:
+        kind = dict(device="cpu", compute_type="int8", revision=KNOWN.get(name))
+        try:
+            models[name] = WhisperModel(name, local_files_only=True, **kind)
+        except Exception:
+            models[name] = WhisperModel(name, **kind)
+    return models[name]
+
+
+def bare(word):
+    return re.sub(r"\W", "", word).lower()
+
+
+def heard(model, sound, language):
+    parts, info = model.transcribe(sound, language=language, word_timestamps=True, vad_filter=True)
+    words = []
+    for w in (w for p in parts for w in p.words or [] if w.word.strip()):
+        if words and not w.word.startswith(" ") and info.language not in ("zh", "ja", "th"):
+            words[-1][0] += w.word.strip()
+            words[-1][2] = w.end
+        else:
+            words.append([w.word.strip(), w.start, w.end])
+    return words, info.language
+
+
+def aligned(model, sound, script, language):
+    speech = Tokenizer(model.hf_tokenizer, True, task="transcribe", language=language)
+    tokens = speech.encode(" " + " ".join(script))
+    frames = model.feature_extractor(sound)
+    room = np.pad(frames[:, :3000], ((0, 0), (0, max(0, 3000 - frames.shape[1]))))
+    found = model.find_alignment(speech, [tokens], model.encode(room), min(frames.shape[1], 3000))[0]
+    places, at = [], 0
+    for word in script:
+        want, got, first, last = len(bare(word)), 0, None, None
+        while at < len(found) and (got < want or first is None):
+            piece = found[at]
+            at += 1
+            if first is None and not bare(piece["word"]) and want:
+                continue
+            first = piece["start"] if first is None else first
+            last, got = piece["end"], got + len(bare(piece["word"]))
+        if first is None:
+            return None
+        places.append([word, float(first), float(last)])
+    return places
+
+
+def spread(script, words, length):
+    out = [[w, None, None] for w in script]
+    for m in difflib.SequenceMatcher(None, [bare(w) for w in script], [bare(w[0]) for w in words], False).get_matching_blocks():
+        for k in range(m.size):
+            out[m.a + k][1:] = words[m.b + k][1:]
+    i = 0
+    while i < len(out):
+        if out[i][1] is None:
+            j = next((j for j in range(i, len(out)) if out[j][1] is not None), len(out))
+            a, b = out[i - 1][2] if i else 0.0, out[j][1] if j < len(out) else length
+            sizes = np.cumsum([0] + [max(1, len(bare(w[0]))) for w in out[i:j]])
+            for k in range(i, j):
+                out[k][1:] = [a + (b - a) * float(s) / float(sizes[-1]) for s in sizes[k - i : k - i + 2]]
+            i = j
+        i += 1
+    return out
+
+
+def onsets(words, sound):
+    step = RATE // 100
+    n = len(sound) // step
+    if not n or not words:
+        return
+    power = np.sqrt(np.mean(sound[: n * step].reshape(n, step) ** 2, axis=1))
+    loud = power > np.percentile(power, 95) * 0.06
+    for i, w in enumerate(words):
+        a, b = min(int(w[1] * 100), n - 1), min(int(w[2] * 100), n - 1)
+        if not i or words[i - 1][0][-1:] in ".,;:!?…":
+            quiet = [k for k in range(a, b - 5) if not loud[k : k + 8].any()]
+            a = quiet[-1] + 8 if quiet else a
+        w[1] = next((k / 100 for k in range(a, b) if loud[k]), w[1])
+
+
+def work(job):
+    if "get" in job:
+        return model_of("base")
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", job["media"], "-i", job["sound"], "-vn", "-f", "f32le", "-ac", "1", "-ar", str(RATE), "-"], capture_output=True).stdout
+    sound = np.frombuffer(raw, dtype=np.float32)
+    length = len(sound) / RATE
+    model = model_of(job.get("model") or "base")
+    script, language = (job.get("text") or "").split(), job.get("language")
+    words = None
+    if script and language and length < 29.5:
+        words = aligned(model, sound, script, language)
+    if words is None:
+        words, language = heard(model, sound, language)
+        if script:
+            words = spread(script, words, length)
+    if not words:
+        raise ValueError("no speech was heard in this file")
+    if script:
+        onsets(words, sound)
+    words = [[w, round(a, 3), round(max(a, b), 3)] for w, a, b in words]
+    with open(job["json"], "w", encoding="utf-8") as f:
+        json.dump({"words": words, "length": length, "language": language}, f, ensure_ascii=False)
+
+
+for line in sys.stdin:
+    try:
+        work(json.loads(line))
+        said = {"ok": True}
+    except Exception as e:
+        said = {"error": str(e) or type(e).__name__}
+    print(json.dumps(said), file=answer, flush=True)

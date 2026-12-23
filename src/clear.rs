@@ -8,7 +8,8 @@ use std::{path::Path, sync::Arc};
 use vello_cpu::kurbo::Rect;
 
 thread_local! {
-    static QUICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub static QUICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub static BARE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static WAITING: std::cell::RefCell<Vec<(u64, World)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -19,6 +20,10 @@ pub fn wait(tag: u64, world: World) {
             w.remove(0);
         }
     });
+}
+
+pub fn waits(tag: u64) -> bool {
+    WAITING.with_borrow(|w| w.iter().any(|x| x.0 == tag))
 }
 
 pub fn finish(film: &mut Film, cache: &Path, raw: &str) {
@@ -50,10 +55,10 @@ pub fn finish(film: &mut Film, cache: &Path, raw: &str) {
         let quick = QUICK.get();
         c.spots = Some(Arc::new(crate::clip::Spots {
             names: world.names(),
-            at: if quick { vec![vec![[0.0; 4]; world.names().len()]; frames] } else { crate::world::spots(&world, frames, fps, w, h) },
+            at: if quick { vec![vec![[0.0; 4]; world.names().len()]; frames] } else { crate::alive::boxes_of(&world, frames, fps, w, h) },
             eye: if quick { vec![[0.0; 7]; frames] } else { (0..frames).into_par_iter().map(|i| world.eye(i as f64 / fps)).collect() },
             lead: world.lead(),
-            effort: if quick { vec![0.0; world.names().len()] } else { world.effort(frames as f64 / fps) },
+            effort: if quick { vec![0.0; world.names().len()] } else { crate::alive::effort_of(&world, frames as f64 / fps) },
             stir: if quick { 0.0 } else { world.stir(0.3, w, h) },
             draw,
             steps: Arc::new(move || walk.steps(frames, fps)),
@@ -84,21 +89,21 @@ fn words(film: &Film, (i, j): (usize, usize), step: f64, all: bool) -> (Vec<Said
         made.facts.iter().filter(|f| f.scene == i && f.order > stage.order && f.opacity > if all { 0.3 } else { 0.5 }).filter_map(|f| {
             let node = &s.nodes[f.node];
             let Kind::Text(x) = &node.kind else { return None };
-            if node.quiet || f.tight.is_empty() || f.buried.is_some() {
+            if node.quiet || f.ink.is_empty() || f.buried.is_some() {
                 return None;
             }
-            let card = (f.solid && f.opacity > 0.9) || made.facts.iter().any(|p| p.scene == i && p.node != j && p.order > stage.order && p.order < f.order && p.solid && p.opacity > 0.9 && f.tight.iter().all(|r| { let c = r.intersect(p.rect); c.width().max(0.0) * c.height().max(0.0) > r.area() * 0.95 }));
+            let card = (f.solid && f.opacity > 0.9) || made.facts.iter().any(|p| p.scene == i && p.node != j && p.order > stage.order && p.order < f.order && p.solid && p.opacity > 0.9 && f.ink.iter().all(|r| { let c = r.intersect(p.rect); c.width().max(0.0) * c.height().max(0.0) > r.area() * 0.95 }));
             if card {
                 return None;
             }
-            let mut boxes: Vec<Rect> = f.tight.iter().map(|r| r.intersect(Rect::new(0.0, 0.0, w, h)).intersect(stage.rect)).filter(|r| r.width() > 1.0 && r.height() > 1.0).collect();
+            let mut boxes: Vec<Rect> = f.ink.iter().map(|r| r.intersect(Rect::new(0.0, 0.0, w, h)).intersect(stage.rect)).filter(|r| r.width() > 1.0 && r.height() > 1.0).collect();
             if boxes.len() > 12 {
                 boxes = vec![boxes.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO)];
             }
             if boxes.is_empty() {
                 return None;
             }
-            let size = x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale;
+            let size = node.text(t - s.start).unwrap_or(x).glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale;
             let boxes = boxes.iter().map(|r| [((r.x0 - place.x0) / place.width()) as f32, ((r.y0 - place.y0) / place.height()) as f32, ((r.x1 - place.x0) / place.width()) as f32, ((r.y1 - place.y0) / place.height()) as f32]).collect();
             Some((f.node, Said { t, who: 0, size: (size / place.height()).max(0.005) as f32, boxes }))
         }).collect()
@@ -130,7 +135,7 @@ pub fn problems(film: &Film) -> Vec<Problem> {
             let faults: Vec<_> = world.faults(&said, step, &Default::default()).into_iter().filter(|f| world.shows(f, &said)).collect();
             let kept = std::cell::OnceCell::new();
             for f in &faults {
-                let offers = world.offers(f, faults.len(), &said, step, &info, s.dur, (film.w as f64, film.h as f64), &kept);
+                let offers = if BARE.get() { vec![] } else { world.offers(f, faults.len(), &said, step, &info, s.dur, (film.w as f64, film.h as f64), &kept) };
                 let much = if f.letters >= 1.5 { format!("{:.0} letters", f.letters) } else if f.letters >= 0.75 { "a whole letter".to_string() } else { "part of a letter".to_string() };
                 let fix = match offers.len() {
                     0 => "No single change that was tested frees them: change the shot, or show the words before or after this moment".to_string(),
@@ -143,6 +148,21 @@ pub fn problems(film: &Film) -> Vec<Problem> {
         }
     }
     out
+}
+
+pub fn quick<T>(make: impl FnOnce() -> T) -> T {
+    let was = QUICK.replace(true);
+    let out = make();
+    QUICK.set(was);
+    out
+}
+
+pub fn offered(p: &Problem) -> Vec<String> {
+    if let Some((_, one)) = p.text.split_once("Tested, frees the words: ") {
+        return vec![one.to_string()];
+    }
+    let Some((_, two)) = p.text.split_once("Tested, each frees the words: 1) ") else { return vec![] };
+    two.split(". 2) ").map(str::to_string).collect()
 }
 
 fn trouble(src: &str, path: &Path) -> Option<Vec<(f64, f64, f64)>> {

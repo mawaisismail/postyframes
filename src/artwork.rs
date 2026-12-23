@@ -144,7 +144,7 @@ pub fn open(data: &[u8], base: &Style, line: Line) -> Result<Artwork, String> {
     let page = Rect::new(0.0, 0.0, w, h);
     let mut base = base.child();
     base.pen = Default::default();
-    let mut r = Reader { sheet, ids, view, base, line, out: Drawing { view: page, pieces: vec![], groups: vec![], shades: vec![], stagger: 0.0, labels: vec![], lets: vec![], ids: vec![], photo: true }, fonts: vec![], count: 0 };
+    let mut r = Reader { sheet, ids, view, base, line, out: Drawing { view: page, pieces: vec![], groups: vec![], shades: vec![], stagger: 0.0, labels: vec![], lets: vec![], ids: vec![], named: vec![], parts: vec![], letters: vec![], photo: true, lives: vec![] }, fonts: vec![], count: 0 };
     r.walk(root, vector::fit(view, page), &Look::first(), &[], 0, true)?;
     if r.out.pieces.is_empty() {
         return Err("shows nothing: it has no filled or stroked shapes".into());
@@ -303,7 +303,7 @@ impl<'a> Reader<'a> {
                 let path = self.window(v, k, at)?;
                 clips.push(self.out.groups.len());
                 let area = path.bounding_box();
-                self.out.groups.push(Group { style: self.base.clone(), moves: vec![], place: Affine::IDENTITY, area, live: None, name: "clip".into(), clip: Some(path), cuts: vec![] });
+                self.out.groups.push(Group { style: self.base.clone(), moves: vec![], place: Affine::IDENTITY, area, live: None, name: "clip".into(), clip: Some(path), cuts: vec![], on: None, twin: None, looks: vec![] });
             }
         }
         let faded = own.opacity * up.opacity;
@@ -493,7 +493,7 @@ impl<'a> Reader<'a> {
         };
         let fill = ink(self, &l.fill)?;
         let line = if l.width > 0.0 { ink(self, &l.stroke)? } else { Ink::None };
-        let blank = Piece { path: BezPath::new(), fill: Ink::None, stroke: Ink::None, width: 1.0, round: false, opacity: (l.see.0 * l.opacity, l.see.1 * l.opacity), groups: clips.to_vec(), level: None, live: None, pen: None, word: None, dash: vec![], even: false };
+        let blank = Piece { path: BezPath::new(), fill: Ink::None, stroke: Ink::None, width: 1.0, round: false, opacity: (l.see.0 * l.opacity, l.see.1 * l.opacity), groups: clips.to_vec(), level: None, live: None, pen: None, word: None, dash: vec![], even: false, inks: None, slide: None, under: false };
         let simple = same && l.offset == 0.0 && l.join == Join::Round && l.cap != Cap::Square;
         let body = (fill != Ink::None).then(|| Piece { path: at * path.clone(), fill, word, even: l.even, ..blank_like(&blank) });
         let edge = (line != Ink::None).then(|| {
@@ -683,5 +683,5 @@ impl<'a> Reader<'a> {
 }
 
 fn blank_like(p: &Piece) -> Piece {
-    Piece { path: BezPath::new(), fill: Ink::None, stroke: Ink::None, width: p.width, round: false, opacity: p.opacity, groups: p.groups.clone(), level: None, live: None, pen: None, word: None, dash: vec![], even: false }
+    Piece { path: BezPath::new(), fill: Ink::None, stroke: Ink::None, width: p.width, round: false, opacity: p.opacity, groups: p.groups.clone(), level: None, live: None, pen: None, word: None, dash: vec![], even: false, inks: None, slide: None, under: false }
 }

@@ -1,15 +1,17 @@
 # How to write a PostyFrames film
 
-A film is one HTML file with normal HTML and CSS. There is no browser and no page JavaScript (for scripts that write or draw a film, see JavaScript below).
+A film is one HTML file with normal HTML and CSS. There is no browser. Scripts that write, draw or move things: `postyframes guide js`.
 
 Read this text for every film, and one chapter more only when your film needs it:
 
 - a real 3D scene, `<world>` (a product, a room, a landscape, a camera that travels): `postyframes guide 3d`
 - things that fall, bounce, stack, roll or knock each other over: `postyframes guide falls`
+- a ring, a box, an underline, an arrow, a label or a spotlight on a word, a row, a thing or a place in a photo: `postyframes guide marks`
 - a voice, music, effects, captions that follow speech: `postyframes guide sound`
-- one film in many versions, from a list: `postyframes guide data`
+- one film in many versions from a list or in many languages, or prices and numbers that will change later: `postyframes guide data`
+- JavaScript: a script that writes elements from data, computes a drawing for every frame or changes elements over time, and libraries like d3 and GSAP: `postyframes guide js`
 
-This text holds: a finished film, the way to work, sizes, parts, scenes and camera, `<story>` (one line for each event), movement, drawings, formulas, JavaScript, CSS, and what makes a film good. `postyframes guide all` prints every chapter.
+This text holds: a finished film, the way to work, sizes, parts, scenes and camera, `<story>` (one line for each event), movement, drawings, formulas, CSS, and what makes a film good. `postyframes guide all` prints every chapter.
 
 ```html
 <film width="1080" height="1920" fps="30">
@@ -59,13 +61,22 @@ Notice: one price is far larger than the rest, the ground is plain, the bowl is 
 2. `postyframes style bright` (or `paper`, `poster`) shows one finished film. Read one to learn how a drawing is made and moved. Then plan each film in two or three lines: write down every movement the brief names (crumbles, hinges open, rolls to, builds from pieces, drops in, draws itself, becomes) and give each its `motion` word. A fade or a swap in its place is the most common reason a film loses. Then edit all the films in one command: draw the picture large in the stage, put it in the close too, and move or restyle the words where the brief needs it. Do not go film by film. Before placing words, `postyframes measure "Lentil and lemon" --font-size 90 --font "Bricolage Grotesque" --weight 800` tells how wide they come out, and with `--width 920` the size that fills that width, so no size has to be guessed.
 3. `postyframes look 1.html 2.html 3.html -o look.png` checks every frame and draws all films. Read its numbers first, then open the picture it names: the moments that matter (first frame, each line of words fully on, the middle of each movement, scene changes, words crossed by something, the last frame), and in the last row boxes with the numbers of the problems in the list.
    `postyframes facts film.html` gives the same moments as numbers alone, and costs less than the picture: place, size, share of the frame, speed, contrast (typical / at its weakest tenth), how much of the words lies on which object, what changed since the moment before. It ends with what is outside the usual range and the value that changes it, like `16% of the letters lie on #feeder from 4.97 to 5.20 s: keep #feeder below y 307`. Fix from that list, run it again, then look once.
+   For a finding: `postyframes why film.html`, then `apply film.html 1`.
 4. With `brief.md` beside the films, `check` and `look` also say when a word of the brief is missing, out of order or too short on screen, and when the shape or length is wrong (a film named `film2.html` or `2.html` is checked against the second film of the brief). For the movements run `postyframes brief brief.md film.html` (`--film 2` picks the second film of a brief with several). It says for every word of the brief when it is on screen and for how long, whether the order, shape, length and colours fit, and for every movement the brief names whether the thing it names does it. So give each thing the brief's word as its `id` (`id="lid"` for "the lid lifts"): a movement of something else is not counted. A word that is missing is an error. Read each movement line: is it the right thing moving, at the right moment?
-5. Run `postyframes motion film.html`: it tells in words what moves, when and how ("0.4 to 1.2 s the tag enters, moves 1242 px down", "only fades in", "nothing moves 6 to 9 s"). It costs far less than a picture, so read it for every film and compare it with the brief. `postyframes read film.html` lists every line of words with its time on screen and size, and says which cannot be read in that time. Before choosing which colour the words take, `postyframes palette #hex #hex #hex` with the colours of the brief says which of them can carry words on which ground. `postyframes glance film.html --at 2,5,8` does the same for layout: a small text map of each moment (`#` picture, `.` empty, a letter for each line of words, with its size and "at the edge" when it is), with how much of the frame is used and which third is empty. After a small fix, glance at the moment you changed instead of opening a picture again; keep pictures for the first look and the last.
+5. Run `postyframes motion film.html`: it tells in words what moves, when and how ("0.4 to 1.2 s the tag enters, moves 1242 px down", "only fades in", "nothing moves 6 to 9 s"). It costs far less than a picture, so read it for every film and compare it with the brief. It ends with how much of the picture changes in a quarter second, stretch by stretch (`8.0–9.0 s  4%, the 3D camera turns 5.2° a second`): look there for a stretch where the film stands. `postyframes read film.html` lists every line of words with its time on screen and size, and says which cannot be read in that time. Before choosing which colour the words take, `postyframes palette #hex #hex #hex` with the colours of the brief says which of them can carry words on which ground. `postyframes glance film.html --at 2,5,8` does the same for layout: a small text map of each moment (`#` picture, `.` empty, a letter for each line of words, with its size and "at the edge" when it is), with how much of the frame is used and which third is empty. After a small fix, glance at the moment you changed instead of opening a picture again; keep pictures for the first look and the last.
    If a film has sound, `postyframes hear film.html` tells what sounds when, how far it is from the movement it belongs to, and whether the voice stands above the music.
 6. Write down everything that is wrong in all films, and go through the brief beat by beat: is each word there, in order, and does each named movement really happen on the sheet? Fix it all in one command, and `look` again at the films you changed. Stop when the first frame, the drawings and the last frame are strong. Most films need two looks.
 7. `postyframes render 1.html 2.html -o out` makes the videos. It ends with the path of a sheet of the whole film: look at it before you hand the film over. Only changed seconds are drawn again.
 
-One film, many versions: write `{{name}}` or `{{city | Lahore}}` (with a fallback) anywhere in the film, in words, colours, numbers or file names. `--set name=Ada` fills it. `postyframes render film.html --data people.csv -o "out/{name}.mp4"` makes one video for each row of a CSV (first line names the columns) or of a JSON list. `--row 3` checks or shows one row with any command.
+**Taking over a film, or after you lost your memory of it:** `postyframes state film.html` tells on one screen what each scene shows and moves, what is open, what the notes say, and what changed but nobody looked at. When `check` ends with "Not measured", those are the questions no number answers: `postyframes doubts film.html -o doubts.png` puts exactly these places in one picture. No error is not the same as a good film.
+
+**Does it read as what it is?** You know what you drew, so you cannot answer that yourself. `postyframes retell film.html` writes pictures of the large things you drew by hand, without names or words, and the exact question to give a fresh copy of you that knows nothing of the film. `--answers a.json` then tells `#dock: meant as charging dock, seen as orange rounded block`. It is a hint, not a mark (in a test such a reader missed 11 of 20 objects that judges had misread, and 1 of 20 that nobody faulted). What a thing is meant to be comes from its id, or from `<note for="#d1">Meant as: charging dock.</note>`. Ready library objects are not asked about.
+
+**Notes.** A wish or a decision belongs in the film, right after `</style>` or beside the element: `<note for="#lid">The blue is the client's.</note>`. `for` is an element's `#id` or `.class`, a scene's id, or `film`. A note is never drawn. When an edit changes what it is about, also through a style rule, a parent or a moved scene, the next `check` tells what changed and repeats it. `start` writes the wishes of the brief as the first notes.
+
+**Going back.** Every check and render keeps the film as it is then (the last 30). `postyframes back film.html` lists the versions, `back film.html 3` brings version 3 back, `back film.html 3 '#lid'` only that element. `postyframes diff film.html 3` tells what changed since then: `#lid: moved 40 px down, starts 0.3 s later, contrast 3.1 → 5.2`.
+
+One film, many versions: write `{{name}}` or `{{city | Lahore}}` (with a fallback) anywhere in the film, in words, colours, numbers or file names. `--set name=Ada` fills it. `postyframes render film.html --data people.csv -o "out/{name}.mp4"` makes one video for each row of a CSV (first line names the columns) or of a JSON list. `check film.html --data people.csv` checks every row and names the one with a problem. `--row 3` checks or shows one row with any command. A number that can change over the months: `<source name="price" from="prices.json" at="pro.monthly" as="$0"/>`, then `{{price}}`. The same film in many languages: `--languages words.csv`.
 
 Fix every error. Think about a warning. The check also reads the words inside an `<svg>`: two of them on top of each other, one cut by the edge, type that is too small. When rows swap places, make the swap quick (0.3 s) and dim a label only for those frames: every row keeps its name and number for the rest of the film. One moment: `postyframes still film.html --at 3.2 -o a.png` (960 px on the long side, enough to judge it; `--big` for every pixel). One thing at full size, without guessing where it is: `still film.html --on '#cup'` or `--on 'Order by 11'` (it picks the best moment, or give `--at`). What `check` found, as numbered boxes: `still film.html --marks`. One movement: `sheet film.html --around 3.2 --over 1` shows 8 pictures of that second and the path of what moves, one dot for each frame, and tells speed, turns and jumps in numbers; `--on '#cup'` follows one thing. Exact positions: `postyframes facts film.html --at 2.5`. Proof that an edit changed nothing else: `postyframes diff old.html new.html`.
 
@@ -148,7 +159,7 @@ Change a part with its variables, `style` and `look`. Use a part for a plain fac
 - `&` joins events that happen together. End a line with `for 0.8s` to set how long it takes. Start it with `at 2.4s: ` or `at "spoken words": ` to pin it. `feel` on the film makes everything slower or quicker.
 - `duration="story"` makes the scene as long as the story. `motion` prints every line with its times, distances and boxes, and `facts` the one running at a moment: read them, then change the line.
 
-**Carry an object over.** Give an element of one scene and an element of the next the same `join="jar"`, and cut between them. The second one starts exactly where the first one was, at its size, and travels to its own place in 0.65 s. This is the best change there is: the thing stays, everything around it is new. Draw it in its last state of the scene before.
+**Carry an object over.** Give an element of one scene and an element of the next the same `join="jar"`, and cut between them. The second one starts exactly where the first one was, at its size, and travels to its own place in 0.65 s. This is the best change there is: the thing stays, everything around it is new. Draw it in its last state of the scene before. If the thing is a part of a drawing in the scene before, name its id: `<svg join="#jar">` in the close takes `#jar` over from where it stands, and only the close needs the attribute.
 
 **Camera.** The whole picture can move like a camera, so one scene shows several things one after another, each large.
 
@@ -210,6 +221,26 @@ A time at the end sets the length: `motion="fall 1.2s"`. `motion` takes the plac
 - Liquid that rises or falls inside any shape, with a moving surface: `<path d="..." fill="#fff" level="0% 70%" liquid="#6b3a1e" at="0.5s" level-time="3s"/>`.
 - `<lottie src="party.json" loop style="width: 60fu"/>` plays a Lottie file, `.json` or the packed `.lottie` (`speed`, `start`). Pictures inside it are drawn when they are embedded or packed in the `.lottie`. Masks that add, cut out or are turned inside out work, and so do blend modes and words, drawn in the film's font. Words that move letter by letter, 3D and expressions inside it give an error.
 - `<img src="photo.jpg">` and `<video src="clip.mp4">` (`skip`, `start`, `speed`, `loop`, `volume`) are local files. A GIF plays and repeats by itself, with its clear parts kept clear: `<img src="sticker.gif">` (it takes `start` and `speed` too). A logo can stay an SVG, sharp at every size: `<img src="logo.svg" style="width: 480px">`. `currentColor` in it takes the colour of the words around it. Its filters, soft masks, patterns, embedded pictures and own animation can't be drawn; `check` names what it found. To move or colour single parts, paste the shapes as inline `<svg>`.
+- To point at something, never place a ring or an arrow by numbers. Name what it belongs to and it stays on the ink in every frame: `<mark on="'10 minutes'" look="ring"/>`, `on="#list row 2" look="box"`, `on="#lamp" look="arrow" label="dimmer"`. All looks and targets: `postyframes guide marks`.
+
+## Marks: point at a word, a row or a thing
+
+Never place a ring, a box, an underline or an arrow by numbers. Name what it belongs to, and the engine keeps it on the real ink in every frame: after a line break, while the text moves, grows, turns, is typed or glides in a `<story>`, under every camera move.
+
+```html
+<p id="offer">Fresh pasta in only 10 minutes</p>
+<mark on="'10 minutes'" look="ring" hand/>
+<mark on="#list row 2" look="box" at="1.4s" label="most ordered"/>
+```
+
+Or around the words themselves: `Your team loses <mark look="ring">eleven hours</mark> a week`.
+
+- **`on`**: `'a phrase'` ( `'day' 3` is the third place it stands; `#title 'day'` looks in one text only), `#id` (an element, a `<span>` inside a line, a part of an `<svg>`, a `<thing>` part like `#lamp-head`, an object or joint inside `<world>`), `#list row 2`, `#list column 1`, `#text line 2`, `#text number 2`, `#photo 60% 30% 12% 8%` (left, top, width, height of a place in a picture or video, in % of the picture itself, so `object-fit` and zooms do not matter).
+- **`look`**: `ring`, `box`, `underline`, `highlight`, `arrow`, `bracket`, `label`, `spotlight` (dims the rest), `magnifier`, `pointer`, `tap`. `hand` draws it by hand. `label="…"` adds words; labels and arrows find a free side by themselves (`side="left"` decides it).
+- **When**: left out, it starts when its target has arrived and leaves with it. `at="1.4s"`, `at="spoken words"`, `at="#car stops"`; `until`, and `time` for how long it draws itself.
+- Only when needed: `color` (otherwise `--accent`, or a colour that shows on this ground), `room` in px, `width` of the line, `size` of the label, `zoom` of the magnifier, `dim` of the spotlight. Tight lines leave no room for a ring: use `highlight`.
+- `check` judges every mark, also rings and lines you drew yourself: `this ring cuts through "minutes": its centre is off by 70 px left`, with the `<mark>` that does it right. `facts film.html --at 2` tells where each mark stands, the room on each side and what it touches.
+- **In a picture you did not make**, ask first: `postyframes where photo.jpg -o grid.png` lists text-like areas, plain areas and long edges in % of the picture and draws a grid. Look at the grid, name the cells of what you mean, `--cell C4-E6`, then finer, `--cell C4-E6:b3-h8`, and put the numbers it prints into `on`. For a video add `--at 2.5`.
 
 ## Things that move together
 
@@ -293,7 +324,8 @@ A product shot that judges rate well: a light mood, a floor for the shadow, a pr
   <shot at="6.8s" on="robot dock" move="lower" over="2.4s" height="10" clear="top 28%"/>
   ```
 
-  `approach` comes closer, `orbit` goes round, `rise` starts low and climbs, `lower` starts high and comes down (a good close), `fly-over` goes up over the thing and down again, `follow` stays close to one that travels, `reveal` starts on the first id and opens to all of them (with one id: from a close-up to the whole), `handover` goes from one id to the next: `on="telescope planet"`. `by` is how many degrees it turns, climbs or comes down (minus goes the other way), `over="2.4s"` ends the move early and leaves a slow drift, for a calm close.
+  `approach` comes closer, `orbit` goes round, `rise` starts low and climbs, `lower` starts high and comes down (a good close), `fly-over` goes up over the thing and down again, `follow` stays close to one that travels, `reveal` starts on the first id and opens to all of them (with one id: from a close-up to the whole), `handover` goes from one id to the next: `on="telescope planet"`. `by` is how many degrees it turns, climbs or comes down (minus goes the other way), `over="2.4s"` ends the move early and leaves a slow drift, for a calm close. `drift="4"` is how many degrees a second the camera goes on turning after its move, `drift="0"` lets it stand.
+- **`alive="yes"` on `<film>`** keeps quiet stretches moving, and `start` writes it: every 3D camera drifts 4° a second unless its `<world>` or `<shot>` says another `drift`, and a large flat drawing comes slowly closer as far as it fits, never over the words. Take it out and everything stands still between its movements.
 - **Ready places: start here, a bare floor loses.** `<set name="meadow"/>` inside a `<world>` builds the whole place in one line: ground, background layers and small things, with the middle free for your product and a calm upper part for words.
 
   ```html
@@ -374,8 +406,22 @@ function wave(t, frame) {
 - Films with JavaScript play in the browser player too: `embed --live` runs the scripts once and ships the finished film, and the web library can also run them itself with the page's JavaScript.
 - `<script>` runs once, before the film is read. What it passes to `emit(...)` takes the place of the script, so it can write any element, part or `<thing>`. Everything it defines stays for later scripts.
 - `<draw js="wave"/>` inside an `<svg>` calls `wave(t, frame)` for every frame of its scene (t in seconds from the scene start) and draws the svg shapes it returns. `for="3s"` sets another length. It takes `id`, `class`, `style`, `opacity` and `transform`.
-- `<script src="d3.min.js"></script>` loads a library saved in the film's folder (a browser build, like `d3.min.js` from npm's `dist`). Libraries that need a page (the DOM) do not work; ones that compute, like d3's scales, shapes and easings, do: `d3.arc()(...)` gives the `d` of a `<path>`.
 - Built in: `random(i)` (the same number for the same i), `ramp(t, 1, 3)`, `mix(a, b, p)`, `clamp(x, low, high)`. `Math.random` is seeded and `Date` stands still, so a film renders the same every time. No network and no browser, and a script must finish within 10 s.
+- Libraries (GSAP, d3, anime.js, React and more, saved beside the film) and scripts that change elements like in a browser, `document` and `<canvas>`: the next part.
+
+## JavaScript libraries
+
+- `<script src="gsap.min.js"></script>` loads a library saved in the film's folder (a browser build, like the files in npm's `dist`). `<script type="module">` can `import { animate } from "./anime.esm.min.js"`, and an import map gives names to files. Nothing loads from the web: `fetch("data.json")` reads a file next to the film.
+- A script can also build and change elements like in a browser: `document.querySelector`, `createElement`, `setAttribute`, `style`, `textContent`, `innerHTML`, `append`, `getBoundingClientRect`, `<canvas>` 2D, `setTimeout`, `requestAnimationFrame`. `eachFrame((t, frame) => ...)` runs for every frame of its scene. A scene's scripts start when the scene starts, so `gsap.from("#title", { y: 80, opacity: 0 })` inside a scene plays at its start.
+- Time is the film's time. The scripts run once from start to end, one step per frame, and every change is stored with its time. So any moment looks the same alone, in a full render or on another machine, and `check`, `facts` and `motion` know the elements a script made.
+
+| Library | |
+|---|---|
+| d3, d3 maps with topojson, Observable Plot, GSAP (SplitText, DrawSVG, MotionPath), anime.js 3 and 4, Motion, SVG.js, Rough.js, Vivus, flubber, dagre, matter.js, simplex-noise, SplitType, Typed.js, jQuery, React 18 (browser build, `React.createElement`) | works |
+| Chart.js, ECharts, p5 in 2D, Snap.svg | works partly: no shadows, blend modes, image pixels or pattern fills on a canvas, and no 3D |
+| three.js and all WebGL (write a `<world>`), KaTeX, d3-cloud, textures.js, and code that waits for clicks or the network | does not |
+
+What the page does not have stops with an error that names it, the line in the library and another way.
 
 ## Sound
 
@@ -391,6 +437,12 @@ function wave(t, frame) {
 
 `duration="voice"` makes the scene as long as the speech, and `at="words"` starts something when they are said, also on parts, and `until="words"` ends it. `<h1 split="voice">Order ahead</h1>` shows each word at the moment the voice says it. Use it for every main line of a film with a voice. Speakers: `af_heart`, `af_bella`, `am_michael`, `am_fenrir`, `bf_emma`, `bm_george`. Your own recording: `<voice src="me.wav" words="me.json">` with `{"words": [["Order", 0.0, 0.3]], "length": 2.4}`. Effects: `sound="pop"` on an element or `<sound name="whoosh" start="0.2s"/>`: `pop`, `tick`, `click`, `whoosh`, `swell`, `hit`, `ding`. Loudness is set by itself.
 
+**Voices in seven languages.** `<film lang="fr">`, or `<voice lang="fr">` for one line, picks the voice; `at="words"`, `split="voice"` and captions work the same in each. `en` (default), `fr`, `de`, `es`, `it`, `pt`, `nl`. `postyframes voices` lists the names and licences. The German and Portuguese speakers are not native and may have an accent. Write numbers and prices in words for all but `en` ("dreißig Tage"), or they are misread (`voice-digits`). All but English owe a credit line, which `check` and `render` print: put it in the post or at the end. Another language: your own recording. `check` warns when the words are in another language than the voice (`voice-language`), and when words leave the screen before they are said, or a word list does not fit its recording (`voice-short`), and when the music ends before the film (`music-short`).
+
+**Music.** `postyframes music calm piano` gives at most three free pieces (CC0) in measured words: tempo, brightness, how full, where it rises, which 10 and 15 seconds to use. `postyframes music get <name>` puts one beside the film with its licence and prints the line to paste, like `<audio src="arpent.mp3" skip="33.5s" volume="0.35" fade-out="1.5s"/>`. Then `hear` tells how far the voice stands above it.
+
+**No network later?** Run `postyframes fetch voice fr` (or `fetch voice` for all) and `postyframes fetch music` during setup. `PF_STORE` sets the folder, then and when films are made.
+
 `<film sound="auto">` places the effects itself, from the movement it finds in the film: a soft whoosh where something travels in, a pop where it grows or opens, a tick where it appears, a hit where it slams, stamps or drops. Never two within 0.4 s; an element with its own `sound` keeps it.
 
 Pictures can follow the sound. In any formula, `loud(t)`, `bass(t)`, `mid(t)` and `high(t)` give 0 to 1 for the film's own sound at that moment (music, voice and effects together; `t - 0.1` looks a little back): `<circle r="{40 + 30*bass(t)}"/>` beats with the drum. Ready-made: `<meter/>` (bars that spread from the middle), `<meter look="wave"/>`, `<meter look="ring" n="36" of="bass"/>`.
@@ -405,6 +457,46 @@ Hard to hear at 3.10-4.20 s: "one sheet at a time.", only 2 dB over the rest. Fi
 Change the values and run it again. A 3D part without an id is called "object 17"; give it an id to read its name. `-o sound.png` adds a picture of the sound, a second look at the same facts. `postyframes hear film.mp4 -o sound.png` does the same for a finished video or a sound file. `check` names only what is certain: `sound-clip`, `voice-under`, `sound-cut` (cut off by the end), `quiet-film`. A film without sound gets no warning.
 
 Captions: `<captions/>` in a scene shows what its `<voice>` says, word by word. `look="box"` (default), `plain`, `karaoke` (the spoken word lights up), `word` (one big word at a time). For a recording or a talking video: `<captions src="talk.mp4"/>`, which listens to it. Correct names it mishears: `fix="post frames: PostyFrames"`. `postyframes hear talk.mp4 -o talk.json` writes down the words.
+
+## Films that stay true
+
+A number that can change belongs in a file beside the film, not in the film. `<source>` sits in `<film>` and gives it a name:
+
+```html
+<source name="price" from="prices.json" at="pro.monthly" as="$0"/>
+<h1>{{price}}</h1>
+<voice>Now {{price}} a month.</voice>
+```
+
+`from` is a `.json` or `.csv` file beside the film, never the web. `at` is the way to the value:
+
+| In the file | `at` |
+|---|---|
+| JSON groups and lists | `pro.monthly`, `plans.0.price`, `plans[name=Pro].price` |
+| CSV | `Pro.price`: the row whose first column says Pro, then the column. `[plan=Pro,region=EU].price` when that is not enough |
+| first, last, all | `last.orders`, `*.orders` (joined with a comma) |
+
+`as` writes the number: `$0` as it is in the file, `0,000 users`, `$0.00`. `times="100"` with `as="0%"` turns 0.42 into 42%, `round="0"` leaves whole numbers. A chart takes a whole file: `<source name="orders" from="sales.csv" at="*" as="{month}: {orders}"/>` and `<bars data="{{orders}}"/>`. A wrong path or an empty field is an error that lists the names there are; nothing is guessed.
+
+`render` writes `film.said.json` beside the film: what the video says and from where. Keep it. Months later:
+
+- `postyframes stale films/` reads every film in the folder and names the videos that no longer say what their files say: the old and the new value, the seconds where it is on screen or spoken, whether the film still fits, how much must be drawn. Videos made with `--data` or `--languages` count too: a changed row or a corrected translation is found. Numbers with a unit or a currency and no source are named once. It ends with 1 when something is out of date.
+- `postyframes refresh films/ -o new/` makes those videos again in a new folder and draws only the changed seconds. It replaces nothing and publishes nothing. A film that would have errors is not made, and it says why.
+
+## Many languages
+
+Write `{{offer}}` where a text belongs and put the texts in one file, `words.csv`:
+
+```
+key,en,de,ar,ja
+offer,Order now,Jetzt bestellen,اطلب الآن,今すぐ注文
+```
+
+- `postyframes check film.html --languages words.csv` checks every language and gives the room in letters: `offer  24 letters at 120 px. room for 15 letters on 1 line at 120 px, tested`. Leave a cell empty to get its room before you translate. It also tells the reading time in each language, letters no font here has, and where Japanese, Chinese and Thai break.
+- `postyframes still film.html --languages words.csv --at 2 -o all.png` shows them side by side. `render … --languages words.csv -o out/` makes `film-de.mp4` and so on. `--language de` takes one.
+- Arabic, Hebrew, Persian and Urdu run from the right: rows and lists turn round by themselves. What you placed with `left:` stays, so give that box `mirror="rtl"` and it changes sides. An arrow with `mirror="rtl"` is flipped. Both only in those languages.
+- The built-in voices speak English, French, German, Spanish, Italian, Portuguese and Dutch: each of these languages gets its own by itself. Write numbers in its `<voice>` in words. Any other language needs a recording: a row `voice,,,ar.wav,ja.wav` and `<voice src="{{voice|}}">Order now.</voice>`.
+- It never judges a translation. Ask someone who speaks the language.
 
 ## CSS that works
 

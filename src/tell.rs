@@ -257,7 +257,7 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
                 Kind::Drawing(d) if !d.photo => {
                     let mut here: BTreeMap<i64, (Rect, f64, f64)> = BTreeMap::new();
                     for (i, r, o, turn) in &f.parts {
-                        let key = d.pieces[*i].groups.last().map_or(-(*i as i64) - 1, |g| *g as i64);
+                        let key = d.pieces[*i].groups.last().map_or(-(*i as i64) - 1, |g| d.groups[*g].twin.unwrap_or(*g) as i64);
                         here.entry(key).and_modify(|e| *e = (e.0.union(*r), e.1.max(*o), e.2)).or_insert((*r, *o, *turn));
                     }
                     for (key, (r, o, turn)) in here {
@@ -269,7 +269,7 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
                         e.1.push(Seen { t, r, o, turn });
                     }
                 }
-                Kind::Box if n.moves.is_empty() && n.flight.is_none() && n.track.is_none() => {}
+                Kind::Box if n.moves.is_empty() && n.flight.is_none() && n.track.is_none() && n.acts.is_none() => {}
                 _ => {
                     if f.opacity <= 0.02 {
                         continue;
@@ -289,6 +289,13 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
     for s in &film.scenes {
         for l in s.story.iter().filter(|l| l.did.contains(" are typed ") || l.did.contains(" counts to ")) {
             (((s.start + l.from) / step) as usize..=(((s.start + l.to) / step) as usize).min(count)).for_each(|k| busy[k] = true);
+        }
+    }
+    for s in &film.scenes {
+        for (j, n) in s.nodes.iter().enumerate() {
+            let Some(k) = crate::alive::pushed(s, j) else { continue };
+            busy[(s.start / step) as usize..=(((s.start + s.dur) / step) as usize).min(count)].fill(true);
+            lines.push(Line { from: s.start, rest: s.start + s.dur, to: s.start + s.dur, who: n.label.clone(), what: format!("comes slowly closer, ×{k:.2} (alive on <film>)"), fade: false, enter: false, sig: String::new() });
         }
     }
     for seen in props.values() {
@@ -348,7 +355,8 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
             let path: f64 = (*a..*b).map(|i| (seen[i + 1].r.center() - seen[i].r.center()).hypot()).sum();
             if long > side * 0.01 {
                 let past = (*a..=*b).any(|i| (seen[i].r.center() - x.r.center()).dot(v) / long > long * 1.03);
-                what.push(format!("moves {}{}", way(v.x, v.y), if past { ", goes past and comes back" } else if path > long * 1.25 { ", not in a straight line" } else { "" }));
+                let to = Some(way(v.x, v.y)).filter(|w| !w.is_empty()).unwrap_or_else(|| format!("{long:.0} px"));
+                what.push(format!("moves {to}{}", if past { ", goes past and comes back" } else if path > long * 1.25 { ", not in a straight line" } else { "" }));
             } else if path > side * 0.03 {
                 what.push(format!("shakes or bounces in place ({path:.0} px of travel)"));
             }

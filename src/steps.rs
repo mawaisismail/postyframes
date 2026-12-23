@@ -1,6 +1,8 @@
-pub const COMMANDS: [&str; 30] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "brand", "hear", "check", "brief", "motion", "facts", "read", "glance", "diff", "look", "sheet", "still", "preview", "render", "embed", "mcp", "codec", "version"];
-const OPTIONS: [&str; 24] = ["--on", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--out", "--help", "--font", "--font-size", "--weight", "--width"];
-const MEANT: [(&str, &str); 24] = [
+pub const COMMANDS: [&str; 43] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "render", "stale", "refresh", "embed", "mcp", "codec", "version", "voices", "music", "fetch"];
+const OPTIONS: [&str; 31] = ["--on", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell"];
+const MEANT: [(&str, &str); 26] = [
+    ("outdated", "stale"),
+    ("update", "refresh"),
     ("init", "start"),
     ("new", "start"),
     ("create", "start"),
@@ -91,8 +93,8 @@ fn tokens(text: &str, all: bool) -> (Vec<String>, usize) {
                 (word.to_string(), word.len())
             }
         };
-        let value = out.last().is_some_and(|l: &String| l.starts_with('-') && !["--draft", "--light", "--big", "--live", "--json", "--no-blur", "--marks"].contains(&l.as_str()));
-        let clear = all || value || "\"'<[-#".contains(first) || word.contains(['.', '/', '\u{1}']) || word.starts_with(|c: char| c.is_ascii_digit()) || matches!(word.as_str(), "all" | "sound" | "data" | "sets");
+        let value = out.last().is_some_and(|l: &String| l.starts_with('-') && !["--draft", "--light", "--big", "--live", "--json", "--no-blur", "--marks", "--all", "--back"].contains(&l.as_str()));
+        let clear = all || value || "\"'<[-#".contains(first) || word.contains(['.', '/', '\u{1}']) || word.starts_with(|c: char| c.is_ascii_digit()) || matches!(word.as_str(), "all" | "sound" | "falls" | "marks" | "mark" | "data" | "js" | "sets");
         if word.is_empty() || !clear {
             break;
         }
@@ -118,7 +120,7 @@ fn flags(args: &[String]) -> (Vec<String>, Vec<(String, String)>) {
             "--film" => "number".into(),
             x => x.trim_start_matches('-').replace('-', "_"),
         };
-        let v = it.next_if(|v| !v.starts_with('-') && !["big", "draft", "light", "live", "marks"].contains(&name.as_str())).cloned().unwrap_or("true".into());
+        let v = it.next_if(|v| !v.starts_with('-') && !["big", "draft", "light", "live", "marks", "all", "back"].contains(&name.as_str())).cloned().unwrap_or("true".into());
         let v = if name == "set" { format!("{{{}}}", v.replacen('=', ": ", 1)) } else if v.contains(',') && name == "at" { format!("[{v}]") } else { v };
         out.push((name, v));
     }
@@ -140,12 +142,18 @@ fn call(command: &str, args: &[String]) -> Option<String> {
         "schema" => Some(Call::new("schema").with("part", one(0)).say()),
         "start" => Some(rest(Call::new("start").with("brief", one(0)), &[])),
         "brief" => Some(rest(Call::new("brief").with("brief", one(0)).with("film", one(1)), &[])),
-        "check" | "facts" | "read" | "glance" | "motion" | "embed" => Some(rest(Call::new(COMMANDS.iter().find(|c| **c == command)?).with("film", one(0)), &[])),
+        "check" | "facts" | "read" | "glance" | "motion" | "embed" | "state" => Some(rest(Call::new(COMMANDS.iter().find(|c| **c == command)?).with("film", one(0)), &[])),
+        "why" => Some(rest(Call::new("why").with("film", one(0)).with("what", plain.get(1..).unwrap_or(&[]).join(" ")), &[])),
+        "try" => Some(rest(Call::new("try").with("film", one(0)).with("changes", if plain.len() > 1 { format!("{:?}", &plain[1..]) } else { String::new() }), &[])),
+        "apply" => Some(rest(Call::new("apply").with("film", one(0)).with("change", plain.get(1..).unwrap_or(&[]).join(" ")), &[])),
+        "where" => Some(rest(Call::new("where").with("picture", one(0)), &["out"])),
         "look" | "sheet" | "still" => Some(rest(Call::new("look").with("films", if plain.len() > 1 { format!("[{}]", plain.join(", ")) } else { one(0) }), &["out"])),
         "render" if plain.len() > 1 => {
             let to = flag("out").unwrap_or("out".into());
             Some(plain.iter().map(|f| rest(Call::new("render").with("film", f.clone()).with("out", format!("{to}/{}.mp4", f.rsplit('/').next().unwrap_or(f).trim_end_matches(".html"))), &["out"])).collect::<Vec<_>>().join(", "))
         }
+        "render" if flag("languages").is_some() => Some(rest(Call::new("render").with("film", one(0)), &[])),
+        "stale" | "refresh" => Some(rest(Call::new(if command == "stale" { "stale" } else { "refresh" }).with("folder", one(0)), &[])),
         "render" => {
             let c = Call::new("render").with("film", one(0));
             Some(rest(match flag("out") {
@@ -154,6 +162,10 @@ fn call(command: &str, args: &[String]) -> Option<String> {
                 None => c,
             }, &["out"]))
         }
+        "doubts" => Some(rest(Call::new("doubts").with("film", one(0)), &["out"])),
+        "retell" => Some(Call::new("retell").with("film", one(0)).with("answers", flag("answers").map_or(String::new(), |_| "{\"1\": \"…\"}".into())).say()),
+        "back" => Some(Call::new("back").with("film", one(0)).with("version", one(1)).with("element", one(2)).say()),
+        "diff" if !one(1).ends_with(".html") => Some(Call::new("diff").with("film", one(0)).with("from", one(1)).with("to", one(2)).say()),
         "diff" => Some(Call::new("diff").with("old", one(0)).with("new", one(1)).say()),
         "palette" => Some(Call::new("palette").with("colours", if plain.is_empty() { String::new() } else { format!("[{}]", plain.join(", ")) }).say()),
         "measure" => Some(rest(Call::new("measure").with("words", words), &[])),
@@ -168,6 +180,11 @@ fn call(command: &str, args: &[String]) -> Option<String> {
         "scene" => library("scene", words),
         "style" => library("style", words),
         "icons" => library("icons", words),
+        "voices" => Some(Call::new("voices").say()),
+        "music" if one(0) == "get" => Some(rest(Call::new("music").with("get", one(1)), &[])),
+        "music" => Some(Call::new("music").with("words", if plain.is_empty() { String::new() } else { format!("[{}]", plain.join(", ")) }).say()),
+        "fetch" if one(0) == "music" => Some(Call::new("music").with("fetch", "true").say()),
+        "fetch" if one(0) == "voice" => Some(Call::new("voices").with("fetch", format!("[{}]", plain[1..].join(", "))).say()),
         _ => None,
     }
 }
@@ -186,7 +203,7 @@ fn span(inside: &str) -> Option<String> {
         return Some("picture: true".into());
     }
     let own = OPTIONS.contains(&first) || first == "-o";
-    if !own || used != inside.len() + 1 || (args.len() < 2 && !["--big", "--draft"].contains(&first)) {
+    if !own || used != inside.len() + 1 || (args.len() < 2 && !["--big", "--draft", "--all"].contains(&first)) {
         return None;
     }
     Some(flags(&args).1.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join(", "))

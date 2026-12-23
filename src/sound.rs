@@ -1,12 +1,12 @@
 use crate::film::inside;
+use crate::voice;
 use crate::film::hash;
 use serde_json::{Value, json};
 use std::{
     f64::consts::TAU,
     fs,
-    io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 
 pub const RATE: f64 = 48000.0;
@@ -56,6 +56,35 @@ thread_local! {
     pub static KEPT: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    pub static DRY: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn guess(cache: &Path, line: &voice::Line) -> Speech {
+    let (wav, json) = voice::kept(&cache.join("voice"), line);
+    let made = read(&json, wav.clone()).ok();
+    if let Some(s) = made.as_ref().filter(|s| !s.words.is_empty()) {
+        return s.clone();
+    }
+    if made.is_none() {
+        DRY.set(DRY.get().map(|n| n + 1));
+    }
+    let mut at = 0.2;
+    let mut one = |w: &str| {
+        let from = at;
+        at += (w.chars().count() as f64 + 1.0) / 15.0 / line.speed;
+        (w.to_string(), from, at)
+    };
+    let mut words: Vec<(String, f64, f64)> = line.text.split_whitespace().map(&mut one).collect();
+    let mut length = at + 0.2;
+    if let Some(s) = made.filter(|s| s.length > 0.0) {
+        let by = s.length / length;
+        words.iter_mut().for_each(|w| (w.1, w.2) = (w.1 * by, w.2 * by));
+        length = s.length;
+    }
+    Speech { wav, words, length }
+}
+
 fn known<T>(make: impl FnOnce() -> Result<T, String>, out: impl Fn(&T) -> Value, back: impl Fn(&Value) -> Option<T>) -> Result<T, String> {
     if let Some(next) = TOLD.with_borrow_mut(|t| t.as_mut().map(|t| t.pop_front())) {
         let v = next.ok_or("this film has sound, and what is known about its sound did not come along")?;
@@ -102,8 +131,11 @@ pub fn own(dir: &Path, src: &str, words: Option<&str>) -> Result<Speech, String>
     known(|| own_now(dir, src, words), said, told)
 }
 
-pub fn speak(cache: &Path, jobs: &[(String, String, f64)]) -> Result<Vec<Speech>, String> {
-    known(|| speak_now(cache, jobs), |x| json!(x.iter().map(said).collect::<Vec<_>>()), |v| v.as_array()?.iter().map(told).collect())
+pub fn speak(cache: &Path, lines: &[voice::Line], listen: bool) -> Result<Vec<Speech>, String> {
+    if DRY.get().is_some() {
+        return Ok(lines.iter().map(|l| guess(cache, l)).collect());
+    }
+    known(|| speak_now(cache, lines, listen), |x| json!(x.iter().map(said).collect::<Vec<_>>()), |v| v.as_array()?.iter().map(told).collect())
 }
 
 pub fn heard(dir: &Path, cache: &Path, src: &str) -> Result<Speech, String> {
@@ -132,59 +164,19 @@ fn own_now(dir: &Path, src: &str, words: Option<&str>) -> Result<Speech, String>
     }
 }
 
-fn measure(path: &Path) -> Result<f64, String> {
+pub fn measure(path: &Path) -> Result<f64, String> {
     let out = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", MEDIA, "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(path).output().map_err(|_| "ffprobe was not found. It comes with ffmpeg")?;
     String::from_utf8_lossy(&out.stdout).trim().parse().map_err(|_| format!("{} is not a sound file", path.display()))
 }
 
-fn speak_now(cache: &Path, jobs: &[(String, String, f64)]) -> Result<Vec<Speech>, String> {
-    let dir = cache.join("voice");
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let files: Vec<(PathBuf, PathBuf)> = jobs
-        .iter()
-        .map(|(speaker, text, speed)| {
-            let k = format!("{:016x}", hash(format!("1|{speaker}|{speed}|{text}").as_bytes()));
-            (dir.join(format!("{k}.wav")), dir.join(format!("{k}.json")))
-        })
-        .collect();
-    let mut speakers: Vec<&String> = jobs.iter().map(|j| &j.0).collect();
-    speakers.sort();
-    speakers.dedup();
-    for s in speakers {
-        let lines: Vec<_> = jobs.iter().zip(&files).filter(|(j, f)| j.0 == *s && !f.1.exists()).map(|(j, f)| serde_json::json!({"text": j.1, "speed": j.2, "wav": f.0, "json": f.1})).collect();
-        if lines.is_empty() {
-            continue;
-        }
-        eprintln!("Making the voice for {} line{}. The first time also downloads the voice", lines.len(), if lines.len() == 1 { "" } else { "s" });
-        let tool = dir.join("voice.py");
-        fs::write(&tool, include_str!("../tools/voice.py")).map_err(|e| e.to_string())?;
-        let mut run = Command::new("uv").args(["run", "-q"]).arg(&tool).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|_| "the voice needs \"uv\" (astral.sh/uv). Or use your own recording: <voice src=\"me.wav\" words=\"me.json\">")?;
-        let job = serde_json::json!({"speaker": s, "lines": lines}).to_string();
-        run.stdin.take().ok_or("the voice did not start")?.write_all(job.as_bytes()).map_err(|e| e.to_string())?;
-        let done = run.wait_with_output().map_err(|e| e.to_string())?;
-        if !done.status.success() {
-            let why = String::from_utf8_lossy(&done.stderr).to_string();
-            let tail: Vec<&str> = why.trim().lines().rev().take(3).collect();
-            return Err(format!("the voice \"{s}\" could not be made: {}", tail.into_iter().rev().collect::<Vec<_>>().join(" ")));
-        }
-    }
-    files.into_iter().map(|(wav, json)| read(&json, wav)).collect()
+fn speak_now(cache: &Path, lines: &[voice::Line], listen: bool) -> Result<Vec<Speech>, String> {
+    voice::make(cache, lines, listen)?.into_iter().map(|(wav, json)| read(&json, wav)).collect()
 }
 
 pub fn hear(sound: &Path, json: &Path, tools: &Path, model: Option<&str>) -> Result<Speech, String> {
     if !json.exists() {
-        fs::create_dir_all(tools).map_err(|e| e.to_string())?;
         eprintln!("Listening to {}. The first time also downloads the speech model", sound.display());
-        let tool = tools.join("hear.py");
-        fs::write(&tool, include_str!("../tools/hear.py")).map_err(|e| e.to_string())?;
-        let mut run = Command::new("uv").args(["run", "-q"]).arg(&tool).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|_| "hearing words needs \"uv\" (astral.sh/uv). Or give the words yourself: words=\"me.json\"")?;
-        let job = serde_json::json!({"sound": sound, "json": json, "model": model, "media": MEDIA}).to_string();
-        run.stdin.take().ok_or("listening did not start")?.write_all(job.as_bytes()).map_err(|e| e.to_string())?;
-        let done = run.wait_with_output().map_err(|e| e.to_string())?;
-        if !done.status.success() {
-            let why = String::from_utf8_lossy(&done.stderr).to_string();
-            return Err(format!("the words in {} could not be heard: {}", sound.display(), why.trim().lines().last().unwrap_or("")));
-        }
+        voice::listen(json!({"sound": sound, "json": json, "model": model, "media": MEDIA}), tools).map_err(|m| format!("the words in {} could not be heard: {m}", sound.display()))?;
     }
     read(json, sound.to_path_buf())
 }
@@ -243,21 +235,25 @@ fn plain(s: &str) -> Vec<String> {
 }
 
 pub fn find(words: &[(String, f64, f64)], phrase: &str) -> Option<f64> {
+    span(words, phrase).map(|s| s.0)
+}
+
+pub fn span(words: &[(String, f64, f64)], phrase: &str) -> Option<(f64, f64)> {
     let want = plain(phrase).concat();
-    let said: Vec<(String, f64)> = words.iter().map(|w| (plain(&w.0).concat(), w.1)).filter(|w| !w.0.is_empty()).collect();
+    let said: Vec<(String, f64, f64)> = words.iter().map(|w| (plain(&w.0).concat(), w.1, w.2)).filter(|w| !w.0.is_empty()).collect();
     if want.is_empty() {
         return None;
     }
-    (0..said.len()).find(|&i| {
+    (0..said.len()).find_map(|i| {
         let mut got = String::new();
         for w in &said[i..] {
             got += &w.0;
             if got.len() >= want.len() {
-                break;
+                return (got == want).then_some((said[i].1, w.2));
             }
         }
-        got == want
-    }).map(|i| said[i].1)
+        None
+    })
 }
 
 fn decode(path: &Path, skip: f64) -> Result<Vec<[f32; 2]>, String> {

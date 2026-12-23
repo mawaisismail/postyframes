@@ -24,12 +24,15 @@ fn seconds(v: &str) -> Option<f64> {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod engine {
-    use rquickjs::{CatchResultExt, Context, Function, Runtime, Value};
+    use rquickjs::{CatchResultExt, CaughtError, Coerced, Context, Ctx, Exception, Function, Runtime, Value, qjs};
     use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::ffi::{CStr, CString, c_char, c_void};
+    use std::path::PathBuf;
     use std::rc::Rc;
     use std::time::{Duration, Instant};
 
-pub fn plain(e: rquickjs::CaughtError) -> String {
+    pub fn plain(e: CaughtError) -> String {
         let text = e.to_string();
         let text = text.trim().trim_start_matches("Error:").trim();
         if text.contains("interrupted") {
@@ -38,11 +41,79 @@ pub fn plain(e: rquickjs::CaughtError) -> String {
         text.lines().take(3).collect::<Vec<_>>().join(" ")
     }
 
+    pub struct Files {
+        dir: PathBuf,
+        names: RefCell<HashMap<String, String>>,
+        texts: RefCell<HashMap<String, String>>,
+    }
+
     pub struct Js {
-        _rt: Runtime,
         ctx: Context,
+        rt: Runtime,
         said: Rc<RefCell<String>>,
         deadline: Rc<RefCell<Instant>>,
+        lost: Rc<RefCell<Vec<String>>>,
+        files: Box<Files>,
+    }
+
+    fn place(base: &str, asked: &str, names: &HashMap<String, String>) -> String {
+        let near = || names.iter().filter(|(k, _)| k.ends_with('/') && asked.starts_with(k.as_str())).max_by_key(|(k, _)| k.len()).map(|(k, v)| format!("{v}{}", &asked[k.len()..]));
+        let (from, name) = match names.get(asked).cloned().or_else(near) {
+            Some(file) => ("", file),
+            None if asked.starts_with('.') => (base.rsplit_once('/').map_or("", |b| b.0), asked.to_string()),
+            None => return asked.to_string(),
+        };
+        if name.contains("://") || name.starts_with('/') {
+            return name;
+        }
+        let mut parts: Vec<&str> = from.split('/').filter(|p| !p.is_empty()).collect();
+        for p in name.split('/') {
+            match p {
+                "" | "." => {}
+                ".." if parts.last().is_some_and(|l| *l != "..") => {
+                    parts.pop();
+                }
+                p => parts.push(p),
+            }
+        }
+        parts.join("/")
+    }
+
+    unsafe extern "C" fn settle(ctx: *mut qjs::JSContext, base: *const c_char, name: *const c_char, files: *mut c_void) -> *mut c_char {
+        let files = unsafe { &*(files as *const Files) };
+        let (base, asked) = unsafe { (CStr::from_ptr(base).to_string_lossy(), CStr::from_ptr(name).to_string_lossy()) };
+        let file = CString::new(place(&base, &asked, &files.names.borrow())).unwrap_or_default();
+        unsafe { qjs::js_strdup(ctx, file.as_ptr()) }
+    }
+
+    unsafe extern "C" fn module(ctx: *mut qjs::JSContext, name: *const c_char, files: *mut c_void) -> *mut qjs::JSModuleDef {
+        let files = unsafe { &*(files as *const Files) };
+        let asked = unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned();
+        let file = asked.clone();
+        let got = if file.contains("://") || file.starts_with("//") {
+            Err(format!("import \"{asked}\": modules load from files in the film's folder, not from the web. Save the module next to the film and write import ... from \"./name.js\""))
+        } else {
+            crate::film::fetch(&files.dir, &file).map_err(|m| if file.starts_with('.') || file.contains('/') || file.ends_with(".js") || file.ends_with(".mjs") { format!("import: {m}") } else { format!("import \"{asked}\": a bare name needs a file. Save the library's ES module build next to the film and write import ... from \"./{asked}.js\", or name it once: <script type=\"importmap\">{{\"imports\": {{\"{asked}\": \"./{asked}.js\"}}}}</script>") })
+        };
+        let code = match got {
+            Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+            Err(m) => {
+                let m = CString::new(m).unwrap_or_default();
+                unsafe { qjs::JS_ThrowReferenceError(ctx, c"%s".as_ptr(), m.as_ptr()) };
+                return std::ptr::null_mut();
+            }
+        };
+        let source = CString::new(code.replace('\0', "")).unwrap_or_default();
+        files.texts.borrow_mut().insert(asked, code);
+        unsafe {
+            let made = qjs::JS_Eval(ctx, source.as_ptr(), source.as_bytes().len() as _, name, (qjs::JS_EVAL_TYPE_MODULE | qjs::JS_EVAL_FLAG_COMPILE_ONLY) as _);
+            if qjs::JS_IsException(made) {
+                return std::ptr::null_mut();
+            }
+            let at = qjs::JS_VALUE_GET_PTR(made) as *mut qjs::JSModuleDef;
+            qjs::JS_FreeValue(ctx, made);
+            at
+        }
     }
 
     impl Js {
@@ -57,12 +128,137 @@ pub fn plain(e: rquickjs::CaughtError) -> String {
             let said = Rc::new(RefCell::new(String::new()));
             ctx.with(|ctx| {
                 let out = said.clone();
-                if let Ok(f) = Function::new(ctx.clone(), move |s: rquickjs::Coerced<String>| out.borrow_mut().push_str(&s.0)) {
+                if let Ok(f) = Function::new(ctx.clone(), move |s: Coerced<String>| out.borrow_mut().push_str(&s.0)) {
                     let _ = ctx.globals().set("emit", f);
                 }
                 let _ = ctx.eval::<(), _>(prelude);
             });
-            Some(Js { _rt: rt, ctx, said, deadline })
+            let files = Box::new(Files { dir: PathBuf::from("."), names: RefCell::default(), texts: RefCell::default() });
+            Some(Js { rt, ctx, said, deadline, lost: Rc::default(), files })
+        }
+
+        pub fn page(&mut self, code: &[(&str, &str)], dir: &std::path::Path) -> Result<(), String> {
+            self.files.dir = dir.to_path_buf();
+            let at: *const Files = &*self.files;
+            let lost = self.lost.clone();
+            self.rt.set_host_promise_rejection_tracker(Some(Box::new(move |ctx: Ctx, _, reason: Value, handled| {
+                if handled {
+                    lost.borrow_mut().pop();
+                } else {
+                    let caught = CaughtError::from_error(&ctx, ctx.throw(reason));
+                    lost.borrow_mut().push(caught.to_string());
+                }
+            })));
+            let home = dir.to_path_buf();
+            self.ctx.with(|ctx| {
+                unsafe { qjs::JS_SetModuleLoaderFunc(qjs::JS_GetRuntime(ctx.as_raw().as_ptr()), Some(settle), Some(module), at as *mut c_void) };
+                let ruler = RefCell::new(None);
+                let f = Function::new(ctx.clone(), move |ctx: Ctx, op: String, a: Coerced<String>, b: Coerced<String>| crate::script::native(&op, &a.0, &b.0, &home, &ruler).map_err(|m| Exception::throw_message(&ctx, &m))).map_err(|e| e.to_string())?;
+                ctx.globals().set("__native", f).map_err(|e| e.to_string())
+            })?;
+            for (name, text) in code {
+                self.file(text, name, 1, false)?;
+            }
+            Ok(())
+        }
+
+        pub fn import(&mut self, name: String, file: String) {
+            self.files.names.borrow_mut().insert(name, file);
+        }
+
+        fn wrong(&self, said: String) -> String {
+            let said = said.trim().to_string();
+            if said.contains("interrupted") {
+                return "it ran longer than 10 s. A film script must finish quickly: no endless loops".into();
+            }
+            if said.contains("out of memory") || said.contains("generated by quickjs: Null") {
+                return "it used more than 512 MB of memory. Work with less data at once".into();
+            }
+            let mut lines = said.lines();
+            let first = lines.next().unwrap_or("").trim_start_matches("PageError: ").trim_start_matches("Error: ").trim().to_string();
+            let spot = |l: &str| {
+                let l = l.trim().trim_end_matches(')');
+                let l = l.rsplit(['(', ' ']).next()?;
+                let mut p = l.rsplitn(3, ':');
+                let (c, n, f) = (p.next()?.parse::<usize>().ok()?, p.next()?.parse::<usize>().ok()?, p.next()?.to_string());
+                (f != "page.js" && f != "canvas.js" && f != "eval_script").then_some((f, n, c))
+            };
+            let all: Vec<(String, usize, usize)> = lines.filter_map(spot).collect();
+            let hint = self.ctx.with(|ctx| {
+                let page: rquickjs::Object = ctx.globals().get("__page").ok()?;
+                page.get::<_, Function>("hint").ok()?.call::<_, String>((first.clone(),)).ok()
+            }).filter(|h| !h.is_empty()).unwrap_or(first);
+            let mut out = hint.trim_end_matches('.').to_string();
+            if let Some((f, n, c)) = all.first() {
+                let near = self.files.texts.borrow().get(f).and_then(|t| t.lines().nth(n - 1).map(|l| {
+                    let l: Vec<char> = l.chars().collect();
+                    let (a, b) = (c.saturating_sub(30).min(l.len()), (c + 30).min(l.len()));
+                    l[a..b].iter().collect::<String>().trim().to_string()
+                })).unwrap_or_default();
+                out += &format!(". It happened in {f} line {n}{}", if near.is_empty() { String::new() } else { format!(": {near}") });
+                if let Some((_, n, _)) = all.iter().find(|x| x.0 == "film").filter(|_| f != "film") {
+                    out += &format!(". Your line: {n}");
+                }
+            }
+            out
+        }
+
+        pub fn file(&mut self, code: &str, name: &str, line: usize, module: bool) -> Result<(), String> {
+            self.files.texts.borrow_mut().insert(name.to_string(), "\n".repeat(line - 1) + code);
+            let source = CString::new(code.replace('\0', "")).unwrap_or_default();
+            let label = CString::new(name).unwrap_or_default();
+            let made: Result<(), String> = self.ctx.with(|ctx| {
+                let kind = if module { qjs::JS_EVAL_TYPE_MODULE } else { qjs::JS_EVAL_TYPE_GLOBAL };
+                let mut how = qjs::JSEvalOptions { version: 1, eval_flags: kind as _, filename: label.as_ptr(), line_num: line as _ };
+                let v = unsafe { qjs::JS_Eval2(ctx.as_raw().as_ptr(), source.as_ptr(), source.as_bytes().len() as _, &mut how) };
+                if unsafe { qjs::JS_IsException(v) } {
+                    return Err(CaughtError::from_error(&ctx, rquickjs::Error::Exception).to_string());
+                }
+                drop(unsafe { Value::from_raw(ctx.clone(), v) });
+                Ok(())
+            });
+            made.map_err(|m| self.wrong(m))?;
+            self.settle()
+        }
+
+        pub fn settle(&mut self) -> Result<(), String> {
+            let mut jobs = 0;
+            loop {
+                jobs += 1;
+                let more = self.ctx.with(|ctx| {
+                    let mut at = std::ptr::null_mut();
+                    unsafe { qjs::JS_ExecutePendingJob(qjs::JS_GetRuntime(ctx.as_raw().as_ptr()), &mut at) }
+                });
+                if more != 0 && jobs < 1_000_000 && Instant::now() <= *self.deadline.borrow() {
+                    if more < 0 {
+                        return Err("a promise failed".into());
+                    }
+                    continue;
+                }
+                if jobs >= 1_000_000 {
+                    return Err("its promises start each other without end. Stop the chain, or wait for the next frame with requestAnimationFrame".into());
+                }
+                if Instant::now() > *self.deadline.borrow() {
+                    return Err("it ran longer than 10 s. A film script must finish quickly: no endless loops".into());
+                }
+                break;
+            }
+            let bad = self.lost.borrow_mut().drain(..).next();
+            bad.map_or(Ok(()), |m| Err(self.wrong(m)))
+        }
+
+        pub fn ask(&mut self, name: &str, a: f64, b: f64, text: Option<&str>) -> Result<String, String> {
+            let made = self.ctx.with(|ctx| {
+                let page: rquickjs::Object = ctx.globals().get("__page").map_err(|e| e.to_string())?;
+                let f: Function = page.get(name).map_err(|e| e.to_string())?;
+                let v = match text {
+                    Some(t) => f.call::<_, Value>((t,)),
+                    None => f.call::<_, Value>((a, b)),
+                };
+                let v = v.catch(&ctx).map_err(|e| e.to_string())?;
+                Ok(v.get::<Coerced<String>>().map(|s| s.0).unwrap_or_default())
+            });
+            made.map_err(|m: String| self.wrong(m))
         }
 
         pub fn allow(&mut self, secs: u64) {
@@ -89,6 +285,60 @@ pub fn plain(e: rquickjs::CaughtError) -> String {
                 v.as_string().and_then(|s| s.to_string().ok()).map(Some).ok_or_else(|| "must return the shapes as a string".to_string())
             })
         }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn native(op: &str, a: &str, b: &str, dir: &std::path::Path, ruler: &std::cell::RefCell<Option<crate::film::Ruler>>) -> Result<String, String> {
+    use vello_cpu::kurbo::{BezPath, ParamCurve, ParamCurveArclen, Shape};
+    let path = || BezPath::from_svg(a).map_err(|e| format!("the path can't be read: {e}"));
+    let part = |want: f64| -> Result<(f64, f64, f64), String> {
+        let (mut gone, mut last) = (0.0, (0.0, 0.0));
+        for s in path()?.segments() {
+            let long = s.arclen(1e-3);
+            last = (s.end().x, s.end().y);
+            if gone + long >= want {
+                let p = s.eval(if long > 0.0 { s.inv_arclen((want - gone).max(0.0), 1e-3) } else { 0.0 });
+                return Ok((want, p.x, p.y));
+            }
+            gone += long;
+        }
+        Ok((gone, last.0, last.1))
+    };
+    match op {
+        "say" => {
+            eprintln!("the film's script says ({a}): {}", b.chars().take(400).collect::<String>());
+            Ok(String::new())
+        }
+        "color" => {
+            let [r, g, b, a] = crate::style::color(a)?.to_rgba8().to_u8_array();
+            Ok(if a == 255 { format!("rgb({r}, {g}, {b})") } else { format!("rgba({r}, {g}, {b}, {})", (a as f64 / 255.0 * 1000.0).round() / 1000.0) })
+        }
+        "file" => crate::film::fetch(dir, a).map(|b| String::from_utf8_lossy(&b).into_owned()),
+        "image" => {
+            let bytes = crate::film::fetch(dir, a)?;
+            let (p, _) = crate::film::pixels(&bytes).ok_or(format!("the picture \"{a}\" can't be read. Use PNG, JPEG or WebP"))?;
+            Ok(format!("{} {}", p.width(), p.height()))
+        }
+        "length" => Ok(format!("{:.4}", part(f64::INFINITY)?.0)),
+        "point" => part(b.parse::<f64>().unwrap_or(0.0).max(0.0)).map(|p| format!("{:.4} {:.4}", p.1, p.2)),
+        "box" => path().map(|p| p.bounding_box()).map(|r| format!("{} {} {} {}", r.x0, r.y0, r.x1, r.y1)),
+        "text" => {
+            let mut held = ruler.borrow_mut();
+            let r = held.get_or_insert_with(|| crate::film::Ruler::new(dir));
+            let v: serde_json::Value = serde_json::from_str(b).unwrap_or_default();
+            Ok(r.wide(a, v[0].as_f64().unwrap_or(16.0), v[1].as_str().unwrap_or("Inter"), v[2].as_str().unwrap_or("400"), v[3].as_bool().unwrap_or(false)).to_string())
+        }
+        "layout" => {
+            let (src, dir) = (a.to_string(), dir.to_path_buf());
+            let old = crate::film::OLD.with_borrow(|o| o.clone());
+            std::thread::spawn(move || {
+                crate::film::OLD.set(old);
+                crate::clear::QUICK.set(true);
+                crate::film::measure(&src, &dir)
+            }).join().map_err(|_| "the page could not be measured".to_string())?
+        }
+        _ => Err(format!("{op} is not known")),
     }
 }
 
@@ -140,17 +390,165 @@ mod engine {
     }
 }
 
+fn scripts(src: &str) -> impl Iterator<Item = (&str, &str)> {
+    src.match_indices("<script").filter_map(move |(i, _)| {
+        let close = i + src[i..].find('>')?;
+        let end = close + src[close..].find("</script>")?;
+        Some((&src[i..close], &src[close + 1..end]))
+    })
+}
+
+fn bare(src: &str) -> String {
+    let mut out = src.to_string();
+    for (open, close) in [("<script", "</script>"), ("<draw", ">"), ("<canvas", "</canvas>")] {
+        while let Some(i) = out.find(open) {
+            let end = out[i..].find(close).map_or(out.len(), |e| i + e + close.len());
+            out.replace_range(i..end, "");
+        }
+    }
+    out
+}
+
+const PAGE: [&str; 17] = ["document", "window", "requestAnimationFrame", "setTimeout", "setInterval", "performance", "eachFrame", "fetch", "gsap", "anime", "d3.select", "jQuery", "getComputedStyle", "addEventListener", "navigator", "console", "import("];
+
+fn paged(src: &str) -> bool {
+    scripts(src).any(|(tag, text)| {
+        let word = |w: &str| text.match_indices(w).any(|(i, _)| !text[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '$') && !text[i + w.len()..].starts_with(|c: char| c.is_alphanumeric() && !w.ends_with('(') || c == '_'));
+        matches!(attr(tag, "type"), Some("module" | "importmap")) || PAGE.iter().any(|w| word(w))
+    })
+}
+
+fn missing(m: &str) -> bool {
+    m.contains("is not defined") && ["document", "window", "self", "navigator", "location", "setTimeout", "setInterval", "clearTimeout", "requestAnimationFrame", "performance", "console", "HTMLElement", "Element", "Node", "SVGElement", "Event", "CustomEvent", "Image", "fetch", "queueMicrotask", "getComputedStyle", "structuredClone", "Intl", "XMLHttpRequest", "gsap"].iter().any(|w| m.contains(&format!("{w} is not defined")) || m.contains(&format!("'{w}'")))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn play(_: &str, _: &std::path::Path) -> Result<String, (String, String)> {
+    Err(("<script>".into(), "this film's scripts build or change elements over time, and the web library can't run those itself. Make the page with `postyframes embed film.html --live`: it runs the scripts first and ships the finished film".into()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn play(src: &str, dir: &std::path::Path) -> Result<String, (String, String)> {
+    use serde_json::Value;
+    let place = |p: &str| { let p = p.to_string(); move |m: String| (p, m) };
+    let start = std::time::Instant::now();
+    let mut js = engine::Js::new(PRELUDE).ok_or_else(|| ("<script>".to_string(), "JavaScript could not start".to_string()))?;
+    js.page(&[("canvas.js", include_str!("canvas.js")), ("page.js", include_str!("page.js"))], dir).map_err(place("<script>"))?;
+    let run = |js: &mut engine::Js, owner: f64, j: &Value| -> Result<(), (String, String)> {
+        let (n, kind) = (j["n"].as_f64().unwrap_or(0.0), j["kind"].as_str().unwrap_or(""));
+        let line = j["line"].as_u64().unwrap_or(1).max(1) as usize;
+        let name = j["src"].as_str().map_or(format!("<script> at line {line}"), |s| format!("<script src=\"{s}\">"));
+        js.allow(10);
+        js.ask("begin", owner, n, None).map_err(place(&name))?;
+        let code = match j["src"].as_str() {
+            Some(file) if file.contains("://") || file.starts_with("//") => return Err((name, "scripts load from files in the film's folder, not from the web. Save the library next to the film".into())),
+            Some(file) if kind != "data" => Some(crate::film::fetch(dir, file).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(place(&name))?),
+            _ => None,
+        };
+        match kind {
+            "draw" => js.allow(20),
+            "importmap" => {
+                let v: Value = serde_json::from_str(j["text"].as_str().unwrap_or("")).map_err(|e| (name.clone(), format!("the import map is not JSON: {e}")))?;
+                v["imports"].as_object().into_iter().flatten().for_each(|(k, f)| js.import(k.clone(), f.as_str().unwrap_or("").trim_start_matches("./").to_string()));
+            }
+            _ => {}
+        }
+        match (kind, code) {
+            ("draw", _) => { js.ask("draw", n, 0.0, None).map_err(place("<draw>"))?; }
+            ("script" | "module", Some(c)) => js.file(&c, j["src"].as_str().unwrap_or("").trim_start_matches("./"), 1, kind == "module").map_err(place(&name))?,
+            ("script" | "module", None) => js.file(j["text"].as_str().unwrap_or(""), "film", line, kind == "module").map_err(place(&name))?,
+            _ => {}
+        }
+        js.ask("end", 0.0, 0.0, None).map_err(place(&name))?;
+        Ok(())
+    };
+    let list = |t: &str| serde_json::from_str::<Value>(t).unwrap_or_default();
+    let head = js.ask("open", 0.0, 0.0, Some(src)).map_err(place("<script>"))?;
+    for j in list(&head).as_array().into_iter().flatten() {
+        run(&mut js, -1.0, j)?;
+    }
+    let plan = list(&js.ask("scenes", 0.0, 0.0, None).map_err(place("<script>"))?);
+    let (fps, total) = (plan["fps"].as_f64().unwrap_or(30.0), plan["total"].as_f64().unwrap_or(0.0));
+    let scenes: Vec<Value> = plan["scenes"].as_array().cloned().unwrap_or_default();
+    let mut next = 0;
+    let wait = |js: &mut engine::Js, until: f64| -> Result<(), (String, String)> {
+        js.allow(10);
+        let at = move |m: String| ("<script>".to_string(), format!("{m} (a timer before {until:.2} s)"));
+        while js.ask("next", until, 0.0, None).map_err(at)? == "1" {
+            js.settle().map_err(at)?;
+        }
+        Ok(())
+    };
+    let frames = (total * fps).ceil() as usize;
+    for f in 0..frames {
+        let t = f as f64 / fps;
+        let mut fresh = false;
+        while let Some(s) = scenes.get(next).filter(|s| s["start"].as_f64().unwrap_or(0.0) <= t + 1e-9) {
+            let from = s["start"].as_f64().unwrap_or(0.0);
+            wait(&mut js, from)?;
+            for j in s["jobs"].as_array().into_iter().flatten() {
+                run(&mut js, next as f64, j)?;
+            }
+            next += 1;
+            fresh = true;
+        }
+        if !fresh && js.ask("idle", 0.0, 0.0, None).map_err(place("<script>"))? == "true" {
+            continue;
+        }
+        wait(&mut js, t)?;
+        let at = move |m: String| ("<script>".to_string(), format!("{m} (while drawing {t:.2} s)"));
+        js.allow(10);
+        js.ask("frame", f as f64, 0.0, None).map_err(at)?;
+        while js.ask("turn", 0.0, 0.0, None).map_err(at)? != "0" {
+            js.settle().map_err(at)?;
+        }
+        js.ask("record", f as f64, 0.0, None).map_err(at)?;
+        if start.elapsed().as_secs() > 180 {
+            return Err(("<script>".into(), format!("the scripts of this film needed more than 180 s up to second {t:.1} of the film. Do less work in each frame")));
+        }
+    }
+    js.allow(20);
+    js.ask("close", 0.0, 0.0, None).map_err(place("<script>"))
+}
+
 pub fn expand(src: &str, dir: &std::path::Path, bad: &mut Vec<(String, String)>) -> String {
     if !src.contains("<script") && !src.contains("<draw") {
         return src.to_string();
     }
-    let Some(mut js) = engine::Js::new(PRELUDE) else {
+    let page = |bad: &mut Vec<(String, String)>| play(src, dir).inspect(|s| if let Some(f) = std::env::var_os("PF_DUMP") { let _ = std::fs::write(f, s); }).unwrap_or_else(|e| {
+        bad.push(e);
+        bare(src)
+    });
+    if paged(src) || std::env::var_os("PF_PAGE").is_some() {
+        return page(bad);
+    }
+    let before = bad.len();
+    let out = write(src, dir, bad);
+    let library = scripts(src).any(|(tag, _)| attr(tag, "src").is_some_and(|f| !f.contains("://") && crate::film::fetch(dir, f).is_ok()));
+    if bad.len() > before && library || bad[before..].iter().any(|b| missing(&b.1)) {
+        bad.truncate(before);
+        return page(bad);
+    }
+    out
+}
+
+#[cfg(target_arch = "wasm32")]
+const NO_PAGE: &str = r#"
+for (const [on, names] of [[typeof Document === "function" && Document.prototype, ["createElement", "createElementNS", "createTextNode", "querySelector", "querySelectorAll", "getElementById"]], [globalThis, ["requestAnimationFrame", "setTimeout", "setInterval"]]])
+  for (const k of on ? names : []) on[k] = () => { throw new Error(`${k} builds or changes elements over time, and the web library can't run that itself. Make the page with: postyframes embed film.html --live`); };
+"#;
+#[cfg(not(target_arch = "wasm32"))]
+const NO_PAGE: &str = "";
+
+fn write(src: &str, dir: &std::path::Path, bad: &mut Vec<(String, String)>) -> String {
+    let Some(mut js) = engine::Js::new(&format!("{PRELUDE}{NO_PAGE}")) else {
         bad.push(("<script>".into(), "this page gives the engine no JavaScript: hand it the pf imports (see the guide) or make the page with `postyframes embed --live`".into()));
         return src.to_string();
     };
     let fps = src.find("<film").and_then(|i| attr(&src[i..i + src[i..].find('>').unwrap_or(0)], "fps")).and_then(|v| v.parse::<f64>().ok()).unwrap_or(30.0);
     let mut out = String::with_capacity(src.len());
     let mut rest = src;
+    let mut drawn_groups = 0;
     loop {
         let s = rest.find("<script");
         let d = rest.find("<draw");
@@ -211,22 +609,17 @@ pub fn expand(src: &str, dir: &std::path::Path, bad: &mut Vec<(String, String)>)
                     Ok(all) => {
                         let kept: String = ["id", "class", "style", "opacity", "transform"].iter().filter_map(|k| attr(tag, k).map(|v| format!(" {k}=\"{v}\""))).collect();
                         out += &format!("<g data-draw=\"{name}\"{kept}>");
-                        let mut k = 0;
+                        let (mut k, mut was) = (0, "-".to_string());
                         while k < all.len() {
                             let mut j = k + 1;
                             while j < all.len() && all[j] == all[k] {
                                 j += 1;
                             }
                             if !all[k].trim().is_empty() {
-                                let mut shown = vec![];
-                                if k > 0 {
-                                    shown.push(format!("fade 0.001s linear {:.5}s both", k as f64 / fps - 0.001));
-                                }
-                                if j < all.len() {
-                                    shown.push(format!("pf-off 0.001s linear {:.5}s forwards", j as f64 / fps - 0.001));
-                                }
-                                let style = if shown.is_empty() { String::new() } else { format!(" style=\"animation: {}\"", shown.join(", ")) };
-                                out += &format!("<g{style}>{}</g>", all[k]);
+                                drawn_groups += 1;
+                                let gone = if j < all.len() { format!("+{j}") } else { "-".into() };
+                                out += &format!("<g data-pf=\"w{drawn_groups} +{k} {gone} {was}\">{}</g>", all[k]);
+                                was = format!("w{drawn_groups}");
                             }
                             k = j;
                         }

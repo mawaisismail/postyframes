@@ -1,4 +1,5 @@
 #![allow(dead_code, unused_imports)]
+mod alive;
 mod artwork;
 mod bodies;
 mod check;
@@ -36,21 +37,29 @@ mod h264 {
     }
 }
 mod icons;
+mod lang;
 mod lottie;
+mod memo;
 mod moves;
+mod note;
 mod parts;
 mod physics;
 mod render;
 mod reuse;
 mod sets;
+mod spot;
+mod marks;
+mod judge;
 mod sound;
 mod style;
 mod lens;
 mod tell;
+mod truth;
 mod things;
 mod scenery;
 mod script;
 mod vector;
+mod voice;
 mod model;
 mod known;
 mod world;

@@ -89,7 +89,7 @@ pub fn decls(body: &str, first: usize) -> Result<Vec<Decl>, (usize, String)> {
     Ok(out)
 }
 
-fn icons(sel: &str) -> String {
+pub fn icons(sel: &str) -> String {
     let mut out = String::new();
     let mut rest = sel;
     while let Some(i) = rest.find("icon") {
@@ -102,7 +102,7 @@ fn icons(sel: &str) -> String {
     out + rest
 }
 
-fn weight(sel: &str) -> (usize, usize, usize) {
+pub fn weight(sel: &str) -> (usize, usize, usize) {
     let ids = sel.matches('#').count();
     let classes = sel.matches(['.', '[']).count() + sel.matches(':').count();
     let tags = sel.split([' ', '>', '+', '~']).filter(|p| p.starts_with(|c: char| c.is_alphabetic())).count();

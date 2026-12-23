@@ -427,6 +427,7 @@ struct Shot {
     path: Option<Course>,
     over: Option<f64>,
     by: f32,
+    drift: Option<f32>,
     keys: Vec<Vec<usize>>,
     lead: Option<String>,
     sets: Vec<Vec<Vec<V3>>>,
@@ -1133,6 +1134,7 @@ pub struct World {
     shadows: bool,
     aa: usize,
     orbit: Option<f64>,
+    drift: Option<(f32, f64)>,
     cell: f32,
     clear: Option<keep::Auto>,
     keep: Option<keep::Keep>,
@@ -2201,9 +2203,15 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[v
         if free[2] - free[0] < 0.1 || free[3] - free[1] < 0.1 {
             return Err("<shot> clear leaves no room for the objects".into());
         }
-        shots.push(Shot { clear: g("clear").is_some(), auto, at: secs("at", 0.0)?, end: long, time: secs("time", 1.2)?.max(0.0), angle: nums(g("angle").unwrap_or("20"), 1, 0.0).map_err(|m| format!("<shot> angle: {m}"))?.remove(0), height: nums(level, 1, 0.0).map_err(|m| format!("<shot> height: {m}. Or use low, eye, high or top"))?.remove(0), free, fill: part("fill", 0.95)?, push: part("push", 1.0)?, still: g("still").is_some(), path: path.map(|p| p.1), over: g("over").map(|_| secs("over", 0.0)).transpose()?, by: part("by", path.map_or(0.0, |p| p.2))?, keys, lead: g("on").and_then(|v| v.split_whitespace().next()).map(|v| format!("#{}", v.trim_start_matches('#'))), sets: vec![] });
+        shots.push(Shot { clear: g("clear").is_some(), auto, at: secs("at", 0.0)?, end: long, time: secs("time", 1.2)?.max(0.0), angle: nums(g("angle").unwrap_or("20"), 1, 0.0).map_err(|m| format!("<shot> angle: {m}"))?.remove(0), height: nums(level, 1, 0.0).map_err(|m| format!("<shot> height: {m}. Or use low, eye, high or top"))?.remove(0), free, fill: part("fill", 0.95)?, push: part("push", 1.0)?, still: g("still").is_some(), path: path.map(|p| p.1), over: g("over").map(|_| secs("over", 0.0)).transpose()?, by: part("by", path.map_or(0.0, |p| p.2))?, keys, lead: g("on").and_then(|v| v.split_whitespace().next()).map(|v| format!("#{}", v.trim_start_matches('#'))), sets: vec![], drift: g("drift").map(|_| part("drift", 0.0)).transpose()? });
     }
     shots.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let slow = e.value().attr("drift").map(|v| v.trim().parse::<f32>().ok().filter(|v| v.abs() <= 40.0).ok_or_else(|| format!("drift=\"{v}\" is how many degrees a second the camera goes on turning, like drift=\"3\", and 0 stands still"))).transpose()?;
+    let ends = shots.len().saturating_sub(1);
+    for (k, s) in shots.iter_mut().enumerate().filter(|(_, s)| s.drift.is_none() && !s.still) {
+        let plain = s.path.is_some() || matches!((&s.angle, &s.height), (Num::Still(_), Num::Still(_)));
+        s.drift = slow.filter(|_| plain).map(|d| if k == ends && k > 0 { d / 2.0 } else { d });
+    }
     let mut set = given(e, &[])?;
     let air = Sky::read(&set)?;
     let mut moods = vec![];
@@ -2238,6 +2246,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[v
         moods,
         shadows: a("shadows") != Some("off"),
         aa: a("aa").map(|v| v.parse::<usize>().ok().filter(|n| (1..=4).contains(n)).ok_or(format!("aa=\"{v}\" is how many samples each pixel takes across and down, 1 to 4, like aa=\"3\" (2 if not given)"))).transpose()?.unwrap_or(2),
+        drift: None,
         orbit: a("orbit").map(|v| v.trim_end_matches('s').parse::<f64>().map_err(|_| format!("orbit=\"{v}\" is the time of one turn, like orbit=\"12s\""))).transpose()?,
         cell: 0.05,
         clear: a("clear").map(|v| cleared(v).ok_or(format!("<world> clear=\"{v}\" is not known. With your own camera write clear=\"words\": the camera then keeps back as far as the words need. A part of the picture, like clear=\"top 30%\", belongs on a <shot>"))).transpose()?,
@@ -2250,6 +2259,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[v
         told: Default::default(),
     };
     made.bulk = made.things.iter().map(|th| th.mesh.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))))).collect();
+    made.drift = slow.filter(|d| *d != 0.0 && made.camera.iter().chain(&made.look).all(|n| matches!(n, Num::Still(_)))).map(|d| (d, long));
     made.plan();
     fall::settle(&mut made, a("gravity"), long)?;
     made.cell = made.grid(long);
@@ -3758,6 +3768,10 @@ impl World {
                     let r = ((eye[0] - look[0]).powi(2) + (eye[2] - look[2]).powi(2)).sqrt();
                     let a0 = (eye[0] - look[0]).atan2(eye[2] - look[2]);
                     eye = [look[0] + r * (a0 + a).sin(), eye[1], look[2] + r * (a0 + a).cos()];
+                } else if let Some((d, long)) = self.drift {
+                    let (s, c) = (d * (long / 2.0 - t) as f32).to_radians().sin_cos();
+                    let (x, z) = (eye[0] - look[0], eye[2] - look[2]);
+                    eye = [look[0] + x * c + z * s, eye[1], look[2] + z * c - x * s];
                 }
                 (eye, look, look)
             }
@@ -3779,7 +3793,7 @@ impl World {
         if let Some(p) = s.path {
             let u = ((t - s.at) / s.over.unwrap_or(end - s.at).max(1e-3)).clamp(0.0, 1.0) as f32;
             let left = (1.0 - u).powf(1.7);
-            angle += 1.2 * (end - t) as f32;
+            angle += s.drift.map_or(1.2, |d| if s.by < 0.0 { -d } else { d }) * (end - t) as f32;
             match p {
                 Course::Approach => (fill, angle) = (fill * (1.0 - 0.24 * left), angle + s.by * left),
                 Course::Orbit | Course::Follow => angle += s.by * left,
@@ -3793,6 +3807,9 @@ impl World {
                 }
                 Course::Handover => (angle, part) = (angle + s.by * left, smooth(0.0, 1.0, u)),
             }
+        }
+        if let Some(d) = s.drift.filter(|_| s.path.is_none()) {
+            angle += d * (end - t) as f32;
         }
         let fill = fill.clamp(0.05, 3.0);
         let mut height = height.clamp(-30.0, 88.0);
@@ -4481,7 +4498,7 @@ pub fn schema() -> serde_json::Value {
         "units": "y is up, things stand on y 0, 1 unit is about one object. pos, turn (degrees), scale: \"x y z\"",
         "formulas": "turn=\"0 {t*40} 0\". Also pos scale opacity sway, mesh size bend wave, light to reach cone beam, light and flame power, model speed, shot angle height, camera look fov sun haze spot stars, joints; no others",
         "world": {"light": "day, golden, studio, soft or night: sets sun to spot; any you give wins", "sun": "x y z it shines from", "sunlight, sky, ground": "colours", "background": "#colour, or sky #above #horizon", "haze": "distance", "stars": "0 to 6", "spot": "pool of light, in units", "camera, look": "x y z, when there is no shot", "orbit": "8s a turn", "fov": "35", "shadows": "off", "aa": "1 to 4, default 2"},
-        "shot": {"on": "ids", "move": "approach orbit rise lower fly-over follow reveal handover", "by": "degrees", "over": "its seconds", "angle": "degrees", "height": "low, eye, high, top or degrees", "clear": "top 30%, left 45%; words finds them (also on world)", "fill": "0.95", "push": "zoom, 1.1", "at": "2s", "time": "seconds, 0 cuts", "still": "stays put"},
+        "shot": {"on": "ids", "move": "approach orbit rise lower fly-over follow reveal handover", "by": "degrees", "over": "its seconds", "angle": "degrees", "height": "low, eye, high, top or degrees", "clear": "top 30%, left 45%; words finds them (also on world)", "fill": "0.95", "push": "zoom, 1.1", "at": "2s", "time": "seconds, 0 cuts", "still": "stays put", "drift": "degrees/s after it"},
         "mood": "<mood at=\"3s\" over=\"4s\" light=\"golden\"/> also takes sun to spot of world",
         "set": "<set name=\"meadow\" colors seed light=\"0 to 1\" wind/> a ready place: start with one. Lists: postyframes sets, sets <name>",
         "thing": "<thing name=\"desk-lamp\" id=\"lamp\" pos turn scale colors=\"#main #second\"/> a ready object. Lists: postyframes things 3d, things 3d <name>",

@@ -26,6 +26,19 @@ pub struct Group {
     pub name: String,
     pub clip: Option<BezPath>,
     pub cuts: Vec<(String, Live, Affine)>,
+    pub on: Option<(f64, f64)>,
+    pub twin: Option<usize>,
+    pub looks: Vec<(f64, Style)>,
+}
+
+impl Group {
+    pub fn here(&self, t: f64) -> bool {
+        self.on.is_none_or(|(a, b)| t >= a - 1e-6 && t < b - 1e-6)
+    }
+
+    pub fn look(&self, t: f64) -> &Style {
+        crate::formula::step(&self.looks, t).unwrap_or(&self.style)
+    }
 }
 
 pub enum Alive {
@@ -96,11 +109,14 @@ pub struct Piece {
     pub opacity: (f64, f64),
     pub groups: Vec<usize>,
     pub level: Option<Level>,
-    pub live: Option<Alive>,
+    pub live: Option<Box<Alive>>,
     pub pen: Option<Live>,
     pub word: Option<(String, f64)>,
     pub dash: Vec<f64>,
     pub even: bool,
+    pub inks: Option<Box<[Vec<(f64, Ink)>; 2]>>,
+    pub slide: Option<Live>,
+    pub under: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -147,10 +163,36 @@ pub struct Drawing {
     pub labels: Vec<(String, f64)>,
     pub lets: Vec<Expr>,
     pub ids: Vec<(String, usize)>,
+    pub named: Vec<(String, std::ops::Range<usize>)>,
+    pub parts: Vec<(String, usize, usize)>,
+    pub letters: Vec<(usize, (u32, u32), Rect)>,
     pub photo: bool,
+    pub lives: Vec<((f64, f64), std::ops::Range<usize>)>,
 }
 
 impl Drawing {
+    pub fn sort(&mut self) {
+        self.lives.clear();
+        for p in &mut self.pieces {
+            p.path = BezPath::from_vec(p.path.elements().to_vec());
+            p.groups.shrink_to_fit();
+        }
+        self.pieces.shrink_to_fit();
+        let mut last = None;
+        for (i, p) in self.pieces.iter().enumerate() {
+            let own = p.groups.iter().copied().find(|g| self.groups[*g].on.is_some());
+            match self.lives.last_mut() {
+                Some(l) if last == Some(own) => l.1.end = i + 1,
+                _ => self.lives.push((own.and_then(|g| self.groups[g].on).unwrap_or((f64::NEG_INFINITY, f64::INFINITY)), i..i + 1)),
+            }
+            last = Some(own);
+        }
+    }
+
+    pub fn now(&self, t: f64) -> impl Iterator<Item = usize> + '_ {
+        self.lives.iter().filter(move |l| t >= l.0.0 - 1e-6 && t < l.0.1 - 1e-6).flat_map(|l| l.1.clone())
+    }
+
     pub fn place(&self, into: Rect, cover: bool) -> Affine {
         if !(self.photo && cover) {
             return fit(self.view, into);
@@ -310,7 +352,7 @@ fn points(v: &str) -> Vec<Point> {
 }
 
 pub fn shape(tag: &str, a: &Attrs) -> Result<BezPath, String> {
-    let n = |k: &str| a.get(k).map_or(Ok(0.0), |v| v.trim_end_matches("px").parse::<f64>().map_err(|_| format!("{k}=\"{v}\" is not a number")));
+    let n = |k: &str| a.get(k).filter(|v| !v.is_empty()).map_or(Ok(0.0), |v| v.trim_end_matches("px").parse::<f64>().map_err(|_| format!("{k}=\"{v}\" is not a number")));
     Ok(match tag {
         "path" => BezPath::from_svg(a.get("d").map_or("", String::as_str)).map_err(|e| format!("the path can't be read: {e}"))?,
         "circle" => Circle::new((n("cx")?, n("cy")?), n("r")?).to_path(0.01),

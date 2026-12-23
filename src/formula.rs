@@ -7,6 +7,33 @@ thread_local! {
     pub static HEARD: RefCell<Option<(f64, Heard)>> = const { RefCell::new(None) };
 }
 
+thread_local! {
+    pub static CLOCK: std::cell::Cell<(f64, f64)> = const { std::cell::Cell::new((30.0, 0.0)) };
+}
+
+pub fn local(frame: &str) -> Option<f64> {
+    let (fps, start) = CLOCK.get();
+    match frame.strip_prefix('+') {
+        Some(f) => f.parse::<f64>().ok().map(|f| f / fps),
+        None => frame.parse::<f64>().ok().map(|f| f / fps - start),
+    }
+}
+
+pub fn step<T>(all: &[(f64, T)], t: f64) -> Option<&T> {
+    all.get(all.partition_point(|s| s.0 <= t + 1e-6).max(1) - 1).map(|s| &s.1)
+}
+
+pub fn steps(v: &str) -> Vec<(f64, Option<String>)> {
+    v.split('|').filter_map(|s| {
+        let (f, v) = s.split_once(' ')?;
+        Some((local(f)?, (v != "~").then(|| v.replace("\\p", "|").replace("\\\\", "\\"))))
+    }).collect()
+}
+
+pub fn tracked(v: &str) -> Option<&str> {
+    v.strip_prefix("{@")?.strip_suffix('}')
+}
+
 const BANDS: [&str; 4] = ["loud", "bass", "mid", "high"];
 
 #[derive(Clone, Debug)]
@@ -273,6 +300,7 @@ impl Reader<'_> {
 enum Bit {
     Text(String),
     Sum(Expr),
+    Steps(Arc<Vec<(f64, Option<String>)>>),
 }
 
 #[derive(Clone, Debug)]
@@ -303,6 +331,11 @@ impl Live {
         let mut moves = false;
         for k in keys {
             let Some(v) = attrs.get(*k) else { continue };
+            if let Some(s) = tracked(v) {
+                out.push((k.to_string(), vec![Bit::Steps(Arc::new(steps(s)))]));
+                moves = true;
+                continue;
+            }
             let mut bits = vec![];
             for (text, sum) in cut(v)? {
                 bits.push(Bit::Text(text));
@@ -316,10 +349,15 @@ impl Live {
         Ok(moves.then_some(Live { attrs: out }))
     }
 
+    pub fn still(attrs: &Attrs, keys: &[&str]) -> Live {
+        Live { attrs: keys.iter().filter_map(|k| attrs.get(*k).map(|v| (k.to_string(), vec![tracked(v).map_or_else(|| Bit::Text(v.clone()), |s| Bit::Steps(Arc::new(steps(s))))]))).collect() }
+    }
+
     pub fn at(&self, n: &Now) -> Attrs {
         self.attrs.iter().map(|(k, b)| (k.clone(), b.iter().map(|b| match b {
             Bit::Text(t) => t.clone(),
             Bit::Sum(e) => says(e.at(n)),
+            Bit::Steps(s) => step(s, n.t).cloned().flatten().unwrap_or_else(|| if matches!(k.as_str(), "stroke-width" | "fill-opacity" | "stroke-opacity" | "opacity") { "1".into() } else { String::new() }),
         }).collect())).collect()
     }
 }

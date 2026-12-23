@@ -803,10 +803,10 @@ fn stood(nodes: &[Node], node: usize, group: Option<usize>, t: f64) -> (Affine, 
         let n = &nodes[*p];
         if let Some(f) = &n.flight {
             let (x, y, turn) = f.spot(t);
-            let c = n.rect.center();
+            let c = n.spot(t).center();
             m = m * Affine::translate((x - c.x, y - c.y)) * if f.turn { Affine::rotate_about(turn.to_radians(), c) } else { Affine::IDENTITY };
         }
-        let q = crate::draw::pose(&n.style, &n.moves, t, n.rect);
+        let q = crate::draw::pose(&n.look(t), &n.moves, t, n.spot(t));
         m *= q.at;
         o *= q.opacity;
     }
@@ -975,7 +975,7 @@ pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Optio
             }
             let high = ask.lands.and_then(|l| l.1).map_or((low + 0.25 * body.size * unit).max(200.0), |v| v * k);
             if !moves {
-                let own = |n: &Node| !n.moves.is_empty() || n.flight.is_some();
+                let own = |n: &Node| !n.moves.is_empty() || n.flight.is_some() || n.acts.is_some();
                 let alive = nodes[node].parents.iter().chain([&node]).any(|p| own(&nodes[*p])) || matches!((&nodes[node].kind, group), (Kind::Drawing(d), Some(g)) if !d.groups[g].moves.is_empty());
                 if alive {
                     let steps = (long * RATE).ceil() as usize + 2;
@@ -1019,7 +1019,7 @@ pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Optio
                     let o = r.origin() + vello_cpu::kurbo::Vec2::new(style.origin.0.of(r.width()), style.origin.1.of(r.height()));
                     let made = frames(p, c, Affine::IDENTITY, o, unit, long);
                     let new = x.spans.len();
-                    x.spans.push(Span { style, moves: vec![made] });
+                    x.spans.push(Span { style, moves: vec![made], looks: vec![] });
                     x.glyphs.iter_mut().filter(|g| g.part == *k).for_each(|g| g.span = new);
                 }
             }

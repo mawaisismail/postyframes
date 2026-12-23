@@ -45,18 +45,17 @@ fn crop(film: &Film, facts: &mut [Fact]) -> Vec<Crop> {
         let letter = x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale;
         let parts = x.glyphs.iter().map(|g| (g.span, if x.split { g.part } else { 0 })).collect::<std::collections::HashSet<_>>().len();
         let past = |l: &Rect, b: &Rect| [b.x0 - l.x0, l.x1 - b.x1, b.y0 - l.y0, l.y1 - b.y1].map(|v| v.max(0.0));
-        let all = f.tight.iter().map(|l| past(l, &open)).fold([0.0f64; 4], |a, b| std::array::from_fn(|k| a[k].max(b[k])));
+        let all = f.ink.iter().map(|l| past(l, &open)).fold([0.0f64; 4], |a, b| std::array::from_fn(|k| a[k].max(b[k])));
         let sides = all[0].max(all[1]) > letter * 0.3;
-        let short = f.tight.iter().any(|l| {
+        let short = f.ink.iter().any(|l| {
             let p = past(l, &open);
             p[2] + p[3] > l.height() * 0.25
         });
-        let worst = |b: &Rect| f.tight.iter().flat_map(|l| past(l, b)).fold(0.0, f64::max);
+        let worst = |b: &Rect| f.ink.iter().flat_map(|l| past(l, b)).fold(0.0, f64::max);
         let by = boxes.iter().max_by(|a, b| worst(&a.1).total_cmp(&worst(&b.1))).map_or(f.node, |b| b.0);
         out.push(Crop { id: (f.scene, f.node), by: (f.scene, by), lost: all, whole: f.ink.len() >= x.glyphs.len().min(parts) && !sides && !short, sides, seen: f.opacity });
         let cut = |all: &[Rect]| -> Vec<Rect> { all.iter().map(|r| r.intersect(open)).filter(|r| r.width() > 1.0 && r.height() > 1.0).collect() };
-        let (ink, tight) = (cut(&f.ink), cut(&f.tight));
-        (facts[i].ink, facts[i].tight) = (ink, tight);
+        facts[i].ink = cut(&f.ink);
     }
     out
 }
@@ -194,13 +193,56 @@ fn luminance(c: [f64; 3]) -> f64 {
     0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
 }
 
+pub struct Read {
+    pub id: Id,
+    pub piece: Option<usize>,
+    pub t: f64,
+    pub ratio: f64,
+    pub need: f64,
+    pub top: [f64; 3],
+    pub back: [f64; 3],
+}
+
+pub struct Whole {
+    pub list: Vec<Problem>,
+    pub moments: Vec<Moment>,
+    pub reads: Vec<Read>,
+}
+
 pub fn check(film: &Film) -> Vec<Problem> {
+    short(whole(film).list)
+}
+
+pub fn short(mut out: Vec<Problem>) -> Vec<Problem> {
+    let mut count: BTreeMap<(String, &str), usize> = BTreeMap::new();
+    let mut more: BTreeMap<(String, &str), usize> = BTreeMap::new();
+    out.sort_by(|a, b| b.error.cmp(&a.error));
+    out.retain(|p| {
+        let k = (p.place.clone(), p.code);
+        let n = count.entry(k.clone()).or_insert(0);
+        *n += 1;
+        if *n > 3 {
+            *more.entry(k).or_insert(0) += 1;
+        }
+        *n <= 3
+    });
+    for ((place, code), n) in more {
+        if let Some(p) = out.iter_mut().rev().find(|p| p.place == place && p.code == code) {
+            p.text += &format!(". And {n} more like this in this scene");
+        }
+    }
+    out.sort_by(|a, b| b.error.cmp(&a.error).then(a.time.map_or(0.0, |t| t.0).total_cmp(&b.time.map_or(0.0, |t| t.0))));
+    out
+}
+
+pub fn whole(film: &Film) -> Whole {
     let all = moments(film);
     let step = 1.0 / film.fps as f64;
     let (w, h) = (film.w as f64, film.h as f64);
     let node = |id: Id| &film.scenes[id.0].nodes[id.1];
     let name = |id: Id| node(id).label.clone();
     let mut out: Vec<Problem> = film.notes.clone();
+    out.extend(crate::judge::check(film));
     let mut hits: BTreeMap<(u8, Id, Id), Seen> = BTreeMap::new();
     let (inside, cuts) = cropped(film, &all);
     out.extend(cuts);
@@ -330,8 +372,8 @@ pub fn check(film: &Film) -> Vec<Problem> {
                     let b = g.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
                     let size = y.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * g.scale;
                     let side = ink.x1.min(b.x1) - ink.x0.max(b.x0);
-                    let low = f.tight.iter().map(|r| r.y1).fold(ink.y0, f64::max);
-                    let high = g.tight.iter().map(|r| r.y0).fold(b.y1, f64::min);
+                    let low = f.ink.iter().map(|r| r.y1).fold(ink.y0, f64::max);
+                    let high = g.ink.iter().map(|r| r.y0).fold(b.y1, f64::min);
                     let gap = if b.center().y > ink.center().y { (high - low).min((b.y0 - ink.y1).max(0.0)) } else { f64::MAX };
                     if side > 0.2 * ink.width().min(b.width()) && gap < letter.min(size) * 0.12 && letter.max(size) > letter.min(size) * 1.2 && letter.min(size) > h.min(w) * 0.05 {
                         hit(8, id, other, m.t, gap.max(0.0));
@@ -339,7 +381,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
                 }
                 let both = match (&f.flat, &g.flat) {
                     (Some(a), Some(b)) if a.0 == b.0 => shared(&a.1, &b.1),
-                    _ => shared(&f.tight, &g.tight),
+                    _ => shared(&f.ink, &g.ink),
                 };
                 if area(both) > 0.0 && id < other {
                     hit(3, id, other, m.t, both.height().min(both.width()));
@@ -468,9 +510,18 @@ pub fn check(film: &Film) -> Vec<Problem> {
         };
         out.push(Problem { error, code, text, place, time });
     }
+    let music = |c: &&crate::sound::Cue| !c.speech && (c.repeat || c.end - c.start > 4.0) && matches!(c.source, crate::sound::Source::File(..));
+    if let Some(c) = film.cues.iter().filter(music).max_by(|a, b| a.end.total_cmp(&b.end)).filter(|c| c.end < film.dur - 1.0) {
+        out.push(Problem { error: false, code: "music-short", text: format!("the music ends at {:.1} s and the film goes on to {:.1} s: {:.1} s without it. Add loop, take a skip that is {:.1} s smaller, or choose a longer piece", c.end, film.dur, film.dur - c.end, film.dur - c.end), place: film.scenes.iter().rfind(|s| s.start <= c.end).map_or(String::new(), |s| s.id.clone()), time: Some((c.end, film.dur)) });
+    }
     for (id, (from, to, size, _, _)) in &shown {
         let place = film.scenes[id.0].id.clone();
         let Kind::Text(x) = &node(*id).kind else { continue };
+        let scene = &film.scenes[id.0];
+        let here: Vec<_> = film.said.iter().filter(|s| s.1 >= scene.start - 0.05 && s.1 < scene.start + scene.dur).cloned().collect();
+        if let Some((start, end)) = crate::sound::span(&here, &x.words).filter(|s| x.words.split_whitespace().count() > 1 && *to > s.0 && *to < s.1 - 0.15) {
+            out.push(Problem { error: false, code: "voice-short", text: format!("{} is gone at {to:.1} s, but the voice says these words from {start:.1} to {end:.1} s. Keep it {:.1} s longer, or say less", node(*id).label, end - to), place: place.clone(), time: Some((*to, end)) });
+        }
         if node(*id).quiet {
             continue;
         }
@@ -799,34 +850,17 @@ pub fn check(film: &Film) -> Vec<Problem> {
             s.3 = t[t.len() / 2];
         }
     });
-    out.extend(contrast(film, &shown, &inked));
-    let mut count: BTreeMap<(String, &str), usize> = BTreeMap::new();
-    let mut more: BTreeMap<(String, &str), usize> = BTreeMap::new();
-    out.sort_by(|a, b| b.error.cmp(&a.error));
-    out.retain(|p| {
-        let k = (p.place.clone(), p.code);
-        let n = count.entry(k.clone()).or_insert(0);
-        *n += 1;
-        if *n > 3 {
-            *more.entry(k).or_insert(0) += 1;
-        }
-        *n <= 3
-    });
-    for ((place, code), n) in more {
-        if let Some(p) = out.iter_mut().rev().find(|p| p.place == place && p.code == code) {
-            p.text += &format!(". And {n} more like this in this scene");
-        }
-    }
+    let (hard, reads) = contrast(film, &shown, &inked);
+    out.extend(hard);
     for pair in film.scenes.windows(2) {
         let (a, b) = (&pair[0], &pair[1]);
         let ground = |s: &crate::film::Scene| s.nodes.first().map(|n| n.style.fills.clone()).unwrap_or_default();
-        let carried = b.nodes.iter().filter_map(|n| n.join.as_ref()).any(|j| a.nodes.iter().any(|n| n.join.as_ref() == Some(j)));
+        let carried = b.nodes.iter().filter_map(|n| n.join.as_ref()).any(|j| a.nodes.iter().any(|n| n.join.as_ref() == Some(j)) || j.starts_with('#'));
         if matches!(b.enter, crate::film::Enter::Cut) && ground(a) != ground(b) && b.dur > 0.5 && !carried {
             out.push(Problem { error: false, code: "hard-cut", text: format!("scene \"{}\" jumps in on a new background with a plain cut. Let it come out of the picture: enter=\"open #thing 0.6s\" (a circle grows from it), or wipe, push or zoom", b.id), place: b.id.clone(), time: Some((b.start, b.start)) });
         }
     }
-    out.sort_by(|a, b| b.error.cmp(&a.error).then(a.time.map_or(0.0, |t| t.0).total_cmp(&b.time.map_or(0.0, |t| t.0))));
-    out
+    Whole { list: out, moments: all, reads }
 }
 
 fn centred(film: &Film, all: &[Moment]) -> Vec<Problem> {
@@ -855,21 +889,43 @@ fn centred(film: &Film, all: &[Moment]) -> Vec<Problem> {
     out
 }
 
-fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inked: &[(Id, usize, f64)]) -> Vec<Problem> {
+fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inked: &[(Id, usize, f64)]) -> (Vec<Problem>, Vec<Read>) {
     let jobs: Vec<_> = shown.iter().filter(|(id, s)| s.3 > 0.0 && !film.scenes[id.0].nodes[id.1].quiet).collect();
     let mut times: BTreeMap<u64, (Vec<Id>, Vec<(Id, usize)>)> = BTreeMap::new();
     jobs.iter().for_each(|(id, s)| times.entry((s.3 * 1000.0) as u64).or_default().0.push(**id));
     inked.iter().for_each(|(id, piece, t)| times.entry((t * 1000.0) as u64).or_default().1.push((*id, *piece)));
     let times: Vec<_> = times.into_iter().collect();
-    times
+    let made: Vec<(Option<Problem>, Option<Read>)> = times
         .par_iter()
         .map_init(
-            || Canvas::new(film),
+            || std::cell::RefCell::new(Canvas::new(film)),
             |c, (ms, (ids, words))| {
                 let t = *ms as f64 / 1000.0;
                 let mut s = shot(film, t);
                 crop(film, &mut s.facts);
-                let px = c.draw(&s.ops, false).to_vec();
+                let bare = crate::draw::fingerprint_bare(&s.plain());
+                let px = std::cell::OnceCell::new();
+                let mean = |kind: u8, ink: &[Rect], spots: &mut dyn Iterator<Item = (f64, f64)>| -> ([f64; 3], f64) {
+                    let mut key = format!("mean {kind} {bare} {} {}", film.w, film.h);
+                    ink.iter().for_each(|r| key += &format!(" {:.3} {:.3} {:.3} {:.3}", r.x0, r.y0, r.x1, r.y1));
+                    let v = crate::memo::numbers(crate::film::hash(key.as_bytes()), || {
+                        let px: &Vec<u8> = px.get_or_init(|| c.borrow_mut().draw(&s.plain(), false).to_vec());
+                        let (mut sum, mut k) = ([0.0; 3], 0.0);
+                        for (x, y) in spots {
+                            if x < 0.0 || y < 0.0 || x >= film.w as f64 || y >= film.h as f64 {
+                                continue;
+                            }
+                            let o = (y as usize * film.w as usize + x as usize) * 4;
+                            if px[o + 3] < 128 {
+                                continue;
+                            }
+                            (0..3).for_each(|j| sum[j] += px[o + j] as f64 / 255.0);
+                            k += 1.0;
+                        }
+                        vec![sum[0], sum[1], sum[2], k]
+                    });
+                    ([v[0], v[1], v[2]], v[3])
+                };
                 let mut out = vec![];
                 for (id, piece) in words {
                     let n = &film.scenes[id.0].nodes[id.1];
@@ -881,7 +937,6 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                         crate::vector::Ink::Current => f.color,
                         _ => continue,
                     };
-                    let (mut sum, mut k) = ([0.0; 3], 0.0);
                     let ring = w.1.inflate(3.0, 3.0);
                     let spots = (0..24).flat_map(|i| {
                         let x = ring.x0 + ring.width() * (i as f64 + 0.5) / 24.0;
@@ -891,17 +946,7 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                         let y = ring.y0 + ring.height() * (i as f64 + 0.5) / 6.0;
                         [(ring.x0, y), (ring.x1, y)]
                     });
-                    for (x, y) in spots.chain(sides) {
-                        if x < 0.0 || y < 0.0 || x >= film.w as f64 || y >= film.h as f64 {
-                            continue;
-                        }
-                        let o = (y as usize * film.w as usize + x as usize) * 4;
-                        if px[o + 3] < 128 {
-                            continue;
-                        }
-                        (0..3).for_each(|j| sum[j] += px[o + j] as f64 / 255.0);
-                        k += 1.0;
-                    }
+                    let (sum, k) = mean(1, &[ring], &mut spots.chain(sides));
                     if k < 20.0 {
                         continue;
                     }
@@ -910,9 +955,11 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                     let (top, under) = (luminance(std::array::from_fn(|j| ink.components[j] as f64 * a + back[j] * (1.0 - a))), luminance(back));
                     let ratio = (top.max(under) + 0.05) / (top.min(under) + 0.05);
                     let need = if w.2 > film.w.min(film.h) as f64 * 0.05 { 3.0 } else { 4.5 };
+                    let said = p.word.as_ref().map_or("", |x| x.0.as_str());
+                    let read = Read { id: *id, piece: Some(*piece), t, ratio, need, top: std::array::from_fn(|j| ink.components[j] as f64), back };
+                    out.push((None, Some(read)));
                     if ratio < need - 0.05 {
-                        let said = p.word.as_ref().map_or("", |x| x.0.as_str());
-                        out.push(Problem { error: ratio < 2.0, code: "contrast", text: format!("\"{said}\" in the drawing is hard to read on its background (contrast {ratio:.1}, needs {need})"), place: film.scenes[id.0].id.clone(), time: Some((t, t)) });
+                        out.push((Some(Problem { error: ratio < 2.0, code: "contrast", text: format!("\"{said}\" in the drawing is hard to read on its background (contrast {ratio:.1}, needs {need})"), place: film.scenes[id.0].id.clone(), time: Some((t, t)) }), None));
                     }
                 }
                 for id in ids {
@@ -924,24 +971,7 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                         Some(Fill::Linear(_, s) | Fill::Radial(.., s)) if n.style.clip_text => s.iter().map(|x| x.1).collect(),
                         _ => vec![f.color],
                     };
-                    let (mut sum, mut k) = ([0.0; 3], 0.0);
-                    for r in &f.ink {
-                        for gy in 0..6 {
-                            for gx in 0..24 {
-                                let x = r.x0 + r.width() * (gx as f64 + 0.5) / 24.0;
-                                let y = r.y0 + r.height() * (gy as f64 + 0.5) / 6.0;
-                                if x < 0.0 || y < 0.0 || x >= film.w as f64 || y >= film.h as f64 {
-                                    continue;
-                                }
-                                let o = (y as usize * film.w as usize + x as usize) * 4;
-                                if px[o + 3] < 128 {
-                                    continue;
-                                }
-                                (0..3).for_each(|j| sum[j] += px[o + j] as f64 / 255.0);
-                                k += 1.0;
-                            }
-                        }
-                    }
+                    let (sum, k) = mean(2, &f.ink, &mut f.ink.iter().flat_map(|r| (0..6).flat_map(move |gy| (0..24).map(move |gx| (r.x0 + r.width() * (gx as f64 + 0.5) / 24.0, r.y0 + r.height() * (gy as f64 + 0.5) / 6.0)))));
                     if k == 0.0 {
                         continue;
                     }
@@ -957,21 +987,28 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                         .fold(0.0, f64::max);
                     let size = x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale;
                     let need = if size > film.w.min(film.h) as f64 * 0.05 { 3.0 } else { 4.5 };
+                    out.push((None, Some(Read { id: *id, piece: None, t, ratio, need, top: std::array::from_fn(|j| f.color.components[j] as f64), back })));
                     if ratio < need - 0.05 {
-                        out.push(Problem {
+                        out.push((Some(Problem {
                             error: ratio < 2.0,
                             code: "contrast",
                             text: format!("{} is hard to read on its background (contrast {ratio:.1}, needs {need})", n.label),
                             place: film.scenes[id.0].id.clone(),
                             time: Some((t, t)),
-                        });
+                        }), None));
                     }
                 }
                 out
             },
         )
         .flatten()
-        .collect()
+        .collect();
+    let (mut list, mut reads) = (vec![], vec![]);
+    for (p, r) in made {
+        list.extend(p);
+        reads.extend(r);
+    }
+    (list, reads)
 }
 
 pub fn diff(a: &Film, b: &Film) -> (Vec<(String, String, f64, f64)>, usize) {

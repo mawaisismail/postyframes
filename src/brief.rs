@@ -43,7 +43,7 @@ fn quoted(s: &str) -> Vec<String> {
     out
 }
 
-fn section(brief: &str, pick: Option<usize>) -> Result<String, String> {
+pub fn section(brief: &str, pick: Option<usize>) -> Result<String, String> {
     let heads: Vec<usize> = brief.match_indices("\n## ").map(|m| m.0 + 1).collect();
     if heads.len() < 2 {
         return Ok(brief.to_string());
@@ -82,11 +82,11 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         for f in &shot.facts {
             let n = &film.scenes[f.scene].nodes[f.node];
             match &n.kind {
-                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => all.push((f.rect.y0, f.rect.x0, plain(&x.words))),
+                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => all.push((f.rect.y0, f.rect.x0, plain(&n.text(t - film.scenes[f.scene].start).unwrap_or(x).words))),
                 Kind::Drawing(d) => {
                     for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5) {
                         if let Some(said) = &d.pieces[w.0].word {
-                            let shown = match &d.pieces[w.0].live {
+                            let shown = match d.pieces[w.0].live.as_deref() {
                                 Some(crate::vector::Alive::Text { words: Some(live), .. }) => {
                                     let local = t - film.scenes[f.scene].start;
                                     let slots = d.slots(local);

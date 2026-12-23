@@ -594,7 +594,7 @@ impl<'a> Part<'a> {
     fn ending(&self) -> Result<String, String> {
         let name = self.get("name").ok_or("needs name=\"...\"")?;
         let own = self.inner.trim();
-        let held = |inner: String, wide: &str| format!("<div {}width: {wide}; display: flex; justify-content: center\"><div style=\"width: 100%; display: flex; justify-content: center; animation: float 2.2s 0.7s ease-in-out infinite alternate\">{inner}</div></div>", self.go("pop 0.6s spring", 0.0));
+        let held = |inner: String, wide: &str| format!("<div {}width: {wide}; display: flex; justify-content: center\"><div style=\"width: 100%; display: flex; justify-content: center; animation: float 2.2s 0.7s ease-in-out infinite alternate\">{inner}</div></div>", if own.contains("join=\"#") { "style=\"".to_string() } else { self.go("pop 0.6s spring", 0.0) });
         let mark = if !own.is_empty() {
             held(own.to_string(), if self.wide { "40%" } else { "50vh; max-width: 100%" })
         } else {
@@ -602,7 +602,7 @@ impl<'a> Part<'a> {
         };
         let rule = format!("<div decorative {}width: 30%; height: 0.2em; border-radius: 0.1em; background: {ACCENT}\"></div>", self.go("stretch 0.5s", 0.45));
         let line = self.get("line").map_or(String::new(), |l| format!("<div fit=\"1\" {}width: 100%; font-family: 'Instrument Serif'; font-style: italic; font-size: 1.45em; text-align: center; line-height: 1.1\">{l}</div>", self.go("rise 0.6s", 0.6)));
-        let words = format!("<div fit=\"3\" {}width: 88%; text-align: center; font-size: 2.5em; font-weight: 800; line-height: 1.04; letter-spacing: -0.025em; text-wrap: balance\">{name}</div>{rule}{line}", self.go("slam 0.5s", -0.2));
+        let words = format!("<div fit=\"3\" {}width: 88%; text-align: center; font-size: 2.5em; font-weight: 800; line-height: 1.04; letter-spacing: -0.025em; text-wrap: balance\">{name}</div>{rule}{line}", if own.contains("join=\"#") { self.go("rise 0.35s", 0.42) } else { self.go("slam 0.5s", -0.2) });
         if self.wide && !own.is_empty() {
             let side = format!("{mark}<div style=\"width: 52%; display: flex; flex-direction: column; align-items: center; gap: 0.8em\">{words}</div>");
             return Ok(self.root("width: 100%; font-size: 6.6fu; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 1.2em", &side));
@@ -790,6 +790,11 @@ pub fn tag_end(s: &str) -> Option<usize> {
     }).map(|x| x.0)
 }
 
+fn traced(h: &str, mark: &str) -> String {
+    let at = h.find('<').and_then(|i| h[i + 1..].find(|c: char| !c.is_ascii_alphanumeric() && c != '-').map(|k| i + 1 + k));
+    at.map_or(h.to_string(), |i| format!("{} data-src=\"{mark}\"{}", &h[..i], &h[i..]))
+}
+
 pub fn expand(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: bool) -> String {
     let mut out = String::with_capacity(src.len() * 2);
     let mut rest = src;
@@ -818,7 +823,7 @@ pub fn expand(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: b
         *n += 1;
         let part = Part { a: attrs(head.trim_end_matches('/')), inner: &inside, n: *n, wide };
         match part.make(name) {
-            Ok(h) => out += &h,
+            Ok(h) => out += &part.a.get("data-src").map_or(h.clone(), |m| traced(&h, m)),
             Err(m) => bad.push((format!("<{name}>"), m)),
         }
         out.push_str(&"\n".repeat(lines));

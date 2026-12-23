@@ -37,6 +37,8 @@ postyframes facts  film.html --at 2.5
 postyframes sheet  film.html -o sheet.png
 postyframes still  film.html --at 2.5 -o look.png
 postyframes diff   old.html film.html
+postyframes state  film.html
+postyframes back   film.html 3 '#lid'
 postyframes render film.html -o film.mp4
 postyframes embed  film.html -o folder
 postyframes embed  film.html --live -o folder
@@ -67,7 +69,7 @@ Most wanted: checks that catch mistakes agents really make, 3D objects and place
 
 ## What it does
 
-- Voice, music and effects. Things can appear on the exact word that is spoken.
+- Voice in seven languages, free music and effects. Things can appear on the exact word that is spoken.
 - Things fly along a path from one element to another and turn with it. Scene changes: push, slide, flip, clock, blinds, flash, blur, glitch, colour split, ripple, whip, dissolve, and a circle that opens out of an element.
 - A camera: push in, go to an element, follow it, shake, with layers at different depths.
 - Frosted glass (`backdrop-filter`) and every CSS blend mode.
@@ -141,7 +143,23 @@ What an agent gets that it would otherwise need pictures or guesswork for:
 
 ## Voice
 
-The built-in voice is Kokoro. It runs on your computer and needs [uv](https://docs.astral.sh/uv/). The first use downloads it, which can take a while. Your own recordings need nothing extra.
+Seven languages, all on your computer: `<film lang="fr">` picks the voice. The first use downloads it, which can take a while. Your own recordings need nothing extra.
+
+| Language | Speaker | Licence, read at its source on 23 December 2026 |
+|---|---|---|
+| English | `af_heart` and five more ([Kokoro](https://huggingface.co/hexgrad/Kokoro-82M)) | Apache 2.0 |
+| French | `estelle` | [CC0](https://huggingface.co/kyutai/tts-voices) |
+| Spanish | `lola` | CC0, [Mozilla Common Voice](https://github.com/kyutai-labs/pocket-tts/issues/166) |
+| Italian | `giovanni` | CC0, Mozilla Common Voice |
+| Dutch | `daan` | CC BY 4.0, [CML-TTS](https://openslr.org/146/) |
+| German | `bill_boerst`, `estelle` (not native speakers) | [CC0](https://huggingface.co/kyutai/tts-voices) |
+| Portuguese | `giovanni`, `lola` (not native speakers) | CC0, Mozilla Common Voice |
+
+All but English use [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai (program MIT, model CC BY 4.0), so a film with them owes one credit line; `check` and `render` print it. English, and the time of each spoken word in the other languages, need [uv](https://docs.astral.sh/uv/).
+
+`postyframes music calm` finds free music (CC0) described in numbers, and `music get <name>` puts it beside the film with its licence.
+
+For a machine without network, run `postyframes fetch voice` (or `fetch voice fr`) and `postyframes fetch music` during setup. `PF_STORE` sets the folder; the default is `~/.postyframes`.
 
 ## On a server
 

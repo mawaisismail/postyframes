@@ -1094,7 +1094,7 @@ dependencies = [
 
 [[package]]
 name = "postyframes"
-version = "0.9.25"
+version = "0.9.26"
 dependencies = [
  "bzip2-rs",
  "earcutr",
@@ -1108,6 +1108,7 @@ dependencies = [
  "rquickjs",
  "scraper",
  "serde_json",
+ "sha2",
  "skrifa",
  "taffy",
  "velato",

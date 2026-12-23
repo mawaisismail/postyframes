@@ -22,6 +22,7 @@ pub struct Thing {
     pub full: Rect,
     pub seen: Rect,
     ink: Vec<Rect>,
+    base: Vec<f64>,
     pub shown: f64,
     pub size: f64,
     tint: Option<[f64; 3]>,
@@ -97,11 +98,12 @@ fn sorted(film: &Film, shot: &Shot) -> Vec<Thing> {
     let mut out = vec![];
     for f in &shot.facts {
         let n = &film.scenes[f.scene].nodes[f.node];
-        let base = Thing { key: (f.scene, f.node, 0, 0), name: n.label.clone(), said: String::new(), sort: Sort::Flat, named: n.label.contains('#'), full: f.rect, seen: cutout(f.rect, frame), ink: vec![], shown: f.opacity, size: 0.0, tint: None, calm: n.quiet };
+        let base = Thing { key: (f.scene, f.node, 0, 0), name: n.label.clone(), said: String::new(), sort: Sort::Flat, named: n.label.contains('#'), full: f.rect, seen: cutout(f.rect, frame), ink: vec![], base: vec![], shown: f.opacity, size: 0.0, tint: None, calm: n.quiet };
         match &n.kind {
             Kind::Text(x) => {
-                let Some(all) = f.ink.iter().copied().reduce(|a, b| a.union(b)) else { continue };
-                out.push(Thing { said: x.words.split_whitespace().collect::<Vec<_>>().join(" "), sort: Sort::Words, full: all, seen: cutout(all, frame), ink: f.ink.clone(), size: x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale, tint: (!n.style.clip_text).then(|| plain(f.color.components)), ..base });
+                let ink = f.ink.clone();
+                let Some(all) = ink.iter().copied().reduce(|a, b| a.union(b)) else { continue };
+                out.push(Thing { said: x.words.split_whitespace().collect::<Vec<_>>().join(" "), sort: Sort::Words, full: all, seen: cutout(all, frame), ink, base: rows(&f.base), size: x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale, tint: (!n.style.clip_text).then(|| plain(f.color.components)), ..base });
             }
             Kind::Drawing(d) => {
                 for (i, r, size, seen, _) in &f.words {
@@ -468,7 +470,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     for m in &list {
         let now = shot(film, m.t);
         let things = sorted(film, &now);
-        let bare = render::over_grey(canvas.draw(&now.ops, false).to_vec());
+        let bare = render::over_grey(canvas.draw(&now.plain(), false).to_vec());
         let full = picture(film, &mut canvas, m.t)?;
         let size = (film.w as usize, film.h as usize);
         let (t0, t1) = ((m.t - step).max(0.0), (m.t + step).min(film.dur - 0.001));
@@ -498,7 +500,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
             let cut: Vec<(f64, &str)> = [(-c.x0, "left"), (c.x1 - w, "right"), (-c.y0, "top"), (c.y1 - h, "bottom")].into_iter().filter(|p| p.0 > 1.0).collect();
             let mut say = vec![if area(x.seen) < 1.0 { "out of the picture".to_string() } else { format!("x {:.0} y {:.0}, {:.0}×{:.0}, {}", c.x0, c.y0, c.width(), c.height(), if part < 0.01 { "under 1%".into() } else { format!("{:.0}%", part * 100.0) }) }];
             if x.sort == Sort::Words {
-                say.push(format!("letters {:.0} px", x.size));
+                say.push(format!("letters {:.0} px{}", x.size, on_lines(&x.base)));
                 if x.size < side * 0.035 {
                     fix(&x.name, 0, m.t, side * 0.035 - x.size, format!("letters are {:.0} px, too small on a phone: font-size {:.0}px or more", x.size, (side * 0.04).ceil()));
                 }
@@ -607,6 +609,9 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
         if !gone.is_empty() {
             out += &format!("  gone: {}\n", gone.iter().take(8).cloned().collect::<Vec<_>>().join(", "));
         }
+        for m in crate::judge::facts(film, m.t).into_iter().filter(|m| !m.contains(": not on screen now")) {
+            out += &format!("  {m}\n");
+        }
         if !calm.is_empty() {
             out += &format!("  not changed: {}\n", calm.join(", "));
         }
@@ -634,7 +639,7 @@ fn safe(s: &str) -> String {
     s.chars().map(|c| match c { '&' => "&amp;".into(), '<' => "&lt;".into(), '>' => "&gt;".into(), '"' => "&quot;".into(), '{' => "&#123;".into(), '}' => "&#125;".into(), c => c.to_string() }).collect()
 }
 
-fn overlay(page: &mut RgbaImage, body: &str) -> Result<(), String> {
+pub fn overlay(page: &mut RgbaImage, body: &str) -> Result<(), String> {
     let (w, h) = (page.width().next_multiple_of(2).clamp(64, 4096), page.height().next_multiple_of(2).clamp(64, 4096));
     let src = format!("<film width=\"{w}\" height=\"{h}\" fps=\"10\"><style>film {{ background: transparent; font-family: Inter; color: #ffffff }} p, svg {{ position: absolute; margin: 0px }}</style><scene duration=\"1s\" style=\"padding: 0px\">{body}</scene></film>");
     let (film, bad) = film::read(&src, Path::new("labels.html"))?;
@@ -796,6 +801,56 @@ fn asked(things: &[Thing], who: &str) -> Vec<Thing> {
     ways.iter().map(|w| things.iter().filter(|x| w(x)).cloned().collect::<Vec<_>>()).find(|l| !l.is_empty()).unwrap_or_default()
 }
 
+pub fn rows(base: &[f64]) -> Vec<f64> {
+    let mut out: Vec<f64> = vec![];
+    for y in base.iter().map(|b| b.round()) {
+        if !out.iter().any(|o| (o - y).abs() < 3.0) {
+            out.push(y);
+        }
+    }
+    out.sort_by(f64::total_cmp);
+    out
+}
+
+fn on_lines(base: &[f64]) -> String {
+    match base.len() {
+        0 => String::new(),
+        1 => format!(" on baseline y {:.0}", base[0]),
+        n => format!(" on baselines y {}{}", base.iter().take(5).map(|y| format!("{y:.0}")).collect::<Vec<_>>().join(", "), if n > 5 { " …" } else { "" }),
+    }
+}
+
+pub fn baselines(base: &[f64]) -> String {
+    on_lines(&rows(base))
+}
+
+fn called(film: &Film, t: f64, who: &str) -> Vec<Thing> {
+    let things = at(film, t);
+    let whole = asked(&things, who);
+    let flat = |s: &str| s.trim().trim_matches('"').split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    if who.starts_with('#') || whole.iter().any(|x| x.said.is_empty() || flat(&x.said) == flat(who)) {
+        return whole;
+    }
+    let k = scene(film, t);
+    let phrase = who.trim().trim_matches('"').trim_matches('\'');
+    let wants = crate::spot::word(film, k, phrase);
+    if wants.is_empty() {
+        return whole;
+    }
+    let now = draw::shot(film, t);
+    let first = now.facts.iter().position(|f| f.scene == k).unwrap_or(0);
+    let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
+    let out: Vec<Thing> = wants.iter().filter_map(|w| {
+        let s = crate::spot::find(film, k, &now, (first, 0), std::slice::from_ref(w))?;
+        let near = things.iter().find(|x| x.key.0 == k && x.key.1 == w.node() && x.sort == Sort::Words)?;
+        let ink: Vec<Rect> = s.lines.iter().map(|l| s.frame(l.ink)).collect();
+        let full = s.shown();
+        let base = s.lines.iter().filter_map(|l| l.base.map(|b| s.out(Point::new(l.ink.center().x, b)).y.round())).collect();
+        Some(Thing { name: format!("\"{phrase}\""), said: phrase.to_string(), full, seen: cutout(full, frame), ink, base, shown: s.alpha, ..near.clone() })
+    }).collect();
+    if out.is_empty() { whole } else { out }
+}
+
 fn single(all: Vec<Thing>) -> Option<Thing> {
     all.into_iter().filter(|x| x.shown > 0.02 && area(x.seen) > 1.0).max_by(|a, b| (area(a.seen) * a.shown).total_cmp(&(area(b.seen) * b.shown)))
 }
@@ -815,13 +870,13 @@ fn known(film: &Film) -> String {
 
 fn best(film: &Film, who: &str) -> Option<f64> {
     let n = (film.dur / 0.1).ceil() as usize;
-    (0..n).map(|k| k as f64 * 0.1).filter_map(|t| single(asked(&at(film, t), who)).map(|x| (t, (x.share() * x.shown * 20.0).round(), area(x.seen)))).max_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)).then(b.0.total_cmp(&a.0))).map(|x| x.0)
+    (0..n).map(|k| k as f64 * 0.1).filter_map(|t| single(called(film, t, who)).map(|x| (t, (x.share() * x.shown * 20.0).round(), area(x.seen)))).max_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)).then(b.0.total_cmp(&a.0))).map(|x| x.0)
 }
 
 pub fn close(film: &Film, who: &str, t: Option<f64>) -> Result<(RgbaImage, String), String> {
     let top = best(film, who).ok_or_else(|| format!("nothing called {who} is ever on screen. There is: {}", known(film)))?;
     let t = t.unwrap_or(top).min(film.dur - 0.001);
-    let x = single(asked(&at(film, t), who)).ok_or_else(|| format!("{who} is not in the picture at {t:.2} s. It is seen best at {top:.1} s"))?;
+    let x = single(called(film, t, who)).ok_or_else(|| format!("{who} is not in the picture at {t:.2} s. It is seen best at {top:.1} s"))?;
     let (w, h) = (film.w as f64, film.h as f64);
     let r = x.seen;
     let room = (r.width().max(r.height()) * 0.12).max(24.0);
@@ -835,7 +890,7 @@ pub fn close(film: &Film, who: &str, t: Option<f64>) -> Result<(RgbaImage, Strin
     let long = crop.width().max(crop.height()) as f64;
     let k = if long > 1100.0 { 1100.0 / long } else { (900.0 / long).floor().clamp(1.0, 3.0) };
     let out = if k == 1.0 { crop } else { imageops::resize(&crop, (crop.width() as f64 * k).round() as u32, (crop.height() as f64 * k).round() as u32, imageops::FilterType::CatmullRom) };
-    let letters = if x.size > 0.0 { format!("letters {:.0} px, ", x.size) } else { String::new() };
+    let letters = if x.size > 0.0 { format!("letters {:.0} px{}, ", x.size, on_lines(&x.base)) } else { String::new() };
     let cut = if x.share() < 0.98 { format!(", {:.0}% of it is inside the frame", x.share() * 100.0) } else { String::new() };
     Ok((out, format!("{t:.2}s  {}  x {:.0} y {:.0}, {:.0}×{:.0} px, {letters}{:.1}% of the frame{cut}. Shown {}", x.name, x.full.x0, x.full.y0, x.full.width(), x.full.height(), x.part(film) * 100.0, if k == 1.0 { "at full size".into() } else { format!("×{k:.2}") })))
 }
@@ -856,7 +911,7 @@ fn tracks(film: &Film, a: f64, b: f64, on: Option<&str>) -> Vec<Track> {
         let t = (a + k as f64 * step).min(film.dur - 0.001);
         let list = at(film, t);
         solids |= list.iter().any(|x| x.sort == Sort::Solid && x.named);
-        let list = on.map_or(list.clone(), |o| asked(&list, o));
+        let list = on.map_or(list, |o| called(film, t, o));
         for x in list.into_iter().filter(|x| x.shown > 0.15 && x.share() > 0.02 && !x.calm) {
             let e = all.entry(x.key).or_insert_with(|| (x.clone(), vec![]));
             let c = e.1.last().map_or(x.full.center(), |p: &(f64, Point, Rect)| p.1 + slide(e.0.full, x.full));

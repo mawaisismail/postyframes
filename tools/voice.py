@@ -4,22 +4,45 @@
 # [tool.uv]
 # exclude-newer = "2026-12-01T00:00:00Z"
 # ///
-import glob, json, os, re, sys
+import json, os, re, sys
 
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
-job = json.load(sys.stdin)
-home = os.environ.get("HF_HUB_CACHE") or os.path.join(os.environ.get("HF_HOME") or os.path.expanduser("~/.cache/huggingface"), "hub")
-for kept in glob.glob(os.path.join(home, "models--hexgrad--Kokoro-82M", "snapshots", "*")):
-    if all(os.path.exists(os.path.join(kept, f)) for f in ("config.json", "kokoro-v1_0.pth", f"voices/{job['speaker']}.pt")):
-        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+answer = os.fdopen(os.dup(1), "w", encoding="utf-8")
+os.dup2(2, 1)
 import numpy as np
 import soundfile as sf
-from kokoro import KPipeline
+from huggingface_hub import hf_hub_download
+from kokoro import KModel, KPipeline
 
-pipe = KPipeline(lang_code="b" if job["speaker"].startswith("b") else "a", repo_id="hexgrad/Kokoro-82M")
-for item in job["lines"]:
+HOME = "hexgrad/Kokoro-82M"
+KNOWN = "f3ff3571791e39611d31c381e3a41a3af07b4987"
+kept = {}
+
+
+def piece(name):
+    try:
+        return hf_hub_download(HOME, name, revision=KNOWN, local_files_only=True)
+    except Exception:
+        return hf_hub_download(HOME, name, revision=KNOWN)
+
+
+def pipe_of(speaker):
+    accent = "b" if speaker.startswith("b") else "a"
+    if "model" not in kept:
+        kept["model"] = KModel(repo_id=HOME, config=piece("config.json"), model=piece("kokoro-v1_0.pth")).eval()
+    if accent not in kept:
+        kept[accent] = KPipeline(lang_code=accent, repo_id=HOME, model=kept["model"])
+    return kept[accent]
+
+
+def work(job):
+    if "get" in job:
+        for speaker in job["get"]:
+            piece(f"voices/{speaker}.pt")
+            pipe_of(speaker)
+        return
     parts, words, at = [], [], 0.0
-    for r in pipe(item["text"], voice=job["speaker"], speed=item.get("speed", 1.0)):
+    for r in pipe_of(job["speaker"])(job["text"], voice=piece(f"voices/{job['speaker']}.pt"), speed=job.get("speed", 1.0)):
         a = r.audio.numpy()
         for t in r.tokens or []:
             if t.start_ts is not None and re.search(r"\w", t.text):
@@ -27,6 +50,16 @@ for item in job["lines"]:
         parts.append(a)
         at += len(a) / 24000
     if not parts:
-        sys.exit("the voice had nothing to say")
-    sf.write(item["wav"], np.concatenate(parts), 24000)
-    json.dump({"words": words, "length": at}, open(item["json"], "w"))
+        raise ValueError("the voice had nothing to say")
+    sf.write(job["wav"], np.concatenate(parts), 24000)
+    with open(job["json"], "w", encoding="utf-8") as f:
+        json.dump({"words": words, "length": at}, f, ensure_ascii=False)
+
+
+for line in sys.stdin:
+    try:
+        work(json.loads(line))
+        said = {"ok": True}
+    except Exception as e:
+        said = {"error": str(e) or type(e).__name__}
+    print(json.dumps(said), file=answer, flush=True)

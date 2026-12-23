@@ -88,16 +88,9 @@ fn ffmpeg(args: &[&str]) -> Command {
     c
 }
 
-pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, String> {
-    fs::create_dir_all(cache).map_err(|e| format!("can't use {}: {e}", cache.display()))?;
-    let kind = out.extension().map_or(String::new(), |e| e.to_string_lossy().to_ascii_lowercase());
-    let kind = match kind.as_str() {
-        "mp4" | "webm" | "mov" => kind.as_str(),
-        _ => return Err(format!("{} must end in .mp4, or in .webm or .mov for a see-through video", out.display())),
-    };
-    if film.clear && kind == "mp4" {
-        return Err("this film has a see-through background, and .mp4 can't hold that. Use -o film.webm for the web, or -o film.mov for video editors".into());
-    }
+pub type Seconds = (Vec<(usize, usize)>, Vec<(Vec<(u64, usize)>, std::path::PathBuf)>);
+
+pub fn coder(kind: &str) -> Result<(Option<std::path::PathBuf>, &str), String> {
     let asked = std::env::var("PF_ENCODER").is_ok_and(|v| v == "openh264");
     let own = kind == "mp4" && (asked || Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_err());
     let own = match (own, crate::h264::ready()) {
@@ -108,11 +101,15 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         (true, None) => return Err("ffmpeg was not found. Install it, or run `postyframes codec get` once: it downloads Cisco's OpenH264 encoder (about 0.5 MB) and `render` then writes a silent .mp4 without ffmpeg".into()),
     };
     let saved = if own.is_some() { "264" } else { kind };
+    Ok((own, saved))
+}
+
+pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
     let fps = film.fps as usize;
     let total = (film.dur * film.fps as f64).round() as usize;
     let open = SHUTTER / film.fps as f64;
     let pieces: Vec<(usize, usize)> = (0..total).step_by(fps).map(|a| (a, (a + fps).min(total))).collect();
-    let plan: Vec<(Vec<(u64, usize)>, std::path::PathBuf)> = pieces
+    let plan = pieces
         .par_iter()
         .map(|&(a, b)| {
             let mut h = DefaultHasher::new();
@@ -131,6 +128,24 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
             (frames, cache.join(format!("{:016x}.{saved}", h.finish())))
         })
         .collect();
+    (pieces, plan)
+}
+
+pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, String> {
+    fs::create_dir_all(cache).map_err(|e| format!("can't use {}: {e}", cache.display()))?;
+    let kind = out.extension().map_or(String::new(), |e| e.to_string_lossy().to_ascii_lowercase());
+    let kind = match kind.as_str() {
+        "mp4" | "webm" | "mov" => kind.as_str(),
+        _ => return Err(format!("{} must end in .mp4, or in .webm or .mov for a see-through video", out.display())),
+    };
+    if film.clear && kind == "mp4" {
+        return Err("this film has a see-through background, and .mp4 can't hold that. Use -o film.webm for the web, or -o film.mov for video editors".into());
+    }
+    let (own, saved) = coder(kind)?;
+    let fps = film.fps as usize;
+    let total = (film.dur * film.fps as f64).round() as usize;
+    let open = SHUTTER / film.fps as f64;
+    let (pieces, plan) = plan(film, cache, set, saved);
     let (made, drawn) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let spare: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(vec![]);
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());

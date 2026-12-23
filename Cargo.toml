@@ -1,6 +1,6 @@
 [package]
 name = "postyframes"
-version = "0.9.25"
+version = "0.9.26"
 edition = "2024"
 description = "A video engine that AI agents can question. Web style code in, film facts and video out. By Inposty."
 license = "Apache-2.0"
@@ -18,7 +18,7 @@ path = "src/main.rs"
 
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
-parley = "0.14"
+parley = { version = "0.14", features = ["complex-scripts"] }
 rayon = "1.12.0"
 scraper = "0.29"
 serde_json = "1.0.157"
@@ -30,6 +30,7 @@ vello_cpu = "0.5"
 ego-tree = "0.11.1"
 earcutr = "0.5.0"
 gltf = { version = "1.4", default-features = false, features = ["import", "utils", "names"] }
+sha2 = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

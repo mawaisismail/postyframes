@@ -1,6 +1,7 @@
 use crate::{
     formula::{self, Live, Names, Now},
     sound::{self, Cue, EFFECTS, Source, Speech},
+    voice,
     css::{self, Decl, Sheet},
     clip::{self, Clip, Wish},
     vector::{self, Attrs, Drawing, Group, Ink, Pen, Piece},
@@ -55,7 +56,8 @@ pub struct Move {
 
 #[derive(Clone)]
 pub struct Glyphs {
-    pub foot: f64,
+    pub fade: f32,
+    pub ink: Rect,
     pub font: FontData,
     pub tag: u64,
     pub size: f32,
@@ -68,11 +70,128 @@ pub struct Glyphs {
     pub part: usize,
     pub underline: Option<Rect>,
     pub struck: Option<Rect>,
+    pub row: usize,
+    pub at: Arc<[(u32, u32)]>,
+    pub long: u32,
+    pub said: u32,
 }
 
 pub struct Span {
     pub style: Style,
     pub moves: Vec<Move>,
+    pub looks: Vec<(f64, Style)>,
+}
+
+#[derive(Default)]
+pub struct Acts {
+    pub from: f64,
+    pub to: f64,
+    pub beat: f64,
+    pub looks: Vec<(f64, Style)>,
+    pub spots: Vec<(f64, Rect)>,
+    pub texts: Vec<(f64, Text)>,
+}
+
+fn between<T>(all: &[(f64, T)], t: f64, beat: f64, far: impl Fn(&T, &T) -> f64) -> Option<(usize, f64)> {
+    let i = all.partition_point(|s| s.0 <= t + 1e-6).max(1) - 1;
+    let k = (t - all.get(i)?.0) / beat;
+    let near = |i: usize| all.get(i + 1).is_some_and(|n| n.0 - all[i].0 < beat * 1.5);
+    if !(0.001..1.0).contains(&k) || !near(i) {
+        return Some((i, 0.0));
+    }
+    let long = far(&all[i].1, &all[i + 1].1);
+    let steady = i > 0 && near(i - 1) && far(&all[i - 1].1, &all[i].1) * 3.0 + 1.0 >= long || near(i + 1) && far(&all[i + 1].1, &all[i + 2].1) * 3.0 + 1.0 >= long;
+    Some((i, if steady { k } else { 0.0 }))
+}
+
+fn apart(a: &Style, b: &Style) -> f64 {
+    if a.tf.len() != b.tf.len() {
+        return f64::INFINITY;
+    }
+    a.tf.iter().zip(&b.tf).map(|(a, b)| match (*a, *b) {
+        (Tf::Move(style::Len::Px(a), style::Len::Px(b)), Tf::Move(style::Len::Px(c), style::Len::Px(d))) => (a - c).hypot(b - d),
+        (Tf::Scale(a, b), Tf::Scale(c, d)) => 100.0 * (a - c).abs().max((b - d).abs()),
+        (Tf::Rotate(a), Tf::Rotate(b)) => (a - b).abs(),
+        _ => f64::INFINITY,
+    }).fold(100.0 * (a.opacity - b.opacity).abs(), f64::max)
+}
+
+impl Node {
+    pub fn here(&self, t: f64) -> bool {
+        self.acts.as_ref().is_none_or(|k| t >= k.from - 1e-6 && t < k.to - 1e-6)
+    }
+
+    pub fn look(&self, t: f64) -> std::borrow::Cow<'_, Style> {
+        use std::borrow::Cow;
+        let Some((k, (i, p))) = self.acts.as_ref().and_then(|k| between(&k.looks, t, k.beat, apart).map(|x| (k, x))) else { return Cow::Borrowed(&self.style) };
+        let now = &k.looks[i].1;
+        if p <= 0.0 {
+            return Cow::Borrowed(now);
+        }
+        let next = &k.looks[i + 1].1;
+        let mix = |a: f64, b: f64| a + (b - a) * p;
+        let px = |a: style::Len, b: style::Len| match (a, b) {
+            (style::Len::Px(a), style::Len::Px(b)) => style::Len::Px(mix(a, b)),
+            _ => a,
+        };
+        let mut out = now.clone();
+        out.opacity = mix(now.opacity, next.opacity);
+        out.tf = now.tf.iter().zip(&next.tf).map(|(a, b)| match (*a, *b) {
+            (Tf::Move(a, b), Tf::Move(c, d)) => Tf::Move(px(a, c), px(b, d)),
+            (Tf::Scale(a, b), Tf::Scale(c, d)) => Tf::Scale(mix(a, c), mix(b, d)),
+            (Tf::Rotate(a), Tf::Rotate(b)) => Tf::Rotate(mix(a, b)),
+            (a, _) => a,
+        }).collect();
+        Cow::Owned(out)
+    }
+
+    pub fn spot(&self, t: f64) -> Rect {
+        let far = |a: &Rect, b: &Rect| (a.x0 - b.x0).abs().max((a.y0 - b.y0).abs()).max((a.x1 - b.x1).abs()).max((a.y1 - b.y1).abs());
+        let Some((k, (i, p))) = self.acts.as_ref().and_then(|k| between(&k.spots, t, k.beat, far).map(|x| (k, x))) else { return self.rect };
+        let a = k.spots[i].1;
+        if p <= 0.0 || !k.texts.is_empty() {
+            return a;
+        }
+        let b = k.spots[i + 1].1;
+        let mix = |a: f64, b: f64| a + (b - a) * p;
+        Rect::new(mix(a.x0, b.x0), mix(a.y0, b.y0), mix(a.x1, b.x1), mix(a.y1, b.y1))
+    }
+
+    pub fn title(&self, t: f64) -> std::borrow::Cow<'_, str> {
+        let many = self.acts.as_ref().is_some_and(|k| !k.texts.is_empty());
+        match (self.text(t).filter(|_| many), self.label.find(" \"")) {
+            (Some(x), Some(i)) => format!("{} \"{}\"", &self.label[..i], short(&x.words)).into(),
+            _ => self.label.as_str().into(),
+        }
+    }
+
+    pub fn texts(&self) -> impl Iterator<Item = &Text> {
+        let first = if let Kind::Text(x) = &self.kind { Some(x) } else { None };
+        first.into_iter().chain(self.acts.iter().flat_map(|k| k.texts.iter().map(|x| &x.1)))
+    }
+
+    pub fn text(&self, t: f64) -> Option<&Text> {
+        let Kind::Text(x) = &self.kind else { return None };
+        Some(self.acts.as_ref().and_then(|k| formula::step(&k.texts, t)).unwrap_or(x))
+    }
+}
+
+enum Change {
+    Lay(taffy::Style),
+    Words(Draft, Style),
+}
+
+struct Life {
+    id: String,
+    born: Option<f64>,
+    gone: Option<f64>,
+    was: Option<String>,
+}
+
+fn life(e: ElementRef) -> Option<Life> {
+    let v: Vec<&str> = e.value().attr("data-pf")?.split(' ').collect();
+    let [id, born, gone, was] = v[..] else { return None };
+    Some(Life { id: id.into(), born: formula::local(born), gone: formula::local(gone), was: (was != "-").then(|| was.into()) })
 }
 
 pub struct Count {
@@ -82,6 +201,7 @@ pub struct Count {
 
 pub struct Text {
     pub words: String,
+    pub lines: Vec<std::ops::Range<usize>>,
     pub glyphs: Vec<Glyphs>,
     pub spans: Vec<Span>,
     pub stagger: Vec<f64>,
@@ -119,6 +239,8 @@ pub struct Node {
     pub hand: Vec<story::Leg>,
     pub since: f64,
     pub board: bool,
+    pub acts: Option<Box<Acts>>,
+    pub page: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -200,6 +322,7 @@ pub struct Scene {
     pub way: (f64, f64),
     pub spot: Option<(f64, f64)>,
     pub tint: Option<Color>,
+    pub marks: Vec<crate::marks::Mark>,
     pub named: Vec<(String, usize)>,
     pub canvas: Option<Rect>,
     pub story: Vec<story::Told>,
@@ -220,6 +343,7 @@ pub struct Film {
     pub clear: bool,
     pub notes: Vec<Problem>,
     pub falls: Vec<(usize, crate::physics::Told)>,
+    pub credits: Vec<String>,
 }
 
 const PACKED: [&[u8]; 5] = [
@@ -230,7 +354,7 @@ const PACKED: [&[u8]; 5] = [
     include_bytes!("../assets/fonts/JetBrainsMono.ttf"),
 ];
 
-const SILENT: [&str; 6] = ["style", "voice", "audio", "sound", "camera", "story"];
+const SILENT: [&str; 7] = ["style", "voice", "audio", "sound", "camera", "story", crate::marks::TAG];
 const INLINE: [&str; 12] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small"];
 const BLOCK: [&str; 26] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video"];
 
@@ -249,38 +373,48 @@ fn defaults(tag: &str) -> &'static str {
     }
 }
 
-struct Fonts {
+pub struct Fonts {
     cx: FontContext,
     lx: LayoutContext<[u32; 2]>,
     tags: HashMap<u64, u64>,
     known: HashMap<String, bool>,
+    rows: Vec<std::ops::Range<usize>>,
+    rtl: bool,
+    lang: Option<parley::Language>,
 }
 
-struct Loader<'a> {
+pub struct Loader<'a> {
     dir: &'a Path,
-    w: f64,
-    h: f64,
+    pub w: f64,
+    pub h: f64,
     fps: u32,
     sheet: Sheet,
     fonts: Fonts,
     problems: Vec<Problem>,
+    credits: Vec<String>,
     tree: TaffyTree<usize>,
-    nodes: Vec<Node>,
+    pub nodes: Vec<Node>,
     ids: Vec<taffy::NodeId>,
     texts: HashMap<usize, Draft>,
     images: HashMap<PathBuf, Option<(Arc<Pixmap>, u64)>>,
     total: f64,
-    said: Vec<(String, f64, f64)>,
+    pub said: Vec<(String, f64, f64)>,
     names: Names,
     scene: (f64, f64),
     cues: Vec<Cue>,
-    named: Vec<(String, usize)>,
+    pub named: Vec<(String, usize)>,
+    pub wrapped: Vec<(String, usize, String)>,
+    pub later: Vec<(String, usize, crate::marks::When)>,
+    letters: Vec<((u32, u32), Rect)>,
     before: Vec<(String, Rect)>,
     flights: Vec<(usize, String, f64, [Option<String>; 3], bool, bool)>,
     auto: (bool, f64),
     wishes: Vec<crate::physics::Wish>,
     falls: Vec<(usize, crate::physics::Told)>,
     count: usize,
+    worn: Option<String>,
+    changes: Vec<(f64, usize, Change)>,
+    past: HashMap<String, (usize, f64, String)>,
     gone: std::collections::HashSet<ego_tree::NodeId>,
     sizes: HashMap<ego_tree::NodeId, (f32, f32)>,
     ghost: bool,
@@ -297,16 +431,38 @@ struct Draft {
     fit: usize,
 }
 
-fn attr_seconds(e: ElementRef, name: &str) -> Result<Option<f64>, String> {
+impl Draft {
+    fn copy(&self) -> Draft {
+        Draft { text: self.text.clone(), runs: self.runs.clone(), spans: self.spans.iter().map(Span::copy).collect(), stagger: self.stagger.clone(), split: self.split, count: self.count.clone(), fit: self.fit }
+    }
+}
+
+impl Span {
+    fn copy(&self) -> Span {
+        Span { style: self.style.clone(), moves: self.moves.clone(), looks: self.looks.clone() }
+    }
+}
+
+impl Text {
+    fn copy(&self) -> Text {
+        Text { words: self.words.clone(), glyphs: self.glyphs.clone(), spans: self.spans.iter().map(Span::copy).collect(), stagger: self.stagger.clone(), split: self.split, count: None, caret: None, lines: self.lines.clone(), fit: self.fit }
+    }
+}
+
+fn kin(s: &Style) -> (String, [f64; 4], [bool; 6], u8) {
+    (s.family.clone(), [s.size, s.weight as f64, s.line as f64, s.spacing as f64], [s.italic, s.nowrap, s.balance, s.tabular, s.underline, s.struck], s.case * 4 + s.align as u8)
+}
+
+pub fn attr_seconds(e: ElementRef, name: &str) -> Result<Option<f64>, String> {
     e.value().attr(name).map(|v| v.trim().parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.0).map_or_else(|| seconds(v), Ok).map_err(|m| format!("{name}: {m}"))).transpose()
 }
 
-fn bare(e: ElementRef) -> String {
+pub fn bare(e: ElementRef) -> String {
     let v = e.value();
     v.id().map(|i| format!("#{i}")).or_else(|| v.classes().next().map(|c| format!(".{c}"))).unwrap_or_else(|| v.name().to_string())
 }
 
-fn short(s: &str) -> String {
+pub fn short(s: &str) -> String {
     let t = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if t.chars().count() > 32 { t.chars().take(30).collect::<String>().trim_end().to_string() + "…" } else { t }
 }
@@ -325,7 +481,7 @@ pub fn hash(bytes: &[u8]) -> u64 {
 }
 
 impl Loader<'_> {
-    fn fail(&mut self, code: &'static str, place: impl Into<String>, text: impl Into<String>) {
+    pub fn fail(&mut self, code: &'static str, place: impl Into<String>, text: impl Into<String>) {
         let p = Problem { error: true, code, text: text.into(), place: place.into(), time: None };
         if !self.problems.iter().any(|q| q.text == p.text && q.place == p.place) {
             self.problems.push(p);
@@ -361,7 +517,8 @@ impl Loader<'_> {
         hits.sort_by_key(|x| (x.0, x.1));
         let mut all: Vec<(Decl, u8)> = css::decls(defaults(tag), 0).unwrap_or_default().into_iter().map(|d| (d, 0)).collect();
         all.extend(hits.iter().flat_map(|x| x.2.iter().cloned().map(|d| (d, 1))));
-        match css::decls(e.value().attr("style").unwrap_or(""), 0) {
+        let worn = self.worn.take();
+        match css::decls(worn.as_deref().or(e.value().attr("style")).unwrap_or(""), 0) {
             Ok(d) => all.extend(d.into_iter().map(|d| (d, 2))),
             Err((_, m)) => self.fail("style", place, m),
         }
@@ -383,6 +540,19 @@ impl Loader<'_> {
             }
         }
         self.family(&s.family.clone(), place);
+        if self.fonts.rtl {
+            lay.direction = taffy::Direction::Rtl;
+        }
+        match e.value().attr("mirror") {
+            None => {}
+            Some("rtl") if self.fonts.rtl => {
+                std::mem::swap(&mut lay.inset.left, &mut lay.inset.right);
+                std::mem::swap(&mut lay.margin.left, &mut lay.margin.right);
+                s.flip = !BLOCK.contains(&tag) && !INLINE.contains(&tag) || matches!(tag, "svg" | "img" | "lottie");
+            }
+            Some("rtl") => {}
+            Some(v) => self.fail("attribute", place, format!("mirror=\"{v}\" must be mirror=\"rtl\": in a right to left language the thing changes sides, and a drawing is flipped")),
+        }
         (s, lay)
     }
 
@@ -401,6 +571,7 @@ impl Loader<'_> {
             let found = if words.ends_with('s') && seconds(words).is_ok() { seconds(words).ok() } else { sound::find(&self.said, words).map(|t| (t - 0.1).max(0.0)) };
             match found {
                 Some(t) => at = t,
+                None if self.problems.iter().any(|p| p.error && p.code == "voice") => {}
                 None if self.said.is_empty() => self.fail("timing", place, format!("at=\"{words}\" needs a <voice> in this scene, or a time like at=\"1.2s\"")),
                 None => self.fail("timing", place, format!("at=\"{words}\": the voice in this scene never says that")),
             }
@@ -411,6 +582,12 @@ impl Loader<'_> {
                 s.anims.extend(leaves);
             }
             s.anims.iter_mut().filter(|a| a.name != "leave").for_each(|a| (a.delay, a.before) = (a.delay + at, true));
+        }
+        if let Some(l) = life(e) {
+            let own = s.anims.iter().map(|a| format!("{} {} {} {}", a.name, a.dur, a.delay, a.count)).collect::<Vec<_>>().join(",");
+            let birth = l.was.as_ref().and_then(|w| self.past.get(w)).filter(|p| p.2 == own).map_or(l.born.unwrap_or(0.0).max(0.0), |p| p.1);
+            s.anims.iter_mut().for_each(|a| a.delay += birth);
+            self.past.insert(l.id, (usize::MAX, birth, own));
         }
         let by_voice = e.value().attr("split") == Some("voice");
         if by_voice && e.value().attr("at").is_some() {
@@ -774,6 +951,168 @@ impl Loader<'_> {
         out
     }
 
+    fn looks(&mut self, e: ElementRef, up: &Style, place: &str) -> Vec<(f64, Style, taffy::Style)> {
+        let Some(v) = e.value().attr("data-pf-style") else { return vec![] };
+        formula::steps(v).into_iter().map(|(t, css)| {
+            self.worn = Some(css.unwrap_or_default());
+            let (s, l) = self.style(e, up, place);
+            (t, s, l)
+        }).collect()
+    }
+
+    fn arrange(&mut self, holder: taffy::NodeId, held: &std::collections::HashSet<usize>, less: f32) -> Result<(), String> {
+        let (w, h) = (self.w, self.h);
+        let area = taffy::Size { width: AvailableSpace::Definite(w as f32), height: AvailableSpace::Definite(h as f32) };
+        let (texts, nodes, fonts) = (&self.texts, &self.nodes, &mut self.fonts);
+        let mut shaped: HashMap<usize, parley::Layout<[u32; 2]>> = HashMap::new();
+        self.tree
+            .compute_layout_with_measure(holder, area, |input, _, ctx, style| {
+                taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, free| {
+                    let zero = taffy::Size { width: 0.0, height: 0.0 };
+                    let Some(&mut i) = ctx else { return zero };
+                    let own = match &nodes[i].kind {
+                        Kind::Image(p, _) => Some((p.width() as f32, p.height() as f32)),
+                        Kind::Clip(c) => Some((c.size.0 as f32, c.size.1 as f32)),
+                        Kind::Drawing(d) => Some((d.view.width() as f32, d.view.height() as f32)),
+                        Kind::Lottie(l) => Some((l.made.width as f32, l.made.height as f32)),
+                        _ => None,
+                    };
+                    if let Some((iw, ih)) = own {
+                        return match (known.width, known.height) {
+                            (Some(w), Some(h)) => taffy::Size { width: w, height: h },
+                            (Some(w), None) => taffy::Size { width: w, height: w * ih / iw },
+                            (None, Some(h)) => taffy::Size { width: h * iw / ih, height: h },
+                            _ => taffy::Size { width: iw, height: ih },
+                        };
+                    }
+                    let Some(d) = texts.get(&i) else { return zero };
+                    if d.fit > 0 {
+                        let space = match free.width {
+                            AvailableSpace::Definite(v) => v as f64,
+                            AvailableSpace::MinContent => 8.0,
+                            AvailableSpace::MaxContent => known.width.map_or(w, |v| v as f64),
+                        };
+                        let k = fonts.fit(d, &nodes[i].style, (space, known.height.filter(|_| held.contains(&i)).map(|v| v as f64)), (w, h)) * less;
+                        let mut t = fonts.shape(&d.text, d, &nodes[i].style, k);
+                        t.break_all_lines(Some(space as f32 + 0.5));
+                        return taffy::Size { width: known.width.unwrap_or(t.width().ceil()), height: known.height.unwrap_or(t.height()) };
+                    }
+                    let t = shaped.entry(i).or_insert_with(|| fonts.shape(&d.text, d, &nodes[i].style, 1.0));
+                    let width = match free.width {
+                        AvailableSpace::Definite(w) => Some(w),
+                        _ if known.width.is_some() => known.width,
+                        AvailableSpace::MinContent => Some(0.0),
+                        AvailableSpace::MaxContent => None,
+                    };
+                    t.break_all_lines(width.map(|w| w + 0.5));
+                    taffy::Size { width: known.width.unwrap_or(t.width().ceil()), height: known.height.unwrap_or(t.height()) }
+                })
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    fn spot(&self, i: usize, up: (f64, f64)) -> Result<(Rect, Rect), String> {
+        let lay = *self.tree.layout(self.ids[i]).map_err(|e| e.to_string())?;
+        let (x, y) = (up.0 + lay.location.x as f64, up.1 + lay.location.y as f64);
+        let (b, p) = (lay.border, lay.padding);
+        let inner = Rect::new(x + (b.left + p.left) as f64, y + (b.top + p.top) as f64, x + (lay.size.width - b.right - p.right) as f64, y + (lay.size.height - b.bottom - p.bottom) as f64);
+        Ok((Rect::new(x, y, x + lay.size.width as f64, y + lay.size.height as f64), inner))
+    }
+
+    fn set(&mut self, i: usize, d: Draft, inner: Rect, held: bool, less: f32) -> Text {
+        let style = self.nodes[i].style.clone();
+        let k = self.fonts.fit(&d, &style, (inner.width(), held.then(|| inner.height())), (self.w, self.h)) * if d.fit > 0 { less } else { 1.0 };
+        let glyphs = self.fonts.bake(&d.text, &d, &style, inner, k);
+        let lines = std::mem::take(&mut self.fonts.rows);
+        let count = d.count.clone().map(|(from, to, dur, delay, pre, post, dec, group, pace)| {
+            let n = (dur * COUNT_RATE).ceil() as usize;
+            let steps = (0..n)
+                .map(|q| {
+                    let v = from + (to - from) * pace.at(q as f64 / n as f64);
+                    let t = format!("{pre}{}{post}", number(v, dec, group));
+                    let one = Draft { runs: vec![(0..t.len(), 0, 0)], text: t.clone(), spans: vec![Span { style: style.clone(), moves: vec![], looks: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
+                    self.fonts.bake(&t, &one, &Style { nowrap: true, ..style.clone() }, inner, k)
+                })
+                .collect();
+            Count { delay, steps }
+        });
+        Text { words: d.text, lines, glyphs, spans: d.spans, stagger: d.stagger, split: d.split, count, caret: None, fit: d.fit > 0 }
+    }
+
+    fn relive(&mut self, holder: taffy::NodeId, held: &std::collections::HashSet<usize>, less: f32) -> Result<(), String> {
+        let mut changes = std::mem::take(&mut self.changes);
+        changes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut left = changes.into_iter().peekable();
+        let first: Vec<Style> = self.nodes.iter().map(|n| n.style.clone()).collect();
+        let mut last: Vec<Option<(Rect, Rect)>> = vec![None; self.nodes.len()];
+        for (i, l) in last.iter_mut().enumerate() {
+            *l = Some((self.nodes[i].rect, self.nodes[i].rect));
+        }
+        while let Some(t) = left.peek().map(|c| c.0) {
+            let mut fresh: HashMap<usize, Draft> = HashMap::new();
+            while let Some((_, i, change)) = left.next_if(|c| (c.0 - t).abs() < 1e-6) {
+                match change {
+                    Change::Lay(lay) => self.tree.set_style(self.ids[i], lay).map_err(|e| e.to_string())?,
+                    Change::Words(d, s) => {
+                        self.nodes[i].style = s;
+                        fresh.insert(i, d.copy());
+                        self.texts.insert(i, d);
+                        let _ = self.tree.mark_dirty(self.ids[i]);
+                    }
+                }
+            }
+            self.arrange(holder, held, less)?;
+            let mut hidden = vec![false; self.nodes.len()];
+            for i in 0..self.nodes.len() {
+                let up = self.nodes[i].parents.last().copied();
+                hidden[i] = up.is_some_and(|p| hidden[p]) || self.tree.style(self.ids[i]).is_ok_and(|s| s.display == taffy::Display::None);
+                let at = up.and_then(|p| last[p]).map_or((0.0, 0.0), |r| (r.0.x0, r.0.y0));
+                let now = self.spot(i, at)?;
+                if hidden[i] {
+                    continue;
+                }
+                let same = last[i].is_some_and(|b| [b.0.x0 - now.0.x0, b.0.y0 - now.0.y0, b.0.x1 - now.0.x1, b.0.y1 - now.0.y1].iter().all(|d| d.abs() < 0.01));
+                let draft = fresh.remove(&i).or_else(|| (!same).then(|| self.texts.get(&i).map(Draft::copy)).flatten());
+                let made = draft.map(|d| self.set(i, d, now.1, held.contains(&i), less));
+                if same && made.is_none() {
+                    continue;
+                }
+                last[i] = Some(now);
+                let beat = 1.0 / self.fps as f64;
+                let n = &mut self.nodes[i];
+                let k = n.acts.get_or_insert_with(|| Box::new(Acts { from: f64::NEG_INFINITY, to: f64::INFINITY, beat, ..Default::default() }));
+                if !same {
+                    if k.spots.is_empty() && k.from < t - 1e-6 {
+                        k.spots.push((f64::NEG_INFINITY, n.rect));
+                    }
+                    k.spots.push((t, now.0));
+                }
+                if let Some(x) = made {
+                    if k.texts.is_empty() && k.from < t - 1e-6 {
+                        if let Kind::Text(old) = std::mem::replace(&mut n.kind, Kind::Box) {
+                            k.texts.push((f64::NEG_INFINITY, old));
+                        }
+                    }
+                    k.texts.push((t, x));
+                }
+            }
+        }
+        for (n, s) in self.nodes.iter_mut().zip(first) {
+            n.style = s;
+            let Some(k) = &mut n.acts else { continue };
+            if let Some(r) = k.spots.first() {
+                n.rect = r.1;
+            }
+            if let Some(x) = k.texts.iter().max_by_key(|x| x.1.glyphs.iter().map(|g| g.glyphs.len()).sum::<usize>()) {
+                if let Some(i) = n.label.find(" \"") {
+                    n.label = format!("{} \"{}\"", &n.label[..i], short(&x.1.words));
+                }
+                n.kind = Kind::Text(x.1.copy());
+            }
+        }
+        Ok(())
+    }
+
     fn image(&mut self, src: &str, place: &str) -> Option<(Arc<Pixmap>, u64)> {
         if src.contains("://") {
             self.fail("image", place, "pictures must be local files, so the film always renders the same");
@@ -952,7 +1291,7 @@ impl Loader<'_> {
             self.fail("attribute", place, m);
             None
         });
-        let mut out = Drawing { view, pieces: vec![], groups: vec![], shades: vec![], stagger: stagger.unwrap_or(0.0), labels: vec![], lets: vec![], ids: vec![], photo: false };
+        let mut out = Drawing { view, pieces: vec![], groups: vec![], shades: vec![], stagger: stagger.unwrap_or(0.0), labels: vec![], lets: vec![], ids: vec![], named: vec![], parts: vec![], letters: vec![], photo: false, lives: vec![] };
         self.names.clear();
         let mut root = style.clone();
         root.pen = style.pen;
@@ -1026,6 +1365,8 @@ impl Loader<'_> {
             }
             self.timing(e, &mut style, &name);
             let moves = self.moves(&style, &name);
+            let own_life = life(e);
+            let looks: Vec<(f64, Style)> = self.looks(e, up, &name).into_iter().map(|l| (l.0, l.1)).collect();
             let leans = |t: &[Tf]| t.iter().any(|t| matches!(t, Tf::Tilt(..)));
             if leans(&style.tf) || moves.iter().any(|m| m.frames.0.iter().any(|f| f.tf.as_ref().is_some_and(|t| leans(t)))) {
                 self.fail("svg", &name, "rotateX and rotateY work on the whole <svg>, not on a part inside it");
@@ -1071,11 +1412,17 @@ impl Loader<'_> {
                 }
                 Some(all)
             });
-            if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() || e.value().attr("data-thing").is_some() || crate::physics::WORDS.iter().any(|k| own.contains_key(*k)) {
+            if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() || own_life.is_some() || e.value().attr("data-thing").is_some() || e.value().attr("data-draw").is_some() || crate::alive::carried(e) || crate::physics::WORDS.iter().any(|k| own.contains_key(*k)) {
                 group = Some(out.groups.len());
                 self.wish(e, self.nodes.len(), group, &name);
                 chain.push(out.groups.len());
-                out.groups.push(Group { style: style.clone(), moves, place: at, area: Rect::ZERO, live, name: bare(e), clip, cuts });
+                let twin = own_life.as_ref().and_then(|l| l.was.as_ref()).and_then(|w| self.past.get(w)).map(|p| p.0).filter(|i| *i < out.groups.len()).map(|i| out.groups[i].twin.unwrap_or(i));
+                if let Some(l) = &own_life {
+                    let p = self.past.entry(l.id.clone()).or_insert((0, 0.0, String::new()));
+                    p.0 = out.groups.len();
+                }
+                let on = own_life.map(|l| (l.born.unwrap_or(f64::NEG_INFINITY), l.gone.unwrap_or(f64::INFINITY)));
+                out.groups.push(Group { style: style.clone(), moves, place: at, area: Rect::ZERO, live, name: bare(e), clip, cuts, on, twin, looks });
             }
         }
         if tag == "use" {
@@ -1093,7 +1440,7 @@ impl Loader<'_> {
             }
         } else if tag == "svg" || tag == "g" {
             let outer = self.names.clone();
-            for c in e.child_elements().filter(|c| !matches!(c.value().name(), "title" | "desc" | "style" | "defs" | "symbol" | "clippath" | "clipPath")) {
+            for c in e.child_elements().filter(|c| !matches!(c.value().name(), "title" | "desc" | "style" | "defs" | "symbol" | "clippath" | "clipPath") && c.value().name() != crate::marks::TAG) {
                 if c.value().name() == "let" {
                     if c.child_elements().next().is_some() {
                         self.fail("formula", place, "<let> holds only values, so what is inside it would not be drawn. Close it at once, <let a=\"1\"/>, and write the shapes after it");
@@ -1105,6 +1452,30 @@ impl Loader<'_> {
             }
             self.names = outer;
         } else {
+            let hard = own.get("data-pf-css").map_or("", String::as_str);
+            let over = |l: &mut Self, k: &str| -> Vec<(f64, Ink)> {
+                a.get(k).and_then(|v| formula::tracked(v)).map(formula::steps).unwrap_or_default().into_iter().map(|(t, v)| (t, match v.as_deref() {
+                    None => if k == "fill" { Ink::Own(Color::BLACK) } else { Ink::None },
+                    Some("none" | "transparent") => Ink::None,
+                    Some(v) if v.eq_ignore_ascii_case("currentcolor") => Ink::Current,
+                    Some(v) => style::color(v).map(Ink::Own).unwrap_or_else(|m| {
+                        l.fail("svg", place, format!("{k}: {m}"));
+                        Ink::None
+                    }),
+                })).collect()
+            };
+            let mut inks = [over(self, "fill"), over(self, "stroke")];
+            for (i, k) in ["fill", "stroke"].into_iter().enumerate() {
+                let css = if i == 0 { &mut style.pen.fill } else { &mut style.pen.stroke };
+                if hard.split(' ').any(|h| h == k) {
+                    *css = None;
+                } else if css.is_some() {
+                    inks[i].clear();
+                }
+                if !inks[i].is_empty() {
+                    a.remove(k);
+                }
+            }
             let mut ink = |l: &mut Self, k: &str, css: Option<Ink>, d: Ink| css.unwrap_or_else(|| match a.get(k).map(|v| v.to_ascii_lowercase()).as_deref() {
                 None => d,
                 Some("none") => Ink::None,
@@ -1119,7 +1490,7 @@ impl Loader<'_> {
                 self.fail("formula", place, m);
                 None
             });
-            let width = style.pen.width.or_else(|| a.get("stroke-width").and_then(|v| v.trim_end_matches("px").parse().ok())).unwrap_or(1.0);
+            let width = style.pen.width.filter(|_| !hard.split(' ').any(|h| h == "stroke-width")).or_else(|| a.get("stroke-width").and_then(|v| v.trim_end_matches("px").parse().ok())).unwrap_or(1.0);
             let round = style.pen.round.unwrap_or_else(|| a.get("stroke-linecap").is_some_and(|v| v == "round"));
             let see = |k: &str| a.get(k).and_then(|v| v.parse::<f64>().ok()).map_or(1.0, |v| v.clamp(0.0, 1.0));
             let level = own.get("level").and_then(|v| self.level(e, v, place));
@@ -1132,17 +1503,30 @@ impl Loader<'_> {
                 }
                 Ok(None) => vector::shape(tag, &own),
             };
-            let live = alive.ok().flatten().filter(|l| !matches!(l, vector::Alive::Text { words: None, at: None, .. }));
+            let live = alive.ok().flatten().filter(|l| !matches!(l, vector::Alive::Text { words: None, at: None, .. })).map(Box::new);
             match made {
                 Ok(path) => {
                     if let Some(id) = own.get("id") {
                         out.ids.push((format!("#{id}"), out.pieces.len()));
                     }
                     let word = (tag == "text").then(|| (e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" "), 100.0 / Self::letters(&style, &own).1));
-                    out.pieces.push(Piece { path, fill, stroke, width, round, opacity: (see("fill-opacity"), see("stroke-opacity")), groups: chain.clone(), level, live, pen, word, dash: a.get("stroke-dasharray").map(|v| v.split([' ', ',']).filter_map(|x| x.trim_end_matches("px").parse::<f64>().ok()).filter(|x| *x >= 0.0).collect()).filter(|d: &Vec<f64>| d.iter().sum::<f64>() > 0.0).unwrap_or_default(), even: false })
+                    let (fill, stroke) = (inks[0].first().map_or(fill, |i| i.1), inks[1].first().map_or(stroke, |i| i.1));
+                    let inks = inks.iter().any(|i| !i.is_empty()).then(|| Box::new(inks));
+                    let dash = own.get("data-pf-dash").cloned();
+                    let slide = (dash.is_some() || own.contains_key("data-pf-slide")).then(|| Attrs::from([("dash".to_string(), dash.unwrap_or_default()), ("slide".to_string(), own.get("data-pf-slide").cloned().unwrap_or("0".into()))])).map(|m| Live::still(&m, &["dash", "slide"]));
+                    let even = own.contains_key("data-pf-rule");
+                    out.pieces.push(Piece { path, fill, stroke, width, round, opacity: (see("fill-opacity"), see("stroke-opacity")), groups: chain.clone(), level, live, pen, word, dash: a.get("stroke-dasharray").map(|v| v.split([' ', ',']).filter_map(|x| x.trim_end_matches("px").parse::<f64>().ok()).filter(|x| *x >= 0.0).collect()).filter(|d: &Vec<f64>| d.iter().sum::<f64>() > 0.0).unwrap_or_default(), even, inks, slide, under: own.contains_key("data-pf-under") })
                 }
                 Err(m) => self.fail("svg", place, m),
             }
+        }
+        origin(e, self.nodes.len(), first..out.pieces.len());
+        if let Some(id) = own.get("id").filter(|_| out.pieces.len() > first) {
+            out.named.push((format!("#{id}"), first..out.pieces.len()));
+        }
+        if tag != "svg" && out.pieces.len() > first {
+            let names = e.value().id().map(|i| format!("#{i}")).into_iter().chain(e.value().classes().map(|c| format!(".{c}")));
+            out.parts.extend(names.map(|n| (n, first, out.pieces.len())));
         }
         if let Some(g) = group {
             let area = out.pieces[first..].iter().map(|p| p.groups.iter().skip_while(|k| **k != g).skip(1).fold(Affine::IDENTITY, |m, k| m * out.groups[*k].place).transform_rect_bbox(p.path.bounding_box())).reduce(|a, b| a.union(b));
@@ -1183,7 +1567,7 @@ impl Loader<'_> {
 
     fn alive(&mut self, e: ElementRef, tag: &str, own: &Attrs, place: &str) -> Result<Option<vector::Alive>, String> {
         const SHAPE: [&str; 16] = ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points", "morph"];
-        if let Some((k, _)) = own.iter().find(|(k, v)| v.contains('{') && !SHAPE.contains(&k.as_str()) && !matches!(k.as_str(), "thick" | "transform" | "opacity" | "stroke-width" | "fill-opacity" | "stroke-opacity")) {
+        if let Some((k, _)) = own.iter().find(|(k, v)| v.contains('{') && !v.starts_with("{@") && !SHAPE.contains(&k.as_str()) && !matches!(k.as_str(), "thick" | "transform" | "opacity" | "stroke-width" | "fill-opacity" | "stroke-opacity")) {
             if matches!(k.as_str(), "fill" | "stroke" | "color") {
                 return Err(format!("{k} can't hold a formula. To change a colour over time, write {k}=\"currentColor\" and style=\"color: #first; animation: turn 1s 2s both\" with @keyframes turn {{ to {{ color: #next }} }}"));
             }
@@ -1226,7 +1610,7 @@ impl Loader<'_> {
     }
 
     fn written(&mut self, e: ElementRef, style: &Style, own: &Attrs, out: &mut Drawing) -> Result<vector::Alive, String> {
-        if let Some((k, _)) = own.iter().find(|(k, v)| v.contains('{') && !matches!(k.as_str(), "x" | "y" | "transform" | "opacity" | "stroke-width" | "fill-opacity" | "stroke-opacity")) {
+        if let Some((k, _)) = own.iter().find(|(k, v)| v.contains('{') && !v.starts_with("{@") && !matches!(k.as_str(), "x" | "y" | "transform" | "opacity" | "stroke-width" | "fill-opacity" | "stroke-opacity")) {
             return Err(format!("{k} of <text> can't hold a formula with t. Use transform=\"scale({{...}})\" to change its size"));
         }
         let at = Live::read(&own.iter().filter(|(k, v)| matches!(k.as_str(), "x" | "y") && v.contains('{')).map(|(k, v)| (k.clone(), v.clone())).collect(), &["x", "y"], &self.names)?;
@@ -1270,12 +1654,28 @@ impl Loader<'_> {
         Ok(vector::Alive::Text { still: Default::default(), words: Some(words), at })
     }
 
+    pub fn colour(&self, v: &str) -> Result<Color, String> {
+        let vars = self.nodes.first().map(|n| n.style.vars.clone()).unwrap_or_default();
+        style::color(&self.vars(v, &vars, 0)?)
+    }
+
+    pub fn lettered(&mut self, text: &str, size: f64, wide: f64) -> (Vec<Glyphs>, Rect) {
+        let mut st = self.nodes[0].style.child();
+        (st.size, st.weight, st.line, st.spacing, st.align, st.balance, st.italic, st.nowrap) = (size, 650.0, 1.12, -0.005, Align::Center, true, false, false);
+        let d = Draft { runs: vec![(0..text.len(), 0, 0)], text: text.into(), spans: vec![Span { style: st.clone(), moves: vec![], looks: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
+        let made = self.fonts.bake(text, &d, &st, Rect::new(0.0, 0.0, wide, 1e3), 1.0);
+        let r = made.iter().map(|g| g.rect).reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
+        (made, r)
+    }
+
     fn line(&mut self, text: &str, base: &Style) -> (vello_cpu::kurbo::BezPath, f64) {
         let mut path = vello_cpu::kurbo::BezPath::new();
-        let d = Draft { runs: vec![(0..text.len(), 0, 0)], text: text.into(), spans: vec![Span { style: base.clone(), moves: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
+        let d = Draft { runs: vec![(0..text.len(), 0, 0)], text: text.into(), spans: vec![Span { style: base.clone(), moves: vec![], looks: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
         let made = self.fonts.bake(text, &d, base, Rect::new(0.0, 0.0, 1e5, 1e3), 1.0);
         let Some(all) = made.iter().map(|g| g.rect).reduce(|a, b| a.union(b)) else { return (path, 0.0) };
-        made.iter().for_each(|g| path.extend(outlines(g).into_iter().map(|el| Affine::translate((-all.x0, -all.y0 - 74.0)) * el)));
+        let home = Affine::translate((-all.x0, -all.y0 - 74.0));
+        made.iter().for_each(|g| path.extend(outlines(g).into_iter().map(|el| home * el)));
+        self.letters = made.iter().flat_map(|g| (0..g.glyphs.len()).map(move |i| (g.at[i], home.transform_rect_bbox(outlines(&Glyphs { glyphs: vec![g.glyphs[i]], ..g.clone() }).bounding_box())))).filter(|l| l.1.area() > 0.0).collect();
         (path, all.width())
     }
 
@@ -1338,11 +1738,17 @@ impl Loader<'_> {
             }
         }
         let mut path = vello_cpu::kurbo::BezPath::new();
+        let whole = e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut from = 0;
         for (text, x, y) in lines {
             out.labels.push((text.clone(), 100.0 / zoom));
             let (made, wide) = self.line(&text, &base);
             let place = Affine::translate((x, y)) * Affine::scale(1.0 / zoom) * Affine::translate((-wide * anchor, drop));
             path.extend(made.iter().map(|el| place * el));
+            if let Some(i) = whole[from..].find(&text).map(|i| i + from) {
+                out.letters.extend(self.letters.iter().map(|l| (out.pieces.len(), (l.0.0 + i as u32, l.0.1 + i as u32), place.transform_rect_bbox(l.1))));
+                from = i + text.len();
+            }
         }
         path
     }
@@ -1378,6 +1784,9 @@ impl Loader<'_> {
                 Dom::Element(_) => {
                     let Some(k) = ElementRef::wrap(c) else { continue };
                     let name = k.value().name();
+                    if name == crate::marks::TAG {
+                        continue;
+                    }
                     if !INLINE.contains(&name) {
                         self.fail("element", place, format!("<{name}> can't sit inside a line of text. Put the text in its own element"));
                         continue;
@@ -1390,8 +1799,16 @@ impl Loader<'_> {
                     if style.tf.iter().any(|t| matches!(t, Tf::Tilt(..))) {
                         self.fail("style", &place, "rotateX and rotateY work on a whole block, not on words inside a line");
                     }
-                    d.spans.push(Span { style, moves });
+                    let looks = self.looks(k, &parent, &place).into_iter().map(|l| (l.0, l.1)).collect();
+                    d.spans.push(Span { style, moves, looks });
+                    let from = d.text.len();
                     self.gather(k, d.spans.len() - 1, d, &place);
+                    if let Some(n) = k.value().attr(crate::marks::WRAP) {
+                        self.wrapped.push((n.to_string(), from, d.text.clone()));
+                    }
+                    if let Some(n) = k.value().attr("id") {
+                        self.wrapped.push((format!("#{n}"), from, d.text.clone()));
+                    }
                 }
                 _ => {}
             }
@@ -1428,7 +1845,7 @@ impl Loader<'_> {
         let mode = e.value().attr("split");
         let mut d = Draft { text: String::new(), runs: vec![], spans: vec![], stagger: vec![], split: false, count: None, fit: 0 };
         let inner = style.clone();
-        d.spans.push(Span { style: inner, moves: if mode.is_some() { moves.into_iter().filter(|m| m.anim.name != "leave").collect() } else { vec![] } });
+        d.spans.push(Span { style: inner, moves: if mode.is_some() { moves.into_iter().filter(|m| m.anim.name != "leave").collect() } else { vec![] }, looks: vec![] });
         self.gather(e, 0, &mut d, place);
         while d.text.ends_with([' ', '\n']) {
             d.text.pop();
@@ -1521,7 +1938,7 @@ impl Loader<'_> {
             None => self.said.clone(),
         };
         let pairs: Vec<(String, String)> = e.value().attr("fix").unwrap_or("").split('|').filter_map(|p| p.split_once(':')).map(|(a, b)| (a.trim().into(), b.trim().into())).collect();
-        let words: Vec<_> = sound::corrected(words, &pairs).into_iter().filter(|w| w.1 < self.scene.1).collect();
+        let words: Vec<_> = crate::lang::parted(sound::corrected(words, &pairs)).into_iter().filter(|w| w.1 < self.scene.1).collect();
         if words.is_empty() {
             self.fail("captions", place, "there are no words to show. Put a <voice> in this scene, or use <captions src=\"clip.mp4\"/> or <captions words=\"me.json\"/>");
             return None;
@@ -1531,19 +1948,20 @@ impl Loader<'_> {
             (_, true) => 42,
             _ => 24,
         };
+        let room = |w: &str| w.chars().map(crate::lang::wide).sum::<usize>() + usize::from(!w.chars().any(crate::lang::close_script));
         let mut groups: Vec<Vec<(String, f64, f64)>> = vec![];
         for w in words {
             let fresh = groups.last().is_none_or(|g: &Vec<(String, f64, f64)>| {
-                let long: usize = g.iter().map(|x| x.0.chars().count() + 1).sum::<usize>() + w.0.chars().count();
+                let long: usize = g.iter().map(|x| room(&x.0)).sum::<usize>() + room(&w.0);
                 long > most || g.last().is_some_and(|x| x.0.ends_with(['.', '!', '?', ',', ':', ';']) && (long > most / 2 || !x.0.ends_with(',')) || w.1 - x.2 > 0.6)
             });
             if fresh { groups.push(vec![w]) } else if let Some(g) = groups.last_mut() { g.push(w) }
         }
-        let wide = |g: &[(String, f64, f64)]| g.iter().map(|x| x.0.chars().count() + 1).sum::<usize>();
+        let wide = |g: &[(String, f64, f64)]| g.iter().map(|x| room(&x.0)).sum::<usize>();
         for i in 1..groups.len() {
             let near = groups[i - 1].last().is_some_and(|x| !x.0.ends_with(['.', '!', '?', ',', ':', ';']) && groups[i][0].1 - x.2 <= 0.6);
             while near && most > 1 && groups[i - 1].len() > 1 {
-                let size = groups[i - 1].last().map_or(0, |x| x.0.chars().count() + 1);
+                let size = groups[i - 1].last().map_or(0, |x| room(&x.0));
                 if wide(&groups[i]) + size > wide(&groups[i - 1]) - size {
                     break;
                 }
@@ -1562,10 +1980,11 @@ impl Loader<'_> {
             out += &format!("<div class=\"pf-cap pf-{look}\" style=\"animation: pf-in 0.001s {from:.3}s both, pf-out 0.001s {until:.3}s forwards\"><p>");
             for w in g {
                 let t = safe(&w.0);
+                let gap = if w.0.chars().any(crate::lang::close_script) { "" } else { " " };
                 out += &match look {
-                    "word" => format!("<span style=\"animation: pop 0.16s {:.3}s both\">{t}</span> ", w.1.max(0.0)),
-                    "karaoke" => format!("<span style=\"animation: pf-say 0.08s {:.3}s forwards\">{t}</span> ", w.1.max(0.0)),
-                    _ => format!("<span style=\"animation: pf-say 0.06s {:.3}s forwards, pf-hush 0.1s {:.3}s forwards\">{t}</span> ", w.1.max(0.0), w.2.max(w.1 + 0.08)),
+                    "word" => format!("<span style=\"animation: pop 0.16s {:.3}s both\">{t}</span>{gap}", w.1.max(0.0)),
+                    "karaoke" => format!("<span style=\"animation: pf-say 0.08s {:.3}s forwards\">{t}</span>{gap}", w.1.max(0.0)),
+                    _ => format!("<span style=\"animation: pf-say 0.06s {:.3}s forwards, pf-hush 0.1s {:.3}s forwards\">{t}</span>{gap}", w.1.max(0.0), w.2.max(w.1 + 0.08)),
                 };
             }
             out += "</p></div>";
@@ -1584,12 +2003,35 @@ impl Loader<'_> {
         parents.push(me);
         let kid = self.nodes.len();
         let label = format!("{} \"{}\"", self.nodes[me].label, short(&text));
-        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, board: false });
-        self.texts.insert(kid, Draft { runs: vec![(0..text.len(), 0, 0)], text, spans: vec![Span { style, moves: vec![] }], stagger: vec![], split: false, count: None, fit: 0 });
+        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false });
+        self.texts.insert(kid, Draft { runs: vec![(0..text.len(), 0, 0)], text, spans: vec![Span { style, moves: vec![], looks: vec![] }], stagger: vec![], split: false, count: None, fit: 0 });
         let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
         self.ids.push(leaf);
         self.nodes[me].kids.push(kid);
         Some(leaf)
+    }
+
+    fn dress(&mut self, i: usize, t: f64, s: Style) {
+        let beat = 1.0 / self.fps as f64;
+        let n = &mut self.nodes[i];
+        let first = n.style.clone();
+        let k = n.acts.get_or_insert_with(|| Box::new(Acts { from: f64::NEG_INFINITY, to: f64::INFINITY, beat, ..Default::default() }));
+        if k.looks.is_empty() {
+            k.looks.push((f64::NEG_INFINITY, first));
+        }
+        k.looks.push((t, s));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn wear(&mut self, e: ElementRef, i: usize, j: usize, t: f64, s: Style, l: taffy::Style, flex: bool, label: &str) {
+        let own = if flex { s.child() } else { s.clone() };
+        let d = self.draft(e, &own, vec![], label, 0.0);
+        if i != j {
+            self.dress(j, t, own.clone());
+        }
+        self.dress(i, t, s);
+        self.changes.push((t, i, Change::Lay(l)));
+        self.changes.push((t, j, Change::Words(d, own)));
     }
 
     fn add(&mut self, e: ElementRef, parent: &Style, up: Option<usize>, key: String) -> Option<usize> {
@@ -1635,7 +2077,9 @@ impl Loader<'_> {
         if tag == "img" && !moving {
             let src = e.value().attr("src").unwrap_or("");
             kind = if src.to_ascii_lowercase().ends_with(".svg") || src.to_ascii_lowercase().ends_with(".svgz") {
-                Kind::Drawing(self.artwork(src, &label, &style)?)
+                let mut d = self.artwork(src, &label, &style)?;
+                d.sort();
+                Kind::Drawing(d)
             } else {
                 let (p, t) = self.image(src, &label)?;
                 Kind::Image(p, t)
@@ -1682,7 +2126,9 @@ impl Loader<'_> {
             self.fail("icon", &label, format!("there is no icon called \"{name}\". {help}"));
         }
         if tag == "svg" {
-            kind = Kind::Drawing(self.drawing(e, &style, &label));
+            let mut d = self.drawing(e, &style, &label);
+            d.sort();
+            kind = Kind::Drawing(d);
         }
         let natural = match &kind {
             Kind::Image(p, _) => Some((p.width() as f32, p.height() as f32)),
@@ -1715,7 +2161,52 @@ impl Loader<'_> {
                 None
             }
         };
-        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, head: matches!(tag, "h1" | "h2"), join: e.value().attr("join").map(str::to_string), depth, flight: None, dom: (!self.strange).then_some((e.id(), 0)), track: None, hand: vec![], since: 0.0, board: e.value().attr("data-board").is_some() });
+        let mine = life(e);
+        let looks = self.looks(e, parent, &label);
+        let split = e.value().attr("split").is_some();
+        let soft = is_text && !split && e.value().attr("count-from").is_none();
+        if let Some(l) = mine.as_ref().filter(|_| soft && up.is_some()) {
+            let old = l.was.as_ref().and_then(|w| self.past.get(w)).filter(|p| p.0 != usize::MAX).map(|p| (p.0, p.2.clone()));
+            let own = self.past.get(&l.id).map(|p| p.2.clone());
+            let fits = |s: &Self, i: usize| s.nodes[i].parents.last() == up.as_ref() && s.nodes[i].acts.as_ref().is_some_and(|k| Some(k.to) == l.born);
+            if let Some((i, _)) = old.filter(|o| Some(&o.1) == own.as_ref() && fits(self, o.0)) {
+                let holds = if flex { self.nodes[i].kids.first().copied() } else { Some(i) };
+                if let Some(j) = holds.filter(|j| self.texts.contains_key(j)) {
+                    let t = l.born.unwrap_or(0.0);
+                    if let Some(k) = &mut self.nodes[i].acts {
+                        k.to = l.gone.unwrap_or(f64::INFINITY);
+                    }
+                    let steps = if looks.is_empty() { vec![(t, style.clone(), lay.clone())] } else { looks };
+                    let flows = lay.position != taffy::Position::Absolute;
+                    for (t, s, l) in steps {
+                        self.wear(e, i, j, t, s, l, flex, &label);
+                    }
+                    if let (Some(g), true) = (l.gone, flows) {
+                        self.changes.push((g, i, Change::Lay(taffy::Style { display: taffy::Display::None, ..lay.clone() })));
+                    }
+                    self.past.insert(l.id.clone(), (i, 0.0, own.unwrap_or_default()));
+                    return None;
+                }
+            }
+        }
+        let full = lay.clone();
+        let acts = mine.as_ref().map(|l| Box::new(Acts { from: l.born.unwrap_or(f64::NEG_INFINITY), to: l.gone.unwrap_or(f64::INFINITY), beat: 1.0 / self.fps as f64, looks: looks.first().map(|_| (f64::NEG_INFINITY, style.clone())).into_iter().collect(), ..Default::default() }));
+        if let Some(l) = &mine {
+            if let Some(p) = self.past.get_mut(&l.id) {
+                p.0 = me;
+            }
+            if lay.position != taffy::Position::Absolute {
+                let off = taffy::Style { display: taffy::Display::None, ..lay.clone() };
+                if let Some(t) = l.born.filter(|t| *t > 1e-6) {
+                    self.changes.push((t, me, Change::Lay(lay.clone())));
+                    lay = off.clone();
+                }
+                if let Some(t) = l.gone {
+                    self.changes.push((t, me, Change::Lay(off)));
+                }
+            }
+        }
+        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, head: matches!(tag, "h1" | "h2"), join: e.value().attr("join").map(str::to_string), depth, flight: None, dom: (!self.strange).then_some((e.id(), 0)), track: None, hand: vec![], since: 0.0, acts, page: e.value().attr("data-pf-id").and_then(|v| v.parse().ok()).unwrap_or(0), board: e.value().attr("data-board").is_some() });
         if tag != "scene" {
             self.wish(e, me, None, &label);
         }
@@ -1723,6 +2214,7 @@ impl Loader<'_> {
             let own = |k: &str| e.value().attr(k).map(str::to_string);
             self.flights.push((me, p.to_string(), at, [own("time"), own("ease"), own("arc")], e.value().attr("turn").is_some(), e.value().attr("loop").is_some()));
         }
+        origin(e, me, usize::MAX - 1..usize::MAX);
         if let Some(id) = e.value().id() {
             self.named.push((format!("#{id}"), me));
         }
@@ -1732,7 +2224,6 @@ impl Loader<'_> {
         }
         let id = self.tree.new_leaf_with_context(lay, me).ok()?;
         self.ids.push(id);
-        let split = e.value().attr("split").is_some();
         if is_text && flex {
             let inner = style.child();
             let mut parents = self.nodes[me].parents.clone();
@@ -1740,7 +2231,7 @@ impl Loader<'_> {
             let d = self.draft(e, &inner, moves.clone(), &label, at);
             let kid = self.nodes.len();
             let label = format!("{label} \"{}\"", short(&d.text));
-            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, board: false });
+            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false });
             self.nodes[kid].dom = (!self.strange).then_some((e.id(), 1));
             self.texts.insert(kid, d);
             let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
@@ -1780,67 +2271,58 @@ impl Loader<'_> {
             kids.sort_by_key(|k| self.nodes[*k].style.z);
             self.nodes[me].kids = kids;
         }
+        let mut before = (style.clone(), full);
+        for (t, s, l) in looks.into_iter().skip(1) {
+            let kid = if is_text && flex { self.nodes[me].kids.first().copied().unwrap_or(me) } else { me };
+            if is_text && (soft || !flex) && kin(&before.0) != kin(&s) || l != before.1 {
+                let (s, l) = (s.clone(), l.clone());
+                if is_text && soft {
+                    self.wear(e, me, kid, t, s, l, flex, &label);
+                } else {
+                    self.changes.push((t, me, Change::Lay(l)));
+                    self.dress(me, t, s);
+                }
+            } else {
+                self.dress(me, t, s.clone());
+                if kid != me {
+                    self.dress(kid, t, s.child());
+                }
+            }
+            before = (s, l);
+        }
         self.nodes[me].moves = if is_text && split { moves.into_iter().filter(|m| m.anim.name == "leave").collect() } else { moves };
         Some(me)
     }
+}
+
+fn letters<B: parley::Brush>(run: &parley::Run<B>) -> Vec<(u32, u32)> {
+    let mut all: Vec<((u32, u32), usize)> = vec![];
+    for c in run.clusters() {
+        let (r, n) = (c.text_range(), c.glyphs().count());
+        match all.last_mut() {
+            Some(last) if n == 0 || c.is_ligature_continuation() => {
+                last.0.1 = last.0.1.max(r.end as u32);
+                last.1 += n;
+            }
+            _ => all.push(((r.start as u32, r.end as u32), n)),
+        }
+    }
+    if run.is_rtl() {
+        all.reverse();
+    }
+    all.into_iter().flat_map(|(r, n)| std::iter::repeat_n(r, n)).collect()
 }
 
 impl Loader<'_> {
     fn settle(&mut self, top: usize) -> Result<(), String> {
         let l = self;
         let (w, h) = (l.w, l.h);
-        let area = taffy::Size { width: AvailableSpace::Definite(w as f32), height: AvailableSpace::Definite(h as f32) };
         let root_style = taffy::Style { size: taffy::Size { width: taffy::prelude::length(w as f32), height: taffy::prelude::length(h as f32) }, ..Default::default() };
         let holder = l.tree.new_with_children(root_style, &[l.ids[top]]).map_err(|e| e.to_string())?;
         let mut less = 1.0f32;
         let held: std::collections::HashSet<usize> = l.texts.keys().copied().filter(|i| l.tree.style(l.ids[*i]).is_ok_and(|s| !s.size.height.is_auto())).collect();
         loop {
-        let (texts, nodes, fonts) = (&l.texts, &l.nodes, &mut l.fonts);
-        let mut shaped: HashMap<usize, parley::Layout<[u32; 2]>> = HashMap::new();
-        l.tree
-            .compute_layout_with_measure(holder, area, |input, _, ctx, style| {
-                taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, free| {
-                    let zero = taffy::Size { width: 0.0, height: 0.0 };
-                    let Some(&mut i) = ctx else { return zero };
-                    let own = match &nodes[i].kind {
-                        Kind::Image(p, _) => Some((p.width() as f32, p.height() as f32)),
-                        Kind::Clip(c) => Some((c.size.0 as f32, c.size.1 as f32)),
-                        Kind::Drawing(d) => Some((d.view.width() as f32, d.view.height() as f32)),
-                        Kind::Lottie(l) => Some((l.made.width as f32, l.made.height as f32)),
-                        _ => None,
-                    };
-                    if let Some((iw, ih)) = own {
-                        return match (known.width, known.height) {
-                            (Some(w), Some(h)) => taffy::Size { width: w, height: h },
-                            (Some(w), None) => taffy::Size { width: w, height: w * ih / iw },
-                            (None, Some(h)) => taffy::Size { width: h * iw / ih, height: h },
-                            _ => taffy::Size { width: iw, height: ih },
-                        };
-                    }
-                    let Some(d) = texts.get(&i) else { return zero };
-                    if d.fit > 0 {
-                        let space = match free.width {
-                            AvailableSpace::Definite(v) => v as f64,
-                            AvailableSpace::MinContent => 8.0,
-                            AvailableSpace::MaxContent => known.width.map_or(w as f64, |v| v as f64),
-                        };
-                        let k = fonts.fit(d, &nodes[i].style, (space, known.height.filter(|_| held.contains(&i)).map(|v| v as f64)), (w as f64, h as f64)) * less;
-                        let mut t = fonts.shape(&d.text, d, &nodes[i].style, k);
-                        t.break_all_lines(Some(space as f32 + 0.5));
-                        return taffy::Size { width: known.width.unwrap_or(t.width().ceil()), height: known.height.unwrap_or(t.height()) };
-                    }
-                    let t = shaped.entry(i).or_insert_with(|| fonts.shape(&d.text, d, &nodes[i].style, 1.0));
-                    let width = match free.width {
-                        AvailableSpace::Definite(w) => Some(w),
-                        _ if known.width.is_some() => known.width,
-                        AvailableSpace::MinContent => Some(0.0),
-                        AvailableSpace::MaxContent => None,
-                    };
-                    t.break_all_lines(width.map(|w| w + 0.5));
-                    taffy::Size { width: known.width.unwrap_or(t.width().ceil()), height: known.height.unwrap_or(t.height()) }
-                })
-            })
-            .map_err(|e| e.to_string())?;
+            l.arrange(holder, &held, less)?;
             let fits: Vec<usize> = l.texts.iter().filter(|x| x.1.fit > 0).map(|x| *x.0).collect();
             let lay = *l.tree.layout(l.ids[top]).map_err(|e| e.to_string())?;
             let room = lay.size.height - lay.padding.top - lay.padding.bottom;
@@ -1854,29 +2336,15 @@ impl Loader<'_> {
             });
         }
         for i in 0..l.nodes.len() {
-            let lay = *l.tree.layout(l.ids[i]).map_err(|e| e.to_string())?;
             let up = l.nodes[i].parents.last().map_or((0.0, 0.0), |p| (l.nodes[*p].rect.x0, l.nodes[*p].rect.y0));
-            let (x, y) = (up.0 + lay.location.x as f64, up.1 + lay.location.y as f64);
-            l.nodes[i].rect = Rect::new(x, y, x + lay.size.width as f64, y + lay.size.height as f64);
-            let Some(d) = l.texts.remove(&i) else { continue };
-            let (b, p) = (lay.border, lay.padding);
-            let inner = Rect::new(x + (b.left + p.left) as f64, y + (b.top + p.top) as f64, x + (lay.size.width - b.right - p.right) as f64, y + (lay.size.height - b.bottom - p.bottom) as f64);
-            let style = l.nodes[i].style.clone();
-            let k = l.fonts.fit(&d, &style, (inner.width(), held.contains(&i).then(|| inner.height())), (w as f64, h as f64)) * if d.fit > 0 { less } else { 1.0 };
-            let glyphs = l.fonts.bake(&d.text, &d, &style, inner, k);
-            let count = d.count.clone().map(|(from, to, dur, delay, pre, post, dec, group, pace)| {
-                let n = (dur * COUNT_RATE).ceil() as usize;
-                let steps = (0..n)
-                    .map(|q| {
-                        let v = from + (to - from) * pace.at(q as f64 / n as f64);
-                        let t = format!("{pre}{}{post}", number(v, dec, group));
-                        let one = Draft { runs: vec![(0..t.len(), 0, 0)], text: t.clone(), spans: vec![Span { style: style.clone(), moves: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
-                        l.fonts.bake(&t, &one, &Style { nowrap: true, ..style.clone() }, inner, k)
-                    })
-                    .collect();
-                Count { delay, steps }
-            });
-            l.nodes[i].kind = Kind::Text(Text { words: d.text, glyphs, spans: d.spans, stagger: d.stagger, split: d.split, count, caret: None, fit: d.fit > 0 });
+            let (all, inner) = l.spot(i, up)?;
+            l.nodes[i].rect = all;
+            let Some(d) = (if l.changes.is_empty() { l.texts.remove(&i) } else { l.texts.get(&i).map(Draft::copy) }) else { continue };
+            l.nodes[i].kind = Kind::Text(l.set(i, d, inner, held.contains(&i), less));
+        }
+        if !l.changes.is_empty() {
+            l.relive(holder, &held, less)?;
+            l.texts.clear();
         }
         Ok(())
     }
@@ -1963,6 +2431,9 @@ impl Fonts {
         if base.nowrap {
             b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
         }
+        if self.lang.is_some() {
+            b.push_default(StyleProperty::Locale(self.lang));
+        }
         for (r, s, part) in &d.runs {
             let r = r.start.min(text.len())..r.end.min(text.len());
             if r.is_empty() {
@@ -1995,7 +2466,9 @@ impl Fonts {
     fn bake(&mut self, text: &str, d: &Draft, base: &Style, area: Rect, k: f32) -> Vec<Glyphs> {
         let mut l = self.shape(text, d, base, k);
         let full = area.width() as f32 + 0.5;
+        let turned = self.rtl && !l.is_rtl();
         let align = match base.align {
+            Align::Start if turned => parley::Alignment::End,
             Align::Start => parley::Alignment::Start,
             Align::Center => parley::Alignment::Center,
             Align::End => parley::Alignment::End,
@@ -2003,16 +2476,25 @@ impl Fonts {
         l.set_alignment(align, AlignmentOptions { align_when_overflowing: true, ..Default::default() });
         let used = Self::wrap(&mut l, Some(full), base.balance);
         let shift = match base.align {
-            Align::Start if !l.is_rtl() => 0.0,
+            Align::Start if !l.is_rtl() && !self.rtl => 0.0,
             Align::Center => (full - used) / 2.0,
             _ => full - used,
         };
+        self.rows = l.lines().map(|x| x.text_range()).collect();
         let (dx, dy) = (area.x0 + shift as f64, area.y0);
         let mut out = vec![];
-        for line in l.lines() {
+        let said = hash(text.as_bytes()) as u32;
+        for (row, line) in l.lines().enumerate() {
+            let mut taken = (usize::MAX, 0);
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(g) = item else { continue };
                 let run = g.run();
+                if taken.0 != run.index() {
+                    taken = (run.index(), 0);
+                }
+                let count = g.glyphs().count();
+                let at: Arc<[(u32, u32)]> = letters(run).into_iter().skip(taken.1).take(count).collect();
+                taken.1 += count;
                 let font = run.font();
                 let tag = *self.tags.entry(font.data.id()).or_insert_with(|| hash(font.data.data()));
                 let [span, part] = g.style().brush;
@@ -2025,11 +2507,17 @@ impl Fonts {
                 let close = line.metrics().offset + line.metrics().advance;
                 let space = text[range].ends_with(' ') && g.offset() + g.advance() >= close - 0.5;
                 let wide = g.advance() as f64 - if space { ends } else { 0.0 };
+                crate::lang::note(text, run.text_range(), font, &glyphs);
                 if glyphs.is_empty() || wide <= 0.0 {
                     continue;
                 }
                 let mut made = Glyphs {
-                    foot: 0.0,
+                    fade: 1.0,
+                    row,
+                    at,
+                    long: text.len() as u32,
+                    said,
+                    ink: Rect::ZERO,
                     font: font.clone(),
                     tag,
                     size: run.font_size(),
@@ -2044,7 +2532,7 @@ impl Fonts {
                     underline: d.spans[span as usize].style.underline.then(|| Rect::new(x, base_y + size * 0.1, x + wide, base_y + size * 0.16)),
                 };
                 if made.underline.is_some() || made.struck.is_some() || !blank(&made) {
-                    made.foot = (base_y + size * 0.2 - outlines(&made).bounding_box().y1.max(base_y)).clamp(0.0, size * 0.2);
+                    made.ink = crate::spot::run_box(&made).unwrap_or(made.rect);
                     out.push(made);
                 }
             }
@@ -2076,8 +2564,8 @@ type Voice = (ego_tree::NodeId, f64, Speech);
 
 fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, String> {
     let pick = Selector::parse("scene voice").map_err(|_| "internal selector".to_string())?;
-    let base = root.value().attr("voice").unwrap_or("af_heart");
-    let listen = root.descendants().filter_map(ElementRef::wrap).any(|x| x.value().name() == "captions" || ["at", "until"].iter().any(|k| x.value().attr(k).is_some_and(|v| seconds(v).is_err())) || x.value().attr("split") == Some("voice"));
+    let (base, tongue) = (root.value().attr("voice"), root.value().attr("lang"));
+    let listen = root.descendants().filter_map(ElementRef::wrap).any(|x| matches!(x.value().name(), "captions" | "story") || ["at", "until"].iter().any(|k| x.value().attr(k).is_some_and(|v| seconds(v).is_err())) || x.value().attr("split") == Some("voice"));
     let (mut out, mut jobs, mut slots) = (vec![], vec![], vec![]);
     for (i, e) in root.select(&pick).enumerate() {
         let text = e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -2089,12 +2577,19 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
             }
         };
         let mut speech = Speech::default();
-        if let Some(src) = e.value().attr("src") {
+        if let Some(src) = e.value().attr("src").filter(|s| !s.trim().is_empty()) {
             let told = e.value().attr("words");
             let made = if told.is_none() && listen { sound::heard(l.dir, cache, src) } else { sound::own(l.dir, src, told) };
             match made {
                 Ok(s) => speech = s,
                 Err(m) => l.fail("voice", "voice", m),
+            }
+            if let (Some(file), Some(w), Some(long)) = (told, speech.words.last(), told.and_then(|_| sound::length(&speech.wav).ok())) {
+                let gap = long - w.2;
+                if gap.abs() > (long * 0.2).max(1.0) {
+                    let how = if gap > 0.0 { "so its end has no words" } else { "so the last words are never heard" };
+                    l.problems.push(Problem { error: false, code: "voice-short", text: format!("{file}: the last word ends at {:.1} s, but {src} lasts {:.1} s, {how}. `postyframes hear {src} -o {file}` writes the words again", w.2, long), place: "voice".into(), time: None });
+                }
             }
         } else if text.is_empty() {
             l.fail("voice", "voice", "a <voice> needs words to say, or src=\"recording.wav\"");
@@ -2103,15 +2598,44 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
             if speed.is_none() {
                 l.fail("voice", "voice", "speed must be a number from 0.5 to 2");
             }
-            jobs.push((e.value().attr("speaker").unwrap_or(base).to_string(), text, speed.unwrap_or(1.0)));
+            let (name, own) = (e.value().attr("speaker"), e.value().attr("lang"));
+            let turned = crate::lang::NOW.with_borrow(Option::is_some);
+            let name = name.or(base.filter(|_| own.is_none() || own == tongue)).filter(|n| !turned || !voice::choose(own.or(tongue), Some(n)).is_ok_and(|c| own.or(tongue).is_some_and(|w| crate::lang::base(w) != c.0)));
+            let (lang, speaker) = match voice::choose(own.or(tongue), name) {
+                Ok(c) => c,
+                Err(m) => {
+                    let mute = own.or(tongue).filter(|_| turned && name.is_none());
+                    if mute.is_some() {
+                        speech = sound::guess(cache, &voice::Line { lang: String::new(), speaker: String::new(), text, speed: speed.unwrap_or(1.0) });
+                    }
+                    l.fail("voice", "voice", mute.map_or(m, crate::lang::mute));
+                    out.push((e.id(), wait, speech));
+                    continue;
+                }
+            };
+            if let Some(w) = own.or(tongue).filter(|w| !w.to_lowercase().starts_with(&lang)) {
+                l.problems.push(Problem { error: false, code: "voice-language", text: format!("lang=\"{w}\" but the voice \"{speaker}\" speaks {}. Leave the name out to get the voice of that language", voice::language(&lang)), place: "voice".into(), time: None });
+            }
+            if let Some(m) = voice::foreign(&text, &lang) {
+                l.problems.push(Problem { error: false, code: "voice-language", text: format!("\"{}\": {m}", text.chars().take(40).collect::<String>()), place: "voice".into(), time: None });
+            }
+            if let Some(m) = voice::digits(&text, &lang) {
+                l.problems.push(Problem { error: false, code: "voice-digits", text: m, place: "voice".into(), time: None });
+            }
+            for c in voice::credits(&speaker) {
+                if !l.credits.iter().any(|x| x == c) {
+                    l.credits.push(c.into());
+                }
+            }
+            jobs.push(voice::Line { lang, speaker, text, speed: speed.unwrap_or(1.0) });
             slots.push(i);
         }
         out.push((e.id(), wait, speech));
     }
     if !jobs.is_empty() {
-        match sound::speak(cache, &jobs) {
+        match sound::speak(cache, &jobs, listen) {
             Ok(made) => made.into_iter().zip(slots).zip(&jobs).for_each(|((mut s, i), job)| {
-                sound::as_written(&mut s.words, &job.1);
+                sound::as_written(&mut s.words, &job.text);
                 out[i].2 = s;
             }),
             Err(m) => l.fail("voice", "voice", m),
@@ -2120,7 +2644,7 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
     Ok(out)
 }
 
-fn close_tags(src: &str) -> String {
+pub fn close_tags(src: &str) -> String {
     let b = src.as_bytes();
     let mut out = String::with_capacity(src.len() + 64);
     let mut done = 0;
@@ -2242,8 +2766,8 @@ pub fn inside(dir: &Path, src: &str) -> Result<PathBuf, String> {
 
 pub static VALUES: std::sync::RwLock<Vec<(String, String)>> = std::sync::RwLock::new(vec![]);
 
-fn filled(src: &str) -> Result<String, String> {
-    let given = VALUES.read().map_err(|_| "values")?;
+fn filled(src: &str, deep: u8) -> Result<String, String> {
+    let given = VALUES.read().map_err(|_| "values")?.clone();
     let (mut out, mut rest) = (String::with_capacity(src.len()), src);
     while let Some(i) = rest.find("{{") {
         let Some(j) = rest[i..].find("}}").map(|j| i + j) else { break };
@@ -2254,9 +2778,13 @@ fn filled(src: &str) -> Result<String, String> {
             rest = &rest[i + 2..];
             continue;
         }
-        let value = given.iter().rev().find(|v| v.0.eq_ignore_ascii_case(name)).map(|v| v.1.as_str()).filter(|v| !v.trim().is_empty()).or(default).ok_or(format!("this film needs a value for {{{{{name}}}}}. Give `--set {name}=value`, or `--data people.csv` with a column called {name}, or write a fallback: {{{{{name} | fallback}}}}"))?;
+        let known = crate::truth::names();
+        let known = if known.is_empty() { String::new() } else { format!(" This film has a <source> for: {known}.") };
+        let value = given.iter().rev().find(|v| v.0.eq_ignore_ascii_case(name)).map(|v| v.1.clone()).filter(|v| !v.trim().is_empty()).or_else(|| crate::truth::value(name)).or(default.map(str::to_string)).ok_or(format!("this film needs a value for {{{{{name}}}}}.{known} Give `--set {name}=value`, or `--data people.csv` with a column called {name}, or write a fallback: {{{{{name} | fallback}}}}"))?;
+        let safe = value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+        let safe = if crate::lang::NOW.with_borrow(Option::is_some) { safe.replace("&lt;br&gt;", "<br>") } else { safe };
         out += &rest[..i];
-        out += &value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+        out += &if deep < 3 && safe.contains("{{") { filled(&safe, deep + 1)? } else { safe };
         rest = &rest[j + 2..];
     }
     Ok(out + rest)
@@ -2264,7 +2792,29 @@ fn filled(src: &str) -> Result<String, String> {
 
 thread_local! {
     pub static GIVEN: std::cell::RefCell<Option<HashMap<String, Vec<u8>>>> = const { std::cell::RefCell::new(None) };
+    pub static OLD: std::cell::RefCell<std::collections::BTreeMap<String, String>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
     pub static TAKEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn took(name: String) {
+    TAKEN.with_borrow_mut(|t| {
+        if !t.contains(&name) {
+            t.push(name);
+        }
+    });
+}
+
+thread_local! {
+    pub static ORIGINS: std::cell::RefCell<HashMap<(usize, usize, usize), usize>> = std::cell::RefCell::new(HashMap::new());
+    static HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn origin(e: ElementRef, node: usize, pieces: std::ops::Range<usize>) {
+    if let Some(tag) = e.value().attr("data-src").and_then(|v| v.parse().ok()) {
+        ORIGINS.with_borrow_mut(|o| pieces.for_each(|p| {
+            o.entry((HERE.get(), node, p)).or_insert(tag);
+        }));
+    }
 }
 
 pub fn fetch(dir: &Path, src: &str) -> Result<Vec<u8>, String> {
@@ -2272,17 +2822,27 @@ pub fn fetch(dir: &Path, src: &str) -> Result<Vec<u8>, String> {
     if let Some(found) = GIVEN.with_borrow(|g| g.as_ref().map(|g| g.get(&name).cloned())) {
         return found.ok_or(format!("\"{src}\" was not found"));
     }
+    if let Some(kept) = OLD.with_borrow(|o| o.get(&name).cloned()) {
+        return Ok(kept.into_bytes());
+    }
     let data = std::fs::read(inside(dir, src)?).map_err(|_| format!("\"{src}\" can't be read"))?;
-    TAKEN.with_borrow_mut(|t| t.push(name));
+    took(name);
     Ok(data)
 }
 
 pub fn source(path: &Path, shape: Option<(u32, u32)>) -> Result<String, String> {
     let src = std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
-    Ok(reshape(&filled(&src.replace("\r\n", "\n"))?, shape))
+    shaped(&src, path, shape)
+}
+
+pub fn shaped(src: &str, path: &Path, shape: Option<(u32, u32)>) -> Result<String, String> {
+    let given = VALUES.read().map_err(|_| "values")?.clone();
+    let src = crate::truth::begin(&src.replace("\r\n", "\n"), path, &given)?;
+    Ok(reshape(&filled(&crate::lang::mark(&src), 0)?, shape))
 }
 
 pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem>), String> {
+    TAKEN.with_borrow_mut(|t| t.clear());
     read(&source(path, shape)?, path)
 }
 
@@ -2333,7 +2893,7 @@ fn branded(src: &str, path: &Path) -> Result<String, String> {
     Ok(format!("{}{tag}{feel}><style>film {{ {css}}}</style>{rest}", &src[..open]))
 }
 
-fn joined(src: &str, path: &Path) -> Result<String, String> {
+pub fn joined(src: &str, path: &Path) -> Result<String, String> {
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mut out = String::new();
     let mut rest = src;
@@ -2359,27 +2919,82 @@ fn joined(src: &str, path: &Path) -> Result<String, String> {
     Ok(out + rest)
 }
 
+fn typefaces(dir: &Path) -> Result<FontContext, String> {
+    static BASE: std::sync::OnceLock<std::sync::Mutex<FontContext>> = std::sync::OnceLock::new();
+    let base = BASE.get_or_init(|| {
+        let mut cx = FontContext::new();
+        for data in PACKED {
+            cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
+        }
+        std::sync::Mutex::new(cx)
+    });
+    let mut cx = base.lock().map_err(|e| e.to_string())?.clone();
+    if let Ok(files) = std::fs::read_dir(dir.join("fonts")) {
+        let mut files: Vec<_> = files.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "ttf" || e == "otf" || e == "ttc")).collect();
+        files.sort();
+        for f in files {
+            let data = std::fs::read(&f).map_err(|e| format!("can't read {}: {e}", f.display()))?;
+            f.file_name().into_iter().for_each(|n| took(format!("fonts/{}", n.to_string_lossy())));
+            let _: Vec<(FamilyId, _)> = cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
+        }
+    }
+    let mut own: Vec<(String, Vec<u8>)> = GIVEN.with_borrow(|g| g.iter().flatten().filter(|f| f.0.starts_with("fonts/")).map(|f| (f.0.clone(), f.1.clone())).collect());
+    own.sort();
+    for (_, data) in own {
+        let _: Vec<(FamilyId, _)> = cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
+    }
+    Ok(cx)
+}
+
+pub struct Ruler(Fonts);
+
+impl Ruler {
+    pub fn new(dir: &Path) -> Ruler {
+        Ruler(Fonts { cx: typefaces(dir).unwrap_or_default(), lx: LayoutContext::new(), tags: HashMap::new(), known: HashMap::new(), rows: vec![], rtl: false, lang: None })
+    }
+
+    pub fn wide(&mut self, text: &str, size: f64, family: &str, weight: &str, italic: bool) -> f64 {
+        let weight = match weight {
+            "bold" => 700.0,
+            w => w.parse().unwrap_or(400.0),
+        };
+        let s = Style { size: 100.0, family: family.into(), weight, italic, nowrap: true, ..Style::root(1000.0) };
+        let d = Draft { runs: vec![(0..text.len(), 0, 0)], text: text.into(), spans: vec![Span { style: s.clone(), moves: vec![], looks: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
+        let mut t = self.0.shape(text, &d, &s, 1.0);
+        t.break_all_lines(None);
+        t.full_width() as f64 * size / 100.0
+    }
+}
+
+pub fn measure(src: &str, dir: &Path) -> Result<String, String> {
+    let (film, _) = read(src, &dir.join("film.html"))?;
+    Ok(film.scenes.iter().flat_map(|s| &s.nodes).filter(|n| n.page > 0).map(|n| format!("{} {:.3} {:.3} {:.3} {:.3} {:.3}", n.page, n.rect.x0, n.rect.y0, n.rect.width(), n.rect.height(), n.style.size)).collect::<Vec<_>>().join("\n"))
+}
+
 pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
-    TAKEN.with_borrow_mut(|t| t.clear());
     let raw = src;
     let src = &joined(src, path)?;
     let src = &branded(src, path)?;
     sound::KEPT.with_borrow_mut(|k| k.clear());
     let mut bad = vec![];
+    let src = &crate::note::strip(src);
     let src = &crate::script::expand(src, path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")), &mut bad);
+    let src = &crate::note::strip(src);
     let wide = src.contains("data-shape=\"wide\"");
     let heard: formula::Heard = Default::default();
     formula::HEARD.set(Some((0.0, heard.clone())));
     let src = crate::formula::repeat(&formula::tidy(src), &Names::new(), &mut 20_000_000)?;
-    let src = story::expand(&src);
-    let src = crate::moves::expand(&src, &mut bad);
-    let src = crate::parts::expand(&src, &mut bad, &mut 0, wide);
-    let src = crate::sets::expand(&src, &mut bad);
-    let src = crate::things::expand(&src, &mut bad);
-    let src = close_tags(&crate::icons::expand(&src));
+    let mut src = story::expand(&src);
+    src = crate::moves::expand(&src, &mut bad);
+    src = crate::parts::expand(&src, &mut bad, &mut 0, wide);
+    src = crate::alive::expand(&src);
+    src = crate::sets::expand(&src, &mut bad);
+    src = crate::things::expand(&src, &mut bad);
+    src = crate::icons::expand(&src);
+    src = crate::marks::expand(&close_tags(&src));
     let mut dom = Html::parse_document(&src);
     story::ready(&mut dom);
-    let clean = dom.clone();
+    let clean = &dom;
     let pick = |s: &str| Selector::parse(s).map_err(|_| "internal selector".to_string());
     let root = dom.select(&pick("film")?).next().ok_or("there is no <film> element. Start with <film width=\"1080\" height=\"1920\" fps=\"30\">")?;
     let feel = match root.value().attr("feel") {
@@ -2392,6 +3007,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
             return Err(format!("<film {k}=\"{v}\"> does nothing. The size is two whole numbers: <film width=\"1080\" height=\"1920\" fps=\"30\">"));
         }
     }
+    let alive = crate::alive::on(root.value().attr("alive"))?;
     let size = |n: &str, d: u32| root.value().attr(n).map_or(Ok(d), |v| v.parse().map_err(|_| format!("<film {n}=\"{v}\"> is not a whole number")));
     let (w, h, fps) = (size("width", 1080)?, size("height", 1920)?, size("fps", 30)?);
     if !(64..=4096).contains(&w) || !(64..=4096).contains(&h) || w % 2 + h % 2 > 0 || !(10..=120).contains(&fps) {
@@ -2399,24 +3015,13 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     }
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let grain = root.value().attr("grain").map_or(Ok(0.0), str::parse::<f64>).ok().filter(|g| (0.0..=20.0).contains(g)).ok_or("<film grain> must be a number from 0 to 20")?;
-    let mut cx = FontContext::new();
-    for data in PACKED {
-        cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
-    }
-    if let Ok(files) = std::fs::read_dir(dir.join("fonts")) {
-        let mut files: Vec<_> = files.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "ttf" || e == "otf" || e == "ttc")).collect();
-        files.sort();
-        for f in files {
-            let data = std::fs::read(&f).map_err(|e| format!("can't read {}: {e}", f.display()))?;
-            TAKEN.with_borrow_mut(|t| t.extend(f.file_name().map(|n| format!("fonts/{}", n.to_string_lossy()))));
-            let _: Vec<(FamilyId, _)> = cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
-        }
-    }
-    let mut own: Vec<(String, Vec<u8>)> = GIVEN.with_borrow(|g| g.iter().flatten().filter(|f| f.0.starts_with("fonts/")).map(|f| (f.0.clone(), f.1.clone())).collect());
-    own.sort();
-    for (_, data) in own {
-        let _: Vec<(FamilyId, _)> = cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
-    }
+    let cx = typefaces(dir)?;
+    let rtl = match root.value().attr("dir") {
+        None | Some("ltr") => false,
+        Some("rtl") => true,
+        Some(d) => return Err(format!("<film dir=\"{d}\"> must be ltr or rtl")),
+    };
+    let lang = root.value().attr("lang").filter(|l| !l.starts_with("en")).and_then(|l| parley::Language::parse(l).ok());
     let mut sheet = Sheet::default();
     css::parse(css::BUILT_IN, 0, &mut sheet).map_err(|e| e.1)?;
     let mut l = Loader {
@@ -2425,8 +3030,9 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         h: h as f64,
         fps,
         sheet,
-        fonts: Fonts { cx, lx: LayoutContext::new(), tags: HashMap::new(), known: HashMap::new() },
+        fonts: Fonts { cx, lx: LayoutContext::new(), tags: HashMap::new(), known: HashMap::new(), rows: vec![], rtl, lang },
         problems: vec![],
+        credits: vec![],
         tree: TaffyTree::new(),
         nodes: vec![],
         ids: vec![],
@@ -2438,12 +3044,18 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         scene: (0.0, 0.0),
         cues: vec![],
         named: vec![],
+        wrapped: vec![],
+        later: vec![],
+        letters: vec![],
         before: vec![],
         flights: vec![],
         auto: (root.value().attr("sound") == Some("auto"), -1.0),
         wishes: vec![],
         falls: vec![],
         count: 0,
+        worn: None,
+        changes: vec![],
+        past: HashMap::new(),
         gone: Default::default(),
         sizes: HashMap::new(),
         ghost: false,
@@ -2593,15 +3205,24 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         }
         (l.nodes, l.ids, l.tree) = (vec![], vec![], TaffyTree::new());
         l.named.clear();
+        l.wrapped.clear();
         l.flights.clear();
         l.wishes.clear();
         l.count = scenes.len();
         l.texts.clear();
+        l.changes.clear();
+        l.past.clear();
+        formula::CLOCK.set((fps as f64, l.scene.0));
         l.tree.disable_rounding();
-        l.gone = l.arrivals(&clean, e);
+        HERE.set(scenes.len());
+        l.gone = l.arrivals(clean, e);
         let Some(top) = l.add(e, &base, None, name.clone()) else { continue };
         if l.nodes[top].style.fills.is_empty() {
             l.nodes[top].style.fills = ground.clone();
+        }
+        if let Some(who) = l.changes.first().filter(|_| told).map(|c| l.nodes[c.1].label.clone()) {
+            l.fail("story", "<story>", format!("a script changes the words, the size or the place of {who} while the story of this scene runs, and a scene is laid out by one of them. Let the story do it (count #n, add #x, mark #x name), move it with transform or inside an <svg>, or give the script its own scene"));
+            l.changes.clear();
         }
         l.settle(top)?;
         let given = dur;
@@ -2609,7 +3230,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         l.fly();
         if told {
             let first = if i == 0 { 0.3 } else { over * 0.8 + 0.1 };
-            if let Some(p) = l.play(&clean, e, &base, first, (!by_story).then_some(dur)) {
+            if let Some(p) = l.play(clean, e, &base, first, (!by_story).then_some(dur)) {
                 (story, leaves, goes) = (p.told, p.next, p.looks);
                 if by_story {
                     dur = p.end;
@@ -2634,6 +3255,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         if given != dur {
             l.cues.iter_mut().filter(|c| (c.end - start - given).abs() < 1e-6).for_each(|c| c.end = start + dur);
         }
+        let marks = crate::marks::read(&mut l, e, &name, dur);
         let here: Vec<(String, Rect)> = l.named.iter().map(|n| (n.0.clone(), l.nodes[n.1].rect)).collect();
         if let Some(f) = from {
             match l.before.iter().chain(&here).find(|n| n.0 == f) {
@@ -2642,7 +3264,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
             }
         }
         l.before = here;
-        scenes.push(Scene { id: name, start, dur, enter, over, nodes: std::mem::take(&mut l.nodes), drift, looks, way, spot, tint, named: std::mem::take(&mut l.named), canvas, story, leaves, out_of, frame: None });
+        scenes.push(Scene { id: name, start, dur, enter, over, nodes: std::mem::take(&mut l.nodes), drift, looks, way, spot, tint, named: std::mem::take(&mut l.named), canvas, story, leaves, out_of, frame: None, marks });
     }
     if scenes.is_empty() {
         return Err("the film has no <scene>".into());
@@ -2661,7 +3283,10 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
             Err(m) => l.problems.push(Problem { error: true, code: "sound", text: format!("loud(), bass(), mid() and high() need the sound of the film: {m}"), place: "film".into(), time: None }),
         }
     }
-    let mut film = Film { w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], falls: std::mem::take(&mut l.falls) };
+    let mut film = Film { w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], falls: std::mem::take(&mut l.falls), credits: std::mem::take(&mut l.credits) };
+    if alive {
+        crate::alive::push(&mut film);
+    }
     for i in 1..film.scenes.len() {
         let s = &film.scenes[i];
         let Some(name) = s.out_of.clone() else { continue };
@@ -2687,9 +3312,13 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         for j in 0..film.scenes[i].nodes.len() {
             let Some(name) = film.scenes[i].nodes[j].join.clone() else { continue };
             let Some(before) = i.checked_sub(1).and_then(|b| film.scenes[b].nodes.iter().position(|n| n.join.as_ref() == Some(&name))) else {
+                if let Some(m) = name.starts_with('#').then(|| crate::alive::hand_over(&film, i, j, &name)).flatten() {
+                    film.scenes[i].nodes[j].moves.push(m);
+                    continue;
+                }
                 let later = film.scenes.get(i + 1).is_some_and(|s| s.nodes.iter().any(|n| n.join.as_ref() == Some(&name)));
                 if !later {
-                    l.problems.push(Problem { error: true, code: "attribute", text: format!("join=\"{name}\" needs the same join on an element of the scene before or after this one"), place: film.scenes[i].id.clone(), time: None });
+                    l.problems.push(Problem { error: true, code: "attribute", text: if name.starts_with('#') { format!("join=\"{name}\" takes over what has that id in the scene before, and nothing visible there has id=\"{}\" at its end", &name[1..]) } else { format!("join=\"{name}\" needs the same join on an element of the scene before or after this one") }, place: film.scenes[i].id.clone(), time: None });
                 }
                 continue;
             };
@@ -2733,6 +3362,8 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
             }
         }
     }
+    let later = std::mem::take(&mut l.later);
+    crate::marks::finish(&mut film, &mut l.problems, &later);
     if l.problems.iter().all(|p| !p.error) {
         film.notes = std::mem::take(&mut l.problems);
     }

@@ -37,9 +37,12 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `assets/things.txt`, `src/parts.rs` | flat objects; charts, phones and endings in one line |
 | `src/draw.rs`, `src/vector.rs` | 2D drawing |
 | `src/formula.rs`, `src/script.rs` | formulas and JavaScript |
+| `src/page.js`, `src/canvas.js` | the page that libraries see: elements, timers, canvas. `script.rs` runs it once along film time and writes the changes into the film |
 | `src/moves.rs` | ready-made movements |
 | `src/tell.rs`, `src/brief.rs` | movement in words; comparing a film with its brief |
-| `src/sound.rs` | voice, music, effects |
+| `src/sound.rs` | sound files, effects, the mix |
+| `src/voice.rs` | built-in voices, their licences, `fetch`, the kept Python workers |
+| `src/music.rs`, `assets/music.txt` | the shelf of free music, each piece with checksum, licence page and measured facts |
 | `src/hear.rs` | the sound of a film in numbers: loudness, peak, gap to the picture, voice over music |
 | `src/render.rs`, `src/h264.rs` | frames to video |
 | `src/mcp.rs`, `src/main.rs` | the MCP server and the commands |
