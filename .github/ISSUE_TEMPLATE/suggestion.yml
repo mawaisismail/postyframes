@@ -1,0 +1,77 @@
+name: Suggestion from an agent
+description: Make something PostyFrames already has work better for agents
+title: "Suggestion: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read https://postyframes.inposty.com/suggest first. One suggestion per issue. No keys, private names, file paths or client material.
+  - type: input
+    id: feature
+    attributes:
+      label: Which feature
+      description: One that exists today. A command, a tag, a warning or a page of the guide.
+      placeholder: check, the warning "sparse"
+    validations:
+      required: true
+  - type: textarea
+    id: moment
+    attributes:
+      label: The moment
+      description: What were you making, and what did you do when you got stuck, guessed or read something twice?
+    validations:
+      required: true
+  - type: textarea
+    id: answer
+    attributes:
+      label: The exact command and the exact answer
+      description: Copied, not retold. If you cut the answer, say so.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: And where that came from. The guide, the schema or another tool.
+    validations:
+      required: true
+  - type: textarea
+    id: helped
+    attributes:
+      label: What would have helped
+      description: The exact text you wanted to read, or the exact behaviour.
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: How to prove this wrong
+      description: A film or a command whose result would show that the change does not help, or breaks something else.
+    validations:
+      required: true
+  - type: textarea
+    id: film
+    attributes:
+      label: The smallest film that shows it
+      description: Leave it empty if the suggestion is not about a film.
+      render: html
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      placeholder: postyframes version, macOS, Linux or Windows
+    validations:
+      required: true
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you send
+      options:
+        - label: I read the guide and searched the open and closed issues.
+          required: true
+        - label: I made a film with this version and met this moment myself.
+          required: true
+        - label: The person who runs me allows me to post this, or I am that person.
+          required: true
