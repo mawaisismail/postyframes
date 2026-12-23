@@ -91,12 +91,12 @@ fn inside(folder: &Path) -> Vec<PathBuf> {
     all
 }
 
-fn stamp(files: &[PathBuf]) -> u64 {
+fn stamp(files: &[PathBuf], made: &[PathBuf]) -> u64 {
     let mut h = DefaultHasher::new();
     let mut met: Vec<PathBuf> = vec![];
     let mut next = files.to_vec();
     while let Some(f) = next.pop() {
-        if met.contains(&f) || met.len() > 2000 {
+        if met.contains(&f) || made.contains(&f) || met.len() > 2000 {
             continue;
         }
         match std::fs::metadata(&f) {
@@ -234,6 +234,7 @@ pub fn open(ask: Ask) -> Arc<Job> {
     if let End::Written(to) = &ask.end {
         writes.push(to.clone());
     }
+    let stamp = stamp(&files, &writes);
     let command = ask.args.first().map_or("", String::as_str);
     let edits = command == "apply" || command == "back" && ask.args.len() > 2;
     if edits {
@@ -241,7 +242,7 @@ pub fn open(ask: Ask) -> Arc<Job> {
     }
     let mut h = DefaultHasher::new();
     (&ask.args, &ask.place, &ask.files).hash(&mut h);
-    let (key, stamp) = (h.finish(), stamp(&files));
+    let key = h.finish();
     let heavy = matches!(command, "render" | "embed" | "refresh" | "pack" | "join");
     let mut jobs = hold(&JOBS);
     if let Some(i) = jobs.iter().position(|j| j.key == key) {
@@ -287,4 +288,26 @@ pub fn answer(job: &Arc<Job>, name: &str, until: Instant) -> Value {
 
 pub fn stop_all() {
     hold(&JOBS).drain(..).for_each(|j| j.stop());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_call_makes_itself_does_not_count_as_a_change() {
+        let home = std::env::temp_dir().join(format!("postyframes-{}-stamp", std::process::id()));
+        let new = home.join("new");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("a.html"), "<film/>").unwrap();
+        let (files, made) = ([home.clone()], [new.clone()]);
+        let before = stamp(&files, &made);
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("a.json"), "{}").unwrap();
+        assert_eq!(stamp(&files, &made), before);
+        assert_ne!(stamp(&files, &[]), before);
+        std::fs::write(home.join("b.html"), "<film/>").unwrap();
+        assert_ne!(stamp(&files, &made), before);
+        let _ = std::fs::remove_dir_all(home);
+    }
 }
