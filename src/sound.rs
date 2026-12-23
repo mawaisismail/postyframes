@@ -797,7 +797,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        fs::remove_file(&file).unwrap();
+        let _ = fs::remove_file(&file);
         let whole: Vec<[f32; 2]> = tone.iter().map(|s| s.map(|v| v as f32 / 32768.0)).collect();
         let g = gain(loud_parts(&whole).collect(), -18.0).unwrap();
         assert_eq!(out.len(), 61 * 48000);
