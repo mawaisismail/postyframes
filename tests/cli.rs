@@ -4179,6 +4179,12 @@ fn at_home(args: &[&str], store: &std::path::Path, path: Option<&str>) -> (i32, 
     (o.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
 }
 
+fn has_uv() -> bool {
+    Command::new("uv").arg("--version").output().is_ok()
+}
+
+const NEEDS_UV: &str = "this needs \"uv\" (astral.sh/uv). Or use your own recording";
+
 fn spoken_film(head: &str, voice: &str, word: &str) -> String {
     format!(r##"<film width="640" height="640" fps="30" {head}><style>film {{ background: #102040; color: #ffffff }}</style><scene id="one" duration="voice">{voice}<h1 id="big" at="{word}" style="font-size: 90px">{word}</h1></scene></film>"##)
 }
@@ -4191,6 +4197,10 @@ fn without_network_a_voice_names_the_command_that_fetches_it() {
         std::fs::write(&f, spoken_film(&format!("lang=\"{lang}\""), "<voice>Radio</voice>", "Radio")).unwrap();
         let (code, text) = at_home(&["check", f.to_str().unwrap()], &d.join("store"), None);
         assert_eq!(code, 1, "{text}");
+        if !has_uv() {
+            assert!(text.contains(NEEDS_UV), "{text}");
+            continue;
+        }
         for c in [format!("the {name} voice is not on this computer yet"), format!("postyframes fetch voice {lang}"), "PF_STORE".into(), "your own recording".into(), d.join("store").display().to_string()] {
             assert!(text.contains(&c), "{c} missing in\n{text}");
         }
@@ -4312,7 +4322,8 @@ fn each_language_gets_its_own_voice_and_the_others_ask_for_a_recording() {
     assert!(!text.contains("voice-digits") && !text.contains("voice-language"), "{text}");
     assert!(!text.contains("not on this computer"), "{text}");
     let one = |lang: &str| at_home(&["render", f.to_str().unwrap(), "--languages", d.join("words.csv").to_str().unwrap(), "--language", lang, "-o", d.join(format!("{lang}.mp4")).to_str().unwrap()], &d.join("store"), None).1;
-    assert!(one("nl").contains("postyframes fetch voice nl"), "{}", one("nl"));
+    let dutch = one("nl");
+    assert!(dutch.contains(if has_uv() { "postyframes fetch voice nl" } else { NEEDS_UV }), "{dutch}");
     assert!(one("ar").contains("there is no built-in voice for lang=\"ar\"") && one("ar").contains("voice,ar.wav"), "{}", one("ar"));
     std::fs::remove_dir_all(d).unwrap();
 }
@@ -4767,7 +4778,7 @@ fn a_long_answer_is_shortened_with_errors_first_and_kept_whole_in_a_file() {
     std::fs::write(&f, format!("<film width=\"320\" height=\"320\"><style>film {{ background: #123; color: #fff }}</style>{scenes}</film>")).unwrap();
     let (code, text) = run(&["check", f.to_str().unwrap()]);
     assert!(code == 1 && text.len() < 9_000, "{code} {}", text.len());
-    let file = d.join(".postyframes/f-check.txt");
+    let file = d.join(".postyframes").join("f-check.txt");
     let whole = std::fs::read_to_string(&file).unwrap();
     assert!(whole.len() > 12_000 && text.contains("Shortened to fit one answer. ") && text.contains(file.to_str().unwrap()), "{text}");
     let place = |t: &str, w: &str| t.lines().enumerate().filter(|l| l.1.starts_with(w)).last().map(|l| l.0);
