@@ -424,6 +424,8 @@ pub struct Loader<'a> {
     sizes: HashMap<ego_tree::NodeId, (f32, f32)>,
     ghost: bool,
     strange: bool,
+    raw: &'a str,
+    ol_at: usize,
 }
 
 struct Draft {
@@ -486,6 +488,22 @@ pub fn hash(bytes: &[u8]) -> u64 {
 }
 
 impl Loader<'_> {
+    fn ol_line(&mut self) -> Option<usize> {
+        let lower = self.raw[self.ol_at..].to_ascii_lowercase();
+        let mut off = 0;
+        while let Some(i) = lower[off..].find("<ol") {
+            let pos = off + i;
+            let next = lower.as_bytes().get(pos + 3).copied();
+            if next.is_some_and(|b| b == b'>' || b.is_ascii_whitespace()) {
+                let abs = self.ol_at + pos;
+                self.ol_at = abs + 3;
+                return Some(self.raw[..abs].matches('\n').count() + 1);
+            }
+            off = pos + 3;
+        }
+        None
+    }
+
     pub fn fail(&mut self, code: &'static str, place: impl Into<String>, text: impl Into<String>) {
         let p = Problem { error: true, code, text: text.into(), place: place.into(), time: None };
         if !self.problems.iter().any(|q| q.text == p.text && q.place == p.place) {
@@ -2093,6 +2111,17 @@ impl Loader<'_> {
             self.strange = before;
             return made;
         }
+        if tag == "ol" && !self.ghost {
+            let line = self.ol_line();
+            let missing = e.child_elements().filter(|c| c.value().name() == "li").any(|li| !li.text().collect::<String>().trim_start().starts_with(|c: char| c.is_ascii_digit()));
+            if missing {
+                let place = line.map_or_else(|| label.clone(), |n| format!("line {n}"));
+                let p = Problem { error: false, code: "element", text: "<ol> does not add numbers automatically. Write them in the items, like <li>1. Open the box</li>".into(), place, time: None };
+                if !self.problems.iter().any(|q| q.text == p.text && q.place == p.place) {
+                    self.problems.push(p);
+                }
+            }
+        }
         if !BLOCK.contains(&tag) && !INLINE.contains(&tag) {
             let why = match tag {
                 "script" | "canvas" => "is not supported. Use elements, CSS and @keyframes",
@@ -3185,6 +3214,8 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         sizes: HashMap::new(),
         ghost: false,
         strange: false,
+        raw,
+        ol_at: 0,
     };
     bad.into_iter().for_each(|(p, m)| l.fail("part", p, m));
     for s in dom.select(&pick("style")?) {

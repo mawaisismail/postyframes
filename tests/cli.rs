@@ -6343,3 +6343,22 @@ fn a_landing_after_the_end_of_its_scene_is_told() {
     assert!(!check.contains("never seen"), "{check}");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn ordered_list_warns_when_items_lack_digits_and_is_silent_when_numbered() {
+    let d = temp("ol-list");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film width=\"1080\" height=\"1080\" fps=\"30\">\n<scene duration=\"1s\">\n<ol style=\"font-size:80px\"><li>Open the box</li><li>Plug it in</li></ol>\n</scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("warning"), "{text}");
+    assert!(text.contains("line 3"), "{text}");
+    assert!(text.contains("<li>1. Open the box</li>"), "{text}");
+    assert_eq!(text.matches("<li>1. Open the box</li>").count(), 1, "{text}");
+
+    std::fs::write(&f, "<film width=\"1080\" height=\"1080\" fps=\"30\">\n<scene duration=\"1s\">\n<ol style=\"font-size:80px\"><li>1. Open the box</li><li>2. Plug it in</li></ol>\n</scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(!text.contains("<li>1. Open the box</li>"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
