@@ -4,6 +4,11 @@ use std::path::{Path, PathBuf};
 
 type V3 = [f32; 3];
 
+#[path = "fall.rs"]
+mod fall;
+#[path = "glass.rs"]
+mod glass;
+
 fn add(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
@@ -278,6 +283,7 @@ pub struct Mesh {
 enum Num {
     Still(f32),
     Live(Expr),
+    Path(std::sync::Arc<crate::physics::Path>, usize),
 }
 
 impl Num {
@@ -285,6 +291,7 @@ impl Num {
         match self {
             Num::Still(v) => *v,
             Num::Live(e) => e.at(&Now { t, u: 0.0, slots: &[] }) as f32,
+            Num::Path(p, k) => fall::along(p, *k, t),
         }
     }
 }
@@ -404,8 +411,11 @@ fn srgb(c: f32) -> u8 {
     (s * 255.0 + 0.5) as u8
 }
 
+#[derive(Clone)]
 struct Shot {
     at: f64,
+    clear: bool,
+    auto: Option<keep::Auto>,
     end: f64,
     time: f64,
     angle: Num,
@@ -1064,6 +1074,7 @@ struct Group {
     float: bool,
     scenery: bool,
     far: bool,
+    ask: Option<crate::physics::Ask>,
 }
 
 struct Thing {
@@ -1098,6 +1109,13 @@ struct Thing {
     soft: bool,
     mirror: bool,
     coarse: bool,
+    kind: &'static str,
+    tone: String,
+    bulky: String,
+    head: String,
+    ask: Option<crate::physics::Ask>,
+    lamps: (usize, usize),
+    glass: Option<f32>,
 }
 
 pub struct World {
@@ -1116,7 +1134,17 @@ pub struct World {
     aa: usize,
     orbit: Option<f64>,
     cell: f32,
+    clear: Option<keep::Auto>,
+    keep: Option<keep::Keep>,
+    said: Vec<keep::Said>,
+    shy: Vec<bool>,
+    gone: Vec<usize>,
+    bulk: Vec<(V3, V3)>,
+    wide: f32,
+    pub told: crate::physics::Told,
 }
+
+pub mod keep;
 
 #[derive(Clone, Copy)]
 struct Air {
@@ -1315,7 +1343,7 @@ fn gather<'a>(e: scraper::ElementRef<'a>, inside: &[usize], groups: &mut Vec<Gro
             continue;
         }
         let get = |k: &str, d: &str, want: usize, f: f32| nums(c.value().attr(k).unwrap_or(d), want, f).map_err(|m| format!("<group> {k}: {m}"));
-        groups.push(Group { pos: get("pos", "0 0 0", 3, 0.0)?, turn: get("turn", "0 0 0", 3, 0.0)?, scale: get("scale", "1", 3, 1.0)?, fade: get("opacity", "1", 1, 1.0)?.remove(0), show: shown(c), float: c.value().attr("float").is_some(), scenery: c.value().attr("scenery").is_some(), far: c.value().attr("shadow") == Some("off") });
+        groups.push(Group { pos: get("pos", "0 0 0", 3, 0.0)?, turn: get("turn", "0 0 0", 3, 0.0)?, scale: get("scale", "1", 3, 1.0)?, fade: get("opacity", "1", 1, 1.0)?.remove(0), show: shown(c), float: c.value().attr("float").is_some(), scenery: c.value().attr("scenery").is_some(), far: c.value().attr("shadow") == Some("off"), ask: fall::ask(c)? });
         let mut chain = vec![groups.len() - 1];
         chain.extend_from_slice(inside);
         gather(c, &chain, groups, out)?;
@@ -1796,7 +1824,18 @@ fn shape(kind: &str, size: [f32; 3], n: usize, tube: f32, round: f32, arc: f32) 
     Ok(m)
 }
 
-pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::kurbo::BezPath]) -> Result<World, String> {
+fn cleared(v: &str) -> Option<keep::Auto> {
+    let v = v.trim();
+    if v == "words" { Some(keep::Auto::Any) } else { ["left", "top", "right", "bottom"].iter().position(|s| *s == v).map(keep::Auto::Side) }
+}
+
+fn named(e: scraper::ElementRef) -> &'static str {
+    let tag = e.value().name();
+    let kind = if tag == "mesh" { e.value().attr("shape").unwrap_or("box") } else { tag };
+    ["sphere", "cylinder", "capsule", "cone", "torus", "wedge", "pyramid", "plane", "lathe", "pipe", "leaf", "cut", "mountain", "flag", "sea", "text", "model", "flame", "particles"].into_iter().chain(crate::scenery::SHAPES).find(|k| *k == kind).unwrap_or("box")
+}
+
+pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[vello_cpu::kurbo::BezPath]) -> Result<World, String> {
     let mut texts = texts.iter();
     let mut lets: Vec<(String, String)> = vec![];
     for l in e.descendants().filter_map(scraper::ElementRef::wrap).filter(|c| c.value().name() == "let" && !c.ancestors().filter_map(scraper::ElementRef::wrap).any(|x| x.value().name() == "skin")) {
@@ -1813,6 +1852,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
     let mut turns = vec![];
     let mut props: Vec<Prop> = vec![];
     let mut floor: Option<f32> = None;
+    let mut shy = vec![];
     for (c, inside) in parts {
         if c.value().name() == "shot" {
             aims.push(c);
@@ -1827,6 +1867,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
             lamps.push(Lamp { pos: get("pos", "0 1 0", 3)?, color: colour(c.value().attr("color").unwrap_or("#ffd9a0")).map_err(|m| format!("<light> color: {m}"))?, tint: None, power: get("power", "1", 1)?.remove(0), reach: get("reach", if c.value().attr("to").or(c.value().attr("cone")).is_some() { "8" } else { "4" }, 1)?.remove(0), inside, show: shown(c), flame: None, grow: Num::Still(1.0), cone: if ["to", "cone", "beam"].iter().any(|k| c.value().attr(k).is_some()) { Some((get("to", "0 0 0", 3)?, get("cone", "50", 1)?.remove(0), get("beam", "0.3", 1)?.remove(0))) } else { None } });
             continue;
         }
+        let lit = lamps.len();
         let tag = c.value().name();
         let g = |k: &str| c.value().attr(k);
         let place = format!("<{tag}>");
@@ -2047,7 +2088,17 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
                 lamps.push(Lamp { pos: num3("pos", "0 0 0", 0.0)?, color: tint.as_ref().map_or_else(|| colour(g("color").unwrap_or("#ffffff")), |t| Ok(t.0)).map_err(|m| format!("{place} color: {m}"))?, tint: tint.as_ref().map(|_| things.len()), power, reach: Num::Still(1.2 + wide * 6.0), inside: inside.clone(), show: shown(c), flame: None, grow: Num::Still(1.0), cone: None });
             }
         }
+        let glass = match g("glass").map(str::trim) {
+            None => None,
+            Some("") => Some(1.5),
+            Some("water") => Some(1.33),
+            Some(v) => Some(v.parse::<f32>().ok().filter(|k| (1.0..=2.5).contains(k)).ok_or(format!("{place} glass=\"{v}\" is what it is made of: glass alone, glass=\"water\", or how much it bends light, from 1 (not at all) to 2.4 (diamond)"))?),
+        };
+        if glass.is_some() {
+            mesh.mats.iter_mut().for_each(|m| (m.alpha, m.blend) = (0.3, true));
+        }
         let shine = match g("shine") {
+            None if glass.is_some() => Some(0.95),
             Some(v) => Some(v.parse::<f32>().map_err(|_| format!("{place} shine=\"{v}\" is a number from 0 to 1"))?.clamp(0.0, 1.0)),
             None if sea.is_some() => Some(0.55),
             None if tag == "mesh" => Some(match skin {
@@ -2090,7 +2141,8 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
             Mesh { pos: keep.iter().map(pick).collect(), nor: vec![[0.0, 1.0, 0.0]; keep.len()], uv: vec![], tri: (0..keep.len() as u32).map(|i| [i, i, i]).collect(), mats: mesh.mats.iter().take(1).cloned().collect(), tri_mat: vec![] }
         });
         let closed = tag == "mesh" && g("arc").is_none() && matches!(g("shape"), Some("box" | "sphere" | "cylinder" | "capsule" | "cone" | "torus" | "wedge" | "pyramid"));
-        things.push(Thing { mesh, closed, outer, surface, remake, bend: curl, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea" | "sweep")), endless, emit, show: shown(c), leafy: mirrored || g("shape").is_some_and(crate::scenery::leafy), shadow: !far && g("shadow") != Some("off"), oneside: g("oneside").is_some(), soft, mirror: g("mirror").is_some(), coarse: scenery, sway });
+        things.push(Thing { mesh, closed, outer, surface, remake, bend: curl, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea" | "sweep")), endless, emit, show: shown(c), leafy: mirrored || g("shape").is_some_and(crate::scenery::leafy), shadow: !far && g("shadow") != Some("off"), oneside: g("oneside").is_some(), soft, mirror: g("mirror").is_some(), coarse: scenery, sway, kind: named(c), tone: g("color").and_then(|v| v.split_whitespace().next()).map_or(String::new(), |v| format!(" {v}")), bulky: g("size").unwrap_or("").to_string(), head: c.value().attrs().fold(tag.to_string(), |s, (k, v)| format!("{s} {k}=\"{v}\"")), ask: fall::ask(c)?, lamps: (lit, lamps.len()), glass });
+        shy.push(std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).any(|x| x.value().attr("avoid").is_some()));
     }
     if things.is_empty() {
         return Err("<world> is empty. Put shapes in it: <mesh shape=\"box\" color=\"#e4572e\" turn=\"0 {t*40} 0\"/>".into());
@@ -2137,18 +2189,19 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
             None => path.map_or("12", |p| p.3),
         };
         let mut free = [0.06f32, 0.06, 0.94, 0.94];
-        let words: Vec<&str> = g("clear").unwrap_or("").split_whitespace().collect();
+        let auto = g("clear").and_then(cleared);
+        let words: Vec<&str> = g("clear").filter(|_| auto.is_none()).unwrap_or("").split_whitespace().collect();
         for w in words.chunks(2) {
             let size = w.get(1).and_then(|v| v.trim_end_matches('%').parse::<f32>().ok()).filter(|v| (0.0..=80.0).contains(v));
             let (Some(size), Some(side)) = (size, ["left", "top", "right", "bottom"].iter().position(|s| *s == w[0])) else {
-                return Err("<shot> clear is the part of the picture to leave free for words, like clear=\"top 30%\" or clear=\"left 45%\"".into());
+                return Err("<shot> clear is the part of the picture to leave free for words, like clear=\"top 30%\" or clear=\"left 45%\". clear=\"top\" measures the words itself, clear=\"words\" also finds their side".into());
             };
             free[side] = if side < 2 { size / 100.0 + 0.02 } else { 0.98 - size / 100.0 };
         }
         if free[2] - free[0] < 0.1 || free[3] - free[1] < 0.1 {
             return Err("<shot> clear leaves no room for the objects".into());
         }
-        shots.push(Shot { at: secs("at", 0.0)?, end: long, time: secs("time", 1.2)?.max(0.0), angle: nums(g("angle").unwrap_or("20"), 1, 0.0).map_err(|m| format!("<shot> angle: {m}"))?.remove(0), height: nums(level, 1, 0.0).map_err(|m| format!("<shot> height: {m}. Or use low, eye, high or top"))?.remove(0), free, fill: part("fill", 0.95)?, push: part("push", 1.0)?, still: g("still").is_some(), path: path.map(|p| p.1), over: g("over").map(|_| secs("over", 0.0)).transpose()?, by: part("by", path.map_or(0.0, |p| p.2))?, keys, lead: g("on").and_then(|v| v.split_whitespace().next()).map(|v| format!("#{}", v.trim_start_matches('#'))), sets: vec![] });
+        shots.push(Shot { clear: g("clear").is_some(), auto, at: secs("at", 0.0)?, end: long, time: secs("time", 1.2)?.max(0.0), angle: nums(g("angle").unwrap_or("20"), 1, 0.0).map_err(|m| format!("<shot> angle: {m}"))?.remove(0), height: nums(level, 1, 0.0).map_err(|m| format!("<shot> height: {m}. Or use low, eye, high or top"))?.remove(0), free, fill: part("fill", 0.95)?, push: part("push", 1.0)?, still: g("still").is_some(), path: path.map(|p| p.1), over: g("over").map(|_| secs("over", 0.0)).transpose()?, by: part("by", path.map_or(0.0, |p| p.2))?, keys, lead: g("on").and_then(|v| v.split_whitespace().next()).map(|v| format!("#{}", v.trim_start_matches('#'))), sets: vec![] });
     }
     shots.sort_by(|a, b| a.at.total_cmp(&b.at));
     let mut set = given(e, &[])?;
@@ -2187,8 +2240,18 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, texts: &[vello_cpu::k
         aa: a("aa").map(|v| v.parse::<usize>().ok().filter(|n| (1..=4).contains(n)).ok_or(format!("aa=\"{v}\" is how many samples each pixel takes across and down, 1 to 4, like aa=\"3\" (2 if not given)"))).transpose()?.unwrap_or(2),
         orbit: a("orbit").map(|v| v.trim_end_matches('s').parse::<f64>().map_err(|_| format!("orbit=\"{v}\" is the time of one turn, like orbit=\"12s\""))).transpose()?,
         cell: 0.05,
+        clear: a("clear").map(|v| cleared(v).ok_or(format!("<world> clear=\"{v}\" is not known. With your own camera write clear=\"words\": the camera then keeps back as far as the words need. A part of the picture, like clear=\"top 30%\", belongs on a <shot>"))).transpose()?,
+        keep: None,
+        said: vec![],
+        shy,
+        gone: vec![],
+        bulk: vec![],
+        wide,
+        told: Default::default(),
     };
+    made.bulk = made.things.iter().map(|th| th.mesh.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))))).collect();
     made.plan();
+    fall::settle(&mut made, a("gravity"), long)?;
     made.cell = made.grid(long);
     Ok(made)
 }
@@ -2289,9 +2352,16 @@ impl Shot {
 
 impl World {
     fn fades(&self, t: f64) -> Vec<f32> {
+        self.fades_by(t, &keep::Twist::default())
+    }
+
+    fn fades_by(&self, t: f64, tw: &keep::Twist) -> Vec<f32> {
         let off = |s: &Option<(f64, f64)>| s.is_some_and(|(a, b)| t < a || t >= b);
         let own: Vec<f32> = self.groups.iter().map(|g| if off(&g.show) { 0.0 } else { g.fade.at(t).clamp(0.0, 1.0) }).collect();
-        self.things.iter().map(|th| if off(&th.show) { 0.0 } else { th.inside.iter().fold(th.fade.at(t).clamp(0.0, 1.0), |k, g| k * own[*g]) }).collect()
+        let mut out: Vec<f32> = self.things.iter().map(|th| if off(&th.show) { 0.0 } else { th.inside.iter().fold(th.fade.at(t).clamp(0.0, 1.0), |k, g| k * own[*g]) }).collect();
+        self.shyness(t, tw).into_iter().for_each(|(k, v)| out[k] *= v);
+        self.gone.iter().chain(&tw.gone).for_each(|k| out[*k] = 0.0);
+        out
     }
 
     fn group(&self, g: usize, t: f64) -> [V3; 3] {
@@ -2316,7 +2386,11 @@ impl World {
     }
 
     fn set(&self, t: f64, rough: bool) -> Vec<Lit> {
-        let mut out = self.alone(t, rough);
+        self.set_of(t, rough, None)
+    }
+
+    fn set_of(&self, t: f64, rough: bool, pick: Option<&[bool]>) -> Vec<Lit> {
+        let mut out = self.alone(t, rough, pick);
         let at: Vec<[V3; 3]> = (0..self.groups.len()).map(|g| self.group(g, t)).collect();
         for lit in &mut out {
             let placed = self.things[lit.who].inside.iter().any(|k| self.groups[*k].scenery);
@@ -2330,11 +2404,11 @@ impl World {
         out
     }
 
-    fn alone(&self, t: f64, rough: bool) -> Vec<Lit> {
+    fn alone(&self, t: f64, rough: bool, pick: Option<&[bool]>) -> Vec<Lit> {
         let mut out = vec![];
         let fades = self.fades(t);
         for (who, th) in self.things.iter().enumerate() {
-            if fades[who] <= 0.0 {
+            if fades[who] <= 0.0 || pick.is_some_and(|p| !p[who]) {
                 continue;
             }
             let pos: V3 = [0, 1, 2].map(|i| th.pos[i].at(t));
@@ -2345,6 +2419,8 @@ impl World {
             let sc: V3 = [0, 1, 2].map(|i| th.scale[i].at(t) * if fresh.is_some() { 1.0 } else { size[i] });
             let m = fresh.as_ref().or(curled.as_ref()).or(th.outer.as_ref().filter(|_| rough)).unwrap_or(&th.mesh);
             if let Some(em) = &th.emit {
+                let aside = self.aside(who, t);
+                let when = t;
                 let t = t as f32;
                 let first = ((t - em.life) * em.rate).floor().max(0.0) as u32;
                 let last = (t * em.rate).floor().max(0.0) as u32;
@@ -2362,6 +2438,7 @@ impl World {
                     let at = [start[0] + v[0] * age, start[1] + v[1] * age - 0.5 * em.gravity * age * age, start[2] + v[2] * age];
                     let r = em.size * (1.0 + (em.grow - 1.0) * k) * (1.0 + 0.3 * rnd(i, s + 7)) * sc[0];
                     let a = em.alpha * (k / 0.12).min(1.0) * (1.0 - k).powf(0.8);
+                    let a = aside.as_ref().map_or(a, |v| a * self.spare(who, when, at, r, v));
                     let level = ((a * 8.0).round() as i32).clamp(0, 8);
                     if level == 0 || r <= 0.0 {
                         continue;
@@ -2453,7 +2530,15 @@ impl World {
     }
 
     pub fn frame(&self, t: f64, w: usize, h: usize) -> Vec<u8> {
-        let ss = self.aa;
+        self.paint(t, w, h, false)
+    }
+
+    pub fn sketch(&self, t: f64, w: usize, h: usize) -> Vec<u8> {
+        self.paint(t, w, h, true)
+    }
+
+    fn paint(&self, t: f64, w: usize, h: usize, rough: bool) -> Vec<u8> {
+        let ss = if rough { 1 } else { self.aa };
         let (bw, bh) = (w * ss, h * ss);
         let tris = self.placed(t);
         let fades = self.fades(t);
@@ -2504,7 +2589,7 @@ impl World {
         let shadow = if self.shadows && !casters.is_empty() { Some(ShadowMap::new(&faced, air.sun, air.soft)) } else { None };
         let floor = self.below(t, &fades);
         let nook = Nook::new(
-            tris.iter().filter(|t| self.things[t.who].shadow && self.things[t.who].emit.is_none() && !self.things[t.who].ground && fades[t.who] > 0.02).filter_map(|t| {
+            tris.iter().filter(|t| !rough && self.things[t.who].shadow && self.things[t.who].emit.is_none() && !self.things[t.who].ground && fades[t.who] > 0.02).filter_map(|t| {
                 let m = mat_of(t.who, t.mat);
                 let k = fades[t.who] * if m.blend { m.alpha * 0.5 } else { 1.0 };
                 (!m.glow).then_some((t, k))
@@ -2849,7 +2934,7 @@ impl World {
                 None => Some(a),
             }
         };
-        let is_lens = |sb: &Sub| self.things[sb.who as usize].shine.unwrap_or(0.0) > 0.6 && self.things[sb.who as usize].emit.is_none() && mat_of(sb.who as usize, sb.mat).alpha < 0.8 && mat_of(sb.who as usize, sb.mat).blend;
+        let is_lens = |sb: &Sub| self.things[sb.who as usize].glass.is_none() && self.things[sb.who as usize].shine.unwrap_or(0.0) > 0.6 && self.things[sb.who as usize].emit.is_none() && mat_of(sb.who as usize, sb.mat).alpha < 0.8 && mat_of(sb.who as usize, sb.mat).blend;
         let band = 32usize;
         let tall = (band * ss) as f32;
         let mut bins: Vec<[Vec<u32>; 2]> = (0..h.div_ceil(band)).map(|_| [vec![], vec![]]).collect();
@@ -2886,7 +2971,33 @@ impl World {
         let mut halo = vec![[0.0f32; 3]; if glowing { hw * hh } else { 0 }];
         let mut kept = vec![0u8; if glowing { w * h } else { 0 }];
         let beams = lamps.iter().any(|l| l.aim.is_some_and(|a| a.3 > 0.0));
-        for b0 in (0..h).step_by(band) {
+        let glassy = |who: usize| self.things[who].glass.is_some();
+        let mut reach: Vec<Option<(usize, usize)>> = vec![None; bins.len()];
+        for (k, b) in bins.iter().enumerate() {
+            let side = b[1].iter().map(|i| &subs[*i as usize]).filter(|q| glassy(q.who as usize)).flat_map(|q| q.scr.iter().map(|s| s[0])).fold((f32::MAX, f32::MIN), |a, x| (a.0.min(x), a.1.max(x)));
+            if side.0 < side.1 && side.1 > 0.0 && side.0 < bw as f32 {
+                let more = if b[1].iter().any(|i| is_lens(&subs[*i as usize])) { bw as f32 * 0.04 } else { 0.0 };
+                reach[k] = Some((((side.0 - more).max(0.0) as usize) / ss, (((side.1 + more).max(0.0) as usize) / ss + 1).min(w)));
+            }
+        }
+        let panes = reach.iter().any(Option::is_some).then(|| glass::Panes::new(tris.iter().filter(|t| glassy(t.who) && fades[t.who] > 0.0).map(|t| glass::Side { p: t.p, n: t.n, who: t.who as u32 }).collect()));
+        let mut behind = vec![[0.0f32; 4]; if panes.is_some() { w * h } else { 0 }];
+        type Kept = (Vec<[f32; 4]>, Vec<f32>, Vec<u32>);
+        let mut stash: Vec<Option<Kept>> = reach.iter().map(|_| None).collect();
+        let jobs: Vec<(usize, bool)> = (0..h).step_by(band).map(|b| (b, false)).chain((0..h).step_by(band).filter(|b| reach[b / band].is_some()).map(|b| (b, true))).collect();
+        let pieces = panes.as_ref().map(|_| {
+            let mut ends = vec![([f32::MAX; 3], [f32::MIN; 3]); self.things.len()];
+            for t in &tris {
+                for p in t.p {
+                    let e = &mut ends[t.who];
+                    (0..3).for_each(|c| (e.0[c], e.1[c]) = (e.0[c].min(p[c]), e.1[c].max(p[c])));
+                }
+            }
+            let busy = (0..ends.len()).any(|i| !glassy(i) && !self.things[i].ground && self.things[i].emit.is_none() && (0..ends.len()).any(|j| glassy(j) && (0..3).all(|c| ends[i].0[c] < ends[j].1[c] && ends[i].1[c] > ends[j].0[c])));
+            (ends.iter().map(|e| ((e.1[0] - e.0[0]) + (e.1[1] - e.0[1]) + (e.1[2] - e.0[2])).max(1e-4) / 5.0).collect::<Vec<f32>>(), busy)
+        });
+        for (b0, again) in jobs {
+            let (x_from, x_to) = if again { reach[b0 / band].unwrap_or((0, w)) } else { (0, w) };
             let b1 = (b0 + band).min(h);
             let (sy0, sy1) = (b0 * ss, b1 * ss);
             z.fill(0.0);
@@ -2894,9 +3005,179 @@ impl World {
             vis.fill(u32::MAX);
             solids.clear();
             let mut held_px = vec![((u32::MAX, u32::MAX), ([0.0f32; 3], [0.0f32; 3], 0.0f32)); w];
+            if let Some((a, b, c)) = stash[b0 / band].take_if(|_| again) {
+                let wide = (x_to - x_from) * ss;
+                for y in 0..sy1 - sy0 {
+                    let to = y * bw + x_from * ss..y * bw + x_to * ss;
+                    px[to.clone()].copy_from_slice(&a[y * wide..(y + 1) * wide]);
+                    z[to.clone()].copy_from_slice(&b[y * wide..(y + 1) * wide]);
+                    vis[to].copy_from_slice(&c[y * wide..(y + 1) * wide]);
+                }
+                if bins[b0 / band][1].iter().any(|i| is_lens(&subs[*i as usize])) {
+                    solids.extend_from_slice(&px);
+                    seen.clear();
+                    seen.resize(px.len(), [0.0, 0.0, 0.0, -1.0]);
+                }
+                if let (Some(panes), Some((thick, busy))) = (&panes, &pieces) {
+                    let mut near_z = vec![0.0f32; z.len()];
+                    let mut near_v = vec![u32::MAX; z.len()];
+                    for si in bins[b0 / band][1].iter().map(|i| *i as usize).filter(|i| glassy(subs[*i].who as usize)) {
+                        let sb = &subs[si];
+                        let x0 = sb.scr.iter().map(|s| s[0]).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
+                        let x1 = (sb.scr.iter().map(|s| s[0]).fold(f32::MIN, f32::max).ceil() as isize).min(bw as isize - 1);
+                        let (y0, y1) = ((sb.low.floor().max(0.0) as usize).max(sy0), (sb.high.ceil() as isize).min(sy1 as isize - 1));
+                        if x1 < 0 || y1 < y0 as isize {
+                            continue;
+                        }
+                        let inv = 1.0 / sb.area;
+                        let close = sb.scr.map(|v| 1.0 / v[2]);
+                        let step = slope(&sb.scr, inv, close);
+                        for y in y0..=y1 as usize {
+                            let Some((xa, xb)) = row(&sb.scr, inv, y as f32 + 0.5, x0, x1 as usize) else { continue };
+                            let from = dot(weights(&sb.scr, inv, xa as f32 + 0.5, y as f32 + 0.5), close);
+                            for x in xa..=xb {
+                                let (i, d) = ((y - sy0) * bw + x, from + step * (x - xa) as f32);
+                                if d > near_z[i] && d > z[i] {
+                                    (near_z[i], near_v[i]) = (d, si as u32);
+                                }
+                            }
+                        }
+                    }
+                    let look_px = |x: f32, y: f32| -> V3 { norm(add(fwd, add(mul(right, (x / w as f32 * 2.0 - 1.0) * aspect / f), mul(up, (1.0 - y / h as f32 * 2.0) / f)))) };
+                    let project = |p: V3| -> Option<(f32, f32, f32)> {
+                        let d = sub(p, eye);
+                        let c = dot(d, fwd);
+                        (c > near).then(|| ((dot(d, right) * f / aspect / c + 1.0) * 0.5 * w as f32, (1.0 - dot(d, up) * f / c) * 0.5 * h as f32, c)).filter(|(x, y, _)| *x >= 0.0 && *y >= 0.0 && *x < w as f32 && *y < h as f32)
+                    };
+                    let gap = |p: V3| project(p).map(|(x, y, c)| { let b = behind[y as usize * w + x as usize][3]; if b > 0.0 { c - 1.0 / b } else { -1e9 } });
+                    let ahead = |o: V3, d: V3, from: f32, to: f32, steps: usize| -> Option<f32> {
+                        let grow = (to / from).powf(1.0 / steps as f32);
+                        let (mut t0, mut t, mut front) = (0.0f32, from, gap(o)? < from * 0.5);
+                        for _ in 0..=steps {
+                            let g = gap(add(o, mul(d, t)))?;
+                            if g > 0.0 && front {
+                                let (mut a, mut b) = (t0, t);
+                                for _ in 0..7 {
+                                    let m = (a + b) / 2.0;
+                                    if gap(add(o, mul(d, m)))? > 0.0 { b = m } else { a = m }
+                                }
+                                if gap(add(o, mul(d, b)))? < 0.03 * b + from {
+                                    return Some(b);
+                                }
+                            }
+                            front = g <= 0.0;
+                            (t0, t) = (t, t * grow);
+                        }
+                        None
+                    };
+                    let color_at = |x: f32, y: f32| -> V3 {
+                        let (x, y) = ((x - 0.5).clamp(0.0, w as f32 - 1.001), (y - 0.5).clamp(0.0, h as f32 - 1.001));
+                        let (i, j, u, v) = (x as usize, y as usize, x.fract(), y.fract());
+                        let at = |i: usize, j: usize| behind[j.min(h - 1) * w + i.min(w - 1)];
+                        let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
+                        [0, 1, 2].map(|k| (a[k] * (1.0 - u) + b[k] * u) * (1.0 - v) + (c[k] * (1.0 - u) + d[k] * u) * v)
+                    };
+                    let small = thick.iter().enumerate().filter(|(i, _)| glassy(*i)).map(|x| *x.1).fold(f32::MAX, f32::min);
+                    let find = |way: &glass::Way| -> Option<(f32, f32)> {
+                        if let Some((x, y, _)) = ahead(way.o, way.d, small * 0.06, small * 300.0, 20).and_then(|t| project(add(way.o, mul(way.d, t)))) {
+                            return Some((x, y));
+                        }
+                        let fl = floor.as_ref()?;
+                        let t = (fl.y - way.o[1]) / way.d[1];
+                        if way.d[1] > -0.01 || t <= 0.0 {
+                            return None;
+                        }
+                        project(add(way.o, mul(way.d, t))).filter(|(x, y, c)| { let b = behind[*y as usize * w + *x as usize][3]; b > 0.0 && (1.0 / b - c).abs() < c * 0.03 }).map(|(x, y, _)| (x, y))
+                    };
+                    let beyond = |way: &glass::Way| -> V3 {
+                        if let (Some(fl), Some(c)) = (&floor, soil) {
+                            let t = (fl.y - way.o[1]) / way.d[1];
+                            if way.d[1] < -0.01 && t > 0.0 && (way.o[0] + way.d[0] * t - fl.mid[0]).abs() < fl.half[0] && (way.o[2] + way.d[2] * t - fl.mid[1]).abs() < fl.half[1] {
+                                return c;
+                            }
+                        }
+                        let studio = self.studio(&air, bright, &rig, way.d, 0.6);
+                        back_dir(way.d).map_or(studio, |b| [0, 1, 2].map(|c| b[c] * 0.85 + studio[c] * 0.15))
+                    };
+                    let kinds = |who: u32| {
+                        let th = &self.things[who as usize];
+                        glass::Kind { bend: th.glass.unwrap_or(1.5), tint: tints[who as usize].as_ref().map_or(th.mesh.mats[0].color, |x| x.0), thick: thick[who as usize] }
+                    };
+                    let stop = |o: V3, d: V3, t: f32| if *busy { ahead(o, d, (t * 0.02).max(small * 0.02), t, 10) } else { None };
+                    let gleam = |at: V3, n: V3| -> (V3, f32) {
+                        let view = norm(sub(eye, at));
+                        let facing = dot(n, view).clamp(0.0, 1.0);
+                        let env = self.studio(&air, bright, &rig, sub(mul(n, 2.0 * dot(n, view)), view), 0.97);
+                        let spark = dot(n, norm(add(air.sun, view))).max(0.0).powf(260.0) * 1.6;
+                        let fr = 0.04 + 0.96 * (1.0 - facing).powi(5);
+                        ([0, 1, 2].map(|c| env[c] * fr * 0.85 + (env[c] - 1.3).max(0.0) * 0.16 + spark * air.sunlight[c]), 1.0 - fr)
+                    };
+                    let trace = |x: f32, y: f32| panes.through(eye, look_px(x, y), &kinds, &stop).map(|(way, at, n, _)| {
+                        let (shine, pass) = gleam(at, n);
+                        glass::Seen { way, spot: find(&way), shine, pass }
+                    });
+                    let wide = (x_to - x_from) / 3 + 2;
+                    let mut grid: Vec<Option<Option<glass::Seen>>> = vec![None; wide * ((b1 - b0) / 3 + 2)];
+                    for y in b0..b1 {
+                        for x in x_from..x_to {
+                            let first = (y - b0) * ss * bw + x * ss;
+                            let (mut mx, mut my, mut n, mut id) = (0.0f32, 0.0f32, 0.0f32, u32::MAX);
+                            for k in 0..ss * ss {
+                                let v = near_v[first + k / ss * bw + k % ss];
+                                if v != u32::MAX {
+                                    (mx, my, n) = (mx + (k % ss) as f32 + 0.5, my + (k / ss) as f32 + 0.5, n + 1.0);
+                                    id = if id == u32::MAX { v } else { id };
+                                }
+                            }
+                            if n == 0.0 {
+                                continue;
+                            }
+                            let (gx, gy) = (x as f32 + mx / n / ss as f32, y as f32 + my / n / ss as f32);
+                            let (cx, cy) = ((x - x_from) / 3, (y - b0) / 3);
+                            let corners: [Option<glass::Seen>; 4] = std::array::from_fn(|k| {
+                                let (i, j) = (cx + k % 2, cy + k / 2);
+                                *grid[j * wide + i].get_or_insert_with(|| trace((x_from + i * 3) as f32 + 0.5, (b0 + j * 3) as f32 + 0.5))
+                            });
+                            let near_way = if let [Some(a), Some(b), Some(c), Some(d)] = corners { Some([a, b, c, d]).filter(|s| glass::Way::close(&s.map(|s| s.way))) } else { None };
+                            let (u, v) = ((gx - 0.5 - (x_from + cx * 3) as f32) / 3.0, (gy - 0.5 - (b0 + cy * 3) as f32) / 3.0);
+                            let sb = &subs[id as usize];
+                            let a = fades[sb.who as usize].clamp(0.0, 1.0);
+                            let col = if let Some((sx, sy, left, shine)) = near_way.as_ref().and_then(|c| glass::Seen::between(c, u, v)) {
+                                let seen = color_at(sx, sy);
+                                [0, 1, 2].map(|c| seen[c] * left[c] + shine[c])
+                            } else {
+                                let got = match near_way {
+                                    Some(c) => {
+                                        let way = glass::Way::between(&c.map(|s| s.way), u, v);
+                                        let (wp, wn) = spot_of(sb, share(id, gx * ss as f32, gy * ss as f32));
+                                        let (shine, pass) = gleam(wp, wn);
+                                        Some(glass::Seen { way, spot: find(&way), shine, pass })
+                                    }
+                                    None => trace(gx, gy),
+                                };
+                                let got = got.unwrap_or(glass::Seen { way: glass::Way { o: eye, d: look_px(gx, gy), left: [1.0; 3], kind: 0 }, spot: Some((gx, gy)), shine: [0.0; 3], pass: 1.0 });
+                                let seen = got.spot.map_or_else(|| beyond(&got.way), |(x, y)| color_at(x, y));
+                                [0, 1, 2].map(|c| seen[c] * got.way.left[c] * got.pass + got.shine[c])
+                            };
+                            for i in (0..ss * ss).map(|k| first + k / ss * bw + k % ss).filter(|i| near_v[*i] != u32::MAX) {
+                                let d = px[i];
+                                let d = if d[3] == 0.0 { back_px(i % bw, sy0 + i / bw).map_or([0.0; 4], |b| [b[0], b[1], b[2], 1.0]) } else { d };
+                                let whole = a + d[3] * (1.0 - a);
+                                px[i] = [0, 1, 2, 3].map(|c| if c == 3 { whole } else { (col[c] * a + d[c] * d[3] * (1.0 - a)) / whole.max(1e-6) });
+                            }
+                        }
+                    }
+                }
+            }
             for clear in [false, true] {
+                if again && !clear {
+                    continue;
+                }
                 for si in bins[b0 / band][clear as usize].iter().map(|i| *i as usize) {
                     let sb = &subs[si];
+                    if clear && glassy(sb.who as usize) {
+                        continue;
+                    }
                     let fl = whole(sb);
                     let scr = sb.scr;
                     let area = sb.area;
@@ -2965,7 +3246,7 @@ impl World {
                                 let d = if d[3] == 0.0 { back_px(x, y).map_or([0.0; 4], |b| [b[0], b[1], b[2], 1.0]) } else { d };
                                 let na = (d[3] + a).min(1.0);
                                 px[i] = [0, 1, 2, 3].map(|c| if c == 3 { na } else { (d[c] * d[3] + col[c] * a) / na.max(1e-6) });
-                                if glowing {
+                                if glowing && !again {
                                     let cell = &mut halo[y / ss / 8 * hw + x / ss / 8];
                                     (0..3).for_each(|c| cell[c] += col[c] * a * loud[sb.who as usize] / (ss * ss) as f32 / 64.0);
                                 }
@@ -3291,6 +3572,39 @@ impl World {
                         }
                     }
                 }
+                if panes.is_some() {
+                    for y in b0..b1 {
+                        for x in 0..w {
+                            let first = (y - b0) * ss * bw + x * ss;
+                            if px[first][3] == 1.0 && (1..ss * ss).all(|k| px[first + k / ss * bw + k % ss] == px[first]) {
+                                let p = px[first];
+                                behind[y * w + x] = [p[0], p[1], p[2], z[first]];
+                                continue;
+                            }
+                            let (mut c, mut n, mut far) = ([0.0f32; 3], 0.0f32, 0.0f32);
+                            for k in 0..ss * ss {
+                                let i = first + k / ss * bw + k % ss;
+                                let p = px[i];
+                                let p = if p[3] == 0.0 { back_px(x * ss + k % ss, y * ss + k / ss).map_or([0.0; 4], |b| [b[0], b[1], b[2], 1.0]) } else { p };
+                                (0..3).for_each(|k| c[k] += p[k] * p[3]);
+                                n += p[3];
+                                far = far.max(z[i]);
+                            }
+                            behind[y * w + x] = [c[0] / n.max(1e-6), c[1] / n.max(1e-6), c[2] / n.max(1e-6), far];
+                        }
+                    }
+                    if let Some((a, b)) = reach[b0 / band] {
+                        let size = (b - a) * ss * (sy1 - sy0);
+                        let (mut p, mut d, mut v): Kept = (Vec::with_capacity(size), Vec::with_capacity(size), Vec::with_capacity(size));
+                        for y in 0..sy1 - sy0 {
+                            let cut = y * bw + a * ss..y * bw + b * ss;
+                            p.extend_from_slice(&px[cut.clone()]);
+                            d.extend_from_slice(&z[cut.clone()]);
+                            v.extend_from_slice(&vis[cut]);
+                        }
+                        stash[b0 / band] = Some((p, d, v));
+                    }
+                }
                 if lenses {
                     solids.extend_from_slice(&px);
                     seen.clear();
@@ -3299,7 +3613,7 @@ impl World {
             }
             for y in b0..b1 {
                 let mut last: Option<([f32; 2], [f32; 3])> = None;
-                for x in 0..w {
+                for x in x_from..x_to {
                     let mut acc = [0.0f32; 4];
                     let first = ((y - b0) * ss) * bw + x * ss;
                     let each = 1.0 / (ss * ss) as f32;
@@ -3319,7 +3633,7 @@ impl World {
                             let sb = &subs[id as usize];
                             let mat = mat_of(sb.who as usize, sb.mat);
                             own += each * if mat.glow { 1.0 } else { 0.36 };
-                            if mat.glow {
+                            if mat.glow && !again {
                                 let k = loud[sb.who as usize] * if mat.texture.is_some() { 0.3 } else { 1.0 };
                                 let cell = &mut halo[y / 8 * hw + x / 8];
                                 let c = px[first];
@@ -3415,14 +3729,16 @@ impl World {
     }
 
     fn view(&self, t: f64, w: usize, h: usize) -> View {
-        let f = 1.0 / (self.fov.at(t).clamp(5.0, 150.0).to_radians() / 2.0).tan();
-        let aspect = w as f32 / h as f32;
-        let (eye, look, focus) = match self.shots.iter().rposition(|s| t >= s.at).or((!self.shots.is_empty()).then_some(0)) {
+        self.view_by(t, w, h, &keep::Twist::default())
+    }
+
+    fn stand(&self, t: f64, f: f32, aspect: f32, shots: &[Shot], lift: f32) -> View {
+        let (eye, look, focus) = match shots.iter().rposition(|s| t >= s.at).or((!shots.is_empty()).then_some(0)) {
             Some(k) => {
-                let mut a = self.aim(k, t, f, aspect);
-                let s = &self.shots[k];
+                let mut a = self.aim(shots, k, t, f, aspect);
+                let s = &shots[k];
                 if k > 0 && t < s.at + s.time {
-                    let b = self.aim(k - 1, t, f, aspect);
+                    let b = self.aim(shots, k - 1, t, f, aspect);
                     let u = ((t - s.at) / s.time) as f32;
                     let u = u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
                     a = std::array::from_fn(|i| b[i] + (a[i] - b[i]) * u);
@@ -3434,7 +3750,9 @@ impl World {
             }
             None => {
                 let mut eye: V3 = [0, 1, 2].map(|i| self.camera[i].at(t));
-                let look: V3 = [0, 1, 2].map(|i| self.look[i].at(t));
+                let mut look: V3 = [0, 1, 2].map(|i| self.look[i].at(t));
+                eye[1] += lift;
+                look[1] += lift;
                 if let Some(o) = self.orbit {
                     let a = (t / o * std::f64::consts::TAU) as f32;
                     let r = ((eye[0] - look[0]).powi(2) + (eye[2] - look[2]).powi(2)).sqrt();
@@ -3449,9 +3767,9 @@ impl World {
         View { eye, focus, fwd, right, up: cross(right, fwd), f, aspect }
     }
 
-    fn aim(&self, k: usize, t: f64, f: f32, aspect: f32) -> [f32; 8] {
-        let s = &self.shots[k];
-        let end = self.shots.get(k + 1).map_or(s.end, |n| n.at + n.time);
+    fn aim(&self, shots: &[Shot], k: usize, t: f64, f: f32, aspect: f32) -> [f32; 8] {
+        let s = &shots[k];
+        let end = shots.get(k + 1).map_or(s.end, |n| n.at + n.time);
         let t = t.clamp(s.at, end.max(s.at));
         let gone = ((t - s.at) / (end - s.at).max(1e-3)) as f32;
         let mut fill = s.fill * (1.0 + (s.push - 1.0) * gone);
@@ -3604,7 +3922,9 @@ impl World {
     pub fn spots(&self, t: f64, w: usize, h: usize) -> Vec<[f32; 4]> {
         let v = self.view(t, w, h);
         let mut own = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; self.things.len()];
-        for tri in self.set(t, true) {
+        let mut pick = vec![false; self.things.len()];
+        self.props.iter().flat_map(|p| &p.who).for_each(|k| pick[*k] = !self.things[*k].ground);
+        for tri in self.set_of(t, true, Some(&pick)) {
             for p in tri.p {
                 let d = sub(p, v.eye);
                 let z = dot(d, v.fwd).max(0.05);
@@ -3633,13 +3953,15 @@ impl World {
         self.props.iter().position(|p| p.named && p.name == **name)
     }
 
-    fn points(&self, t: f64) -> Vec<(usize, V3)> {
-        self.set(t, true).iter().step_by(5).filter(|l| self.things[l.who].emit.is_none() && self.things[l.who].flame.is_none() && self.things[l.who].sea.is_none()).map(|l| (l.who, l.p[0])).collect()
+    fn points(&self, t: f64, pick: Option<&[bool]>) -> Vec<(usize, V3)> {
+        self.set_of(t, true, pick).iter().step_by(5).filter(|l| self.things[l.who].emit.is_none() && self.things[l.who].flame.is_none() && self.things[l.who].sea.is_none()).map(|l| (l.who, l.p[0])).collect()
     }
 
     pub fn effort(&self, long: f64) -> Vec<f32> {
         let n = (long / 0.25).ceil().max(2.0) as usize;
-        let at: Vec<Vec<(usize, V3)>> = (0..n).into_par_iter().map(|i| self.points(i as f64 * 0.25)).collect();
+        let mut pick = vec![false; self.things.len()];
+        self.props.iter().flat_map(|p| &p.who).for_each(|k| pick[*k] = self.things[*k].sea.is_none() && self.things[*k].emit.is_none() && self.things[*k].flame.is_none());
+        let at: Vec<Vec<(usize, V3)>> = (0..n).into_par_iter().map(|i| self.points(i as f64 * 0.25, Some(&pick))).collect();
         let mut own = vec![0.0f32; self.things.len()];
         for w in at.windows(2).filter(|w| w[0].len() == w[1].len()) {
             for (a, b) in w[0].iter().zip(&w[1]) {
@@ -3655,10 +3977,39 @@ impl World {
         }).collect()
     }
 
+    pub fn steps(&self, frames: usize, fps: f64) -> Vec<Vec<(f32, [f32; 3], bool)>> {
+        let at: Vec<Vec<(usize, V3)>> = (0..=frames).into_par_iter().map(|i| self.points(i as f64 / fps, None)).collect();
+        let mut home = vec![usize::MAX; self.things.len()];
+        let mut order: Vec<usize> = (0..self.props.len()).collect();
+        order.sort_by_key(|i| std::cmp::Reverse(self.props[*i].who.len()));
+        order.iter().for_each(|i| self.props[*i].who.iter().for_each(|k| home[*k] = *i));
+        let seen: Vec<Vec<(usize, V3, V3, V3)>> = at.par_iter().map(|a| {
+            let mut own = vec![(0, [0.0; 3], [f32::MAX; 3], [f32::MIN; 3]); self.props.len()];
+            for (k, p) in a.iter().filter(|x| home[x.0] != usize::MAX) {
+                let o = &mut own[home[*k]];
+                *o = (o.0 + 1, add(o.1, *p), std::array::from_fn(|i| o.2[i].min(p[i])), std::array::from_fn(|i| o.3[i].max(p[i])));
+            }
+            own
+        }).collect();
+        (0..frames).into_par_iter().map(|i| {
+            let mut far = vec![0.0f32; self.props.len()];
+            let same = at[i].len() == at[i + 1].len();
+            for (a, b) in at[i].iter().zip(&at[i + 1]).filter(|(a, b)| same && a.0 == b.0 && home[a.0] != usize::MAX) {
+                let d = sub(a.1, b.1);
+                far[home[a.0]] += dot(d, d).sqrt();
+            }
+            seen[i].iter().zip(&far).map(|(o, f)| {
+                let n = o.0.max(1) as f32;
+                let d = sub(o.3, o.2);
+                (if o.0 == 0 { 0.0 } else { f / n / dot(d, d).sqrt().max(0.05) }, mul(o.1, 1.0 / n), o.0 > 0)
+            }).collect()
+        }).collect()
+    }
+
     pub fn stir(&self, over: f64, w: usize, h: usize) -> f32 {
         let see = |t: f64| {
             let v = self.view(t, w, h);
-            self.points(t).into_iter().map(|(who, p)| {
+            self.points(t, None).into_iter().map(|(who, p)| {
                 let d = sub(p, v.eye);
                 let z = dot(d, v.fwd);
                 (who, (z > 0.05).then(|| [(dot(d, v.right) * v.f / v.aspect / z + 1.0) * 0.5 * w as f32, (1.0 - dot(d, v.up) * v.f / z) * 0.5 * h as f32]))
@@ -4129,19 +4480,20 @@ pub fn schema() -> serde_json::Value {
     serde_json::json!({
         "units": "y is up, things stand on y 0, 1 unit is about one object. pos, turn (degrees), scale: \"x y z\"",
         "formulas": "turn=\"0 {t*40} 0\". Also pos scale opacity sway, mesh size bend wave, light to reach cone beam, light and flame power, model speed, shot angle height, camera look fov sun haze spot stars, joints; no others",
-        "world": {"light": "day, golden, studio, soft or night: sets sun to spot; any you give wins", "sun": "x y z it shines from", "sunlight, sky, ground": "colours", "background": "#colour, or sky #above #horizon", "haze": "distance", "stars": "0 to 6", "spot": "a pool of light, in units", "camera, look": "x y z, when there is no shot", "orbit": "8s a turn", "fov": "35", "shadows": "off", "aa": "1 to 4, smooth edges, default 2"},
-        "shot": {"on": "ids", "move": "approach orbit rise lower fly-over follow reveal handover", "by": "degrees of the move", "over": "its seconds", "angle": "degrees", "height": "low, eye, high, top or degrees", "clear": "for words: top 30%, left 45%", "fill": "0.95", "push": "zoom, 1.1", "at": "2s", "time": "seconds, 0 cuts", "still": "stays put"},
+        "world": {"light": "day, golden, studio, soft or night: sets sun to spot; any you give wins", "sun": "x y z it shines from", "sunlight, sky, ground": "colours", "background": "#colour, or sky #above #horizon", "haze": "distance", "stars": "0 to 6", "spot": "pool of light, in units", "camera, look": "x y z, when there is no shot", "orbit": "8s a turn", "fov": "35", "shadows": "off", "aa": "1 to 4, default 2"},
+        "shot": {"on": "ids", "move": "approach orbit rise lower fly-over follow reveal handover", "by": "degrees", "over": "its seconds", "angle": "degrees", "height": "low, eye, high, top or degrees", "clear": "top 30%, left 45%; words finds them (also on world)", "fill": "0.95", "push": "zoom, 1.1", "at": "2s", "time": "seconds, 0 cuts", "still": "stays put"},
         "mood": "<mood at=\"3s\" over=\"4s\" light=\"golden\"/> also takes sun to spot of world",
-        "set": "<set name=\"meadow\" colors seed light=\"0 to 1\" wind/> a ready place: start with one. postyframes sets lists all, sets <name> tells more",
-        "thing": "<thing name=\"desk-lamp\" id=\"lamp\" pos turn scale colors=\"#main #second\"/> a ready object with joints. postyframes things 3d lists all, things 3d <name> tells its colours and joints",
+        "set": "<set name=\"meadow\" colors seed light=\"0 to 1\" wind/> a ready place: start with one. Lists: postyframes sets, sets <name>",
+        "thing": "<thing name=\"desk-lamp\" id=\"lamp\" pos turn scale colors=\"#main #second\"/> a ready object. Lists: postyframes things 3d, things 3d <name>",
         "mesh": {"shape": {"box": "round=0.08", "torus": "tube=0.1 arc=180", "for places": "grass flowers ferns stones (n, tones, clear) leaves fir hills woods curtain sweep", "lathe": "profile=\"radius height, …\"", "pipe": "path=\"x y z, …\" tube sharp", "leaf": "bend", "cut": "d=\"M0 0 …\"", "mountain": "seed snow", "flag": "wave wind", "sea": "length wind shore", "plain": "sphere cylinder capsule cone wedge pyramid plane"}, "size": "wide high deep", "detail": "8 to 256", "surface": surfaces, "grain": "pattern size", "texture": "label.png", "flat": "sharp faces", "inside it": "<skin width=\"1024\" height=\"512\">HTML painted on it</skin>"},
-        "mesh, model, text": {"color": "#a, or changing: #a #b {ramp(t, 1, 2)}", "shine": "0 to 1", "metal": "0 to 1", "opacity": "0 to 1", "glow": "gives light; light=off: only looks bright", "from, to": "seconds it is there", "id": "name for shot and check"},
+        "mesh, model, text": {"color": "#a, or changing: #a #b {ramp(t, 1, 2)}", "shine": "0 to 1", "metal": "0 to 1", "opacity": "0 to 1", "glass": "real; or =water", "glow": "gives light; light=off: only bright", "from, to": "seconds", "avoid": "words: keeps off them (also set, particles)", "id": "name for shot and check"},
         "model": "<model src=\"x.glb\" play=\"Run, Walk 6s\" speed=\"1\"/>",
         "text": "<text size=\"1\" depth=\"0.2\" edge=\"#side\" font weight>Halo</text>",
-        "group": "<group id pos turn scale opacity from to> moves its parts as one; float: rides the sea",
+        "group": "<group id pos turn scale opacity from to> moves as one; float: rides the sea",
         "light": "<light pos color power reach/> a lamp; with to=\"x y z\" cone=\"50\" beam=\"0.3\" a spotlight",
         "flame": "<flame pos size power light=\"off\"/>",
         "particles": "<particles pos rate life speed=\"0 1 0\" spread size grow gravity color opacity shine glow seed from to/>",
+        "falling": "lands=\"1.8s\" falls push hang bounce mass grip solid: guide falls",
         "let": "<let open=\"ramp(t, 1, 2)\"/> names a formula"
     })
 }

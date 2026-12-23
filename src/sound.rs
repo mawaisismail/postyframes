@@ -47,6 +47,10 @@ fn read(json: &Path, wav: PathBuf) -> Result<Speech, String> {
     Ok(Speech { wav, words, length })
 }
 
+pub fn list(json: &Path) -> Result<Vec<(String, f64, f64)>, String> {
+    read(json, PathBuf::new()).map(|s| s.words)
+}
+
 thread_local! {
     pub static TOLD: std::cell::RefCell<Option<std::collections::VecDeque<Value>>> = const { std::cell::RefCell::new(None) };
     pub static KEPT: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -257,7 +261,19 @@ pub fn find(words: &[(String, f64, f64)], phrase: &str) -> Option<f64> {
 }
 
 fn decode(path: &Path, skip: f64) -> Result<Vec<[f32; 2]>, String> {
-    let out = Command::new("ffmpeg").args(["-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA, "-ss", &skip.to_string(), "-i"]).arg(path).args(["-vn", "-f", "f32le", "-ac", "2", "-ar", "48000", "-"]).output().map_err(|_| "ffmpeg was not found")?;
+    unpack(path, skip, &["-ac", "2"])
+}
+
+pub fn decode_one(path: &Path) -> Result<Vec<[f32; 2]>, String> {
+    unpack(path, 0.0, &["-af", "pan=stereo|c0=c0|c1=c0"])
+}
+
+pub fn decode_two(path: &Path) -> Result<Vec<[f32; 2]>, String> {
+    decode(path, 0.0)
+}
+
+fn unpack(path: &Path, skip: f64, sides: &[&str]) -> Result<Vec<[f32; 2]>, String> {
+    let out = Command::new("ffmpeg").args(["-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA, "-ss", &skip.to_string(), "-i"]).arg(path).arg("-vn").args(sides).args(["-f", "f32le", "-ar", "48000", "-"]).output().map_err(|_| "ffmpeg was not found")?;
     if out.stdout.is_empty() {
         return Err(format!("{} has no sound that can be read", path.display()));
     }
@@ -356,44 +372,83 @@ fn level(data: &mut [[f32; 2]], target: f64) {
     }
 }
 
-pub fn mix(cues: &[Cue], seconds: f64) -> Result<Vec<[f32; 2]>, String> {
+pub struct Layer {
+    pub first: usize,
+    pub data: Vec<[f32; 2]>,
+    pub more: usize,
+    pub flat: f64,
+}
+
+pub fn flattened(data: &[[f32; 2]]) -> f64 {
+    let mut lost = 0;
+    for side in 0..2 {
+        let mut run = 1;
+        for w in data.windows(2) {
+            let same = w[0][side].abs() > 0.97 && (w[0][side] - w[1][side]).abs() < 1e-4;
+            run = if same { run + 1 } else { 1 };
+            lost += match run {
+                4 => 4,
+                r if r > 4 => 1,
+                _ => 0,
+            };
+        }
+    }
+    lost as f64 / (data.len() * 2).max(1) as f64
+}
+
+pub fn talking(cues: &[Cue], seconds: f64) -> Vec<f32> {
+    speech_curve(cues, (seconds * RATE).round() as usize)
+}
+
+pub fn layer(c: &Cue, seconds: f64, talk: &[f32]) -> Result<Layer, String> {
     let n = (seconds * RATE).round() as usize;
-    let mut out = vec![[0f32; 2]; n];
-    let talk = speech_curve(cues, n);
+    let mut flat = 0.0;
+    let data = match &c.source {
+        Source::File(p, _) => {
+            let mut d = decode(p, c.skip)?;
+            flat = flattened(&d);
+            level(&mut d, if c.speech { -18.0 } else { -16.0 });
+            d
+        }
+        Source::Effect(e) => effect(e),
+    };
+    let first = (c.start * RATE).round() as i64;
+    let long = ((c.end.min(seconds) - c.start) * RATE).round() as i64;
+    let song = matches!(c.source, Source::File(..)) && !c.speech;
+    let mut out = vec![];
+    for i in 0..long.max(0) {
+        let at = first + i;
+        if at < 0 || at >= n as i64 {
+            continue;
+        }
+        let k = if c.repeat { i as usize % data.len() } else { i as usize };
+        let Some(s) = data.get(k) else { break };
+        let t = i as f64 / RATE;
+        let left = (long - i) as f64 / RATE;
+        let mut g = c.volume;
+        if c.fade.0 > 0.0 {
+            g *= (t / c.fade.0).min(1.0);
+        }
+        if c.fade.1 > 0.0 {
+            g *= (left / c.fade.1).min(1.0);
+        }
+        if song {
+            g *= 1.0 - 0.66 * talk[at as usize / (RATE / 100.0) as usize] as f64;
+        }
+        out.push([s[0] * g as f32, s[1] * g as f32]);
+    }
+    let more = if c.repeat { usize::MAX } else { data.len().saturating_sub(long.max(0) as usize) };
+    Ok(Layer { first: first.max(0) as usize, data: out, more, flat })
+}
+
+pub fn mix(cues: &[Cue], seconds: f64) -> Result<Vec<[f32; 2]>, String> {
+    let mut out = vec![[0f32; 2]; (seconds * RATE).round() as usize];
+    let talk = talking(cues, seconds);
     for c in cues {
-        let data = match &c.source {
-            Source::File(p, _) => {
-                let mut d = decode(p, c.skip)?;
-                level(&mut d, if c.speech { -18.0 } else { -16.0 });
-                d
-            }
-            Source::Effect(e) => effect(e),
-        };
-        let first = (c.start * RATE).round() as i64;
-        let long = ((c.end.min(seconds) - c.start) * RATE).round() as i64;
-        let song = matches!(c.source, Source::File(..)) && !c.speech;
-        for i in 0..long.max(0) {
-            let at = first + i;
-            if at < 0 || at >= n as i64 {
-                continue;
-            }
-            let k = if c.repeat { i as usize % data.len() } else { i as usize };
-            let Some(s) = data.get(k) else { break };
-            let t = i as f64 / RATE;
-            let left = (long - i) as f64 / RATE;
-            let mut g = c.volume;
-            if c.fade.0 > 0.0 {
-                g *= (t / c.fade.0).min(1.0);
-            }
-            if c.fade.1 > 0.0 {
-                g *= (left / c.fade.1).min(1.0);
-            }
-            if song {
-                g *= 1.0 - 0.66 * talk[at as usize / (RATE / 100.0) as usize] as f64;
-            }
-            let o = &mut out[at as usize];
-            o[0] += s[0] * g as f32;
-            o[1] += s[1] * g as f32;
+        let l = layer(c, seconds, &talk)?;
+        for (o, s) in out[l.first.min((seconds * RATE).round() as usize)..].iter_mut().zip(&l.data) {
+            o[0] += s[0];
+            o[1] += s[1];
         }
     }
     Ok(out)

@@ -1,26 +1,33 @@
 mod artwork;
+mod bodies;
 mod brief;
 mod check;
+mod clear;
 mod clip;
 mod css;
 mod draw;
 mod film;
 mod formula;
 mod h264;
+mod hear;
 mod icons;
 mod lens;
 mod lottie;
 mod moves;
 mod mcp;
+mod named;
 mod parts;
+mod physics;
 mod preview;
 mod render;
+mod reuse;
 mod scenery;
 mod script;
 mod see;
 mod sets;
 mod sound;
 mod stage;
+mod steps;
 mod style;
 mod tell;
 mod things;
@@ -35,39 +42,58 @@ use std::{path::{Path, PathBuf}, process::ExitCode, time::Instant};
 
 const HELP: &str = "postyframes <command> <film.html>
 
-  look    a.html b.html -o look.png     check films and show them all in one picture: start here
-  check   film.html                 find mistakes in every frame, without rendering
-  facts   film.html                 the film in numbers at the moments that matter: place, size, speed, contrast, what lies on what,
-                                    what changed, and the value that would fix it. Read it before any picture. --at 2.5: one moment
-  glance  film.html --at 2.5        the layout of a moment as a small text map: no picture to open
-  read    film.html                 every line of words: when it shows, how long, how large, and whether that is enough to read it
+Start with `postyframes guide`. With a written brief: `postyframes start brief.md` next. Then write, check, look, render.
+
+Begin
+  guide                             how to write a film. guide 3d, guide falls, guide sound, guide data: a chapter more, when the film needs it
   start   brief.md                  a first film for each film of a written brief (film1.html, film2.html …): size,
                                     colours, every word large and timed. One film: --film 2 -o name.html
-  motion  film.html                 what moves, when and how, in words: read it before looking at pictures
-  brief   brief.md film.html        is every word of the brief on screen, in order, and does each movement happen
-  still   film.html --at 2.5 -o a.png   one picture. Several: --at 1,2.5,4 (960 px on the long side; --big for every pixel)
-                                    --on '#cup' or --on 'Order by 11': only that, at full size. --marks: what check found, as numbered boxes
-  sheet   film.html -o sheet.png    the 12 moments that matter in one picture, each with its time and a fact
-                                    --around 3.2 --over 1: 8 pictures of one movement and the path of what moves (--on '#cup' follows it)
-  diff    old.html new.html         what an edit changed, and what it left alone
-  render  film.html -o film.mp4     make the video. Only changed seconds are drawn again
-  embed   film.html -o folder       the video with a small web player, ready to put on a website
-                                    --live: no video file, the browser draws the film itself
-  guide                             how to write a film
+  style   [name]                    finished films in three styles, to learn from
+
+Find
+  things  [word]                    drawn objects for an <svg>. things 3d [word]: ready 3D objects for a <world>
+  sets    [name]                    ready places for a <world>
+  parts                             ready-made parts: charts, steps, phones, endings
+  scene   [name]                    ready-made scenes to start from
+  icons   <word> [word ...]         find one of the built-in icons
   schema                            the film format as JSON: every tag, attribute and allowed word
                                     schema 3d: the same for what goes inside <world>
   palette #hex #hex #hex            which of the brief's colours can carry words on which ground
   measure 'words' --font-size 90    how wide words come out, before you place them: --font 'Instrument Serif', --weight 800,
                                     and --width 920 gives the size that fills that width
-  codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
   brand   harbor.brand              what a brand file holds (colours, font, feel, name, notes). A film that names it starts on-brand
-  preview film.html                 watch it in the browser while you edit
-  mcp                               let an AI agent use all of this over MCP
   hear    talk.mp4 -o talk.json     write down the spoken words and when each is said
-  icons   <word> [word ...]         find one of the built-in icons
-  parts                             ready-made parts: charts, steps, phones, endings
-  scene   [name]                    ready-made scenes to start from
-  style   [name]                    finished films in three styles, to learn from
+
+Ask, in words and numbers
+  check   film.html                 find mistakes in every frame, without rendering
+  brief   brief.md film.html        is every word of the brief on screen, in order, and does each movement happen
+  motion  film.html                 what moves, when and how, in words: read it before looking at pictures
+  facts   film.html                 the film in numbers at the moments that matter: place, size, speed, contrast, what lies on what,
+                                    what changed, and the value that would fix it. Read it before any picture. --at 2.5: one moment
+  read    film.html                 every line of words: when it shows, how long, how large, and whether that is enough to read it
+  glance  film.html --at 2.5        the layout of a moment as a small text map: no picture to open
+  hear    film.html -o sound.png    hear the film without rendering it: what sounds when, how loud, what is on screen at that
+                                    moment, voice against music, silence, mistakes. -o adds a picture of the sound.
+                                    Also for a finished film.mp4 or music.wav
+  diff    old.html new.html         what an edit changed, and what it left alone
+
+See
+  look    a.html b.html -o look.png     check films and show them all in one picture
+  sheet   film.html -o sheet.png    the 12 moments that matter in one picture, each with its time and a fact
+                                    --around 3.2 --over 1: 8 pictures of one movement and the path of what moves (--on '#cup' follows it)
+  still   film.html --at 2.5 -o a.png   one picture. Several: --at 1,2.5,4 (960 px on the long side; --big for every pixel)
+                                    --on '#cup' or --on 'Order by 11': only that, at full size. --marks: what check found, as numbered boxes
+  preview film.html                 watch it in the browser while you edit
+
+Finish
+  render  film.html -o film.mp4     make the video. Only changed seconds are drawn again
+  embed   film.html -o folder       the video with a small web player, ready to put on a website
+                                    --live: no video file, the browser draws the film itself
+
+Set up
+  mcp                               let an AI agent use all of this over MCP
+  codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
+  version                           which version this is
 
 Options: --json for check, facts and diff. --draft and --no-blur for render. --light renders with under 300 MB of memory, about half as fast. --big for a larger sheet.
 A film with background: transparent becomes a see-through video with -o film.webm (web) or film.mov (editors).
@@ -166,7 +192,7 @@ fn args() -> Result<Args, String> {
             "--data" => a.data = Some(it.next().ok_or("--data needs a .csv or .json file with one row for each film")?),
             "--row" => a.row = Some(it.next().and_then(|v| v.parse().ok()).filter(|n| *n >= 1).ok_or("--row needs the number of a row, from 1")?),
             "-o" | "--out" => a.out = Some(it.next().ok_or("-o needs a file name")?),
-            x if x.starts_with('-') => return Err(format!("{x} is not an option\n\n{HELP}")),
+            x if x.starts_with('-') => return Err(steps::no_option(x)),
             _ => a.files.push(x),
         }
     }
@@ -233,7 +259,16 @@ fn open(path: &str, json: bool, size: Option<(u32, u32)>) -> Result<Option<Film>
         return Ok(Some(film));
     }
     report(&problems, json, "The film can't be read yet");
+    if !json {
+        chapter_3d(path, size);
+    }
     Ok(None)
+}
+
+fn chapter_3d(path: &str, size: Option<(u32, u32)>) {
+    if film::source(Path::new(path), size).is_ok_and(|s| s.contains("<world")) {
+        println!("3D: `postyframes guide 3d` is the chapter about <world>, `postyframes schema 3d` lists its tags");
+    }
 }
 
 fn moments(film: &Film) -> Vec<f64> {
@@ -419,6 +454,7 @@ fn numbered(list: &[Problem]) {
 fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, quiet: bool) -> Result<Option<(Film, bool, Vec<Problem>)>, String> {
     let start = Instant::now();
     let Some(film) = open(file, json, size)? else { return Ok(None) };
+    let _small = clip::Small::on();
     let mut list = check::check(&film);
     let [closing, opening] = read(&film).2;
     if let Some((said, at, size)) = opening.filter(|l| film.dur >= 4.0 && l.2 < film.w.min(film.h) as f64 * 0.12) {
@@ -472,10 +508,12 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, qui
         }
         if let Some(low) = spans.iter().map(|s| s.2).reduce(f64::min) {
             let when = spans.iter().take(4).map(|s| if s.1 > s.0 { format!("{:.1}–{:.1} s", s.0, s.1 + 0.25) } else { format!("{:.1} s", s.0) }).collect::<Vec<_>>().join(", ");
-            let text = format!("the frame is almost empty at {when}: only {:.0}% of it has something in it. Well rated films never drop under a quarter. Keep the last thing on screen until the next has arrived, or bring the next in earlier and bigger", low * 100.0);
+            let text = format!("the frame is almost empty at {when}: only {:.0}% of it has something in it. Keep the last thing on screen until the next has arrived, or bring the next in earlier and bigger", low * 100.0);
             list.push(Problem { error: false, code: "sparse", text, place: film.scenes.first().map_or(String::new(), |s| s.id.clone()), time: Some((spans[0].0, spans[spans.len() - 1].1)) });
         }
     }
+    let (sounds, line) = hear::problems(&film);
+    list.extend(sounds);
     if quiet {
         return Ok(Some((film, fine, list)));
     }
@@ -491,6 +529,12 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, qui
         let told = tell::tell(&film);
         let end: Vec<&str> = told.lines().skip_while(|l| !l.is_empty()).filter(|l| !l.is_empty()).collect();
         println!("Movement: {}", end.join(" ").replace("Something moves during ", "moving ").replace(" of the film.", ";").replace(" things enter: ", " enter, ").replace(" only fade in, ", " fade only, ").replace(" appear with no movement.", " with no movement;").replace("Nothing moves: ", "still "));
+        if !line.is_empty() {
+            println!("{line} {file}");
+        }
+    }
+    if !json {
+        chapter_3d(file, size);
     }
     if let Some((p, _)) = sheet.filter(|_| !json) {
         let home = Path::new(file).parent().unwrap_or(Path::new("")).join(".postyframes");
@@ -505,7 +549,10 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, qui
 fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String> {
     let start = Instant::now();
     let home = Path::new(file).parent().unwrap_or(Path::new("")).join(".postyframes");
-    let errors = check::check(film).into_iter().filter(|p| p.error).count();
+    let errors = {
+        let _small = clip::Small::on();
+        check::check(film).into_iter().filter(|p| p.error).count()
+    };
     let d = render::render(film, Path::new(out), &home, &render::Set { blur: a.blur, draft: a.draft, light: a.light, part: a.part })?;
     if let Some((k, n)) = a.part {
         println!("part {k} of {n} is in {}: made {} pieces. When all parts are there, run the same command without --part", home.display(), d.made);
@@ -515,6 +562,11 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
     if errors > 0 {
         println!("This film has {errors} error{}. Run: postyframes check {file}", if errors == 1 { "" } else { "s" });
     }
+    let sheet = home.join(format!("{}-sheet.png", Path::new(out).file_stem().map_or("film".into(), |s| s.to_string_lossy())));
+    let (whole, _) = page(film, &moments(film))?;
+    std::fs::create_dir_all(&home).map_err(|e| format!("can't make {}: {e}", home.display()))?;
+    image::DynamicImage::ImageRgba8(whole).to_rgb8().save(&sheet).map_err(|e| format!("can't write {}: {e}", sheet.display()))?;
+    println!("Look at the whole film before you hand it over: {}", sheet.display());
     Ok(())
 }
 
@@ -597,12 +649,32 @@ fn look(a: &Args) -> Result<bool, String> {
     Ok(fine)
 }
 
+fn tell_sound(ears: &hear::Ears, out: Option<&str>) -> Result<bool, String> {
+    print!("{}", hear::text(ears));
+    match out {
+        Some(_) if ears.film && ears.parts.is_empty() => println!("No picture was made: there is no sound to draw."),
+        Some(out) => {
+            hear::picture(ears)?.save(out).map_err(|e| format!("can't write {out}: {e}"))?;
+            println!("\n{out}  a picture of the sound: its shape, the levels, and what starts when");
+        }
+        None => println!("\nA picture of the sound: add -o sound.png"),
+    }
+    Ok(true)
+}
+
 fn run() -> Result<bool, String> {
     let start = Instant::now();
     let command = std::env::args().nth(1).unwrap_or_default();
     if matches!(command.as_str(), "version" | "--version" | "-V") {
         println!("postyframes {}", env!("CARGO_PKG_VERSION"));
         return Ok(true);
+    }
+    if matches!(command.as_str(), "" | "help") || std::env::args().skip(1).any(|a| matches!(a.as_str(), "--help" | "-h")) {
+        println!("{HELP}");
+        return Ok(true);
+    }
+    if !steps::COMMANDS.contains(&command.as_str()) {
+        return Err(steps::no_command(&command));
     }
     let places = command == "things" && std::env::args().nth(2).is_some_and(|a| a.eq_ignore_ascii_case("sets"));
     if places || matches!(command.as_str(), "sets" | "set") {
@@ -742,36 +814,41 @@ fn run() -> Result<bool, String> {
         }
         let changes: Vec<&str> = film::CHANGES.split([',', ' ']).filter(|w| !w.is_empty() && *w != "or").collect();
         let schema = json!({
-            "film": {"width": "even number, 64 to 4096", "height": "even number, 64 to 4096", "fps": "10 to 120, default 30", "feel": style::FEELS, "sound": "auto gives each entrance a fitting effect", "contains": ["style", "scene"]},
-            "scene": {"id": "name", "duration": "seconds like 2.5s, or voice", "enter": "<change> <seconds>, like fade 0.5s", "changes": changes, "camera": "1 to 2: push in", "contains": "HTML elements, svg, parts, camera, voice"},
-            "element": {"at": "seconds like 1.2s, or spoken words: when it appears", "until": "seconds or spoken words: when it leaves", "motion": ["crumble", "fall", "stamp", "settle", "unfold", "hinge", "roll", "gather", "scatter"], "fit": "largest size that fits in this many lines, 1 to 8", "split": ["words", "letters", "voice"], "stagger": "seconds between split pieces", "count-from": "number to count up from", "style": "CSS, with animation: <name> <seconds> <easing> <delay>"},
+            "film": {"width": "even number, 64 to 4096", "height": "even number, 64 to 4096", "fps": "10 to 120, default 30", "feel": style::FEELS, "sound": "auto: an effect for each entrance", "contains": ["style", "scene"]},
+            "scene": {"id": "name", "duration": "2.5s, voice or story", "enter": "<change> <seconds>, like fade 0.5s", "changes": changes, "camera": "1 to 2: push in", "contains": "HTML elements, svg, parts, camera, voice"},
+            "element": {"at": "seconds like 1.2s, or spoken words: when it appears", "until": "seconds or spoken words: when it leaves", "motion": ["crumble", "fall", "stamp", "settle", "unfold", "hinge", "roll", "gather", "scatter"], "fit": "largest size in at most this many lines, 1 to 8", "split": ["words", "letters", "voice"], "stagger": "seconds between split pieces", "count-from": "number to count up from", "style": "CSS, with animation: <name> <seconds> <easing> <delay>"},
+            "story": "in a scene, one event a line, the engine times it: <story>add #a; type #a; click #b; #b becomes #c; mark #c on; remove #a; count #n; look #c; read #c; #c becomes the next scene</story>",
             "animations": css::BUILT_IN_NAMES,
             "easings": ["linear", "ease", "ease-in", "ease-out", "ease-in-out", "soft", "snap", "spring", "bounce", "elastic", "overshoot", "anticipate", "cubic-bezier(a, b, c, d)"],
             "animated": style::ANIMATED,
-            "svg": {"shapes": ["path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "curve", "text", "g", "use"], "defs": ["linearGradient", "radialGradient", "clipPath"], "formulas": "an attribute in braces is computed every frame from t (seconds), like r=\"{40 + 10 * sin(t * 3)}\"", "morph": "d=\"…\" morph=\"… | …\" each=\"1.5s\" turns one path into the next"},
-            "world": "a 3D scene: <world light=\"day\"><set name=\"meadow\"/><thing name=\"tent\" id=\"tent\"/><shot on=\"tent\" angle=\"{20 - t*4}\" clear=\"top 30%\"/></world>. Every 3D tag (set, mesh, thing, model, text, skin, group, light, flame, particles, shot, mood, let) with its attributes: postyframes schema 3d, or the schema tool with part 3d. Read it before writing a <world>", "script": "<script>emit(html)</script> runs once; <draw js=\"f\"/> in <svg> draws f(t, frame) every frame", "parts": parts::NAMES, "things": {"use": "<thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"main second light dark\"/> inside an <svg>; x and y are its middle", "count": things::all().len(), "find": "postyframes things <word>"},
-            "more": {"parts": "postyframes parts", "scenes": "postyframes scene", "examples": "postyframes style", "rules for a good film": "postyframes guide"}
+            "svg": {"shapes": ["path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "curve", "text", "g", "use"], "defs": ["linearGradient", "radialGradient", "clipPath"], "formulas": "computed every frame from t (seconds), like r=\"{40 + 10 * sin(t * 3)}\"", "morph": "d=\"…\" morph=\"… | …\" each=\"1.5s\" turns one path into the next"},
+            "world": "a 3D scene: <world light=\"day\"><set name=\"meadow\"/><thing name=\"tent\" id=\"tent\"/><shot on=\"tent\" angle=\"{20 - t*4}\" clear=\"top 30%\"/></world>. First read postyframes schema 3d (schema tool: part 3d)", "script": "<script>emit(html)</script> runs once; <draw js=\"f\"/> in <svg> draws f(t, frame) every frame", "parts": parts::NAMES, "things": {"use": "<thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"main second light dark\"/> in an <svg>; x, y: its middle", "count": things::all().len(), "find": "postyframes things <word>"},
+            "more": {"parts": "postyframes parts", "scenes": "postyframes scene", "examples": "postyframes style", "sound": "postyframes hear film.html", "rules for a good film": "postyframes guide"}
         });
         println!("{schema}");
         return Ok(true);
     }
     if command == "guide" {
         let all = include_str!("../GUIDE.md");
-        let from = all.find("\n## Sound\n").map_or(all.len(), |i| i + 1);
-        let to = all[from..].find("\n## CSS").map_or(all.len(), |i| from + i + 1);
+        let chapter = |head: &str| {
+            let from = all.find(&format!("\n## {head}\n")).map_or(all.len(), |i| i + 1);
+            &all[from..all[from..].find("\n## ").map_or(all.len(), |i| from + i + 1)]
+        };
+        let (sound, solid, falls) = (chapter("Sound"), chapter("3D worlds"), chapter("Things that fall"));
         let data = all.lines().find(|l| l.starts_with("One film, many versions:")).unwrap_or("");
         match a.files.first().map(String::as_str) {
-            Some("sound") => print!("{}", &all[from..to]),
+            Some("sound") => print!("{sound}"),
+            Some("3d" | "3D") => print!("{solid}"),
+            Some("falls") => print!("{falls}"),
             Some("data") => println!("{data}"),
             Some("all") => print!("{all}"),
-            Some(x) => return Err(format!("there is no guide called {x}. Use: guide, guide sound, guide data, guide all")),
+            Some(x) => return Err(format!("there is no guide called {x}. Use: postyframes guide, postyframes guide 3d, postyframes guide falls, postyframes guide sound, postyframes guide data, postyframes guide all")),
             None => {
-                let core = format!("{}{}", &all[..from], &all[to..]).replace(&format!("{data}\n\n"), "");
+                let core = all.replace(sound, "").replace(solid, "").replace(falls, "").replace(&format!("{data}\n\n"), "");
                 let p0 = core.find("\n## Parts\n").map_or(0, |i| i + 1);
                 let p1 = core[p0..].find("\n## Scenes").map_or(p0, |i| p0 + i + 1);
                 let core = format!("{}## Parts\n\nReady-made, already drawn and moving, one line of code each: {}. `postyframes parts` shows each with its line of code. All take `at=\"1.2s\"` and `style`. Use a part for a plain fact, and draw the one thing the film is about yourself. `<ending name=\"Harbor\" line=\"Update today.\"> your drawing </ending>` is a finished close.\n\n{}", &core[..p0], parts::NAMES.join(", "), &core[p1..]);
                 print!("{core}");
-                println!("\nNot shown here: `postyframes guide sound` (voice, music, effects, captions that follow speech) and `postyframes guide data` (one film, many versions from a CSV). `postyframes guide all` prints everything.");
             }
         }
         return Ok(true);
@@ -810,6 +887,7 @@ fn run() -> Result<bool, String> {
         for (pick, out) in jobs {
             let (film, said) = brief::start(&text, pick)?;
             solid |= film.contains("<world");
+            let film = clear::mend(film, Path::new(&out));
             std::fs::write(&out, film).map_err(|e| format!("can't write {out}: {e}"))?;
             print!("Wrote {out}. {said}");
         }
@@ -842,15 +920,35 @@ fn run() -> Result<bool, String> {
         print!("{}", s.2);
         return Ok(true);
     }
-    if command == "hear" {
-        let src = a.files.first().ok_or("which recording? Give a sound or video file")?;
-        let out = a.out.unwrap_or(format!("{}.json", src.rsplit_once('.').map_or(src.as_str(), |x| x.0)));
+    if command == "hear" && !a.files.first().is_some_and(|f| f.to_ascii_lowercase().ends_with(".html")) {
+        let src = a.files.first().ok_or("what should be heard? Give a film.html, or a sound or video file")?;
+        let own = format!("{}.json", src.rsplit_once('.').map_or(src.as_str(), |x| x.0));
+        let ends = |x: &str| a.out.as_ref().is_some_and(|o| o.to_ascii_lowercase().ends_with(x));
         sound::length(Path::new(src))?;
-        let _ = std::fs::remove_file(&out);
-        let s = sound::hear(Path::new(src), Path::new(&out), &Path::new(&out).parent().unwrap_or(Path::new("")).join(".postyframes/voice"), a.files.get(1).map(String::as_str))?;
-        println!("{}", s.words.iter().map(|w| w.0.as_str()).collect::<Vec<_>>().join(" "));
-        println!("{out}  {} words in {:.1} s. Use it: <captions words=\"{out}\"/>", s.words.len(), s.length);
-        return Ok(true);
+        let mut words = vec![];
+        if ends(".png") {
+            let age = |f: &str| std::fs::metadata(f).and_then(|m| m.modified()).ok();
+            if age(&own).zip(age(src)).is_some_and(|(j, s)| j >= s) {
+                words = sound::list(Path::new(&own)).unwrap_or_default();
+            }
+        } else {
+            let out = a.out.clone().unwrap_or(own);
+            let _ = std::fs::remove_file(&out);
+            match sound::hear(Path::new(src), Path::new(&out), &Path::new(&out).parent().unwrap_or(Path::new("")).join(".postyframes/voice"), a.files.get(1).map(String::as_str)) {
+                Ok(s) => {
+                    println!("{}", s.words.iter().map(|w| w.0.as_str()).collect::<Vec<_>>().join(" "));
+                    println!("{out}  {} words in {:.1} s. Use it: <captions words=\"{out}\"/>", s.words.len(), s.length);
+                    words = s.words;
+                }
+                Err(m) if a.out.is_some() => return Err(m),
+                Err(m) => println!("No words: {m}"),
+            }
+            if a.out.is_some() {
+                return Ok(true);
+            }
+            println!();
+        }
+        return tell_sound(&hear::file(Path::new(src), words)?, a.out.as_deref());
     }
     if command == "parts" {
         print!("{}", parts::LIST);
@@ -922,10 +1020,6 @@ fn run() -> Result<bool, String> {
         }
         return Ok(fine);
     }
-    if !["check", "facts", "glance", "read", "still", "sheet", "diff", "render", "embed", "motion", "brief"].contains(&command.as_str()) {
-        println!("{HELP}");
-        return Ok(command.is_empty() || command == "help" || command == "--help");
-    }
     let file = a.files.iter().find(|f| command != "brief" || f.ends_with(".html")).ok_or("which film? Give the .html file")?;
     let Some(film) = open(file, a.json, a.size)? else { return Ok(false) };
     let ms = || start.elapsed().as_secs_f64() * 1000.0;
@@ -957,6 +1051,12 @@ fn run() -> Result<bool, String> {
             let (said, fine) = brief::brief(&film, &film::source(Path::new(film_file), a.size)?, &text, pick)?;
             print!("{said}");
             Ok(fine)
+        }
+        "hear" => {
+            if a.out.as_ref().is_some_and(|o| !o.to_ascii_lowercase().ends_with(".png")) {
+                return Err("for a film, hear writes a picture of its sound: -o sound.png. The words themselves are printed".into());
+            }
+            tell_sound(&hear::film(&film, file, true)?, a.out.as_deref())
         }
         "motion" => {
             print!("{}", tell::tell(&film));
@@ -1064,6 +1164,10 @@ fn run() -> Result<bool, String> {
             if let Some((z, c)) = now.lens.filter(|_| !a.json) {
                 println!("camera  zoom {z:.2}  centre {:.0},{:.0}{}", c.x, c.y, if on.is_empty() { String::new() } else { format!("  on {on}") });
             }
+            let told: Vec<&film::story::Told> = scene.story.iter().filter(|l| (l.from..=l.to).contains(&(t - scene.start))).collect();
+            for l in told.iter().filter(|_| !a.json) {
+                println!("story  {}  ({:.2}–{:.2} s)  {}", l.line, scene.start + l.from, scene.start + l.to, l.did);
+            }
             for f in &now.facts {
                 let n = &film.scenes[f.scene].nodes[f.node];
                 let r = f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(f.rect);
@@ -1109,7 +1213,7 @@ fn run() -> Result<bool, String> {
             }
             if a.json {
                 let camera = now.lens.map(|(z, c)| json!({"zoom": (z * 100.0).round() / 100.0, "x": c.x.round(), "y": c.y.round(), "on": on}));
-                println!("{}", json!({"time": t, "camera": camera, "elements": items}));
+                println!("{}", json!({"time": t, "camera": camera, "story": told.iter().map(|l| json!({"line": l.line, "from": scene.start + l.from, "to": scene.start + l.to, "does": l.did})).collect::<Vec<_>>(), "elements": items}));
             }
             Ok(true)
         }

@@ -20,6 +20,9 @@ use std::{
 use taffy::{AvailableSpace, TaffyTree};
 use vello_cpu::{Pixmap, color::PremulRgba8, kurbo::{Affine, Rect, Shape}, peniko::FontData};
 
+#[path = "story.rs"]
+pub mod story;
+
 #[derive(Clone, Debug)]
 pub struct Problem {
     pub error: bool,
@@ -84,6 +87,8 @@ pub struct Text {
     pub stagger: Vec<f64>,
     pub split: bool,
     pub count: Option<Count>,
+    pub fit: bool,
+    pub caret: Option<(f64, f64, f64)>,
 }
 
 pub enum Kind {
@@ -109,6 +114,11 @@ pub struct Node {
     pub join: Option<String>,
     pub depth: Option<f64>,
     pub flight: Option<Flight>,
+    pub dom: Option<(ego_tree::NodeId, u8)>,
+    pub track: Option<Box<story::Track>>,
+    pub hand: Vec<story::Leg>,
+    pub since: f64,
+    pub board: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -172,9 +182,11 @@ pub enum Enter {
     Ripple,
     Whip,
     Dissolve,
+    Grow,
+    Into,
 }
 
-pub const CHANGES: &str = "cut, fade, push, slide, lift, wipe, zoom, open, close, flip, clock, blinds, flash, blur, glitch, split, ripple, whip or dissolve";
+pub const CHANGES: &str = "cut, fade, push, slide, lift, wipe, zoom, open, close, flip, clock, blinds, flash, blur, glitch, split, ripple, whip, dissolve, grow or into";
 
 pub struct Scene {
     pub id: String,
@@ -188,6 +200,12 @@ pub struct Scene {
     pub way: (f64, f64),
     pub spot: Option<(f64, f64)>,
     pub tint: Option<Color>,
+    pub named: Vec<(String, usize)>,
+    pub canvas: Option<Rect>,
+    pub story: Vec<story::Told>,
+    pub leaves: Option<usize>,
+    pub out_of: Option<String>,
+    pub frame: Option<(Rect, f64, Option<Color>)>,
 }
 
 pub struct Film {
@@ -197,9 +215,11 @@ pub struct Film {
     pub dur: f64,
     pub scenes: Vec<Scene>,
     pub cues: Vec<Cue>,
+    pub said: Vec<(String, f64, f64)>,
     pub grain: f64,
     pub clear: bool,
     pub notes: Vec<Problem>,
+    pub falls: Vec<(usize, crate::physics::Told)>,
 }
 
 const PACKED: [&[u8]; 5] = [
@@ -210,7 +230,7 @@ const PACKED: [&[u8]; 5] = [
     include_bytes!("../assets/fonts/JetBrainsMono.ttf"),
 ];
 
-const SILENT: [&str; 5] = ["style", "voice", "audio", "sound", "camera"];
+const SILENT: [&str; 6] = ["style", "voice", "audio", "sound", "camera", "story"];
 const INLINE: [&str; 12] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small"];
 const BLOCK: [&str; 26] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video"];
 
@@ -258,6 +278,13 @@ struct Loader<'a> {
     before: Vec<(String, Rect)>,
     flights: Vec<(usize, String, f64, [Option<String>; 3], bool, bool)>,
     auto: (bool, f64),
+    wishes: Vec<crate::physics::Wish>,
+    falls: Vec<(usize, crate::physics::Told)>,
+    count: usize,
+    gone: std::collections::HashSet<ego_tree::NodeId>,
+    sizes: HashMap<ego_tree::NodeId, (f32, f32)>,
+    ghost: bool,
+    strange: bool,
 }
 
 struct Draft {
@@ -408,6 +435,9 @@ impl Loader<'_> {
                 s.anims.extend(leaves);
             }
             s.anims.iter_mut().filter(|a| a.name != "leave").for_each(|a| a.before = true);
+        }
+        if crate::physics::WORDS.iter().any(|k| e.value().attr(k).is_some()) {
+            return at;
         }
         if let Some(v) = e.value().attr("sound") {
             let start = self.scene.0 + s.anims.first().map_or(at, |a| a.delay);
@@ -781,6 +811,34 @@ impl Loader<'_> {
         }
     }
 
+    fn wish(&mut self, e: ElementRef, node: usize, group: Option<usize>, place: &str) {
+        if self.ghost {
+            return;
+        }
+        let ids = std::iter::once(e).chain(e.ancestors().filter_map(ElementRef::wrap).take_while(|x| x.value().name() != "scene")).filter_map(|x| x.value().id()).map(|i| format!("#{i}")).collect();
+        match crate::physics::Ask::read(&|k| e.value().attr(k).map(str::to_string), ids, bare(e)) {
+            Ok(Some(ask)) => self.wishes.push(crate::physics::Wish { node, group, ask }),
+            Ok(None) => {}
+            Err(m) => self.fail("physics", place, m),
+        }
+    }
+
+    fn told(&mut self, scene: usize, place: &str, told: crate::physics::Told) {
+        for m in &told.notes {
+            self.problems.push(Problem { error: false, code: "physics", text: m.clone(), place: place.to_string(), time: None });
+        }
+        for (name, at, volume) in &told.sounds {
+            self.effect(name, self.scene.0 + at, *volume, place);
+        }
+        match self.falls.iter_mut().find(|f| f.0 == scene) {
+            Some(f) => {
+                f.1.events.extend(told.events);
+                f.1.lines.extend(told.lines);
+            }
+            None => self.falls.push((scene, told)),
+        }
+    }
+
     fn world(&mut self, e: ElementRef, place: &str, style: &Style) -> Option<Clip> {
         let texts: Vec<vello_cpu::kurbo::BezPath> = e
             .descendants()
@@ -815,14 +873,15 @@ impl Loader<'_> {
         let fps = self.fps as f64;
         let frames = ((self.scene.1 * fps).round() as usize).max(1);
         let cache = self.dir.join(".postyframes");
-        let tag = crate::world::tag(&e.html(), w, h, fps, frames);
+        let html = e.html();
+        let tag = crate::world::tag(&format!("{html}|{:x}", used(self.dir, &html)), w, h, fps, frames);
         let dir = crate::world::folder(&cache, tag);
-        match crate::world::read(e, self.dir, self.scene.1, &texts) {
-            Ok(world) => {
-                let world = std::sync::Arc::new(world);
-                let spots = crate::clip::Spots { names: world.names(), at: crate::world::spots(&world, frames, fps, w, h), eye: (0..frames).map(|i| world.eye(i as f64 / fps)).collect(), lead: world.lead(), effort: world.effort(frames as f64 / fps), stir: world.stir(0.3, w, h), draw: std::sync::Arc::new(move |i| world.frame(i as f64 / fps, w, h)) };
-                crate::clip::live(tag, w as u16, h as u16, &spots.draw);
-                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, spots: Some(std::sync::Arc::new(spots)) })
+        match crate::world::read(e, self.dir, self.scene.1, w as f32 / h as f32, &texts) {
+            Ok(mut world) => {
+                let told = std::mem::take(&mut world.told);
+                self.told(self.count, place, told);
+                crate::clear::wait(tag, world);
+                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, spots: None })
             }
             Err(m) => {
                 self.fail("world", place, m);
@@ -1012,8 +1071,9 @@ impl Loader<'_> {
                 }
                 Some(all)
             });
-            if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() || e.value().attr("data-thing").is_some() {
+            if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() || e.value().attr("data-thing").is_some() || crate::physics::WORDS.iter().any(|k| own.contains_key(*k)) {
                 group = Some(out.groups.len());
+                self.wish(e, self.nodes.len(), group, &name);
                 chain.push(out.groups.len());
                 out.groups.push(Group { style: style.clone(), moves, place: at, area: Rect::ZERO, live, name: bare(e), clip, cuts });
             }
@@ -1524,7 +1584,7 @@ impl Loader<'_> {
         parents.push(me);
         let kid = self.nodes.len();
         let label = format!("{} \"{}\"", self.nodes[me].label, short(&text));
-        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None });
+        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, board: false });
         self.texts.insert(kid, Draft { runs: vec![(0..text.len(), 0, 0)], text, spans: vec![Span { style, moves: vec![] }], stagger: vec![], split: false, count: None, fit: 0 });
         let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
         self.ids.push(leaf);
@@ -1542,7 +1602,10 @@ impl Loader<'_> {
             let made = self.captions(e, &label)?;
             let dom = Html::parse_fragment(&made);
             let top = dom.root_element().descendants().filter_map(ElementRef::wrap).find(|x| x.value().name() == "div")?;
-            return self.add(top, parent, up, key);
+            let before = std::mem::replace(&mut self.strange, true);
+            let made = self.add(top, parent, up, key);
+            self.strange = before;
+            return made;
         }
         if !BLOCK.contains(&tag) && !INLINE.contains(&tag) {
             let why = match tag {
@@ -1554,6 +1617,7 @@ impl Loader<'_> {
         }
         let (mut style, mut lay) = self.style(e, parent, &label);
         let at = self.timing(e, &mut style, &label);
+        let gone = self.gone.contains(&e.id()) && !self.strange;
         if lay.display == taffy::Display::None {
             return None;
         }
@@ -1577,13 +1641,17 @@ impl Loader<'_> {
                 Kind::Image(p, t)
             };
         }
-        if tag == "video" || moving {
+        if (tag == "video" || moving) && !self.ghost {
             kind = Kind::Clip(self.clip(e, &label, moving)?);
         }
-        if tag == "world" {
+        let ghost = self.ghost.then(|| self.sizes.get(&e.id()).copied()).flatten();
+        if let Some(size) = ghost {
+            lay.aspect_ratio = lay.aspect_ratio.or(Some(size.0 / size.1));
+        }
+        if tag == "world" && ghost.is_none() {
             kind = Kind::Clip(self.world(e, &label, &style)?);
         }
-        if tag == "lottie" {
+        if tag == "lottie" && !self.ghost {
             let src = e.value().attr("src").unwrap_or("");
             let file = fetch(self.dir, src);
             let mut look = style.clone();
@@ -1626,6 +1694,9 @@ impl Loader<'_> {
         if let Some((w, h)) = natural.filter(|_| lay.aspect_ratio.is_none()) {
             lay.aspect_ratio = Some(w / h);
         }
+        if let (Some(n), false) = (natural, self.ghost) {
+            self.sizes.insert(e.id(), n);
+        }
         if style.still {
             lay.inset = base_layout().inset;
         }
@@ -1644,7 +1715,10 @@ impl Loader<'_> {
                 None
             }
         };
-        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, head: matches!(tag, "h1" | "h2"), join: e.value().attr("join").map(str::to_string), depth, flight: None });
+        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, head: matches!(tag, "h1" | "h2"), join: e.value().attr("join").map(str::to_string), depth, flight: None, dom: (!self.strange).then_some((e.id(), 0)), track: None, hand: vec![], since: 0.0, board: e.value().attr("data-board").is_some() });
+        if tag != "scene" {
+            self.wish(e, me, None, &label);
+        }
         if let Some(p) = e.value().attr("path") {
             let own = |k: &str| e.value().attr(k).map(str::to_string);
             self.flights.push((me, p.to_string(), at, [own("time"), own("ease"), own("arc")], e.value().attr("turn").is_some(), e.value().attr("loop").is_some()));
@@ -1653,6 +1727,9 @@ impl Loader<'_> {
             self.named.push((format!("#{id}"), me));
         }
         e.value().classes().for_each(|c| self.named.push((format!(".{c}"), me)));
+        if gone {
+            lay.display = taffy::Display::None;
+        }
         let id = self.tree.new_leaf_with_context(lay, me).ok()?;
         self.ids.push(id);
         let split = e.value().attr("split").is_some();
@@ -1663,7 +1740,8 @@ impl Loader<'_> {
             let d = self.draft(e, &inner, moves.clone(), &label, at);
             let kid = self.nodes.len();
             let label = format!("{label} \"{}\"", short(&d.text));
-            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None });
+            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, board: false });
+            self.nodes[kid].dom = (!self.strange).then_some((e.id(), 1));
             self.texts.insert(kid, d);
             let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
             self.ids.push(leaf);
@@ -1682,6 +1760,9 @@ impl Loader<'_> {
                     let words = t.split_whitespace().collect::<Vec<_>>().join(" ");
                     if !words.is_empty() {
                         ids.push(self.loose(&words, &style, me, &key, quiet)?);
+                        if let Some(n) = self.nodes.last_mut().filter(|_| !self.strange) {
+                            n.dom = Some((c.id(), 2));
+                        }
                     }
                     continue;
                 }
@@ -1701,6 +1782,103 @@ impl Loader<'_> {
         }
         self.nodes[me].moves = if is_text && split { moves.into_iter().filter(|m| m.anim.name == "leave").collect() } else { moves };
         Some(me)
+    }
+}
+
+impl Loader<'_> {
+    fn settle(&mut self, top: usize) -> Result<(), String> {
+        let l = self;
+        let (w, h) = (l.w, l.h);
+        let area = taffy::Size { width: AvailableSpace::Definite(w as f32), height: AvailableSpace::Definite(h as f32) };
+        let root_style = taffy::Style { size: taffy::Size { width: taffy::prelude::length(w as f32), height: taffy::prelude::length(h as f32) }, ..Default::default() };
+        let holder = l.tree.new_with_children(root_style, &[l.ids[top]]).map_err(|e| e.to_string())?;
+        let mut less = 1.0f32;
+        let held: std::collections::HashSet<usize> = l.texts.keys().copied().filter(|i| l.tree.style(l.ids[*i]).is_ok_and(|s| !s.size.height.is_auto())).collect();
+        loop {
+        let (texts, nodes, fonts) = (&l.texts, &l.nodes, &mut l.fonts);
+        let mut shaped: HashMap<usize, parley::Layout<[u32; 2]>> = HashMap::new();
+        l.tree
+            .compute_layout_with_measure(holder, area, |input, _, ctx, style| {
+                taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, free| {
+                    let zero = taffy::Size { width: 0.0, height: 0.0 };
+                    let Some(&mut i) = ctx else { return zero };
+                    let own = match &nodes[i].kind {
+                        Kind::Image(p, _) => Some((p.width() as f32, p.height() as f32)),
+                        Kind::Clip(c) => Some((c.size.0 as f32, c.size.1 as f32)),
+                        Kind::Drawing(d) => Some((d.view.width() as f32, d.view.height() as f32)),
+                        Kind::Lottie(l) => Some((l.made.width as f32, l.made.height as f32)),
+                        _ => None,
+                    };
+                    if let Some((iw, ih)) = own {
+                        return match (known.width, known.height) {
+                            (Some(w), Some(h)) => taffy::Size { width: w, height: h },
+                            (Some(w), None) => taffy::Size { width: w, height: w * ih / iw },
+                            (None, Some(h)) => taffy::Size { width: h * iw / ih, height: h },
+                            _ => taffy::Size { width: iw, height: ih },
+                        };
+                    }
+                    let Some(d) = texts.get(&i) else { return zero };
+                    if d.fit > 0 {
+                        let space = match free.width {
+                            AvailableSpace::Definite(v) => v as f64,
+                            AvailableSpace::MinContent => 8.0,
+                            AvailableSpace::MaxContent => known.width.map_or(w as f64, |v| v as f64),
+                        };
+                        let k = fonts.fit(d, &nodes[i].style, (space, known.height.filter(|_| held.contains(&i)).map(|v| v as f64)), (w as f64, h as f64)) * less;
+                        let mut t = fonts.shape(&d.text, d, &nodes[i].style, k);
+                        t.break_all_lines(Some(space as f32 + 0.5));
+                        return taffy::Size { width: known.width.unwrap_or(t.width().ceil()), height: known.height.unwrap_or(t.height()) };
+                    }
+                    let t = shaped.entry(i).or_insert_with(|| fonts.shape(&d.text, d, &nodes[i].style, 1.0));
+                    let width = match free.width {
+                        AvailableSpace::Definite(w) => Some(w),
+                        _ if known.width.is_some() => known.width,
+                        AvailableSpace::MinContent => Some(0.0),
+                        AvailableSpace::MaxContent => None,
+                    };
+                    t.break_all_lines(width.map(|w| w + 0.5));
+                    taffy::Size { width: known.width.unwrap_or(t.width().ceil()), height: known.height.unwrap_or(t.height()) }
+                })
+            })
+            .map_err(|e| e.to_string())?;
+            let fits: Vec<usize> = l.texts.iter().filter(|x| x.1.fit > 0).map(|x| *x.0).collect();
+            let lay = *l.tree.layout(l.ids[top]).map_err(|e| e.to_string())?;
+            let room = lay.size.height - lay.padding.top - lay.padding.bottom;
+            let (a, b) = l.nodes[top].kids.iter().filter(|k| l.tree.style(l.ids[**k]).is_ok_and(|s| s.position != taffy::Position::Absolute)).filter_map(|k| l.tree.layout(l.ids[*k]).ok()).fold((f32::MAX, f32::MIN), |a, x| (a.0.min(x.location.y), a.1.max(x.location.y + x.size.height)));
+            if fits.is_empty() || b - a <= room + 1.0 || less < 0.35 {
+                break;
+            }
+            less *= 0.92;
+            fits.iter().for_each(|i| {
+                let _ = l.tree.mark_dirty(l.ids[*i]);
+            });
+        }
+        for i in 0..l.nodes.len() {
+            let lay = *l.tree.layout(l.ids[i]).map_err(|e| e.to_string())?;
+            let up = l.nodes[i].parents.last().map_or((0.0, 0.0), |p| (l.nodes[*p].rect.x0, l.nodes[*p].rect.y0));
+            let (x, y) = (up.0 + lay.location.x as f64, up.1 + lay.location.y as f64);
+            l.nodes[i].rect = Rect::new(x, y, x + lay.size.width as f64, y + lay.size.height as f64);
+            let Some(d) = l.texts.remove(&i) else { continue };
+            let (b, p) = (lay.border, lay.padding);
+            let inner = Rect::new(x + (b.left + p.left) as f64, y + (b.top + p.top) as f64, x + (lay.size.width - b.right - p.right) as f64, y + (lay.size.height - b.bottom - p.bottom) as f64);
+            let style = l.nodes[i].style.clone();
+            let k = l.fonts.fit(&d, &style, (inner.width(), held.contains(&i).then(|| inner.height())), (w as f64, h as f64)) * if d.fit > 0 { less } else { 1.0 };
+            let glyphs = l.fonts.bake(&d.text, &d, &style, inner, k);
+            let count = d.count.clone().map(|(from, to, dur, delay, pre, post, dec, group, pace)| {
+                let n = (dur * COUNT_RATE).ceil() as usize;
+                let steps = (0..n)
+                    .map(|q| {
+                        let v = from + (to - from) * pace.at(q as f64 / n as f64);
+                        let t = format!("{pre}{}{post}", number(v, dec, group));
+                        let one = Draft { runs: vec![(0..t.len(), 0, 0)], text: t.clone(), spans: vec![Span { style: style.clone(), moves: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
+                        l.fonts.bake(&t, &one, &Style { nowrap: true, ..style.clone() }, inner, k)
+                    })
+                    .collect();
+                Count { delay, steps }
+            });
+            l.nodes[i].kind = Kind::Text(Text { words: d.text, glyphs, spans: d.spans, stagger: d.stagger, split: d.split, count, caret: None, fit: d.fit > 0 });
+        }
+        Ok(())
     }
 }
 
@@ -1736,7 +1914,7 @@ fn blank(g: &Glyphs) -> bool {
     space.is_some_and(|s| g.glyphs.iter().all(|x| x.id == s.to_u32()))
 }
 
-fn outlines(g: &Glyphs) -> vello_cpu::kurbo::BezPath {
+pub fn outlines(g: &Glyphs) -> vello_cpu::kurbo::BezPath {
     use skrifa::MetadataProvider;
     let mut pen = Trace(Default::default(), 0.0, 0.0, if g.skew { 0.25 } else { 0.0 });
     let Ok(font) = skrifa::FontRef::from_index(g.font.data.data(), g.font.index) else { return pen.0 };
@@ -2031,6 +2209,23 @@ pub fn pixels(b: &[u8]) -> Option<(Arc<Pixmap>, u64)> {
     Some((Arc::new(map), hash(b)))
 }
 
+fn used(dir: &Path, text: &str) -> u64 {
+    let mut names: Vec<String> = text.split(['"', '\'', '(', ')']).map(|n| n.trim().replace("&amp;", "&")).filter(|n| n.len() < 400 && n.contains('.') && !n.contains(['<', '>', '\n'])).collect();
+    names.sort();
+    names.dedup();
+    let mut h = DefaultHasher::new();
+    for n in names {
+        let Some(bytes) = inside(dir, &n).ok().and_then(|p| std::fs::read(p).ok()) else { continue };
+        (&n, hash(&bytes)).hash(&mut h);
+        if n.to_ascii_lowercase().ends_with(".gltf")
+            && let (Ok(more), Some(at)) = (std::str::from_utf8(&bytes), dir.join(&n).parent())
+        {
+            used(at, more).hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
 pub fn inside(dir: &Path, src: &str) -> Result<PathBuf, String> {
     let home = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
     let file = home.join(src);
@@ -2059,7 +2254,7 @@ fn filled(src: &str) -> Result<String, String> {
             rest = &rest[i + 2..];
             continue;
         }
-        let value = given.iter().rev().find(|v| v.0.eq_ignore_ascii_case(name)).map(|v| v.1.as_str()).filter(|v| !v.trim().is_empty()).or(default).ok_or(format!("this film needs a value for {{{{{name}}}}}. Give --set {name}=\"...\", or --data with a column called {name}, or write a fallback: {{{{{name} | fallback}}}}"))?;
+        let value = given.iter().rev().find(|v| v.0.eq_ignore_ascii_case(name)).map(|v| v.1.as_str()).filter(|v| !v.trim().is_empty()).or(default).ok_or(format!("this film needs a value for {{{{{name}}}}}. Give `--set {name}=value`, or `--data people.csv` with a column called {name}, or write a fallback: {{{{{name} | fallback}}}}"))?;
         out += &rest[..i];
         out += &value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
         rest = &rest[j + 2..];
@@ -2166,6 +2361,7 @@ fn joined(src: &str, path: &Path) -> Result<String, String> {
 
 pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     TAKEN.with_borrow_mut(|t| t.clear());
+    let raw = src;
     let src = &joined(src, path)?;
     let src = &branded(src, path)?;
     sound::KEPT.with_borrow_mut(|k| k.clear());
@@ -2175,12 +2371,15 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     let heard: formula::Heard = Default::default();
     formula::HEARD.set(Some((0.0, heard.clone())));
     let src = crate::formula::repeat(&formula::tidy(src), &Names::new(), &mut 20_000_000)?;
+    let src = story::expand(&src);
     let src = crate::moves::expand(&src, &mut bad);
     let src = crate::parts::expand(&src, &mut bad, &mut 0, wide);
     let src = crate::sets::expand(&src, &mut bad);
     let src = crate::things::expand(&src, &mut bad);
     let src = close_tags(&crate::icons::expand(&src));
-    let dom = Html::parse_document(&src);
+    let mut dom = Html::parse_document(&src);
+    story::ready(&mut dom);
+    let clean = dom.clone();
     let pick = |s: &str| Selector::parse(s).map_err(|_| "internal selector".to_string());
     let root = dom.select(&pick("film")?).next().ok_or("there is no <film> element. Start with <film width=\"1080\" height=\"1920\" fps=\"30\">")?;
     let feel = match root.value().attr("feel") {
@@ -2242,6 +2441,13 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         before: vec![],
         flights: vec![],
         auto: (root.value().attr("sound") == Some("auto"), -1.0),
+        wishes: vec![],
+        falls: vec![],
+        count: 0,
+        gone: Default::default(),
+        sizes: HashMap::new(),
+        ghost: false,
+        strange: false,
     };
     bad.into_iter().for_each(|(p, m)| l.fail("part", p, m));
     for s in dom.select(&pick("style")?) {
@@ -2261,6 +2467,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     let cache = dir.join(".postyframes");
     let voices = voices(&mut l, root, &cache)?;
     let mut scenes: Vec<Scene> = vec![];
+    let mut spoken: Vec<(String, f64, f64)> = vec![];
     for (i, e) in root.child_elements().filter(|e| !SILENT.contains(&e.value().name())).enumerate() {
         let name = e.value().id().map_or(format!("scene{}", i + 1), str::to_string);
         if e.value().name() != "scene" {
@@ -2277,11 +2484,16 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
             turns.push((from, s));
             mouth = from + s.length;
         }
+        let by_story = e.value().attr("duration") == Some("story");
         let by_voice = e.value().attr("duration") == Some("voice");
         if by_voice && turns.is_empty() {
             l.fail("attribute", &name, "duration=\"voice\" needs a <voice> in this scene");
         }
-        let dur = match if by_voice { Ok(Some(mouth.max(0.5) + 0.6)) } else { attr_seconds(e, "duration") } {
+        let told = e.child_elements().any(|c| c.value().name() == "story");
+        if by_story && !told {
+            l.fail("attribute", &name, "duration=\"story\" needs a <story> in this scene");
+        }
+        let mut dur = match if by_story { Ok(Some(600.0)) } else if by_voice { Ok(Some(mouth.max(0.5) + 0.6)) } else { attr_seconds(e, "duration") } {
             Ok(Some(d)) if d > 0.0 => d,
             Ok(_) => {
                 l.fail("attribute", &name, "the scene needs a duration, like duration=\"4s\"");
@@ -2314,6 +2526,8 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
                 Some("ripple") => Enter::Ripple,
                 Some("whip") => Enter::Whip,
                 Some("dissolve") => Enter::Dissolve,
+                Some("grow") => Enter::Grow,
+                Some("into") => Enter::Into,
                 Some("cut") => Enter::Cut,
                 _ => {
                     l.fail("attribute", &name, format!("enter=\"{v}\" is not supported. Use {CHANGES}"));
@@ -2340,6 +2554,9 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
             if place.len() == 2 {
                 spot = Some((l.w * place[0] / 100.0, l.h * place[1] / 100.0));
             }
+            if matches!(enter, Enter::Grow | Enter::Into) && from.is_none() {
+                l.fail("attribute", &name, format!("enter=\"{v}\" needs the element it starts from or ends in: enter=\"grow #button\" lets this scene grow out of a button of the scene before, enter=\"into #card\" shrinks the scene before into a card of this one"));
+            }
             let before = scenes.last().map_or(0.0, |s| s.dur);
             if enter == Enter::Cut || i == 0 {
                 (enter, over) = (Enter::Cut, 0.0);
@@ -2348,10 +2565,23 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
                 over = dur.min(before) / 2.0;
             }
         }
+        let mut out_of = from.clone().filter(|_| matches!(enter, Enter::Grow | Enter::Into));
+        if let Some(i) = scenes.last().and_then(|s: &Scene| s.leaves) {
+            if e.value().attr("enter").is_none() {
+                let before = scenes.last_mut().map_or(0.0, |s| s.dur);
+                (enter, over) = (Enter::Grow, 0.7f64.min(before / 2.0).min(dur / 2.0));
+                if let Some(s) = scenes.last_mut() {
+                    s.dur += over;
+                }
+                l.total += over;
+                out_of = Some(format!("{i}"));
+            }
+        }
         l.scene = (l.total - over, dur);
         formula::HEARD.set(Some((l.scene.0, heard.clone())));
         for (from, s) in &turns {
             let start = l.scene.0 + from;
+            spoken.extend(s.words.iter().map(|w| (w.0.clone(), w.1 + start, w.2 + start)));
             let tag = std::fs::read(&s.wav).map_or(0, |b| hash(&b));
             l.cues.push(Cue { source: Source::File(s.wav.clone(), tag), start, end: start + s.length, skip: 0.0, volume: 1.0, fade: (0.0, 0.0), speech: true, repeat: false });
         }
@@ -2364,105 +2594,46 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         (l.nodes, l.ids, l.tree) = (vec![], vec![], TaffyTree::new());
         l.named.clear();
         l.flights.clear();
+        l.wishes.clear();
+        l.count = scenes.len();
         l.texts.clear();
         l.tree.disable_rounding();
+        l.gone = l.arrivals(&clean, e);
         let Some(top) = l.add(e, &base, None, name.clone()) else { continue };
         if l.nodes[top].style.fills.is_empty() {
             l.nodes[top].style.fills = ground.clone();
         }
-        let area = taffy::Size { width: AvailableSpace::Definite(w as f32), height: AvailableSpace::Definite(h as f32) };
-        let root_style = taffy::Style { size: taffy::Size { width: taffy::prelude::length(w as f32), height: taffy::prelude::length(h as f32) }, ..Default::default() };
-        let holder = l.tree.new_with_children(root_style, &[l.ids[top]]).map_err(|e| e.to_string())?;
-        let mut less = 1.0f32;
-        let held: std::collections::HashSet<usize> = l.texts.keys().copied().filter(|i| l.tree.style(l.ids[*i]).is_ok_and(|s| !s.size.height.is_auto())).collect();
-        loop {
-        let (texts, nodes, fonts) = (&l.texts, &l.nodes, &mut l.fonts);
-        let mut shaped: HashMap<usize, parley::Layout<[u32; 2]>> = HashMap::new();
-        l.tree
-            .compute_layout_with_measure(holder, area, |input, _, ctx, style| {
-                taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, free| {
-                    let zero = taffy::Size { width: 0.0, height: 0.0 };
-                    let Some(&mut i) = ctx else { return zero };
-                    let own = match &nodes[i].kind {
-                        Kind::Image(p, _) => Some((p.width() as f32, p.height() as f32)),
-                        Kind::Clip(c) => Some((c.size.0 as f32, c.size.1 as f32)),
-                        Kind::Drawing(d) => Some((d.view.width() as f32, d.view.height() as f32)),
-                        Kind::Lottie(l) => Some((l.made.width as f32, l.made.height as f32)),
-                        _ => None,
-                    };
-                    if let Some((iw, ih)) = own {
-                        return match (known.width, known.height) {
-                            (Some(w), Some(h)) => taffy::Size { width: w, height: h },
-                            (Some(w), None) => taffy::Size { width: w, height: w * ih / iw },
-                            (None, Some(h)) => taffy::Size { width: h * iw / ih, height: h },
-                            _ => taffy::Size { width: iw, height: ih },
-                        };
-                    }
-                    let Some(d) = texts.get(&i) else { return zero };
-                    if d.fit > 0 {
-                        let space = match free.width {
-                            AvailableSpace::Definite(v) => v as f64,
-                            AvailableSpace::MinContent => 8.0,
-                            AvailableSpace::MaxContent => known.width.map_or(w as f64, |v| v as f64),
-                        };
-                        let k = fonts.fit(d, &nodes[i].style, (space, known.height.filter(|_| held.contains(&i)).map(|v| v as f64)), (w as f64, h as f64)) * less;
-                        let mut t = fonts.shape(&d.text, d, &nodes[i].style, k);
-                        t.break_all_lines(Some(space as f32 + 0.5));
-                        return taffy::Size { width: known.width.unwrap_or(t.width().ceil()), height: known.height.unwrap_or(t.height()) };
-                    }
-                    let t = shaped.entry(i).or_insert_with(|| fonts.shape(&d.text, d, &nodes[i].style, 1.0));
-                    let width = match free.width {
-                        AvailableSpace::Definite(w) => Some(w),
-                        _ if known.width.is_some() => known.width,
-                        AvailableSpace::MinContent => Some(0.0),
-                        AvailableSpace::MaxContent => None,
-                    };
-                    t.break_all_lines(width.map(|w| w + 0.5));
-                    taffy::Size { width: known.width.unwrap_or(t.width().ceil()), height: known.height.unwrap_or(t.height()) }
-                })
-            })
-            .map_err(|e| e.to_string())?;
-            let fits: Vec<usize> = l.texts.iter().filter(|x| x.1.fit > 0).map(|x| *x.0).collect();
-            let lay = *l.tree.layout(l.ids[top]).map_err(|e| e.to_string())?;
-            let room = lay.size.height - lay.padding.top - lay.padding.bottom;
-            let (a, b) = l.nodes[top].kids.iter().filter(|k| l.tree.style(l.ids[**k]).is_ok_and(|s| s.position != taffy::Position::Absolute)).filter_map(|k| l.tree.layout(l.ids[*k]).ok()).fold((f32::MAX, f32::MIN), |a, x| (a.0.min(x.location.y), a.1.max(x.location.y + x.size.height)));
-            if fits.is_empty() || b - a <= room + 1.0 || less < 0.35 {
-                break;
+        l.settle(top)?;
+        let given = dur;
+        let (mut story, mut leaves, mut goes) = (vec![], None, vec![]);
+        l.fly();
+        if told {
+            let first = if i == 0 { 0.3 } else { over * 0.8 + 0.1 };
+            if let Some(p) = l.play(&clean, e, &base, first, (!by_story).then_some(dur)) {
+                (story, leaves, goes) = (p.told, p.next, p.looks);
+                if by_story {
+                    dur = p.end;
+                }
+            } else if by_story {
+                dur = 3.0;
             }
-            less *= 0.92;
-            fits.iter().for_each(|i| {
-                let _ = l.tree.mark_dirty(l.ids[*i]);
-            });
         }
-        for i in 0..l.nodes.len() {
-            let lay = *l.tree.layout(l.ids[i]).map_err(|e| e.to_string())?;
-            let up = l.nodes[i].parents.last().map_or((0.0, 0.0), |p| (l.nodes[*p].rect.x0, l.nodes[*p].rect.y0));
-            let (x, y) = (up.0 + lay.location.x as f64, up.1 + lay.location.y as f64);
-            l.nodes[i].rect = Rect::new(x, y, x + lay.size.width as f64, y + lay.size.height as f64);
-            let Some(d) = l.texts.remove(&i) else { continue };
-            let (b, p) = (lay.border, lay.padding);
-            let inner = Rect::new(x + (b.left + p.left) as f64, y + (b.top + p.top) as f64, x + (lay.size.width - b.right - p.right) as f64, y + (lay.size.height - b.bottom - p.bottom) as f64);
-            let style = l.nodes[i].style.clone();
-            let k = l.fonts.fit(&d, &style, (inner.width(), held.contains(&i).then(|| inner.height())), (w as f64, h as f64)) * if d.fit > 0 { less } else { 1.0 };
-            let glyphs = l.fonts.bake(&d.text, &d, &style, inner, k);
-            let count = d.count.clone().map(|(from, to, dur, delay, pre, post, dec, group, pace)| {
-                let n = (dur * COUNT_RATE).ceil() as usize;
-                let steps = (0..n)
-                    .map(|q| {
-                        let v = from + (to - from) * pace.at(q as f64 / n as f64);
-                        let t = format!("{pre}{}{post}", number(v, dec, group));
-                        let one = Draft { runs: vec![(0..t.len(), 0, 0)], text: t.clone(), spans: vec![Span { style: style.clone(), moves: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
-                        l.fonts.bake(&t, &one, &Style { nowrap: true, ..style.clone() }, inner, k)
-                    })
-                    .collect();
-                Count { delay, steps }
-            });
-            l.nodes[i].kind = Kind::Text(Text { words: d.text, glyphs, spans: d.spans, stagger: d.stagger, split: d.split, count });
-        }
+        l.gone.clear();
         let start = l.total - over;
         l.total = start + dur;
-        l.fly();
-        let (drift, looks) = l.camera(e, &name, dur);
+        let wishes = std::mem::take(&mut l.wishes);
+        match crate::physics::flat(&mut l.nodes, wishes, &|k| e.value().attr(k).map(str::to_string), (w as f64, h as f64), dur) {
+            Ok(told) => l.told(scenes.len(), &name, told),
+            Err(m) => l.fail("physics", &name, m),
+        }
+        let (drift, mut looks) = l.camera(e, &name, dur);
+        looks.extend(goes);
+        looks.sort_by(|a, b| a.at.total_cmp(&b.at));
+        let boards = l.nodes.iter().filter(|n| n.board).map(|n| n.rect).reduce(|a, b| a.union(b));
+        let canvas = boards.map(|r| r.union(Rect::new(0.0, 0.0, l.w, l.h)));
+        if given != dur {
+            l.cues.iter_mut().filter(|c| (c.end - start - given).abs() < 1e-6).for_each(|c| c.end = start + dur);
+        }
         let here: Vec<(String, Rect)> = l.named.iter().map(|n| (n.0.clone(), l.nodes[n.1].rect)).collect();
         if let Some(f) = from {
             match l.before.iter().chain(&here).find(|n| n.0 == f) {
@@ -2471,7 +2642,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
             }
         }
         l.before = here;
-        scenes.push(Scene { id: name, start, dur, enter, over, nodes: std::mem::take(&mut l.nodes), drift, looks, way, spot, tint });
+        scenes.push(Scene { id: name, start, dur, enter, over, nodes: std::mem::take(&mut l.nodes), drift, looks, way, spot, tint, named: std::mem::take(&mut l.named), canvas, story, leaves, out_of, frame: None });
     }
     if scenes.is_empty() {
         return Err("the film has no <scene>".into());
@@ -2490,7 +2661,28 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
             Err(m) => l.problems.push(Problem { error: true, code: "sound", text: format!("loud(), bass(), mid() and high() need the sound of the film: {m}"), place: "film".into(), time: None }),
         }
     }
-    let mut film = Film { w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, grain, clear, notes: vec![] };
+    let mut film = Film { w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], falls: std::mem::take(&mut l.falls) };
+    for i in 1..film.scenes.len() {
+        let s = &film.scenes[i];
+        let Some(name) = s.out_of.clone() else { continue };
+        let grow = s.enter == Enter::Grow;
+        let (k, t) = if grow { (i - 1, s.start - 0.5 / fps as f64) } else { (i, s.start + s.over + 0.01) };
+        let node = name.parse::<usize>().ok().or_else(|| film.scenes[k].named.iter().find(|n| n.0 == name).map(|n| n.1));
+        let shot = crate::draw::shot(&film, t);
+        let found = node.and_then(|n| shot.facts.iter().find(|f| (f.scene, f.node) == (k, n) && f.opacity > 0.05).map(|f| (n, f)));
+        let Some((n, f)) = found else {
+            l.problems.push(Problem { error: true, code: "attribute", text: format!("\"{name}\" is not on screen when this scene begins, so the picture can't grow out of it or shrink into it"), place: s.id.clone(), time: None });
+            continue;
+        };
+        let style = &film.scenes[k].nodes[n].style;
+        let style = film.scenes[k].nodes[n].track.as_ref().map_or(style.clone(), |x| x.at(t - film.scenes[k].start).style);
+        let color = style.fills.iter().find_map(|f| if let crate::style::Fill::Solid(c) = f { Some(*c) } else { None });
+        let rect = if color.is_none() { f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(f.rect) } else { f.rect };
+        let round = style.radius[0].of(f.rect.width() / f.scale.max(0.01)).min(f.rect.width().min(f.rect.height()) / f.scale.max(0.01) / 2.0) * f.scale;
+        let round = if color.is_none() && round <= 0.0 { rect.width().min(rect.height()) * 0.16 } else { round };
+        film.scenes[i].frame = Some((rect, round, color));
+    }
+    crate::clear::finish(&mut film, &cache, raw);
     for i in 0..film.scenes.len() {
         for j in 0..film.scenes[i].nodes.len() {
             let Some(name) = film.scenes[i].nodes[j].join.clone() else { continue };

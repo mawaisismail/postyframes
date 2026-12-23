@@ -2,6 +2,15 @@
 
 A film is one HTML file with normal HTML and CSS. There is no browser and no page JavaScript (for scripts that write or draw a film, see JavaScript below).
 
+Read this text for every film, and one chapter more only when your film needs it:
+
+- a real 3D scene, `<world>` (a product, a room, a landscape, a camera that travels): `postyframes guide 3d`
+- things that fall, bounce, stack, roll or knock each other over: `postyframes guide falls`
+- a voice, music, effects, captions that follow speech: `postyframes guide sound`
+- one film in many versions, from a list: `postyframes guide data`
+
+This text holds: a finished film, the way to work, sizes, parts, scenes and camera, `<story>` (one line for each event), movement, drawings, formulas, JavaScript, CSS, and what makes a film good. `postyframes guide all` prints every chapter.
+
 ```html
 <film width="1080" height="1920" fps="30">
   <style>
@@ -50,10 +59,11 @@ Notice: one price is far larger than the rest, the ground is plain, the bowl is 
 2. `postyframes style bright` (or `paper`, `poster`) shows one finished film. Read one to learn how a drawing is made and moved. Then plan each film in two or three lines: write down every movement the brief names (crumbles, hinges open, rolls to, builds from pieces, drops in, draws itself, becomes) and give each its `motion` word. A fade or a swap in its place is the most common reason a film loses. Then edit all the films in one command: draw the picture large in the stage, put it in the close too, and move or restyle the words where the brief needs it. Do not go film by film. Before placing words, `postyframes measure "Lentil and lemon" --font-size 90 --font "Bricolage Grotesque" --weight 800` tells how wide they come out, and with `--width 920` the size that fills that width, so no size has to be guessed.
 3. `postyframes look 1.html 2.html 3.html -o look.png` checks every frame and draws all films. Read its numbers first, then open the picture it names: the moments that matter (first frame, each line of words fully on, the middle of each movement, scene changes, words crossed by something, the last frame), and in the last row boxes with the numbers of the problems in the list.
    `postyframes facts film.html` gives the same moments as numbers alone, and costs less than the picture: place, size, share of the frame, speed, contrast (typical / at its weakest tenth), how much of the words lies on which object, what changed since the moment before. It ends with what is outside the usual range and the value that changes it, like `16% of the letters lie on #feeder from 4.97 to 5.20 s: keep #feeder below y 307`. Fix from that list, run it again, then look once.
-4. With `brief.md` beside the films, `check` and `look` also say when a word of the brief is missing, out of order or too short on screen, and when the shape or length is wrong (a film named `film2.html` or `2.html` is checked against the second film of the brief). For the movements run `postyframes brief brief.md film.html` (`--film 2` picks the second film of a brief with several). It says for every word of the brief when it is on screen and for how long, whether the order, shape, length and colours fit, and for every movement the brief names the closest thing the film does. A word that is missing is an error. Read each movement line: is it the right thing moving, at the right moment?
+4. With `brief.md` beside the films, `check` and `look` also say when a word of the brief is missing, out of order or too short on screen, and when the shape or length is wrong (a film named `film2.html` or `2.html` is checked against the second film of the brief). For the movements run `postyframes brief brief.md film.html` (`--film 2` picks the second film of a brief with several). It says for every word of the brief when it is on screen and for how long, whether the order, shape, length and colours fit, and for every movement the brief names whether the thing it names does it. So give each thing the brief's word as its `id` (`id="lid"` for "the lid lifts"): a movement of something else is not counted. A word that is missing is an error. Read each movement line: is it the right thing moving, at the right moment?
 5. Run `postyframes motion film.html`: it tells in words what moves, when and how ("0.4 to 1.2 s the tag enters, moves 1242 px down", "only fades in", "nothing moves 6 to 9 s"). It costs far less than a picture, so read it for every film and compare it with the brief. `postyframes read film.html` lists every line of words with its time on screen and size, and says which cannot be read in that time. Before choosing which colour the words take, `postyframes palette #hex #hex #hex` with the colours of the brief says which of them can carry words on which ground. `postyframes glance film.html --at 2,5,8` does the same for layout: a small text map of each moment (`#` picture, `.` empty, a letter for each line of words, with its size and "at the edge" when it is), with how much of the frame is used and which third is empty. After a small fix, glance at the moment you changed instead of opening a picture again; keep pictures for the first look and the last.
+   If a film has sound, `postyframes hear film.html` tells what sounds when, how far it is from the movement it belongs to, and whether the voice stands above the music.
 6. Write down everything that is wrong in all films, and go through the brief beat by beat: is each word there, in order, and does each named movement really happen on the sheet? Fix it all in one command, and `look` again at the films you changed. Stop when the first frame, the drawings and the last frame are strong. Most films need two looks.
-7. `postyframes render 1.html 2.html -o out` makes the videos. What `look` shows is what the video holds, so there is nothing to check afterwards. Only changed seconds are drawn again.
+7. `postyframes render 1.html 2.html -o out` makes the videos. It ends with the path of a sheet of the whole film: look at it before you hand the film over. Only changed seconds are drawn again.
 
 One film, many versions: write `{{name}}` or `{{city | Lahore}}` (with a fallback) anywhere in the film, in words, colours, numbers or file names. `--set name=Ada` fills it. `postyframes render film.html --data people.csv -o "out/{name}.mp4"` makes one video for each row of a CSV (first line names the columns) or of a JSON list. `--row 3` checks or shows one row with any command.
 
@@ -103,7 +113,40 @@ Change a part with its variables, `style` and `look`. Use a part for a plain fac
 
 ## Scenes
 
-`duration` is required. `enter` is how the scene arrives: `cut` (default), `fade`, `push` (both move), `slide` (the new one covers the old), `lift`, `wipe`, `zoom`, `open` (a growing circle), `close` (the old one shrinks away in a circle), `flip` (the frame turns over like a card), `clock`, `blinds`, `flash` (through one colour), `blur`, and five that work on the pixels: `glitch` (torn rows and split colours), `split` (the colours part and meet again), `ripple` (rings from a point), `whip` (a fast smeared pan), `dissolve` (the new one eats through in grains). After the name, in any order: a time (`0.5s` is the default), a direction for push, slide, wipe, flip and blinds (`left`, `right`, `up`, `down`), a place for open, close and zoom (`#id` of an element in this scene or the one before, or `"50% 30%"`), a colour for flash. So `enter="open #button 0.6s"` opens the next scene out of the button, and `enter="push up"` moves on like a feed. Two scenes overlap during the change, so the film gets that much shorter. A scene is a centred column with a gap and side padding. Animation times start at the beginning of the scene.
+`duration` is required. `enter` is how the scene arrives: `cut` (default), `fade`, `push` (both move), `slide` (the new one covers the old), `lift`, `wipe`, `zoom`, `open` (a growing circle), `close` (the old one shrinks away in a circle), `flip` (the frame turns over like a card), `clock`, `blinds`, `flash` (through one colour), `blur`, `grow #id` (this scene grows out of that element of the scene before, from its exact shape and colour), `into #id` (the scene before shrinks into that element of this one), and five that work on the pixels: `glitch` (torn rows and split colours), `split` (the colours part and meet again), `ripple` (rings from a point), `whip` (a fast smeared pan), `dissolve` (the new one eats through in grains). After the name, in any order: a time (`0.5s` is the default), a direction for push, slide, wipe, flip and blinds (`left`, `right`, `up`, `down`), a place for open, close and zoom (`#id` of an element in this scene or the one before, or `"50% 30%"`), a colour for flash. So `enter="open #button 0.6s"` opens the next scene out of the button, and `enter="push up"` moves on like a feed. Two scenes overlap during the change, so the film gets that much shorter. A scene is a centred column with a gap and side padding. Animation times start at the beginning of the scene.
+
+**Say what happens: `<story>`.** For an app demo, a launch, a how-to: build the scene as normal HTML with everything in it, in flex columns and rows, and write one line for each event. The engine lays the scene out before and after each event and works out the places, times and curves. What stays makes room or closes the gap, no `at`, no px, no `@keyframes`.
+
+```html
+<scene duration="story" style="gap: 5fu">
+  <h1 id="hook" style="font-size: 16fu">Ask once.</h1>
+  <div id="box" style="width: 100%; padding: 6fu; border-radius: 6fu; background: #fff; display: flex; flex-direction: column; gap: 5fu">
+    <p id="ask" style="font-size: 11fu">Three days in Oslo</p>
+    <div id="send" style="align-self: flex-end; padding: 3fu 6fu; border-radius: 9fu; background: #ff5a36; color: #fff; font-size: 7fu">Send</div>
+  </div>
+  <div id="plan" style="width: 100%; padding: 6fu; border-radius: 6fu; background: #fff; font-size: 9fu"><p>Friday: sauna</p><p id="sat" class="day">Saturday: hike</p></div>
+  <style>.day.booked { background: #1f6b4f; color: #fff; border-radius: 3fu; padding: 2fu }</style>
+  <story>
+    read #hook
+    add #box
+    type #ask
+    click #send
+    #box becomes #plan & remove #hook
+    add #sat
+    mark #sat booked
+    #plan becomes the next scene
+  </story>
+</scene>
+```
+
+- `#a becomes #b`: one box turns into another (place, size, corners, colour), its old content goes, the new comes. With the same words in both, the letters travel. `#a becomes the next scene`, as the last line: the next scene grows out of it. For a single change without a story: `<div id="receipt" becomes="#pay" at="2.4s" time="0.6s">`.
+- `add #x #y` and `remove #x`: an added element takes no room before. The times inside it (`at`, delays, parts) count from the moment it is added.
+- `click #x`: a pointer goes there like a hand (farther or smaller takes longer) and the thing gives way. `tap #x` is a finger. `type #x` types the words of that element with a caret.
+- `mark #x done` puts the class `done` on it, `unmark` takes it off: colour, size, padding and place move to the new style, words glide to their new lines. `move #x first` (`last`, `before #y`, `after #y`) reorders a list.
+- `count #total` counts up to its number. `read #x` holds as long as its words take to read, `wait 0.5s` holds.
+- `look #x` moves the camera there, `look all` back. For a film on one large canvas put `<board id="a">…</board><board id="b">…</board>` in the scene: each is a full picture beside the last, and `look #b` travels to it.
+- `&` joins events that happen together. End a line with `for 0.8s` to set how long it takes. Start it with `at 2.4s: ` or `at "spoken words": ` to pin it. `feel` on the film makes everything slower or quicker.
+- `duration="story"` makes the scene as long as the story. `motion` prints every line with its times, distances and boxes, and `facts` the one running at a moment: read them, then change the line.
 
 **Carry an object over.** Give an element of one scene and an element of the next the same `join="jar"`, and cut between them. The second one starts exactly where the first one was, at its size, and travels to its own place in 0.65 s. This is the best change there is: the thing stays, everything around it is new. Draw it in its last state of the scene before.
 
@@ -190,6 +233,27 @@ Inside `<svg>`, any number of a shape, its `transform`, `opacity` and `stroke-wi
 - `<curve>` draws a line through x and y while `u` runs (`close` makes it a shape). `thick="{10 + 80*sin(3.14*u)}"` gives it a thickness that changes along its length, filled with `fill`: a crescent, a flame, a leaf, a tail, a tapering stroke, with no path to work out. `morph` changes a path into the next one, several split by `|`: `each` is how long one change takes and `hold="0.8s"` keeps every shape still for that long before the next change, so each one reads (clay, then a bowl, then a vase). The two shapes can be drawn any way round and with different commands; give each the same number of separate outlines. Use it whenever one thing becomes another, never a cross-fade between two drawings.
 - `ramp(t, 1, 3)` goes softly from 0 to 1 between second 1 and 3, `line` evenly, `hit` with a bounce. Also `mix(a, b, p)`, `clamp(x, low, high)`, `min`, `max`, `abs`, `sin`, `cos`, `sqrt`, `floor`, `round`, `random(i)`, `noise(t)` (wanders smoothly between -1 and 1; `noise(t, i)` differs for each i), `+ - * / % ^`, `< > == && ||`, `a ? b : c`.
 
+## Things that fall
+
+Give a thing `lands` or `falls` and it falls, bounces, rolls, stacks and pushes the others by itself: flat (elements, letters, shapes and `<g>` in an `<svg>`) and in a `<world>` (`mesh`, `model`, `text`, `thing`, `group`). Read `motion` afterwards: it says when and where each thing lands, what meets what, and from when everything is still.
+
+```html
+<h1 split="letters" lands="0.9s" stagger="0.1s" sound="tick">SALE</h1>
+<world><mesh shape="plane" size="30 1 30"/>
+  <mesh id="box" shape="box" pos="0 0.5 0" lands="1.2s"/>
+  <mesh id="lid" shape="box" size="1 0.3 1" pos="0 1.15 0" lands="1.8s"/>
+  <mesh id="ball" shape="sphere" pos="-4 0.5 0" mass="6" falls="2.6s" push="#box 3.1s"/></world>
+```
+
+- `lands="1.8s"`: you place it where it comes to REST, it touches down at that second, and where it starts is worked out for you. This is the one to use for words, stacks and products. A second number is how far it falls: `lands="1.8s 6"` (units; px when flat). Without a time they land one after the other, the lowest first.
+- `falls="0.5s"`: you place it where it STARTS and it is let go then. `falls` alone: it stands where it is until something hits it (pins, a tower), or falls at once if nothing holds it.
+- `push="4 0 0"` is the speed it gets (units a second; flat: px, right and down, `push="900 -300"`). `push="#pins 1.5s"` aims it so it hits that thing at that second. It rolls if it stands on the ground, else it flies in an arc: the shorter the time, the flatter and harder the hit.
+- `hang="0 3 0"`: it swings from that point (flat: `hang="540 0"`, in px).
+- `mass` (1 is usual, 10 knocks things over), `bounce` (0 to 0.95), `grip` (0 is ice). `gravity="0.17"` on the `<world>` or the `<scene>` is the moon. `sound="hit"` plays at each real contact, louder for harder ones.
+- What stops things: in a `<world>` every thing that stands or moves there (`solid="off"` lets them through). Flat: the bottom and side edges of the picture (`<scene solid="floor">` only the bottom, `solid="off"` none) and what you give `solid`. Give words `solid` and everything keeps off them.
+- `<shot on="#box">` frames the place you wrote, so things fall into the picture. `move="follow"` follows the thing.
+- Use a plain movement (`animation: drop`, `from="0 3 0"`) for one thing that comes in and stops, or when every curve must be exactly as you say. Use this when things touch each other, or must look like they have weight. Never both on one thing: put the plain movement on a parent or a child.
+
 ## 3D worlds
 
 `postyframes schema 3d` lists every tag and attribute of this chapter in short.
@@ -220,7 +284,7 @@ A product shot that judges rate well: a light mood, a floor for the shadow, a pr
   <shot at="6s" time="0" on="king" height="high" push="1.1"/>                   a cut, looking down, slowly closer
   ```
 
-  `on` lists the ids of meshes, models or groups (leave it out for everything but the floor). `angle` is where the camera stands in degrees around them (0 in front, 90 on the right), `height` is `low`, `eye`, `high`, `top` or degrees; both take formulas, for a slow turn. `clear` keeps a side free for words (`top 30%`, or two sides: `top 20% left 40%`). `fill` (default 0.95) is how much of the free part they take, above 1 crops in for a close-up. `time` is the travel from the shot before, `push` the zoom by the end, `still` holds one place instead of following. With a `<shot>` the world's `camera`, `look` and `orbit` are not used.
+  `on` lists the ids of meshes, models or groups (leave it out for everything but the floor). `angle` is where the camera stands in degrees around them (0 in front, 90 on the right), `height` is `low`, `eye`, `high`, `top` or degrees; both take formulas, for a slow turn. `clear` keeps a side free for words (`top 30%`, or two sides: `top 20% left 40%`). `clear="top"` without a number measures the words itself, `clear="words"` also finds their side. Where something large still comes into the words (an arm that swings up, a tower the camera passes, the glide to the next shot), the camera keeps back just as far as needed and comes closer again after it. `fill` (default 0.95) is how much of the free part they take, above 1 crops in for a close-up. `time` is the travel from the shot before, `push` the zoom by the end, `still` holds one place instead of following. With a `<shot>` the world's `camera`, `look` and `orbit` are not used.
 - **Give every shot a `move`.** The camera is then on its way from the first frame, slows down softly by itself, and ends at the `angle` and `height` you give, with the objects of `on` whole in the picture.
 
   ```html
@@ -249,7 +313,8 @@ A product shot that judges rate well: a light mood, a floor for the shadow, a pr
 - `<mesh shape>`: `box`, `sphere`, `cylinder`, `capsule` (rounded ends: loaves, pills, bars), `cone`, `torus`, `wedge` (a roof), `pyramid`, `plane`. `round="0.08"` rounds a box's edges (blocks look made, not toy-like); `tube="0.08"` makes a torus a thin ring instead of a donut (`size` is the ring's outside width and `tube` the tube's radius as a share of half of it, from 0.01 to 0.5: `size="2" tube="0.1"` is a tube 0.2 thick, so for a tube `k` units thick write `tube` = k / size; a `size` formula thickens the tube with the ring); `arc="180"` keeps only half of it (with `turn="90 0 0"` it stands up as an arch: a padlock's shackle, a cup's handle). `size` is wide, high, deep (one number for all three). `<model src>` loads a local `.glb` or `.gltf` with its colours and texture, made 1 unit large and standing on y 0. Use `.glb` in the web library.
 - `<text size="1" depth="0.2" color="#d4a64a" edge="#7a5a20" metal="1">Halo</text>`: solid 3D letters in the film's font (`font="Inter"`, `weight="700"` to change), standing on y 0 and centred on x 0, facing the camera. `size` is the letter size in units, `edge` colours the sides.
 - A model keeps its own materials, textures, bones and animations. It plays its first animation on a loop; `play="Walk"` picks one by name (check says which names it has), `play="none"` holds it still, `speed="1.5"` plays it faster.
-- On each: `pos="x y z"`, `turn="x y z"` in degrees, `scale`, `color`, `shine` (0 matte to 1 glossy), `metal="1"` (reflects the sky and ground, for chrome and gold), `opacity="0.3"` (glass; models keep their own see-through and cut-out parts), `texture="label.png"` (a picture wrapped round it: round a cylinder like a can's label, with the picture's middle facing you; on each side of a box), `flat` (sharp faces), `from="1s"` and `to="3s"` to show it only then. A formula with t can move these: `turn="0 {t*90} 0"`, `pos`, `scale`, `opacity` and `sway` on every object; `size` of a `<mesh>`, `bend` of a leaf, `wave` of a flag; `power`, `reach`, `to`, `cone` and `beam` of a `<light>`; `power` of a `<flame>`; `speed` of a `<model>`; `angle` and `height` of a `<shot>`; `camera`, `look`, `fov`, `sun`, `haze`, `spot` and `stars` of the `<world>`; and the joints of ready objects. Everything else (`shine`, `metal`, `detail`, `seed`, `round`, `tube`, times) takes a plain value: `shine="{t}"` is an error in `check`, and so is an attribute the tag does not have. A colour can change too: `color="#ffffff #3b6cff {ramp(t, 1, 1.5)}"` goes from the first colour to the second as the formula goes from 0 to 1 (`{t > 1 ? 1 : 0}` switches at once).
+- On each: `pos="x y z"`, `turn="x y z"` in degrees, `scale`, `color`, `shine` (0 matte to 1 glossy), `metal="1"` (reflects the sky and ground, for chrome and gold), `opacity="0.3"` (see-through: thin panes, bubbles; models keep their own see-through and cut-out parts), `glass` (solid glass, see below), `texture="label.png"` (a picture wrapped round it: round a cylinder like a can's label, with the picture's middle facing you; on each side of a box), `flat` (sharp faces), `from="1s"` and `to="3s"` to show it only then. A formula with t can move these: `turn="0 {t*90} 0"`, `pos`, `scale`, `opacity` and `sway` on every object; `size` of a `<mesh>`, `bend` of a leaf, `wave` of a flag; `power`, `reach`, `to`, `cone` and `beam` of a `<light>`; `power` of a `<flame>`; `speed` of a `<model>`; `angle` and `height` of a `<shot>`; `camera`, `look`, `fov`, `sun`, `haze`, `spot` and `stars` of the `<world>`; and the joints of ready objects. Everything else (`shine`, `metal`, `detail`, `seed`, `round`, `tube`, times) takes a plain value: `shine="{t}"` is an error in `check`, and so is an attribute the tag does not have. A colour can change too: `color="#ffffff #3b6cff {ramp(t, 1, 1.5)}"` goes from the first colour to the second as the formula goes from 0 to 1 (`{t > 1 ? 1 : 0}` switches at once).
+- `glass` makes a mesh real glass: what stands behind it is seen bent through it, a ball turns it upside down. `color` is the tint, stronger where the glass is thicker. For a bottle or tumbler draw the wall with its inside, `profile="0 0, 0.36 0, 0.42 1.1, 0.39 1.1, 0.36 0.05, 0 0.05"`, and put `glass="water"` in it, a hair wider than the inside: `profile="0 0.04, 0.362 0.04, 0.382 0.75, 0 0.75"`. It needs something behind it to bend: stripes, a label, words. Words you must read go beside it, not behind.
 - Shapes with character: `shape="lathe" profile="0 0, 0.4 0, 0.45 0.7, 0.16 1, 0.16 1.3"` turns an outline (radius then height, from the bottom up) into a bottle, jar, vase, cup, lamp or chess piece; bends are smoothed, sharp corners stay. `shape="mountain" size="9 4 9" seed="3" snow="0.6"` is a natural peak standing on its `pos` (snow above 60% of its height; its top is at about 0.97 of the height). `shape="flag" size="1.1 0.6"` waves from its left edge (`wave` how far, `wind` how fast).
 - `<flame pos="0 1.1 0" size="0.4"/>` is a living flame that flickers and lights what is around it (`power` for how much, `light="off"` for none); light it with `from="2s"` or `scale="{min(1, t)}"`. Use it for candles, lanterns, ovens and fires instead of building one from shapes.
 - A large `plane` floor (12 units or more) melts into the background on its own, so there is no horizon line behind a product. With a `sky` background the sun shows where `sun` points: `sun="0.9 0.5 -2"` puts it in view behind the scene.
@@ -266,7 +331,20 @@ A product shot that judges rate well: a light mood, a floor for the shadow, a pr
 - Start every world from a light mood: `light="day"` (sun, blue sky, haze), `golden` (low warm sun), `studio` (dark stage, pool of light, for products and metal), `soft` (bright, shadowless-looking, for clean product shots) or `night`. Anything you also give (`sun`, `sunlight` (the sun's colour), `sky`, `ground`, `background`, `haze`) wins. Colour the things themselves: a grey world looks unfinished.
 - **Light that changes during a scene** (day to evening, a lamp-lit night, a studio that opens into a landscape): `<mood at="3s" over="4s" light="golden"/>` inside the `<world>`. Sun, shadows, sky, ground and haze move there together; several `<mood>` follow each other. Give single values to change only those: `<mood at="2s" over="1s" sun="0.8 0.3 -2"/>`. Never cross-fade two copies of a scene for this.
 - `background="sky #4a82cf"` draws a real sky (that colour overhead, paler at the horizon); a second colour is the horizon: `background="sky #5f7fc4 #ffc08a"` is a sunset. `stars="1"` puts stars in it (`night` has them; 3 = full of stars); `haze="40"` fades far things into it, for depth.
-- Keep words off the 3D objects: give them clear space above or beside (`clear` on a `<shot>`). `check` warns `words-over-3d` when they touch one. A calm wall, sky or background behind the words is right. Never put a solid bar behind the words or let the `<world>` start below them (`bar-over-3d`): it cuts the scene like a slide.
+- **Words stay clear.** Two attributes keep things out of the words, and both know where the words are and when:
+  - `clear="words"` on every `<shot>`, or on the `<world>` when you move the camera yourself with `camera` and `look`: the camera keeps back as far as the words need.
+  - `avoid="words"` on a `<mesh>`, `<thing>`, `<group>` or `<particles>`: small things that fly about (leaves, birds, marbles, smoke) fade out just before the words and come back after them. A `<group>` fades as one.
+  - `avoid="words"` on a `<set>`: what of the ready place would stand behind the words at any time (a shelf, a wall rail, a pot) is left out, with what stands on it.
+
+  ```html
+  <world light="day" camera="{3 - t*0.2} 2 9" look="0 1.4 0" clear="words">
+    <set name="meadow" avoid="words"/>
+    <group id="tower">…</group>
+    <mesh shape="leaf" size="0.3 0.5 1" pos="{-4 + t*2} {3 - t*0.3} 1" color="#86bd4f" avoid="words"/>
+  </world>
+  ```
+
+  `check` warns `words-over-3d` when something still runs into the words. It names the thing with its line in the film, the seconds and how many letters, and one or two changes with exact values. Each was tested on the whole film and frees the words without a new fault: write it as it stands. A calm wall, table, sky or background behind the words is right. Never put a solid bar behind the words or let the `<world>` start below them (`bar-over-3d`): it cuts the scene like a slide.
 - A mesh with `glow` that has some body (a lantern, a bulb, a lit sign) also lights what is around it; `light="off"` keeps it from doing so. Night and evening scenes need such lights, with their glow falling on walls, ground and faces of things.
 - Keep the brief's mood. A bright, fresh or clean brief gets `light="soft"` or `day` and dark words; only a night, luxury or tech brief gets a dark world with light words. Never darken or recolour the whole world to make words readable (judges mark murky, maroon or tinted scenes down hard): move the words into clear space, or change the words' colour.
 - `spot="3"` on `<world>` lights a pool of that size around the look point and lets the rest fall dark, like a studio: put a dark `plane` under the objects and their shadows land in the light. Metal and glossy things (`shine` above 0.55) reflect a studio of soft lights, so gold and chrome read as real.
@@ -317,7 +395,16 @@ function wave(t, frame) {
 
 Pictures can follow the sound. In any formula, `loud(t)`, `bass(t)`, `mid(t)` and `high(t)` give 0 to 1 for the film's own sound at that moment (music, voice and effects together; `t - 0.1` looks a little back): `<circle r="{40 + 30*bass(t)}"/>` beats with the drum. Ready-made: `<meter/>` (bars that spread from the middle), `<meter look="wave"/>`, `<meter look="ring" n="36" of="bass"/>`.
 
-Captions: `<captions/>` in a scene shows what its `<voice>` says, word by word. `look="box"` (default), `plain`, `karaoke` (the spoken word lights up), `word` (one big word at a time). For a recording or a talking video: `<captions src="talk.mp4"/>`, which listens to it. Correct names it mishears: `fix="in posty: Inposty | post frames: PostyFrames"`. `postyframes hear talk.mp4` prints the words.
+**Hear your film before you render it.** `postyframes hear film.html` works out how the finished video will sound and tells it in numbers: for each sound its start and end, loudness, pitch, how many dB it stands over everything else at that moment, and how many milliseconds it is from what happens on screen; voice over music for each second; silence; what moves with no sound; loudness (LUFS) and true peak. Where a value is wrong it gives the one that fixes it:
+
+```
+  4.45-5.28  hit  peak -4 dB; tone 82 Hz; 15 dB over the rest; 480 ms before #press arrives, start it 0.48 s later to meet it
+Hard to hear at 3.10-4.20 s: "one sheet at a time.", only 2 dB over the rest. Fix: music.wav: volume 1.2 to 0.43.
+```
+
+Change the values and run it again. A 3D part without an id is called "object 17"; give it an id to read its name. `-o sound.png` adds a picture of the sound, a second look at the same facts. `postyframes hear film.mp4 -o sound.png` does the same for a finished video or a sound file. `check` names only what is certain: `sound-clip`, `voice-under`, `sound-cut` (cut off by the end), `quiet-film`. A film without sound gets no warning.
+
+Captions: `<captions/>` in a scene shows what its `<voice>` says, word by word. `look="box"` (default), `plain`, `karaoke` (the spoken word lights up), `word` (one big word at a time). For a recording or a talking video: `<captions src="talk.mp4"/>`, which listens to it. Correct names it mishears: `fix="post frames: PostyFrames"`. `postyframes hear talk.mp4 -o talk.json` writes down the words.
 
 ## CSS that works
 
@@ -338,7 +425,7 @@ Before you write, answer in one line each: what is the one object of this film, 
 - A how-to, or a thing that changes, keeps one object through all pictures, with `join`. Between two pictures something about it has changed.
 - Frame 0 is already a picture: the main object is there at 0 s, large and sharp, without an entrance. Words come in the order and at the moments the brief gives: never pull a later word to the start to fill the first frame.
 - One stage, when the eye must travel: steps in a row, a route, a chart that turns into something else are ONE scene. Everything stays where it is, and one thing after another lights up, moves (`path`), changes shape, while `<camera>` goes from one to the next. Start a new scene only when the whole picture has to change. Swapping panels where a ring should travel reads as slides.
-- No change passes through an empty or one-colour frame, and no moment shows only a drawing with no words for longer than a second.
+- No moment shows only a drawing with no words for longer than a second.
 - What the brief says moves, moves that way: slams use `slam` and `<camera shake>`, numbers count up, lines draw themselves (`draw`), a thing that becomes another morphs.
 - A word is never broken over two lines. A giant word that does not fit gets a smaller size or `fit="1"`, or is turned a quarter to run along the long side.
 - A label that is replaced is pushed off by the next one (`enter="push"`, or the two move together). It does not fade out and leave its place empty.

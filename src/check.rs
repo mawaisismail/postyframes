@@ -243,7 +243,8 @@ pub fn check(film: &Film) -> Vec<Problem> {
             let parts = x.glyphs.iter().map(|g| (g.span, if x.split { g.part } else { 0 })).collect::<std::collections::HashSet<_>>().len();
             if f.ink.len() >= x.glyphs.len().min(parts) {
                 let small = x.glyphs.iter().map(|g| g.size as f64).fold(f64::INFINITY, f64::min) * f.scale;
-                (e.2, e.4) = (e.2.min(small), e.4 + 1);
+                let far = film.scenes[f.scene].canvas.is_some() && crate::draw::lens(&film.scenes[f.scene], m.t - film.scenes[f.scene].start, (w, h)).is_some_and(|l| l.0 < 0.98);
+                (e.2, e.4) = (if far { e.2 } else { e.2.min(small) }, e.4 + 1);
                 if rest {
                     e.3 = m.t;
                     rests.entry(id).or_default().push(m.t);
@@ -575,24 +576,14 @@ pub fn check(film: &Film) -> Vec<Problem> {
             out.push(Problem { error: false, code: "first-frame", text: text.into(), place, time: Some((0.0, 0.3)) });
         }
     }
-    let mut over3d: BTreeMap<Id, (usize, f64, f64, f64, String)> = BTreeMap::new();
     let mut bars: BTreeMap<usize, (usize, f64, f64, bool)> = BTreeMap::new();
     let mut cut3d: BTreeMap<(Id, usize), (usize, f64, f64, f64, Rect)> = BTreeMap::new();
     for m in &all {
-        let mut solid: Vec<(Rect, &str)> = vec![];
-        let mut known: Vec<(Rect, &str)> = vec![];
         for f in m.facts.iter().filter(|f| f.opacity > 0.3) {
             let Kind::Clip(crate::clip::Clip { spots: Some(s), .. }) = &node((f.scene, f.node)).kind else { continue };
             for (i, full, seen) in &f.props {
-                let (name, named) = &s.names[*i];
-                if !named {
-                    if seen.width() > 1.0 && seen.height() > 1.0 && area(*seen) < w * h * 0.6 {
-                        solid.push((*seen, name));
-                    }
+                if !s.names[*i].1 {
                     continue;
-                }
-                if seen.width() > 1.0 && seen.height() > 1.0 && area(*seen) < w * h * 0.6 {
-                    known.push((*seen, name));
                 }
                 let share = area(*seen) / area(*full).max(1.0);
                 if share > 0.2 && share < 0.9 && area(*full) < w * h * 1.5 {
@@ -618,32 +609,6 @@ pub fn check(film: &Film) -> Vec<Problem> {
                 e.2 = m.t;
             }
         }
-        if solid.is_empty() && known.is_empty() {
-            continue;
-        }
-        for f in m.facts.iter().filter(|f| f.node > 0 && f.opacity > 0.5 && !f.ink.is_empty() && matches!(node((f.scene, f.node)).kind, Kind::Text(_))) {
-            let ink: f64 = f.ink.iter().map(|r| r.area()).sum();
-            if m.facts.iter().any(|p| p.order <= f.order && p.solid && p.opacity > 0.9 && m.facts.iter().any(|c| !c.props.is_empty() && c.order < p.order) && f.ink.iter().all(|r| area(r.intersect(p.rect)) > r.area() * 0.95)) {
-                continue;
-            }
-            let behind = |b: &&(Rect, &str)| f.ink.iter().map(|r| area(r.intersect(b.0))).sum::<f64>() < ink * 0.98 || area(b.0) < f.ink.iter().copied().reduce(|a, b| a.union(b)).map_or(0.0, area) * 2.0;
-            let solid: Vec<_> = solid.iter().filter(behind).copied().collect();
-            let known: Vec<_> = known.iter().filter(behind).copied().collect();
-            let hit: f64 = f.ink.iter().map(|r| solid.iter().map(|b| area(r.intersect(b.0))).sum::<f64>().min(r.area())).sum();
-            let most = |b: &(Rect, &str)| f.ink.iter().map(|r| area(r.intersect(b.0))).sum::<f64>();
-            let worst = known.iter().max_by(|a, b| most(a).total_cmp(&most(b)).then(area(b.0).total_cmp(&area(a.0))));
-            let own = worst.map_or(0.0, most);
-            if ink > 0.0 && (hit / ink > 0.2 || own / ink > 0.12) {
-                let who = solid.iter().chain(worst).max_by(|a, b| most(a).total_cmp(&most(b))).map_or(String::new(), |b| b.1.to_string());
-                let hit = hit.max(own);
-                let e = over3d.entry((f.scene, f.node)).or_insert((0, m.t, m.t, 0.0, String::new()));
-                e.0 += 1;
-                e.2 = m.t;
-                if hit / ink > e.3 {
-                    (e.3, e.4) = (hit / ink, who);
-                }
-            }
-        }
     }
     for (scene, (n, a, b, bar)) in bars {
         if n as f64 / film.fps as f64 >= 1.0 {
@@ -651,11 +616,7 @@ pub fn check(film: &Film) -> Vec<Problem> {
             out.push(Problem { error: false, code: "bar-over-3d", text: format!("{what}, so the film looks like a slide with a title strip. Let the <world> fill the whole frame (inset: 0px), take the bar away and set the words on the scene's own calm wall, sky or background, with <shot clear=\"top 30%\"/> to keep that part free"), place: film.scenes[scene].id.clone(), time: Some((a, b)) });
         }
     }
-    for (id, (n, a, b, share, who)) in over3d {
-        if n as f64 / film.fps as f64 >= 0.3 {
-            out.push(Problem { error: false, code: "words-over-3d", text: format!("{} sits over the 3D object {who} ({:.0}% of its letters) for {:.1} s. Words on a shiny or busy object are hard to read and look unfinished: give them clear space beside or above it. <shot clear=\"top 30%\"/> places the camera so that part stays free. Keep the scene's colours as the brief asks: do not darken or tint the whole scene to make words readable", node(id).label, share * 100.0, n as f64 / film.fps as f64), place: film.scenes[id.0].id.clone(), time: Some((a, b)) });
-        }
-    }
+    out.extend(crate::clear::problems(film));
     out.extend(crate::lens::problems(film));
     let whole: Vec<(Id, usize)> = cut3d.keys().copied().collect();
     for ((id, i), (n, a, b, share, r)) in cut3d {

@@ -123,7 +123,7 @@ fn made(attrs: &str, world: &str) -> Result<String, String> {
     let Some(s) = all().into_iter().find(|s| s.name == name) else {
         return Err(format!("\"{name}\" is not a ready place. Use one of: {}. `postyframes sets` tells what each shows", all().iter().map(|s| s.name).collect::<Vec<_>>().join(", ")));
     };
-    let known = ["name", "id", "pos", "turn", "scale", "opacity", "from", "to", "colors", "seed"];
+    let known = ["name", "id", "pos", "turn", "scale", "opacity", "from", "to", "colors", "seed", "avoid"];
     let joints: Vec<&str> = s.joints.iter().map(|j| j.0).collect();
     let wrong = crate::known::ready("set", name, &known, &joints, attrs);
     if !wrong.is_empty() {
@@ -144,7 +144,7 @@ fn made(attrs: &str, world: &str) -> Result<String, String> {
         let v = if v == "auto" { &auto } else { v };
         body = body.replace(&format!("@{joint}"), &format!("({v})"));
     }
-    let kept: String = ["pos", "turn", "scale", "opacity", "from", "to"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\""))).collect();
+    let kept: String = ["pos", "turn", "scale", "opacity", "from", "to", "avoid"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\""))).collect();
     let body = crate::formula::repeat(&crate::formula::tidy(&body), &crate::formula::Names::new(), &mut 2_000_000)?;
     let body = picked(&body);
     Ok(format!("<group scenery=\"\"{kept}>{body}</group>"))

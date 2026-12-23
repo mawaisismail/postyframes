@@ -9,6 +9,7 @@ enum Want {
     Three,
     Size,
     Time,
+    Moment,
     Flag,
     Off,
     Colour,
@@ -23,9 +24,10 @@ type Row = (&'static str, Want);
 const ALWAYS: [&str; 5] = ["id", "class", "style", "at", "title"];
 const PAGE: [&str; 18] = ["until", "sound", "depth", "decorative", "join", "path", "time", "ease", "arc", "turn", "loop", "motion", "split", "stagger", "volume", "enter", "hidden", "lang"];
 const AIR: [Row; 8] = [("sun", Live), ("sunlight", Colour), ("sky", Colour), ("ground", Colour), ("background", Colour), ("haze", Live), ("spot", Live), ("stars", Live)];
-const WORLD: [Row; 7] = [("light", Free), ("camera", Live), ("look", Live), ("fov", Live), ("orbit", Plain), ("shadows", Off), ("aa", Plain)];
-const PLACED: [Row; 6] = [("pos", Live), ("turn", Live), ("scale", Live), ("opacity", Live), ("from", Time), ("to", Time)];
-const LOOKS: [Row; 15] = [("color", Mixed), ("shine", Plain), ("metal", Plain), ("texture", Free), ("surface", Free), ("grain", Plain), ("snow", Plain), ("glow", Flag), ("light", Off), ("shadow", Off), ("flat", Flag), ("soft", Flag), ("sway", Live), ("oneside", Flag), ("mirror", Flag)];
+const WORLD: [Row; 9] = [("clear", Free), ("light", Free), ("camera", Live), ("look", Live), ("fov", Live), ("orbit", Plain), ("shadows", Off), ("aa", Plain), ("gravity", Plain)];
+const PLACED: [Row; 7] = [("avoid", Free), ("pos", Live), ("turn", Live), ("scale", Live), ("opacity", Live), ("from", Time), ("to", Time)];
+const LOOKS: [Row; 16] = [("color", Mixed), ("glass", Free), ("shine", Plain), ("metal", Plain), ("texture", Free), ("surface", Free), ("grain", Plain), ("snow", Plain), ("glow", Flag), ("light", Off), ("shadow", Off), ("flat", Flag), ("soft", Flag), ("sway", Live), ("oneside", Flag), ("mirror", Flag)];
+const BODY: [Row; 9] = [("falls", Moment), ("lands", Moment), ("push", Free), ("hang", Free), ("solid", Off), ("bounce", Plain), ("mass", Plain), ("grip", Plain), ("sound", Free)];
 const GROUP: [Row; 3] = [("float", Flag), ("shadow", Off), ("scenery", Flag)];
 const LIGHT: [Row; 8] = [("pos", Live), ("color", Colour), ("power", Live), ("reach", Live), ("to", Live), ("cone", Live), ("beam", Live), ("from", Time)];
 const MODEL: [Row; 3] = [("src", Free), ("play", Free), ("speed", Live)];
@@ -35,7 +37,7 @@ const PARTICLES: [Row; 8] = [("rate", Plain), ("life", Plain), ("speed", Three),
 const SHOT: [Row; 12] = [("on", Free), ("move", Free), ("by", Plain), ("over", Plain), ("at", Plain), ("time", Plain), ("angle", Live), ("height", Live), ("clear", Free), ("fill", Plain), ("push", Plain), ("still", Flag)];
 const MOOD: [Row; 3] = [("at", Plain), ("over", Plain), ("light", Free)];
 const SKIN: [Row; 2] = [("width", Whole), ("height", Whole)];
-pub const THING: [&str; 10] = ["name", "id", "colors", "pos", "turn", "scale", "opacity", "from", "to", "float"];
+pub const THING: [&str; 20] = ["avoid", "name", "id", "colors", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound"];
 const READY: [Row; 3] = [("name", Free), ("colors", Free), ("float", Flag)];
 const MESH: [Row; 2] = [("shape", Free), ("size", Size)];
 const SHAPED: [(Row, &str); 32] = [
@@ -129,14 +131,14 @@ fn rows(tag: &str) -> Vec<Row> {
     match tag {
         "world" => [&WORLD[..], &AIR[..]].concat(),
         "mood" => [&MOOD[..], &AIR[..]].concat(),
-        "group" => [&PLACED[..], &GROUP[..]].concat(),
-        "thing" => [&READY[..], &PLACED[..]].concat(),
+        "group" => [&PLACED[..], &GROUP[..], &BODY[..]].concat(),
+        "thing" => [&READY[..], &PLACED[..], &BODY[..]].concat(),
         "light" => LIGHT.to_vec(),
         "shot" => SHOT.to_vec(),
         "skin" => SKIN.to_vec(),
-        "mesh" => [&MESH[..], &PLACED[..], &looks(&[])[..]].concat(),
-        "model" => [&MODEL[..], &PLACED[..], &looks(&["light"])[..]].concat(),
-        "text" => [&TEXT[..], &PLACED[..], &looks(&["light"])[..]].concat(),
+        "mesh" => [&MESH[..], &PLACED[..], &looks(&[])[..], &BODY[..]].concat(),
+        "model" => [&MODEL[..], &PLACED[..], &looks(&["light"])[..], &BODY[..]].concat(),
+        "text" => [&TEXT[..], &PLACED[..], &looks(&["light"])[..], &BODY[..]].concat(),
         "flame" => [&FLAME[..], &PLACED[..], &looks(&["shine", "metal", "shadow"])[..]].concat(),
         "particles" => [&PARTICLES[..], &PLACED.iter().filter(|r| r.0 != "turn").copied().collect::<Vec<Row>>()[..], &looks(&["light", "shadow", "flat", "sway"])[..]].concat(),
         _ => vec![],
@@ -147,7 +149,7 @@ fn free(name: &str) -> bool {
     ALWAYS.contains(&name) || name.starts_with("data-") || name.starts_with("aria-")
 }
 
-fn steps(a: &str, b: &str) -> usize {
+pub fn steps(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut old: Vec<usize> = (0..=b.len()).collect();
     let mut older = old.clone();
@@ -202,6 +204,7 @@ fn wrong(tag: &str, name: &str, want: Want, v: &str) -> Option<String> {
         Three if words(v).len() != 3 || !words(v).iter().all(|w| number(w)) => Some(format!("{name}=\"{v}\" is where the particles fly, three plain numbers in units a second, like speed=\"0 1.5 0\"")),
         Size => words(v).iter().find(|w| !w.starts_with('{') && !number(w)).map(|w| format!("size=\"{v}\": \"{w}\" is not a number or a {{formula}}")),
         Time if live => Some(format!("{name}=\"{v}\": {name} takes a plain time, like {name}=\"2s\". To show it by a formula use opacity=\"{{t > 2 ? 1 : 0}}\"")),
+        Moment if live => Some(format!("{name}=\"{v}\": {name} takes a plain time, like {name}=\"1.8s\"")),
         Time if !number(v.trim().trim_end_matches('s')) => Some(format!("{name}=\"{v}\" is not a time in seconds, like {name}=\"1.5s\"")),
         Flag if live => Some(format!("{name}=\"{v}\": {name} takes no formula. It is on when it is written and off when it is left out")),
         Flag if ["false", "off", "no", "none", "0"].contains(&said.as_str()) => Some(format!("{name}=\"{v}\" still switches {name} on. Leave {name} out to switch it off")),

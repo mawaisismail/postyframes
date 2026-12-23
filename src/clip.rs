@@ -8,6 +8,7 @@ use std::{
 };
 use vello_cpu::{Pixmap, color::PremulRgba8};
 
+pub type Steps = dyn Fn() -> Vec<Vec<(f32, [f32; 3], bool)>> + Send + Sync;
 pub type Draw = dyn Fn(usize) -> Vec<u8> + Send + Sync;
 
 static LIVE: Mutex<Vec<(u64, Weak<Draw>, u16, u16)>> = Mutex::new(Vec::new());
@@ -19,6 +20,58 @@ pub fn live(tag: u64, w: u16, h: u16, draw: &Arc<Draw>) {
     }
 }
 
+static SMALL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub struct Small;
+
+impl Small {
+    pub fn on() -> Small {
+        SMALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Small
+    }
+}
+
+impl Drop for Small {
+    fn drop(&mut self) {
+        SMALL.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+pub fn rough() -> bool {
+    SMALL.load(std::sync::atomic::Ordering::Relaxed) > 0
+}
+
+pub fn small(w: usize, h: usize) -> f64 {
+    if rough() { (w.max(h) as f64 / 640.0).max(1.0) } else { 1.0 }
+}
+
+fn grown(px: Vec<u8>, (w, h): (usize, usize), k: f64) -> Vec<u8> {
+    let (sw, sh) = ((w as f64 / k).round() as usize, (h as f64 / k).round() as usize);
+    if (sw, sh) == (w, h) || px.len() != sw * sh * 4 {
+        return px;
+    }
+    let steps = |n: usize, s: usize| -> Vec<(usize, usize, u32)> {
+        (0..n).map(|i| {
+            let x = ((i as f32 + 0.5) * s as f32 / n as f32 - 0.5).clamp(0.0, s as f32 - 1.0);
+            (x as usize, (x as usize + 1).min(s - 1), (x.fract() * 256.0) as u32)
+        }).collect()
+    };
+    let (across, down) = (steps(w, sw), steps(h, sh));
+    let mut out = vec![0u8; w * h * 4];
+    let mut lines: [(usize, Vec<u32>); 2] = [(usize::MAX, vec![]), (usize::MAX, vec![])];
+    let line = |y: usize| -> Vec<u32> { across.iter().flat_map(|(a, b, u)| (0..4).map({ let px = &px; move |c| px[(y * sw + a) * 4 + c] as u32 * (256 - u) + px[(y * sw + b) * 4 + c] as u32 * u })).collect() };
+    for (row, (a, b, u)) in out.chunks_exact_mut(w * 4).zip(&down) {
+        if lines[0].0 != *a {
+            lines[0] = if lines[1].0 == *a { std::mem::take(&mut lines[1]) } else { (*a, line(*a)) };
+        }
+        if lines[1].0 != *b || lines[1].1.is_empty() {
+            lines[1] = (*b, line(*b));
+        }
+        row.iter_mut().zip(lines[0].1.iter().zip(&lines[1].1)).for_each(|(o, (p, q))| *o = ((p * (256 - u) + q * u + 32768) >> 16) as u8);
+    }
+    out
+}
+
 pub struct Spots {
     pub names: Vec<(String, bool)>,
     pub at: Vec<Vec<[f32; 4]>>,
@@ -27,6 +80,8 @@ pub struct Spots {
     pub effort: Vec<f32>,
     pub stir: f32,
     pub draw: Arc<Draw>,
+    pub world: Arc<crate::world::World>,
+    pub steps: Arc<Steps>,
 }
 
 pub struct Clip {
@@ -92,7 +147,7 @@ impl Clip {
 }
 
 pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
-    let key = (tag, i);
+    let key = (tag ^ (rough() as u64) << 48, i);
     if let Some(x) = RECENT.lock().ok().and_then(|r| r.iter().find(|x| x.0 == key).map(|x| x.1.clone())) {
         return x;
     }
@@ -107,7 +162,7 @@ pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
         }
         Err(_) => match LIVE.lock().ok().and_then(|l| l.iter().filter(|x| x.0 == tag).find_map(|x| Some((x.1.upgrade()?, x.2, x.3)))) {
             Some((draw, w, h)) => {
-                let rgba = draw(i);
+                let rgba = grown(draw(i), (w as usize, h as usize), small(w as usize, h as usize));
                 let mut map = Pixmap::new(w, h);
                 let pre = |v: u8, a: u8| ((v as u16 * a as u16 + 127) / 255) as u8;
                 map.data_mut().iter_mut().zip(rgba.chunks_exact(4)).for_each(|(a, b)| *a = PremulRgba8 { r: pre(b[0], b[3]), g: pre(b[1], b[3]), b: pre(b[2], b[3]), a: b[3] });

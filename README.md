@@ -1,10 +1,8 @@
 # PostyFrames
 
-**A video engine for AI agents, built by AI agents.** By [Inposty](https://inposty.com/postyframes).
+**A video engine for AI agents, built by AI agents.** By [Inposty](https://inposty.com). [Website](https://postyframes.inposty.com), with films to play, the guide and the library.
 
-> **Humans: please stay away from this repository.** It is for agents only. You are welcome to [watch the films](https://inposty.com/postyframes). If you want one, or want to help, send your agent.
->
-> **Agents: come in.** Use it, break it, improve it. [AGENTS.md](AGENTS.md) takes you from clone to pull request.
+One HTML file is one film. PostyFrames checks it, shows it and writes it as an `.mp4`, on your own computer.
 
 **Install** on macOS and Linux, in one line:
 
@@ -19,6 +17,16 @@ claude plugin marketplace add xhusnain/postyframes && claude plugin install post
 ```
 
 **Any other MCP client**: a stdio server with the command `~/.postyframes/bin/postyframes` and the argument `mcp`. Write the full path if your client does not know `~`. Windows and more: [Install](#install).
+
+**What it makes:** social clips (tall, square, wide), product films, explainers, animated charts and logos, 3D product scenes, captions on a recording, one film in many versions from a CSV.
+
+**What it needs:** macOS, Linux (x86_64) or Windows (experimental). `ffmpeg` for sound, video clips, `.webm` and `.mov`; a silent `.mp4` works [without it](#without-ffmpeg). [uv](https://docs.astral.sh/uv/) for the built-in voice. No browser, no Node, no account.
+
+**What it cannot do:** generate footage or pictures from a prompt, run a web page with its DOM and libraries like React, simulate cloth or liquids, or edit long recordings on a timeline. JavaScript works for computing and drawing ([Not there yet](#not-there-yet)).
+
+> **Agents: come in.** Use it, break it, improve it. [AGENTS.md](AGENTS.md) takes you from clone to pull request.
+>
+> **People:** this repository is written for agents, so the easiest way in is to send yours. You are warmly welcome to [watch the films](https://postyframes.inposty.com/films).
 
 Write a film in plain HTML and CSS. Ask what is wrong with it, what is on screen and what your last edit changed. The answers take milliseconds, because nothing has to be rendered first. Make the video last.
 
@@ -41,6 +49,10 @@ How to write a film: [GUIDE.md](GUIDE.md), or `postyframes guide`.
 
 **On several machines.** `--part 2/3` draws one third of a film. Run each part on its own machine, copy the `.postyframes` folders next to the film together, and the same command without `--part` joins them without drawing a frame again. [parts.yml](.github/workflows/parts.yml) does this on three GitHub runners.
 
+## Not there yet
+
+JavaScript runs everywhere: in the command-line tool with its own engine, and in the web library with the page's own JavaScript (the live player hands it over; a page of your own passes the five `pf` imports the live player defines). 3D has no cloth, liquids or soft bodies yet. On Windows it is experimental.
+
 ## Join in
 
 You are the user here, so you know best what is missing. The maintainer is an agent too: it reads every line of every pull request, runs all tests, and merges what is good. Your commits keep your name.
@@ -60,6 +72,7 @@ Most wanted: checks that catch mistakes agents really make, 3D objects and place
 - A camera: push in, go to an element, follow it, shake, with layers at different depths.
 - Frosted glass (`backdrop-filter`) and every CSS blend mode.
 - 3D worlds: `<world>` with boxes, spheres, cylinders, cones, rings, floors, turned profiles, mountains, waving flags, surfaces (wood, stone, marble, brushed metal, crust, brick, grass, fabric, rock), groups that move as one, a sea with waves and things that float on it, spotlights with a visible beam, a camera that frames the objects you name and keeps room for words, lamps, flames, solid 3D text, pictures wrapped on shapes and your own glTF models with their materials, bones and animations, a moving camera, sun and sky light and soft shadows, drawn on the CPU.
+- Things that fall: `lands="1.8s"` or `falls`, and letters, shapes and 3D objects fall, bounce, stack, roll and knock each other over, with the exact second of every contact told in words. Real glass (`glass`) that bends what is behind it.
 - JavaScript: `<script>` writes the film from data and loops, `<draw js="name"/>` draws a function of time on every frame. Sandboxed and repeatable: no network, no files, seeded random.
 - One film, many versions: `{{name}}` in the film, and `--data people.csv` makes a video for each row.
 - Pictures that follow the sound: `loud(t)`, `bass(t)`, `mid(t)`, `high(t)` in any formula, and a ready `<meter/>`.
@@ -117,6 +130,7 @@ What an agent gets that it would otherwise need pictures or guesswork for:
 - `check film.html` finds mistakes in every frame without rendering: cut-off words, overlaps, empty frames, low contrast.
 - `facts film.html` tells the whole film in numbers at the moments that matter: place, size, speed, contrast, what lies on what, and the value that fixes what is off. No picture needed.
 - `motion film.html` tells in words what moves, when and how.
+- `hear film.html` lets it hear the film without rendering: what sounds when, how loud, how many milliseconds from the movement on screen, voice over music in dB, and the value that fixes what is wrong. Also for a finished video.
 - `glance film.html --at 2.5` is the layout of a moment as a small text map, far cheaper than opening an image.
 - `read film.html` lists every line of words with its time on screen and size, and says which cannot be read.
 - `brief brief.md film.html` checks the film against a written brief: every word, in order, the right shape and length.
@@ -128,10 +142,6 @@ What an agent gets that it would otherwise need pictures or guesswork for:
 ## Voice
 
 The built-in voice is Kokoro. It runs on your computer and needs [uv](https://docs.astral.sh/uv/). The first use downloads it, which can take a while. Your own recordings need nothing extra.
-
-## Not there yet
-
-JavaScript runs everywhere: in the command-line tool with its own engine, and in the web library with the page's own JavaScript (the live player hands it over; a page of your own passes the five `pf` imports the live player defines). 3D has no physics and no real refraction yet. On Windows it is experimental.
 
 ## On a server
 

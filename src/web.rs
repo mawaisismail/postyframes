@@ -1,6 +1,8 @@
 #![allow(dead_code, unused_imports)]
 mod artwork;
+mod bodies;
 mod check;
+mod clear;
 mod clip;
 mod css;
 mod draw;
@@ -37,7 +39,9 @@ mod icons;
 mod lottie;
 mod moves;
 mod parts;
+mod physics;
 mod render;
+mod reuse;
 mod sets;
 mod sound;
 mod style;

@@ -20,6 +20,7 @@ pub struct Made {
     pub ink: String,
     pub second: String,
     pub left: bool,
+    pub foot: bool,
     pub clear: f64,
     pub said: String,
 }
@@ -541,7 +542,7 @@ impl Stage<'_> {
                 _ => String::new(),
             };
             let away = if name == "living-room" { " pos=\"0 0 -1.5\"" } else { "" };
-            put(format!("<set name=\"{name}\"{tones}{away}{}/>", if scale == 1.0 { String::new() } else { format!(" scale=\"{}\"", num(scale)) }));
+            put(format!("<set name=\"{name}\"{tones}{away}{} avoid=\"words\"/>", if scale == 1.0 { String::new() } else { format!(" scale=\"{}\"", num(scale)) }));
             return out + &self.props;
         }
         match self.place {
@@ -678,13 +679,13 @@ impl Stage<'_> {
             }
             if self.cast[i].kind == "campfire" {
                 let p = self.cast[i].at;
-                self.props += &format!("    <particles pos=\"{} 0.5 {}\" rate=\"14\" life=\"1.5\" speed=\"0.1 1.5 0\" spread=\"0.35\" size=\"0.035\" grow=\"0.3\" color=\"#ffb04a\" glow from=\"{}s\"/>\n", num(p[0]), num(p[2]), num(a + 0.3));
+                self.props += &format!("    <particles avoid=\"words\" pos=\"{} 0.5 {}\" rate=\"14\" life=\"1.5\" speed=\"0.1 1.5 0\" spread=\"0.35\" size=\"0.035\" grow=\"0.3\" color=\"#ffb04a\" glow from=\"{}s\"/>\n", num(p[0]), num(p[2]), num(a + 0.3));
             }
             return Some(i);
         }
         if says(&["steam"]) {
             let p = self.cast[i].at;
-            self.props += &format!("    <particles pos=\"{} {} {}\" rate=\"9\" life=\"1.9\" speed=\"0 0.7 0\" spread=\"0.6\" size=\"0.16\" grow=\"3\" color=\"#ffffff\" opacity=\"0.14\" from=\"{}s\" to=\"{}s\"/>\n", num(p[0]), num(p[1] + 0.3), num(p[2]), num(a), num(a + 3.5));
+            self.props += &format!("    <particles avoid=\"words\" pos=\"{} {} {}\" rate=\"9\" life=\"1.9\" speed=\"0 0.7 0\" spread=\"0.6\" size=\"0.16\" grow=\"3\" color=\"#ffffff\" opacity=\"0.14\" from=\"{}s\" to=\"{}s\"/>\n", num(p[0]), num(p[1] + 0.3), num(p[2]), num(a), num(a + 3.5));
         }
         let parts: [(&[&str], &[&str], &str); 13] = [(&["handle"], &["handle"], "handle_up"), (&["slice"], &["slice"], "slice_out"), (&["lid", "flaps", "cover"], &["lid", "open"], "open_up"), (&["door"], &["door"], "door_open"), (&["tape"], &["tape"], "tape_on"), (&["soil", "fills"], &["soil", "fill"], "fill_up"), (&["stem", "leaves", "grows"], &["grow", "flowers"], "grow_up"), (&["blades"], &["spin"], ""), (&["tube", "barrel"], &["tilt"], "tilt_up"), (&["headlight"], &["light"], "light_on"), (&["wobbles"], &[], ""), (&["unfolds"], &["arm"], "unfold"), (&["opens", "rises", "unfolds"], &["open"], "open_up")];
         for (said, on, name) in parts {
@@ -1217,10 +1218,11 @@ pub fn build(ask: &Ask) -> Made {
     let bare = ids(&stays.iter().copied().filter(|i| s.cast[*i].kind != "pizza-box").collect::<Vec<_>>());
     shots.last_mut().into_iter().for_each(|v| v.on = bare.clone());
     let clear = if left { 42.0 } else if tall { 28.0 } else if wide { 29.0 } else { 33.0 };
+    let foot = place == Place::Street || place == Place::Terrace && !left;
     let mut cams = String::new();
     for (i, v) in shots.iter().enumerate() {
         let time = if i > 0 { format!(" at=\"{}s\" time=\"{}\"", num(v.at), num(v.time)) } else { String::new() };
-        cams += &format!("    <shot{time} on=\"{}\" move=\"{}\" by=\"{}\"{} angle=\"{}\" height=\"{}\" clear=\"{}\" fill=\"{}\"/>\n", v.on, v.course, num(v.by), v.over.map_or(String::new(), |o| format!(" over=\"{}s\"", num(o))), num(v.angle), num(v.height), if left { format!("left {}%", if i + 1 == shots.len() { clear + 4.0 } else { clear }) } else { format!("top {clear}%") }, num(v.fill));
+        cams += &format!("    <shot{time} on=\"{}\" move=\"{}\" by=\"{}\"{} angle=\"{}\" height=\"{}\" clear=\"{}\" fill=\"{}\"/>\n", v.on, v.course, num(v.by), v.over.map_or(String::new(), |o| format!(" over=\"{}s\"", num(o))), num(v.angle), num(if foot { v.height.max(9.0) } else { v.height }), if left { format!("left {}%", if i + 1 == shots.len() { clear + 4.0 } else { clear }) } else if foot { format!("bottom {clear}%") } else { format!("top {clear}%") }, num(v.fill));
     }
     let by = |dark: bool| ask.hues.iter().map(|h| h.1.clone()).max_by(|a, b| if dark { bright(b).total_cmp(&bright(a)) } else { bright(a).total_cmp(&bright(b)) }).unwrap_or(if dark { "16161a".into() } else { "f7f4ee".into() });
     let (darkest, lightest) = (by(true), by(false));
@@ -1253,5 +1255,5 @@ pub fn build(ask: &Ask) -> Made {
     s.cast.iter_mut().filter(|a| a.kind == "surfboard").for_each(|a| a.face *= 0.6);
     let world = format!("  <world light=\"{light}\"{attrs} fov=\"34\" style=\"position: absolute; inset: 0px\">\n{}{set}{}{cams}  </world>\n", s.moods, s.write());
     let [_, _, third] = s.brand();
-    Made { world, light, ink, second: third, left, clear, said: format!("On stage: {}. The brief's beats: {}", s.cast.iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", "), story.join("; ")) }
+    Made { world, light, ink, second: third, left, foot, clear, said: format!("On stage: {}. The brief's beats: {}", s.cast.iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", "), story.join("; ")) }
 }

@@ -98,7 +98,7 @@ fn solid(name: &str, attrs: &str, bad: &mut Vec<(String, String)>) -> Result<Str
     } else {
         body = body.replace(" id=\"", " data-part=\"");
     }
-    let kept: String = ["id", "pos", "turn", "scale", "opacity", "from", "to", "float"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((*k == "float" && attrs.split_whitespace().any(|w| w == "float")).then(|| " float".to_string()))).collect();
+    let kept: String = ["id", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound", "avoid"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((["float", "falls", "lands"].contains(k) && attrs.split_whitespace().any(|w| w == *k)).then(|| format!(" {k}")))).collect();
     let body = crate::formula::repeat(&body, &crate::formula::Names::new(), &mut 200_000)?;
     Ok(format!("<group{kept}>{body}</group>"))
 }
@@ -179,7 +179,7 @@ pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
         }
         let size = value(attrs, "size").and_then(|v| v.trim_end_matches("px").parse::<f64>().ok()).unwrap_or(300.0);
         let (x, y) = (value(attrs, "x").unwrap_or("0"), value(attrs, "y").unwrap_or("0"));
-        let kept: String = ["id", "class", "style", "at", "until", "opacity", "transform", "motion"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\""))).collect();
+        let kept: String = ["id", "class", "style", "at", "until", "opacity", "transform", "motion", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((["falls", "lands", "solid"].contains(k) && attrs.split_whitespace().any(|w| w == *k)).then(|| format!(" {k}")))).collect();
         match all().into_iter().find(|t| t.0 == name) {
             Some((_, _, body)) => out += &format!("<g data-thing=\"{name}\"{kept}><g transform=\"translate({x} {y}) scale({}) translate(-50 -50)\">{}</g></g>", size / 100.0, coloured(&parted(body, value(attrs, "id")), value(attrs, "colors").unwrap_or(""))),
             None => {

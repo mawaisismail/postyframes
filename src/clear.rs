@@ -1,0 +1,220 @@
+use crate::{
+    draw::shot,
+    film::{Film, Kind, Problem},
+    world::{World, keep::{Info, Said}},
+};
+use rayon::prelude::*;
+use std::{path::Path, sync::Arc};
+use vello_cpu::kurbo::Rect;
+
+thread_local! {
+    static QUICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static WAITING: std::cell::RefCell<Vec<(u64, World)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn wait(tag: u64, world: World) {
+    WAITING.with_borrow_mut(|w| {
+        w.push((tag, world));
+        if w.len() > 60 {
+            w.remove(0);
+        }
+    });
+}
+
+pub fn finish(film: &mut Film, cache: &Path, raw: &str) {
+    crate::world::keep::source(raw);
+    let all: Vec<(usize, usize, u64)> = film.scenes.iter().enumerate().flat_map(|(i, s)| s.nodes.iter().enumerate().filter_map(move |(j, n)| if let Kind::Clip(c) = &n.kind { Some((i, j, c.tag)) } else { None })).collect();
+    let (w, h, fps) = (film.w as usize, film.h as usize, film.fps as f64);
+    for (i, j, tag) in all {
+        let Some(mut world) = WAITING.with_borrow_mut(|p| p.iter().position(|x| x.0 == tag).map(|k| p.remove(k).1)) else { continue };
+        let long = film.scenes[i].dur;
+        let mut mark = tag;
+        if world.listens() {
+            let said = words(film, (i, j), 1.0 / crate::world::keep::RATE, true).0;
+            let mut text = format!("{tag}");
+            said.iter().for_each(|s| text += &format!("|{:.2} {} {:.3} {:.3?}", s.t, s.who, s.size, s.boxes));
+            mark = crate::film::hash(text.as_bytes());
+            world.settle(said, long);
+        }
+        let Kind::Clip(c) = &mut film.scenes[i].nodes[j].kind else { continue };
+        let frames = c.frames;
+        let world = Arc::new(world);
+        let stage = world.clone();
+        let walk = world.clone();
+        let draw: Arc<crate::clip::Draw> = Arc::new(move |i| {
+            let k = crate::clip::small(w, h);
+            let (w, h) = ((w as f64 / k).round() as usize, (h as f64 / k).round() as usize);
+            if crate::clip::rough() { stage.sketch(i as f64 / fps, w, h) } else { stage.frame(i as f64 / fps, w, h) }
+        });
+        (c.tag, c.dir) = (mark, crate::world::folder(cache, mark));
+        let quick = QUICK.get();
+        c.spots = Some(Arc::new(crate::clip::Spots {
+            names: world.names(),
+            at: if quick { vec![vec![[0.0; 4]; world.names().len()]; frames] } else { crate::world::spots(&world, frames, fps, w, h) },
+            eye: if quick { vec![[0.0; 7]; frames] } else { (0..frames).into_par_iter().map(|i| world.eye(i as f64 / fps)).collect() },
+            lead: world.lead(),
+            effort: if quick { vec![0.0; world.names().len()] } else { world.effort(frames as f64 / fps) },
+            stir: if quick { 0.0 } else { world.stir(0.3, w, h) },
+            draw,
+            steps: Arc::new(move || walk.steps(frames, fps)),
+            world,
+        }));
+        c.spots.iter().for_each(|s| crate::clip::live(mark, w as u16, h as u16, &s.draw));
+    }
+}
+
+fn words(film: &Film, (i, j): (usize, usize), step: f64, all: bool) -> (Vec<Said>, Vec<usize>) {
+    let s = &film.scenes[i];
+    let n = (s.dur / step).ceil() as usize;
+    let (w, h) = (film.w as f64, film.h as f64);
+    let found: Vec<Vec<(usize, Said)>> = (0..n).into_par_iter().map(|k| {
+        let t = k as f64 * step;
+        let now = (s.start + t).min(film.dur - 1e-3);
+        let made = shot(film, now);
+        let Some(stage) = made.facts.iter().find(|f| (f.scene, f.node) == (i, j)) else { return vec![] };
+        let place = {
+            let (x, y) = (stage.rect.width() / w, stage.rect.height() / h);
+            let k = if s.nodes[j].style.cover { x.max(y) } else { x.min(y) };
+            let c = stage.rect.center();
+            Rect::new(c.x - w * k / 2.0, c.y - h * k / 2.0, c.x + w * k / 2.0, c.y + h * k / 2.0)
+        };
+        if place.width() < 8.0 || (stage.opacity < 0.3 && !all) {
+            return vec![];
+        }
+        made.facts.iter().filter(|f| f.scene == i && f.order > stage.order && f.opacity > if all { 0.3 } else { 0.5 }).filter_map(|f| {
+            let node = &s.nodes[f.node];
+            let Kind::Text(x) = &node.kind else { return None };
+            if node.quiet || f.tight.is_empty() || f.buried.is_some() {
+                return None;
+            }
+            let card = (f.solid && f.opacity > 0.9) || made.facts.iter().any(|p| p.scene == i && p.node != j && p.order > stage.order && p.order < f.order && p.solid && p.opacity > 0.9 && f.tight.iter().all(|r| { let c = r.intersect(p.rect); c.width().max(0.0) * c.height().max(0.0) > r.area() * 0.95 }));
+            if card {
+                return None;
+            }
+            let mut boxes: Vec<Rect> = f.tight.iter().map(|r| r.intersect(Rect::new(0.0, 0.0, w, h)).intersect(stage.rect)).filter(|r| r.width() > 1.0 && r.height() > 1.0).collect();
+            if boxes.len() > 12 {
+                boxes = vec![boxes.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO)];
+            }
+            if boxes.is_empty() {
+                return None;
+            }
+            let size = x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale;
+            let boxes = boxes.iter().map(|r| [((r.x0 - place.x0) / place.width()) as f32, ((r.y0 - place.y0) / place.height()) as f32, ((r.x1 - place.x0) / place.width()) as f32, ((r.y1 - place.y0) / place.height()) as f32]).collect();
+            Some((f.node, Said { t, who: 0, size: (size / place.height()).max(0.005) as f32, boxes }))
+        }).collect()
+    }).collect();
+    let mut who: Vec<usize> = vec![];
+    let mut out = vec![];
+    for (node, mut said) in found.into_iter().flatten() {
+        said.who = who.iter().position(|n| *n == node).unwrap_or_else(|| { who.push(node); who.len() - 1 });
+        out.push(said);
+    }
+    (out, who)
+}
+
+pub fn problems(film: &Film) -> Vec<Problem> {
+    let step = 1.0 / 12.0;
+    let mut out = vec![];
+    for (i, s) in film.scenes.iter().enumerate() {
+        for (j, n) in s.nodes.iter().enumerate() {
+            let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
+            let world = &spots.world;
+            let (said, who) = words(film, (i, j), step, false);
+            if said.is_empty() {
+                continue;
+            }
+            let info: Vec<Info> = who.iter().map(|k| {
+                let n = &s.nodes[*k];
+                Info { label: n.label.clone(), place: [n.rect.x0, n.rect.y0, n.rect.width(), n.rect.height()], fit: matches!(&n.kind, Kind::Text(x) if x.fit), free: n.parents.len() <= 1 }
+            }).collect();
+            let faults: Vec<_> = world.faults(&said, step, &Default::default()).into_iter().filter(|f| world.shows(f, &said)).collect();
+            let kept = std::cell::OnceCell::new();
+            for f in &faults {
+                let offers = world.offers(f, faults.len(), &said, step, &info, s.dur, (film.w as f64, film.h as f64), &kept);
+                let much = if f.letters >= 1.5 { format!("{:.0} letters", f.letters) } else if f.letters >= 0.75 { "a whole letter".to_string() } else { "part of a letter".to_string() };
+                let fix = match offers.len() {
+                    0 => "No single change that was tested frees them: change the shot, or show the words before or after this moment".to_string(),
+                    1 => format!("Tested, frees the words: {}", offers[0]),
+                    _ => format!("Tested, each frees the words: 1) {}. 2) {}", offers[0], offers[1]),
+                };
+                let text = format!("{} {} the words {} for {:.1} s, worst at {:.1} s ({much}). {fix}", f.named, match (f.veil, f.named.contains(" moving ")) { (true, _) => "drifts through", (_, true) => "run into", _ => "runs into" }, info[f.who].label, f.secs, s.start + f.at);
+                out.push(Problem { error: false, code: "words-over-3d", text, place: s.id.clone(), time: Some((s.start + f.from, s.start + f.to)) });
+            }
+        }
+    }
+    out
+}
+
+fn trouble(src: &str, path: &Path) -> Option<Vec<(f64, f64, f64)>> {
+    QUICK.set(true);
+    let film = crate::film::read(src, path);
+    QUICK.set(false);
+    let film = film.ok()?.0;
+    let mut out = vec![];
+    for (i, s) in film.scenes.iter().enumerate() {
+        for (j, n) in s.nodes.iter().enumerate() {
+            let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
+            let said = words(&film, (i, j), 0.125, false).0;
+            let found = spots.world.faults(&said, 0.125, &Default::default());
+            out.extend(found.into_iter().filter(|f| spots.world.shows(f, &said)).map(|f| (f.from, f.to, f.secs * (0.5 + f.letters as f64))));
+        }
+    }
+    Some(out)
+}
+
+fn with(line: &str, key: &str, value: &str) -> String {
+    let mark = format!(" {key}=\"");
+    let Some(a) = line.find(&mark).map(|i| i + mark.len()) else { return line.to_string() };
+    let Some(b) = line[a..].find('"').map(|i| a + i) else { return line.to_string() };
+    format!("{}{value}{}", &line[..a], &line[b..])
+}
+
+pub fn mend(src: String, path: &Path) -> String {
+    let sum = |t: &[(f64, f64, f64)]| t.iter().map(|f| f.2).sum::<f64>();
+    let get = |line: &str, key: &str| crate::things::value(line, key).map(str::to_string);
+    let (mut best, Some(mut left)) = (src.clone(), if src.contains("<shot") { trouble(&src, path) } else { None }) else { return src };
+    for _ in 0..3 {
+        let Some(worst) = left.iter().max_by(|a, b| a.2.total_cmp(&b.2)).copied() else { break };
+        let lines: Vec<String> = best.lines().map(str::to_string).collect();
+        let shots: Vec<(usize, f64)> = lines.iter().enumerate().filter(|(_, l)| l.trim_start().starts_with("<shot")).map(|(i, l)| (i, get(l, "at").and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(0.0))).collect();
+        let mut all: Vec<String> = vec![];
+        shots.iter().filter_map(|s| get(&lines[s.0], "on")).flat_map(|v| v.split_whitespace().map(str::to_string).collect::<Vec<_>>()).for_each(|id| if !all.contains(&id) { all.push(id) });
+        let mut tries: Vec<String> = vec![];
+        for (k, (i, _)) in shots.iter().enumerate().filter(|(k, s)| s.1 < worst.1 && shots.get(k + 1).is_none_or(|n| n.1 + 1.2 > worst.0)) {
+            let line = &lines[*i];
+            let mut put = |l: String| if l != *line { let mut now = lines.clone(); now[*i] = l; tries.push(now.join("\n") + "\n") };
+            let wide = with(line, "on", &all.join(" "));
+            put(wide.clone());
+            let num = |key: &str| get(line, key).and_then(|v| v.parse::<f64>().ok());
+            if let Some(h) = num("height") {
+                put(with(line, "height", &format!("{}", h + 10.0)));
+                put(with(&wide, "height", &format!("{}", h + 18.0)));
+                put(with(line, "height", &format!("{}", (h * 0.4).max(3.0).round())));
+            }
+            if let Some(a) = num("angle") {
+                put(with(line, "angle", &format!("{}", -a)));
+                put(with(line, "angle", &format!("{}", a * 0.3)));
+            }
+            if k > 0 {
+                put(with(line, "time", "0"));
+            }
+        }
+        let mut found: Option<(String, Vec<(f64, f64, f64)>)> = None;
+        for t in tries {
+            let Some(f) = trouble(&t, path) else { continue };
+            let done = f.is_empty();
+            if found.as_ref().is_none_or(|x| sum(&f) < sum(&x.1)) {
+                found = Some((t, f));
+            }
+            if done {
+                break;
+            }
+        }
+        let Some((now, found)) = found else { break };
+        if sum(&found) >= sum(&left) * 0.97 {
+            break;
+        }
+        (best, left) = (now, found);
+    }
+    best
+}

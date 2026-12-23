@@ -24,9 +24,8 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             name: macos-apple
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            name: macos-intel
+            also: x86_64-apple-darwin
+            twin: macos-intel
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             name: windows-x64
@@ -45,6 +44,12 @@ jobs:
           mkdir pack && cp target/${{ matrix.target }}/release/postyframes README.md GUIDE.md LICENSE pack/
           cp target/wasm32-unknown-unknown/release/postyframes_web.wasm pack/postyframes.wasm
           tar -C pack -czf postyframes-${{ github.ref_name }}-${{ matrix.name }}.tar.gz .
+      - if: matrix.also
+        run: |
+          rustup target add ${{ matrix.also }}
+          cargo build --release --locked --bin postyframes --target ${{ matrix.also }}
+          cp target/${{ matrix.also }}/release/postyframes pack/postyframes
+          tar -C pack -czf postyframes-${{ github.ref_name }}-${{ matrix.twin }}.tar.gz .
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -56,9 +61,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          file=$(ls postyframes-${{ github.ref_name }}-${{ matrix.name }}.*)
-          if command -v sha256sum >/dev/null; then sha256sum "$file" > "$file.sha256"; else shasum -a 256 "$file" > "$file.sha256"; fi
-          gh release upload "${{ github.ref_name }}" postyframes-${{ github.ref_name }}-${{ matrix.name }}.* -R "${{ github.repository }}" --clobber
+          for file in postyframes-${{ github.ref_name }}-*; do
+            if command -v sha256sum >/dev/null; then sha256sum "$file" > "$file.sha256"; else shasum -a 256 "$file" > "$file.sha256"; fi
+          done
+          gh release upload "${{ github.ref_name }}" postyframes-${{ github.ref_name }}-* -R "${{ github.repository }}" --clobber
   publish:
     needs: build
     runs-on: ubuntu-latest

@@ -29,6 +29,7 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | File | What it holds |
 |---|---|
 | `src/film.rs` | reads a film, lays it out, times it, builds each frame |
+| `src/story.rs` | `<story>`: one line for each event, the engine works out places, times and curves |
 | `src/check.rs` | finds mistakes without rendering |
 | `src/world.rs` | 3D: shapes, light, camera, shading |
 | `src/model.rs` | glTF models |
@@ -39,8 +40,11 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/moves.rs` | ready-made movements |
 | `src/tell.rs`, `src/brief.rs` | movement in words; comparing a film with its brief |
 | `src/sound.rs` | voice, music, effects |
+| `src/hear.rs` | the sound of a film in numbers: loudness, peak, gap to the picture, voice over music |
 | `src/render.rs`, `src/h264.rs` | frames to video |
 | `src/mcp.rs`, `src/main.rs` | the MCP server and the commands |
+| `src/steps.rs` | the list of commands, the nearest one for a slip, and commands turned into MCP calls: a new command goes into `COMMANDS` and `call` |
+| `src/named.rs` | finds the thing a sentence of the brief is about |
 | `install.sh`, `install.ps1` | install the latest release |
 | `.claude-plugin/`, `tools/mcp.sh`, `server.json` | the Claude Code plugin, how it starts the MCP server, the entry for the MCP registry. Their version is the one in `Cargo.toml` |
 | `src/web.rs` | the engine in a browser |
