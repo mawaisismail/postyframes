@@ -269,6 +269,9 @@ struct Word {
     near: f64,
     tight: f64,
     calm: Option<f64>,
+    away: f64,
+    far: f64,
+    inside: bool,
 }
 
 struct Seen {
@@ -357,6 +360,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     let mut crossed: BTreeMap<(Id, usize, Id, usize), Seen> = BTreeMap::new();
     let mut lettered: BTreeMap<(Id, usize), Word> = BTreeMap::new();
     let mut close: BTreeMap<(Id, usize, Id, usize), Seen> = BTreeMap::new();
+    let frame = Rect::new(0.0, 0.0, w, h);
     let calm = |i: usize, id: Id, piece: usize, r: Rect| all.get(i + 1).is_some_and(|n| n.facts.iter().filter(|f| (f.scene, f.node) == id).flat_map(|f| &f.words).any(|b| b.0 == piece && (b.1.x0 - r.x0).abs() < 1.5 && (b.1.y0 - r.y0).abs() < 1.5));
     let mut blanks: Vec<Problem> = vec![];
     let mut gaps: Vec<Problem> = vec![];
@@ -531,7 +535,11 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                     let cut = (-a.2.x0).max(-a.2.y0).max(a.2.x1 - w).max(a.2.y1 - h);
                     let room = a.2.x0.min(w - a.2.x1).min(a.2.y0).min(h - a.2.y1);
                     let least = if h > w * 1.2 { if a.2.x0.min(w - a.2.x1) < a.2.y0.min(h - a.2.y1) { w * 0.035 } else { h * 0.03 } } else { w.min(h) * 0.03 };
+                    let inside = area(a.2.intersect(frame)) > area(a.2) * 0.15;
+                    e.inside |= inside;
                     if m.lens && !film.scenes[a.0.0].looks.is_empty() {
+                    } else if rests && cut > 3.0 && !inside {
+                        (e.away, e.far) = (e.away + step, e.far.max(cut));
                     } else if rests && cut > 3.0 {
                         (e.cut, e.by) = (e.cut + step, e.by.max(cut));
                     } else if rests && cut <= 3.0 && room < least {
@@ -760,7 +768,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         out.push(Problem { error: false, code: "crowded", text: format!("\"{one}\" and \"{two}\" in the drawing almost touch. Leave at least {:.0} px between them", s.size), place: film.scenes[a.0].id.clone(), time: Some((s.from, s.to)) });
     }
     let mut inked: Vec<(Id, usize, f64)> = vec![];
-    for ((id, piece), Word { from, to, size, cut, by, near, tight, calm }) in &lettered {
+    for ((id, piece), Word { from, to, size, cut, by, near, tight, calm, away, far, inside }) in &lettered {
         let (one, place) = (said(*id, *piece), film.scenes[id.0].id.clone());
         let real = one.contains('{') || one.chars().filter(|c| c.is_alphanumeric()).count() >= 2;
         if let Some(t) = calm.filter(|_| real && !node(*id).quiet) {
@@ -768,6 +776,8 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         }
         if *cut >= 0.27 && real {
             out.push(Problem { error: true, code: "off-screen", text: format!("\"{one}\" in the drawing is cut off by the edge of the film by {by:.0} px"), place: place.clone(), time: Some((*from, *to)) });
+        } else if *away >= 0.27 && !*inside && real {
+            out.push(Problem { error: true, code: "off-screen", text: format!("\"{one}\" in the drawing is outside the film all the time. Move it in by {far:.0} px, or take it out"), place: place.clone(), time: Some((*from, *to)) });
         } else if *near >= 0.5 && real {
             out.push(Problem { error: false, code: "edge", text: format!("\"{one}\" in the drawing is {tight:.0} px too close to the edge of the film. Move it further in"), place: place.clone(), time: Some((*from, *to)) });
         }

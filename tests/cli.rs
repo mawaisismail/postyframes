@@ -6445,6 +6445,9 @@ fn svg_text_outside_the_frame_is_reported_off_screen() {
     std::fs::write(&f, film("200")).unwrap();
     let (_, text) = run(&["check", f.to_str().unwrap()]);
     assert!(!text.contains("off-screen"), "{text}");
+    std::fs::write(&f, film("{200 + 1200*(1 - ramp(t, 2, 3))}")).unwrap();
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(!text.contains("off-screen"), "{text}");
     std::fs::remove_dir_all(d).unwrap();
 }
 
