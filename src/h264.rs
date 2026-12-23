@@ -5,7 +5,7 @@ use openh264::{
 };
 use std::{
     fs,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -55,13 +55,17 @@ pub fn status() -> String {
 pub fn get() -> Result<String, String> {
     let file = place()?;
     let dir = folder()?;
-    fs::create_dir_all(&dir).map_err(|e| format!("can't use {}: {e}", dir.display()))?;
+    let closed = "https://github.com/xhusnain/postyframes#closed-machines";
+    let shut = |e: std::io::Error| format!("the encoder can't be kept in {}: {e}. Name a folder you can write to, now and for every render: PF_CODEC_DIR=\"$PWD/.postyframes/codec\" postyframes codec get. With ffmpeg installed it is not needed. More: {closed}", dir.display());
+    fs::create_dir_all(&dir).map_err(shut)?;
+    fs::write(dir.join("try"), "").map_err(shut)?;
+    let _ = fs::remove_file(dir.join("try"));
     let packed = file.with_extension("bz2");
     let url = format!("{SOURCE}{}.bz2", name().unwrap_or_default());
     let fetched = Command::new("curl").args(["-fsSL", "--max-time", "120", "--proto", "=https", "-o"]).arg(&packed).arg(&url).status();
     if !fetched.is_ok_and(|s| s.success()) {
         let _ = fs::remove_file(&packed);
-        return Err(format!("could not download {url} (curl is needed and the network must allow it). You can also download it yourself, unpack it and put it at {}", file.display()));
+        return Err(format!("could not download {url} (curl is needed and the network must allow {}). Run `postyframes codec get` once where the network is open, for example during setup, or download the file yourself, unpack it and put it at {}. With ffmpeg installed it is not needed. More: {closed}", SOURCE.split('/').nth(2).unwrap_or(SOURCE), file.display()));
     }
     let mut data = vec![];
     let unpacked = fs::File::open(&packed).map_err(|e| e.to_string()).and_then(|f| bzip2_rs::DecoderReader::new(f).read_to_end(&mut data).map_err(|e| e.to_string()));
@@ -191,29 +195,37 @@ fn boxed(kind: &[u8; 4], body: &[&[u8]]) -> Vec<u8> {
 
 const MATRIX: [u8; 36] = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x40, 0, 0, 0];
 
-pub fn mp4(parts: &[Vec<u8>], w: u32, h: u32, fps: u32) -> Result<Vec<u8>, String> {
+type Frames<'a> = dyn FnMut(bool, &[u8]) -> Result<(), String> + 'a;
+
+fn walk(part: &[u8], each: &mut Frames) -> Result<(Vec<u8>, Vec<u8>), String> {
     let broken = || "a cached part of the video is damaged: delete the .postyframes folder and render again".to_string();
-    let (mut head, mut sizes, mut keys, mut body): (Option<(Vec<u8>, Vec<u8>)>, Vec<u32>, Vec<u32>, Vec<u8>) = (None, vec![], vec![], vec![]);
-    for part in parts {
-        let mut at = 0;
+    let mut at = 0;
+    let n = number(part, &mut at).ok_or_else(broken)?;
+    let sps = take(part, &mut at, n).ok_or_else(broken)?.to_vec();
+    let n = number(part, &mut at).ok_or_else(broken)?;
+    let pps = take(part, &mut at, n).ok_or_else(broken)?.to_vec();
+    while at < part.len() {
+        let key = take(part, &mut at, 1).ok_or_else(broken)?[0] == 1;
         let n = number(part, &mut at).ok_or_else(broken)?;
-        let sps = take(part, &mut at, n).ok_or_else(broken)?.to_vec();
-        let n = number(part, &mut at).ok_or_else(broken)?;
-        let pps = take(part, &mut at, n).ok_or_else(broken)?.to_vec();
-        match &head {
-            None => head = Some((sps, pps)),
-            Some(first) if first.0 != sps || first.1 != pps => return Err("parts of the video were encoded with different settings: delete the .postyframes folder and render again".into()),
-            _ => {}
-        }
-        while at < part.len() {
-            let key = take(part, &mut at, 1).ok_or_else(broken)?[0] == 1;
-            let n = number(part, &mut at).ok_or_else(broken)?;
-            let data = take(part, &mut at, n).ok_or_else(broken)?;
-            sizes.push(n as u32);
+        each(key, take(part, &mut at, n).ok_or_else(broken)?)?;
+    }
+    Ok((sps, pps))
+}
+
+pub fn mp4(count: usize, part: &dyn Fn(usize) -> Result<Vec<u8>, String>, (w, h, fps): (u32, u32, u32), to: &mut dyn Write) -> Result<(), String> {
+    let (mut head, mut sizes, mut keys): (Option<(Vec<u8>, Vec<u8>)>, Vec<u32>, Vec<u32>) = (None, vec![], vec![]);
+    for i in 0..count {
+        let own = walk(&part(i)?, &mut |key, data| {
+            sizes.push(data.len() as u32);
             if key {
                 keys.push(sizes.len() as u32);
             }
-            body.extend(data);
+            Ok(())
+        })?;
+        match &head {
+            None => head = Some(own),
+            Some(first) if *first != own => return Err("parts of the video were encoded with different settings: delete the .postyframes folder and render again".into()),
+            _ => {}
         }
     }
     let (sps, pps) = head.filter(|h| h.0.len() > 3 && !sizes.is_empty()).ok_or("there is no picture to write")?;
@@ -281,13 +293,17 @@ pub fn mp4(parts: &[Vec<u8>], w: u32, h: u32, fps: u32) -> Result<Vec<u8>, Strin
         boxed(b"moov", &[&mvhd, &boxed(b"trak", &[&tkhd, &mdia])])
     };
     let kind = boxed(b"ftyp", &[b"isom", &be(512), b"isomiso2avc1mp41"]);
-    let offset = (kind.len() + movie(0).len() + 8) as u32;
-    let mut out = kind;
-    out.extend(movie(offset));
-    out.extend(((body.len() + 8) as u32).to_be_bytes());
-    out.extend(b"mdat");
-    out.extend(body);
-    Ok(out)
+    let body: u64 = sizes.iter().map(|s| *s as u64).sum();
+    let mark = if body + 8 > u32::MAX as u64 { [&be(1)[..], b"mdat", &(body + 16).to_be_bytes()].concat() } else { [&be(body as u32 + 8)[..], b"mdat"].concat() };
+    let offset = (kind.len() + movie(0).len() + mark.len()) as u32;
+    let mut put = |data: &[u8]| to.write_all(data).map_err(|e| format!("could not write the video: {e}"));
+    put(&kind)?;
+    put(&movie(offset))?;
+    put(&mark)?;
+    for i in 0..count {
+        walk(&part(i)?, &mut |_, data| put(data))?;
+    }
+    to.flush().map_err(|e| format!("could not write the video: {e}"))
 }
 
 #[cfg(test)]
@@ -303,13 +319,17 @@ mod tests {
             }
             p
         };
-        let file = super::mp4(&[part(&[(true, &[1, 2, 3]), (false, &[4])]), part(&[(true, &[5, 6])])], 1080, 1920, 30).unwrap();
+        let join = |parts: &[Vec<u8>], w, h| {
+            let mut file = vec![];
+            super::mp4(parts.len(), &|i| Ok(parts[i].clone()), (w, h, 30), &mut file).map(|_| file)
+        };
+        let file = join(&[part(&[(true, &[1, 2, 3]), (false, &[4])]), part(&[(true, &[5, 6])])], 1080, 1920).unwrap();
         assert_eq!(&file[4..8], b"ftyp");
         let at = |name: &[u8]| file.windows(4).position(|w| w == name).unwrap();
         let offset = u32::from_be_bytes(file[at(b"stco") + 12..at(b"stco") + 16].try_into().unwrap()) as usize;
         assert_eq!(&file[offset..], &[1, 2, 3, 4, 5, 6]);
         assert_eq!(&file[at(b"stss") + 8..at(b"stss") + 16], &[0, 0, 0, 2, 0, 0, 0, 1]);
         assert_eq!(&file[at(b"stss") + 16..at(b"stss") + 20], &[0, 0, 0, 3]);
-        assert!(super::mp4(&[part(&[(true, &[1])]), vec![0, 0, 0, 1, 0x67]], 64, 64, 30).is_err());
+        assert!(join(&[part(&[(true, &[1])]), vec![0, 0, 0, 1, 0x67]], 64, 64).is_err());
     }
 }

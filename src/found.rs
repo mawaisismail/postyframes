@@ -18,6 +18,7 @@ impl Found {
     pub fn told(&self) -> Vec<Problem> {
         let mut out = check::short(self.list[..self.extra].to_vec());
         out.extend_from_slice(&self.list[self.extra..]);
+        out.sort_by_key(|p| !p.error);
         out
     }
 }
@@ -58,7 +59,7 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
     let start = std::time::Instant::now();
     let _small = crate::clip::Small::on();
     crate::clear::BARE.set(old.is_some());
-    let whole = check::whole(film);
+    let whole = check::whole(film, !sheet);
     crate::clear::BARE.set(false);
     let mut list = whole.list;
     let extra = list.len();

@@ -1330,7 +1330,7 @@ pub fn draw(film: &Film, k: usize, t: f64, out: &mut Shot, first: usize, start: 
                 if m.look == Look::Tap {
                     let r = 31.0 * u * (1.0 + 0.5 * (1.0 - go) - 0.16 * press);
                     let disc = Rect::from_center_size(at + Vec2::new(0.0, 5.0 * u), (2.0 * r, 2.0 * r));
-                    flat.push(Op::Draw(Shape2::Shadow(disc, r as f32, (9.0 * u) as f32), Paint::Solid(Color::BLACK), Affine::IDENTITY, (0.3 * a) as f32));
+                    flat.push(Op::Draw(Shape2::Shadow(disc, r as f32, (9.0 * u) as f32, false), Paint::Solid(Color::BLACK), Affine::IDENTITY, (0.3 * a) as f32));
                     flat.push(Op::Draw(Shape2::Path(Circle::new(at, r).to_path(0.05)), Paint::Solid(m.color), Affine::IDENTITY, (0.62 * a) as f32));
                     flat.push(Op::Draw(Shape2::Pen(Circle::new(at, r).to_path(0.05), Stroke::new(3.0 * u)), Paint::Solid(m.color), Affine::IDENTITY, a as f32));
                     inner = Rect::from_center_size(at, (2.0 * r, 2.0 * r));
@@ -1382,7 +1382,7 @@ pub fn draw(film: &Film, k: usize, t: f64, out: &mut Shot, first: usize, start: 
             let a = (alpha * come) as f32;
             let place = Affine::translate(r.center().to_vec2()) * Affine::scale(0.88 + 0.12 * come) * Affine::translate(-r.center().to_vec2());
             let round = (r.height() / 2.0).min(20.0 * u);
-            flat.push(Op::Draw(Shape2::Shadow(r + Vec2::new(0.0, 6.0 * u), round as f32, (11.0 * u) as f32), Paint::Solid(Color::BLACK), place, a * 0.22));
+            flat.push(Op::Draw(Shape2::Shadow(r + Vec2::new(0.0, 6.0 * u), round as f32, (11.0 * u) as f32, false), Paint::Solid(Color::BLACK), place, a * 0.22));
             flat.push(Op::Draw(Shape2::Path(RoundedRect::from_rect(r, round).to_path(0.05)), Paint::Solid(m.color.with_alpha(1.0)), place, a));
             let ink = l.glyphs.iter().map(|g| g.rect).reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
             let move_ = place * Affine::translate(r.center() - ink.center());
@@ -1418,7 +1418,7 @@ pub fn draw(film: &Film, k: usize, t: f64, out: &mut Shot, first: usize, start: 
         let zoom = Affine::translate(r.center().to_vec2()) * Affine::scale(z) * Affine::translate(-src.to_vec2());
         let shape = RoundedRect::from_rect(r, r.width().min(r.height()) / 2.0).to_path(0.05);
         let a = a as f32;
-        out.ops.push(Op::Draw(Shape2::Shadow(r + Vec2::new(0.0, 14.0 * u), (r.width().min(r.height()) / 2.0) as f32, (22.0 * u) as f32), Paint::Solid(Color::BLACK), Affine::IDENTITY, a * 0.38));
+        out.ops.push(Op::Draw(Shape2::Shadow(r + Vec2::new(0.0, 14.0 * u), (r.width().min(r.height()) / 2.0) as f32, (22.0 * u) as f32, false), Paint::Solid(Color::BLACK), Affine::IDENTITY, a * 0.38));
         out.ops.push(Op::Layer(a));
         out.ops.push(Op::Clip(shape.clone(), Affine::IDENTITY));
         zoomed(&copy, zoom, &mut out.ops);

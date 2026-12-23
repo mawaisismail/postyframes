@@ -215,7 +215,7 @@ pub enum Kind {
     Lottie(crate::lottie::Lottie),
     Box,
     Text(Text),
-    Image(Arc<Pixmap>, u64),
+    Image(Arc<clip::Pic>, u64),
     Drawing(Drawing),
     Clip(Clip),
 }
@@ -346,7 +346,7 @@ pub struct Film {
     pub credits: Vec<String>,
 }
 
-const PACKED: [&[u8]; 5] = [
+pub const PACKED: [&[u8]; 5] = [
     include_bytes!("../assets/fonts/Inter.ttf"),
     include_bytes!("../assets/fonts/BricolageGrotesque.ttf"),
     include_bytes!("../assets/fonts/InstrumentSerif-Regular.ttf"),
@@ -396,7 +396,7 @@ pub struct Loader<'a> {
     pub nodes: Vec<Node>,
     ids: Vec<taffy::NodeId>,
     texts: HashMap<usize, Draft>,
-    images: HashMap<PathBuf, Option<(Arc<Pixmap>, u64)>>,
+    images: HashMap<PathBuf, Option<(Arc<clip::Pic>, u64)>>,
     total: f64,
     pub said: Vec<(String, f64, f64)>,
     names: Names,
@@ -1113,7 +1113,7 @@ impl Loader<'_> {
         Ok(())
     }
 
-    fn image(&mut self, src: &str, place: &str) -> Option<(Arc<Pixmap>, u64)> {
+    fn image(&mut self, src: &str, place: &str) -> Option<(Arc<clip::Pic>, u64)> {
         if src.contains("://") {
             self.fail("image", place, "pictures must be local files, so the film always renders the same");
             return None;
@@ -1125,7 +1125,7 @@ impl Loader<'_> {
         let made = fetch(self.dir, src).map_err(|m| format!("the picture {m}")).and_then(|b| {
             pixels(&b).ok_or_else(|| format!("the picture \"{src}\" can't be read. Use PNG, JPEG, WebP or SVG, up to 12000 pixels a side"))
         });
-        let made = made.map_err(|m| self.fail("image", place, m)).ok();
+        let made = made.map_err(|m| self.fail("image", place, m)).ok().map(|(p, tag)| (clip::Pic::file(p, tag, self.dir, src), tag));
         self.images.insert(path, made.clone());
         made
     }
@@ -1218,8 +1218,9 @@ impl Loader<'_> {
         match crate::world::read(e, self.dir, self.scene.1, w as f32 / h as f32, &texts) {
             Ok(mut world) => {
                 let told = std::mem::take(&mut world.told);
+                let listens = world.listens();
                 self.told(self.count, place, told);
-                crate::clear::wait(tag, world);
+                crate::clear::wait(tag, crate::world::lend(world, tag, &html, self.dir, self.scene.1, texts), listens);
                 Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, spots: None })
             }
             Err(m) => {
@@ -1248,7 +1249,10 @@ impl Loader<'_> {
         let repeat = moving || e.value().attr("loop").is_some();
         let wish = Wish { skip, start, length, speed: speed.unwrap_or(1.0), repeat, most: (self.w as u32, self.h as u32), fps: self.fps };
         let file = match inside(self.dir, src) {
-            Ok(p) => p,
+            Ok(p) => {
+                TAKEN.with_borrow_mut(|t| t.push(src.to_string()));
+                p
+            }
             Err(m) => {
                 self.fail("video", place, format!("the video {m}"));
                 return None;
@@ -2496,7 +2500,10 @@ impl Fonts {
                 let at: Arc<[(u32, u32)]> = letters(run).into_iter().skip(taken.1).take(count).collect();
                 taken.1 += count;
                 let font = run.font();
-                let tag = *self.tags.entry(font.data.id()).or_insert_with(|| hash(font.data.data()));
+                let tag = *self.tags.entry(font.data.id()).or_insert_with(|| {
+                    FACES.with_borrow_mut(|f| f.push(font.clone()));
+                    hash(font.data.data())
+                });
                 let [span, part] = g.style().brush;
                 let size = run.font_size() as f64;
                 let base_y = dy + g.baseline() as f64;
@@ -2600,6 +2607,16 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
             }
             let (name, own) = (e.value().attr("speaker"), e.value().attr("lang"));
             let turned = crate::lang::NOW.with_borrow(Option::is_some);
+            let base = base.map(|n| voice::gone(n, own.or(tongue)).map_or(n, |new| {
+                if name.is_none() && (own.is_none() || own == tongue) {
+                    l.problems.push(moved(n, new));
+                }
+                new
+            }));
+            let name = name.map(|n| voice::gone(n, own.or(tongue)).map_or(n, |new| {
+                l.problems.push(moved(n, new));
+                new
+            }));
             let name = name.or(base.filter(|_| own.is_none() || own == tongue)).filter(|n| !turned || !voice::choose(own.or(tongue), Some(n)).is_ok_and(|c| own.or(tongue).is_some_and(|w| crate::lang::base(w) != c.0)));
             let (lang, speaker) = match voice::choose(own.or(tongue), name) {
                 Ok(c) => c,
@@ -2619,9 +2636,6 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
             if let Some(m) = voice::foreign(&text, &lang) {
                 l.problems.push(Problem { error: false, code: "voice-language", text: format!("\"{}\": {m}", text.chars().take(40).collect::<String>()), place: "voice".into(), time: None });
             }
-            if let Some(m) = voice::digits(&text, &lang) {
-                l.problems.push(Problem { error: false, code: "voice-digits", text: m, place: "voice".into(), time: None });
-            }
             for c in voice::credits(&speaker) {
                 if !l.credits.iter().any(|x| x == c) {
                     l.credits.push(c.into());
@@ -2633,15 +2647,24 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
         out.push((e.id(), wait, speech));
     }
     if !jobs.is_empty() {
-        match sound::speak(cache, &jobs, listen) {
+        match sound::speak(cache, &jobs) {
             Ok(made) => made.into_iter().zip(slots).zip(&jobs).for_each(|((mut s, i), job)| {
+                crate::spoken::written(&mut s.words, &job.text, &job.lang);
                 sound::as_written(&mut s.words, &job.text);
+                if let Some((missing, extra)) = &s.doubt {
+                    let what = if missing.is_empty() { format!("says \"{extra}\" twice or adds it") } else { format!("leaves out \"{missing}\"") };
+                    l.problems.push(Problem { error: false, code: "voice-words", text: format!("after three tries the voice still {what}. Write this line in shorter sentences, or take another speaker"), place: "voice".into(), time: None });
+                }
                 out[i].2 = s;
             }),
             Err(m) => l.fail("voice", "voice", m),
         }
     }
     Ok(out)
+}
+
+fn moved(old: &str, new: &str) -> Problem {
+    Problem { error: false, code: "voice-gone", text: format!("the voice \"{old}\" is no longer in PostyFrames, so \"{new}\" speaks here now and sounds different. Listen again, and write speaker=\"{new}\". `postyframes voices` lists the others"), place: "voice".into(), time: None }
 }
 
 pub fn close_tags(src: &str) -> String {
@@ -2794,6 +2817,7 @@ thread_local! {
     pub static GIVEN: std::cell::RefCell<Option<HashMap<String, Vec<u8>>>> = const { std::cell::RefCell::new(None) };
     pub static OLD: std::cell::RefCell<std::collections::BTreeMap<String, String>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
     pub static TAKEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static FACES: std::cell::RefCell<Vec<FontData>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn took(name: String) {
@@ -2973,6 +2997,7 @@ pub fn measure(src: &str, dir: &Path) -> Result<String, String> {
 
 pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     let raw = src;
+    FACES.with_borrow_mut(|f| f.clear());
     let src = &joined(src, path)?;
     let src = &branded(src, path)?;
     sound::KEPT.with_borrow_mut(|k| k.clear());

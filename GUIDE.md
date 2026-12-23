@@ -2,7 +2,7 @@
 
 A film is one HTML file with normal HTML and CSS. There is no browser. Scripts that write, draw or move things: `postyframes guide js`.
 
-Read this text for every film, and one chapter more only when your film needs it:
+It comes in parts; each ends with the name of the next. Read all parts of this text for every film, and one chapter more only when your film needs it:
 
 - a real 3D scene, `<world>` (a product, a room, a landscape, a camera that travels): `postyframes guide 3d`
 - things that fall, bounce, stack, roll or knock each other over: `postyframes guide falls`
@@ -10,6 +10,7 @@ Read this text for every film, and one chapter more only when your film needs it
 - a voice, music, effects, captions that follow speech: `postyframes guide sound`
 - one film in many versions from a list or in many languages, or prices and numbers that will change later: `postyframes guide data`
 - JavaScript: a script that writes elements from data, computes a drawing for every frame or changes elements over time, and libraries like d3 and GSAP: `postyframes guide js`
+- a long film, or many, drawn by several computers: `postyframes guide machines`
 
 This text holds: a finished film, the way to work, sizes, parts, scenes and camera, `<story>` (one line for each event), movement, drawings, formulas, CSS, and what makes a film good. `postyframes guide all` prints every chapter.
 
@@ -66,7 +67,7 @@ Notice: one price is far larger than the rest, the ground is plain, the bowl is 
 5. Run `postyframes motion film.html`: it tells in words what moves, when and how ("0.4 to 1.2 s the tag enters, moves 1242 px down", "only fades in", "nothing moves 6 to 9 s"). It costs far less than a picture, so read it for every film and compare it with the brief. It ends with how much of the picture changes in a quarter second, stretch by stretch (`8.0–9.0 s  4%, the 3D camera turns 5.2° a second`): look there for a stretch where the film stands. `postyframes read film.html` lists every line of words with its time on screen and size, and says which cannot be read in that time. Before choosing which colour the words take, `postyframes palette #hex #hex #hex` with the colours of the brief says which of them can carry words on which ground. `postyframes glance film.html --at 2,5,8` does the same for layout: a small text map of each moment (`#` picture, `.` empty, a letter for each line of words, with its size and "at the edge" when it is), with how much of the frame is used and which third is empty. After a small fix, glance at the moment you changed instead of opening a picture again; keep pictures for the first look and the last.
    If a film has sound, `postyframes hear film.html` tells what sounds when, how far it is from the movement it belongs to, and whether the voice stands above the music.
 6. Write down everything that is wrong in all films, and go through the brief beat by beat: is each word there, in order, and does each named movement really happen on the sheet? Fix it all in one command, and `look` again at the films you changed. Stop when the first frame, the drawings and the last frame are strong. Most films need two looks.
-7. `postyframes render 1.html 2.html -o out` makes the videos. It ends with the path of a sheet of the whole film: look at it before you hand the film over. Only changed seconds are drawn again.
+7. `postyframes render 1.html 2.html -o out` makes the videos. It ends with the path of a sheet of the whole film: look at it before you hand the film over. Only changed seconds are drawn again; a stopped render goes on when you run it again. It says every 15 seconds how far it is. `PF_MEMORY=800` keeps it under 800 MB.
 
 **Taking over a film, or after you lost your memory of it:** `postyframes state film.html` tells on one screen what each scene shows and moves, what is open, what the notes say, and what changed but nobody looked at. When `check` ends with "Not measured", those are the questions no number answers: `postyframes doubts film.html -o doubts.png` puts exactly these places in one picture. No error is not the same as a good film.
 
@@ -429,7 +430,7 @@ What the page does not have stops with an error that names it, the line in the l
 <film width="1080" height="1920" fps="30" voice="af_heart">
   <audio src="music.mp3" volume="0.3" loop fade-out="2s"/>
   <scene id="offer" duration="voice">
-    <voice>Order ahead, and skip the line.</voice>
+    <voice speed="0.87">Order ahead, and skip the line.</voice>
     <h1 fit="2" at="order ahead" sound="pop">Order ahead</h1>
   </scene>
 </film>
@@ -437,7 +438,7 @@ What the page does not have stops with an error that names it, the line in the l
 
 `duration="voice"` makes the scene as long as the speech, and `at="words"` starts something when they are said, also on parts, and `until="words"` ends it. `<h1 split="voice">Order ahead</h1>` shows each word at the moment the voice says it. Use it for every main line of a film with a voice. Speakers: `af_heart`, `af_bella`, `am_michael`, `am_fenrir`, `bf_emma`, `bm_george`. Your own recording: `<voice src="me.wav" words="me.json">` with `{"words": [["Order", 0.0, 0.3]], "length": 2.4}`. Effects: `sound="pop"` on an element or `<sound name="whoosh" start="0.2s"/>`: `pop`, `tick`, `click`, `whoosh`, `swell`, `hit`, `ding`. Loudness is set by itself.
 
-**Voices in seven languages.** `<film lang="fr">`, or `<voice lang="fr">` for one line, picks the voice; `at="words"`, `split="voice"` and captions work the same in each. `en` (default), `fr`, `de`, `es`, `it`, `pt`, `nl`. `postyframes voices` lists the names and licences. The German and Portuguese speakers are not native and may have an accent. Write numbers and prices in words for all but `en` ("dreißig Tage"), or they are misread (`voice-digits`). All but English owe a credit line, which `check` and `render` print: put it in the post or at the end. Another language: your own recording. `check` warns when the words are in another language than the voice (`voice-language`), and when words leave the screen before they are said, or a word list does not fit its recording (`voice-short`), and when the music ends before the film (`music-short`).
+**Voices in seven languages.** `<film lang="fr">`, or `<voice lang="fr">` for one line, picks the voice; `at="words"`, `split="voice"` and captions work the same in each. `en` (default), `fr`, `de`, `es`, `it`, `pt`, `nl`. Each has a woman and a man: `speaker="de-man"`. English talks fast: write `speed="0.87"` for the pace of a real reader. `postyframes voices` lists the names, where each voice comes from and its licence. Write as people write: "49,90 €", "9:30", "24.12.2026" and "15 %" are said in words, and the captions keep your digits. Give a voice whole paragraphs with commas and full stops, not loose words: it takes its pauses and its melody from them. A voice that leaves words out or says them twice is noticed and says the line again (`voice-words` when three tries do not help). All but English owe a credit line, which `check` and `render` print: put it in the post or at the end. Another language: your own recording. `check` warns when the words are in another language than the voice (`voice-language`), and when words leave the screen before they are said, or a word list does not fit its recording (`voice-short`), and when the music ends before the film (`music-short`).
 
 **Music.** `postyframes music calm piano` gives at most three free pieces (CC0) in measured words: tempo, brightness, how full, where it rises, which 10 and 15 seconds to use. `postyframes music get <name>` puts one beside the film with its licence and prints the line to paste, like `<audio src="arpent.mp3" skip="33.5s" volume="0.35" fade-out="1.5s"/>`. Then `hear` tells how far the voice stands above it.
 
@@ -495,7 +496,7 @@ offer,Order now,Jetzt bestellen,اطلب الآن,今すぐ注文
 - `postyframes check film.html --languages words.csv` checks every language and gives the room in letters: `offer  24 letters at 120 px. room for 15 letters on 1 line at 120 px, tested`. Leave a cell empty to get its room before you translate. It also tells the reading time in each language, letters no font here has, and where Japanese, Chinese and Thai break.
 - `postyframes still film.html --languages words.csv --at 2 -o all.png` shows them side by side. `render … --languages words.csv -o out/` makes `film-de.mp4` and so on. `--language de` takes one.
 - Arabic, Hebrew, Persian and Urdu run from the right: rows and lists turn round by themselves. What you placed with `left:` stays, so give that box `mirror="rtl"` and it changes sides. An arrow with `mirror="rtl"` is flipped. Both only in those languages.
-- The built-in voices speak English, French, German, Spanish, Italian, Portuguese and Dutch: each of these languages gets its own by itself. Write numbers in its `<voice>` in words. Any other language needs a recording: a row `voice,,,ar.wav,ja.wav` and `<voice src="{{voice|}}">Order now.</voice>`.
+- The built-in voices speak English, French, German, Spanish, Italian, Portuguese and Dutch: each of these languages gets its own by itself. Numbers, prices and times in its `<voice>` are said in words. Any other language needs a recording: a row `voice,,,ar.wav,ja.wav` and `<voice src="{{voice|}}">Order now.</voice>`.
 - It never judges a translation. Ask someone who speaks the language.
 
 ## CSS that works
@@ -550,3 +551,33 @@ Before you write, answer in one line each: what is the one object of this film, 
 - It has a picture to itself for 2 s or more: the name very large, one line under it, maybe the mark or the object, in the middle with a lot of air. Everything else is gone. `ending` does this in one line.
 
 Mark purely visual things with `decorative`, so `check` ignores them. Two films must not look alike: change the palette, the typeface, the layout and the order.
+
+## Several machines
+
+A film is drawn in pieces of one second, numbered from 0. Any machine with the same version of `postyframes` and with `ffmpeg` can draw pieces: there is no browser to set up. The result is the same as from one machine, frame by frame and in the sound, when the machines have the same kind of processor and the same ffmpeg. Keep the parts of one film on one kind of processor, all Intel (or AMD) or all ARM: a mix is not tested. How many cores each has does not matter.
+
+**Does it pay?** Before a film is shared, its work is measured and printed in seconds of one processor core, with the heaviest piece. `pack` prints it too. Under about 5 s of work, render on one computer. Measured with several servers of 3 cores each on one busy computer, without a real network between them, so take the ratios and not the seconds: a flat film with 4 s of work took 29 s alone, 26 s on two machines and 22 s on three; a 3D film with 29 s of work took 277 s alone, 164 s on two and 115 s on three.
+
+**Machines that wait for work.** On each: `PF_TOKEN=<secret> postyframes serve --listen 0.0.0.0:7500`. Then, where the film is, with the same `PF_TOKEN`:
+
+```
+postyframes machines render1,render2
+postyframes render film.html -o film.mp4 --on here,render1,render2
+postyframes render film.html --data people.csv -o "out/{name}.mp4" --on render1,render2
+```
+
+`here` is this computer. Pieces are shared by measured work, not by length. A machine that dies or is slow loses its pieces to the others. If all of them are gone, the finished pieces stay and the same command goes on from there. With `--data` or `--languages`, pieces that several versions share are drawn once. It prints how many pieces are drawn, who has how many and about how many seconds are left; `--json` prints one summary at the end.
+
+Safety: `serve` alone listens only to its own computer. For anything else it wants a token of 24 or more characters (`openssl rand -hex 32`, in `PF_TOKEN` or a file with `--token-file`). Its connection is not encrypted: keep it in a private network (WireGuard, Tailscale, an SSH tunnel) or behind a proxy with TLS and use `--on https://render.example.com`. Never open it to the internet. A film is code: give the token only to those who may use the machine. Scripts in a film reach no network, and a job sees only the files of its own pack, and there are limits: `--max-mb`, `--max-length`, `--max-minutes`, `--jobs`, `--max-waiting`, `--max-disk`. Films leave the machine an hour after their last use.
+
+**Machines that share nothing** (CI, cloud tasks, a friend's laptop):
+
+```
+postyframes pack film.html -o film.pack            the film and everything it uses: pictures, fonts, voice, sound
+postyframes part film.pack --part 1/4 -o 1.part    on each machine its share, equal in work
+postyframes join film.pack *.part -o film.mp4      checks film, version and every piece, then joins
+```
+
+A missing or damaged part is named with the command that draws it again, like `postyframes part film.pack --pieces 3,7-9 -o more.part`. `join --fill` draws it on the spot. `part` and `join` take several packs, so `pack film.html --data people.csv -o packs` and then four parts of `packs/*.pack` make a hundred versions on four machines. `postyframes stale` knows the videos that `render` made, with or without `--on`, not those of `join`.
+
+**Recipes** in the repository: `.github/workflows/parts.yml` renders a film on several GitHub machines and gives the MP4 as an artifact (free for public repositories); copy it into your own repository. `recipes/compose.yml` runs the render server in Docker. `recipes/task.sh` draws the share of one numbered task (Cloud Run Jobs, AWS Batch, Kubernetes jobs). Its share and join are tested, on no cloud yet.

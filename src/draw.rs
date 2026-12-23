@@ -28,11 +28,11 @@ pub enum Paint {
 pub enum Shape2 {
     Path(BezPath),
     Even(BezPath),
-    Shadow(Rect, f32, f32),
+    Shadow(Rect, f32, f32, bool),
     Line(BezPath, f64, bool),
     Pen(BezPath, Stroke),
     Glyphs(Glyphs),
-    Image(Arc<Pixmap>, u64, BezPath, Affine),
+    Image(Arc<crate::clip::Pic>, u64, BezPath, Affine),
     Clip(std::path::PathBuf, u64, usize, BezPath, Affine),
 }
 
@@ -456,7 +456,12 @@ impl Op {
                         way(p, &mut f);
                         f(&[14.0, 0.0]);
                     }
-                    Shape2::Shadow(r, a, b) => f(&[5.0, r.x0, r.y0, r.x1, r.y1, *a as f64, *b as f64]),
+                    Shape2::Shadow(r, a, b, calm) => {
+                        f(&[5.0, r.x0, r.y0, r.x1, r.y1, *a as f64, *b as f64]);
+                        if exact {
+                            calm.hash(h);
+                        }
+                    }
                     Shape2::Line(p, w, soft) => {
                         way(p, &mut f);
                         f(&[6.0, *w]);
@@ -511,16 +516,18 @@ pub fn fingerprint_bare(ops: &[Op]) -> u64 {
     h.finish()
 }
 
-fn same_picture(ops: &[Op], text: bool, size: (u16, u16)) -> u64 {
+pub fn same_picture(ops: &[Op], text: bool, size: (u16, u16)) -> u64 {
     let mut h = DefaultHasher::new();
-    (text, size).hash(&mut h);
+    (text, size, crate::clip::rough()).hash(&mut h);
     ops.iter().for_each(|o| o.feed(&mut h, true, f64::INFINITY));
     h.finish()
 }
 
-const FLAT_BYTES: usize = 48 << 20;
-
 static FLATS: Mutex<VecDeque<Flat>> = Mutex::new(VecDeque::new());
+
+pub fn flats() -> usize {
+    FLATS.lock().map_or(0, |l| l.iter().map(|f| f.map.data().len() * 4).sum())
+}
 
 #[derive(Clone)]
 struct Flat {
@@ -539,6 +546,12 @@ fn inked(map: &Pixmap) -> Option<Rect> {
         }
     }
     ink
+}
+
+#[cfg(test)]
+fn forget() {
+    FLATS.lock().unwrap().clear();
+    crate::reuse::forget();
 }
 
 struct Walk<'a> {
@@ -636,7 +649,7 @@ impl Walk<'_> {
         for (b, c) in &s.shadows {
             let r = own.inflate(b[3], b[3]) + Vec2::new(b[0], b[1]);
             let corner = s.radius[0].of(r.width()).min(r.width().min(r.height()) / 2.0);
-            self.shot.ops.push(Op::Draw(Shape2::Shadow(r, corner as f32, (b[2] / 2.0).max(0.01) as f32), Paint::Solid(*c), m, a));
+            self.shot.ops.push(Op::Draw(Shape2::Shadow(r, corner as f32, (b[2] / 2.0).max(0.01) as f32, false), Paint::Solid(*c), m, a));
         }
         let outline = round(s, own, 0.0).to_path(0.1);
         if s.frost > 0.05 && o > 0.02 {
@@ -1253,7 +1266,7 @@ impl Canvas {
         let side = self.side.get_or_insert_with(|| Box::new(Canvas::sized(w, h)));
         side.draw(ops, text);
         let ink = inked(&side.map);
-        let room = (FLAT_BYTES / (w as usize * h as usize * 4)).max(1);
+        let room = (crate::reuse::room() / (w as usize * h as usize * 4)).max(1);
         let old = FLATS.lock().ok().and_then(|mut kept| if kept.len() >= room { kept.pop_back() } else { None });
         let spare = old.and_then(|f| Arc::into_inner(f.map)).filter(|m| (m.width(), m.height()) == (w, h)).unwrap_or_else(|| Pixmap::new(w, h));
         let made = Flat { key, map: Arc::new(std::mem::replace(&mut side.map, spare)), ink };
@@ -1335,8 +1348,7 @@ impl Canvas {
         self.cx.render_with(map, &mut self.res, set);
     }
 
-    fn settle(&mut self, film: &Film, t: f64, ops: &[Op]) {
-        let next = shot(film, t + 1.0 / film.fps as f64);
+    fn settle(&mut self, film: &Film, ops: &[Op], next: &Shot) {
         self.base = steady(ops, &next.ops, film.w, film.h).map(|(end, key)| {
             let map = base(key, || {
                 self.record(&ops[..end], 0, true, None);
@@ -1539,8 +1551,8 @@ impl Canvas {
                             self.cx.fill_path(p);
                             self.cx.set_fill_rule(vello_cpu::peniko::Fill::NonZero);
                         }
-                        Shape2::Shadow(r, c, b) => {
-                            let tone = if let Paint::Solid(tone) = p { Some(tone.multiply_alpha(*a)) } else { None };
+                        Shape2::Shadow(r, c, b, calm) => {
+                            let tone = if let (Paint::Solid(tone), true) = (p, *calm) { Some(tone.multiply_alpha(*a)) } else { None };
                             let Some((map, at)) = tone.and_then(|tone| shade(r, *c, *b, tone, &(lead * *t), full)) else {
                                 self.cx.fill_blurred_rounded_rect(r, *c, *b);
                                 self.cx.reset_paint_transform();
@@ -1564,14 +1576,14 @@ impl Canvas {
                         }
                         Shape2::Image(..) | Shape2::Clip(..) => {
                             let (p, path, m) = match s {
-                                Shape2::Image(p, _, path, m) => (p.clone(), path, m),
+                                Shape2::Image(p, _, path, m) => (p.get(), path, m),
                                 Shape2::Clip(d, tag, i, path, m) => (crate::clip::frame(d, *tag, *i), path, m),
                                 _ => continue,
                             };
                             let c = (lead * *t * *m).as_coeffs();
                             let look = match s {
                                 Shape2::Image(_, tag, ..) => (*tag, usize::MAX),
-                                Shape2::Clip(_, tag, i, ..) => (*tag, *i),
+                                Shape2::Clip(_, tag, i, ..) => (*tag ^ (crate::clip::rough() as u64) << 48, *i),
                                 _ => (0, 0),
                             };
                             let exact = [c[0] - 1.0, c[1], c[2], c[3] - 1.0, c[4] - c[4].round(), c[5] - c[5].round()].iter().all(|v| v.abs() < 1e-6);
@@ -1732,6 +1744,8 @@ impl Canvas {
 
     pub fn average_into(&mut self, film: &Film, t: f64, n: usize, open: f64, out: &mut Vec<u8>) {
         self.blend(film, t, n, open, out);
+        self.under.clear();
+        self.base = None;
         if film.grain > 0.0 {
             if self.grain.is_empty() {
                 let mut x = 0x2545_f491u32;
@@ -1754,15 +1768,18 @@ impl Canvas {
     fn blend(&mut self, film: &Film, t: f64, n: usize, open: f64, out: &mut Vec<u8>) {
         out.clear();
         if n <= 1 {
-            let ops = shot(film, t).ops;
-            self.settle(film, t, &ops);
-            out.extend_from_slice(self.first(&ops));
+            let mut now = [shot(film, t)];
+            let next = shot(film, t + 1.0 / film.fps as f64);
+            crate::reuse::calm(&mut now, Some(&next));
+            self.settle(film, &now[0].ops, &next);
+            out.extend_from_slice(self.first(&now[0].ops));
             return;
         }
         let mut shots: Vec<Shot> = (0..n).map(|k| shot_at(film, t + open * k as f64 / n as f64, t)).collect();
+        crate::reuse::calm(&mut shots, None);
         if let Some((marks, parts)) = changed(&shots, film.w, film.h) {
             settled(&mut shots);
-            self.settle(film, t, &shots[0].ops);
+            self.settle(film, &shots[0].ops, &shot(film, t + 1.0 / film.fps as f64));
             let common = shots.iter().map(|s| level(&shots[0].ops, &s.ops)).min().unwrap_or(0);
             self.base = self.base.take().filter(|b| b.0 <= common);
             out.extend_from_slice(self.first(&shots[0].ops));
@@ -2016,6 +2033,69 @@ mod quick {
             let mean = sum as f64 / full.len() as f64;
             assert!(worst <= 12 && mean < 0.3, "frame {f} with {n} draws: worst {worst}, mean {mean}");
         }
+    }
+}
+
+#[cfg(test)]
+mod again {
+    use super::*;
+    use rayon::prelude::*;
+
+    fn film(dir: &std::path::Path) -> Film {
+        let photo = image::RgbImage::from_fn(700, 500, |x, y| image::Rgb([(x * 7 % 256) as u8, (y * 5 % 256) as u8, ((x * y / 40) % 256) as u8]));
+        photo.save(dir.join("p.png")).unwrap();
+        let card = |id: &str, at: &str, more: &str| format!(r#"<div id="{id}" style="position: absolute; {at}; width: 150px; height: 90px; background: #ffffff; border-radius: 14px; box-shadow: 0px 12px 30px rgba(10, 20, 40, 0.45); {more}">Card</div>"#);
+        let scene = |k: usize, enter: &str| format!(
+            r#"<scene id="s{k}" duration="0.6s" {enter} style="padding: 0px; background: {}"><img src="p.png" style="position: absolute; left: 20px; top: 20px; width: 440px; height: 220px; box-shadow: 0px 10px 36px rgba(0, 0, 0, 0.4); animation: near 0.6s linear both"/>{}{}{}{}<div style="position: absolute; left: 60px; top: 60px; width: 200px; height: 80px; background: rgba(255, 255, 255, 0.3); backdrop-filter: blur(6px)"></div></scene>"#,
+            ["#dfe8f1", "#22303c"][k % 2],
+            card("still", "left: 30px; top: 270px", ""),
+            card("slow", "left: 250px; top: 270px", "animation: near 0.6s linear both"),
+            card("fast", "left: 20px; top: 390px", "animation: go 0.6s linear both"),
+            card("tilt", "left: 200px; top: 500px", "animation: turn 0.6s linear both"),
+        );
+        let body: String = ["", r#"enter="push 0.4s""#, r#"enter="slide 0.4s""#, r#"enter="fade 0.4s""#].iter().enumerate().map(|(k, w)| scene(k, w)).collect();
+        let text = format!(r#"<film width="480" height="640" fps="30"><style>@keyframes near {{ from {{ transform: scale(1) }} to {{ transform: scale(1.06) }} }} @keyframes go {{ from {{ transform: translate(0px, 0px) }} to {{ transform: translate(290px, 33px) }} }} @keyframes turn {{ from {{ transform: perspective(700px) rotateY(-30deg) }} to {{ transform: perspective(700px) rotateY(30deg) }} }}</style>{body}</film>"#);
+        crate::film::read(&text, &dir.join("f.html")).unwrap().0
+    }
+
+    fn frame(c: &mut Canvas, film: &Film, f: usize) -> Vec<u8> {
+        let (t, open) = (f as f64 / 30.0, 0.5 / 30.0);
+        let n = samples(&shot(film, t), &shot(film, t + open));
+        c.average(film, t, n, open)
+    }
+
+    #[test]
+    fn layers_that_differ_by_a_hair_or_are_rough_never_share_a_picture() {
+        let shade = |x: f64| Op::Draw(Shape2::Shadow(Rect::new(x, 10.0, 90.0, 90.0), 4.0, 12.0, true), Paint::Solid(AlphaColor::BLACK), Affine::IDENTITY, 1.0);
+        let key = |x: f64, h: u16| crate::reuse::steady(&[shade(x)], &[shade(x)], 100, h).unwrap().1;
+        assert_eq!(key(10.0, 100), key(10.0, 100));
+        assert!(key(10.0, 100) != key(10.0002, 100) && key(10.0, 100) != key(10.0, 101));
+        assert!(crate::reuse::steady(&[shade(10.0)], &[shade(10.0002)], 100, 100).is_none());
+        let fine = same_picture(&[shade(10.0)], true, (100, 100));
+        let _small = crate::clip::Small::on();
+        assert!(fine != same_picture(&[shade(10.0)], true, (100, 100)));
+    }
+
+    #[test]
+    fn a_frame_is_the_same_whatever_was_drawn_before_it() {
+        let dir = std::env::temp_dir().join(format!("pf-again-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let film = film(&dir);
+        let all: Vec<usize> = (0..(film.dur * 30.0).round() as usize).step_by(3).collect();
+        let clean: Vec<Vec<u8>> = all.iter().map(|f| {
+            forget();
+            frame(&mut Canvas::new(&film), &film, *f)
+        }).collect();
+        let mut one = Canvas::new(&film);
+        let forward: Vec<Vec<u8>> = all.iter().map(|f| frame(&mut one, &film, *f)).collect();
+        let mut back: Vec<Vec<u8>> = all.iter().rev().map(|f| frame(&mut one, &film, *f)).collect();
+        back.reverse();
+        let many: Vec<Vec<u8>> = all.par_iter().with_max_len(1).map_init(|| Canvas::new(&film), |c, f| frame(c, &film, *f)).collect();
+        let odd = |v: &[Vec<u8>]| -> Vec<String> {
+            (0..all.len()).filter(|f| v[*f] != clean[*f]).map(|f| format!("{} by {}", all[f], v[f].iter().zip(&clean[f]).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0))).collect()
+        };
+        assert_eq!([odd(&forward), odd(&back), odd(&many)], [const { Vec::<String>::new() }; 3]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
 

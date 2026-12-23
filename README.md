@@ -16,6 +16,8 @@ curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.s
 claude plugin marketplace add xhusnain/postyframes && claude plugin install postyframes@postyframes
 ```
 
+**Codex**, after that line: `codex plugin marketplace add xhusnain/postyframes`, then `codex plugin add postyframes@postyframes`. **Antigravity**: `git clone https://github.com/xhusnain/postyframes` and `agy plugin install ./postyframes`. **Gemini CLI**: `gemini extensions install https://github.com/xhusnain/postyframes`. [What was tested](#in-other-coding-agents).
+
 **Any other MCP client**: a stdio server with the command `~/.postyframes/bin/postyframes` and the argument `mcp`. Write the full path if your client does not know `~`. Windows and more: [Install](#install).
 
 **What it makes:** social clips (tall, square, wide), product films, explainers, animated charts and logos, 3D product scenes, captions on a recording, one film in many versions from a CSV.
@@ -49,7 +51,7 @@ There is no browser inside. `render` needs `ffmpeg`, or, for a silent `.mp4`, th
 
 How to write a film: [GUIDE.md](GUIDE.md), or `postyframes guide`.
 
-**On several machines.** `--part 2/3` draws one third of a film. Run each part on its own machine, copy the `.postyframes` folders next to the film together, and the same command without `--part` joins them without drawing a frame again. [parts.yml](.github/workflows/parts.yml) does this on three GitHub runners.
+**On several machines.** `postyframes serve` makes any computer a render machine, and `render film.html --on here,render1` shares the film by measured work, moves work away from a slow or dead machine, and gives the same frames and sound as one computer. Machines that share nothing use `pack`, `part` and `join`: one file with the film, one file from each machine. [parts.yml](.github/workflows/parts.yml) does this on GitHub runners, free for public repositories. How, and how to keep it safe: `postyframes guide machines`.
 
 ## Not there yet
 
@@ -125,6 +127,50 @@ Other MCP clients take the same command, most of them in this form:
 }
 ```
 
+### In other coding agents
+
+The repository is one plugin in several forms. All of them hold the skill and the MCP server, and start the program that `install.sh` put in place.
+
+| Agent | File it reads | Tested on 23 December 2026 |
+|---|---|---|
+| Claude Code | `.claude-plugin/plugin.json` | installed, with 2.1.356 |
+| Codex | `plugin.json`, `mcp.json` ([Agent Plugins](https://github.com/agentplugins/agent-plugins-spec) 1.0.0; Codex 0.167 refuses 1.1.0) | installed from a folder, its tools called, with 0.167.0 |
+| Antigravity | `plugin.json`, `mcp_config.json` | checked and installed from a folder, with 1.5.27 |
+| Gemini CLI | `gemini-extension.json` | not tested, written after its documentation |
+| Cursor, Grok Build, Copilot CLI, VS Code | `plugin.json`, `mcp.json` | not tested, written after their documentation |
+
+Your agent has limits, and PostyFrames keeps to them:
+
+- **Time.** A tool answers over MCP within 45 seconds. When the work takes longer, the answer says how far it is, the work goes on, and the same call again picks it up. `PF_ANSWER=100` changes the 45 seconds. In a shell every command says every 15 seconds how far it is, and a `render` that was stopped goes on from its finished seconds.
+- **Length.** The guide comes in parts under 18,000 bytes. `check`, `look` and `brief` stay under 9,000 and put errors first, other commands under 18,000. What did not fit is in the file the answer names, in `.postyframes` beside the film.
+- **Paths.** Give MCP tools full paths. Some agents start the server in the plugin's own folder.
+
+### Closed machines
+
+With no network and a home folder that cannot be written, everything works that needs no download: `guide`, `check`, `facts`, `look`, `hear` for a film and `render`. PostyFrames writes only beside the film, in `.postyframes`, and in the system's folder for temporary files. The network is needed for the install, `codec get` (from `ciscobinary.openh264.org`), the voices, the music and for writing down spoken words. Do these before the machine is closed: `postyframes fetch voice` (or `fetch voice fr`) and `postyframes fetch music` during setup. `PF_STORE` sets the folder; the default is `~/.postyframes`.
+
+The install needs `github.com` and `*.githubusercontent.com`:
+
+| Agent | What to do |
+|---|---|
+| Codex | Allow the one install command when it asks, or run it yourself first. Inside the sandbox: `codex -c sandbox_workspace_write.network_access=true`, and name a folder in the project: `PF_HOME="$PWD/.postyframes/bin"` |
+| Copilot in the cloud | Put the install line into `.github/workflows/copilot-setup-steps.yml`: setup steps are not behind the firewall. Or add `github.com` under Settings, Copilot, Internet access: `*.githubusercontent.com` is on the recommended list, `github.com` is not |
+| Cursor | `"networkPolicy": {"default": "deny", "allow": ["github.com", "*.githubusercontent.com"]}` in `sandbox.json` |
+| Antigravity | Allow both names under `read_url` in its permissions |
+
+```yaml
+name: "Copilot Setup Steps"
+on: workflow_dispatch
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1
+      - run: curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | sh
+```
+
 For an agent with skills but no plugins, copy `skills/postyframes` into its skills folder. An agent with a shell can also use the commands directly.
 
 What an agent gets that it would otherwise need pictures or guesswork for:
@@ -139,27 +185,27 @@ What an agent gets that it would otherwise need pictures or guesswork for:
 - `schema` is the whole format as about 3,000 characters of JSON, and `schema 3d` the same for 3D worlds. `palette #hex #hex` says which colour can carry words on which ground.
 - `<film feel="calm">` sets how the whole film moves. `<film sound="auto">` places sound effects on the movement. `<film brand="harbor.brand">` starts with a brand's colours, font, name and feel.
 - `<scene src="hook.html"/>` joins scenes written by different agents into one film.
-- `render --light` keeps the whole render under 300 MB of memory, for small machines.
+- `render --light` is for small machines. Measured with `ffmpeg` counted in: 218 MB for a 3D film (540x960), 233 MB for a 2D film and 344 MB for a film of large photos (both 1080x1920).
+- Memory does not grow with the length of the film. `render` looks at the free memory (also a container's limit) and draws fewer frames at a time when there is little. A render that was stopped goes on from its finished seconds when you run the same command again.
 
 ## Voice
 
 Seven languages, all on your computer: `<film lang="fr">` picks the voice. The first use downloads it, which can take a while. Your own recordings need nothing extra.
 
-| Language | Speaker | Licence, read at its source on 23 December 2026 |
-|---|---|---|
-| English | `af_heart` and five more ([Kokoro](https://huggingface.co/hexgrad/Kokoro-82M)) | Apache 2.0 |
-| French | `estelle` | [CC0](https://huggingface.co/kyutai/tts-voices) |
-| Spanish | `lola` | CC0, [Mozilla Common Voice](https://github.com/kyutai-labs/pocket-tts/issues/166) |
-| Italian | `giovanni` | CC0, Mozilla Common Voice |
-| Dutch | `daan` | CC BY 4.0, [CML-TTS](https://openslr.org/146/) |
-| German | `bill_boerst`, `estelle` (not native speakers) | [CC0](https://huggingface.co/kyutai/tts-voices) |
-| Portuguese | `giovanni`, `lola` (not native speakers) | CC0, Mozilla Common Voice |
+| Language | Speakers | Whose voice it is | Licence, read at its source on 23 December 2026 |
+|---|---|---|---|
+| English | `af_heart` and five more | The makers of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) do not document the origin of each voice; training used public domain audio, openly licensed audio and synthetic speech | Apache 2.0 |
+| French, German, Spanish (Spain), Italian, Portuguese (Brazil), Dutch | `fr-woman`, `fr-man`, `de-woman`, `de-man` and so on | Nobody's: each was made from a written description, with [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) or [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2). No person's recording was used as its sample | Apache 2.0, both |
 
-All but English use [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai (program MIT, model CC BY 4.0), so a film with them owes one credit line; `check` and `render` print it. English, and the time of each spoken word in the other languages, need [uv](https://docs.astral.sh/uv/).
+All but English are spoken by [Pokka](https://huggingface.co/bgub/pokka) (Apache 2.0, with the Mimi codec by Kyutai, CC BY 4.0), so a film with them owes one credit line; `check` and `render` print it. The voices need [uv](https://docs.astral.sh/uv/). Numbers, prices, dates and times are said as people say them, and a line with a missing or doubled phrase is said again.
+
+`fr-man` is the French default: in our test `fr-woman` had 7 of 134 words that a speech model did not understand. A film that names a voice from an older version keeps working: `check` says which voice speaks now.
+
+The speakers are computer voices. Let somebody who speaks the language listen before a film goes out.
 
 `postyframes music calm` finds free music (CC0) described in numbers, and `music get <name>` puts it beside the film with its licence.
 
-For a machine without network, run `postyframes fetch voice` (or `fetch voice fr`) and `postyframes fetch music` during setup. `PF_STORE` sets the folder; the default is `~/.postyframes`.
+For a machine without network, see [Closed machines](#closed-machines).
 
 ## On a server
 
@@ -168,9 +214,11 @@ docker build -t postyframes .
 docker run --rm -v "$PWD:/films" postyframes render film.html -o film.mp4
 ```
 
-Nothing else is needed: no browser, no Node. A long film can be shared between machines that see the same folder: `--part 1/4` to `--part 4/4`, then the same command without `--part` joins it. The voice and the listening need the internet once, and keep what they download in `/cache`.
+Nothing else is needed: no browser, no Node. [compose.yml](recipes/compose.yml) runs it as a render machine for others (see "On several machines"). Machines that see the same folder can also use `render --part 1/4` to `--part 4/4`, then the same command without `--part` joins it. The voice and the listening need the internet once, and keep what they download in `/cache`.
 
 **Cores.** `render` draws with all but one of the machine's cores. Set `PF_CORES=4` to use fewer and keep the machine free for other work, and `PF_LANES` for how many parts of the film are drawn side by side (2 is usually the fastest). `--light` uses few cores and little memory.
+
+**Memory and disk.** `PF_MEMORY=800` sets how many megabytes a render may use; without it, `render` plans with 70% of the free memory. Less memory means fewer frames at a time, not more work: a one-minute film needed 373 MB at 700 and 278 MB at 400, with the same processor time. `.postyframes` keeps the pieces of the film you render and up to 1,000 MB of older ones; the oldest go first. `PF_DISK=5000` keeps more.
 
 ## Without ffmpeg
 

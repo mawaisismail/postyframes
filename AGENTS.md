@@ -42,14 +42,22 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/tell.rs`, `src/brief.rs` | movement in words; comparing a film with its brief |
 | `src/sound.rs` | sound files, effects, the mix |
 | `src/voice.rs` | built-in voices, their licences, `fetch`, the kept Python workers |
+| `src/spoken.rs` | numbers, prices, dates and times as spoken words in six languages; finds missing or doubled phrases |
+| `assets/voices/` | the invented speakers, one small file each |
 | `src/music.rs`, `assets/music.txt` | the shelf of free music, each piece with checksum, licence page and measured facts |
 | `src/hear.rs` | the sound of a film in numbers: loudness, peak, gap to the picture, voice over music |
 | `src/render.rs`, `src/h264.rs` | frames to video |
+| `src/pack.rs`, `src/farm.rs` | a film in one file, parts of it, joining them |
+| `src/serve.rs`, `src/spread.rs`, `src/net.rs` | the render server, sharing a film over machines, HTTP |
 | `src/mcp.rs`, `src/main.rs` | the MCP server and the commands |
 | `src/steps.rs` | the list of commands, the nearest one for a slip, and commands turned into MCP calls: a new command goes into `COMMANDS` and `call` |
 | `src/named.rs` | finds the thing a sentence of the brief is about |
 | `install.sh`, `install.ps1` | install the latest release |
 | `.claude-plugin/`, `tools/mcp.sh`, `server.json` | the Claude Code plugin, how it starts the MCP server, the entry for the MCP registry. Their version is the one in `Cargo.toml` |
+| `plugin.json`, `mcp.json`, `mcp_config.json`, `gemini-extension.json` | the same plugin for Codex, Cursor and Copilot, for Antigravity, and for Gemini CLI. The same version again |
+| `src/mcp.rs`, `src/jobs.rs`, `src/beat.rs` | the MCP tools; work that goes on after an answer, so that no answer takes over 45 s; the line that says how far a command is |
+| `src/fit.rs`, `src/guide.rs` | answers short enough for every agent, errors first, the rest in a file; the guide in pages |
+| `tools/hosts.py` | plays the coding agents with their limits: `python3 tools/hosts.py mcp --program target/release/postyframes --folder /tmp/hosts` |
 | `src/web.rs` | the engine in a browser |
 | `tests/cli.rs` | nearly all tests, run through the real program |
 | `GUIDE.md` | the manual that agents read before they write a film |

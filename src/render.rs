@@ -1,15 +1,18 @@
 use crate::{
     draw::{Canvas, fingerprint, samples, shot},
-    film::Film,
+    film::{Film, Kind},
+    room::{self, Gate, MB},
 };
 use rayon::prelude::*;
 use std::{
     fs,
     hash::{DefaultHasher, Hash, Hasher},
+    collections::{HashMap, HashSet},
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    time::{Duration, SystemTime},
 };
 
 pub struct Set {
@@ -17,6 +20,7 @@ pub struct Set {
     pub draft: bool,
     pub light: bool,
     pub part: Option<(usize, usize)>,
+    pub only: Option<Vec<usize>>,
 }
 
 pub struct Done {
@@ -30,7 +34,12 @@ thread_local! {
     static CANVAS: std::cell::RefCell<Option<Canvas>> = const { std::cell::RefCell::new(None) };
 }
 
-const LOOK: u32 = 21;
+pub fn passing(line: &str) -> bool {
+    let line = line.trim_end();
+    line.ends_with(" seconds drawn") || line.ends_with("Going on with the rest") || line.contains(" pieces drawn, about ")
+}
+
+const LOOK: u32 = 22;
 const SHUTTER: f64 = 0.3;
 
 #[cfg(test)]
@@ -88,6 +97,93 @@ fn ffmpeg(args: &[&str]) -> Command {
     c
 }
 
+struct Plan {
+    cores: usize,
+    lanes: usize,
+    room: usize,
+    guess: usize,
+    store: usize,
+    shelf: usize,
+    reuse: usize,
+    rest: usize,
+    limit: usize,
+}
+
+const BATCH: usize = 4;
+const THREADS: &str = "3";
+pub const CALM: Duration = Duration::from_secs(600);
+pub static HOLD: AtomicBool = AtomicBool::new(false);
+
+fn fit(px: usize, solid: bool, light: bool, all: usize, used: usize, limit: usize) -> Plan {
+    let cores = room::cores(if light { (all / 3).clamp(2, 4) } else { all.saturating_sub(1).max(2) });
+    let mut lanes = std::env::var("PF_LANES").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(if light { 1 } else { (all / 3).clamp(1, 2) });
+    let (store, shelf) = ((limit / 8).clamp(16 * MB, 144 * MB), (limit / 16).clamp(8 * MB, 64 * MB));
+    let flat = px * 30 + 6 * MB;
+    let guess = if solid { flat + 100 * MB } else { flat };
+    let lane = 60 * MB + px * (30 + BATCH * 3 / 2);
+    let rest = used + 45 * MB + shelf;
+    let left = |lanes: usize| limit.saturating_sub(rest + store + lanes * lane);
+    while lanes > 1 && left(lanes) < guess.max(2 * flat) {
+        lanes -= 1;
+    }
+    let room = left(lanes);
+    Plan { cores: cores.min(room / flat).max(1), lanes, room, guess, store, shelf, reuse: (limit / 16).clamp(4 * MB, 48 * MB), rest: rest + lanes * lane, limit }
+}
+
+fn amount(bytes: usize) -> String {
+    if bytes >= 1000 * MB { format!("{:.1} GB", bytes as f64 / 1024.0 / MB as f64) } else { format!("{} MB", bytes / MB) }
+}
+
+fn piece(name: &str) -> bool {
+    name.split_once('.').is_some_and(|(a, b)| a.len() == 16 && a.bytes().all(|c| c.is_ascii_hexdigit()) && ["mp4", "264", "webm", "mov"].contains(&b))
+}
+
+fn half(name: &str) -> bool {
+    name.split_once('.').is_some_and(|(a, b)| a.len() == 16 && a.bytes().all(|c| c.is_ascii_hexdigit()) && b.contains(".part.")) || name.starts_with("list-") && name.ends_with(".txt") || name.starts_with("sound-") && (name.ends_with(".raw") || name.ends_with(".part.m4a"))
+}
+
+fn weight(path: &Path) -> u64 {
+    match fs::read_dir(path) {
+        Ok(all) => all.flatten().map(|f| f.metadata().map_or(0, |m| if m.is_dir() { weight(&f.path()) } else { m.len() })).sum(),
+        Err(_) => fs::metadata(path).map_or(0, |m| m.len()),
+    }
+}
+
+pub fn tidy(cache: &Path, used: &HashSet<PathBuf>, most: u64, calm: Duration) {
+    let now = SystemTime::now();
+    let age = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).unwrap_or_default();
+    let list = |d: &Path| fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path()).collect::<Vec<_>>();
+    let name = |p: &Path| p.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+    let mut old: Vec<(Duration, u64, PathBuf)> = vec![];
+    for p in list(cache) {
+        let n = name(&p);
+        if half(&n) && age(&p) > calm {
+            let _ = fs::remove_file(&p);
+        } else if (piece(&n) || n.starts_with("sound-") && n.ends_with(".m4a")) && !used.contains(&p) {
+            old.push((age(&p), weight(&p), p));
+        }
+    }
+    for p in list(&cache.join("clips")).into_iter().filter(|p| p.is_dir() && name(p).len() == 16 && name(p).bytes().all(|c| c.is_ascii_hexdigit())) {
+        old.push((age(&p), weight(&p), p));
+    }
+    old.sort();
+    let mut sum = 0;
+    for (age, size, path) in old {
+        sum += size;
+        if sum > most && age > calm {
+            let _ = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+        }
+    }
+}
+
+pub fn disk() -> u64 {
+    std::env::var("PF_DISK").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(1000) * MB as u64
+}
+
+pub fn there(p: &Path) -> bool {
+    fs::metadata(p).is_ok_and(|m| m.len() > 0)
+}
+
 pub type Seconds = (Vec<(usize, usize)>, Vec<(Vec<(u64, usize)>, std::path::PathBuf)>);
 
 pub fn coder(kind: &str) -> Result<(Option<std::path::PathBuf>, &str), String> {
@@ -113,7 +209,7 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
         .par_iter()
         .map(|&(a, b)| {
             let mut h = DefaultHasher::new();
-            (env!("CARGO_PKG_VERSION"), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, saved).hash(&mut h);
+            (env!("CARGO_PKG_VERSION"), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, saved, THREADS).hash(&mut h);
             let frames = (a..b)
                 .map(|f| {
                     let t = f as f64 / fps as f64;
@@ -132,7 +228,9 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
 }
 
 pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, String> {
-    fs::create_dir_all(cache).map_err(|e| format!("can't use {}: {e}", cache.display()))?;
+    fs::create_dir_all(cache).map_err(|e| format!("can't use {}: {e}. The finished seconds are kept beside the film: copy the film's folder to a place you can write to and render there", cache.display()))?;
+    let title = out.display().to_string();
+    crate::beat::now(format!("finding what has to be drawn for {title}"));
     let kind = out.extension().map_or(String::new(), |e| e.to_string_lossy().to_ascii_lowercase());
     let kind = match kind.as_str() {
         "mp4" | "webm" | "mov" => kind.as_str(),
@@ -149,11 +247,42 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let (made, drawn) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let spare: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(vec![]);
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let cores = std::env::var("PF_CORES").ok().and_then(|v| v.parse().ok()).unwrap_or(if set.light { (all / 3).clamp(2, 4) } else { all.saturating_sub(1).max(2) });
-    let lanes = std::env::var("PF_LANES").ok().and_then(|v| v.parse().ok()).unwrap_or(if set.light { 1 } else { (all / 3).clamp(1, 2) });
-    let batch = 4;
+    let solid = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
+    let free = room::free();
+    let limit = room::asked().unwrap_or(free.unwrap_or((4096 * MB as u64).min(usize::MAX as u64) as usize) / 10 * 7);
+    let limit = if set.light { limit.min(300 * MB) } else { limit };
+    let px = film.w as usize * film.h as usize;
+    let plan_room = fit(px, solid, set.light, all, room::used().saturating_sub(room::stored()), limit);
+    let Plan { cores, lanes, .. } = plan_room;
+    let least = plan_room.rest + px * 30;
+    let whole = room::asked().or(free).unwrap_or(usize::MAX);
+    if least > whole {
+        return Err(format!("this film needs about {} of memory and {}. Close other programs, make the film smaller (--size 720x1280), or set PF_MEMORY to the megabytes it may use", amount(least), match room::asked() { Some(m) => format!("PF_MEMORY allows {}", amount(m)), None => format!("only {} is free", amount(whole)) }));
+    }
+    room::shrink(plan_room.store, plan_room.shelf);
+    crate::reuse::shrink(plan_room.reuse);
+    crate::clip::RECALL.store((cores * 3 + 2).min(24), Ordering::Relaxed);
+    let wanted = fit(px, solid, set.light, all, 0, usize::MAX / 2).cores;
+    if cores < wanted && !set.light {
+        eprintln!("Memory: {} may be used, so {cores} of {wanted} frames are drawn at a time", amount(limit));
+    }
+    let gate = Gate::new(plan_room.room, plan_room.guess);
+    let heavy = AtomicBool::new(false);
+    let mut first: HashMap<&Path, usize> = HashMap::new();
+    plan.iter().enumerate().for_each(|(i, p)| {
+        first.entry(&p.1).or_insert(i);
+    });
+    let ready = plan.iter().filter(|p| there(&p.1)).count();
+    let far = pieces.len() >= 60;
+    if far && ready > 0 && ready < pieces.len() {
+        eprintln!("{ready} of {} seconds are already drawn. Going on with the rest", pieces.len());
+    }
+    let mine = |i: usize| set.only.as_ref().is_none_or(|o| o.contains(&i)) && set.part.is_none_or(|(k, n)| i % n == k - 1);
+    let frames = |ready: bool| plan.iter().enumerate().filter(|(i, p)| mine(*i) && !(ready && !there(&p.1) && first.get(p.1.as_path()) == Some(i))).map(|(_, p)| p.0.len()).sum();
+    crate::beat::count(format!("drawing {title}"), frames(true), frames(false));
+    let told = AtomicUsize::new(0);
+    let batch = BATCH;
     let hands = rayon::ThreadPoolBuilder::new().num_threads(cores).build().map_err(|e| e.to_string())?;
-    let enc_threads = if all >= 6 { "3" } else { "2" };
     let size = format!("{}x{}", film.w, film.h);
     let rate = fps.to_string();
     let quality: &[&str] = if set.draft { &["-preset", "ultrafast", "-crf", "20"] } else { &["-preset", "veryfast", "-crf", "16"] };
@@ -168,11 +297,11 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         {
             {
                 let ((a, _), (frames, path)) = (pieces[i], &plan[i]);
-                if path.exists() || plan[..i].iter().any(|p| p.1 == *path) || set.part.is_some_and(|(k, n)| i % n != k - 1) {
+                if there(path) || first.get(path.as_path()) != Some(&i) || set.part.is_some_and(|(k, n)| i % n != k - 1) {
                     return Ok(());
                 }
                 made.fetch_add(1, Ordering::Relaxed);
-                let part = path.with_extension(format!("{i}.part.{saved}"));
+                let part = path.with_extension(format!("{}-{i}.part.{saved}", std::process::id()));
                 let name = part.to_string_lossy().to_string();
                 let mut cisco = match &own {
                     Some(lib) => Some(crate::h264::Part::new(lib, film.w as usize, film.h as usize, film.fps as f32, set.draft)?),
@@ -183,7 +312,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                     None => Some(
                         ffmpeg(&["-f", "rawvideo", "-pix_fmt", input, "-s", &size, "-r", &rate, "-i", "-"])
                             .args(&coding)
-                            .args(["-threads", enc_threads, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", &name])
+                            .args(["-threads", THREADS, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", &name])
                             .stdin(Stdio::piped())
                             .spawn()
                             .map_err(|_| "ffmpeg was not found. Install it to make video files".to_string())?,
@@ -200,10 +329,17 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                             .par_iter()
                             .with_max_len(1)
                             .map(|&(k, n)| {
+                                let t = (a + k) as f64 / fps as f64;
+                                let scene = film.scenes.iter().rposition(|s| t >= s.start - 1e-9).unwrap_or(0);
+                                let _pass = gate.enter(scene);
                                 CANVAS.with_borrow_mut(|c| {
                                     let c = c.get_or_insert_with(|| Canvas::new(film));
                                     let mut rgba = std::mem::take(&mut c.hold);
-                                    c.average_into(film, (a + k) as f64 / fps as f64, n, open, &mut rgba);
+                                    let peak = room::peak(|| c.average_into(film, t, n, open, &mut rgba)).1;
+                                    gate.learn(scene, peak + px * 8);
+                                    if peak > plan_room.room + plan_room.limit / 8 && !heavy.swap(true, Ordering::Relaxed) {
+                                        eprintln!("warning: one frame of scene \"{}\" needs about {} of memory, more than the {} this render may use. It is drawn alone. Fewer or smaller things in that <world> need less", film.scenes[scene].id, amount(plan_room.rest + peak), amount(limit));
+                                    }
                                     let mut image = spare.lock().map_or(vec![], |mut s| s.pop().unwrap_or_default());
                                     if input == "rgba" {
                                         image.clear();
@@ -225,10 +361,11 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                                 c.frame(image)?;
                             }
                             if let Some(pipe) = &mut pipe {
-                                image.chunks(32768).try_for_each(|part| pipe.write_all(part)).map_err(|_| "ffmpeg stopped early".to_string())?;
+                                image.chunks(32768).try_for_each(|part| pipe.write_all(part)).map_err(|_| "ffmpeg stopped early. Is the disk full, or did the machine run out of memory? The finished seconds are kept: run the same command again and it goes on from there".to_string())?;
                             }
                         }
                         drawn.fetch_add(1, Ordering::Relaxed);
+                        crate::beat::more(same);
                     }
                     if let Ok(mut s) = spare.lock() {
                         s.extend(images);
@@ -241,9 +378,19 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                 if let Some(mut e) = enc
                     && !e.wait().map_err(|e| e.to_string())?.success()
                 {
-                    return Err("ffmpeg could not write the video".into());
+                    return Err(format!("ffmpeg could not write the video. Is the disk full, or did the machine run out of memory? {} was free at the start. The finished seconds are kept: run the same command again and it goes on from there", free.map_or("An unknown amount".into(), amount)));
                 }
-                fs::rename(&part, path).map_err(|e| e.to_string())
+                if let Some(why) = crate::clip::changed() {
+                    let _ = fs::remove_file(&part);
+                    return Err(why);
+                }
+                fs::rename(&part, path).map_err(|e| e.to_string())?;
+                let done = told.fetch_add(1, Ordering::Relaxed) + 1;
+                let (todo, tenth) = (pieces.len() - ready, (pieces.len() - ready).div_ceil(10));
+                if far && set.part.is_none() && done % tenth == 0 && done < todo {
+                    eprintln!("{} of {} seconds drawn", ready + done, pieces.len());
+                }
+                Ok(())
             }
         }
     };
@@ -253,6 +400,9 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 if i >= pieces.len() || failed.lock().is_ok_and(|f| f.is_some()) {
                     break;
+                }
+                if set.only.as_ref().is_some_and(|o| !o.contains(&i)) {
+                    continue;
                 }
                 if let Err(e) = one(i) {
                     if let Ok(mut f) = failed.lock() {
@@ -265,32 +415,60 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     if let Some(e) = failed.into_inner().ok().flatten() {
         return Err(e);
     }
-    if set.part.is_some() {
+    if set.part.is_some() || set.only.is_some() {
         return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner() });
     }
+    crate::beat::now(format!("putting {title} together"));
+    CANVAS.take();
+    drop(hands);
+    room::shrink(0, 8 * MB);
+    crate::reuse::shrink(0);
+    let done = Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner() };
+    let ending = out.extension().map_or("mp4".into(), |e| e.to_string_lossy().to_string());
+    let fresh = out.with_file_name(format!(".{}-{}.{ending}", out.file_stem().map_or("film".into(), |s| s.to_string_lossy().to_string()), std::process::id()));
+    let failed = |e: String| {
+        let _ = fs::remove_file(&fresh);
+        format!("could not write {}: {e}", out.display())
+    };
+    let mut used: HashSet<PathBuf> = plan.iter().map(|p| p.1.clone()).collect();
+    let end = |used: &HashSet<PathBuf>| -> Result<(), String> {
+        fs::rename(&fresh, out).map_err(|e| failed(e.to_string()))?;
+        let now = SystemTime::now();
+        used.iter().for_each(|p| {
+            let _ = fs::File::options().append(true).open(p).and_then(|f| f.set_modified(now));
+        });
+        if !HOLD.load(Ordering::Relaxed) {
+            tidy(cache, used, disk(), CALM);
+        }
+        Ok(())
+    };
     if own.is_some() {
-        let parts = plan.iter().map(|p| fs::read(&p.1).map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()?;
-        fs::write(out, crate::h264::mp4(&parts, film.w as u32, film.h as u32, film.fps)?).map_err(|e| format!("could not write {}: {e}", out.display()))?;
+        let mut file = std::io::BufWriter::new(fs::File::create(&fresh).map_err(|e| failed(e.to_string()))?);
+        crate::h264::mp4(plan.len(), &|i| fs::read(&plan[i].1).map_err(|e| e.to_string()), (film.w as u32, film.h as u32, film.fps), &mut file).map_err(&failed)?;
+        drop(file);
+        end(&used)?;
         if !film.cues.is_empty() {
             eprintln!("warning: the film's sound was left out. Mixing sound needs ffmpeg; the picture was written with Cisco's OpenH264 encoder");
         }
-        return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner() });
+        return Ok(done);
     }
     let list = cache.join(format!("list-{}.txt", std::process::id()));
     let names: String = plan.iter().filter_map(|p| p.1.file_name()).map(|n| format!("file '{}'\n", n.to_string_lossy())).collect();
     fs::write(&list, names).map_err(|e| e.to_string())?;
     let sound = if film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, total as f64 / film.fps as f64, cache)?) };
+    used.extend(sound.clone());
     let (list_name, sound_name) = (list.to_string_lossy().to_string(), sound.map(|s| s.to_string_lossy().to_string()));
     let mut join = vec!["-f", "concat", "-safe", "0", "-i", &list_name];
     if let Some(s) = &sound_name {
         join.extend(["-i", s, "-map", "0:v", "-map", "1:a"]);
     }
-    let ok = ffmpeg(&join).args(["-c:v", "copy", "-c:a", if kind == "webm" { "libopus" } else { "copy" }]).args(if kind == "webm" { &["-b:a", "160k"][..] } else { &["-movflags", "+faststart"][..] }).arg(out).status().map_err(|e| e.to_string())?.success();
+    let ok = ffmpeg(&join).args(["-c:v", "copy", "-c:a", if kind == "webm" { "libopus" } else { "copy" }]).args(if kind == "webm" { &["-b:a", "160k"][..] } else { &["-movflags", "+faststart"][..] }).arg(&fresh).status().map_err(|e| e.to_string())?.success();
     let _ = fs::remove_file(&list);
     if !ok {
-        return Err(format!("could not write {}", out.display()));
+        return Err(failed("is the disk full?".into()));
     }
-    Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner() })
+    end(&used)?;
+    Ok(done)
 }
 
 #[cfg(test)]
@@ -302,5 +480,23 @@ mod tests {
             let y = super::yuv(&px, 2, 2);
             assert!([y[0], y[4], y[5]].iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1), "{rgb:?} {y:?}");
         }
+    }
+
+    #[test]
+    fn a_piece_made_with_other_encoder_settings_has_another_name() {
+        use super::*;
+        let film = crate::film::read("<film width=\"64\" height=\"64\" fps=\"30\"><scene duration=\"1s\"><h1>Hi</h1></scene></film>", Path::new("f.html")).unwrap().0;
+        let set = Set { blur: true, draft: false, light: false, part: None, only: None };
+        let (_, made) = plan(&film, Path::new(""), &set, "mp4");
+        let name = |threads: Option<&str>| {
+            let mut h = DefaultHasher::new();
+            let old = (env!("CARGO_PKG_VERSION"), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, "mp4");
+            old.hash(&mut h);
+            threads.iter().for_each(|t| t.hash(&mut h));
+            made[0].0.iter().for_each(|k| k.hash(&mut h));
+            PathBuf::from(format!("{:016x}.mp4", h.finish()))
+        };
+        assert_eq!(made[0].1, name(Some(THREADS)));
+        assert!(made[0].1 != name(None) && made[0].1 != name(Some("2")));
     }
 }

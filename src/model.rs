@@ -258,6 +258,7 @@ fn texture(img: &gltf::image::Data, tint: [f32; 4]) -> Option<Arc<Tex>> {
 pub fn load(dir: &Path, src: &str, play: Option<&str>) -> Result<(Mesh, Option<Rig>), String> {
     let read = |e: gltf::Error| format!("the model \"{src}\" can't be read: {e}");
     let (doc, buffers, images) = if src.to_ascii_lowercase().ends_with(".gltf") && !cfg!(target_arch = "wasm32") {
+        crate::film::TAKEN.with_borrow_mut(|t| t.push(src.to_string()));
         gltf::import(crate::film::inside(dir, src)?).map_err(read)?
     } else {
         gltf::import_slice(crate::film::fetch(dir, src)?).map_err(read)?

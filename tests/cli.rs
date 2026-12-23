@@ -320,7 +320,7 @@ fn an_agent_can_use_it_over_mcp() {
     let out = String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap();
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 30);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 33);
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("off-screen") && lines[2]["result"]["isError"] == false);
     assert!(lines[3]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR"));
     assert!(lines[4]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR") && lines[4]["result"]["content"][0]["text"].as_str().unwrap().contains("2 films"));
@@ -2436,7 +2436,7 @@ fn start_drafts_the_whole_3d_film_of_a_brief() {
 fn the_plugin_and_the_registry_entry_have_the_version_of_the_program() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let read = |f: &str| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(root.join(f)).unwrap()).unwrap();
-    for f in [".claude-plugin/plugin.json", "server.json"] {
+    for f in [".claude-plugin/plugin.json", "server.json", "plugin.json", "gemini-extension.json"] {
         assert_eq!(read(f)["version"], env!("CARGO_PKG_VERSION"), "{f}");
     }
     assert_eq!(read(".claude-plugin/marketplace.json")["plugins"][0]["name"], read(".claude-plugin/plugin.json")["name"]);
@@ -3018,7 +3018,7 @@ fn a_changed_picture_on_a_3d_object_is_seen_in_the_next_render() {
 
 #[test]
 fn the_voice_tools_do_not_take_library_versions_nobody_tried() {
-    for tool in ["tools/voice.py", "tools/hear.py"] {
+    for tool in ["tools/voice.py", "tools/speak.py", "tools/hear.py"] {
         let text = std::fs::read_to_string(tool).unwrap();
         let head = text.split("# ///\nimport").next().unwrap();
         assert!(head.contains("# [tool.uv]\n# exclude-newer = \"20"), "{tool}");
@@ -3059,21 +3059,37 @@ fn brief_counts_a_movement_only_for_the_thing_it_names() {
 
 #[test]
 fn the_guide_comes_in_chapters_and_loses_nothing() {
-    let (core, solid, sound, data, all) = (run(&["guide"]).1, run(&["guide", "3d"]).1, run(&["guide", "sound"]).1, run(&["guide", "data"]).1, run(&["guide", "all"]).1);
-    let (falls, js, marks) = (run(&["guide", "falls"]).1, run(&["guide", "js"]).1, run(&["guide", "marks"]).1);
-    assert!(marks.starts_with("## Marks") && marks.contains("#photo 60%") && !core.contains("#photo 60%"), "{marks}");
+    let whole = |name: &str| {
+        let (mut text, mut next) = (String::new(), name.to_string());
+        for _ in 0..9 {
+            let page = run(&next.split(' ').filter(|w| !w.is_empty()).fold(vec!["guide"], |mut v, w| { v.push(w); v })).1;
+            assert!(page.len() < 18_000, "guide {next} has {} bytes", page.len());
+            text += &page;
+            match page.trim_end().lines().last().unwrap().split_once(" ends here. Next").filter(|l| l.0.starts_with("Part ")) {
+                Some((_, l)) => next = l.split("`postyframes guide ").nth(1).unwrap().split('`').next().unwrap().to_string(),
+                None => return text,
+            }
+        }
+        panic!("guide {name} has no end")
+    };
+    let (core, solid, sound, data, all) = (whole(""), whole("3d"), whole("sound"), whole("data"), run(&["guide", "all"]).1);
+    let (falls, js, marks, far) = (whole("falls"), whole("js"), whole("marks"), whole("machines"));
+    assert!(far.starts_with("## Several machines") && !core.contains("## Several machines"));
+    assert!(marks.starts_with("## Marks") && marks.contains("#photo 60%") && !core.contains("#photo 60%") && run(&["guide", "mark"]).1.starts_with("## Marks"), "{marks}");
     assert!(js.starts_with("## JavaScript\n") && js.contains("## JavaScript libraries") && js.contains("three.js") && !core.contains("three.js") && core.contains("`postyframes guide js`"), "{js}");
     assert!(falls.starts_with("## Things that fall") && !core.contains("## Things that fall"), "{falls}");
-    let parts = [&core, &solid, &falls, &js, &marks, &sound, &data, &run(&["parts"]).1].map(|t| t.as_str()).concat();
+    assert!(data.starts_with("One film, many versions:") && data.contains("## Films that stay true") && data.contains("## Many languages"), "{data}");
+    let parts = [&core, &solid, &falls, &js, &marks, &far, &sound, &data, &run(&["parts"]).1].map(|t| t.as_str()).concat();
     let lost: Vec<&str> = all.lines().filter(|l| l.len() > 3 && !parts.contains(l.trim())).collect();
     assert!(lost.iter().all(|l| all.find(l) > all.find("\n## Parts\n") && all.find(l) < all.find("\n## Scenes\n")), "{lost:#?}");
     assert!(solid.starts_with("## 3D worlds") && solid.contains("<shot") && !solid.contains("## JavaScript") && !core.contains("## JavaScript"), "{solid}");
     let top = &core[..core.find("```html").unwrap()];
-    assert!(["guide 3d", "guide sound", "guide data"].iter().all(|c| top.contains(&format!("`postyframes {c}`"))), "{top}");
+    assert!(["3d", "falls", "marks", "js", "sound", "data", "machines"].iter().all(|c| top.contains(&format!("`postyframes guide {c}`")) && core.trim_end().lines().last().unwrap().contains(&format!("`postyframes guide {c}`"))), "{top}");
     assert!(!core.contains("## 3D worlds") && core.chars().count() < 38_000 && core.chars().count() * 10 < all.chars().count() * 7, "{}", core.chars().count());
-    assert!(run(&["guide", "4d"]).1.contains("postyframes guide 3d"));
+    assert!(core.find("## Good films") < core.find("## Scenes"));
+    assert!(run(&["guide", "4d"]).1.contains("postyframes guide 3d") && run(&["guide", "9"]).0 == 2);
     let skill = include_str!("../skills/postyframes/SKILL.md");
-    for (text, unit) in [(&core, "all of it: about "), (&solid, "a 3D scene, about ")] {
+    for (text, unit) in [(&core, "every part of it: about "), (&solid, "a 3D scene, about ")] {
         let said: f64 = skill.split(unit).nth(1).unwrap().split(' ').next().unwrap().replace(',', "").parse().unwrap();
         let real = text.split_whitespace().count() as f64;
         assert!((said - real).abs() < real * 0.15, "the skill says {said} words, it is {real}");
@@ -3129,7 +3145,7 @@ fn render_ends_with_the_sheet_to_look_at() {
 }
 
 fn mcp(place: &std::path::Path, asks: &[serde_json::Value]) -> Vec<serde_json::Value> {
-    let mut p = Command::new(env!("CARGO_BIN_EXE_postyframes")).current_dir(place).arg("mcp").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut p = Command::new(env!("CARGO_BIN_EXE_postyframes")).current_dir(place).env("PF_ANSWER", "900").arg("mcp").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut pipe = p.stdin.take().unwrap();
     for (i, a) in asks.iter().enumerate() {
         std::io::Write::write_all(&mut pipe, format!("{}\n", serde_json::json!({"jsonrpc": "2.0", "id": i, "method": if a["name"].is_null() { "tools/list" } else { "tools/call" }, "params": a})).as_bytes()).unwrap();
@@ -3196,7 +3212,7 @@ fn texts_over_mcp_name_tools_that_exist() {
     let d = temp("mcp-texts");
     let mut asks = vec![json!({})];
     asks.extend([json!({"name": "voices", "arguments": {}}), json!({"name": "music", "arguments": {}}), json!({"name": "music", "arguments": {"words": ["calm", "piano"]}})]);
-    asks.extend(["", "3d", "sound", "data"].map(|p| json!({"name": "guide", "arguments": {"part": p}})));
+    asks.extend(["", "2", "3d", "3d 2", "falls", "marks", "js", "sound", "data", "machines", "all"].map(|p| json!({"name": "guide", "arguments": {"part": p}})));
     asks.extend(["", "3d"].map(|p| json!({"name": "schema", "arguments": {"part": p}})));
     asks.extend(["style", "scene", "parts", "things", "things 3d", "sets", "icons"].map(|k| json!({"name": "library", "arguments": {"kind": k}})));
     asks.extend([json!({"name": "library", "arguments": {"kind": "things", "name": "jar"}}), json!({"name": "check", "arguments": {"film": "tests/films/broken.html"}}), json!({"name": "look", "arguments": {"films": ["tests/films/lunch.html"]}})]);
@@ -3204,7 +3220,13 @@ fn texts_over_mcp_name_tools_that_exist() {
     let tools = got[0]["tools"].as_array().unwrap().clone();
     let mut calls = 0;
     for (ask, g) in asks.iter().zip(&got).skip(1) {
-        let text = said(g);
+        let mut text = said(g);
+        if ask["arguments"]["part"] == "machines" {
+            for c in ["postyframes serve ", "postyframes part "] {
+                assert!(text.contains(c), "{c}{text}");
+                text = text.replace(c, "");
+            }
+        }
         assert!(!text.contains("postyframes "), "{ask}: {}", &text[text.find("postyframes ").unwrap()..].chars().take(120).collect::<String>());
         if ask["name"] == "schema" {
             serde_json::from_str::<serde_json::Value>(&text).unwrap();
@@ -4179,14 +4201,11 @@ fn without_network_a_voice_names_the_command_that_fetches_it() {
 }
 
 #[test]
-fn voices_that_may_not_be_used_are_refused_with_a_way_out() {
+fn a_voice_that_is_not_there_is_named_with_the_ones_that_are() {
     let d = temp("barred");
     let f = d.join("f.html");
     for (head, voice, want) in [
-        ("", "<voice speaker=\"cosette\">Hello there</voice>", "without earning money"),
-        ("", "<voice speaker=\"jean\">Hello there</voice>", "without earning money"),
-        ("lang=\"pt\"", "<voice speaker=\"rafael\">Bom dia</voice>", "nobody has said where"),
-        ("lang=\"de\"", "<voice speaker=\"juergen\">Guten Tag</voice>", "taken down"),
+        ("lang=\"pt\"", "<voice speaker=\"cosette\">Bom dia</voice>", "pt-woman (pt)"),
         ("lang=\"ur\"", "<voice>Salam</voice>", "no built-in voice for lang=\"ur\""),
         ("", "<voice speaker=\"nobody\">Hello there</voice>", "there is no voice called \"nobody\""),
     ] {
@@ -4195,10 +4214,9 @@ fn voices_that_may_not_be_used_are_refused_with_a_way_out() {
         assert!(code == 1 && text.contains(want), "{want} missing in\n{text}");
     }
     let (_, text) = at_home(&["voices"], &d.join("store"), None);
-    for c in ["estelle", "bill_boerst", "lola", "giovanni", "daan", "af_heart", "CC BY 4.0", "expect an accent"] {
+    for c in ["fr-woman", "de-man", "es-woman", "it-man", "pt-woman", "nl-man", "af_heart", "CC BY 4.0", "nobody's voice"] {
         assert!(text.contains(c), "{c} missing in\n{text}");
     }
-    assert!(!text.contains("cosette") && !text.contains("jean"));
     std::fs::remove_dir_all(d).unwrap();
 }
 
@@ -4239,7 +4257,7 @@ fn every_built_in_voice_is_understood_when_it_is_there() {
     for block in all.split("= ").filter(|b| !b.trim().is_empty()) {
         let mut lines = block.lines();
         let (lang, line) = (lines.next().unwrap(), lines.next().unwrap());
-        if !store.join("voice").join(lang).join("model.safetensors").exists() || !store.join("voice/hearing/tried").exists() {
+        if !store.join("voice/voices/tried").exists() || !store.join("voice/hearing/tried").exists() {
             eprintln!("skipped {lang}: run postyframes fetch voice {lang} to try it");
             continue;
         }
@@ -4253,12 +4271,19 @@ fn every_built_in_voice_is_understood_when_it_is_there() {
 }
 
 #[test]
-fn numbers_in_digits_are_named_for_the_voices_that_misread_them() {
-    let d = temp("digits");
+fn a_price_is_said_in_words_and_shown_in_digits() {
+    let store = std::env::var_os("PF_STORE").map(std::path::PathBuf::from).unwrap_or_default();
+    if !store.join("voice/voices/tried").exists() || !store.join("voice/hearing/tried").exists() {
+        eprintln!("skipped: run postyframes fetch voice de with PF_STORE set to try it");
+        return;
+    }
+    let d = temp("price");
     let f = d.join("f.html");
-    std::fs::write(&f, spoken_film("lang=\"fr\"", "<voice>Seulement 12,50 € pour vous</voice>", "1s")).unwrap();
-    let (code, text) = at_home(&["check", f.to_str().unwrap()], &d.join("store"), None);
-    assert!(code == 1 && text.contains("voice-digits") && text.contains("\"12,50\", \"€\""), "{text}");
+    std::fs::write(&f, spoken_film("lang=\"de\"", "<voice>Nur 49,90 € im Monat, ab 9:30 Uhr.</voice>", "49,90")).unwrap();
+    let (code, text) = at_home(&["check", f.to_str().unwrap()], &store, None);
+    assert!(code < 2 && !text.contains("voice-words") && !text.contains("does not say"), "{text}");
+    let words = std::fs::read_dir(d.join(".postyframes/voice")).unwrap().flatten().map(|f| f.path()).find(|p| p.extension().is_some_and(|e| e == "json")).unwrap();
+    assert!(std::fs::read_to_string(words).unwrap().contains("neunundvierzig"));
     std::fs::remove_dir_all(d).unwrap();
 }
 
@@ -4284,7 +4309,7 @@ fn each_language_gets_its_own_voice_and_the_others_ask_for_a_recording() {
     let args = ["check", f.to_str().unwrap(), "--languages", d.join("words.csv").to_str().unwrap()].map(String::from);
     let (code, text) = at_home(&args.iter().map(String::as_str).collect::<Vec<_>>(), &d.join("store"), None);
     assert!(code == 1 && text.contains("no built-in voice speaks ar: it needs a recording"), "{text}");
-    assert!(text.contains("voice-digits") && text.contains("\"12\"") && !text.contains("voice-language"), "{text}");
+    assert!(!text.contains("voice-digits") && !text.contains("voice-language"), "{text}");
     assert!(!text.contains("not on this computer"), "{text}");
     let one = |lang: &str| at_home(&["render", f.to_str().unwrap(), "--languages", d.join("words.csv").to_str().unwrap(), "--language", lang, "-o", d.join(format!("{lang}.mp4")).to_str().unwrap()], &d.join("store"), None).1;
     assert!(one("nl").contains("postyframes fetch voice nl"), "{}", one("nl"));
@@ -4477,5 +4502,436 @@ fn a_price_in_the_label_of_a_mark_is_kept_true() {
     assert!(text.contains("$12") && text.contains("$15") && text.contains("#cup"), "{text}");
     let (code, text) = run(&["refresh", d.to_str().unwrap(), "-o", d.join("new").to_str().unwrap()]);
     assert!(code == 0 && text.contains("1 new video"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+fn timed_film(scenes: usize) -> String {
+    let body: String = (0..scenes).map(|i| format!("<scene duration=\"2s\"><h1 style=\"animation: rise 1.8s\">Part {i}</h1><svg viewBox=\"0 0 100 100\"><circle cx=\"{{20 + 25*t}}\" cy=\"50\" r=\"9\" fill=\"#fd6\"/></svg></scene>")).collect();
+    format!("<film width=\"320\" height=\"568\" fps=\"30\"><style>film {{ background: #123; color: #fff }}</style>{body}</film>")
+}
+
+fn with(args: &[&str], set: &[(&str, &str)]) -> (i32, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(args).envs(set.iter().copied()).output().unwrap();
+    (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr))
+}
+
+fn pieces(d: &std::path::Path) -> Vec<String> {
+    let mut all: Vec<String> = std::fs::read_dir(d.join(".postyframes")).into_iter().flatten().flatten().map(|f| f.file_name().to_string_lossy().to_string()).filter(|n| n.len() == 20 && n.ends_with(".mp4")).collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn a_stopped_render_goes_on_from_the_finished_seconds() {
+    let d = temp("stopped");
+    let (f, out) = (d.join("f.html"), d.join("o.mp4"));
+    std::fs::write(&f, timed_film(32)).unwrap();
+    let args = ["render", f.to_str().unwrap(), "-o", out.to_str().unwrap(), "--draft"];
+    let mut going = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(args).env("PF_CORES", "1").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    for _ in 0..1200 {
+        if pieces(&d).len() >= 5 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    going.kill().unwrap();
+    going.wait().unwrap();
+    let ready = pieces(&d).len();
+    assert!((5..64).contains(&ready) && !out.exists(), "{ready}");
+    let (code, text) = with(&args, &[]);
+    assert!(code == 0 && text.contains(&format!("{ready} of 64 seconds are already drawn")) && text.contains(&format!("Made {} of 64 pieces", 64 - ready)), "{text}");
+    let hash = |p: &std::path::Path| Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(p).args(["-f", "md5", "-"]).output().unwrap().stdout;
+    let whole = d.join("whole");
+    std::fs::create_dir_all(&whole).unwrap();
+    std::fs::copy(&f, whole.join("f.html")).unwrap();
+    assert_eq!(with(&["render", whole.join("f.html").to_str().unwrap(), "-o", whole.join("o.mp4").to_str().unwrap(), "--draft"], &[]).0, 0);
+    assert_eq!(hash(&out), hash(&whole.join("o.mp4")));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn little_memory_draws_fewer_frames_at_a_time_and_the_same_film() {
+    let d = temp("little");
+    let f = d.join("f.html");
+    std::fs::write(&f, timed_film(2).replace("width=\"320\" height=\"568\"", "width=\"1080\" height=\"1920\"")).unwrap();
+    let make = |name: &str, set: &[(&str, &str)]| {
+        let _ = std::fs::remove_dir_all(d.join(".postyframes"));
+        let (code, text) = with(&["render", f.to_str().unwrap(), "-o", d.join(name).to_str().unwrap(), "--draft"], set);
+        (code, text, std::fs::read(d.join(name)).unwrap_or_default())
+    };
+    let much = make("a.mp4", &[("PF_MEMORY", "6000"), ("PF_CORES", "6")]);
+    let little = make("b.mp4", &[("PF_MEMORY", "450"), ("PF_CORES", "6")]);
+    assert!(much.0 == 0 && !much.1.contains("Memory:"), "{}", much.1);
+    assert!(little.0 == 0 && little.1.contains("Memory: 450 MB may be used") && little.1.contains("of 6 frames are drawn at a time"), "{}", little.1);
+    assert!(!much.2.is_empty() && much.2 == little.2);
+    let none = make("c.mp4", &[("PF_MEMORY", "60")]);
+    assert!(none.0 == 2 && none.1.contains("this film needs about") && none.1.contains("PF_MEMORY allows 60 MB") && none.2.is_empty(), "{}", none.1);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn old_pieces_make_room_and_other_files_stay() {
+    let d = temp("tidy");
+    let f = d.join("f.html");
+    let home = d.join(".postyframes");
+    std::fs::create_dir_all(home.join("voice")).unwrap();
+    std::fs::write(&f, timed_film(1)).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(90_000);
+    let put = |name: &str, when: std::time::SystemTime| {
+        std::fs::write(home.join(name), vec![0u8; 700_000]).unwrap();
+        std::fs::File::options().append(true).open(home.join(name)).unwrap().set_modified(when).unwrap();
+    };
+    for n in ["0123456789abcdef.mp4", "voice/a.wav", "notes.mp4", "0123456789abcdef.77-1.part.mp4"] {
+        put(n, old);
+    }
+    put("1123456789abcdef.mp4", old + std::time::Duration::from_secs(60));
+    put("2123456789abcdef.mp4", std::time::SystemTime::now());
+    let (code, text) = with(&["render", f.to_str().unwrap(), "-o", d.join("o.mp4").to_str().unwrap(), "--draft"], &[("PF_DISK", "1")]);
+    assert_eq!(code, 0, "{text}");
+    let there = |n: &str| home.join(n).exists();
+    assert!(!there("0123456789abcdef.mp4") && !there("0123456789abcdef.77-1.part.mp4") && !there("1123456789abcdef.mp4"));
+    assert!(there("2123456789abcdef.mp4") && there("voice/a.wav") && there("notes.mp4"));
+    assert!(with(&["render", f.to_str().unwrap(), "-o", d.join("o.mp4").to_str().unwrap(), "--draft"], &[]).1.contains("Made 0 of 2 pieces"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn long_footage_is_read_in_windows_with_the_same_pictures() {
+    let d = temp("windows");
+    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=50", "-pix_fmt", "yuv420p"]).arg(d.join("v.mp4")).status().unwrap();
+    assert!(made.success());
+    let still = |name: &str, long: u32, skip: u32, at: &str| {
+        let f = d.join(format!("{name}.html"));
+        std::fs::write(&f, format!("<film width=\"320\" height=\"240\" fps=\"30\"><scene duration=\"{long}s\"><video src=\"v.mp4\" skip=\"{skip}s\" style=\"position: absolute; inset: 0px\"></video></scene></film>")).unwrap();
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "--big", "-o", d.join(format!("{name}.png")).to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        std::fs::read(d.join(format!("{name}.png"))).unwrap()
+    };
+    assert_eq!(still("long", 45, 0, "32.5"), still("short", 5, 30, "2.5"));
+    let windows = std::fs::read_dir(d.join(".postyframes/clips")).unwrap().flatten().map(|c| std::fs::read_dir(c.path()).unwrap().flatten().filter(|f| f.path().is_dir()).count()).max().unwrap();
+    assert!((1..5).contains(&windows), "{windows}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn large_pictures_that_are_dropped_and_read_again_look_the_same() {
+    let d = temp("dropped");
+    let pic = |n: u8| image::RgbImage::from_fn(6000, 4000, |x, y| image::Rgb([(x / 24) as u8, (y / 16) as u8, n * 20]));
+    (0..4).for_each(|n| pic(n).save(d.join(format!("p{n}.jpg"))).unwrap());
+    let scenes: String = (0..4).map(|n| format!("<scene duration=\"1s\"><img src=\"p{n}.jpg\" style=\"position: absolute; left: 0px; top: 0px; width: 300px; animation: zoom 1s\"/><h1>Place {n}</h1></scene>")).collect();
+    let f = d.join("f.html");
+    std::fs::write(&f, format!("<film width=\"320\" height=\"240\" fps=\"30\">{scenes}</film>")).unwrap();
+    let (code, text) = with(&["render", f.to_str().unwrap(), "-o", d.join("a.mp4").to_str().unwrap(), "--draft"], &[("PF_MEMORY", "400")]);
+    assert_eq!(code, 0, "{text}");
+    std::fs::remove_dir_all(d.join(".postyframes")).unwrap();
+    let (code, text) = with(&["render", f.to_str().unwrap(), "-o", d.join("b.mp4").to_str().unwrap(), "--draft"], &[("PF_MEMORY", "6000")]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(std::fs::read(d.join("a.mp4")).unwrap(), std::fs::read(d.join("b.mp4")).unwrap());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_film_comes_out_the_same_every_time_on_any_number_of_cores_and_in_parts() {
+    let d = temp("every-time");
+    let photo = image::RgbImage::from_fn(900, 700, |x, y| image::Rgb([(x * 7 % 256) as u8, (y * 5 % 256) as u8, ((x * y / 40) % 256) as u8]));
+    photo.save(d.join("p.png")).unwrap();
+    let shade = "box-shadow: 0px 14px 40px rgba(10, 20, 40, 0.5)";
+    let live = |k: usize| r##"<p id="nK" style="position: absolute; left: 270px; top: 400px; width: 120px; margin: 0px; font-size: 40px; background: #ffffff; box-shadow: 0px 8px 24px rgba(10, 20, 40, 0.5)">0</p><script>eachFrame(t => { const n = document.querySelector("#nK"); n.textContent = Math.round(t * 40); n.style.left = (270 + t * 60) + "px"; })</script><mark on="#stillK" look="spotlight" at="0.2s"/><mark on="#nK" look="ring" at="0.3s" label="now"/>"##.replace('K', &k.to_string());
+    let scene = |k: usize, enter: &str| format!(
+        r##"<scene id="s{k}" duration="1.2s" {enter} style="padding: 0px; background: {}"><img src="p.png" style="position: absolute; left: 20px; top: 20px; width: 500px; height: 320px; {shade}; animation: near 1.2s linear both"/><div id="still{k}" style="position: absolute; left: 30px; top: 380px; width: 200px; height: 120px; background: #ffffff; border-radius: 16px; {shade}">Still</div><div style="position: absolute; left: 20px; top: 560px; width: 180px; height: 110px; background: #ffd9a0; border-radius: 16px; {shade}; animation: go 1.2s linear both">Fast</div><div style="position: absolute; left: 270px; top: 740px; width: 200px; height: 140px; background: #ffffff; {shade}; animation: turn 1.2s linear both">Turn</div>{}</scene>"##,
+        ["#dfe8f1", "#22303c", "#efe3d4"][k % 3],
+        live(k),
+    );
+    let film = format!(r##"<film width="540" height="960" fps="30"><style>@keyframes near {{ from {{ transform: scale(1) }} to {{ transform: scale(1.07) }} }} @keyframes go {{ from {{ transform: translate(0px, 0px) }} to {{ transform: translate(320px, 41px) }} }} @keyframes turn {{ from {{ transform: perspective(700px) rotateY(-30deg) }} to {{ transform: perspective(700px) rotateY(30deg) }} }}</style>{}{}{}</film>"##, scene(0, ""), scene(1, "enter=\"push 0.4s\""), scene(2, "enter=\"slide 0.4s\""));
+    let make = |name: &str, set: &[(&str, &str)], parts: bool| {
+        let home = d.join(name);
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::copy(d.join("p.png"), home.join("p.png")).unwrap();
+        std::fs::write(home.join("f.html"), &film).unwrap();
+        let (f, o) = (home.join("f.html"), home.join("o.mp4"));
+        let base = ["render", f.to_str().unwrap(), "-o", o.to_str().unwrap()];
+        for p in ["3/3", "1/3", "2/3"].iter().filter(|_| parts) {
+            assert_eq!(with(&[&base[..], &["--part", p]].concat(), set).0, 0);
+        }
+        let (code, text) = with(&base, set);
+        assert_eq!(code, 0, "{text}");
+        let raw = Command::new("ffmpeg").args(["-v", "error", "-i", o.to_str().unwrap(), "-map", "0:v", "-f", "framemd5", "-"]).output().unwrap().stdout;
+        String::from_utf8(raw).unwrap().lines().filter(|l| !l.starts_with('#')).map(|l| l.rsplit(',').next().unwrap().trim().to_string()).collect::<Vec<_>>()
+    };
+    let first = make("one", &[("PF_CORES", "1"), ("PF_LANES", "1")], false);
+    assert_eq!(first.len(), 84);
+    for (name, set, parts) in [("many", &[("PF_CORES", "7"), ("PF_LANES", "3")][..], false), ("again", &[("PF_CORES", "7"), ("PF_LANES", "3")], false), ("small", &[("PF_CORES", "4"), ("PF_MEMORY", "300")], false), ("parts", &[("PF_CORES", "3"), ("PF_LANES", "2")], true)] {
+        let now = make(name, set, parts);
+        let odd: Vec<usize> = (0..first.len().max(now.len())).filter(|i| first.get(*i) != now.get(*i)).collect();
+        assert!(odd.is_empty(), "{name}: frames {odd:?}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+struct Host {
+    program: std::process::Child,
+    pipe: std::process::ChildStdin,
+    lines: std::sync::mpsc::Receiver<serde_json::Value>,
+    n: u64,
+}
+
+impl Host {
+    fn start(command: &str, args: &[&str], place: &std::path::Path, env: &[(&str, &str)]) -> Self {
+        let mut program = Command::new(command).args(args).current_dir(place).envs(env.iter().copied()).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let (pipe, out) = (program.stdin.take().unwrap(), program.stdout.take().unwrap());
+        let (tell, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || std::io::BufRead::lines(std::io::BufReader::new(out)).map_while(Result::ok).for_each(|l| drop(tell.send(serde_json::from_str(&l).unwrap()))));
+        Host { program, pipe, lines, n: 0 }
+    }
+
+    fn send(&mut self, method: &str, params: serde_json::Value) -> u64 {
+        self.n += 1;
+        std::io::Write::write_all(&mut self.pipe, format!("{}\n", serde_json::json!({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params})).as_bytes()).unwrap();
+        self.n
+    }
+
+    fn next(&self) -> serde_json::Value {
+        self.lines.recv_timeout(std::time::Duration::from_secs(600)).unwrap()
+    }
+
+    fn call(&mut self, name: &str, given: serde_json::Value) -> serde_json::Value {
+        let id = self.send("tools/call", serde_json::json!({"name": name, "arguments": given}));
+        let got = self.next();
+        assert_eq!(got["id"], id);
+        got["result"].clone()
+    }
+
+    fn through(&mut self, name: &str, given: serde_json::Value) -> (serde_json::Value, usize) {
+        for n in 1..3000 {
+            let got = self.call(name, given.clone());
+            assert_eq!(got["isError"], false, "{got}");
+            if !said(&got).starts_with("Not finished yet") {
+                return (got, n);
+            }
+        }
+        panic!("{name} never ends")
+    }
+}
+
+const DEEP: &str = r##"<film width="640" height="640" fps="30"><scene duration="2s" style="padding: 0px"><world light="soft" style="position: absolute; inset: 0px"><set name="kitchen"/><thing name="cup" id="cup" turn="0 {t*40} 0"/><shot on="cup" move="orbit" by="60"/></world></scene></film>"##;
+
+#[test]
+fn a_slow_tool_answers_in_time_and_the_same_call_goes_on() {
+    use serde_json::json;
+    let d = temp("in-time");
+    let (f, out) = (d.join("f.html"), d.join("o.mp4"));
+    std::fs::write(&f, DEEP).unwrap();
+    let mut host = Host::start(env!("CARGO_BIN_EXE_postyframes"), &["mcp"], &d, &[("PF_ANSWER", "0.3")]);
+    let ask = json!({"film": f, "out": out, "draft": true});
+    let first = said(&host.call("render", ask.clone()));
+    assert!(first.starts_with("Not finished yet: ") && first.contains("Call render again with exactly the same values") && !out.exists(), "{first}");
+    let id = host.send("ping", json!({}));
+    assert_eq!(host.next()["id"], id);
+    let (done, calls) = host.through("render", ask.clone());
+    assert!(calls > 1 && said(&done).contains("Made 2 of 2 pieces") && out.is_file() && !said(&done).contains("Still working"), "{calls} {done}");
+    let (again, _) = host.through("render", ask.clone());
+    assert!(said(&again).contains("Made 0 of 2 pieces"), "{again}");
+    host.call("render", ask.clone());
+    std::fs::write(&f, DEEP.replace("duration=\"2s\"", "duration=\"1s\"").replace("t*40", "t*90")).unwrap();
+    let (fresh, _) = host.through("render", ask);
+    assert!(said(&fresh).contains("1.0s of film"), "{fresh}");
+    let (seen, _) = host.through("look", json!({"films": [f], "at": [0.2, 0.6]}));
+    assert!(seen["content"].as_array().unwrap().iter().filter(|c| c["type"] == "image").count() == 2 && said(&seen) == "0.2s", "{seen}");
+    drop(host.pipe);
+    assert!(host.program.wait().unwrap().success());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_cancelled_call_stops_and_leaves_what_is_finished() {
+    use serde_json::json;
+    let d = temp("cancelled");
+    let (f, out) = (d.join("f.html"), d.join("o.mp4"));
+    std::fs::write(&f, DEEP.replace("duration=\"2s\"", "duration=\"20s\"")).unwrap();
+    let mut host = Host::start(env!("CARGO_BIN_EXE_postyframes"), &["mcp"], &d, &[]);
+    let id = host.send("tools/call", json!({"name": "render", "arguments": {"film": f, "out": out}}));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    std::io::Write::write_all(&mut host.pipe, format!("{}\n", json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id}})).as_bytes()).unwrap();
+    let id = host.send("ping", json!({}));
+    assert_eq!(host.next()["id"], id);
+    drop(host.pipe);
+    assert!(host.program.wait().unwrap().success() && !out.exists());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_long_answer_is_shortened_with_errors_first_and_kept_whole_in_a_file() {
+    let d = temp("shortened");
+    let f = d.join("f.html");
+    let scenes: String = (0..20).map(|i| format!("<scene id=\"s{i}\" duration=\"2s\" style=\"padding: 0px\"><h1 id=\"t{i}\" style=\"position: absolute; left: 200px; top: 150px; font-size: 60px; white-space: nowrap\">Scene {i} is far too wide</h1>{}</scene>", (0..5).map(|k| format!("<p id=\"p{i}x{k}\" style=\"position: absolute; left: 10px; top: {}px; font-size: 8px; color: #223\">Tiny words {k} that nobody can read in scene {i}</p>", 220 + k * 12)).collect::<String>())).collect();
+    std::fs::write(&f, format!("<film width=\"320\" height=\"320\"><style>film {{ background: #123; color: #fff }}</style>{scenes}</film>")).unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code == 1 && text.len() < 9_000, "{code} {}", text.len());
+    let file = d.join(".postyframes/f-check.txt");
+    let whole = std::fs::read_to_string(&file).unwrap();
+    assert!(whole.len() > 12_000 && text.contains("Shortened to fit one answer. ") && text.contains(file.to_str().unwrap()), "{text}");
+    let place = |t: &str, w: &str| t.lines().enumerate().filter(|l| l.1.starts_with(w)).last().map(|l| l.0);
+    assert!(place(&whole, "error") < whole.lines().position(|l| l.starts_with("warning")), "{whole}");
+    assert!(text.contains("errors, ") && text.contains("Movement: ") && text.starts_with("error "), "{text}");
+    let all = |t: &str| t.lines().filter(|l| l.starts_with("error ")).map(|l| l.split_whitespace().nth(1).unwrap().to_string()).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(all(&text), all(&whole));
+    let json = run(&["check", f.to_str().unwrap(), "--json"]).1;
+    let count = serde_json::from_str::<serde_json::Value>(&json).unwrap()["problems"].as_array().unwrap().len();
+    assert_eq!(count, whole.lines().filter(|l| l.starts_with("error ") || l.starts_with("warning ")).count());
+    let (code, text) = run(&["look", f.to_str().unwrap(), f.to_str().unwrap(), "-o", d.join("l.png").to_str().unwrap()]);
+    assert!(code == 1 && text.len() < 9_000 && text.contains("l.png"), "{code} {}", text.len());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_render_in_a_shell_says_how_far_it_is() {
+    let d = temp("beat");
+    let f = d.join("f.html");
+    std::fs::write(&f, DEEP).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).env("PF_BEAT", "0.1").args(["render", f.to_str().unwrap(), "-o", d.join("o.mp4").to_str().unwrap()]).output().unwrap();
+    let text = String::from_utf8(o.stderr).unwrap();
+    assert!(o.status.success() && text.lines().any(|l| l.starts_with("Still working: drawing ") && l.contains(" of 60 frames")), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn every_plugin_form_starts_the_server() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let read = |f: &str| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(root.join(f)).unwrap()).unwrap();
+    let (plugin, open) = (read("plugin.json"), read("mcp.json"));
+    assert_eq!(plugin["$schema"].as_str().unwrap().replace("plugin.schema", "mcp.schema"), open["$schema"].as_str().unwrap());
+    let known = ["$schema", "name", "displayName", "version", "description", "author", "homepage", "repository", "license", "keywords"];
+    assert!(plugin.as_object().unwrap().keys().all(|k| known.contains(&k.as_str())));
+    let server = &open["mcpServers"]["postyframes"];
+    assert!(server["type"] == "stdio" && !server["args"][1].as_str().unwrap().contains('$'));
+    assert_eq!(read("mcp_config.json")["mcpServers"]["postyframes"]["args"], server["args"]);
+    if cfg!(windows) {
+        return;
+    }
+    let d = temp("plugin-home");
+    let bin = d.join(".postyframes/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_postyframes"), bin.join("postyframes")).unwrap();
+    let home = d.to_string_lossy().to_string();
+    let own = |f: &str, key: &str| read(f)["mcpServers"]["postyframes"]["args"][0].as_str().unwrap().replace("${/}", "/").replace(key, root.to_str().unwrap());
+    let script = [own("gemini-extension.json", "${extensionPath}"), own(".claude-plugin/plugin.json", "${CLAUDE_PLUGIN_ROOT}")];
+    for args in [vec!["-c", server["args"][1].as_str().unwrap()], vec![&script[0]], vec![&script[1]]] {
+        let mut host = Host::start("sh", &args, &d, &[("HOME", &home), ("PF_HOME", "")]);
+        host.send("initialize", serde_json::json!({"protocolVersion": "2025-06-18"}));
+        assert_eq!(host.next()["result"]["serverInfo"]["name"], "postyframes");
+        drop(host.pipe);
+        host.program.wait().unwrap();
+    }
+    let missing = Command::new("sh").args(["-c", server["args"][1].as_str().unwrap()]).env("HOME", d.join("none")).env("PATH", "/bin").output().unwrap();
+    assert!(!missing.status.success() && String::from_utf8_lossy(&missing.stderr).contains("install.sh | sh"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_closed_machine_makes_a_film() {
+    let d = std::fs::canonicalize(temp("closed")).unwrap();
+    let f = d.join("f.html");
+    std::fs::write(&f, FILM).unwrap();
+    let rules = format!("(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath \"{}\") (literal \"/dev/null\"))", d.display());
+    let shut = |args: &[&str]| {
+        let o = Command::new("sandbox-exec").args(["-p", &rules, env!("CARGO_BIN_EXE_postyframes")]).args(args).current_dir(&d).output().unwrap();
+        (o.status.code(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
+    };
+    for args in [vec!["guide"], vec!["check", "f.html"], vec!["facts", "f.html"], vec!["look", "f.html", "-o", "l.png"], vec!["render", "f.html", "-o", "o.mp4", "--draft"]] {
+        let (code, text) = shut(&args);
+        assert_eq!(code, Some(0), "{args:?}: {text}");
+    }
+    let (code, text) = shut(&["codec", "get"]);
+    assert!(code == Some(2) && text.contains("PF_CODEC_DIR") && text.contains("github.com/xhusnain/postyframes#closed-machines"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn the_installer_names_a_folder_it_can_write_to() {
+    let o = Command::new("sh").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh")).env("PF_HOME", "/dev/null/bin").output().unwrap();
+    let text = String::from_utf8_lossy(&o.stderr).to_string();
+    assert!(!o.status.success() && text.contains("/dev/null/bin cannot be written to") && text.contains("PF_HOME="), "{text}");
+}
+
+#[test]
+fn an_edit_or_a_refresh_that_answers_late_happens_once() {
+    use serde_json::json;
+    let (d, film) = faulty("late");
+    let copy = d.join("same/f.html");
+    std::fs::create_dir_all(d.join("same")).unwrap();
+    std::fs::write(&copy, FAULTY).unwrap();
+    assert_eq!(run(&["apply", copy.to_str().unwrap(), "#title move 0 40"]).0, 0);
+    let mut host = Host::start(env!("CARGO_BIN_EXE_postyframes"), &["mcp"], &d, &[("PF_ANSWER", "0.1")]);
+    let (done, _) = host.through("apply", json!({"film": film, "change": "#title move 0 40"}));
+    assert!(said(&done).contains("written: "), "{done}");
+    assert_eq!(std::fs::read_to_string(&film).unwrap(), std::fs::read_to_string(&copy).unwrap());
+    let home = d.join("films");
+    std::fs::create_dir_all(home.join("old")).unwrap();
+    std::fs::write(home.join("facts.json"), r#"{"price": 12}"#).unwrap();
+    for n in ["a", "b"] {
+        std::fs::write(home.join(format!("{n}.html")), format!(r#"<film width="320" height="320"><source name="price" from="facts.json" at="price" as="$0"/><scene duration="1s"><h1 id="{n}">{{{{price}}}} each</h1></scene></film>"#)).unwrap();
+        let (made, _) = host.through("render", json!({"film": home.join(format!("{n}.html")), "out": home.join(format!("old/{n}.mp4")), "draft": true}));
+        assert!(home.join(format!("old/{n}.mp4")).is_file(), "{made}");
+    }
+    let (fine, _) = host.through("stale", json!({"folder": home}));
+    assert!(said(&fine).contains("0 out of date"), "{fine}");
+    std::fs::write(home.join("facts.json"), r#"{"price": 15}"#).unwrap();
+    let (old, _) = host.through("stale", json!({"folder": home}));
+    assert!(said(&old).contains("$15") && said(&old).contains("2 out of date"), "{old}");
+    let (new, _) = host.through("refresh", json!({"folder": home, "out": home.join("new")}));
+    assert!(said(&new).contains("2 new videos made") && home.join("new/a.mp4").is_file() && home.join("new/b.mp4").is_file(), "{new}");
+    let pot = d.join("pot.html");
+    std::fs::write(&pot, NOTED.replace(r#"<path id="kettle""#, r#"<g id="kettle"><path"#).replace("</svg>", "</g></svg>")).unwrap();
+    let (asked, _) = host.through("retell", json!({"film": pot}));
+    let words = said(&asked);
+    assert!(words.contains("1.png") && !words.contains("/1.png") && !words.contains("private1.png") && asked["content"].as_array().unwrap().iter().any(|c| c["type"] == "image"), "{words}");
+    let (seen, _) = host.through("retell", json!({"film": pot, "answers": {"1": "red cooking pot"}}));
+    assert!(said(&seen).contains("seen as red cooking pot") && !said(&seen).contains("answers.json"), "{seen}");
+    drop(host.pipe);
+    host.program.wait().unwrap();
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn every_command_fits_one_answer_or_names_the_file_with_the_rest() {
+    let d = temp("fits");
+    let f = d.join("f.html");
+    let scenes: String = (0..24).map(|i| format!("<scene id=\"s{i}\" duration=\"1s\" style=\"padding: 0px\">{}</scene>", (0..9).map(|k| format!("<p id=\"p{i}x{k}\" style=\"position: absolute; left: {}px; top: {}px; font-size: 9px; color: #223; white-space: nowrap\">Number {i}{k} of many words that run out of the picture</p>", 150 + k * 4, 10 + k * 9)).collect::<String>())).collect();
+    std::fs::write(&f, format!("<film width=\"320\" height=\"320\"><style>film {{ background: #123; color: #fff }}</style>{scenes}</film>")).unwrap();
+    let film = f.to_str().unwrap();
+    std::fs::write(d.join("words.csv"), "key,en,de\nx,One,Eins\n").unwrap();
+    let words = d.join("words.csv");
+    let pack = d.join("f.pack");
+    let o = d.join("o.png");
+    let video = d.join("o.mp4");
+    let asks: Vec<Vec<&str>> = vec![vec!["why", film], vec!["try", film, "#p1x1 font-size 30px", "#p2x2 font-size 30px"], vec!["state", film], vec!["doubts", film, "-o", o.to_str().unwrap()], vec!["check", film, "--languages", words.to_str().unwrap()], vec!["facts", film], vec!["back", film], vec!["voices"], vec!["music"], vec!["things"], vec!["sets"], vec!["parts"], vec!["render", film, "-o", video.to_str().unwrap(), "--draft"], vec!["stale", d.to_str().unwrap()], vec!["pack", film, "-o", pack.to_str().unwrap(), "--draft"], vec!["help"]];
+    for ask in asks {
+        let (_, text) = run(&ask);
+        assert!(text.len() < 18_000, "{ask:?} answers with {} bytes", text.len());
+        if let Some(l) = text.lines().find(|l| l.starts_with("Shortened to fit one answer.")) {
+            let file = l.split(" is in ").nth(1).unwrap();
+            assert!(std::fs::metadata(file).unwrap().len() as usize > text.len() / 2, "{l}");
+        }
+    }
+    for ask in [vec!["why", film, "--json"], vec!["stale", d.to_str().unwrap(), "--json", "--all"], vec!["facts", film, "--json"]] {
+        let text = String::from_utf8(Command::new(env!("CARGO_BIN_EXE_postyframes")).args(&ask).output().unwrap().stdout).unwrap();
+        assert!(serde_json::from_str::<serde_json::Value>(text.trim()).is_ok(), "{ask:?} {}", text.len());
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_film_with_a_voice_that_left_goes_on_with_a_named_one() {
+    let d = temp("voicegone");
+    let f = d.join("f.html");
+    for (old, lang, new) in [("lola", "es", "es-woman"), ("lola", "pt", "pt-woman"), ("giovanni", "it", "it-man"), ("daan", "nl", "nl-man"), ("bill_boerst", "de", "de-man"), ("estelle", "fr", "fr-woman")] {
+        std::fs::write(&f, spoken_film(&format!("lang=\"{lang}\""), &format!("<voice speaker=\"{old}\">Radio</voice>"), "1s")).unwrap();
+        let (_, text) = at_home(&["check", f.to_str().unwrap()], &d.join("store"), None);
+        assert!(text.contains("voice-gone") && text.contains(&format!("speaker=\"{new}\"")) && !text.contains("there is no voice called"), "{old} {text}");
+    }
+    let (_, text) = at_home(&["voices"], &d.join("store"), None);
+    assert!(["lola", "giovanni", "daan", "bill_boerst", "estelle"].iter().all(|n| !text.contains(n)), "{text}");
     std::fs::remove_dir_all(d).unwrap();
 }

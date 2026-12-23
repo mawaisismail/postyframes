@@ -1,9 +1,12 @@
 use crate::draw::{Op, Shape2, Shot};
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, HashSet, VecDeque},
     hash::{DefaultHasher, Hash, Hasher},
     ops::Range,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 use vello_cpu::{
     Pixmap, RenderContext, Resources,
@@ -47,7 +50,7 @@ fn stretch(m: &Affine) -> f64 {
 fn drawn(s: &Shape2, m: &Affine) -> Rect {
     let r = match s {
         Shape2::Path(p) | Shape2::Even(p) | Shape2::Image(_, _, p, _) | Shape2::Clip(_, _, _, p, _) => p.bounding_box(),
-        Shape2::Shadow(r, _, b) => r.abs().inflate(*b as f64 * 2.6 + 1.0, *b as f64 * 2.6 + 1.0),
+        Shape2::Shadow(r, _, b, _) => r.abs().inflate(*b as f64 * 2.6 + 1.0, *b as f64 * 2.6 + 1.0),
         Shape2::Line(p, w, _) => p.bounding_box().inflate(w * 2.5, w * 2.5),
         Shape2::Pen(p, s) => p.bounding_box().inflate(s.width * s.miter_limit.max(2.0), s.width * s.miter_limit.max(2.0)),
         Shape2::Glyphs(g) => {
@@ -338,9 +341,13 @@ pub fn depth(ops: &[Op]) -> i32 {
 }
 
 pub fn level(a: &[Op], b: &[Op]) -> usize {
+    level_by(a, b, |o| o.look(true))
+}
+
+fn level_by(a: &[Op], b: &[Op], look: impl Fn(&Op) -> u64) -> usize {
     let (mut depth, mut end) = (0, 0);
     for (i, (p, q)) in a.iter().zip(b).enumerate() {
-        if p.look(true) != q.look(true) {
+        if look(p) != look(q) {
             break;
         }
         depth += deep(p);
@@ -353,7 +360,8 @@ pub fn level(a: &[Op], b: &[Op]) -> usize {
 
 pub fn steady(ops: &[Op], next: &[Op], w: u16, h: u16) -> Option<(usize, u64)> {
     let full = Rect::new(0.0, 0.0, w as f64, h as f64);
-    let end = level(ops, next);
+    let one = |o: &Op| crate::draw::same_picture(std::slice::from_ref(o), true, (w, h));
+    let end = level_by(ops, next, one);
     let marks = marks(ops, full)?;
     let work: f64 = ops[..end]
         .iter()
@@ -372,10 +380,7 @@ pub fn steady(ops: &[Op], next: &[Op], w: u16, h: u16) -> Option<(usize, u64)> {
     if work < full.area() * 0.8 {
         return None;
     }
-    let mut h = DefaultHasher::new();
-    (w, end).hash(&mut h);
-    ops[..end].iter().for_each(|o| o.look(true).hash(&mut h));
-    Some((end, h.finish()))
+    Some((end, crate::draw::same_picture(&ops[..end], true, (w, h))))
 }
 
 pub struct Sheet {
@@ -461,14 +466,16 @@ impl Sheet {
             return (self.flat.clone(), whole - self.pad);
         }
         if self.now.as_ref().is_none_or(|n| n.0 != part) {
-            self.now = Some((part, Arc::new(nudge(&self.flat, part))));
+            let old = self.now.take().and_then(|n| Arc::into_inner(n.1)).unwrap_or_else(|| Pixmap::new(self.flat.width(), self.flat.height()));
+            self.now = Some((part, Arc::new(nudge(&self.flat, old, part))));
         }
         (self.now.as_ref().map_or(&self.flat, |n| &n.1).clone(), whole - self.pad)
     }
 }
 
-fn nudge(src: &Pixmap, (x, y): (u8, u8)) -> Pixmap {
-    let mut out = src.clone();
+fn nudge(src: &Pixmap, mut out: Pixmap, (x, y): (u8, u8)) -> Pixmap {
+    out.data_as_u8_slice_mut().copy_from_slice(src.data_as_u8_slice());
+    out.set_may_have_transparency(src.may_have_transparency());
     let line = src.width() as usize * 4;
     let blend = |o: &mut [u8], a: &[u8], b: &[u8], k: u16| o.iter_mut().zip(a).zip(b).for_each(|((o, a), b)| *o = ((*a as u16 * k + *b as u16 * (8 - k) + 4) >> 3) as u8);
     if x > 0 {
@@ -477,10 +484,10 @@ fn nudge(src: &Pixmap, (x, y): (u8, u8)) -> Pixmap {
         }
     }
     if y > 0 {
-        let from = if x > 0 { out.clone() } else { src.clone() };
-        let from = from.data_as_u8_slice();
-        for (i, o) in out.data_as_u8_slice_mut().chunks_exact_mut(line).enumerate().skip(1) {
-            blend(o, &from[(i - 1) * line..i * line], &from[i * line..(i + 1) * line], y as u16);
+        let all = out.data_as_u8_slice_mut();
+        for i in (1..src.height() as usize).rev() {
+            let (above, row) = all[(i - 1) * line..(i + 1) * line].split_at_mut(line);
+            row.iter_mut().zip(above).for_each(|(o, a)| *o = ((*a as u16 * y as u16 + *o as u16 * (8 - y as u16) + 4) >> 3) as u8);
         }
     }
     out
@@ -488,7 +495,39 @@ fn nudge(src: &Pixmap, (x, y): (u8, u8)) -> Pixmap {
 
 type Kept = VecDeque<(u64, [u16; 4], Arc<Pixmap>)>;
 static SCALED: Mutex<Kept> = Mutex::new(VecDeque::new());
-const ROOM: usize = 48 << 20;
+static ROOM: AtomicUsize = AtomicUsize::new(48 << 20);
+
+pub fn room() -> usize {
+    ROOM.load(Ordering::Relaxed)
+}
+
+pub fn held() -> usize {
+    let scaled = SCALED.lock().map_or(0, |l| l.iter().map(|x| x.2.data().len() * 4).sum::<usize>());
+    let bases = BASES.lock().map_or(0, |l| l.iter().map(|x| x.1.data().len() * 4).sum::<usize>());
+    scaled + bases + crate::draw::flats()
+}
+
+pub fn shrink(bytes: usize) {
+    ROOM.store(bytes, Ordering::Relaxed);
+    if let Ok(mut l) = SCALED.lock() {
+        trim(&mut l);
+    }
+    if bytes == 0 && let Ok(mut l) = BASES.lock() {
+        l.clear();
+    }
+}
+
+#[cfg(test)]
+pub fn forget() {
+    SCALED.lock().unwrap().clear();
+    BASES.lock().unwrap().clear();
+}
+
+fn trim(l: &mut Kept) {
+    while l.len() > 1 && l.iter().map(|x| x.2.data().len() * 4).sum::<usize>() > room() {
+        l.pop_front();
+    }
+}
 
 pub fn scaled(src: &Pixmap, look: (u64, usize), m: &Affine, seen: Rect) -> Option<(Arc<Pixmap>, Point)> {
     let c = m.as_coeffs();
@@ -507,7 +546,30 @@ pub fn scaled(src: &Pixmap, look: (u64, usize), m: &Affine, seen: Rect) -> Optio
     Some((made, Point::new(at[0] as f64, at[1] as f64)))
 }
 
-static ONCE: Mutex<VecDeque<u64>> = Mutex::new(VecDeque::new());
+fn shape(op: &Op) -> Option<u64> {
+    let Op::Draw(Shape2::Shadow(r, round, blur, _), crate::draw::Paint::Solid(c), m, a) = op else { return None };
+    let mut h = DefaultHasher::new();
+    let k = m.as_coeffs();
+    ([r.x0, r.y0, r.x1, r.y1].map(f64::to_bits), [*round, *blur, *a].map(f32::to_bits), c.components.map(f32::to_bits), [k[0], k[1], k[2], k[3]].map(whole)).hash(&mut h);
+    Some(h.finish())
+}
+
+pub fn calm(shots: &mut [Shot], next: Option<&Shot>) {
+    let mut seen: HashMap<u64, usize> = HashMap::new();
+    for s in shots.iter().chain(next) {
+        s.ops.iter().filter_map(shape).collect::<HashSet<u64>>().into_iter().for_each(|k| *seen.entry(k).or_default() += 1);
+    }
+    for op in shots.iter_mut().flat_map(|s| &mut s.ops) {
+        let twice = shape(op).is_some_and(|k| seen.get(&k).is_some_and(|n| *n > 1));
+        if let Op::Draw(Shape2::Shadow(_, _, _, calm), ..) = op {
+            *calm = twice;
+        }
+    }
+}
+
+fn whole(v: f64) -> i64 {
+    (v * 65536.0).round() as i64
+}
 
 pub fn shade(r: &Rect, round: f32, blur: f32, color: AlphaColor<Srgb>, m: &Affine, full: Rect) -> Option<(Arc<Pixmap>, Point)> {
     let c = m.as_coeffs();
@@ -523,22 +585,13 @@ pub fn shade(r: &Rect, round: f32, blur: f32, color: AlphaColor<Srgb>, m: &Affin
     let from = Point::new((area.x0 + snap.x).floor(), (area.y0 + snap.y).floor());
     let to = Point::new((area.x1 + snap.x).ceil(), (area.y1 + snap.y).ceil());
     let own = Affine::translate(-from.to_vec2()) * m;
-    let bits = own.as_coeffs().map(|v| ((v * 65536.0).round() as i64).to_string());
+    let bits = own.as_coeffs().map(whole);
+    let own = Affine::new(bits.map(|v| v as f64 / 65536.0));
     let mut h = DefaultHasher::new();
     ("shade", bits, [r.x0, r.y0, r.x1, r.y1].map(f64::to_bits), [round, blur].map(f32::to_bits), color.components.map(f32::to_bits)).hash(&mut h);
     let key = h.finish();
     if let Some(x) = SCALED.lock().ok()?.iter().find(|x| x.0 == key) {
         return Some((x.2.clone(), from));
-    }
-    {
-        let mut l = ONCE.lock().ok()?;
-        if !l.contains(&key) {
-            l.push_back(key);
-            if l.len() > 256 {
-                l.pop_front();
-            }
-            return None;
-        }
     }
     let (w, h) = ((to.x - from.x) as u16, (to.y - from.y) as u16);
     let mut cx = RenderContext::new(w, h);
@@ -556,9 +609,7 @@ pub fn shade(r: &Rect, round: f32, blur: f32, color: AlphaColor<Srgb>, m: &Affin
 fn keep(key: u64, at: [u16; 4], made: Arc<Pixmap>) {
     if let Ok(mut l) = SCALED.lock() {
         l.push_back((key, at, made));
-        while l.len() > 1 && l.iter().map(|x| x.2.data().len() * 4).sum::<usize>() > ROOM {
-            l.pop_front();
-        }
+        trim(&mut l);
     }
 }
 

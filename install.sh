@@ -2,6 +2,7 @@
 set -eu
 
 repo="https://github.com/xhusnain/postyframes"
+help="What to allow in Codex, Copilot, Cursor and Antigravity: $repo#closed-machines"
 work=""
 fresh=""
 
@@ -64,7 +65,11 @@ main() {
     fail "HOME is not set. Name a folder with PF_HOME"
   fi
 
-  latest=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$repo/releases/latest") || fail "the latest release could not be found at $repo/releases"
+  near=$folder
+  while [ ! -e "$near" ]; do near=$(dirname "$near"); done
+  { [ -d "$near" ] && [ -w "$near" ]; } || fail "the folder $folder cannot be written to. Name one that can be, for example in your project: PF_HOME=\"$PWD/.postyframes/bin\" sh install.sh, or with the one-line install: ... | PF_HOME=\"$PWD/.postyframes/bin\" sh. Then start the program with its full path"
+
+  latest=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$repo/releases/latest") || fail "$repo/releases cannot be reached. A closed network has to allow github.com and *.githubusercontent.com for this install. $help"
   version=${latest##*/}
   case "$version" in
     v[0-9]*) ;;
@@ -77,7 +82,7 @@ main() {
   trap 'exit 1' HUP INT TERM
   work=$(mktemp -d)
   say "PostyFrames $version for $name"
-  curl -fsSL -o "$work/$file" "$link" || fail "the download failed: $link"
+  curl -fsSL -o "$work/$file" "$link" || fail "the download failed: $link. The file lies on *.githubusercontent.com: a closed network has to allow that name too. $help"
 
   status=$(curl -sSL -o "$work/sum" -w '%{http_code}' "$link.sha256") || fail "the checksum could not be downloaded: $link.sha256"
   case "$status" in

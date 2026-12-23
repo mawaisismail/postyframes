@@ -1,0 +1,21 @@
+services:
+  render:
+    build: ..
+    image: postyframes
+    command: ["serve", "--listen", "0.0.0.0:7500", "--folder", "/work/films"]
+    environment:
+      PF_TOKEN: ${PF_TOKEN:?make one with openssl rand -hex 32}
+    ports:
+      - "${PF_ADDRESS:-127.0.0.1}:7500:7500"
+    tmpfs:
+      - /work:size=6g,uid=1000,mode=700
+      - /tmp:size=1g,mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "postyframes", "machines", "127.0.0.1:7500"]
+      interval: 30s
+      timeout: 10s

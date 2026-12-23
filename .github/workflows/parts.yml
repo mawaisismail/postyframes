@@ -3,53 +3,96 @@ on:
   workflow_dispatch:
     inputs:
       film:
-        description: The film to render
-        default: styles/bright.html
+        description: The film to render, a path in this repository
+        required: true
+      parts:
+        description: How many machines, 1 to 20
+        default: "4"
       version:
-        description: The PostyFrames release to use
-        default: v0.3.0
+        description: The PostyFrames release, like v0.9.24
+        default: latest
 permissions:
   contents: read
 env:
   FILM: ${{ inputs.film }}
+  PARTS: ${{ inputs.parts }}
   VERSION: ${{ inputs.version }}
   GH_TOKEN: ${{ github.token }}
 jobs:
-  draw:
-    strategy:
-      matrix:
-        part: [1, 2, 3]
-    runs-on: ubuntu-latest
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+      count: ${{ steps.list.outputs.count }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: gh release download "$VERSION" -R "$GITHUB_REPOSITORY" -p '*linux-x64*' && tar xzf postyframes-*-linux-x64.tar.gz
-      - run: ./postyframes render "$FILM" -o film.mp4 --part ${{ matrix.part }}/3
-      - run: mkdir pieces && cp "$(dirname "$FILM")"/.postyframes/* pieces/
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libfontconfig1
+      - name: Get PostyFrames
+        run: |
+          mkdir tool && cd tool
+          if [ "$VERSION" = latest ]; then set --; else set -- "$VERSION"; fi
+          gh release download "$@" -R xhusnain/postyframes -p '*linux-x64.tar.gz*'
+          sha256sum -c ./*.sha256
+          tar xzf ./*linux-x64.tar.gz
+      - run: tool/postyframes pack "$FILM" -o film.pack
+      - id: list
+        run: |
+          case "$PARTS" in ''|*[!0-9]*) echo "parts must be a number from 1 to 20"; exit 1;; esac
+          [ "$PARTS" -ge 1 ] && [ "$PARTS" -le 20 ]
+          echo "list=[$(seq -s, 1 "$PARTS")]" >> "$GITHUB_OUTPUT"
+          echo "count=$PARTS" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: pieces-${{ matrix.part }}
-          path: pieces
-  join:
-    needs: draw
-    runs-on: ubuntu-latest
+          name: pack
+          path: |
+            film.pack
+            tool/postyframes
+          retention-days: 1
+  part:
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.pack.outputs.list) }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: gh release download "$VERSION" -R "$GITHUB_REPOSITORY" -p '*linux-x64*' && tar xzf postyframes-*-linux-x64.tar.gz
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libfontconfig1
       - uses: actions/download-artifact@v4
         with:
-          pattern: pieces-*
-          path: pieces
+          name: pack
+      - run: chmod +x tool/postyframes && tool/postyframes part film.pack --part "${{ matrix.part }}/${{ needs.pack.outputs.count }}" -o "${{ matrix.part }}.part"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-${{ matrix.part }}
+          path: ${{ matrix.part }}.part
+          retention-days: 1
+          overwrite: true
+  join:
+    needs: [pack, part]
+    if: ${{ !cancelled() && needs.pack.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libfontconfig1
+      - uses: actions/download-artifact@v4
+        with:
+          name: pack
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: part-*
+          path: parts
           merge-multiple: true
-      - run: mkdir -p "$(dirname "$FILM")/.postyframes" && cp pieces/* "$(dirname "$FILM")/.postyframes/"
-      - run: ./postyframes render "$FILM" -o film.mp4 | tee join.txt
-      - run: grep -q 'drew 0 of' join.txt
+      - run: |
+          shopt -s nullglob
+          chmod +x tool/postyframes && tool/postyframes join film.pack parts/*.part --fill -o film.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: film
           path: film.mp4
+          compression-level: 0

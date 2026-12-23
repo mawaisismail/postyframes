@@ -1,0 +1,453 @@
+use std::{
+    any::Any,
+    alloc::{GlobalAlloc, Layout, System},
+    cell::{Cell, UnsafeCell},
+    collections::HashMap,
+    sync::{
+        Arc, Condvar, Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering},
+    },
+};
+
+pub const MB: usize = 1 << 20;
+const STEP: isize = 256 * 1024;
+
+static LIVE: AtomicIsize = AtomicIsize::new(0);
+
+thread_local! {
+    static OWN: Cell<isize> = const { Cell::new(0) };
+    static HERE: Cell<isize> = const { Cell::new(0) };
+    static TOP: Cell<isize> = const { Cell::new(0) };
+}
+
+pub struct Counted;
+
+fn count(n: isize) {
+    let _ = OWN.try_with(|own| {
+        let v = own.get() + n;
+        if v.abs() >= STEP {
+            LIVE.fetch_add(v, Ordering::Relaxed);
+            own.set(0);
+        } else {
+            own.set(v);
+        }
+    });
+    let _ = HERE.try_with(|here| {
+        let v = here.get() + n;
+        here.set(v);
+        let _ = TOP.try_with(|top| top.set(top.get().max(v)));
+    });
+}
+
+const BIG: usize = 256 * 1024;
+const PAGE: usize = 16 * 1024;
+static KEPT: AtomicUsize = AtomicUsize::new(64 * MB);
+
+fn class(n: usize) -> usize {
+    let step = (n.next_power_of_two() / 8).max(PAGE);
+    n.div_ceil(step) * step
+}
+
+struct Shelf {
+    busy: AtomicBool,
+    slots: UnsafeCell<([(usize, usize); 96], usize)>,
+}
+
+unsafe impl Sync for Shelf {}
+
+static SHELF: Shelf = Shelf { busy: AtomicBool::new(false), slots: UnsafeCell::new(([(0, 0); 96], 0)) };
+
+impl Shelf {
+    fn hold<T>(&self, work: impl FnOnce(&mut [(usize, usize); 96], &mut usize) -> T) -> T {
+        while self.busy.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            std::hint::spin_loop();
+        }
+        let (slots, sum) = unsafe { &mut *self.slots.get() };
+        let out = work(slots, sum);
+        self.busy.store(false, Ordering::Release);
+        out
+    }
+
+    fn take(&self, size: usize) -> Option<usize> {
+        self.hold(|slots, sum| {
+            let i = slots.iter().position(|s| s.1 == size)?;
+            let at = slots[i].0;
+            slots.copy_within(i + 1.., i);
+            slots[95] = (0, 0);
+            *sum -= size;
+            Some(at)
+        })
+    }
+
+    fn put(&self, at: usize, size: usize) {
+        let mut gone = [(0usize, 0usize); 97];
+        let most = KEPT.load(Ordering::Relaxed);
+        self.hold(|slots, sum| {
+            let mut n = 0;
+            while *sum + size > most && slots[0].1 > 0 || slots[95].1 > 0 {
+                gone[n] = slots[0];
+                n += 1;
+                *sum -= slots[0].1;
+                slots.copy_within(1.., 0);
+                slots[95] = (0, 0);
+            }
+            if size > most {
+                gone[n] = (at, size);
+                return;
+            }
+            let free = slots.iter().position(|s| s.1 == 0).unwrap_or(95);
+            slots[free] = (at, size);
+            *sum += size;
+        });
+        gone.iter().take_while(|g| g.1 > 0).for_each(|g| unsafe { pages::give(g.0 as *mut u8, g.1) });
+    }
+}
+
+#[cfg(unix)]
+mod pages {
+    pub unsafe fn get(size: usize) -> *mut u8 {
+        let p = unsafe { libc::mmap(std::ptr::null_mut(), size, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0) };
+        if p == libc::MAP_FAILED { std::ptr::null_mut() } else { p as *mut u8 }
+    }
+
+    pub unsafe fn give(p: *mut u8, size: usize) {
+        unsafe { libc::munmap(p as *mut libc::c_void, size) };
+    }
+}
+
+#[cfg(windows)]
+mod pages {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn VirtualAlloc(at: *mut u8, size: usize, kind: u32, guard: u32) -> *mut u8;
+        fn VirtualFree(at: *mut u8, size: usize, kind: u32) -> i32;
+    }
+
+    pub unsafe fn get(size: usize) -> *mut u8 {
+        unsafe { VirtualAlloc(std::ptr::null_mut(), size, 0x3000, 0x04) }
+    }
+
+    pub unsafe fn give(p: *mut u8, _: usize) {
+        unsafe { VirtualFree(p, 0, 0x8000) };
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+mod pages {
+    pub unsafe fn get(_: usize) -> *mut u8 {
+        std::ptr::null_mut()
+    }
+
+    pub unsafe fn give(_: *mut u8, _: usize) {}
+}
+
+fn big(l: &Layout) -> bool {
+    l.size() >= BIG && l.align() <= 4096
+}
+
+unsafe impl GlobalAlloc for Counted {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        let p = match big(&l) {
+            true => SHELF.take(class(l.size())).map_or_else(|| unsafe { pages::get(class(l.size())) }, |p| p as *mut u8),
+            false => unsafe { System.alloc(l) },
+        };
+        if !p.is_null() {
+            count(l.size() as isize);
+        }
+        p
+    }
+
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        let p = match big(&l) {
+            true => match SHELF.take(class(l.size())) {
+                Some(p) => {
+                    unsafe { std::ptr::write_bytes(p as *mut u8, 0, l.size()) };
+                    p as *mut u8
+                }
+                None => unsafe { pages::get(class(l.size())) },
+            },
+            false => unsafe { System.alloc_zeroed(l) },
+        };
+        if !p.is_null() {
+            count(l.size() as isize);
+        }
+        p
+    }
+
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        match big(&l) {
+            true => SHELF.put(p as usize, class(l.size())),
+            false => unsafe { System.dealloc(p, l) },
+        }
+        count(-(l.size() as isize));
+    }
+
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, size: usize) -> *mut u8 {
+        let Ok(to) = Layout::from_size_align(size, l.align()) else { return std::ptr::null_mut() };
+        let q = match (big(&l), big(&to)) {
+            (false, false) => unsafe { System.realloc(p, l, size) },
+            (true, true) if class(l.size()) == class(size) => p,
+            _ => {
+                let q = unsafe { self.alloc(to) };
+                if !q.is_null() {
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(p, q, l.size().min(size));
+                        self.dealloc(p, l);
+                    }
+                }
+                return q;
+            }
+        };
+        if !q.is_null() {
+            count(size as isize - l.size() as isize);
+        }
+        q
+    }
+}
+
+pub fn used() -> usize {
+    LIVE.load(Ordering::Relaxed).max(0) as usize
+}
+
+pub fn peak<T>(work: impl FnOnce() -> T) -> (T, usize) {
+    let before = HERE.get();
+    TOP.set(before);
+    let out = work();
+    (out, (TOP.get() - before).max(0) as usize)
+}
+
+type Slot = Arc<OnceLock<Arc<dyn Any + Send + Sync>>>;
+
+struct Store {
+    held: Vec<(u64, usize, Slot)>,
+    most: usize,
+}
+
+static STORE: Mutex<Store> = Mutex::new(Store { held: Vec::new(), most: 144 * MB });
+
+pub fn keep<T: Send + Sync + 'static>(key: u64, make: impl FnOnce() -> (Arc<T>, usize)) -> Arc<T> {
+    let slot = {
+        let mut s = STORE.lock().unwrap_or_else(|e| e.into_inner());
+        let found = match s.held.iter().position(|h| h.0 == key) {
+            Some(i) => s.held.remove(i),
+            None => (key, 0, Slot::default()),
+        };
+        let slot = found.2.clone();
+        s.held.push(found);
+        slot
+    };
+    let mut fresh = None;
+    let got = slot.get_or_init(|| {
+        let (made, size) = make();
+        fresh = Some(size);
+        made
+    }).clone();
+    if let Some(size) = fresh {
+        let mut s = STORE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(h) = s.held.iter_mut().find(|h| h.0 == key) {
+            h.1 = size;
+        }
+        trim(&mut s, Some(key));
+    }
+    got.downcast::<T>().unwrap_or_else(|_| unreachable!("two things share one key"))
+}
+
+pub fn take<T: Send + Sync + 'static>(key: u64) -> Option<Arc<T>> {
+    let slot = {
+        let mut s = STORE.lock().unwrap_or_else(|e| e.into_inner());
+        let i = s.held.iter().position(|h| h.0 == key)?;
+        s.held.remove(i).2
+    };
+    Arc::into_inner(slot)?.into_inner()?.downcast::<T>().ok()
+}
+
+fn trim(s: &mut Store, but: Option<u64>) {
+    let mut sum: usize = s.held.iter().map(|h| h.1).sum();
+    while sum > s.most {
+        let Some(i) = s.held.iter().position(|h| h.1 > 0 && Some(h.0) != but) else { break };
+        sum -= s.held.remove(i).1;
+    }
+}
+
+pub fn shrink(store: usize, shelf: usize) {
+    KEPT.store(shelf, Ordering::Relaxed);
+    let mut s = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    s.most = store;
+    trim(&mut s, None);
+}
+
+pub fn stored() -> usize {
+    STORE.lock().map_or(0, |s| s.held.iter().map(|h| h.1).sum())
+}
+
+#[cfg(any(test, not(windows)))]
+fn number(text: &str, name: &str) -> Option<usize> {
+    let line = text.lines().find(|l| l.trim_start().starts_with(name))?;
+    line[line.find(name)? + name.len()..].split(|c: char| !c.is_ascii_digit()).find(|w| !w.is_empty())?.parse().ok()
+}
+
+#[cfg(any(test, not(any(windows, target_os = "macos"))))]
+fn meminfo(text: &str) -> Option<usize> {
+    number(text, "MemAvailable:").map(|k| k * 1024)
+}
+
+#[cfg(any(test, not(any(windows, target_os = "macos"))))]
+fn fence(most: &str, now: &str, stat: &str) -> Option<usize> {
+    let most = most.trim().parse::<u64>().ok().filter(|m| *m < 1 << 50)? as usize;
+    let now: usize = now.trim().parse().ok()?;
+    Some(most.saturating_sub(now.saturating_sub(number(stat, "inactive_file ").unwrap_or(0))))
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn vm(text: &str) -> Option<usize> {
+    let page = number(&text[text.find("page size of")?..], "page size of")?;
+    let get = |n: &str| number(text, n).unwrap_or(0);
+    Some((get("Pages free:") + get("Pages inactive:") + get("Pages speculative:")) * page)
+}
+
+#[cfg(target_os = "macos")]
+pub fn free() -> Option<usize> {
+    let out = std::process::Command::new("/usr/bin/vm_stat").output().ok()?;
+    vm(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(windows)]
+pub fn free() -> Option<usize> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(to: *mut u64) -> i32;
+    }
+    let mut to = [0u64; 8];
+    to[0] = 64;
+    (unsafe { GlobalMemoryStatusEx(to.as_mut_ptr()) } != 0).then_some(to[2] as usize)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn free() -> Option<usize> {
+    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
+    let machine = meminfo(&read("/proc/meminfo"));
+    let own = read("/proc/self/cgroup");
+    let new = own.lines().find_map(|l| l.strip_prefix("0::")).unwrap_or("/").trim_end_matches('/').to_string();
+    let old = own.lines().find_map(|l| l.split_once(":memory:")).map_or("", |l| l.1).trim_end_matches('/').to_string();
+    let mut least = machine;
+    for (root, path, most, now) in [("/sys/fs/cgroup", new, "memory.max", "memory.current"), ("/sys/fs/cgroup/memory", old, "memory.limit_in_bytes", "memory.usage_in_bytes")] {
+        let mut at = path.as_str();
+        loop {
+            let dir = format!("{root}{at}");
+            let stat = read(&format!("{dir}/memory.stat"));
+            least = [least, fence(&read(&format!("{dir}/{most}")), &read(&format!("{dir}/{now}")), &stat)].into_iter().flatten().min();
+            let Some(i) = at.rfind('/') else { break };
+            at = &at[..i];
+        }
+    }
+    least
+}
+
+pub fn asked() -> Option<usize> {
+    std::env::var("PF_MEMORY").ok()?.trim().parse::<usize>().ok().filter(|m| *m > 0).map(|m| m * MB)
+}
+
+pub fn cores(all: usize) -> usize {
+    std::env::var("PF_CORES").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(all)
+}
+
+struct Inside {
+    taken: usize,
+    count: usize,
+    known: HashMap<usize, usize>,
+}
+
+pub struct Gate {
+    room: usize,
+    guess: usize,
+    state: Mutex<Inside>,
+    left: Condvar,
+}
+
+thread_local! {
+    static INSIDE: Cell<usize> = const { Cell::new(0) };
+}
+
+pub struct Pass<'a> {
+    gate: &'a Gate,
+    size: usize,
+}
+
+impl Gate {
+    pub fn new(room: usize, guess: usize) -> Gate {
+        Gate { room, guess, state: Mutex::new(Inside { taken: 0, count: 0, known: HashMap::new() }), left: Condvar::new() }
+    }
+
+    pub fn enter(&self, kind: usize) -> Pass<'_> {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            let size = s.known.get(&kind).copied().unwrap_or(self.guess);
+            if s.count == 0 || INSIDE.get() > 0 || s.taken + size + crate::reuse::held() <= self.room {
+                INSIDE.set(INSIDE.get() + 1);
+                (s.taken, s.count) = (s.taken + size, s.count + 1);
+                return Pass { gate: self, size };
+            }
+            s = self.left.wait(s).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    pub fn learn(&self, kind: usize, size: usize) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let k = s.known.entry(kind).or_insert(0);
+        *k = size.max(*k);
+    }
+}
+
+impl Drop for Pass<'_> {
+    fn drop(&mut self) {
+        let mut s = self.gate.state.lock().unwrap_or_else(|e| e.into_inner());
+        (s.taken, s.count) = (s.taken - self.size, s.count - 1);
+        INSIDE.set(INSIDE.get() - 1);
+        self.gate.left.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_memory_is_read_on_every_system() {
+        assert_eq!(meminfo("MemTotal: 2000 kB\nMemFree: 10 kB\nMemAvailable:    1500 kB\n"), Some(1500 * 1024));
+        assert_eq!(fence("1073741824\n", "600000000\n", "anon 5\ninactive_file 100000000\n"), Some(1073741824 - 500000000));
+        assert_eq!(fence("max\n", "5\n", ""), None);
+        assert_eq!(fence("9223372036854771712", "5", ""), None);
+        assert_eq!(vm("Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:   10.\nPages active: 7.\nPages inactive:  20.\nPages speculative: 5.\n"), Some(35 * 16384));
+        assert!(free().is_some_and(|m| m > MB));
+    }
+
+    #[test]
+    fn a_store_lets_the_oldest_go() {
+        let mut s = Store { held: (1..=4).map(|k| (k, 10, Slot::default())).collect(), most: 25 };
+        trim(&mut s, Some(4));
+        assert_eq!(s.held.iter().map(|h| h.0).collect::<Vec<_>>(), [3, 4]);
+    }
+
+    #[test]
+    fn a_gate_lets_in_what_fits_and_always_one() {
+        let g = Gate::new(100, 40);
+        let (a, b) = (g.enter(0), g.enter(0));
+        assert_eq!(g.state.lock().unwrap().taken, 80);
+        drop((a, b));
+        g.learn(1, 500);
+        let c = g.enter(1);
+        assert_eq!(g.state.lock().unwrap().count, 1);
+        drop(c);
+        assert_eq!(g.state.lock().unwrap().taken, 0);
+    }
+
+    #[test]
+    fn big_blocks_keep_what_is_in_them() {
+        let mut v: Vec<u32> = vec![];
+        (0..3_000_000).for_each(|i| v.push(i));
+        v.shrink_to(10);
+        assert!(v.iter().enumerate().all(|(i, x)| i as u32 == *x));
+        drop(v);
+        assert!(vec![0u8; 5_000_000].iter().all(|b| *b == 0));
+    }
+}

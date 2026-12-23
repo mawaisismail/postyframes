@@ -1,9 +1,9 @@
 use crate::{
     film::{self, Film, Problem},
-    sound::{self, Cue, RATE, Source},
+    sound::{self, Cue, Deck, Flat, RATE, Reel, Source},
     tell::{self, Event},
 };
-use std::{f64::consts::PI, path::Path, process::Command};
+use std::{f64::consts::PI, io::Read, path::Path, process::{Command, Stdio}};
 
 const BLOCK: usize = 480;
 const CEILING: f64 = 0.80;
@@ -69,7 +69,8 @@ pub struct Ears {
     pub ending: Option<f64>,
     pub picture: bool,
     pub mono: bool,
-    data: Vec<Pair>,
+    energy: Vec<f32>,
+    wave: Vec<f32>,
 }
 
 fn db(x: f64) -> f64 {
@@ -84,29 +85,78 @@ fn show(v: f64) -> String {
     if v.is_finite() { format!("{v:.1}") } else { "-inf".into() }
 }
 
-fn weighted(data: &[Pair], mono: bool) -> Vec<f32> {
-    let shelf = ([1.53512485958697, -2.69169618940638, 1.19839281085285], [-1.69065929318241, 0.73248077421585]);
-    let pass = ([1.0, -2.0, 1.0], [-1.99004745483398, 0.99007225036621]);
-    let mut kept = [[[0.0f64; 2]; 2]; 2];
-    data.chunks(BLOCK)
-        .map(|part| {
-            let mut sum = 0.0;
-            for s in part {
-                for side in 0..if mono { 1 } else { 2 } {
-                    let mut x = s[side] as f64;
-                    for (k, (b, a)) in [&shelf, &pass].into_iter().enumerate() {
-                        let z = &mut kept[side][k];
-                        let y = b[0] * x + z[0];
-                        z[0] = b[1] * x - a[0] * y + z[1];
-                        z[1] = b[2] * x - a[1] * y;
-                        x = y;
-                    }
-                    sum += x * x;
+struct Weigher {
+    sides: usize,
+    kept: [[[f64; 2]; 2]; 2],
+    sum: f64,
+    count: usize,
+    out: Vec<f32>,
+}
+
+impl Weigher {
+    fn new(mono: bool) -> Weigher {
+        Weigher { sides: if mono { 1 } else { 2 }, kept: [[[0.0; 2]; 2]; 2], sum: 0.0, count: 0, out: vec![] }
+    }
+
+    fn feed(&mut self, data: &[Pair]) {
+        let shelf = ([1.53512485958697, -2.69169618940638, 1.19839281085285], [-1.69065929318241, 0.73248077421585]);
+        let pass = ([1.0, -2.0, 1.0], [-1.99004745483398, 0.99007225036621]);
+        for s in data {
+            for (side, kept) in self.kept.iter_mut().enumerate().take(self.sides) {
+                let mut x = s[side] as f64;
+                for ((b, a), z) in [&shelf, &pass].into_iter().zip(kept) {
+                    let y = b[0] * x + z[0];
+                    z[0] = b[1] * x - a[0] * y + z[1];
+                    z[1] = b[2] * x - a[1] * y;
+                    x = y;
                 }
+                self.sum += x * x;
             }
-            (sum / part.len() as f64) as f32
-        })
-        .collect()
+            self.count += 1;
+            if self.count == BLOCK {
+                self.out.push((self.sum / BLOCK as f64) as f32);
+                (self.sum, self.count) = (0.0, 0);
+            }
+        }
+    }
+
+    fn done(mut self) -> Vec<f32> {
+        if self.count > 0 {
+            self.out.push((self.sum / self.count as f64) as f32);
+        }
+        self.out
+    }
+}
+
+struct Crest {
+    step: usize,
+    now: f32,
+    count: usize,
+    out: Vec<f32>,
+}
+
+impl Crest {
+    fn new(step: usize) -> Crest {
+        Crest { step, now: 0.0, count: 0, out: vec![] }
+    }
+
+    fn feed(&mut self, data: &[Pair]) {
+        for s in data {
+            self.now = self.now.max(s[0].abs()).max(s[1].abs());
+            self.count += 1;
+            if self.count == self.step {
+                self.out.push(self.now);
+                (self.now, self.count) = (0.0, 0);
+            }
+        }
+    }
+
+    fn done(mut self) -> Vec<f32> {
+        if self.count > 0 {
+            self.out.push(self.now);
+        }
+        self.out
+    }
 }
 
 fn mean(e: &[f32]) -> f64 {
@@ -150,54 +200,135 @@ fn tall(data: &[Pair], i: usize, side: usize, floor: f32) -> f32 {
     })
 }
 
-pub fn true_peak(data: &[Pair]) -> (f64, f64) {
-    let plain = data.iter().flatten().fold(0f32, |a, b| a.max(b.abs()));
-    let mut best = (plain, 0);
-    for i in 0..data.len() {
-        for side in 0..2 {
-            let v = tall(data, i, side, plain * 0.6);
-            if v > best.0 || (best.1 == 0 && v >= plain) {
-                best = (v, i);
-            }
-        }
-    }
-    (db(best.0 as f64), best.1 as f64 / RATE)
+struct Peak {
+    held: Vec<Pair>,
+    from: usize,
+    next: usize,
+    plain: f32,
+    best: Vec<(f32, f32, usize)>,
 }
 
-fn press(data: &[Pair], gain: f64) -> (Vec<Pair>, Vec<f32>) {
-    let g = 10f64.powf(gain / 20.0) as f32;
-    let need: Vec<f32> = (0..data.len()).map(|i| (CEILING as f32 / (tall(data, i, 0, 0.6 / g).max(tall(data, i, 1, 0.6 / g)) * g).max(1e-9)).min(1.0)).collect();
-    let mut turn = need.clone();
-    for (back, time) in [(true, 0.002), (false, 0.06)] {
-        let (mut held, mut slope) = (1f32, 0f32);
-        for k in 0..turn.len() {
-            let i = if back { turn.len() - 1 - k } else { k };
-            held = (held + slope).min(1.0);
-            if turn[i] <= held {
-                held = turn[i];
-                slope = (1.0 - held) / (time * RATE) as f32;
-            }
-            turn[i] = held;
-        }
+const BEFORE: usize = 11;
+const AFTER: usize = 12;
+
+impl Peak {
+    fn new() -> Peak {
+        Peak { held: vec![], from: 0, next: 0, plain: 0.0, best: vec![] }
     }
-    let long = data.len() as f64 / RATE;
-    let out = data
-        .iter()
-        .zip(&turn)
-        .enumerate()
-        .map(|(i, (s, t))| {
-            let at = i as f64 / RATE;
+
+    fn feed(&mut self, data: &[Pair], last: bool) {
+        self.held.extend(data);
+        self.plain = data.iter().flatten().fold(self.plain, |a, b| a.max(b.abs()));
+        let end = self.from + self.held.len();
+        let to = if last { end } else { end.saturating_sub(AFTER) };
+        for i in self.next..to {
+            for side in 0..2 {
+                let k = i - self.from;
+                let near = self.held[k][side].abs().max(self.held.get(k + 1).map_or(0.0, |s| s[side].abs()));
+                if near < self.plain * 0.6 {
+                    continue;
+                }
+                let v = tall(&self.held, k, side, 0.0);
+                if self.best.iter().any(|b| b.0 >= near && b.1 >= v) {
+                    continue;
+                }
+                self.best.retain(|b| b.0 > near || b.1 >= v);
+                self.best.push((near, v, i));
+            }
+        }
+        self.next = self.next.max(to);
+        let keep = self.next.saturating_sub(BEFORE).max(self.from);
+        self.held.drain(..keep - self.from);
+        self.from = keep;
+    }
+
+    fn done(mut self) -> (f64, f64) {
+        self.feed(&[], true);
+        let live = self.best.iter().filter(|b| b.0 >= self.plain * 0.6);
+        let best = live.fold((self.plain, usize::MAX), |a, b| if b.1 > a.0 || b.1 == a.0 && b.2 < a.1 { (b.1, b.2) } else { a });
+        (db(best.0 as f64), if best.1 == usize::MAX { 0.0 } else { best.1 as f64 / RATE })
+    }
+}
+
+struct Press {
+    gain: f32,
+    long: usize,
+    held: Vec<Pair>,
+    from: usize,
+    need: Vec<f32>,
+    next: usize,
+    now: (f32, f32),
+}
+
+const AHEAD: usize = 4800;
+
+fn turned(turn: &mut dyn Iterator<Item = &mut f32>, (mut held, mut slope): (f32, f32), time: f64) -> (f32, f32) {
+    for t in turn {
+        held = (held + slope).min(1.0);
+        if *t <= held {
+            held = *t;
+            slope = (1.0 - held) / (time * RATE) as f32;
+        }
+        *t = held;
+    }
+    (held, slope)
+}
+
+impl Press {
+    fn new(gain: f64, long: usize) -> Press {
+        Press { gain: 10f64.powf(gain / 20.0) as f32, long, held: vec![], from: 0, need: vec![], next: 0, now: (1.0, 0.0) }
+    }
+
+    fn feed(&mut self, data: &[Pair], last: bool, give: &mut dyn FnMut(&[Pair], &[f32])) {
+        let g = self.gain;
+        self.held.extend(data);
+        let end = self.from + self.held.len();
+        let ready = if last { end } else { end.saturating_sub(AFTER) };
+        for i in self.next + self.need.len()..ready {
+            let high = |side: usize| tall(&self.held, i - self.from, side, 0.6 / g);
+            self.need.push((CEILING as f32 / (high(0).max(high(1)) * g).max(1e-9)).min(1.0));
+        }
+        let to = if last { end } else { ready.saturating_sub(AHEAD) / BLOCK * BLOCK };
+        if to <= self.next {
+            return;
+        }
+        let count = to - self.next;
+        let mut turn = self.need.clone();
+        turned(&mut turn.iter_mut().rev(), (1.0, 0.0), 0.002);
+        turn.truncate(count);
+        self.now = turned(&mut turn.iter_mut(), self.now, 0.06);
+        let long = self.long as f64 / RATE;
+        let out: Vec<Pair> = self.held[self.next - self.from..to - self.from].iter().zip(&turn).enumerate().map(|(i, (s, t))| {
+            let at = (self.next + i) as f64 / RATE;
             let k = g * t * (at / 0.01).min(((long - at) / 0.05).min(1.0)) as f32;
             [s[0] * k, s[1] * k]
-        })
-        .collect();
-    (out, need)
+        }).collect();
+        give(&out, &self.need[..count]);
+        self.need.drain(..count);
+        self.next = to;
+        let keep = to.saturating_sub(BEFORE).max(self.from);
+        self.held.drain(..keep - self.from);
+        self.from = keep;
+    }
 }
 
-fn tone(data: &[Pair], at: usize) -> String {
-    const N: usize = 4096;
-    let from = at.saturating_sub(N / 8).min(data.len().saturating_sub(N));
-    let mut re: Vec<f64> = (0..N).map(|i| data.get(from + i).map_or(0.0, |s| (s[0] + s[1]) as f64 / 2.0) * (0.5 - 0.5 * (2.0 * PI * i as f64 / N as f64).cos())).collect();
+const TONE: usize = 4096;
+
+fn stretch(at: usize, long: usize) -> usize {
+    at.saturating_sub(TONE / 8).min(long.saturating_sub(TONE))
+}
+
+fn copied(to: &mut Vec<Pair>, from: usize, at: usize, data: &[Pair]) {
+    for (i, s) in data.iter().enumerate().skip((from + to.len()).saturating_sub(at)).take(TONE - to.len()) {
+        if at + i >= from {
+            to.push(*s);
+        }
+    }
+}
+
+fn tone(data: &[Pair]) -> String {
+    const N: usize = TONE;
+    let mut re: Vec<f64> = (0..N).map(|i| data.get(i).map_or(0.0, |s| (s[0] + s[1]) as f64 / 2.0) * (0.5 - 0.5 * (2.0 * PI * i as f64 / N as f64).cos())).collect();
     let mut im = vec![0.0; N];
     for i in 0..N {
         let j = i.reverse_bits() >> (usize::BITS - N.trailing_zeros());
@@ -230,17 +361,86 @@ fn tone(data: &[Pair], at: usize) -> String {
     if near > all * 0.35 { format!("tone {:.0} Hz", most as f64 * hz) } else { format!("spread around {middle:.0} Hz") }
 }
 
-fn finished(mix: &[Pair]) -> (Vec<Pair>, Vec<f32>, f64) {
-    let first = loudness(&weighted(mix, false));
+struct Mixed {
+    energy: Vec<f32>,
+    need: Vec<f32>,
+    peak: (f64, f64),
+    wave: Vec<f32>,
+}
+
+fn pressed(deck: &mut Deck, gain: f64, seconds: f64) -> Result<Mixed, String> {
+    let n = (seconds * RATE).round() as usize;
+    let (mut press, mut weigh, mut peak, mut wave, mut need) = (Press::new(gain, n), Weigher::new(false), Peak::new(), Wave::new(seconds), vec![]);
+    let mut give = |data: &[Pair], low: &[f32]| {
+        weigh.feed(data);
+        peak.feed(data, false);
+        wave.feed(data);
+        need.extend(low.chunks(BLOCK).map(|c| c.iter().copied().fold(1f32, f32::min)));
+    };
+    deck.mixed(&mut |data| {
+        press.feed(data, false, &mut give);
+        Ok(())
+    })?;
+    press.feed(&[], true, &mut give);
+    Ok(Mixed { energy: weigh.done(), need, peak: peak.done(), wave: wave.high })
+}
+
+fn finished(deck: &mut Deck, seconds: f64) -> Result<(Mixed, f64), String> {
+    let mut plain = Weigher::new(false);
+    deck.mixed(&mut |data| {
+        plain.feed(data);
+        Ok(())
+    })?;
+    let first = loudness(&plain.done());
     let mut gain = if first.is_finite() { (TARGET - first).clamp(-30.0, 24.0) } else { 0.0 };
-    let mut made = press(mix, gain);
-    let miss = TARGET - loudness(&weighted(&made.0, false));
+    let mut made = pressed(deck, gain, seconds)?;
+    let miss = TARGET - loudness(&made.energy);
     if miss.is_finite() && miss.abs() >= 0.3 {
         gain += miss.clamp(-4.0, 4.0);
-        made = press(mix, gain);
+        made = pressed(deck, gain, seconds)?;
     }
-    (made.0, made.1, gain)
+    Ok((made, gain))
 }
+
+fn rows(seconds: f64) -> usize {
+    ((seconds / 12.0).ceil() as usize).clamp(1, 4)
+}
+
+struct Wave {
+    edges: Vec<usize>,
+    column: usize,
+    at: usize,
+    high: Vec<f32>,
+}
+
+impl Wave {
+    fn new(seconds: f64) -> Wave {
+        let span = seconds / rows(seconds) as f64;
+        let edges = (0..rows(seconds)).flat_map(|row| (0..=ROOM as usize).map(move |k| ((row as f64 * span + span * k as f64 / ROOM) * RATE) as usize)).collect::<Vec<_>>();
+        Wave { high: vec![0.0; edges.len()], edges, column: 0, at: 0 }
+    }
+
+    fn feed(&mut self, data: &[Pair]) {
+        let (mut i, end) = (0, self.at + data.len());
+        while i < data.len() && self.column + 1 < self.edges.len() {
+            let (a, b) = (self.edges[self.column], self.edges[self.column + 1]);
+            let (a, b) = (a.max(self.at + i), b.min(end));
+            if a < b {
+                self.high[self.column] = data[a - self.at..b - self.at].iter().flatten().fold(self.high[self.column], |m, s| m.max(s.abs()));
+                i = b - self.at;
+            }
+            if self.edges[self.column + 1] > end {
+                break;
+            }
+            self.column += 1;
+        }
+        self.at = end;
+    }
+}
+
+const WIDE: f64 = 1500.0;
+const SIDE: f64 = 64.0;
+const ROOM: f64 = WIDE - SIDE - 16.0;
 
 fn quiet(energy: &[f32], seconds: f64) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = vec![];
@@ -277,30 +477,84 @@ fn spells(voice: &[f32], rest: &[f32], from: usize, to: usize) -> Option<f64> {
     (n >= 4).then(|| (10.0 * (a / b.max(1e-12)).log10()).min(60.0))
 }
 
-fn part(cue: &Cue, name: String, layer: &sound::Layer, gain: f64, seconds: f64) -> Part {
-    let scale = 10f64.powf(gain / 20.0);
-    let pad = layer.first % BLOCK;
-    let mut data = vec![[0f32; 2]; pad];
-    data.extend(layer.data.iter().map(|s| s.map(|v| v * scale as f32)));
-    let first = layer.first / BLOCK;
-    let energy = weighted(&data, false);
+struct Meter {
+    first: usize,
+    pad: usize,
+    count: usize,
+    weigh: Weigher,
+    fine: Crest,
+    tail: Vec<Pair>,
+}
+
+impl Meter {
+    fn new(first: usize) -> Meter {
+        let pad = first % BLOCK;
+        let mut m = Meter { first, pad, count: 0, weigh: Weigher::new(false), fine: Crest::new(96), tail: vec![] };
+        m.take(&vec![[0f32; 2]; pad]);
+        m
+    }
+
+    fn take(&mut self, data: &[Pair]) {
+        self.weigh.feed(data);
+        self.fine.feed(data);
+        self.count += data.len();
+        self.tail.extend(&data[data.len().saturating_sub(2400)..]);
+        self.tail.drain(..self.tail.len().saturating_sub(2400));
+    }
+}
+
+fn part(cue: &Cue, name: String, m: Meter, more: usize, flat: f64, seconds: f64) -> (Part, usize, usize) {
+    let (energy, fine) = (m.weigh.done(), m.fine.done());
     let sort = match (&cue.source, cue.speech) {
         (_, true) => Sort::Voice,
         (Source::Effect(_), _) => Sort::Effect,
         _ if cue.repeat || cue.end.min(seconds) - cue.start >= (seconds * 0.5).min(5.0) => Sort::Music,
         _ => Sort::File,
     };
-    let fine: Vec<f32> = data.chunks(96).map(|c| c.iter().flatten().fold(0f32, |a, b| a.max(b.abs()))).collect();
     let high = fine.iter().copied().fold(0f32, f32::max);
-    let start = (layer.first - pad) as f64 / RATE;
+    let start = (m.first - m.pad) as f64 / RATE;
     let onset = fine.iter().position(|v| *v > high * 0.1).unwrap_or(0) as f64 * 0.002 + start;
     let top = fine.iter().position(|v| *v >= high).unwrap_or(0) as f64 * 0.002 + start;
     let last = fine.iter().rposition(|v| *v > high * 0.02).map_or(start, |i| (i + 1) as f64 * 0.002 + start);
-    let live: Vec<f32> = energy.iter().copied().filter(|e| *e > energy.iter().copied().fold(0.0, f32::max) * 0.003).collect();
-    let end = (layer.first + layer.data.len()) as f64 / RATE;
-    let tail = data[data.len().saturating_sub(2400)..].iter().flatten().fold(0f32, |a, b| a.max(b.abs())) as f64;
-    let cut = (end >= seconds - 0.02 && layer.more > 2400 && !data.is_empty() && cue.fade.1 <= 0.0 && db(tail) > -35.0 && tail > high as f64 * 0.1).then(|| db(tail));
-    Part { sort, name, from: cue.start, to: if sort == Sort::Effect { last } else { end }, onset: onset.max(cue.start), top, peak: db(high as f64), level: lufs(mean(&live)), over: None, cut, flat: layer.flat, volume: cue.volume, tone: tone(&data, ((top - start) * RATE) as usize), under: false, first, energy }
+    let most = energy.iter().copied().fold(0.0, f32::max);
+    let live: Vec<f32> = energy.iter().copied().filter(|e| *e > most * 0.003).collect();
+    let end = (m.first + m.count - m.pad) as f64 / RATE;
+    let tail = m.tail.iter().flatten().fold(0f32, |a, b| a.max(b.abs())) as f64;
+    let cut = (end >= seconds - 0.02 && more > 2400 && m.count > 0 && cue.fade.1 <= 0.0 && db(tail) > -35.0 && tail > high as f64 * 0.1).then(|| db(tail));
+    let from = stretch(((top - start) * RATE) as usize, m.count);
+    let part = Part { sort, name, from: cue.start, to: if sort == Sort::Effect { last } else { end }, onset: onset.max(cue.start), top, peak: db(high as f64), level: lufs(mean(&live)), over: None, cut, flat, volume: cue.volume, tone: String::new(), under: false, first: m.first / BLOCK, energy };
+    (part, from, m.pad)
+}
+
+fn measured(film: &Film, deck: &mut Deck, gain: f64) -> Result<Vec<Part>, String> {
+    let scale = 10f64.powf(gain / 20.0) as f32;
+    let cues = &film.cues;
+    let mut meters: Vec<Meter> = (0..cues.len()).map(|c| Meter::new(deck.first(c).max(0) as usize)).collect();
+    let scaled = |data: &[Pair]| data.iter().map(|s| s.map(|v| v * scale)).collect::<Vec<Pair>>();
+    deck.play(&|_, _, _| true, &mut |_, _, all| {
+        all.iter().for_each(|p| meters[p.cue].take(&scaled(&p.data)));
+        Ok(())
+    })?;
+    let mut tones: Vec<(usize, usize, Vec<Pair>)> = vec![];
+    let mut parts = vec![];
+    for (c, m) in meters.into_iter().enumerate() {
+        let (len, flat) = deck.known[c].unwrap_or((0, 0.0));
+        let more = if cues[c].repeat { usize::MAX } else { len.saturating_sub(deck.long(c).max(0) as usize) };
+        let (first, count) = (m.first - m.pad, m.count);
+        let (p, from, pad) = part(&cues[c], called(&cues[c], &film.said), m, more, flat, film.dur);
+        parts.push(p);
+        tones.push((first + from, (first + count).min(first + from + TONE), vec![[0f32; 2]; pad.saturating_sub(from)]));
+    }
+    let spans: Vec<(usize, usize)> = tones.iter().map(|t| (t.0, t.1)).collect();
+    deck.play(&|c, from, to| spans[c].0 < to && spans[c].1 > from, &mut |_, _, all| {
+        for p in all {
+            let (from, _, held) = &mut tones[p.cue];
+            copied(held, *from, p.at, &scaled(&p.data));
+        }
+        Ok(())
+    })?;
+    parts.iter_mut().zip(&tones).for_each(|(p, t)| p.tone = tone(&t.2));
+    Ok(parts)
 }
 
 fn lay(parts: &[Part], n: usize, pick: impl Fn(usize) -> bool) -> Vec<f32> {
@@ -326,21 +580,11 @@ fn called(cue: &Cue, words: &[(String, f64, f64)]) -> String {
 
 pub fn film(film: &Film, name: &str, events: bool) -> Result<Ears, String> {
     let seconds = film.dur;
-    let n = (seconds * RATE).round() as usize;
-    let talk = sound::talking(&film.cues, seconds);
-    let mut layers = vec![];
-    let mut mix = vec![[0f32; 2]; n];
-    for c in &film.cues {
-        let l = sound::layer(c, seconds, &talk)?;
-        for (o, s) in mix[l.first.min(n)..].iter_mut().zip(&l.data) {
-            *o = [o[0] + s[0], o[1] + s[1]];
-        }
-        layers.push(l);
-    }
-    let (data, need, gain) = finished(&mix);
-    let mut parts: Vec<Part> = film.cues.iter().zip(&layers).map(|(c, l)| part(c, called(c, &film.said), l, gain, seconds)).collect();
-    drop((layers, mix));
-    let energy = weighted(&data, false);
+    let mut deck = Deck::new(&film.cues, seconds, 6_000_000);
+    let (mixed, gain) = finished(&mut deck, seconds)?;
+    let mut parts = measured(film, &mut deck, gain)?;
+    drop(deck);
+    let Mixed { energy, need, peak, wave } = mixed;
     let blocks = energy.len();
     for i in 0..parts.len() {
         let p = &parts[i];
@@ -380,8 +624,8 @@ pub fn film(film: &Film, name: &str, events: bool) -> Result<Ears, String> {
         }
     }
     let mut pressed: Vec<(f64, f64, usize)> = vec![];
-    for (k, c) in need.chunks(BLOCK).enumerate() {
-        let over = -db(c.iter().copied().fold(1f32, f32::min) as f64);
+    for (k, c) in need.iter().enumerate() {
+        let over = -db(*c as f64);
         let who = |parts: &[Part]| (0..parts.len()).max_by(|a, b| { let e = |i: &usize| k.checked_sub(parts[*i].first).and_then(|j| parts[*i].energy.get(j)).copied().unwrap_or(0.0); e(a).total_cmp(&e(b)) }).unwrap_or(0);
         if over > 3.0 {
             let (t, w) = (k as f64 / 100.0, who(&parts));
@@ -394,7 +638,7 @@ pub fn film(film: &Film, name: &str, events: bool) -> Result<Ears, String> {
     }
     let scenes = film.scenes.iter().skip(1).map(|s| (s.start, s.id.clone())).collect();
     let events = if events { tell::events(film) } else { vec![] };
-    let mut ears = Ears { name: name.into(), seconds, film: true, parts, words: film.said.clone(), loud: loudness(&energy), peak: true_peak(&data), top: highest(&energy), silent: quiet(&energy, seconds), voice, hard, pressed, flat: 0.0, sides: 0.0, events, scenes, ending: None, picture: true, mono: false, data };
+    let mut ears = Ears { name: name.into(), seconds, film: true, parts, words: film.said.clone(), loud: loudness(&energy), peak, top: highest(&energy), silent: quiet(&energy, seconds), voice, hard, pressed, flat: 0.0, sides: 0.0, events, scenes, ending: None, picture: true, mono: false, energy, wave };
     ears.parts.sort_by(|a, b| a.from.total_cmp(&b.from));
     ears.pressed.sort_by(|a, b| a.0.total_cmp(&b.0));
     Ok(ears)
@@ -408,9 +652,19 @@ fn probe(path: &Path, stream: &str, what: &str) -> Option<String> {
 fn watched(path: &Path) -> Vec<Event> {
     const SIDE: usize = 64;
     const FPS: f64 = 30.0;
-    let Ok(o) = Command::new("ffmpeg").args(["-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", sound::MEDIA, "-i"]).arg(path).args(["-an", "-vf", "fps=30,scale=64:64:flags=area,format=gray", "-f", "rawvideo", "-"]).output() else { return vec![] };
-    let frames: Vec<&[u8]> = o.stdout.chunks_exact(SIDE * SIDE).collect();
-    let far: Vec<f64> = std::iter::once(0.0).chain(frames.windows(2).map(|w| w[0].iter().zip(w[1]).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / (SIDE * SIDE) as f64)).collect();
+    let Ok(mut run) = Command::new("ffmpeg").args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-format_whitelist", sound::MEDIA, "-i"]).arg(path).args(["-an", "-vf", "fps=30,scale=64:64:flags=area,format=gray", "-f", "rawvideo", "-"]).stdout(Stdio::piped()).spawn() else { return vec![] };
+    let mut far: Vec<f64> = vec![0.0];
+    let mut last: Option<Vec<u8>> = None;
+    if let Some(mut pipe) = run.stdout.take() {
+        let mut now = vec![0u8; SIDE * SIDE];
+        while pipe.read_exact(&mut now).is_ok() {
+            if let Some(l) = &last {
+                far.push(l.iter().zip(&now).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / (SIDE * SIDE) as f64);
+            }
+            last = Some(now.clone());
+        }
+    }
+    let _ = run.wait();
     let near = |a: usize, b: usize| { let s = &far[a.min(far.len())..b.min(far.len())]; s.iter().sum::<f64>() / s.len().max(1) as f64 };
     let mut out: Vec<Event> = vec![];
     let mut say = |k: usize, what: &str, weight: f64| {
@@ -450,21 +704,38 @@ fn onsets(energy: &[f32]) -> Vec<(usize, f64)> {
 pub fn file(path: &Path, words: Vec<(String, f64, f64)>) -> Result<Ears, String> {
     let sides: usize = probe(path, "a:0", "stream=channels").and_then(|c| c.parse().ok()).ok_or(format!("{} has no sound that can be read", path.display()))?;
     let mono = sides == 1;
-    let data = if mono { sound::decode_one(path)? } else { sound::decode_two(path)? };
-    let energy = weighted(&data, mono);
-    let seconds = data.len() as f64 / RATE;
+    let mut reel = Reel::new(path, mono);
+    let (mut weigh, mut crest, mut peak, mut flat, mut power, mut count) = (Weigher::new(mono), Crest::new(BLOCK), Peak::new(), Flat::new(), [0f64; 2], 0);
+    reel.play(|data| {
+        weigh.feed(data);
+        crest.feed(data);
+        peak.feed(data, false);
+        flat.feed(data);
+        data.iter().for_each(|x| (0..2).for_each(|s| power[s] += (x[s] as f64).powi(2)));
+        count += data.len();
+    })?;
+    let (energy, crest) = (weigh.done(), crest.done());
+    let seconds = count as f64 / RATE;
     let most = energy.iter().copied().fold(0.0, f32::max);
     let mut found = onsets(&energy);
     found.sort_by(|a, b| b.1.total_cmp(&a.1));
     found.truncate(24);
     found.sort_by_key(|f| f.0);
+    let mut tones: Vec<(usize, Vec<Pair>)> = found.iter().map(|f| (stretch(f.0 * BLOCK, count), vec![])).collect();
+    let (mut wave, mut at) = (Wave::new(seconds), 0);
+    reel.play(|data| {
+        wave.feed(data);
+        tones.iter_mut().for_each(|(from, held)| copied(held, *from, at, data));
+        at += data.len();
+    })?;
     let parts = found
         .iter()
-        .map(|(k, rise)| {
+        .zip(&tones)
+        .map(|((k, rise), (_, held))| {
             let at = *k as f64 / 100.0;
             let end = (*k..energy.len()).find(|j| energy[*j] < energy[*k..(*k + 5).min(energy.len())].iter().copied().fold(0.0, f32::max) * 0.01).unwrap_or(energy.len());
-            let bit = &data[(k * BLOCK).min(data.len())..((k + 12) * BLOCK).min(data.len())];
-            Part { sort: Sort::Onset, name: "sound begins".into(), from: at, to: end as f64 / 100.0, onset: at, top: at, peak: db(bit.iter().flatten().fold(0f32, |a, b| a.max(b.abs())) as f64), level: lufs(mean(&energy[*k..end.max(k + 1)])), over: Some(*rise), cut: None, flat: 0.0, volume: 1.0, tone: tone(&data, k * BLOCK), under: false, first: *k, energy: vec![] }
+            let bit = &crest[(*k).min(crest.len())..(k + 12).min(crest.len())];
+            Part { sort: Sort::Onset, name: "sound begins".into(), from: at, to: end as f64 / 100.0, onset: at, top: at, peak: db(bit.iter().copied().fold(0f32, f32::max) as f64), level: lufs(mean(&energy[*k..end.max(k + 1)])), over: Some(*rise), cut: None, flat: 0.0, volume: 1.0, tone: tone(held), under: false, first: *k, energy: vec![] }
         })
         .collect();
     let mut voice = vec![];
@@ -478,13 +749,13 @@ pub fn file(path: &Path, words: Vec<(String, f64, f64)>) -> Result<Ears, String>
             voice.push(Spell { at: lufs(mean(&a)), to: lufs(mean(&b[..b.len() / 2])), over: 0.0 });
         }
     }
-    let power = |s: usize| data.iter().map(|x| (x[s] as f64).powi(2)).sum::<f64>() / data.len().max(1) as f64;
+    let power = |s: usize| power[s] / count.max(1) as f64;
     let picture = probe(path, "v:0", "stream=width").is_some();
     let back = |from: usize, to: usize| lufs(mean(&energy[energy.len().saturating_sub(from)..energy.len().saturating_sub(to)]));
     let (tail, before) = (back(9, 6), back(45, 30));
     let ending = (energy.len() > 60 && tail > lufs(most as f64) - 22.0 && tail > -40.0 && tail > before - 7.0).then_some(tail);
     let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
-    Ok(Ears { name, seconds, film: false, parts, words, loud: loudness(&energy), peak: true_peak(&data), top: highest(&energy), silent: quiet(&energy, seconds), voice, hard: vec![], pressed: vec![], flat: sound::flattened(&data), sides: if mono { 0.0 } else { 10.0 * (power(0).max(1e-12) / power(1).max(1e-12)).log10() }, events: if picture { watched(path) } else { vec![] }, scenes: vec![], ending, picture, mono, data })
+    Ok(Ears { name, seconds, film: false, parts, words, loud: loudness(&energy), peak: peak.done(), top: highest(&energy), silent: quiet(&energy, seconds), voice, hard: vec![], pressed: vec![], flat: flat.share(), sides: if mono { 0.0 } else { 10.0 * (power(0).max(1e-12) / power(1).max(1e-12)).log10() }, events: if picture { watched(path) } else { vec![] }, scenes: vec![], ending, picture, mono, energy: if mono { energy.iter().map(|e| e * 2.0).collect() } else { energy }, wave: wave.high })
 }
 
 fn short(s: &str) -> String {
@@ -809,12 +1080,11 @@ impl Labels {
 }
 
 pub fn picture(ears: &Ears) -> Result<image::RgbImage, String> {
-    const WIDE: f64 = 1500.0;
-    const LEFT: f64 = 64.0;
+    const LEFT: f64 = SIDE;
     const HIGH: f64 = 336.0;
-    let rows = ((ears.seconds / 12.0).ceil() as usize).clamp(1, 4);
+    let rows = rows(ears.seconds);
     let span = ears.seconds / rows as f64;
-    let room = WIDE - LEFT - 16.0;
+    let room = ROOM;
     let mut svg = String::new();
     let write = |x: f64, y: f64, size: f64, color: &str, s: &str| format!("<text x=\"{x:.1}\" y=\"{y:.1}\" font-size=\"{size}\" fill=\"{color}\">{}</text>", safe(s));
     let rect = |x: f64, y: f64, w: f64, h: f64, color: &str, more: &str| format!("<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{h:.1}\" fill=\"{color}\" {more}/>", w.max(0.5));
@@ -826,10 +1096,10 @@ pub fn picture(ears: &Ears) -> Result<image::RgbImage, String> {
         svg += &write(x + 20.0, 58.0, 16.0, "#14171c", name);
         x += 44.0 + name.len() as f64 * 8.6;
     }
-    let all = weighted(&ears.data, false);
+    let all = &ears.energy;
     let lane = |sort: Sort| if ears.film { lay(&ears.parts, all.len(), |k| ears.parts[k].sort == sort) } else { vec![] };
     let (voice, music) = (if ears.film { lane(Sort::Voice) } else { all.clone() }, lane(Sort::Music));
-    let loud = ears.data.iter().flatten().fold(0.05f32, |a, b| a.max(b.abs())) as f64;
+    let loud = ears.wave.iter().copied().fold(0.05f32, f32::max) as f64;
     for row in 0..rows {
         let (from, to) = (row as f64 * span, (row + 1) as f64 * span);
         let top = 80.0 + row as f64 * HIGH;
@@ -852,9 +1122,7 @@ pub fn picture(ears: &Ears) -> Result<image::RgbImage, String> {
         let columns = room as usize;
         let mut path = String::new();
         for c in 0..columns {
-            let slice = |k: usize| ((from + span * k as f64 / room) * RATE) as usize;
-            let (a, b) = (slice(c).min(ears.data.len()), slice(c + 1).min(ears.data.len()));
-            let v = ears.data[a..b].iter().flatten().fold(0f32, |m, s| m.max(s.abs())) as f64 / loud * half;
+            let v = ears.wave[row * (columns + 1) + c] as f64 / loud * half;
             path += &format!("M{:.1} {:.1}V{:.1}", LEFT + c as f64 + 0.5, wave - v - 0.4, wave + v + 0.4);
         }
         svg += &format!("<path d=\"{path}\" stroke=\"#8b95a3\" stroke-width=\"1\" fill=\"none\"/>");
@@ -933,4 +1201,35 @@ pub fn picture(ears: &Ears) -> Result<image::RgbImage, String> {
     let px = crate::draw::Canvas::new(&made).average(&made, 0.5, 1, 0.0);
     let rgb: Vec<u8> = px.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
     image::RgbImage::from_raw(made.w as u32, made.h as u32, rgb).ok_or("the picture could not be made".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sound_measured_in_blocks_is_the_sound_measured_whole() {
+        let n = 30_137;
+        let data: Vec<Pair> = (0..n).map(|i| {
+            let t = i as f32;
+            let loud = if i % 9000 < 1500 { 1.1 } else { 0.2 };
+            [(t * 0.9).sin() * loud, (t * 0.31).sin() * loud * 0.8]
+        }).collect();
+        let run = |size: usize| {
+            let (mut press, mut weigh, mut peak, mut low, mut out) = (Press::new(3.0, n), Weigher::new(false), Peak::new(), vec![], vec![]);
+            let mut give = |d: &[Pair], need: &[f32]| {
+                weigh.feed(d);
+                peak.feed(d, false);
+                out.extend_from_slice(d);
+                low.extend_from_slice(need);
+            };
+            data.chunks(size).for_each(|d| press.feed(d, false, &mut give));
+            press.feed(&[], true, &mut give);
+            (out, low, weigh.done(), peak.done())
+        };
+        let whole = run(n);
+        assert_eq!(whole.0.len(), n);
+        assert!(whole.0.iter().flatten().all(|v| v.abs() <= CEILING as f32 + 1e-4));
+        assert!(run(4800) == whole && run(777) == whole);
+    }
 }

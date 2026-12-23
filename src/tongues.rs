@@ -169,7 +169,7 @@ fn breaks(film: &Film, spots: &[Spot]) -> Vec<String> {
     found.filter(|t| t.lines.len() > 1).map_or(vec![], |t| t.lines.iter().map(|r| t.words.get(r.clone()).unwrap_or("").trim().to_string()).collect())
 }
 
-const LAYOUT: [&str; 12] = ["off-screen", "overflow", "overlap", "edge", "spills", "covered", "cut-text", "crowded", "too-small", "never-seen", "voice-digits", "voice-language"];
+const LAYOUT: [&str; 12] = ["off-screen", "overflow", "overlap", "edge", "spills", "covered", "cut-text", "crowded", "too-small", "never-seen", "voice-words", "voice-language"];
 
 struct Job<'a> {
     file: &'a Path,

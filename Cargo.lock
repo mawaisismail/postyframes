@@ -1094,7 +1094,7 @@ dependencies = [
 
 [[package]]
 name = "postyframes"
-version = "0.9.26"
+version = "0.9.27"
 dependencies = [
  "bzip2-rs",
  "earcutr",
@@ -1102,6 +1102,7 @@ dependencies = [
  "glifo",
  "gltf",
  "image",
+ "libc",
  "openh264",
  "parley",
  "rayon",

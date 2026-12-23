@@ -5,11 +5,10 @@ use velato::{Composition, RenderSink, Renderer, model::ImageAsset, model::fixed}
 use vello_cpu::{
     color::{AlphaColor, Srgb},
     kurbo::{Affine, Rect, Shape},
-    Pixmap,
     peniko::{BlendMode, Brush},
 };
 
-pub type Pics = Arc<HashMap<String, (Arc<Pixmap>, u64)>>;
+pub type Pics = Arc<HashMap<String, (Arc<crate::clip::Pic>, u64)>>;
 
 pub struct Lottie {
     pub made: Arc<Composition>,
@@ -659,7 +658,7 @@ pub fn open(data: Vec<u8>, ink: Ink) -> Result<(Arc<Composition>, Pics), String>
             None => held.remove(p),
         };
         let made = bytes.as_deref().and_then(crate::film::pixels).ok_or("it uses a picture that is not inside the file. Save the Lottie with its pictures embedded, or as a .lottie file")?;
-        pics.insert(id.to_string(), made);
+        pics.insert(id.to_string(), (crate::clip::Pic::held(made.0, made.1), made.1));
     }
     modern(&mut v);
     family(&mut v);

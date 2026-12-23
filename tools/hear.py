@@ -118,9 +118,13 @@ def work(job):
         raise ValueError("no speech was heard in this file")
     if script:
         onsets(words, sound)
+    more = {}
+    if job.get("check"):
+        parts, _ = model.transcribe(sound, language=language, beam_size=1, temperature=0.0, without_timestamps=True, condition_on_previous_text=False)
+        more = {"heard": " ".join(p.text.strip() for p in parts)}
     words = [[w, round(a, 3), round(max(a, b), 3)] for w, a, b in words]
     with open(job["json"], "w", encoding="utf-8") as f:
-        json.dump({"words": words, "length": length, "language": language}, f, ensure_ascii=False)
+        json.dump({"words": words, "length": length, "language": language, **more}, f, ensure_ascii=False)
 
 
 for line in sys.stdin:

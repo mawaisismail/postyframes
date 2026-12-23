@@ -12,7 +12,7 @@ fn bounds(op: &Op) -> Option<Rect> {
     let path = |p: &vello_cpu::kurbo::BezPath, more: f64| t.transform_rect_bbox(p.bounding_box()).inflate(more * k + 2.0, more * k + 2.0);
     Some(match shape {
         Shape2::Path(p) | Shape2::Even(p) | Shape2::Image(_, _, p, _) | Shape2::Clip(_, _, _, p, _) => path(p, 0.0),
-        Shape2::Shadow(r, _, soft) => t.transform_rect_bbox(*r).inflate(*soft as f64 * 4.0 * k + 4.0, *soft as f64 * 4.0 * k + 4.0),
+        Shape2::Shadow(r, _, soft, _) => t.transform_rect_bbox(*r).inflate(*soft as f64 * 4.0 * k + 4.0, *soft as f64 * 4.0 * k + 4.0),
         Shape2::Line(p, w, _) => path(p, w * 2.0),
         Shape2::Pen(p, s) => path(p, s.width * 4.0),
         Shape2::Glyphs(g) => {

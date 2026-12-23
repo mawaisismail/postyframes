@@ -1,6 +1,7 @@
 #![allow(dead_code, unused_imports)]
 mod alive;
 mod artwork;
+mod beat;
 mod bodies;
 mod check;
 mod clear;
@@ -32,7 +33,7 @@ mod h264 {
     pub fn status() -> String {
         String::new()
     }
-    pub fn mp4(_: &[Vec<u8>], _: u32, _: u32, _: u32) -> Result<Vec<u8>, String> {
+    pub fn mp4(_: usize, _: &dyn Fn(usize) -> Result<Vec<u8>, String>, _: (u32, u32, u32), _: &mut dyn std::io::Write) -> Result<(), String> {
         Err(String::new())
     }
 }
@@ -45,12 +46,14 @@ mod note;
 mod parts;
 mod physics;
 mod render;
+mod room;
 mod reuse;
 mod sets;
 mod spot;
 mod marks;
 mod judge;
 mod sound;
+mod spoken;
 mod style;
 mod lens;
 mod tell;

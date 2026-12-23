@@ -1,8 +1,11 @@
+use crate::jobs::{self, Ask, End, FOLDER, Job};
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     io::{BufRead, Write},
     path::Path,
-    process::Command,
+    sync::{Arc, Mutex, mpsc},
+    time::Instant,
 };
 
 const KINDS: [&str; 7] = ["style", "scene", "parts", "things", "things 3d", "sets", "icons"];
@@ -18,7 +21,7 @@ fn tools() -> Value {
     let row = json!({"type": "integer", "description": "Only this row of data, from 1"});
     let tool = |name: &str, text: &str, props: Value, need: Value, safe: bool| json!({"name": name, "description": text, "inputSchema": {"type": "object", "properties": props, "required": need}, "annotations": {"readOnlyHint": safe, "openWorldHint": false}});
     json!([
-        tool("guide", "How to write a PostyFrames film. Read it before the first one, then only the chapter the film needs.", json!({"part": {"type": "string", "enum": ["3d", "falls", "marks", "sound", "data", "js", "all"], "description": "3d: the <world>. falls: things that fall, bounce, stack, push. marks: rings, arrows and labels on words and things. sound: voice, music, effects, captions. data: many versions from a list, values from files, many languages. js: JavaScript libraries, scripts that change elements. Leave out for the main text"}}), json!([]), true),
+        tool("guide", "How to write a PostyFrames film, in parts; each ends with the name of the next. Read the main text (without part, then 2) before the first film, then only the chapter the film needs.", json!({"part": {"type": "string", "enum": crate::guide::names(), "description": "2: the main text goes on. 3d: the <world>. falls: things that fall, bounce, stack, push. marks: rings, arrows and labels on words and things. sound: voice, music, effects, captions. data: many versions from a list, values from files, many languages. js: scripts, formulas that draw, JavaScript libraries. machines: rendering on several computers. Leave out for the beginning"}}), json!([]), true),
         tool("start", "Write a first film for each film of a written brief, beside the brief: size, colours, every word large and timed, the objects it names. Use it first when there is a brief.", json!({"brief": {"type": "string", "description": "Path of the brief, a .md or .txt file"}, "number": {"type": "integer", "description": "Only this film of a brief with several, from 1"}, "out": {"type": "string", "description": "Path of the .html to write, for one film"}}), json!(["brief"]), false),
         tool("palette", "Which of a brief's colours can carry words on which ground: contrast of every pair, in words.", json!({"colours": {"type": "array", "items": {"type": "string"}, "description": "Hex colours, like #ff6a13"}}), json!(["colours"]), true),
         tool("brand", "What a brand file holds: name, line, colours, font, feel and notes to remember. A film that names it starts on-brand.", json!({"file": {"type": "string", "description": "Path of the .brand file"}}), json!(["file"]), true),
@@ -46,27 +49,64 @@ fn tools() -> Value {
         tool("diff", "What changed in numbers: moved, larger, later, other colour, contrast. With new: two files. With film alone: since the version before; from and to are version numbers.", json!({"film": film, "from": {"type": "integer"}, "to": {"type": "integer"}, "old": film, "new": film}), json!([]), true),
         tool("stale", "Which videos no longer say what their data files say (<source> in the film, or the rows and languages they were made from): the old and the new value, the seconds where it is on screen or spoken, whether the film still fits after the change and how much has to be drawn. Also names numbers without a source, once.", json!({"folder": folder, "all": {"type": "boolean", "description": "Name the numbers without a source again"}}), json!(["folder"]), true),
         tool("refresh", "Make every video that stale names again, in a new folder beside the old ones. Draws only the changed seconds. Replaces and publishes nothing.", json!({"folder": folder, "out": {"type": "string", "description": "Folder for the new videos"}}), json!(["folder", "out"]), false),
-        tool("render", "Make the video file. Do this last. Only changed seconds are drawn again.", json!({"film": film, "out": {"type": "string", "description": "Path of the video to write: .mp4, or .webm and .mov for a see-through film"}, "size": size, "draft": {"type": "boolean", "description": "Faster, lower quality"}, "set": set, "data": data, "row": row, "languages": words, "language": one}), json!(["film", "out"]), false),
-        tool("embed", "The finished film as a folder with a small web player, ready for a website.", json!({"film": film, "out": {"type": "string", "description": "Folder to write"}, "live": {"type": "boolean", "description": "No video file: the browser draws the film itself"}, "size": size}), json!(["film", "out"]), false)
+        tool("render", "Make the video file. Do this last. Only changed seconds are drawn again. A long film answers after 45 seconds with how far it is: call again with the same values until it says the video is written.", json!({"film": film, "out": {"type": "string", "description": "Path of the video to write: .mp4, or .webm and .mov for a see-through film"}, "size": size, "draft": {"type": "boolean", "description": "Faster, lower quality"}, "on": {"type": "string", "description": "Other machines that draw it, like render1,render2 (each runs `postyframes serve`; the token is in PF_TOKEN). Add here to let this computer draw too. Pays from about 30 seconds of processor work, which the pack tool measures"}, "set": set, "data": data, "row": row, "languages": words, "language": one}), json!(["film", "out"]), false),
+        tool("embed", "The finished film as a folder with a small web player, ready for a website.", json!({"film": film, "out": {"type": "string", "description": "Folder to write"}, "live": {"type": "boolean", "description": "No video file: the browser draws the film itself"}, "size": size}), json!(["film", "out"]), false),
+        tool("machines", "Are the render machines ready: version, cores, ffmpeg, what they are doing, and the reason when one is not.", json!({"machines": {"type": "string", "description": "Like render1,192.168.1.20"}}), json!(["machines"]), true),
+        tool("pack", "Put a film and everything it uses in one file, to draw parts of it on machines that share nothing: `postyframes part film.pack --part 1/4 -o 1.part` on each, then the join tool.", json!({"film": film, "out": {"type": "string", "description": "Path of the .pack to write"}, "size": size, "draft": {"type": "boolean"}, "set": set, "data": data, "row": row, "languages": words, "language": one}), json!(["film", "out"]), false),
+        tool("join", "Put the parts of a packed film together. Says exactly which pieces are missing or damaged.", json!({"pack": {"type": "string"}, "parts": {"type": "array", "items": {"type": "string"}, "description": "Paths of the .part files"}, "out": {"type": "string", "description": "Path of the video to write"}, "fill": {"type": "boolean", "description": "Draw the missing pieces on this computer"}}), json!(["pack", "parts", "out"]), false)
     ])
 }
 
-fn run(args: &[String]) -> (bool, String) {
-    run_in(args, None)
+pub fn wrong(text: String) -> Value {
+    json!({"content": [{"type": "text", "text": text}], "isError": true})
 }
 
-fn run_in(args: &[String], place: Option<&Path>) -> (bool, String) {
-    let done = std::env::current_exe().and_then(|me| {
-        let mut c = Command::new(me);
-        place.iter().for_each(|p| {
-            c.current_dir(p);
-        });
-        c.args(args).output()
-    });
-    match done {
-        Ok(o) => (o.status.success(), told(args, format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).trim())),
-        Err(e) => (false, e.to_string()),
+pub fn spoken(text: &str) -> String {
+    crate::steps::spoken(text, false)
+}
+
+fn picture(bytes: &[u8]) -> Value {
+    json!({"type": "image", "data": base64(bytes), "mimeType": "image/png"})
+}
+
+pub fn answer(args: &[String], text: &str, ok: bool, end: &End, folder: &Path) -> Value {
+    let real = std::fs::canonicalize(folder).unwrap_or(folder.to_path_buf());
+    let text = [real.as_path(), folder].iter().fold(text.to_string(), |t, f| t.replace(&format!("{}/", f.to_string_lossy().trim_end_matches('/')), ""));
+    let text = told(args, &text);
+    let mut files: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "png")).collect();
+    files.sort_by_key(|f| (f.as_os_str().len(), f.clone()));
+    let mut out = vec![];
+    let mut bad = !ok;
+    match end {
+        End::Text { soft } => bad &= !soft,
+        End::Written(to) if ok => out.push(json!({"type": "text", "text": format!("Written in {}\n{text}", to.display())})),
+        End::Written(_) => {}
+        End::Pictures => {
+            out.push(json!({"type": "text", "text": text}));
+            out.extend(files.iter().filter_map(|f| std::fs::read(f).ok()).map(|b| picture(&b)));
+            bad = !ok && args.first().is_none_or(|a| a != "look");
+        }
+        End::Sound(seen) => {
+            out.push(json!({"type": "text", "text": text.lines().filter(|l| !l.starts_with("sound.png")).collect::<Vec<_>>().join("\n").trim_end()}));
+            out.extend(files.iter().filter(|_| *seen).filter_map(|f| std::fs::read(f).ok()).map(|b| picture(&b)));
+        }
+        End::Moments(times, big) if ok => {
+            for t in times {
+                let file = folder.join(if times.len() == 1 { "a.png".to_string() } else { format!("a-{t}.png") });
+                let mut bytes = std::io::Cursor::new(vec![]);
+                let made = image::open(&file).map(|p| if *big { p } else { p.thumbnail(760, 960) }).and_then(|p| p.write_to(&mut bytes, image::ImageFormat::Png));
+                if let Err(m) = made {
+                    return wrong(m.to_string());
+                }
+                out.extend([json!({"type": "text", "text": format!("{t}s")}), picture(bytes.get_ref())]);
+            }
+        }
+        End::Moments(..) => {}
     }
+    if out.is_empty() {
+        out.push(json!({"type": "text", "text": text}));
+    }
+    json!({"content": out, "isError": bad})
 }
 
 fn told(args: &[String], text: &str) -> String {
@@ -78,7 +118,7 @@ fn told(args: &[String], text: &str) -> String {
     spaced.iter().enumerate().fold(text, |t, (i, a)| t.replace(&mark(i), a))
 }
 
-fn start(brief: &str, a: &Value) -> Value {
+fn start(brief: &str, a: &Value) -> Ask {
     let full = |p: &str| std::path::absolute(p).unwrap_or_else(|_| p.into());
     let file = full(brief);
     let place = file.parent().unwrap_or(Path::new("/")).to_path_buf();
@@ -86,12 +126,11 @@ fn start(brief: &str, a: &Value) -> Value {
     if let Some(n) = a["number"].as_u64() {
         v.extend(["--film".into(), n.to_string()]);
     }
-    if let Some(o) = a["out"].as_str().filter(|o| !o.is_empty()) {
+    let out = a["out"].as_str().filter(|o| !o.is_empty());
+    if let Some(o) = out {
         v.extend(["-o".into(), full(o).to_string_lossy().to_string()]);
     }
-    let (ok, text) = run_in(&v, Some(&place).filter(|p| p.is_dir()).map(|p| p.as_path()));
-    let text = if ok && a["out"].is_null() { format!("Written in {}\n{text}", place.display()) } else { text };
-    json!({"content": [{"type": "text", "text": text}], "isError": !ok})
+    Ask { args: v, end: if out.is_none() { End::Written(place.clone()) } else { End::Text { soft: false } }, place: Some(place), files: vec![] }
 }
 
 fn base64(data: &[u8]) -> String {
@@ -106,88 +145,22 @@ fn base64(data: &[u8]) -> String {
     out
 }
 
-fn together(films: &[String], size: &[String]) -> Value {
-    let file = std::env::temp_dir().join(format!("postyframes-{}-look.png", std::process::id()));
-    let base = file.to_string_lossy().to_string();
-    let mut a = vec!["look".to_string()];
-    a.extend(films.iter().cloned());
-    a.extend(["-o".to_string(), base.clone()]);
-    a.extend_from_slice(size);
-    let (_, text) = run(&a);
-    let mut out = vec![json!({"type": "text", "text": text.replace(&base, "picture").replace(base.trim_end_matches(".png"), "picture")})];
-    for i in 1..=films.len() {
-        let f = if i == 1 { base.clone() } else { format!("{}-{i}.png", base.trim_end_matches(".png")) };
-        if let Ok(b) = std::fs::read(&f) {
-            out.push(json!({"type": "image", "data": base64(&b), "mimeType": "image/png"}));
-            let _ = std::fs::remove_file(&f);
-        }
-    }
-    json!({"content": out, "isError": false})
+fn picture_call(command: &str, films: &[String], more: Vec<String>, end: End) -> Ask {
+    let name = if matches!(end, End::Sound(_)) { "sound.png" } else if matches!(command, "look" | "doubts" | "where") { "picture.png" } else { "a.png" };
+    let args = std::iter::once(command.to_string()).chain(films.iter().cloned()).chain(["-o".to_string(), format!("{FOLDER}/{name}")]).chain(more).collect();
+    Ask { args, place: None, end, files: vec![] }
 }
 
-fn look(film: &str, times: &[f64], big: bool, size: &[String]) -> Result<Value, String> {
-    let mut pictures = vec![];
-    for (i, t) in times.iter().take(8).enumerate() {
-        let file = std::env::temp_dir().join(format!("postyframes-{}-{i}.png", std::process::id()));
-        let mut a = vec!["still".to_string(), film.into(), "--at".into(), t.to_string(), "-o".into(), file.to_string_lossy().into()];
-        a.extend_from_slice(size);
-        a.extend(big.then(|| "--big".to_string()));
-        let (ok, text) = run(&a);
-        if !ok {
-            return Err(text);
-        }
-        let picture = image::open(&file).map_err(|e| e.to_string())?;
-        let picture = if big { picture } else { picture.thumbnail(760, 960) };
-        let _ = std::fs::remove_file(&file);
-        let mut bytes = std::io::Cursor::new(vec![]);
-        picture.write_to(&mut bytes, image::ImageFormat::Png).map_err(|e| e.to_string())?;
-        pictures.push(json!({"type": "text", "text": format!("{t}s")}));
-        pictures.push(json!({"type": "image", "data": base64(bytes.get_ref()), "mimeType": "image/png"}));
-    }
-    Ok(json!(pictures))
+fn retell(film: &str, answers: &Value, size: &[String]) -> Ask {
+    let given = answers.is_object();
+    let mut args = vec!["retell".to_string(), film.into()];
+    args.extend(if given { ["--answers".to_string(), format!("{FOLDER}/answers.json")] } else { ["-o".to_string(), FOLDER.to_string()] });
+    args.extend_from_slice(size);
+    Ask { args, place: None, end: End::Pictures, files: given.then(|| ("answers.json", answers.to_string())).into_iter().collect() }
 }
 
-fn retell(film: &str, answers: &Value, size: &[String]) -> Value {
-    let dir = std::env::temp_dir().join(format!("pictures-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let given = dir.join("a.json");
-    let mut a = vec!["retell".to_string(), film.into()];
-    if answers.is_object() {
-        let _ = std::fs::write(&given, answers.to_string());
-        a.extend(["--answers".to_string(), given.to_string_lossy().to_string()]);
-    } else {
-        a.extend(["-o".to_string(), dir.to_string_lossy().to_string()]);
-    }
-    a.extend_from_slice(size);
-    let (ok, text) = run(&a);
-    let mut out = vec![json!({"type": "text", "text": text})];
-    if answers.is_object() {
-        let _ = std::fs::remove_file(&given);
-    } else {
-        out.extend((1..=6).filter_map(|n| std::fs::read(dir.join(format!("{n}.png"))).ok()).map(|b| json!({"type": "image", "data": base64(&b), "mimeType": "image/png"})));
-    }
-    json!({"content": out, "isError": !ok})
-}
-
-fn doubts(film: &str, size: &[String]) -> Value {
-    let file = std::env::temp_dir().join(format!("postyframes-{}-doubts.png", std::process::id()));
-    let name = file.to_string_lossy().to_string();
-    let mut a = vec!["doubts".to_string(), film.into(), "-o".into(), name.clone()];
-    a.extend_from_slice(size);
-    let (ok, text) = run(&a);
-    let mut out = vec![json!({"type": "text", "text": text.replace(&name, "picture")})];
-    if let Ok(b) = std::fs::read(&file) {
-        out.push(json!({"type": "image", "data": base64(&b), "mimeType": "image/png"}));
-        let _ = std::fs::remove_file(&file);
-    }
-    json!({"content": out, "isError": !ok})
-}
-
-fn close(film: &str, a: &Value, size: &[String]) -> Value {
-    let dir = std::env::temp_dir().join(format!("postyframes-{}-close", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    let file = dir.join("a.png").to_string_lossy().to_string();
-    let mut v = vec![if a["around"].is_number() { "sheet" } else { "still" }.to_string(), film.into(), "-o".into(), file];
+fn close(film: &str, a: &Value, size: &[String]) -> Ask {
+    let mut v = vec![];
     for k in ["around", "over"] {
         if let Some(t) = a[k].as_f64() {
             v.extend([format!("--{k}"), t.to_string()]);
@@ -206,49 +179,17 @@ fn close(film: &str, a: &Value, size: &[String]) -> Value {
         v.extend(["--at".into(), times.join(",")]);
     }
     v.extend_from_slice(size);
-    let (ok, text) = run(&v);
-    let place = format!("{}/", dir.to_string_lossy());
-    let mut out = vec![json!({"type": "text", "text": text.replace(&place, "")})];
-    let mut files: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|f| f.path()).collect();
-    files.sort();
-    for b in files.iter().filter_map(|f| std::fs::read(f).ok()) {
-        out.push(json!({"type": "image", "data": base64(&b), "mimeType": "image/png"}));
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-    json!({"content": out, "isError": !ok})
+    picture_call(if a["around"].is_number() { "sheet" } else { "still" }, &[film.to_string()], v, End::Pictures)
 }
 
-fn place(a: &Value) -> Value {
-    let file = std::env::temp_dir().join(format!("postyframes-{}-where.png", std::process::id()));
-    let base = file.to_string_lossy().to_string();
-    let mut v = vec!["where".to_string(), a["picture"].as_str().unwrap_or("").into(), "-o".into(), base.clone()];
+fn place(a: &Value) -> Ask {
+    let mut v = vec![];
     a["at"].as_f64().iter().for_each(|t| v.extend(["--at".to_string(), t.to_string()]));
     a["cell"].as_str().iter().for_each(|c| v.extend(["--cell".to_string(), c.to_string()]));
-    let (ok, text) = run(&v);
-    let mut out = vec![json!({"type": "text", "text": text.replace(&base, "picture")})];
-    if let Ok(b) = std::fs::read(&file) {
-        out.push(json!({"type": "image", "data": base64(&b), "mimeType": "image/png"}));
-        let _ = std::fs::remove_file(&file);
-    }
-    json!({"content": out, "isError": !ok})
+    picture_call("where", &[a["picture"].as_str().unwrap_or("").to_string()], v, End::Pictures)
 }
 
-fn listen(film: &str, picture: bool, size: &[String]) -> Value {
-    let file = std::env::temp_dir().join(format!("postyframes-{}-hear.png", std::process::id()));
-    let base = file.to_string_lossy().to_string();
-    let mut a = vec!["hear".to_string(), film.into(), "-o".into(), base.clone()];
-    a.extend_from_slice(size);
-    let (ok, text) = run(&a);
-    let said: Vec<&str> = text.lines().filter(|l| !l.starts_with(&base)).collect();
-    let mut out = vec![json!({"type": "text", "text": said.join("\n").trim_end()})];
-    if let Some(b) = std::fs::read(&file).ok().filter(|_| picture) {
-        out.push(json!({"type": "image", "data": base64(&b), "mimeType": "image/png"}));
-    }
-    let _ = std::fs::remove_file(&file);
-    json!({"content": out, "isError": !ok})
-}
-
-fn call(p: &Value) -> Value {
+fn call(p: &Value) -> Result<Ask, String> {
     let a = &p["arguments"];
     let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
     let list = |k: &str| a[k].as_array().map_or_else(|| a[k].as_str().map(String::from).into_iter().collect(), |x| x.iter().filter_map(|v| v.as_str().map(String::from)).collect::<Vec<_>>());
@@ -267,21 +208,20 @@ fn call(p: &Value) -> Value {
     };
     let more: Vec<String> = ["languages", "language"].iter().filter_map(|k| a[*k].as_str().map(|v| [format!("--{k}"), v.to_string()])).flatten().collect();
     let name = p["name"].as_str().unwrap_or("");
-    let wrong = |text: String| json!({"content": [{"type": "text", "text": text}], "isError": true});
     let known = tools();
     if let Some(tool) = known.as_array().into_iter().flatten().find(|t| t["name"] == name) {
         let missing: Vec<&str> = tool["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|k| a[*k].is_null() && !(name == "look" && !a["film"].is_null())).collect();
         if !missing.is_empty() {
-            return wrong(format!("{name} needs {}: {}", missing.join(" and "), missing.iter().filter_map(|k| tool["inputSchema"]["properties"][*k]["description"].as_str()).collect::<Vec<_>>().join(". ")));
+            return Err(format!("{name} needs {}: {}", missing.join(" and "), missing.iter().filter_map(|k| tool["inputSchema"]["properties"][*k]["description"].as_str()).collect::<Vec<_>>().join(". ")));
         }
     }
     let args = match name {
-        "guide" => ["guide".to_string(), s("part")].into_iter().filter(|x| !x.is_empty()).collect(),
-        "start" => return start(&s("brief"), a),
+        "guide" => ["guide".to_string(), if s("part") == "all" { String::new() } else { s("part") }].into_iter().filter(|x| !x.is_empty()).collect(),
+        "start" => return Ok(start(&s("brief"), a)),
         "library" => {
             let kind = s("kind");
             if !KINDS.contains(&kind.as_str()) {
-                return wrong(format!("library has no kind \"{kind}\". There are: {}", KINDS.join(", ")));
+                return Err(format!("library has no kind \"{kind}\". There are: {}", KINDS.join(", ")));
             }
             let words = s("name").split_whitespace().map(String::from).collect::<Vec<_>>();
             kind.split(' ').map(String::from).chain(words).collect()
@@ -331,8 +271,8 @@ fn call(p: &Value) -> Value {
         "read" => with(vec!["read".into(), s("film")]),
         "glance" => with(vec!["glance".into(), s("film"), "--at".into(), a["at"].to_string().replace(['[', ']'], "")]),
         "state" => with(vec!["state".into(), s("film")]),
-        "retell" => return retell(&s("film"), &a["answers"], &size),
-        "doubts" => return doubts(&s("film"), &size),
+        "retell" => return Ok(retell(&s("film"), &a["answers"], &size)),
+        "doubts" => return Ok(picture_call("doubts", &[s("film")], size.clone(), End::Pictures)),
         "diff" if !s("new").is_empty() => vec!["diff".into(), s("old"), s("new")],
         "diff" => ["diff".to_string(), s("film")].into_iter().chain(["from", "to"].iter().filter_map(|k| a[*k].as_u64()).map(|n| n.to_string())).collect(),
         "back" => ["back".to_string(), s("film")].into_iter().chain(a["version"].as_u64().map(|n| n.to_string())).chain((!s("element").is_empty()).then(|| s("element"))).collect(),
@@ -341,6 +281,27 @@ fn call(p: &Value) -> Value {
             v.extend(more);
             if a["draft"] == true {
                 v.push("--draft".into());
+            }
+            if !s("on").is_empty() {
+                v.extend(["--on".into(), s("on")]);
+            }
+            v
+        }
+        "machines" => vec!["machines".into(), s("machines")],
+        "pack" => {
+            let mut v = with(vec!["pack".into(), s("film"), "-o".into(), s("out")]);
+            if a["draft"] == true {
+                v.push("--draft".into());
+            }
+            v.extend(more);
+            v
+        }
+        "join" => {
+            let mut v = vec!["join".into(), s("pack")];
+            v.extend(list("parts"));
+            v.extend(["-o".into(), s("out")]);
+            if a["fill"] == true {
+                v.push("--fill".into());
             }
             v
         }
@@ -357,62 +318,108 @@ fn call(p: &Value) -> Value {
         }
         "music" => std::iter::once("music".to_string()).chain(list("words")).collect(),
         "icons" => std::iter::once("icons".to_string()).chain(list("words")).collect(),
-        "hear" if !s("film").is_empty() => return listen(&s("film"), a["picture"] == true, &size),
-        "hear" if s("recording").is_empty() || s("out").is_empty() => return json!({"content": [{"type": "text", "text": "give film, to hear a film or a file, or recording and out, to write down its words"}], "isError": true}),
+        "hear" if !s("film").is_empty() => return Ok(picture_call("hear", &[s("film")], size.clone(), End::Sound(a["picture"] == true))),
+        "hear" if s("recording").is_empty() || s("out").is_empty() => return Err("give film, to hear a film or a file, or recording and out, to write down its words".into()),
         "hear" => vec!["hear".into(), s("recording"), "-o".into(), s("out")],
-        "where" => return place(a),
+        "where" => return Ok(place(a)),
         "look" => {
             let films: Vec<String> = list("films").into_iter().chain((!s("film").is_empty()).then(|| s("film"))).collect();
             if films.is_empty() {
-                return json!({"content": [{"type": "text", "text": "which films? Give films as a list of paths"}], "isError": true});
+                return Err("which films? Give films as a list of paths".into());
             }
             if a["on"].is_string() || a["languages"].is_string() || a["around"].is_number() || a["marks"] == true {
-                return close(&films[0], a, &size);
+                return Ok(close(&films[0], a, &size));
             }
-            let times: Vec<f64> = a["at"].as_array().map_or_else(|| a["at"].as_f64().into_iter().collect(), |x| x.iter().filter_map(Value::as_f64).collect());
+            let times: Vec<f64> = a["at"].as_array().map_or_else(|| a["at"].as_f64().into_iter().collect(), |x| x.iter().filter_map(Value::as_f64).take(8).collect());
             if films.len() > 1 || times.is_empty() {
-                return together(&films, &size);
+                return Ok(picture_call("look", &films, size.clone(), End::Pictures));
             }
-            return match look(&films[0], &times, a["big"] == true, &size) {
-                Ok(c) => json!({"content": c, "isError": false}),
-                Err(m) => json!({"content": [{"type": "text", "text": m}], "isError": true}),
-            };
+            let big = a["big"] == true;
+            let mut more = vec!["--at".to_string(), times.iter().map(f64::to_string).collect::<Vec<_>>().join(",")];
+            more.extend(size.clone());
+            more.extend(big.then(|| "--big".to_string()));
+            return Ok(picture_call("still", &films[..1], more, End::Moments(times, big)));
         }
         _ => {
             let names: Vec<&str> = known.as_array().into_iter().flatten().filter_map(|t| t["name"].as_str()).collect();
-            return wrong(format!("there is no tool called \"{name}\". {}", crate::steps::nearest(name, &names).map_or_else(|| format!("There are: {}", names.join(", ")), |k| format!("Did you mean {k}?"))));
+            return Err(format!("there is no tool called \"{name}\". {}", crate::steps::nearest(name, &names).map_or_else(|| format!("There are: {}", names.join(", ")), |k| format!("Did you mean {k}?"))));
         }
     };
-    let (ok, text) = run(&args);
-    json!({"content": [{"type": "text", "text": text}], "isError": !ok && !matches!(name, "check" | "brief" | "stale")})
+    Ok(Ask { args, place: None, files: vec![], end: End::Text { soft: matches!(name, "check" | "brief" | "stale") } })
 }
 
-pub fn serve() -> Result<bool, String> {
+const INSTRUCTIONS: &str = "Make videos from HTML and CSS. Read guide first; with a written brief, call start next. Write all film files, read facts and look at them together, fix everything in one edit, then render. In every answer, check(film: a.html) means: call the tool check with film set to a.html. An answer that begins with \"Not finished yet\" is no mistake: call the same tool again with the same values and it goes on. Give full paths.";
+
+fn send(answer: &Value) -> Result<(), String> {
     let mut out = std::io::stdout().lock();
-    for line in std::io::stdin().lock().lines() {
+    writeln!(out, "{answer}").and_then(|_| out.flush()).map_err(|e| e.to_string())
+}
+
+type Open = Arc<Mutex<HashMap<usize, (Value, Option<Arc<Job>>)>>>;
+
+pub fn serve() -> Result<bool, String> {
+    let open: Open = Arc::default();
+    let mut last: Option<mpsc::Receiver<()>> = None;
+    for (n, line) in std::io::stdin().lock().lines().enumerate() {
         let line = line.map_err(|e| e.to_string())?;
         if line.trim().is_empty() {
             continue;
         }
-        let answer = match serde_json::from_str::<Value>(&line) {
-            Err(_) => json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "not JSON"}}),
-            Ok(m) => {
-                let Some(id) = m.get("id").cloned() else { continue };
-                let result = match m["method"].as_str().unwrap_or("") {
-                    "initialize" => Ok(json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "postyframes", "version": env!("CARGO_PKG_VERSION")}, "instructions": "Make videos from HTML and CSS. Read guide first; with a written brief, call start next. Write all film files, read facts and look at them together, fix everything in one edit, then render. In every answer, check(film: a.html) means: call the tool check with film set to a.html."})),
-                    "ping" => Ok(json!({})),
-                    "tools/list" => Ok(json!({"tools": tools()})),
-                    "tools/call" => Ok(call(&m["params"])),
-                    _ => Err(json!({"code": -32601, "message": "unknown method"})),
-                };
-                match result {
-                    Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
-                    Err(e) => json!({"jsonrpc": "2.0", "id": id, "error": e}),
-                }
-            }
+        let Ok(m) = serde_json::from_str::<Value>(&line) else {
+            send(&json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "not JSON"}}))?;
+            continue;
         };
-        writeln!(out, "{answer}").and_then(|_| out.flush()).map_err(|e| e.to_string())?;
+        let method = m["method"].as_str().unwrap_or("");
+        if method == "notifications/cancelled" {
+            if let Ok(mut o) = open.lock() {
+                o.retain(|_, (id, job)| {
+                    let gone = *id == m["params"]["requestId"];
+                    job.iter().filter(|_| gone).for_each(|j| j.stop());
+                    !gone
+                });
+            }
+            continue;
+        }
+        let Some(id) = m.get("id").cloned() else { continue };
+        let result = match method {
+            "initialize" => Ok(json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "postyframes", "version": env!("CARGO_PKG_VERSION")}, "instructions": INSTRUCTIONS})),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({"tools": tools()})),
+            "tools/call" => {
+                let until = Instant::now() + jobs::patience();
+                let name = m["params"]["name"].as_str().unwrap_or("").to_string();
+                let asked = call(&m["params"]).map(jobs::open);
+                if let Ok(mut o) = open.lock() {
+                    o.insert(n, (id.clone(), asked.as_ref().ok().cloned()));
+                }
+                let (tell, told) = mpsc::channel::<()>();
+                let (before, open) = (last.replace(told), open.clone());
+                std::thread::spawn(move || {
+                    let _hold = tell;
+                    let result = match asked {
+                        Ok(job) => jobs::answer(&job, &name, until),
+                        Err(m) => wrong(m),
+                    };
+                    if let Some(b) = before {
+                        let _ = b.recv();
+                    }
+                    if open.lock().is_ok_and(|mut o| o.remove(&n).is_some()) {
+                        let _ = send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
+                    }
+                });
+                continue;
+            }
+            _ => Err(json!({"code": -32601, "message": "unknown method"})),
+        };
+        send(&match result {
+            Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
+            Err(e) => json!({"jsonrpc": "2.0", "id": id, "error": e}),
+        })?;
     }
+    if let Some(l) = last {
+        let _ = l.recv();
+    }
+    jobs::stop_all();
     Ok(true)
 }
 

@@ -4,7 +4,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::{Arc, Mutex, Weak},
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 use vello_cpu::{Pixmap, color::PremulRgba8};
 
@@ -80,7 +83,7 @@ pub struct Spots {
     pub effort: Vec<f32>,
     pub stir: f32,
     pub draw: Arc<Draw>,
-    pub world: Arc<crate::world::World>,
+    pub world: Arc<crate::world::Lend>,
     pub steps: Arc<Steps>,
 }
 
@@ -106,6 +109,75 @@ pub struct Wish {
     pub fps: u32,
 }
 
+pub struct Pic {
+    size: (u16, u16),
+    tag: u64,
+    from: Result<Arc<Pixmap>, (PathBuf, String)>,
+}
+
+static CHANGED: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn told(why: &str) {
+    if let Ok(mut c) = CHANGED.lock() {
+        c.get_or_insert(why.to_string());
+    }
+}
+
+pub fn anew() {
+    if let Ok(mut c) = CHANGED.lock() {
+        *c = None;
+    }
+}
+
+pub fn changed() -> Option<String> {
+    CHANGED.lock().ok()?.clone()
+}
+
+impl Pic {
+    pub fn held(p: Arc<Pixmap>, tag: u64) -> Arc<Pic> {
+        Arc::new(Pic { size: (p.width(), p.height()), tag, from: Ok(p) })
+    }
+
+    pub fn file(p: Arc<Pixmap>, tag: u64, dir: &Path, src: &str) -> Arc<Pic> {
+        if cfg!(target_arch = "wasm32") || crate::film::GIVEN.with_borrow(|g| g.is_some()) {
+            return Pic::held(p, tag);
+        }
+        let pic = Pic { size: (p.width(), p.height()), tag, from: Err((dir.to_path_buf(), src.to_string())) };
+        crate::room::keep(pic.key(), || (p.clone(), p.data_as_u8_slice().len()));
+        Arc::new(pic)
+    }
+
+    fn key(&self) -> u64 {
+        hash(format!("picture|{}", self.tag).as_bytes())
+    }
+
+    pub fn width(&self) -> u16 {
+        self.size.0
+    }
+
+    pub fn height(&self) -> u16 {
+        self.size.1
+    }
+
+    pub fn get(&self) -> Arc<Pixmap> {
+        let (dir, src) = match &self.from {
+            Ok(p) => return p.clone(),
+            Err(f) => f,
+        };
+        crate::room::keep(self.key(), || {
+            let found = crate::film::inside(dir, src).ok().and_then(|p| fs::read(p).ok()).filter(|b| hash(b) == self.tag).and_then(|b| crate::film::pixels(&b));
+            let map = found.map(|f| f.0).unwrap_or_else(|| {
+                told(&format!("the picture \"{src}\" changed or went away while the film was drawn. Render again"));
+                Arc::new(Pixmap::new(self.size.0, self.size.1))
+            });
+            let size = map.data_as_u8_slice().len();
+            (map, size)
+        })
+    }
+}
+
+pub static RECALL: AtomicUsize = AtomicUsize::new(24);
+
 type Seen = VecDeque<((u64, usize), Arc<Pixmap>)>;
 static RECENT: Mutex<Seen> = Mutex::new(VecDeque::new());
 
@@ -113,25 +185,150 @@ pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
     let meta = fs::metadata(file).map_err(|_| format!("the video \"{}\" was not found", file.display()))?;
     let age = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis());
     let take = w.length * w.speed + 0.1;
-    let tag = hash(format!("{}|{}|{age}|{}|{take:.3}|{:?}|{}", file.display(), meta.len(), w.skip, w.most, w.fps).as_bytes());
+    let tag = hash(format!("2|{}|{}|{age}|{}|{take:.3}|{:?}|{}", file.display(), meta.len(), w.skip, w.most, w.fps).as_bytes());
     let dir = cache.join("clips").join(format!("{tag:016x}"));
-    let done = dir.join("done");
-    if !done.exists() {
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let clear = file.extension().and_then(|e| e.to_str()).is_some_and(|e| ["gif", "apng", "png"].contains(&e.to_ascii_lowercase().as_str()));
-        let (kind, look, allowed) = if clear { ("png", "rgba", format!("{},gif,apng", crate::sound::MEDIA)) } else { ("jpg", "yuvj444p", crate::sound::MEDIA.to_string()) };
-        let shape = format!("fps={},scale=w='min(iw,{})':h='min(ih,{})':force_original_aspect_ratio=increase:flags=lanczos,format={look}", w.fps, w.most.0, w.most.1);
-        let o = Command::new("ffmpeg").args(["-v", "error", "-y", "-protocol_whitelist", "file", "-format_whitelist", &allowed, "-ss", &w.skip.to_string(), "-i"]).arg(file).args(["-t", &take.to_string(), "-an", "-vf", &shape, "-q:v", "2"]).arg(dir.join(format!("%06d.{kind}"))).output().map_err(|_| "ffmpeg was not found")?;
-        if !o.status.success() || !dir.join(format!("000001.{kind}")).exists() {
-            return Err(format!("the video \"{}\" can't be read, or has nothing after {} s", file.display(), w.skip));
+    let about = dir.join("about.json");
+    let made = match recipe(&dir) {
+        Some(r) => r,
+        None => {
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let clear = file.extension().and_then(|e| e.to_str()).is_some_and(|e| ["gif", "apng", "png"].contains(&e.to_ascii_lowercase().as_str()));
+            let r = made(&dir, file, w, take, clear)?;
+            let text = serde_json::json!({"file": r.file, "skip": r.skip, "take": r.take, "fps": r.fps, "most": [r.most.0, r.most.1], "clear": r.clear, "part": r.part, "frames": r.frames, "size": [r.size.0, r.size.1]}).to_string();
+            let fresh = dir.join(format!("about.{}", std::process::id()));
+            fs::write(&fresh, text).and_then(|_| fs::rename(&fresh, &about)).map_err(|e| e.to_string())?;
+            r
         }
-        fs::write(&done, "").map_err(|e| e.to_string())?;
+    };
+    let _ = fs::File::open(&dir).and_then(|f| f.set_modified(std::time::SystemTime::now()));
+    Ok(Clip { dir, tag, frames: made.frames, size: made.size, fps: w.fps as f64, start: w.start, speed: w.speed, repeat: w.repeat, spots: None })
+}
+
+const PART: usize = 10;
+
+struct Recipe {
+    file: PathBuf,
+    skip: f64,
+    take: f64,
+    fps: u32,
+    most: (u32, u32),
+    clear: bool,
+    part: usize,
+    frames: usize,
+    size: (u16, u16),
+}
+
+fn recipe(dir: &Path) -> Option<Recipe> {
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.join("about.json")).ok()?).ok()?;
+    let n = |v: &serde_json::Value| v.as_u64();
+    Some(Recipe {
+        file: v["file"].as_str()?.into(),
+        skip: v["skip"].as_f64()?,
+        take: v["take"].as_f64()?,
+        fps: n(&v["fps"])? as u32,
+        most: (n(&v["most"][0])? as u32, n(&v["most"][1])? as u32),
+        clear: v["clear"].as_bool()?,
+        part: n(&v["part"])? as usize,
+        frames: n(&v["frames"])? as usize,
+        size: (n(&v["size"][0])? as u16, n(&v["size"][1])? as u16),
+    })
+}
+
+fn made(dir: &Path, file: &Path, w: &Wish, take: f64, clear: bool) -> Result<Recipe, String> {
+    let bad = || format!("the video \"{}\" can't be read, or has nothing after {} s", file.display(), w.skip);
+    let long = !clear && take > PART as f64 * 3.0;
+    let part = if long { PART * w.fps as usize } else { usize::MAX >> 12 };
+    let mut r = Recipe { file: file.canonicalize().unwrap_or(file.to_path_buf()), skip: w.skip, take, fps: w.fps, most: w.most, clear, part, frames: 0, size: (1, 1) };
+    let mut count = cut(dir, &r, 0)?;
+    if count == 0 {
+        return Err(bad());
     }
-    let frames = fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "jpg" || e == "png")).count();
-    let first = ["jpg", "png"].map(|k| dir.join(format!("000001.{k}"))).into_iter().find(|p| p.exists()).ok_or("the video has no pictures")?;
+    let first = ["jpg", "png"].map(|k| dir.join("0").join(format!("000001.{k}"))).into_iter().find(|p| p.exists()).ok_or_else(bad)?;
     let size = image::image_dimensions(first).map_err(|e| e.to_string())?;
-    Ok(Clip { dir, tag, frames, size: (size.0 as u16, size.1 as u16), fps: w.fps as f64, start: w.start, speed: w.speed, repeat: w.repeat, spots: None })
+    r.size = (size.0 as u16, size.1 as u16);
+    if long && count == part {
+        let end = crate::sound::seconds(file).map_or(take, |l| take.min(l - w.skip + 0.5));
+        let mut k = (end / PART as f64) as usize;
+        while k > 0 {
+            let last = cut(dir, &r, k)?;
+            if last > 0 {
+                count = k * part + last;
+                break;
+            }
+            let _ = fs::remove_dir_all(dir.join(k.to_string()));
+            k -= 1;
+        }
+    }
+    r.frames = count;
+    Ok(r)
+}
+
+static CUTTING: Mutex<()> = Mutex::new(());
+
+fn cut(dir: &Path, r: &Recipe, k: usize) -> Result<usize, String> {
+    let _one = CUTTING.lock().unwrap_or_else(|e| e.into_inner());
+    let to = dir.join(k.to_string());
+    let count = |d: &Path| fs::read_dir(d).map_or(0, |all| all.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "jpg" || e == "png")).count());
+    if to.exists() {
+        return Ok(count(&to));
+    }
+    let fresh = dir.join(format!("{k}.{}", std::process::id()));
+    let _ = fs::remove_dir_all(&fresh);
+    fs::create_dir_all(&fresh).map_err(|e| e.to_string())?;
+    let (kind, look, allowed) = if r.clear { ("png", "rgba", format!("{},gif,apng", crate::sound::MEDIA)) } else { ("jpg", "yuvj444p", crate::sound::MEDIA.to_string()) };
+    let from = k as f64 * PART as f64;
+    let ahead = if k > 0 { 1.0 } else { 0.0 };
+    let shape = format!("fps={},{}scale=w='min(iw,{})':h='min(ih,{})':force_original_aspect_ratio=increase:flags=lanczos,format={look}", r.fps, if k > 0 { format!("trim=start={:.6},setpts=PTS-STARTPTS,", ahead - 0.25 / r.fps as f64) } else { String::new() }, r.most.0, r.most.1);
+    let o = Command::new("ffmpeg").args(["-v", "error", "-y", "-nostdin", "-protocol_whitelist", "file", "-format_whitelist", &allowed, "-ss", &(r.skip + from - ahead).to_string(), "-i"]).arg(&r.file).args(["-t", &(r.take - from).to_string(), "-frames:v", &r.part.min(i32::MAX as usize).to_string(), "-an", "-vf", &shape, "-q:v", "2"]).arg(fresh.join(format!("%06d.{kind}"))).output().map_err(|_| "ffmpeg was not found")?;
+    if k == 0 && !o.status.success() {
+        let _ = fs::remove_dir_all(&fresh);
+        return Ok(0);
+    }
+    fs::rename(&fresh, &to).or_else(|e| if to.exists() { fs::remove_dir_all(&fresh) } else { Err(e) }).map_err(|e| e.to_string())?;
+    room_for(&to);
+    Ok(count(&to))
+}
+
+static CUTS: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
+
+fn room_for(fresh: &Path) {
+    let size = fs::read_dir(fresh).map_or(0, |all| all.flatten().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum::<u64>());
+    let Ok(mut c) = CUTS.lock() else { return };
+    c.push((fresh.to_path_buf(), size));
+    let most = crate::render::disk().max(64 << 20);
+    while c.len() > 4 && c.iter().map(|x| x.1).sum::<u64>() > most {
+        let _ = fs::remove_dir_all(c.remove(0).0);
+    }
+}
+
+static RECIPES: Mutex<Vec<(PathBuf, Arc<Recipe>)>> = Mutex::new(Vec::new());
+
+fn picture(dir: &Path, i: usize) -> Option<image::DynamicImage> {
+    let known = RECIPES.lock().ok()?.iter().find(|r| r.0 == dir).map(|r| r.1.clone());
+    let r = match known {
+        Some(r) => r,
+        None => {
+            let r = Arc::new(recipe(dir)?);
+            RECIPES.lock().ok()?.push((dir.to_path_buf(), r.clone()));
+            r
+        }
+    };
+    let (k, n) = (i / r.part, i % r.part + 1);
+    let to = dir.join(k.to_string());
+    if let Ok(mut c) = CUTS.lock()
+        && let Some(at) = c.iter().position(|x| x.0 == to)
+    {
+        let own = c.remove(at);
+        c.push(own);
+    }
+    for _ in 0..3 {
+        if let Ok(p) = image::open(to.join(format!("{n:06}.{}", if r.clear { "png" } else { "jpg" }))) {
+            return Some(p);
+        }
+        cut(dir, &r, k).ok()?;
+    }
+    told("a video of this film changed or went away while the film was drawn. Render again");
+    None
 }
 
 impl Clip {
@@ -148,11 +345,14 @@ impl Clip {
 
 pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
     let key = (tag ^ (rough() as u64) << 48, i);
-    if let Some(x) = RECENT.lock().ok().and_then(|r| r.iter().find(|x| x.0 == key).map(|x| x.1.clone())) {
-        return x;
+    if let Ok(mut r) = RECENT.lock()
+        && let Some(x) = r.iter().position(|x| x.0 == key).and_then(|k| r.remove(k))
+    {
+        r.push_back(x.clone());
+        return x.1;
     }
-    let made = match image::open(dir.join(format!("{:06}.jpg", i + 1))).or_else(|_| image::open(dir.join(format!("{:06}.png", i + 1)))) {
-        Ok(p) => {
+    let made = match picture(dir, i) {
+        Some(p) => {
             let p = p.to_rgba8();
             let mut map = Pixmap::new(p.width() as u16, p.height() as u16);
             let pre = |v: u8, a: u8| ((v as u16 * a as u16 + 127) / 255) as u8;
@@ -160,7 +360,7 @@ pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
             map.recompute_may_have_transparency();
             Arc::new(map)
         }
-        Err(_) => match LIVE.lock().ok().and_then(|l| l.iter().filter(|x| x.0 == tag).find_map(|x| Some((x.1.upgrade()?, x.2, x.3)))) {
+        None => match LIVE.lock().ok().and_then(|l| l.iter().filter(|x| x.0 == tag).find_map(|x| Some((x.1.upgrade()?, x.2, x.3)))) {
             Some((draw, w, h)) => {
                 let rgba = grown(draw(i), (w as usize, h as usize), small(w as usize, h as usize));
                 let mut map = Pixmap::new(w, h);
@@ -174,7 +374,7 @@ pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
     };
     if let Ok(mut r) = RECENT.lock() {
         r.push_back((key, made.clone()));
-        if r.len() > 24 {
+        while r.len() > RECALL.load(Ordering::Relaxed) {
             r.pop_front();
         }
     }

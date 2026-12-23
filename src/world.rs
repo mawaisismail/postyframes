@@ -1066,6 +1066,7 @@ impl Sea {
     }
 }
 
+#[derive(Clone)]
 struct Group {
     pos: Vec<Num>,
     turn: Vec<Num>,
@@ -1144,6 +1145,7 @@ pub struct World {
     bulk: Vec<(V3, V3)>,
     wide: f32,
     pub told: crate::physics::Told,
+    written: usize,
 }
 
 pub mod keep;
@@ -1838,6 +1840,118 @@ fn named(e: scraper::ElementRef) -> &'static str {
 }
 
 pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[vello_cpu::kurbo::BezPath]) -> Result<World, String> {
+    let mut made = built(e, dir, long, wide, texts)?;
+    made.plan();
+    fall::settle(&mut made, e.value().attr("gravity"), long)?;
+    made.cell = made.grid(long);
+    Ok(made)
+}
+
+struct Rest {
+    shots: Vec<(Vec<Vec<Vec<V3>>>, [f32; 4])>,
+    groups: Vec<Group>,
+    things: Vec<Vec<usize>>,
+    lamps: Vec<Vec<usize>>,
+    keep: Option<keep::Keep>,
+    said: Vec<keep::Said>,
+    gone: Vec<usize>,
+    cell: f32,
+}
+
+impl Rest {
+    fn of(w: &World) -> Rest {
+        Rest {
+            shots: w.shots.iter().map(|s| (s.sets.clone(), s.free)).collect(),
+            groups: w.groups[w.written..].to_vec(),
+            things: w.things.iter().map(|t| t.inside.clone()).collect(),
+            lamps: w.lamps.iter().map(|l| l.inside.clone()).collect(),
+            keep: w.keep.clone(),
+            said: w.said.clone(),
+            gone: w.gone.clone(),
+            cell: w.cell,
+        }
+    }
+
+    fn put(&self, mut w: World) -> Option<World> {
+        if (w.shots.len(), w.things.len(), w.lamps.len()) != (self.shots.len(), self.things.len(), self.lamps.len()) {
+            return None;
+        }
+        w.shots.iter_mut().zip(&self.shots).for_each(|(s, x)| (s.sets, s.free) = x.clone());
+        w.things.iter_mut().zip(&self.things).for_each(|(t, x)| t.inside.clone_from(x));
+        w.lamps.iter_mut().zip(&self.lamps).for_each(|(l, x)| l.inside.clone_from(x));
+        w.groups.extend(self.groups.iter().cloned());
+        (w.keep, w.said, w.gone, w.cell) = (self.keep.clone(), self.said.clone(), self.gone.clone(), self.cell);
+        Some(w)
+    }
+}
+
+struct Script {
+    html: String,
+    dir: std::path::PathBuf,
+    long: f64,
+    wide: f32,
+    texts: Vec<vello_cpu::kurbo::BezPath>,
+    heard: Option<(f64, crate::formula::Heard)>,
+}
+
+impl Script {
+    fn made(&self) -> Option<World> {
+        crate::formula::HEARD.set(self.heard.clone());
+        let page = scraper::Html::parse_fragment(&self.html);
+        let found = page.root_element().descendants().filter_map(scraper::ElementRef::wrap).find(|e| e.value().name() == "world");
+        let made = found.and_then(|e| built(e, &self.dir, self.long, self.wide, &self.texts).ok());
+        crate::formula::HEARD.set(None);
+        made
+    }
+}
+
+pub struct Lend {
+    tag: u64,
+    size: usize,
+    script: std::sync::Arc<Script>,
+    rest: Rest,
+    held: Option<std::sync::Arc<Option<World>>>,
+}
+
+pub fn lend(world: World, tag: u64, html: &str, dir: &Path, long: f64, texts: Vec<vello_cpu::kurbo::BezPath>) -> std::sync::Arc<Lend> {
+    let heard = crate::formula::HEARD.with_borrow(|h| h.clone()).filter(|_| ["loud", "bass", "mid", "high"].iter().any(|w| html.contains(w)));
+    let script = Script { html: html.to_string(), dir: dir.to_path_buf(), long, wide: world.wide, texts, heard };
+    Lend::new(world, tag, std::sync::Arc::new(script))
+}
+
+impl Lend {
+    fn new(world: World, tag: u64, script: std::sync::Arc<Script>) -> std::sync::Arc<Lend> {
+        let (size, rest) = (world.weight(), Rest::of(&world));
+        let world = std::sync::Arc::new(Some(world));
+        let stays = cfg!(target_arch = "wasm32") || crate::film::GIVEN.with_borrow(|g| g.is_some());
+        let held = stays.then(|| world.clone());
+        if !stays {
+            crate::room::keep(tag, || (world, size));
+        }
+        std::sync::Arc::new(Lend { tag, size, script, rest, held })
+    }
+
+    fn again(&self) -> Option<World> {
+        let made = self.script.made().and_then(|w| self.rest.put(w));
+        if made.is_none() {
+            crate::clip::told("a model or texture of a 3D scene changed or went away while the film was drawn. Render again");
+        }
+        made
+    }
+
+    pub fn get(&self) -> std::sync::Arc<Option<World>> {
+        self.held.clone().unwrap_or_else(|| crate::room::keep(self.tag, || (std::sync::Arc::new(self.again()), self.size)))
+    }
+
+    pub fn settled(&self, tag: u64, said: Vec<keep::Said>) -> Option<std::sync::Arc<Lend>> {
+        let own = if self.held.is_none() { crate::room::take::<Option<World>>(self.tag) } else { None };
+        let mut world = own.and_then(std::sync::Arc::into_inner).flatten().or_else(|| self.again())?;
+        world.settle(said, self.script.long);
+        Some(Lend::new(world, tag, self.script.clone()))
+    }
+}
+
+fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[vello_cpu::kurbo::BezPath]) -> Result<World, String> {
     let mut texts = texts.iter();
     let mut lets: Vec<(String, String)> = vec![];
     for l in e.descendants().filter_map(scraper::ElementRef::wrap).filter(|c| c.value().name() == "let" && !c.ancestors().filter_map(scraper::ElementRef::wrap).any(|x| x.value().name() == "skin")) {
@@ -2257,12 +2371,11 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[v
         bulk: vec![],
         wide,
         told: Default::default(),
+        written: 0,
     };
     made.bulk = made.things.iter().map(|th| th.mesh.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))))).collect();
     made.drift = slow.filter(|d| *d != 0.0 && made.camera.iter().chain(&made.look).all(|n| matches!(n, Num::Still(_)))).map(|d| (d, long));
-    made.plan();
-    fall::settle(&mut made, a("gravity"), long)?;
-    made.cell = made.grid(long);
+    made.written = made.groups.len();
     Ok(made)
 }
 
@@ -2414,9 +2527,16 @@ impl World {
         out
     }
 
+    fn weight(&self) -> usize {
+        self.things.iter().map(|th| {
+            let mesh = |m: &Mesh| m.pos.len() * 32 + m.tri.len() * 14 + m.mats.iter().filter_map(|m| m.texture.as_ref()).map(|x| x.px.len() * 13).sum::<usize>();
+            mesh(&th.mesh) * (1 + th.rig.is_some() as usize) + th.outer.as_ref().map_or(0, mesh) + 1000
+        }).sum()
+    }
+
     fn alone(&self, t: f64, rough: bool, pick: Option<&[bool]>) -> Vec<Lit> {
-        let mut out = vec![];
         let fades = self.fades(t);
+        let mut out = Vec::with_capacity(self.things.iter().zip(&fades).filter(|x| *x.1 > 0.0 && x.0.emit.is_none()).map(|x| x.0.outer.as_ref().filter(|_| rough).unwrap_or(&x.0.mesh).tri.len()).sum());
         for (who, th) in self.things.iter().enumerate() {
             if fades[who] <= 0.0 || pick.is_some_and(|p| !p[who]) {
                 continue;
@@ -3978,16 +4098,23 @@ impl World {
         let n = (long / 0.25).ceil().max(2.0) as usize;
         let mut pick = vec![false; self.things.len()];
         self.props.iter().flat_map(|p| &p.who).for_each(|k| pick[*k] = self.things[*k].sea.is_none() && self.things[*k].emit.is_none() && self.things[*k].flame.is_none());
-        let at: Vec<Vec<(usize, V3)>> = (0..n).into_par_iter().map(|i| self.points(i as f64 * 0.25, Some(&pick))).collect();
         let mut own = vec![0.0f32; self.things.len()];
-        for w in at.windows(2).filter(|w| w[0].len() == w[1].len()) {
-            for (a, b) in w[0].iter().zip(&w[1]) {
-                let d = sub(a.1, b.1);
-                own[a.0] = own[a.0].max(0.0) + dot(d, d).sqrt().min(2.0);
-            }
-        }
         let mut count = vec![0.0f32; self.things.len()];
-        at[0].iter().for_each(|a| count[a.0] += 1.0);
+        let mut last: Option<Vec<(usize, V3)>> = None;
+        for from in (0..n).step_by(16) {
+            let at: Vec<Vec<(usize, V3)>> = (from..(from + 16).min(n)).into_par_iter().map(|i| self.points(i as f64 * 0.25, Some(&pick))).collect();
+            if last.is_none() {
+                at[0].iter().for_each(|a| count[a.0] += 1.0);
+            }
+            let all: Vec<_> = last.take().into_iter().chain(at).collect();
+            for w in all.windows(2).filter(|w| w[0].len() == w[1].len()) {
+                for (a, b) in w[0].iter().zip(&w[1]) {
+                    let d = sub(a.1, b.1);
+                    own[a.0] = own[a.0].max(0.0) + dot(d, d).sqrt().min(2.0);
+                }
+            }
+            last = all.into_iter().last();
+        }
         self.props.iter().map(|p| {
             let (sum, n) = p.who.iter().fold((0.0, 0.0), |(s, n), k| (s + own[*k], n + count[*k]));
             if n > 0.0 { sum / n } else { 0.0 }
@@ -3995,32 +4122,36 @@ impl World {
     }
 
     pub fn steps(&self, frames: usize, fps: f64) -> Vec<Vec<(f32, [f32; 3], bool)>> {
-        let at: Vec<Vec<(usize, V3)>> = (0..=frames).into_par_iter().map(|i| self.points(i as f64 / fps, None)).collect();
         let mut home = vec![usize::MAX; self.things.len()];
         let mut order: Vec<usize> = (0..self.props.len()).collect();
         order.sort_by_key(|i| std::cmp::Reverse(self.props[*i].who.len()));
         order.iter().for_each(|i| self.props[*i].who.iter().for_each(|k| home[*k] = *i));
-        let seen: Vec<Vec<(usize, V3, V3, V3)>> = at.par_iter().map(|a| {
-            let mut own = vec![(0, [0.0; 3], [f32::MAX; 3], [f32::MIN; 3]); self.props.len()];
-            for (k, p) in a.iter().filter(|x| home[x.0] != usize::MAX) {
-                let o = &mut own[home[*k]];
-                *o = (o.0 + 1, add(o.1, *p), std::array::from_fn(|i| o.2[i].min(p[i])), std::array::from_fn(|i| o.3[i].max(p[i])));
-            }
-            own
-        }).collect();
-        (0..frames).into_par_iter().map(|i| {
-            let mut far = vec![0.0f32; self.props.len()];
-            let same = at[i].len() == at[i + 1].len();
-            for (a, b) in at[i].iter().zip(&at[i + 1]).filter(|(a, b)| same && a.0 == b.0 && home[a.0] != usize::MAX) {
-                let d = sub(a.1, b.1);
-                far[home[a.0]] += dot(d, d).sqrt();
-            }
-            seen[i].iter().zip(&far).map(|(o, f)| {
-                let n = o.0.max(1) as f32;
-                let d = sub(o.3, o.2);
-                (if o.0 == 0 { 0.0 } else { f / n / dot(d, d).sqrt().max(0.05) }, mul(o.1, 1.0 / n), o.0 > 0)
-            }).collect()
-        }).collect()
+        let mut out = Vec::with_capacity(frames);
+        let mut last: Option<Vec<(usize, V3)>> = None;
+        for from in (0..=frames).step_by(16) {
+            let next: Vec<Vec<(usize, V3)>> = (from..(from + 16).min(frames + 1)).into_par_iter().map(|i| self.points(i as f64 / fps, None)).collect();
+            let at: Vec<_> = last.take().into_iter().chain(next).collect();
+            out.par_extend(at.par_windows(2).map(|w| {
+                let mut own = vec![(0, [0.0; 3], [f32::MAX; 3], [f32::MIN; 3]); self.props.len()];
+                for (k, p) in w[0].iter().filter(|x| home[x.0] != usize::MAX) {
+                    let o = &mut own[home[*k]];
+                    *o = (o.0 + 1, add(o.1, *p), std::array::from_fn(|i| o.2[i].min(p[i])), std::array::from_fn(|i| o.3[i].max(p[i])));
+                }
+                let mut far = vec![0.0f32; self.props.len()];
+                let same = w[0].len() == w[1].len();
+                for (a, b) in w[0].iter().zip(&w[1]).filter(|(a, b)| same && a.0 == b.0 && home[a.0] != usize::MAX) {
+                    let d = sub(a.1, b.1);
+                    far[home[a.0]] += dot(d, d).sqrt();
+                }
+                own.iter().zip(&far).map(|(o, f)| {
+                    let n = o.0.max(1) as f32;
+                    let d = sub(o.3, o.2);
+                    (if o.0 == 0 { 0.0 } else { f / n / dot(d, d).sqrt().max(0.05) }, mul(o.1, 1.0 / n), o.0 > 0)
+                }).collect::<Vec<_>>()
+            }));
+            last = at.into_iter().last();
+        }
+        out
     }
 
     pub fn stir(&self, over: f64, w: usize, h: usize) -> f32 {
