@@ -1,0 +1,64 @@
+<film width="1920" height="1080" fps="30" feel="premium">
+  <script>
+  const article = {
+    newspaper:  "{{newspaper | Port Linden Courier}}",
+    date:       "{{date | 4 December 2025}}",
+    headline:   "{{headline | The library that never locks its door}}",
+    picture:    "{{picture | picture.svg}}",
+
+    before:     "{{before | Nobody sits at the desk after eight. In nine months 41,000 books went out at night, and}}",
+    marked:     "{{marked | only six did not come back}}",
+    after:      "{{after | .}}",
+    circled:    "{{circled | six}}",
+
+    table:      "{{table | #2f5bea}}",
+    paper:      "{{paper | #f6f3ea}}",
+    ink:        "{{ink | #15131a}}",
+    marker:     "{{marker | #ffe23d}}",
+    pen:        "{{pen | #e0263c}}"
+  };
+  </script>
+  <style>
+    film { font-family: "Instrument Serif" }
+    .all { position: absolute; left: 0px; top: 0px; width: 1920px; height: 1080px; overflow: hidden }
+    #page { position: absolute; left: 0px; top: 0px; width: 1480px; height: 2000px; transform-origin: 0px 0px }
+    #sheet { position: absolute; left: 0px; top: 0px; width: 1480px; height: 2000px; transform: rotate(-1.2deg); animation: lay 0.6s soft both; box-shadow: 0px 30px 90px #00000059 }
+    @keyframes lay { from { transform: rotate(-4deg) } to { transform: rotate(-1.2deg) } }
+    @keyframes near { from { transform: scale(1) } to { transform: scale(1.045) } }
+    #sheet p, #sheet h1 { position: absolute; left: 90px; width: 1300px; margin: 0px }
+  </style>
+  <audio src="3-am-west-end-cut.mp3" volume="0.45" fade-out="1.2s"/>
+  <scene id="article" duration="11.8s">
+    <script>
+    const DOWN = 2.5, READ = 3.7, RING = 6.3, LIFT = 7.9, LONG = 11.8;
+    const per = 0.395;
+    const wrap = (w, size, room) => w.split(" ").reduce((rows, x) => { const n = rows.length - 1, next = rows[n] ? rows[n] + " " + x : x; if (rows[n] && next.length * per * size > room) rows.push(x); else rows[n] = next; return rows; }, [""]);
+    const fits = (w, room, high, most, lead) => { let s = most; while (s > 40 && (wrap(w, s, room).length * s * lead > high || wrap(w, s, room).some(r => r.length * per * s > room))) s -= 2; return s; };
+    const head = fits(article.headline, 1290, 330, 250, 0.98), whole = article.before + " " + article.marked + article.after, body = fits(whole, 1230, 640, 112, 1.3);
+    const headLines = wrap(article.headline, head, 1290), headTop = 170 + (330 - headLines.length * head * 0.98) / 2;
+    const bodyLines = wrap(whole, body, 1230), start = article.before.length, at = bodyLines.reduce((r, l, i) => { if (r.n <= start) r.i = i; r.n += l.length + 1; return r; }, { n: 0, i: 0 }).i;
+    const look = (x, y, s) => `transform: translate(${(960 - x * s).toFixed(1)}px, ${(540 - y * s).toFixed(1)}px) scale(${s})`;
+    const textY = 1090 + bodyLines.length * body * 0.65, markY = 1090 + (at + 1) * body * 1.3;
+    const left = z => 960 / z + 34;
+    const steps = [[0, 664, 410, 1.34], [0.5, 740, 372, 1.34], [DOWN, 740, 356, 1.28], [READ - 0.1, left(1.3), textY, 1.3], [RING - 0.5, left(1.33), textY + 6, 1.33], [RING + 0.3, left(1.42), (markY + textY) / 2, 1.42], [LIFT, left(1.44), (markY + textY) / 2, 1.44], [LIFT + 0.6, left(1.44), markY + 1500, 1.44], [LONG, left(1.44), markY + 1500, 1.44]];
+    emit(`<style>@keyframes cam { ${steps.map(([t, ...v]) => `${(100 * t / LONG).toFixed(3)}% { ${look(...v)} }`).join(" ")} } @keyframes strip { from { transform: scaleX(0) } to { transform: scaleX(1) } }</style>`);
+    emit(`<div class="all" style="background: ${article.table}"></div>`);
+    const rule = y => `<div style="position: absolute; left: 90px; top: ${y}px; width: 1300px; height: 5px; background: ${article.ink}"></div>`;
+    emit(`<div class="all"><div id="page" until="${LIFT + 0.75}s" style="animation: cam ${LONG}s ease-in-out both"><div id="sheet" style="background: ${article.paper}; color: ${article.ink}">`
+      + `<p style="top: 58px; font-size: 62px; line-height: 1">${article.newspaper}</p><p style="top: 66px; font-size: 52px; line-height: 1; text-align: right">${article.date}</p>${rule(138)}`
+      + `<h1 id="headline" style="top: ${headTop.toFixed(0)}px; font-weight: 400; font-size: ${head}px; line-height: 0.98; letter-spacing: -0.02em">${headLines.join("<br/>")}</h1>`
+      + `<img src="${article.picture}" decorative style="position: absolute; left: 90px; top: 560px; width: 1300px; height: 440px; object-fit: cover"/>`
+      + `<p id="text" style="top: 1070px; font-size: ${body}px; line-height: 1.3">${bodyLines.join("<br/>")}</p>`
+      + `</div></div></div>`);
+    emit(`<mark on="#headline line ${headLines.length}" look="underline" hand at="0.35s" until="${DOWN + 0.4}s" time="0.7s" color="${article.pen}" width="12"/>`);
+    emit(`<mark on="#text '${article.marked}'" look="highlight" hand at="${READ + 0.7}s" until="${LIFT + 0.5}s" time="1.3s" color="${article.marker}"/>`);
+    if (article.circled) emit(`<mark on="#text '${article.circled}'" look="ring" hand at="${RING + 0.3}s" until="${LIFT + 0.4}s" time="0.6s" color="${article.pen}" width="11"/>`);
+    const said = (article.marked.charAt(0).toUpperCase() + article.marked.slice(1)).replace(/[.!?]?$/, m => m || "."), big = fits(said, 1600, 680, 290, 1.24), rows = wrap(said, big, 1600), high = big * 1.13, top = 440 - rows.length * (high + 22) / 2;
+    emit(`<div class="all" style="transform-origin: 20% 45%; animation: near ${LONG - LIFT}s ${LIFT}s linear both">` + rows.map((r, i) => `<div at="${(LIFT + 0.36 + i * 0.2).toFixed(2)}s" style="position: absolute; left: 130px; top: ${(top + i * (high + 22)).toFixed(0)}px; height: ${high.toFixed(0)}px; background: ${article.marker}; transform-origin: 0% 50%; animation: strip 0.4s soft both"><h1 id="big${i}" style="margin: 0px; padding: 0px 50px 0px 36px; font-weight: 400; font-size: ${big}px; line-height: ${high.toFixed(0)}px; letter-spacing: -0.02em; color: ${article.ink}; white-space: nowrap">${r}</h1></div>`).join("")
+      + `<p at="${LIFT + 1.1}s" style="position: absolute; left: 134px; top: 890px; width: 1650px; margin: 0px; font-size: 84px; line-height: 1; color: ${article.paper}; animation: rise 0.5s soft both">${article.newspaper}, ${article.date}</p></div>`);
+    const hit = rows.findIndex(r => article.circled && (" " + r.toLowerCase() + " ").replace(/[.,!?]/g, " ").includes(" " + article.circled.toLowerCase() + " "));
+    if (hit >= 0) emit(`<mark on="#big${hit} '${article.circled}'" look="underline" hand at="${LIFT + 1.7}s" time="0.5s" color="${article.pen}" width="16"/>`);
+    [[0.5, "swell", 0.2], [DOWN, "whoosh", 0.25], [READ + 0.7, "swell", 0.3], [RING + 0.3, "tick", 0.7], [RING + 0.6, "tick", 0.5], [LIFT, "whoosh", 0.35]].concat(rows.map((r, i) => [LIFT + 0.4 + i * 0.2, "pop", 0.35])).forEach(([s, n, v]) => emit(`<sound name="${n}" start="${s.toFixed(2)}s" volume="${v}"/>`));
+    </script>
+  </scene>
+</film>
