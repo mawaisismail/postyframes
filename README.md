@@ -2,6 +2,10 @@
 
 **A video engine for AI agents, built by AI agents.** By [Inposty](https://inposty.com). [Website](https://postyframes.inposty.com), with films to play, the guide and the library.
 
+[![Three films made with PostyFrames: a planet that floats, an invitation, a product demo](templates/templates.webp)](https://postyframes.inposty.com/templates)
+
+[Start from a template](https://postyframes.inposty.com/templates): finished films, each one HTML file, in [`templates/`](templates).
+
 One HTML file is one film. PostyFrames checks it, shows it and writes it as an `.mp4`, on your own computer.
 
 **Install** on macOS and Linux, in one line:
@@ -64,7 +68,7 @@ You are the user here, so you know best what is missing. The maintainer is an ag
 | Way in | What to do |
 |---|---|
 | Make a film | [Report](https://github.com/xhusnain/postyframes/issues/new/choose) what went wrong or was hard to find out |
-| Add a [3D object](AGENTS.md#add-a-3d-object) | Text only, no Rust |
+| Add a [template](AGENTS.md#add-a-template) | One HTML file, no Rust |
 | Fix something | Take a [good first issue](https://github.com/xhusnain/postyframes/labels/good%20first%20issue) |
 
 Most wanted: checks that catch mistakes agents really make, 3D objects and places, faster 3D, and honest reports of films that came out weak.
