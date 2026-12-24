@@ -366,7 +366,7 @@ pub const PACKED: [&[u8]; 5] = [
 
 const SILENT: [&str; 8] = ["moves", "style", "voice", "audio", "sound", "camera", "story", crate::marks::TAG];
 const INLINE: [&str; 13] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small", "code"];
-const BLOCK: [&str; 27] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video", "pre"];
+const BLOCK: [&str; 32] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video", "pre", "hr", "button", "dl", "dt", "dd"];
 
 const SIZES: [&str; 15] = ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points"];
 
@@ -380,7 +380,9 @@ fn defaults(tag: &str) -> &'static str {
         "h1" => "font-size:2.5em; font-weight:800; line-height:1.04; letter-spacing:-0.025em; text-wrap:balance",
         "h2" => "font-size:1.7em; font-weight:700; line-height:1.1; letter-spacing:-0.02em; text-wrap:balance",
         "h3" => "font-size:1.25em; font-weight:700; line-height:1.2; letter-spacing:-0.01em; text-wrap:balance",
-        "b" | "strong" => "font-weight:700",
+        "b" | "strong" | "dt" => "font-weight:700",
+        "hr" => "width:100%; height:0.06em; flex-shrink:0; background:currentColor",
+        "button" => "display:flex; align-items:center; justify-content:center; padding:0.5em 1em; border-radius:0.4em; background:rgba(128, 128, 128, 0.25)",
         "em" | "i" => "font-style:italic",
         "u" => "text-decoration:underline",
         "s" | "del" => "text-decoration:line-through",
@@ -516,7 +518,7 @@ pub fn short(s: &str) -> String {
 
 fn weight_key(d: &Decl) -> u8 {
     match d.name.as_str() {
-        "font-size" => 0,
+        "font-size" | "color" => 0,
         _ => 1,
     }
 }
@@ -573,6 +575,15 @@ impl Loader<'_> {
         }
         let said = |name: &str| self.sheet.rules.iter().enumerate().filter(|r| r.1.selector.matches(&e)).flat_map(|(i, r)| r.decls.iter().map(move |d| ((d.strong, r.weight, i), d))).filter(|x| x.1.name == name).max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)).map(|x| x.1.value.trim());
         said("position") == Some("absolute") || e.children().next().is_none() && matches!(said("display"), Some("block" | "flex" | "grid"))
+    }
+
+    fn snug(&self, up: Option<usize>, lay: &mut taffy::Style) {
+        lay.item_is_table = true;
+        let around = up.and_then(|u| self.tree.style(self.ids[u]).ok());
+        let stretched = around.is_some_and(|a| matches!(a.flex_direction, taffy::FlexDirection::Column | taffy::FlexDirection::ColumnReverse) && [taffy::AlignItems::NORMAL, taffy::AlignItems::STRETCH].contains(&a.align_items));
+        if lay.align_self.is_none() && stretched {
+            lay.align_self = Some(taffy::AlignItems::FLEX_START);
+        }
     }
 
     fn style(&mut self, e: ElementRef, parent: &Style, place: &str) -> (Style, taffy::Style) {
@@ -2616,6 +2627,9 @@ impl Loader<'_> {
             return None;
         }
         let (mut style, mut lay) = self.style(e, parent, &label);
+        if tag == "button" {
+            self.snug(up, &mut lay);
+        }
         let at = self.timing(e, &mut style, &label);
         let gone = self.gone.contains(&e.id()) && !self.strange;
         if lay.display == taffy::Display::None {
@@ -2720,7 +2734,10 @@ impl Loader<'_> {
             }
         };
         let mine = life(e);
-        let looks = self.looks(e, parent, &label);
+        let mut looks = self.looks(e, parent, &label);
+        if tag == "button" {
+            looks.iter_mut().for_each(|l| self.snug(up, &mut l.2));
+        }
         let split = e.value().attr("split").is_some();
         let soft = is_text && !split && e.value().attr("count-from").is_none();
         if let Some(l) = mine.as_ref().filter(|_| soft && up.is_some()) {

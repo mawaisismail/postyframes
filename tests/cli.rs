@@ -6055,6 +6055,41 @@ fn no_command_writes_over_a_file_of_the_film() {
 }
 
 #[test]
+fn hr_button_and_dl_have_their_shapes_and_follow_css() {
+    let d = temp("hr-button-dl");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film width=\"1080\" height=\"1080\" fps=\"30\"><style>film { background: #fff; color: #123 } #wide { width: 600px; padding: 0px; height: 90px } #thick { height: 20px; width: 50% }</style><scene duration=\"2s\" style=\"padding: 90px; gap: 20px; font-size: 40px\"><h1>Two parts</h1><hr id=\"line\"><button id=\"buy\">Buy now</button><div id=\"in\"><button id=\"deep\">Buy now</button></div><button id=\"long\">Buy now and pay later</button><button id=\"wide\">Buy</button><hr id=\"thick\"><dl><dt id=\"term\">Coffee</dt><dd id=\"price\">Coffee</dd></dl></scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(!text.contains("not a known element") && !text.contains("error   element") && !text.contains("error   style"), "{code} {text}");
+    let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "0.5"]);
+    assert_eq!(code, 0, "{facts}");
+    let row = |id: &str| -> Vec<f64> {
+        let l = facts.lines().find(|l| l.trim_start().starts_with(id)).unwrap_or_else(|| panic!("{id} missing in\n{facts}"));
+        let p: Vec<&str> = l.trim().split("  ").collect();
+        let at = |s: &str| p.iter().find_map(|x| x.strip_prefix(s)).unwrap().trim().parse().unwrap();
+        let (w, h) = p.iter().find(|x| x.contains('×')).unwrap().split_once('×').unwrap();
+        vec![at("x "), at("y "), w.parse().unwrap(), h.parse().unwrap()]
+    };
+    let (line, buy, deep, long, wide, thick) = (row("#line"), row("#buy"), row("#deep"), row("#long"), row("#wide"), row("#thick"));
+    assert_eq!((line[0], line[2]), (90.0, 900.0), "{facts}");
+    assert!((1.0..=4.0).contains(&line[3]), "{facts}");
+    assert!(buy[2] > 200.0 && buy[2] < 300.0 && buy[3] > 70.0, "{facts}");
+    assert_eq!((buy[0], buy[2], buy[3]), (deep[0], deep[2], deep[3]), "{facts}");
+    assert!(long[2] > buy[2] + 100.0 && long[2] < 900.0, "{facts}");
+    assert_eq!((wide[2], wide[3]), (600.0, 90.0), "{facts}");
+    assert_eq!((thick[2], thick[3]), (450.0, 20.0), "{facts}");
+    let (term, price) = (row("#term"), row("#price"));
+    assert!(price[1] > term[1] + 30.0 && term[2] > price[2], "{facts}");
+    std::fs::write(&f, "<film width=\"300\" height=\"300\" fps=\"30\"><style>film { background: #fff; color: #000 } hr { height: 20px; color: #ff0000 }</style><scene duration=\"1s\" style=\"padding: 0px; gap: 0px; justify-content: flex-start\"><hr id=\"red\"><div style=\"height: 900px\"></div></scene></film>").unwrap();
+    let png = d.join("f.png");
+    let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "--big", "-o", png.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let seen = image::open(&png).unwrap().to_rgb8();
+    assert_eq!((seen.get_pixel(150, 10).0, seen.get_pixel(150, 25).0), ([255, 0, 0], [255, 255, 255]));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_bounce_that_gains_height_is_named() {
     let d = temp("faults-bounce");
     let f = d.join("f.html");
