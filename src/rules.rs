@@ -114,40 +114,6 @@ pub struct Told {
     pub angles: Vec<Vec<f32>>,
 }
 
-pub fn mark(nets: &[&Net], rules: &[Rule], apart: &[(usize, usize)], put: &mut dyn FnMut(f64)) {
-    [nets.len(), rules.len(), apart.len()].into_iter().chain(apart.iter().flat_map(|a| [a.0, a.1])).for_each(|v| put(v as f64));
-    let hold = |h: &Hold, put: &mut dyn FnMut(f64)| match h {
-        Hold::World(p) => p.iter().chain(&[-1.0]).for_each(|v| put(*v)),
-        Hold::Body(b, p) => p.iter().chain(&[*b as f64]).for_each(|v| put(*v)),
-    };
-    for n in nets {
-        n.at.iter().flatten().for_each(|v| put(*v));
-        n.links.iter().flat_map(|l| [l.a as f64, l.b as f64, l.long, l.give, l.press]).for_each(&mut *put);
-        n.faces.iter().flatten().chain(&n.ring).chain(&n.skip).for_each(|v| put(*v as f64));
-        for t in &n.ties {
-            put(t.point as f64);
-            hold(&t.to, put);
-            t.way.iter().flatten().for_each(|v| put(*v));
-        }
-        let (a, b) = n.fill.unwrap_or((-1.0, -1.0));
-        n.wind.into_iter().chain([n.mass, n.line.unwrap_or(-1.0), a, b, n.thick, n.apart, n.free.unwrap_or(-1.0), n.drag, n.calm, n.grip, n.small as f64, n.touch as u8 as f64]).for_each(&mut *put);
-    }
-    for r in rules {
-        hold(&r.a, put);
-        hold(&r.b, put);
-        let law = match &r.law {
-            Law::Keep { long, min, max } => [1.0, *long, *min as u8 as f64, *max as u8 as f64, 0.0, 0.0, 0.0],
-            Law::Pin => [2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-            Law::Hinge { axis, min, max } => [3.0, axis[0], axis[1], axis[2], *min, *max, 0.0],
-            Law::Slide { axis, min, max, turns } => [4.0, axis[0], axis[1], axis[2], *min, *max, *turns as u8 as f64],
-        };
-        law.into_iter().chain([r.soft, r.damp, r.tears, r.from, r.until]).chain(r.back.into_iter().flat_map(|b| [b.0, b.1])).for_each(&mut *put);
-        if let Some(m) = &r.motor {
-            m.to.iter().copied().chain([m.speed.unwrap_or(f64::MAX), m.force, m.soft, m.from, m.until]).for_each(&mut *put);
-        }
-    }
-}
-
 struct Near {
     who: u32,
     body: u32,

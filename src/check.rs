@@ -628,6 +628,9 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 }
                 for b in &words[n + 1..] {
                     let both = a.2.intersect(b.2);
+                    if area(both) > 0.0 && area(both.intersect(frame)) < area(both) * 0.15 {
+                        continue;
+                    }
                     let (small, big) = (a.3.min(b.3), a.3.max(b.3));
                     let side = a.2.x1.min(b.2.x1) - a.2.x0.max(b.2.x0);
                     let gap = (a.2.y0.max(b.2.y0) - a.2.y1.min(b.2.y1)).max(-both.height().max(0.0));
@@ -883,6 +886,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         out.push(Problem { error: false, code: "crowded", text: format!("\"{one}\" and \"{two}\" in the drawing almost touch. Leave at least {:.0} px between them", s.size), place: film.scenes[a.0].id.clone(), time: Some((s.from, s.to)) });
     }
     let mut inked: Vec<(Id, usize, f64)> = vec![];
+    let seen: std::collections::BTreeSet<String> = lettered.iter().filter(|(_, w)| w.inside).map(|((id, piece), _)| said(*id, *piece)).collect();
     for ((id, piece), Word { from, to, size, cut, by, near, tight, calm, away, far, inside }) in &lettered {
         let (one, place) = (said(*id, *piece), film.scenes[id.0].id.clone());
         let real = one.contains('{') || one.chars().filter(|c| c.is_alphanumeric()).count() >= 2;
@@ -891,7 +895,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         }
         if *cut >= 0.27 && real {
             out.push(Problem { error: true, code: "off-screen", text: format!("\"{one}\" in the drawing is cut off by the edge of the film by {by:.0} px"), place: place.clone(), time: Some((*from, *to)) });
-        } else if *away >= 0.27 && !*inside && real {
+        } else if *away >= 0.27 && !*inside && real && !seen.contains(&one) {
             out.push(Problem { error: true, code: "off-screen", text: format!("\"{one}\" in the drawing is outside the film all the time. Move it in by {far:.0} px, or take it out"), place: place.clone(), time: Some((*from, *to)) });
         } else if *near >= 0.5 && real {
             out.push(Problem { error: false, code: "edge", text: format!("\"{one}\" in the drawing is {tight:.0} px too close to the edge of the film. Move it further in"), place: place.clone(), time: Some((*from, *to)) });
@@ -1125,7 +1129,8 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         }
     });
     let (hard, reads) = contrast(film, &shown, &inked);
-    out.extend(hard);
+    let told = |p: &Problem| p.code == "contrast" && covers.iter().any(|c| c.joined && p.time.is_some_and(|t| t.0 >= c.time.0 && t.1 <= c.time.1) && p.text.starts_with(&film.scenes[c.word.0].nodes[c.word.1].label));
+    out.extend(hard.into_iter().filter(|p| !told(p)));
     let poor = |r: &[Read]| r.iter().filter(|r| r.piece.is_none() && r.ratio < r.need - 0.05).map(|r| r.id).collect::<Vec<_>>();
     let mut bad = poor(&reads);
     let mut seen: BTreeMap<u64, Vec<Fact>> = BTreeMap::new();
@@ -1142,7 +1147,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         if !other.is_empty() {
             let (more, read) = contrast(film, &other, &[]);
             bad.extend(poor(&read));
-            out.extend(more.into_iter().map(|p| Problem { error: false, ..p }));
+            out.extend(more.into_iter().filter(|p| !told(p)).map(|p| Problem { error: false, ..p }));
         }
     }
     for pair in film.scenes.windows(2) {
@@ -1273,7 +1278,7 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                     let Kind::Text(x) = &n.kind else { continue };
                     let fill = n.style.fills.first();
                     let inks: Vec<_> = match fill {
-                        Some(Fill::Linear(_, s) | Fill::Radial(.., s)) if n.style.clip_text => s.iter().map(|x| x.1).collect(),
+                        Some(Fill::Linear(_, s) | Fill::Radial(.., s) | Fill::Conic(.., s)) if n.style.clip_text => s.iter().map(|x| x.1).collect(),
                         _ => vec![f.color],
                     };
                     let (sum, k) = mean(2, &f.ink, &mut f.ink.iter().flat_map(|r| (0..6).flat_map(move |gy| (0..24).map(move |gx| (r.x0 + r.width() * (gx as f64 + 0.5) / 24.0, r.y0 + r.height() * (gy as f64 + 0.5) / 6.0)))));

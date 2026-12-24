@@ -33,6 +33,7 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/check.rs` | finds mistakes without rendering |
 | `src/mist.rs` | reads the `<filter>` of an SVG file: shadows and blurs, anything else is named |
 | `src/silent.rs` | names every attribute, element and CSS value that would do nothing: a new attribute goes into its tables |
+| `src/zones.rs` | the free boxes of TikTok, Reels, Stories and Shorts, each with its date and source; which words and logos lie outside |
 | `src/world.rs` | 3D: shapes, light, camera, shading |
 | `src/chip.rs` | chooses how 3D is drawn; `src/metal.rs` with `chip.metal` for Apple chips, `src/shared.rs` with `shared.wgsl` for all others. A change to the shading in `src/world.rs` goes into both shader files; the test `the_graphics_chip_and_the_processor_draw_the_same_picture` compares them |
 | `src/model.rs` | glTF models |

@@ -109,7 +109,7 @@ pub struct Fault {
     deep: f32,
 }
 
-fn meets(a: &[f32; 4], b: &[f32; 4]) -> bool {
+pub(super) fn meets(a: &[f32; 4], b: &[f32; 4]) -> bool {
     a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
 }
 
@@ -177,10 +177,15 @@ impl World {
         self.clear.is_some() || self.shots.iter().any(|s| s.clear) || self.shy.iter().any(|s| *s)
     }
 
-    pub fn settle(&mut self, said: Vec<Said>, long: f64) {
+    pub fn settle(&mut self, said: Vec<Said>, long: f64, key: u64) {
         self.said = said;
+        let part = |name: &str| crate::film::hash(format!("{name} {key:x}").as_bytes());
         if (0..self.things.len()).any(|k| self.shy[k] && self.things[k].coarse) {
-            self.gone = self.left_out(&self.said, &|k| self.shy[k]);
+            let out = crate::memo::kept(part("left out"), self.things.len(), || {
+                let gone = self.left_out(&self.said, &|k| self.shy[k]);
+                (0..self.things.len()).map(|k| gone.contains(&k) as u8 as f64).collect()
+            });
+            self.gone = (0..out.len()).filter(|k| out[*k] > 0.5).collect();
         }
         if self.clear.is_none() && !self.shots.iter().any(|s| s.clear) {
             return;
@@ -188,7 +193,15 @@ impl World {
         let shots = World::framed(&self.said, &self.shots);
         self.shots = shots;
         let auto = self.clear;
-        let keep = self.keeper(&self.said, long, &Twist::default(), |t| auto.is_some() || self.shots.iter().rposition(|s| t >= s.at).is_some_and(|k| self.shots[k].clear));
+        let n = (long * RATE).ceil() as usize + 1;
+        let back = crate::memo::kept(part("drawn back"), 4 * n, || {
+            let keep = self.keeper(&self.said, long, &Twist::default(), |t| auto.is_some() || self.shots.iter().rposition(|s| t >= s.at).is_some_and(|k| self.shots[k].clear));
+            keep.0.iter().flat_map(|q| (0..n).map(|i| q.get(i).map_or(0.0, |v| *v as f64))).collect()
+        });
+        let keep = Keep(std::array::from_fn(|side| {
+            let q = &back[side * n..(side + 1) * n];
+            if q.iter().all(|v| *v == 0.0) { vec![] } else { q.iter().map(|v| *v as f32).collect() }
+        }));
         self.keep = Some(keep).filter(|k| !k.idle());
         self.cell = self.grid(long);
     }
@@ -212,7 +225,7 @@ impl World {
         out
     }
 
-    fn piece(&self, who: usize) -> usize {
+    pub(super) fn piece(&self, who: usize) -> usize {
         let th = &self.things[who];
         let to = th.inside.iter().position(|g| self.groups[*g].scenery).unwrap_or(0);
         th.inside[..to].last().map_or(self.groups.len() + who, |g| *g)
@@ -255,11 +268,11 @@ impl World {
         gone.iter().flat_map(|p| pieces[p].2.iter().copied()).collect()
     }
 
-    fn at_all(&self, t: f64) -> Vec<[V3; 3]> {
+    pub(super) fn at_all(&self, t: f64) -> Vec<[V3; 3]> {
         (0..self.groups.len()).map(|g| self.group(g, t)).collect()
     }
 
-    fn corners(&self, who: usize, t: f64, at: &[[V3; 3]]) -> [V3; 8] {
+    pub(super) fn corners(&self, who: usize, t: f64, at: &[[V3; 3]]) -> [V3; 8] {
         let th = &self.things[who];
         let of = |v: &[Num]| -> V3 { [0, 1, 2].map(|i| v[i].at(t)) };
         let (pos, turn, scale) = (of(&th.pos), of(&th.turn), of(&th.scale));
@@ -296,7 +309,7 @@ impl World {
         (z > 0.05).then(|| [(dot(d, v.right) * v.f / v.aspect / z + 1.0) * 0.5, (1.0 - dot(d, v.up) * v.f / z) * 0.5, z])
     }
 
-    fn frame_of(v: &View, corners: &[V3]) -> Option<([f32; 4], f32)> {
+    pub(super) fn frame_of(v: &View, corners: &[V3]) -> Option<([f32; 4], f32)> {
         let mut out = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         let mut near = f32::MAX;
         for c in corners {
@@ -535,7 +548,7 @@ impl World {
         }))
     }
 
-    fn told(&self, things: &[usize], small: bool) -> String {
+    pub(super) fn told(&self, things: &[usize], small: bool) -> String {
         let one = things[0];
         let line = |k: usize| line_of(&self.things[k].head).map_or(String::new(), |l| format!(", line {l}"));
         let looks = |k: usize| format!("{}{}", self.things[k].kind, self.things[k].tone);
@@ -609,6 +622,62 @@ impl World {
             e.hides += over as u8 as f32 / body;
         }
         found.into_values().collect()
+    }
+
+    pub fn fronted(&self, limbs: &[(String, String)], long: f64) -> Vec<String> {
+        const PART: f32 = 0.05;
+        let of = |id: &str| self.props.iter().find(|p| p.named && p.name == id).map(|p| &p.who);
+        let step = 0.1;
+        let mut out = vec![];
+        for (limb, head) in limbs {
+            let (Some(a), Some(b)) = (of(limb), of(head)) else { continue };
+            let all: Vec<f32> = (0..(long / step) as usize).into_par_iter().map(|k| self.before(a, b, k as f64 * step)).collect();
+            let mut runs: Vec<(f64, f64, f32)> = vec![];
+            for (k, v) in all.iter().enumerate().filter(|v| *v.1 >= PART) {
+                let t = k as f64 * step;
+                match runs.last_mut().filter(|r| t - r.1 < step * 2.5) {
+                    Some(r) => (r.1, r.2) = (t, r.2.max(*v)),
+                    None => runs.push((t, t, *v)),
+                }
+            }
+            runs.retain(|r| r.1 - r.0 > step * 0.5);
+            if !runs.is_empty() {
+                let most = runs.iter().map(|r| r.2).fold(0.0, f32::max);
+                let more = if runs.len() > 5 { format!(" and {} more times", runs.len() - 5) } else { String::new() };
+                out.push(format!("  {limb}  covers {head} for the camera from {}{more}: {:.0}% of it at most", runs.iter().take(5).map(|r| format!("{:.1} to {:.1} s", r.0, r.1)).collect::<Vec<_>>().join(", "), most * 100.0));
+            }
+        }
+        out
+    }
+
+    fn before(&self, limb: &[usize], head: &[usize], t: f64) -> f32 {
+        let v = self.view_by(t, 1000, (1000.0 / self.wide).round() as usize, &Twist::default());
+        let at = self.at_all(t);
+        let mut lo = [f32::MAX; 2];
+        let mut hi = [f32::MIN; 2];
+        for p in head.iter().flat_map(|k| self.corners(*k, t, &at)) {
+            let d = sub(p, v.eye);
+            let z = dot(d, v.fwd);
+            if z < 0.05 {
+                return 0.0;
+            }
+            let s = [(dot(d, v.right) * v.f / v.aspect / z + 1.0) * 0.5, (1.0 - dot(d, v.up) * v.f / z) * 0.5];
+            (0..2).for_each(|i| (lo[i], hi[i]) = (lo[i].min(s[i]), hi[i].max(s[i])));
+        }
+        (0..2).for_each(|i| (lo[i], hi[i]) = (lo[i].max(0.0), hi[i].min(1.0)));
+        if hi[0] - lo[0] < 1e-4 || hi[1] - lo[1] < 1e-4 {
+            return 0.0;
+        }
+        let n = [40usize; 2];
+        let blank = || Grid { at: lo, cell: [0, 1].map(|i| (hi[i] - lo[i]) / n[i] as f32), n, inside: vec![], who: vec![0; n[0] * n[1]], near: vec![0.0; n[0] * n[1]], veil: vec![(0.0, 0); n[0] * n[1]] };
+        let (mut face, mut arm) = (blank(), blank());
+        let fades = self.fades(t);
+        let pick: Vec<bool> = (0..self.things.len()).map(|k| fades[k] > 0.5 && (limb.contains(&k) || head.contains(&k))).collect();
+        for l in self.set_of(t, false, Some(&pick)).iter() {
+            if limb.contains(&l.who) { arm.lay(&v, l.p, 1, 1.0) } else { face.lay(&v, l.p, 1, 1.0) }
+        }
+        let all = face.who.iter().filter(|w| **w > 0).count().max(1);
+        (0..face.who.len()).filter(|i| face.who[*i] > 0 && arm.who[*i] > 0 && arm.near[*i] > face.near[*i]).count() as f32 / all as f32
     }
 
     pub fn stops(&self, from: f64, to: f64, tw: &Twist) -> Vec<Stop> {

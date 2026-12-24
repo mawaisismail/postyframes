@@ -41,6 +41,7 @@ mod film;
 mod fit;
 mod formula;
 mod found;
+mod guard;
 mod guide;
 mod h264;
 mod hear;
@@ -58,6 +59,8 @@ mod mcp;
 mod named;
 mod note;
 mod page;
+mod site;
+mod fetch;
 mod parts;
 mod outline;
 mod over;
@@ -102,6 +105,7 @@ mod tell;
 mod things;
 mod track;
 mod pulse;
+mod watch;
 mod trim;
 mod zones;
 mod tree;
@@ -132,7 +136,8 @@ use std::{path::{Path, PathBuf}, process::ExitCode, time::Instant};
 const BRIEFLY: &str = "postyframes <command> <film.html>
 
   guide                            how to write a film. This one part is enough for a flat film; `guide 3d` for a 3D one
-  start   brief.md                 a first film for each film of a written brief: size, colours, words, timing. Or a saved web page
+  start   brief.md                 a first film for each film of a written brief: size, colours, words, timing. Or of your website:
+                                   start https://example.com
   style   bright                   without a brief: a finished film to learn from
   look    a.html b.html -o look.png    check films and show them in one picture
   why     film.html                for each finding the line that causes it and a change that works. apply film.html 1 writes it
@@ -151,6 +156,9 @@ Begin
                                     guide 3d, guide falls, guide causes, guide marks, guide js, guide sound, guide data, guide machines
   start   brief.md                  a first film for each film of a written brief (film1.html, film2.html …): size,
                                     colours, every word large and timed. One film: --film 2 -o name.html
+          https://example.com       a first film of a web page: its words, colours, logo and pictures, fetched once into
+                                    site/ beside the film. No script of it runs. With a free piece of music that
+                                    suits it: --no-music leaves it out. A saved page works too: start page.html
   style   [name]                    finished films in three styles, to learn from
 
 Find
@@ -278,6 +286,7 @@ struct Args {
     small: bool,
     light: bool,
     blur: bool,
+    tune: bool,
     at: Vec<f64>,
     out: Option<String>,
     size: Option<(u32, u32)>,
@@ -304,7 +313,7 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, light: false, blur: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
+    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
     let mut it = std::env::args().skip(2);
     while let Some(x) = it.next() {
         match x.as_str() {
@@ -329,6 +338,7 @@ fn args() -> Result<Args, String> {
             "--small" => a.small = true,
             "--light" => a.light = true,
             "--no-blur" => a.blur = false,
+            "--no-music" => a.tune = false,
             "--at" => {
                 let v = it.next().ok_or("--at needs a time in seconds")?;
                 a.at = v.split(',').map(|t| t.trim().trim_end_matches('s').parse().map_err(|_| format!("\"{t}\" is not a time"))).collect::<Result<_, _>>()?;
@@ -586,6 +596,36 @@ fn squeeze(l: Option<&(f64, f64)>) -> String {
     l.and_then(|l| draw::pressed(*l)).map_or(String::new(), |p| format!(", pressed {:.0}× {}", p.0, p.1))
 }
 
+fn sited(file: &str, page: Option<&str>, out: &str, tune: bool) -> Result<bool, String> {
+    if Path::new(out).exists() {
+        return Err(format!("{out} is already there. Give another name with -o, or remove it first"));
+    }
+    let home = Path::new(out).parent().unwrap_or(Path::new("")).to_path_buf();
+    let shelf = std::iter::once(home.join("site")).chain((2..).map(|n| home.join(format!("site-{n}")))).find(|p| !p.exists()).unwrap_or_default();
+    let made = match page {
+        Some(text) => site::read(file, text, Path::new(out), &shelf, &Default::default()),
+        None => fetch::page(&fetch::Curl, file, &shelf).and_then(|(text, links, said)| {
+            print!("{said}");
+            site::read(&shelf.join("page.html").to_string_lossy(), &text, Path::new(out), &shelf, &links)
+        }),
+    };
+    let made = made.inspect_err(|_| if page.is_none() && shelf.join("page.html").exists() { let _ = std::fs::remove_dir_all(&shelf); })?;
+    let (whole, heard) = if page.is_some() || !tune {
+        (made.film.clone(), if tune { "  No music in it yet, only effects: postyframes music finds a free piece, then write music: {src: \"name.mp3\", skip: \"0s\"} at the top of the film\n".to_string() } else { "  no music, as asked\n".to_string() })
+    } else if made.loud {
+        (made.film.clone(), "  no music: the page has its own sound\n".to_string())
+    } else {
+        let link = shelf.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+        music::into_film(&made.film, music::under(&made.mood, made.secs, made.scenes, &shelf, &link))
+    };
+    film::room_for(Path::new(out))?;
+    std::fs::write(out, &whole).map_err(|e| format!("can't write {out}: {e}"))?;
+    past::start(Path::new(out), &if page.is_some() { Path::new(file).to_path_buf() } else { shelf.join("page.html") });
+    print!("{}{heard}Wrote {out}. Its words, colours, pictures and music stand at the top of the file: change them there.\n", made.said);
+    println!("Next: postyframes check {out}, look at it with postyframes sheet {out}, then postyframes render {out} -o film.mp4");
+    Ok(true)
+}
+
 fn glance(film: &Film, t: f64) -> Result<String, String> {
     let t = t.clamp(0.0, film.dur - 0.01);
     let (w, h) = (film.w as usize, film.h as usize);
@@ -738,6 +778,12 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, qui
     }
     let mut after = past::checked(&film, Path::new(file), size, "check", Some(&list), None);
     after.notes.extend(aside);
+    let cuts = film.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| if let film::Kind::Clip(c) = &n.kind { c.shot.as_ref()?.cut.as_ref()?.0.spared.clone() } else { None });
+    for line in cuts {
+        if !after.notes.contains(&line) {
+            after.notes.push(line);
+        }
+    }
     let doubts = doubt::lines(&doubt::ask(&film, Path::new(file), &list, true));
     let errors = list.iter().filter(|p| p.error).count();
     let head = format!("{file}: {n} frames checked in {took:.0} ms, film length {:.2} s", film.dur);
@@ -811,6 +857,11 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
     after.notes.iter().for_each(|n| println!("{n}"));
     if std::env::var("PF_TIMES").is_ok() {
         println!("Times: {}", d.times);
+    }
+    let idle: Vec<&Problem> = film.notes.iter().filter(|p| p.code == "no-effect").collect();
+    idle.iter().take(5).for_each(|p| println!("warning no-effect [{}] {}", p.place, p.text));
+    if idle.len() > 5 {
+        println!("And {} more like this. Run: postyframes check {file}", idle.len() - 5);
     }
     if errors > 0 {
         println!("This film has {errors} error{}. Run: postyframes check {file}", if errors == 1 { "" } else { "s" });
@@ -1362,22 +1413,17 @@ fn run() -> Result<bool, String> {
     }
     if command == "start" {
         let file = a.files.first().ok_or("start needs the brief: postyframes start brief.md --film 2 -o film2.html")?;
-        if let Some(no) = page::address(file) {
-            return Err(no);
+        if let Some(at) = page::address(file) {
+            return sited(&at, None, &a.out.clone().unwrap_or("film.html".into()), a.tune);
         }
-        let mut text = std::fs::read_to_string(file).map_err(|e| format!("can't read {file}: {e}"))?;
-        let mut file = file.clone();
-        let mut site = None;
-        if page::is(&file, &text) {
-            let read = page::read(&file, &text)?;
-            let to = Path::new(&file).with_file_name("brief.md").to_string_lossy().to_string();
-            if Path::new(&to).exists() {
-                return Err(format!("{file} is a web page, and {to} is already there. Run: postyframes start {to}. Or remove it, and start writes a new one from the page"));
+        let text = std::fs::read_to_string(file).map_err(|e| format!("can't read {file}: {e}"))?;
+        if page::is(file, &text) {
+            let out = a.out.clone().unwrap_or("film.html".into());
+            if text.contains("<film") && !["<html", "<head", "<body"].iter().any(|t| text.to_lowercase().contains(t)) {
+                return Err(format!("{file} is a PostyFrames film, not a brief. Look at it with: postyframes check {file}"));
             }
-            site = Some(format!("{}  Wrote {to} from it. The page names no shape, length or movement: add them there (Square, 10 seconds. Movement: ...), remove the film and run: postyframes start {to}\n", read.said));
-            (text, file) = (read.brief, to);
+            return sited(file, Some(&text), &out, a.tune);
         }
-        let file = &file;
         let many = asked::count(&text);
         if let Some(n) = a.film.filter(|n| !asked::holds(&text, *n)) {
             return Err(format!("the brief has {many} film{}, there is no film {n}", if many == 1 { "" } else { "s" }));
@@ -1393,10 +1439,6 @@ fn run() -> Result<bool, String> {
             return Err(format!("{out} is already there. Give another name with -o, or remove it first"));
         }
         let told = asked::told(file, &text, &jobs)?;
-        if let Some(said) = site {
-            std::fs::write(file, &text).map_err(|e| format!("can't write {file}: {e}"))?;
-            print!("{said}");
-        }
         print!("{told}");
         let mut solid = false;
         for (pick, out) in jobs {
@@ -1482,6 +1524,31 @@ fn run() -> Result<bool, String> {
             println!();
         }
         return tell_sound(&hear::file(Path::new(src), words)?, a.out.as_deref());
+    }
+    if command == "facts" && a.files.first().is_some_and(|f| ["mp4", "mov", "webm", "mkv", "m4v"].iter().any(|e| f.to_ascii_lowercase().ends_with(&format!(".{e}")))) {
+        let src = Path::new(&a.files[0]);
+        let (dir, name) = (src.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")), src.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string()));
+        let length = sound::length(src)?;
+        let seen = watch::watch(src)?;
+        if a.json {
+            println!("{}", watch::list(&seen));
+            return Ok(true);
+        }
+        println!("{}  {length:.1} s", src.display());
+        let heard = if hear::silent(src) { Err("the file has no sound".to_string()) } else { sound::heard(dir, &dir.join(".postyframes"), &name) };
+        let words = match &heard {
+            Ok(s) => trim::loud(src, &s.words).map_or(s.words.clone(), |l| trim::snug(&s.words, &l)),
+            Err(_) => vec![],
+        };
+        print!("{}", watch::tell(&seen, &words));
+        match heard {
+            Ok(s) => {
+                print!("{}", trim::loud(src, &s.words).map_or(String::new(), |l| trim::alone(&words, &l)));
+                println!("What is said, with pauses and repeats: postyframes hear {}", src.display());
+            }
+            Err(m) => println!("No words beside the changes: {m}"),
+        }
+        return Ok(true);
     }
     if command == "parts" {
         print!("{}", parts::LIST);
@@ -1762,10 +1829,12 @@ fn run() -> Result<bool, String> {
             let Some(&t) = a.at.first().filter(|_| a.at.len() == 1) else {
                 let seen = see::facts(&film, if a.big { 24 } else { 12 }, &a.at)?;
                 if a.json {
-                    println!("{}", json!({"moments": seen.times, "facts": seen.text, "nearer": clear::nearer(&film), "causes": cause::tell(&film)}));
+                    let (floats, inside) = clear::resting(&film);
+                    println!("{}", json!({"moments": seen.times, "facts": seen.text, "nearer": clear::nearer(&film), "floats": floats, "inside": inside, "twice": clear::twice(&film), "causes": cause::tell(&film)}));
                 } else {
-                    let near = clear::nearer(&film);
-                    let near = if near.is_empty() { String::new() } else { format!("\nNearer the camera than what the shot is about:\n{}\n", near.join("\n")) };
+                    let (floats, inside) = clear::resting(&film);
+                    let list = |title: &str, all: Vec<String>| if all.is_empty() { String::new() } else { format!("\n{title}:\n{}\n", all.join("\n")) };
+                    let near = list("Nearer the camera than what the shot is about", clear::nearer(&film)) + &list("Stands still and touches nothing", floats) + &list("One inside the other", inside) + &list("Sized twice", clear::twice(&film));
                     print!("{}{near}{}", seen.text, cause::tell(&film));
                 }
                 return Ok(true);
@@ -1948,12 +2017,21 @@ fn run() -> Result<bool, String> {
 }
 
 fn main() -> ExitCode {
+    if std::env::var_os("PF_CHIP_TRIAL").is_none()
+        && let Some(code) = guard::stand()
+    {
+        std::process::exit(code);
+    }
+    memo::seal();
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());
     let _ = rayon::ThreadPoolBuilder::new().num_threads(room::cores(all)).build_global();
     world::chip::OURS.store(true, std::sync::atomic::Ordering::SeqCst);
     if std::env::var_os("PF_CHIP_TRIAL").is_some() {
         render::try_chip();
         return ExitCode::SUCCESS;
+    }
+    if let Some(why) = guard::fell() {
+        world::chip::fell(why);
     }
     let done = run();
     let mut asked = std::env::args().skip(1);
@@ -1968,11 +2046,11 @@ fn main() -> ExitCode {
         }
     }
     match done {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::from(1),
+        Ok(true) => ExitCode::from(guard::done(0)),
+        Ok(false) => ExitCode::from(guard::done(1)),
         Err(e) => {
             eprintln!("{e}");
-            ExitCode::from(2)
+            ExitCode::from(guard::done(2))
         }
     }
 }

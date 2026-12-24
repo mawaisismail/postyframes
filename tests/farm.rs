@@ -151,7 +151,7 @@ fn a_packed_film_is_drawn_in_parts_that_share_nothing() {
 fn a_pack_never_writes_outside_its_folder() {
     let d = temp("slip");
     for name in ["../out.txt", "/tmp/out.txt", ".postyframes/x.mp4", "a/../../out.txt", "a\\..\\out.txt"] {
-        let list = serde_json::json!({"pack": 1, "postyframes": env!("CARGO_PKG_VERSION"), "film": "f", "kind": "mp4", "encoder": "ffmpeg", "blur": true, "draft": false, "fps": 30, "frames": 30, "loose": false, "from": "x", "keys": ["a"], "faces": [], "files": [[name, 2, "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"]]});
+        let list = serde_json::json!({"pack": 1, "postyframes": env!("CARGO_PKG_VERSION"), "build": env!("PF_BUILD"), "film": "f", "kind": "mp4", "encoder": "ffmpeg", "blur": true, "draft": false, "fps": 30, "frames": 30, "loose": false, "from": "x", "keys": ["a"], "faces": [], "files": [[name, 2, "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"]]});
         let f = d.join("evil.pack");
         let mut z = zip::ZipWriter::new(std::fs::File::create(&f).unwrap());
         for (n, b) in [("postyframes-pack.json", list.to_string()), (name, "hi".to_string())] {
@@ -168,7 +168,22 @@ fn a_pack_never_writes_outside_its_folder() {
     z.write_all(br#"{"pack": 1, "postyframes": "0.1.0"}"#).unwrap();
     z.finish().unwrap();
     let (code, text) = run(&["part", s(&f), "--part", "1/1"]);
-    assert!(code == 2 && text.contains("made by postyframes 0.1.0") && text.contains("same version"), "{text}");
+    assert!(code == 2 && text.contains("made by postyframes 0.1.0") && text.contains("same release"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn machines_never_need_the_graphics_chip() {
+    let d = temp("nochip");
+    let f = film(&d);
+    let (x, y) = (d.join("x.mp4"), d.join("y.mp4"));
+    assert_eq!(alone(&["render", s(&f), "-o", s(&x)]).0, 0);
+    std::fs::remove_dir_all(d.join(".postyframes")).unwrap();
+    let a = serve(&d, "a", true, &[]);
+    let o = pf().env("PF_TOKEN", TOKEN).env("PF_DRAW", "shared-crashes").env("PF_CHIP_DIR", d.join("home")).args(["render", s(&f), "-o", s(&y), "--on", &format!("here,{}", a.1)]).output().unwrap();
+    let text = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success() && text.contains("joined from 8 pieces") && !text.contains("chip stopped"), "{text}");
+    assert_eq!(frames(&x), frames(&y));
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -523,5 +538,66 @@ fn a_3d_film_for_other_machines_is_drawn_by_the_processor_everywhere() {
     assert_eq!(code, 0, "{text}");
     assert_eq!(frames(&far), want);
     drop(a);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+fn rewritten(from: &Path, to: &Path, name: &str, change: impl Fn(&mut serde_json::Value)) {
+    let mut old = zip::ZipArchive::new(std::fs::File::open(from).unwrap()).unwrap();
+    let mut new = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    for i in 0..old.len() {
+        let mut e = old.by_index(i).unwrap();
+        let mut b = vec![];
+        e.read_to_end(&mut b).unwrap();
+        if e.name() == name {
+            let mut v = serde_json::from_slice(&b).unwrap();
+            change(&mut v);
+            b = v.to_string().into_bytes();
+        }
+        new.start_file(e.name(), zip::write::SimpleFileOptions::default()).unwrap();
+        new.write_all(&b).unwrap();
+    }
+    new.finish().unwrap();
+}
+
+#[test]
+fn two_builds_of_one_version_never_mix_their_pieces() {
+    let d = temp("builds");
+    let f = film(&d);
+    let (pack, part, out) = (d.join("f.pack"), d.join("all.part"), d.join("o.mp4"));
+    assert_eq!(run(&["pack", s(&f), "-o", s(&pack)]).0, 0);
+    let twin = d.join(format!("twin{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(env!("CARGO_BIN_EXE_postyframes"), &twin).unwrap();
+    std::fs::File::options().append(true).open(&twin).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    let o = Command::new(&twin).args(["part", s(&pack), "--part", "1/1", "-o", s(&part)]).output().unwrap();
+    assert!(o.status.success(), "the same program, installed at another time, may help: {}", String::from_utf8_lossy(&o.stderr));
+
+    let (strange, old) = (d.join("strange.pack"), d.join("old.pack"));
+    rewritten(&pack, &strange, "postyframes-pack.json", |v| v["build"] = "00000000000000aa".into());
+    rewritten(&pack, &old, "postyframes-pack.json", |v| drop(v.as_object_mut().unwrap().remove("build")));
+    for (p, mark) in [(&strange, "00000000000000aa"), (&old, "unknown")] {
+        let (code, text) = run(&["part", s(p), "--part", "1/1", "-o", s(&d.join("no.part"))]);
+        assert!(code == 2 && text.contains("made by another build of postyframes") && text.contains(mark) && text.contains("same release") && !d.join("no.part").exists(), "{text}");
+    }
+    let other = d.join("other.part");
+    rewritten(&part, &other, "part.json", |v| v["build"] = "00000000000000aa".into());
+    let (code, text) = run(&["join", s(&pack), s(&other), "-o", s(&out)]);
+    assert!(code == 2 && text.contains("other.part was drawn by another build of postyframes") && !out.exists(), "{text}");
+
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = door.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for c in door.incoming() {
+            let Ok(mut c) = c else { return };
+            let mut line = String::new();
+            let mut heads = BufReader::new(c.try_clone().unwrap());
+            while heads.read_line(&mut line).is_ok_and(|n| n > 2) {}
+            let card = serde_json::json!({"postyframes": env!("CARGO_PKG_VERSION"), "build": "00000000000000aa", "on": "linux-x86_64", "cores": 8, "ffmpeg": "7", "running": 0, "waiting": 0, "limits": {}}).to_string();
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{card}", card.len());
+        }
+    });
+    let (code, text) = run(&["machines", &at]);
+    assert!(code == 1 && text.contains("It can't help: it runs another build of postyframes"), "{code} {text}");
+    let (code, text) = run(&["render", s(&f), "-o", s(&out), "--on", &at]);
+    assert!(code == 2 && text.contains("it runs another build of postyframes") && !out.exists(), "{code} {text}");
     let _ = std::fs::remove_dir_all(d);
 }

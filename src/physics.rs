@@ -58,6 +58,7 @@ pub struct Ask {
     pub soft: Option<f64>,
     pub kind: Option<String>,
     pub goal: Option<Goal>,
+    pub hollow: Option<bool>,
 }
 
 #[allow(dead_code)]
@@ -79,10 +80,15 @@ pub struct Told {
     pub knocks: Vec<crate::cues::Knock>,
     pub quiet: Vec<(String, f64, f64, crate::sound::Written)>,
     pub nets: Vec<Arc<rules::Spun>>,
+    pub limbs: Vec<(String, String)>,
 }
 
 fn worded(name: &str) -> bool {
     name != "auto" && !crate::sound::EFFECTS.contains(&name) && !crate::sound::struck(name)
+}
+
+pub fn unclear(v: &str) -> Option<String> {
+    goal(v).err()
 }
 
 fn goal(v: &str) -> Result<Goal, String> {
@@ -248,8 +254,9 @@ pub struct Stage {
     pub strands: Vec<Strand>,
     pub rules: Vec<rules::Rule>,
     pub apart: Vec<(usize, usize)>,
-    pub walks: Vec<(usize, f64, Vec<(f64, f64, V)>, String)>,
-    pub dips: Vec<(String, Vec<f64>)>,
+    pub walks: Vec<(usize, kinds::Walk)>,
+    pub dips: Vec<(String, Vec<V>)>,
+    pub limbs: Vec<(usize, usize)>,
 }
 
 #[derive(Clone, Debug)]
@@ -271,6 +278,29 @@ type Dips = Vec<(f64, f64)>;
 type Ride = Option<(usize, f64, f64)>;
 
 const WHOLE: Give = Give { off: [0.0; 3], way: [0.0, 1.0, 0.0], tall: 1.0 };
+
+pub fn slip(b: &Body, p: &Path, t: f64) -> f64 {
+    let end = p.steps.len() - 1;
+    let k = ((t * RATE).round() as usize).min(end);
+    let (a, z) = (k.saturating_sub(2), (k + 2).min(end));
+    let long = (z - a).max(1) as f64 / RATE;
+    let v = mul(sub(p.steps[z].0, p.steps[a].0), 1.0 / long);
+    let d = spun(p.steps[z].1, back(p.steps[a].1));
+    let w = mul([d[0], d[1], d[2]], 2.0 * d[3].signum() / long);
+    let up = [0.0, 1.0, 0.0];
+    let n = if len(v) > 1e-9 { let f = unit(v); sub(up, mul(f, dot(up, f))) } else { up };
+    let down = mul(if len(n) > 1e-6 { unit(n) } else { up }, -1.0);
+    let far = b.parts.iter().map(|x| x.far(p.steps[k].1, down)).fold(0.0, f64::max);
+    let turn = cross(w, mul(down, far));
+    let all = len(v) + len(turn);
+    if all < 1e-6 { 0.0 } else { (len(add(v, turn)) / all).min(1.0) }
+}
+
+fn bounds(b: &Body) -> (V, V) {
+    let (lo, hi) = b.parts.iter().map(|p| p.reach()).fold(([f64::MAX; 3], [f64::MIN; 3]), |a, b| ([0, 1, 2].map(|i| a.0[i].min(b.0[i])), [0, 1, 2].map(|i| a.1[i].max(b.1[i]))));
+    let at = if b.fixed { [0.0; 3] } else { b.rest };
+    (add(at, lo), add(at, hi))
+}
 
 fn between(a: Q, b: Q, k: f64) -> Q {
     let s = if a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0.0 { -1.0 } else { 1.0 };
@@ -298,7 +328,7 @@ impl Path {
 
 const TILTS: [(f64, f64); 6] = [(15.0, 130.0), (9.0, 60.0), (5.0, 20.0), (2.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct Try {
     kind: usize,
     off: V,
@@ -320,10 +350,6 @@ struct Plan<'a> {
 }
 
 impl Plan<'_> {
-    fn key(&self, i: usize) -> u64 {
-        crate::film::hash(format!("{i} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.s, self.held, self.tries, self.planes, self.gain, self.throw, self.force).as_bytes())
-    }
-
     fn axis(&self, i: usize) -> V {
         if self.s.flat {
             return [0.0, 0.0, if i % 2 == 0 { 1.0 } else { -1.0 }];
@@ -488,6 +514,8 @@ thread_local! {
     pub static WORK: std::cell::RefCell<(usize, f64)> = const { std::cell::RefCell::new((0, 0.0)) };
 }
 
+mod kept;
+
 impl Stage {
     fn place(&self, p: V) -> String {
         if self.flat { format!("{:.0} {:.0}", p[0] * self.unit, -p[1] * self.unit) } else { format!("{} {} {}", neat(p[0]), neat(p[1]), neat(p[2])) }
@@ -505,31 +533,19 @@ impl Stage {
     }
 
     fn mark(&self) -> (u64, u64) {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let (mut a, mut b) = (DefaultHasher::new(), DefaultHasher::new());
-        b.write_u8(7);
-        let mut put = |v: f64| {
-            a.write_u64(v.to_bits());
-            b.write_u64(v.to_bits());
-        };
-        [self.gravity, self.long, self.unit, self.flat as u8 as f64, self.items.len() as f64, self.planes.len() as f64].into_iter().for_each(&mut put);
-        for (p, _) in &self.planes {
-            p.n.into_iter().chain([p.d, p.only.map_or(-1.0, |o| o as f64)]).for_each(&mut put);
-        }
-        rules::mark(&self.strands.iter().map(|n| &n.net).collect::<Vec<_>>(), &self.rules, &self.apart, &mut put);
-        for it in &self.items {
-            it.body.mark(&mut put);
-            it.origin.into_iter().chain([it.drop]).for_each(&mut put);
-        }
-        for h in [&mut a, &mut b] {
-            for it in &self.items {
-                format!("{:?}", it.ask).hash(h);
-            }
-            for p in &self.planes {
-                p.1.hash(h);
+        use std::hash::{DefaultHasher, Hasher};
+        struct Both(DefaultHasher, DefaultHasher);
+        impl std::fmt::Write for Both {
+            fn write_str(&mut self, s: &str) -> std::fmt::Result {
+                self.0.write(s.as_bytes());
+                self.1.write(s.as_bytes());
+                Ok(())
             }
         }
-        (a.finish(), b.finish())
+        let mut b = Both(DefaultHasher::new(), DefaultHasher::new());
+        b.1.write_u8(7);
+        let _ = std::fmt::write(&mut b, format_args!("{self:?}"));
+        (b.0.finish(), b.1.finish())
     }
 
     pub fn solve(self) -> (Vec<Option<Path>>, Told) {
@@ -539,7 +555,11 @@ impl Stage {
         if let Some(k) = KNOWN.lock().ok().and_then(|k| k.get(&mark).cloned()) {
             return k;
         }
-        let out = self.work();
+        let out = crate::memo::shelf(mark).and_then(|b| kept::read(&b)).unwrap_or_else(|| {
+            let out = self.work();
+            crate::memo::shelve(mark, || kept::write(&out));
+            out
+        });
         if let Ok(mut k) = KNOWN.lock() {
             if k.len() >= 24 {
                 k.clear();
@@ -756,14 +776,15 @@ impl Stage {
         self.report(&plan, &r, &paths, (&dips, &rides), &ruled, &mut told);
         self.strung(&r, &ruled, &mut told);
         self.gaps(&r, &mut told);
+        self.inside(&r, &mut told);
         told.nets = ruled.nets.into_iter().map(Arc::new).collect();
         (paths, told)
     }
 
-    fn knocks(&self, i: usize, p: &Path, touched: &[(f64, usize, f64, f64)], told: &mut Told) {
+    fn knocks(&self, i: usize, (p, paths): (&Path, &[Option<Path>]), touched: &[(f64, usize, f64, f64)], told: &mut Told) {
         let it = &self.items[i];
         let words = it.ask.sound.as_ref().filter(|s| worded(&s.0));
-        let base = crate::cues::Knock { ids: it.ask.ids.clone(), label: it.ask.name(), words: words.map(|w| w.0.clone()), volume: words.map_or(0.5, |w| w.1), mine: format!("{} {}", it.ask.hint, it.ask.ids.first().map_or("", |i| i.trim_start_matches('#'))), mass: it.ask.mass, size: it.body.size, ..Default::default() };
+        let base = crate::cues::Knock { ids: it.ask.ids.clone(), label: it.ask.name(), words: words.map(|w| w.0.clone()), volume: words.map_or(0.5, |w| w.1), mine: format!("{} {}", it.ask.hint, it.ask.ids.first().map_or("", |i| i.trim_start_matches('#'))), mass: it.ask.mass, size: it.body.size, hollow: it.ask.hollow, ..Default::default() };
         let on = |mut k: crate::cues::Knock, other: usize| {
             match self.items.get(other) {
                 Some(o) => {
@@ -790,14 +811,43 @@ impl Stage {
             n += 1;
             told.knocks.push(on(crate::cues::Knock { at: t.0, speed: t.2, spot: p.at(t.0).0, ..base.clone() }, t.1));
         }
-        if words.is_none() || self.walks.iter().any(|w| w.0 == i) || it.ask.hang.is_some() || touched.is_empty() && self.planes.is_empty() {
+        if words.is_none() || self.walks.iter().any(|w| w.0 == i) || it.ask.hang.is_some() {
             return;
         }
         let first = touched.first().map_or((0.0, self.items.len()), |t| (t.0, t.1));
-        for (rolls, way) in crate::cues::runs(p, it.body.size, self.gravity, first.0).into_iter().take(6) {
-            let under = touched.iter().rev().find(|t| t.0 <= way[0].0 + 0.05 && t.3 > 0.5).map_or(first.1, |t| t.1);
-            told.knocks.push(on(crate::cues::Knock { at: way[0].0, speed: way.iter().map(|w| w.1).fold(0.0, f64::max), spot: way[0].2, rolls, way, ..base.clone() }, under));
+        let whole = crate::cues::runs(p, it.body.size, self.gravity, 0.0);
+        let early = whole.first().map(|w| w.1[0].0).filter(|t| touched.is_empty() || *t < first.0).and_then(|t| Some((t, self.lies(i, (p, paths), t)?)));
+        if early.is_none() && touched.is_empty() && self.planes.is_empty() {
+            return;
         }
+        let all = if early.is_some() || first.0 <= 0.0 { whole } else { crate::cues::runs(p, it.body.size, self.gravity, first.0) };
+        for (rolls, way) in all.into_iter().take(6) {
+            let met = touched.iter().rev().find(|t| t.0 <= way[0].0 + 0.05 && t.3 > 0.5).map(|t| t.1);
+            let under = early.filter(|e| e.0 == way[0].0).map(|e| e.1).or(met).unwrap_or(first.1);
+            told.knocks.push(on(crate::cues::Knock { at: way[0].0, speed: way.iter().map(|w| w.1).fold(0.0, f64::max), spot: way[0].2, rolls, slip: way.iter().map(|w| slip(&it.body, p, w.0)).collect(), way, ..base.clone() }, under));
+        }
+    }
+
+    fn lies(&self, i: usize, (p, paths): (&Path, &[Option<Path>]), t: f64) -> Option<usize> {
+        let near = 0.03 * self.items[i].body.size;
+        let mut own = self.items[i].body.clone();
+        (own.at, own.q) = p.at(t);
+        let go = |a: V, b: V| len(sub(b, a));
+        let mine = go(own.at, p.at(t + 0.1).0);
+        let items = self.items.iter().enumerate().filter(|(j, _)| *j != i && !self.apart.contains(&(i.min(*j), i.max(*j)))).filter_map(|(j, o)| {
+            let mut other = o.body.clone();
+            let at = |t: f64| match (&paths[j], &o.body.drive) {
+                (Some(p), _) => p.at(t),
+                (None, Some(d)) => { let d = d[((t * RATE) as usize).min(d.len() - 1)]; (d.0, d.1) }
+                _ => (o.body.at, o.body.q),
+            };
+            (other.at, other.q) = at(t);
+            let gap = touching(&own, &other, [0.0; 3], near, self.flat)?;
+            let carried = sub(sub(p.at(t + 0.1).0, own.at), sub(at(t + 0.1).0, other.at));
+            (len(carried) > 0.3 * mine).then_some((gap, j))
+        });
+        let planes = self.planes.iter().enumerate().map(|(k, w)| (over(&own, &w.0), self.items.len() + k)).filter(|w| w.0.abs() < near);
+        items.chain(planes).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
     }
 
     fn squash(&self, r: &Run, paths: &mut [Option<Path>]) -> (Vec<Dips>, Vec<Ride>) {
@@ -1014,14 +1064,21 @@ impl Stage {
                 }
             }
             match self.walks.iter().find(|w| w.0 == i) {
-                Some((_, _, steps, _)) => {
+                Some((_, w)) => {
+                    let steps = &w.steps;
                     let far: Vec<f64> = steps.windows(2).map(|s| len(sub(s[1].2, s[0].2))).collect();
                     let long = far.iter().copied().fold(1e-6, f64::max);
                     let under = |t: f64| touched.iter().min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs())).map_or(self.items.len(), |x| x.1);
-                    let steps: Vec<(f64, usize, f64, f64)> = steps.iter().skip(1).zip(&far).filter(|s| *s.1 > 0.1 * long).map(|(s, f)| (s.0, under(s.0), 0.9 * (f / long).max(0.3), 1.0)).collect();
-                    self.knocks(i, p, &steps, told);
+                    let steps: Vec<(f64, usize, f64, f64)> = steps.iter().skip(1).zip(&far).filter(|s| *s.1 > 0.1 * long).map(|(s, f)| (s.0, under(s.0), 0.9 * (f / long).max(0.3), 1.0)).chain(w.jumps.iter().filter(|j| j.at + j.air < self.long).map(|j| (j.at + j.air, under(j.at + j.air), j.speed, 1.0))).collect();
+                    let old = told.knocks.len();
+                    self.knocks(i, (p, paths), &steps, told);
+                    let mut order: Vec<f64> = steps.iter().map(|s| s.0).collect();
+                    order.sort_by(f64::total_cmp);
+                    for k in told.knocks[old..].iter_mut() {
+                        k.step = Some(crate::cues::Step { nth: order.iter().filter(|t| **t < k.at).count(), ..self.tread(i, k.at) });
+                    }
                 }
-                None => self.knocks(i, p, &touched, told),
+                None => self.knocks(i, (p, paths), &touched, told),
             }
             if it.ask.sound.as_ref().is_none_or(|s| !worded(&s.0)) {
                 let own = it.ask.sound.clone().filter(|s| s.0 != "auto");
@@ -1043,7 +1100,8 @@ impl Stage {
                 (None, Some(t)) => said.push(format!("{} at {} s", if it.ask.tips.is_some() { "tips over" } else if it.ask.push.is_some() { "sets off" } else if it.ask.hang.is_some() { "swings" } else if plan.held[i] { "is moved" } else { "falls" }, neat(t))),
                 (None, None) => said.push("stands still the whole time".into()),
             }
-            if let Some((_, beat, steps, _)) = self.walks.iter().find(|w| w.0 == i) {
+            if let Some((_, w)) = self.walks.iter().find(|w| w.0 == i) {
+                let (beat, steps) = (&w.beat, &w.steps);
                 let far: Vec<f64> = steps.windows(2).map(|s| len(sub(s[1].2, s[0].2))).collect();
                 let long = far.iter().copied().fold(0.0, f64::max);
                 let slides = steps.iter().flat_map(|s| (0..r.paths[i].len()).filter(|k| (s.0 * RATE - 0.5..s.1 * RATE + 0.5).contains(&(*k as f64))).map(|k| { let d = sub(r.paths[i][k].0, s.2); if d[1] > 1e-6 { 0.0 } else { len([d[0], 0.0, d[2]]) } })).fold(0.0, f64::max);
@@ -1055,6 +1113,21 @@ impl Stage {
                     }
                 }
                 said = vec![format!("takes {} steps, {} long at most, {} a second with both feet", far.iter().filter(|f| **f > 0.1 * long).count(), self.far(long), neat(*beat)), if slides < 1e-6 { "does not slide while it is down".into() } else { format!("slides {} while it is down", self.far(slides)) }];
+                if long < 1e-6 {
+                    said.remove(0);
+                }
+                if w.shift > 0.0 {
+                    said.push(format!("the body goes {} over it", self.far(w.shift)));
+                }
+                for j in w.jumps.iter().filter(|j| j.at < self.long) {
+                    let to = j.at + j.air;
+                    said.push(format!("jumps {} high at {} s, lands at {} s", self.far(j.high), neat(j.at), neat(to)));
+                    if to < self.long && it.ask.sound.as_ref().is_none_or(|s| !worded(&s.0)) {
+                        let list = if it.ask.sound.is_some() { &mut told.sounds } else { &mut told.quiet };
+                        let (name, gain) = it.ask.sound.clone().filter(|s| s.0 != "auto").unwrap_or((format!("{} {:.2} 0.60", it.ask.made.unwrap_or("rubber"), (0.6 / it.body.size.max(0.02)).sqrt().clamp(0.55, 2.2)), it.ask.sound.as_ref().map_or(0.5, |s| s.1)));
+                        list.push((name, to, gain * (0.14 * j.speed).clamp(0.2, 0.8), crate::sound::Written { before: format!("On {} write: ", it.ask.name()), text: format!("sound=\"{}\"", it.ask.sound.as_ref().map_or("auto", |s| s.0.as_str())), gain }));
+                    }
+                }
             } else if let Some(way) = self.turned(i, ruled) {
                 said.clear();
                 said.extend(way);
@@ -1138,21 +1211,26 @@ impl Stage {
             }
         }
         let bodies: Vec<Body> = self.items.iter().map(|i| i.body.clone()).collect();
+        let walks = std::mem::take(&mut self.walks);
         let parts: Vec<usize> = found.iter().flat_map(|f| [f.1[0], f.1[1], f.2.foot]).collect();
-        while let Some(hips) = found.first().map(|f| f.0) {
-            let (mine, rest): (Vec<_>, Vec<_>) = found.into_iter().partition(|f| f.0 == hips);
+        let mut wholes: Vec<String> = vec![];
+        walks.iter().filter(|w| found.iter().any(|f| f.2.foot == w.0) || w.1.shift > 0.0 || !w.1.jumps.is_empty()).for_each(|w| if !wholes.contains(&w.1.on) { wholes.push(w.1.on.clone()) });
+        for whole in wholes {
+            let mine: Vec<&(usize, kinds::Walk)> = walks.iter().filter(|w| w.1.on == whole).collect();
+            let (legs, rest): (Vec<_>, Vec<_>) = found.into_iter().partition(|f| mine.iter().any(|w| w.0 == f.2.foot));
             found = rest;
-            let legs: Vec<kinds::Leg> = mine.into_iter().map(|f| f.2).collect();
-            let (Some(on), Some(whole)) = (&bodies[hips].drive, self.walks.iter().find(|w| legs.iter().any(|l| l.foot == w.0)).map(|w| w.3.clone())) else { continue };
-            let dip = kinds::dips(on, &legs, &bodies);
+            let Some(on) = legs.first().map(|f| f.0).or(self.named(&whole)).and_then(|h| bodies[h].drive.as_ref()) else { continue };
+            let legs: Vec<kinds::Leg> = legs.into_iter().map(|f| f.2).collect();
+            let dip = kinds::rides(on, &legs, &bodies, &mine.iter().map(|w| &w.1).collect::<Vec<_>>());
             for (i, it) in self.items.iter_mut().enumerate().filter(|i| i.1.ask.ids.contains(&whole)) {
                 if it.body.fixed {
-                    it.body.drive.iter_mut().flatten().zip(&dip).for_each(|(p, d)| p.0[1] -= d);
+                    it.body.drive.iter_mut().flatten().zip(&dip).for_each(|(p, d)| p.0 = add(p.0, *d));
                 }
                 self.apart.extend(parts.iter().filter(|p| **p != i).map(|p| (i.min(*p), i.max(*p))));
             }
             self.dips.push((whole, dip));
         }
+        self.walks = walks;
         for (k, a) in parts.iter().enumerate() {
             self.apart.extend(parts[k + 1..].iter().map(|b| (*a.min(b), *a.max(b))));
             self.apart.extend((0..self.planes.len()).map(|j| (*a, self.items.len() + j)));
@@ -1177,12 +1255,20 @@ impl Stage {
             let name = self.items[i].ask.name();
             let (_, lines) = kinds::read(spec, own).map_err(|m| format!("{name} {m}"))?;
             let Some(l) = lines.iter().find(|l| l.word == "step") else { continue };
+            let mut jumps: Vec<(f64, Option<f64>)> = vec![];
+            for o in self.items.iter().filter_map(|i| i.ask.kind.as_ref()) {
+                for x in kinds::read(o, own).map(|k| k.1).unwrap_or_default().iter().filter(|x| x.word == "step" && x.on() == l.on()) {
+                    jumps.extend(kinds::jumps(x).map_err(|m| format!("{name} {m}"))?);
+                }
+            }
+            jumps.sort_by(|a, b| a.0.total_cmp(&b.0));
+            jumps.dedup_by(|a, b| a.0 == b.0);
             let find = |id: &str| self.named(id);
             let site = kinds::Site { flat: self.flat, unit: if self.flat { self.unit } else { 1.0 }, find: &find, bodies: &bodies, long: self.long };
-            let w = kinds::walk(l, i, &site).map_err(|m| format!("{name} {m}"))?;
+            let w = kinds::walk(l, i, &site, &jumps, self.gravity).map_err(|m| format!("{name} {m}"))?;
             bodies[i].drive = Some(w.drive.clone());
-            self.items[i].body.drive = Some(w.drive);
-            self.walks.push((i, w.beat, w.steps, w.on));
+            self.items[i].body.drive = Some(w.drive.clone());
+            self.walks.push((i, w));
         }
         if self.flat && !self.walks.is_empty() {
             return Err("moves=\"foot\" needs a <world>. In a flat film turn the legs with moves=\"walker\"".into());
@@ -1195,6 +1281,10 @@ impl Stage {
             let name = it.ask.name();
             let (_, lines) = kinds::read(spec, own).map_err(|m| format!("{name} {m}"))?;
             all.extend(kinds::joints(&lines, i, &site).map_err(|m| format!("{name} {m}"))?);
+            if let Some(l) = lines.iter().find(|l| l.word == "swing") {
+                let (on, w) = self.beside(l, i, &bodies).map_err(|m| format!("{name} {m}"))?;
+                all.push(kinds::swings(l, i, on, &self.walks[w].1, &site).map_err(|m| format!("{name} {m}"))?);
+            }
             for (j, p) in self.planes.iter().enumerate() {
                 if over(&it.body, &p.0) < it.body.size * 0.02 {
                     apart.push((i, self.items.len() + j));
@@ -1208,8 +1298,150 @@ impl Stage {
         }
         self.apart.extend(apart);
         self.rules = all;
+        self.limbs = self.hanging(&bodies);
         self.legs();
         Ok(())
+    }
+
+    fn hanging(&self, bodies: &[Body]) -> Vec<(usize, usize)> {
+        let holds = |b: usize| self.rules.iter().find_map(|r| match (&r.law, &r.a, &r.b) {
+            (rules::Law::Pin | rules::Law::Hinge { .. }, rules::Hold::Body(a, _), rules::Hold::Body(i, p)) if *i == b => Some((*a, add(bodies[b].rest, *p))),
+            _ => None,
+        });
+        if self.flat {
+            return vec![];
+        }
+        let mut out = vec![];
+        for i in (0..self.items.len()).filter(|i| !bodies[*i].fixed) {
+            let Some((mut on, mut top)) = holds(i) else { continue };
+            let (lo, hi) = bounds(&bodies[i]);
+            if (lo[1] + hi[1]) / 2.0 > top[1] - 0.2 * (hi[1] - lo[1]) {
+                continue;
+            }
+            for _ in 0..6 {
+                let Some((next, p)) = holds(on) else { break };
+                (on, top) = (next, p);
+            }
+            let ids = &self.items[on].ask.ids;
+            let whole = (0..self.items.len()).filter(|b| *b != on && bodies[*b].fixed && self.items[*b].ask.ids.iter().any(|x| ids.contains(x)));
+            let above = whole.filter(|b| { let (lo, hi) = bounds(&bodies[*b]); lo[1] > top[1] - 0.15 * (hi[1] - lo[1]) });
+            let big = |b: &usize| { let (lo, hi) = bounds(&bodies[*b]); len(sub(hi, lo)) };
+            if let Some(head) = above.max_by(|a, b| big(a).total_cmp(&big(b)).then(b.cmp(a))) {
+                out.push((i, head));
+            }
+        }
+        out
+    }
+
+    fn inside(&self, r: &Run, told: &mut Told) {
+        let place = |i: usize, k: usize| match (r.paths[i].get(k), &self.items[i].body.drive) {
+            (Some(p), _) => *p,
+            (None, Some(d)) => { let d = d[k.min(d.len() - 1)]; (d.0, d.1) }
+            _ => ([0.0; 3], [0.0, 0.0, 0.0, 1.0]),
+        };
+        let own = |x: usize| self.items[x].ask.ids.iter().min_by_key(|n| self.items.iter().filter(|o| o.ask.ids.contains(n)).count()).cloned();
+        for (i, head) in &self.limbs {
+            let mut runs: Vec<(f64, f64, f64)> = vec![];
+            for k in (0..r.paths[*i].len()).step_by(4) {
+                let [a, b] = [*i, *head].map(|x| { let mut b = self.items[x].body.clone(); (b.at, b.q) = place(x, k); b });
+                let deep = -touching(&a, &b, [0.0; 3], 0.0, false).unwrap_or(0.0);
+                if deep < 0.02 * self.items[*head].body.size {
+                    continue;
+                }
+                let t = k as f64 / RATE;
+                match runs.last_mut().filter(|l| t - l.1 < 0.15) {
+                    Some(l) => (l.1, l.2) = (t, l.2.max(deep)),
+                    None => runs.push((t, t, deep)),
+                }
+            }
+            for (from, to, deep) in runs.into_iter().take(4) {
+                told.lines.push(format!("  {}  goes {} into {} from {} to {} s", self.items[*i].ask.name(), self.far(deep), own(*head).unwrap_or(self.items[*head].ask.name()), neat(from), neat(to)));
+            }
+            told.limbs.extend(own(*i).zip(own(*head)));
+        }
+    }
+
+    fn tread(&self, i: usize, at: f64) -> crate::cues::Step {
+        let it = &self.items[i];
+        let Some((_, w)) = self.walks.iter().find(|w| w.0 == i) else { return Default::default() };
+        let d = &w.drive;
+        let end = d.len() - 1;
+        let k = ((at * RATE - 1e-6).ceil() as usize).min(end);
+        let low = |k: usize| d[k].0[1] - it.body.parts.iter().map(|p| p.far(d[k].1, [0.0, -1.0, 0.0])).fold(f64::MIN, f64::max);
+        let ground = low(k);
+        let mut j = k;
+        while j > 0 && (j == k || low(j) <= ground + 1e-6 * it.body.size) {
+            j -= 1;
+        }
+        let part = ((low(j) - ground) / (low(j) - low(j + 1)).max(1e-12)).clamp(0.0, 1.0);
+        let level = |v: V| [v[0], 0.0, v[2]];
+        let was = d[..k].iter().rposition(|p| len(level(sub(d[k].0, p.0))) > 0.5 * it.body.size).unwrap_or(0);
+        let far = level(sub(d[k].0, d[was].0));
+        let way = if len(far) > 1e-6 { unit(far) } else { rot(d[k].1, [1.0, 0.0, 0.0]) };
+        let tilt = |j: usize| { let f = rot(spun(d[j].1, back(d[k].1)), way); exact::atan2(f[1], exact::hypot(f[0], f[2])).to_degrees() };
+        let before = j.saturating_sub(1);
+        let wide = (j + 1 - before).max(1) as f64 / RATE;
+        let later = (((at + 0.1) * RATE) as usize).min(end);
+        let feet: Vec<V> = self.walks.iter().filter(|o| o.1.on == w.on && o.0 != i).filter_map(|o| {
+            let (p, rest) = (o.1.drive[later.min(o.1.drive.len() - 1)].0, self.items[o.0].body.rest);
+            (p[1] - rest[1] < 1e-6).then_some(level(p))
+        }).collect();
+        let hips = self.named(&w.on).and_then(|h| Some((self.items[h].body.drive.as_ref()?, bounds(&self.items[h].body)))).map(|(d, (lo, hi))| {
+            let p = d[later.min(d.len() - 1)];
+            level(add(p.0, rot(p.1, mul(add(lo, hi), 0.5))))
+        });
+        let me = level(d[later].0);
+        let load = match (feet.first(), hips) {
+            (Some(o), Some(h)) if len(sub(me, *o)) > 1e-6 => (dot(sub(h, *o), sub(me, *o)) / dot(sub(me, *o), sub(me, *o))).clamp(0.0, 1.0),
+            _ => 1.0,
+        };
+        let side = hips.map_or(0.0, |h| dot(sub(me, h), cross([0.0, 1.0, 0.0], way)));
+        let clean = |v: f64| if v.abs() < 1e-9 { 0.0 } else { v };
+        if let Some(jump) = w.jumps.iter().find(|j| (j.at + j.air - at).abs() < 1e-6) {
+            let from = d[((jump.at * RATE) as usize).min(end)].0;
+            return crate::cues::Step { nth: 0, left: side > 0.0, load, down: jump.speed, along: clean(len(level(sub(d[k].0, from))) / jump.air), turn: 0.0, flat: 0.0 };
+        }
+        crate::cues::Step { nth: 0, left: side > 0.0, load, down: clean((low(before) - low(j + 1)) / wide).max(0.0), along: clean(len(level(sub(d[j + 1].0, d[before].0))) / wide), turn: clean(tilt(j) + (tilt(j + 1) - tilt(j)) * part), flat: clean((k - j) as f64 / RATE - part / RATE).max(0.0) }
+    }
+
+    fn beside(&self, l: &kinds::Line, i: usize, bodies: &[Body]) -> Result<(usize, usize), String> {
+        let bounds = |b: usize| bounds(&bodies[b]);
+        let mid = |b: usize| { let (lo, hi) = bounds(b); mul(add(lo, hi), 0.5) };
+        let away = |p: V, b: usize| { let (lo, hi) = bounds(b); len([0, 1, 2].map(|k| (lo[k] - p[k]).max(p[k] - hi[k]).max(0.0))) };
+        let shoulder = { let (lo, hi) = bounds(i); [(lo[0] + hi[0]) / 2.0, hi[1], (lo[2] + hi[2]) / 2.0] };
+        let foot = match l.get("foot") {
+            Some(id) => {
+                let f = self.named(id).ok_or(format!("there is nothing solid called {id} here"))?;
+                self.walks.iter().position(|w| w.0 == f).ok_or(format!("{id} does not walk. Give it moves=\"foot on=#body\""))?
+            }
+            None => {
+                let near = |w: &usize| { let on = &self.walks[*w].1.on; (0..self.items.len()).filter(|b| self.items[*b].ask.ids.contains(on)).map(|b| away(shoulder, b)).fold(f64::MAX, f64::min) };
+                let best = (0..self.walks.len()).min_by(|a, b| near(a).total_cmp(&near(b))).ok_or("needs a figure with feet that walk, moves=\"foot on=#body\"")?;
+                let on = &self.walks[best].1.on;
+                let feet: Vec<usize> = (0..self.walks.len()).filter(|w| self.walks[*w].1.on == *on).collect();
+                let hips = self.named(on).map_or([0.0; 3], mid);
+                let out = |b: V| { let d = sub(b, hips); [d[0], 0.0, d[2]] };
+                let same: Vec<usize> = feet.into_iter().filter(|w| { let o = self.walks[*w].1.over.first().copied().unwrap_or([0.0; 3]); dot(out(shoulder), o) > 0.02 * len(sub(shoulder, hips)) }).collect();
+                match same[..] {
+                    [one] => one,
+                    _ => return Err("is not clearly on one side of a figure. Say which foot is on its side: foot=#footL".into()),
+                }
+            }
+        };
+        let on = match l.on() {
+            Some(id) => self.named(id).ok_or(format!("there is nothing solid called {id} here"))?,
+            None if l.get("elbow").is_some() => {
+                let all = (0..self.items.len()).filter(|b| *b != i && self.items[*b].ask.kind.as_ref().is_some_and(|k| k.split_whitespace().next() == Some("upper-arm")));
+                all.min_by(|a, b| away(shoulder, *a).total_cmp(&away(shoulder, *b)).then(a.cmp(b))).ok_or("has no upper arm. Give one moves=\"upper-arm\", or say on=#armL")?
+            }
+            None => {
+                let whole = &self.walks[foot].1.on;
+                let all = (0..self.items.len()).filter(|b| *b != i && bodies[*b].fixed && self.items[*b].ask.ids.contains(whole));
+                let above = |b: usize| mid(b)[1] > shoulder[1];
+                all.min_by(|a, b| above(*a).cmp(&above(*b)).then(away(shoulder, *a).total_cmp(&away(shoulder, *b))).then(a.cmp(b))).ok_or("has no body to hang on. Say on=#body")?
+            }
+        };
+        Ok((on, foot))
     }
 
     fn joint(&self, i: usize) -> Option<usize> {
@@ -1247,144 +1479,135 @@ impl Stage {
         let round = cross([0.0, 1.0, 0.0], way);
         let fine = (0.01 * far).max(0.03 * b.size);
         let stands = goal.what == "stands";
-        let key = plan.key(i);
-        let kept = crate::memo::kept(key, 11, || {
-            let run = |plan: &mut Plan, v: V, w: V| -> (V, f64, bool, f64) {
-                plan.throw[i] = Some((v, w));
-                let long = if stands { (from + 4.0).min(self.long) } else { self.long };
-                let r = plan.all(long, true).0;
-                let p = &r.paths[i];
-                let l = p.len() - 1;
-                let last = p[l];
-                let quiet = len(sub(p[l].0, p[l.saturating_sub(12)].0)) < 0.01 * b.size;
-                let up = rot(last.1, if self.flat { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] });
-                let still = p.iter().rposition(|q| len(sub(q.0, last.0)) > 0.01 * b.size).map_or(0.0, |k| (k + 1) as f64 / RATE);
-                (sub(last.0, b.rest), if self.flat { up[0] } else { up[1] }, quiet, still)
-            };
-            let miss = |at: V| { let d = sub(at, gap); [d[0], 0.0, d[2]] };
-            let (lo, hi) = ([0, 1, 2].map(|k| b.rest[k].min(end[k]) - b.size), [0, 1, 2].map(|k| b.rest[k].max(end[k]) + b.size));
-            plan.far = self.strands.iter().map(|n| {
-                let (a, z) = n.net.at.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(a, z), p| ([0, 1, 2].map(|k| a[k].min(p[k])), [0, 1, 2].map(|k| z[k].max(p[k]))));
-                let more = 0.3 * len(sub(z, a));
-                let tied = n.net.ties.iter().any(|t| matches!(t.to, rules::Hold::Body(..)));
-                !tied && !n.net.ties.is_empty() && [0, 2].iter().any(|k| a[*k] - more > hi[*k] || z[*k] + more < lo[*k])
-            }).collect();
-            let mut found: Option<(V, V, V, f64)> = None;
-            let mut near: Option<(f64, V, V, V)> = None;
-            if stands {
-                let rise = ground - low - b.rest[1];
-                'all: for (high, side) in [(1.0, -1.0), (1.0, 1.0), (1.8, -1.0), (1.8, 1.0)] {
-                    let top = rise.max(0.0) + (0.9 * b.size).max(0.25 * far) * high;
-                    let up = (2.0 * g * top).sqrt();
-                    let time = up / g + (2.0 * (top - rise) / g).sqrt();
-                    let spin = side * std::f64::consts::TAU * goal.to / time;
-                    let throw = |k: f64, to: V| (add(mul(to, 1.0 / time), [0.0, up, 0.0]), mul(round, spin * k));
-                    let mut good: Vec<(f64, V)> = vec![];
-                    for j in 0..18 {
-                        let k = 0.76 + 0.02 * j as f64;
-                        let (v, w) = throw(k, gap);
-                        let (at, right, quiet, _) = run(plan, v, w);
-                        if right > 0.995 && quiet {
-                            good.push((k, at));
+        let run = |plan: &mut Plan, v: V, w: V| -> (V, f64, bool, f64) {
+            plan.throw[i] = Some((v, w));
+            let long = if stands { (from + 4.0).min(self.long) } else { self.long };
+            let r = plan.all(long, true).0;
+            let p = &r.paths[i];
+            let l = p.len() - 1;
+            let last = p[l];
+            let quiet = len(sub(p[l].0, p[l.saturating_sub(12)].0)) < 0.01 * b.size;
+            let up = rot(last.1, if self.flat { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] });
+            let still = p.iter().rposition(|q| len(sub(q.0, last.0)) > 0.01 * b.size).map_or(0.0, |k| (k + 1) as f64 / RATE);
+            (sub(last.0, b.rest), if self.flat { up[0] } else { up[1] }, quiet, still)
+        };
+        let miss = |at: V| { let d = sub(at, gap); [d[0], 0.0, d[2]] };
+        let (lo, hi) = ([0, 1, 2].map(|k| b.rest[k].min(end[k]) - b.size), [0, 1, 2].map(|k| b.rest[k].max(end[k]) + b.size));
+        plan.far = self.strands.iter().map(|n| {
+            let (a, z) = n.net.at.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(a, z), p| ([0, 1, 2].map(|k| a[k].min(p[k])), [0, 1, 2].map(|k| z[k].max(p[k]))));
+            let more = 0.3 * len(sub(z, a));
+            let tied = n.net.ties.iter().any(|t| matches!(t.to, rules::Hold::Body(..)));
+            !tied && !n.net.ties.is_empty() && [0, 2].iter().any(|k| a[*k] - more > hi[*k] || z[*k] + more < lo[*k])
+        }).collect();
+        let mut found: Option<(V, V, V, f64)> = None;
+        let mut near: Option<(f64, V, V, V)> = None;
+        if stands {
+            let rise = ground - low - b.rest[1];
+            'all: for (high, side) in [(1.0, -1.0), (1.0, 1.0), (1.8, -1.0), (1.8, 1.0)] {
+                let top = rise.max(0.0) + (0.9 * b.size).max(0.25 * far) * high;
+                let up = (2.0 * g * top).sqrt();
+                let time = up / g + (2.0 * (top - rise) / g).sqrt();
+                let spin = side * std::f64::consts::TAU * goal.to / time;
+                let throw = |k: f64, to: V| (add(mul(to, 1.0 / time), [0.0, up, 0.0]), mul(round, spin * k));
+                let mut good: Vec<(f64, V)> = vec![];
+                for j in 0..18 {
+                    let k = 0.76 + 0.02 * j as f64;
+                    let (v, w) = throw(k, gap);
+                    let (at, right, quiet, _) = run(plan, v, w);
+                    if right > 0.995 && quiet {
+                        good.push((k, at));
+                    }
+                    let d = len(miss(at)) + if right > 0.995 { 0.0 } else { 100.0 };
+                    if near.is_none_or(|n| d < n.0) {
+                        near = Some((d, v, w, at));
+                    }
+                }
+                let turns: Vec<f64> = good.iter().map(|g| g.0).collect();
+                good.sort_by(|a, b| {
+                    let room = |k: f64| [-0.02, 0.02].iter().filter(|o| turns.iter().any(|g| (g - k - *o).abs() < 0.005)).count();
+                    room(b.0).cmp(&room(a.0)).then(len(miss(a.1)).total_cmp(&len(miss(b.1))))
+                });
+                for (first, at) in good.into_iter().take(3) {
+                    let (mut k, mut to, mut at) = (first, gap, at);
+                    for _ in 0..8 {
+                        if len(miss(at)) < fine {
+                            let (v, w) = throw(k, to);
+                            let (at, _, _, still) = run(plan, v, w);
+                            found = Some((v, w, at, still));
+                            break 'all;
                         }
-                        let d = len(miss(at)) + if right > 0.995 { 0.0 } else { 100.0 };
+                        to = sub(to, mul(miss(at), 0.8));
+                        let next = [0.0, 0.01, -0.01, 0.02, -0.02, 0.03, -0.03, 0.05, -0.05].into_iter().find_map(|o| {
+                            let (v, w) = throw(k + o, to);
+                            let (now, right, quiet, _) = run(plan, v, w);
+                            (right > 0.995 && quiet).then_some((k + o, now, v, w))
+                        });
+                        let Some((now, end, v, w)) = next else { break };
+                        (k, at) = (now, end);
+                        let d = len(miss(at));
                         if near.is_none_or(|n| d < n.0) {
                             near = Some((d, v, w, at));
                         }
                     }
-                    let turns: Vec<f64> = good.iter().map(|g| g.0).collect();
-                    good.sort_by(|a, b| {
-                        let room = |k: f64| [-0.02, 0.02].iter().filter(|o| turns.iter().any(|g| (g - k - *o).abs() < 0.005)).count();
-                        room(b.0).cmp(&room(a.0)).then(len(miss(a.1)).total_cmp(&len(miss(b.1))))
-                    });
-                    for (first, at) in good.into_iter().take(3) {
-                        let (mut k, mut to, mut at) = (first, gap, at);
-                        for _ in 0..8 {
-                            if len(miss(at)) < fine {
-                                let (v, w) = throw(k, to);
-                                let (at, _, _, still) = run(plan, v, w);
-                                found = Some((v, w, at, still));
-                                break 'all;
-                            }
-                            to = sub(to, mul(miss(at), 0.8));
-                            let next = [0.0, 0.01, -0.01, 0.02, -0.02, 0.03, -0.03, 0.05, -0.05].into_iter().find_map(|o| {
-                                let (v, w) = throw(k + o, to);
-                                let (now, right, quiet, _) = run(plan, v, w);
-                                (right > 0.995 && quiet).then_some((k + o, now, v, w))
-                            });
-                            let Some((now, end, v, w)) = next else { break };
-                            (k, at) = (now, end);
-                            let d = len(miss(at));
-                            if near.is_none_or(|n| d < n.0) {
-                                near = Some((d, v, w, at));
-                            }
-                        }
-                    }
-                }
-            } else {
-                let most = 1.5 * (2.0 * g * far).sqrt() + 1.0;
-                let mut aim = way;
-                for _ in 0..4 {
-                    let mut value = |plan: &mut Plan, x: f64| {
-                        let (at, _, quiet, still) = run(plan, mul(aim, x), [0.0; 3]);
-                        let d = len(miss(at));
-                        if near.is_none_or(|n| d < n.0) {
-                            near = Some((d, mul(aim, x), [0.0; 3], at));
-                        }
-                        (x, dot(at, way) - far, at, quiet, still)
-                    };
-                    let mut a = (0.0, -far, [0.0; 3], true, 0.0);
-                    let mut hit = None;
-                    for j in 1..=16 {
-                        let x = j as f64 / 16.0;
-                        let m = value(plan, most * x * (0.3 + 0.7 * x));
-                        if m.1 >= 0.0 {
-                            hit = Some(m);
-                            break;
-                        }
-                        a = m;
-                    }
-                    let Some(mut b) = hit else { break };
-                    for _ in 0..14 {
-                        if b.1.abs() < 0.5 * fine {
-                            break;
-                        }
-                        let m = value(plan, (a.0 + b.0) / 2.0);
-                        if m.1.abs() < 0.5 * fine {
-                            b = m;
-                        } else if m.1 < 0.0 { a = m } else { b = m }
-                    }
-                    if len(miss(b.2)) < fine && b.3 {
-                        found = Some((mul(aim, b.0), [0.0; 3], b.2, b.4));
-                        break;
-                    }
-                    let aside = sub(miss(b.2), mul(way, dot(miss(b.2), way)));
-                    if len(aside) < 0.5 * fine {
-                        break;
-                    }
-                    aim = unit(sub(mul(aim, far), aside));
                 }
             }
-            plan.far.fill(false);
-            let flat = |sure: f64, v: V, w: V, at: V, still: f64| [&[sure], &v[..], &w[..], &at[..], &[still]].concat();
-            match (found, near) {
-                (Some((v, w, at, still)), _) => flat(1.0, v, w, at, still),
-                (None, Some((_, v, w, at))) => flat(0.0, v, w, at, 0.0),
-                _ => vec![],
+        } else {
+            let most = 1.5 * (2.0 * g * far).sqrt() + 1.0;
+            let mut aim = way;
+            for _ in 0..4 {
+                let mut value = |plan: &mut Plan, x: f64| {
+                    let (at, _, quiet, still) = run(plan, mul(aim, x), [0.0; 3]);
+                    let d = len(miss(at));
+                    if near.is_none_or(|n| d < n.0) {
+                        near = Some((d, mul(aim, x), [0.0; 3], at));
+                    }
+                    (x, dot(at, way) - far, at, quiet, still)
+                };
+                let mut a = (0.0, -far, [0.0; 3], true, 0.0);
+                let mut hit = None;
+                for j in 1..=16 {
+                    let x = j as f64 / 16.0;
+                    let m = value(plan, most * x * (0.3 + 0.7 * x));
+                    if m.1 >= 0.0 {
+                        hit = Some(m);
+                        break;
+                    }
+                    a = m;
+                }
+                let Some(mut b) = hit else { break };
+                for _ in 0..14 {
+                    if b.1.abs() < 0.5 * fine {
+                        break;
+                    }
+                    let m = value(plan, (a.0 + b.0) / 2.0);
+                    if m.1.abs() < 0.5 * fine {
+                        b = m;
+                    } else if m.1 < 0.0 { a = m } else { b = m }
+                }
+                if len(miss(b.2)) < fine && b.3 {
+                    found = Some((mul(aim, b.0), [0.0; 3], b.2, b.4));
+                    break;
+                }
+                let aside = sub(miss(b.2), mul(way, dot(miss(b.2), way)));
+                if len(aside) < 0.5 * fine {
+                    break;
+                }
+                aim = unit(sub(mul(aim, far), aside));
             }
-        });
-        let three = |k: usize| [kept[k], kept[k + 1], kept[k + 2]];
+        }
+        plan.far.fill(false);
         let said = |v: V| if self.flat { format!("{:.0} px a second to the side and {:.0} up", v[0] * self.unit, v[1] * self.unit) } else { format!("a speed of {} {} {}", neat(v[0]), neat(v[1]), neat(v[2])) };
         let spot = |at: V| if self.flat { format!("{:.0} px", (b.rest[0] + at[0]) * self.unit) } else { format!("{} {}", neat(b.rest[0] + at[0]), neat(b.rest[2] + at[2])) };
-        if kept.is_empty() {
-            return;
-        }
-        let (v, w, at, still) = (three(1), three(4), three(7), kept[10]);
-        plan.throw[i] = Some((v, w));
-        if kept[0] > 0.5 {
-            told.lines.push(format!("  {name}  reaches its goal: {} at {} ({}) from {} s, thrown with {}{}", if stands { "stands upright" } else { "stops" }, spot(at), if self.flat { "from the left" } else { "x z" }, neat(still), said(v), if stands { format!(" and {:.0}° a second of spin", len(w) * 57.29577951308232) } else { String::new() }));
-        } else {
-            told.notes.push(format!("{name} does not reach its goal: at the nearest it {} at {}, not at {}. {}", if stands { "ends" } else { "comes to rest" }, spot(at), spot(gap), if stands { "Things with a wide foot stand up best: give it a lower bounce, a nearer place, or another number of turns" } else { "Something stops it, or the scene is too short for it to come to rest" }));
+        match (found, near) {
+            (Some((v, w, at, still)), _) => {
+                plan.throw[i] = Some((v, w));
+                told.lines.push(format!("  {name}  reaches its goal: {} at {} ({}) from {} s, thrown with {}{}", if stands { "stands upright" } else { "stops" }, spot(at), if self.flat { "from the left" } else { "x z" }, neat(still), said(v), if stands { format!(" and {:.0}° a second of spin", len(w) * 57.29577951308232) } else { String::new() }));
+            }
+            (None, Some((_, v, w, at))) => {
+                plan.throw[i] = Some((v, w));
+                told.notes.push(format!("{name} does not reach its goal: at the nearest it {} at {}, not at {}. {}", if stands { "ends" } else { "comes to rest" }, spot(at), spot(gap), if stands { "Things with a wide foot stand up best: give it a lower bounce, a nearer place, or another number of turns" } else { "Something stops it, or the scene is too short for it to come to rest" }));
+            }
+            _ => {}
         }
     }
 
@@ -1429,37 +1652,30 @@ impl Stage {
             let (from, to) = if motor { (0.02, 8.0) } else if push { (0.0, 8.0) } else if goal.to < 0.0 { (0.0, -14.0) } else { (0.0, 14.0) };
             let many = 16;
             let at = |j: usize| { let x = j as f64 / many as f64; from + (to - from) * x * (0.3 + 0.7 * x) };
-            let key = plan.key(i);
+            let all: Vec<(f64, f64)> = (0..=many).map(|j| (at(j), value(plan, at(j)))).collect();
             let fine = (goal.to.abs() * 0.01).max(if goal.what == "turn" { 0.5 } else { 0.01 * if self.flat { self.unit } else { 1.0 } });
-            let kept = crate::memo::kept(key, 4, || {
-                let all: Vec<(f64, f64)> = (0..=many).map(|j| (at(j), value(plan, at(j)))).collect();
-                let mut found: Option<(f64, f64)> = all.iter().find(|a| (a.1 - goal.to).abs() < fine).copied();
-                for w in all.windows(2) {
-                    if found.is_some_and(|f| f.0.abs() <= w[0].0.abs()) {
-                        break;
-                    }
-                    if (w[0].1 - goal.to) * (w[1].1 - goal.to) > 0.0 {
-                        continue;
-                    }
-                    let (mut a, mut b) = (w[0], w[1]);
-                    for _ in 0..12 {
-                        let k = (a.0 + b.0) / 2.0;
-                        let m = (k, value(plan, k));
-                        if (m.1 - goal.to).abs() < fine {
-                            found = Some(m);
-                            break;
-                        }
-                        if (m.1 - goal.to) * (a.1 - goal.to) > 0.0 { a = m } else { b = m }
-                    }
-                    if found.is_some() {
-                        break;
-                    }
+            let mut found: Option<(f64, f64)> = all.iter().find(|a| (a.1 - goal.to).abs() < fine).copied();
+            for w in all.windows(2) {
+                if found.is_some_and(|f| f.0.abs() <= w[0].0.abs()) {
+                    break;
                 }
-                let best = found.or_else(|| all.iter().min_by(|a, b| (a.1 - goal.to).abs().total_cmp(&(b.1 - goal.to).abs())).copied()).unwrap_or((1.0, 0.0));
-                let more = if found.is_some() { value(plan, best.0 * 1.02) } else { 0.0 };
-                vec![if found.is_some() { 1.0 } else { 0.0 }, best.0, best.1, more]
-            });
-            let (sure, best, more) = (kept[0] > 0.5, (kept[1], kept[2]), kept[3]);
+                if (w[0].1 - goal.to) * (w[1].1 - goal.to) > 0.0 {
+                    continue;
+                }
+                let (mut a, mut b) = (w[0], w[1]);
+                for _ in 0..12 {
+                    let k = (a.0 + b.0) / 2.0;
+                    let m = (k, value(plan, k));
+                    if (m.1 - goal.to).abs() < fine {
+                        found = Some(m);
+                        break;
+                    }
+                    if (m.1 - goal.to) * (a.1 - goal.to) > 0.0 { a = m } else { b = m }
+                }
+                if found.is_some() {
+                    break;
+                }
+            }
             let show = |v: f64| if goal.what == "turn" { format!("{v:.0}°") } else if self.flat { format!("{v:.0} px") } else { neat(v) };
             let with = |k: f64| if motor {
                 format!("{k:.2} times the force of its motor")
@@ -1469,8 +1685,10 @@ impl Stage {
             } else {
                 format!("a shove of {:.0}° a second", k.abs() * 57.29577951308232)
             };
+            let best = found.or_else(|| all.iter().min_by(|a, b| (a.1 - goal.to).abs().total_cmp(&(b.1 - goal.to).abs())).copied()).unwrap_or((1.0, 0.0));
             let word = match goal.what { "turn" => "turns", "move" => "goes", _ => "has a speed of" };
-            if sure {
+            if found.is_some() {
+                let more = value(plan, best.0 * 1.02);
                 let sharp = if (more - best.1).abs() > fine * 4.0 { format!(". Take care: 2% more gives {}", show(more)) } else { String::new() };
                 told.lines.push(format!("  {name}  reaches its goal: {word} {} at {} s, with {}{sharp}", show(best.1), neat(goal.at), with(best.0)));
             } else {
@@ -1834,7 +2052,7 @@ pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Optio
     if !["all", "", "floor", "off"].contains(&edges) {
         return Err(format!("solid=\"{edges}\" on a <scene> is which edges of the picture stop things: all (floor and sides, the usual), floor or off"));
     }
-    let mut stage = Stage { items: vec![], planes: vec![], under: vec![], gravity, flat: true, placed: false, long, unit, strands: vec![], rules: vec![], apart: vec![], walks: vec![], dips: vec![] };
+    let mut stage = Stage { items: vec![], planes: vec![], under: vec![], gravity, flat: true, placed: false, long, unit, strands: vec![], rules: vec![], apart: vec![], walks: vec![], dips: vec![], limbs: vec![] };
     if edges != "off" {
         stage.planes.push((Plane { n: [0.0, 1.0, 0.0], d: -h / unit, only: None }, "the bottom edge".into()));
         if edges != "floor" {
@@ -2123,6 +2341,12 @@ pub fn tell(film: &Film) -> String {
         let s = &film.scenes[*i];
         let world = !t.lines[0].is_empty() && s.nodes.iter().any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
         out += &format!("\nPhysics in scene {} (seconds of the scene; places are {}):\n{}\n", s.id, if world { "x y z" } else { "the middle in px: x from the left, y from the top" }, t.lines.join("\n"));
+        for n in s.nodes.iter().filter(|_| !t.limbs.is_empty()) {
+            let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
+            if let Some(w) = spots.world.get().as_ref() {
+                w.fronted(&t.limbs, s.dur).into_iter().for_each(|l| out += &format!("{l}\n"));
+            }
+        }
     }
     out
 }

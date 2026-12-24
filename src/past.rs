@@ -54,7 +54,7 @@ fn seal(file: &Path, size: Size) -> String {
     all.sort();
     all.dedup();
     let each: Vec<String> = all.iter().map(|p| std::fs::metadata(p).map_or(String::new(), |m| format!("{} {:?}", m.len(), m.modified().ok()))).collect();
-    format!("{:016x}", film::hash(format!("{} {size:?} {each:?} {:?}", env!("CARGO_PKG_VERSION"), film::VALUES.read().map(|v| format!("{v:?}")).unwrap_or_default()).as_bytes()))
+    format!("{:016x}", film::hash(format!("{} {size:?} {each:?} {:?}", crate::memo::seal(), film::VALUES.read().map(|v| format!("{v:?}")).unwrap_or_default()).as_bytes()))
 }
 
 pub fn findings(file: &Path, size: Size) -> Option<Vec<Problem>> {
@@ -255,18 +255,29 @@ fn beside(file: &Path) -> PathBuf {
     file.parent().unwrap_or(Path::new("")).join("brief.md")
 }
 
+fn started(file: &Path) -> bool {
+    let log = Log::open(file);
+    match &log.made {
+        Some(from) => std::fs::canonicalize(beside(file)).is_ok_and(|p| p.to_string_lossy() == *from),
+        None => log.all.first().is_some_and(|k| k.by == "start"),
+    }
+}
+
+pub fn follows(film: &Film, file: &Path, part: &str) -> bool {
+    !crate::brief::reworded(film, part) || started(file)
+}
+
 pub fn brief(film: &Film, file: &Path) -> (String, Option<String>) {
     let path = beside(file);
     let Some(part) = std::fs::read_to_string(&path).ok().and_then(|t| crate::brief::section(&t, number(file)).ok()) else { return Default::default() };
-    let log = Log::open(file);
-    let made = match &log.made {
-        Some(from) => std::fs::canonicalize(&path).is_ok_and(|p| p.to_string_lossy() == *from),
-        None => log.all.first().is_some_and(|k| k.by == "start"),
-    };
-    match crate::brief::stranger(film, &part).filter(|_| !made) {
+    match crate::brief::stranger(film, &part).filter(|_| !started(file)) {
         Some(name) => (String::new(), Some(format!("{} was left out: \"{name}\" and most of its words are not in this film. If it is the brief of this film: `postyframes brief {} {}`", path.display(), path.display(), file.display()))),
         None => (part, None),
     }
+}
+
+pub fn apps(file: &Path) -> Vec<&'static str> {
+    std::fs::read_to_string(beside(file)).map_or(vec![], |t| crate::asked::apps(&t, number(file)))
 }
 
 pub fn ago(when: u64) -> String {
