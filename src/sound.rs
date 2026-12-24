@@ -557,6 +557,14 @@ pub fn made(r: crate::matter::Recipe, start: f64, volume: f64) -> Cue {
     Cue { source: Source::Made(Box::new(r)), start, end: start + long, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], under: None, from: Written::default() }
 }
 
+pub const EASE: f64 = 0.25;
+
+pub fn ease(cues: &mut [Cue], long: f64) {
+    for c in cues.iter_mut().filter(|c| matches!(c.source, Source::Made(_)) && c.fade.1 > 0.0) {
+        c.fade.1 = if c.end < long { 0.0 } else { EASE.min((long - c.start) * 0.5).max(0.0) };
+    }
+}
+
 pub fn tune(cues: &mut [Cue], cache: &Path) {
     use crate::matter::Act;
     let tonal = |c: &Cue| matches!(&c.source, Source::Made(r) if matches!(r.act, Act::Ui | Act::Chime | Act::Rise));
@@ -564,7 +572,7 @@ pub fn tune(cues: &mut [Cue], cache: &Path) {
     let key = song.filter(|_| cues.iter().any(tonal)).and_then(|(p, tag, skip)| {
         known(
             || {
-                let kept = cache.join(format!("key-{tag:016x}-{skip}.txt"));
+                let kept = cache.join(format!("key-{tag:016x}-{skip}-{:016x}.txt", crate::memo::seal()));
                 let old = fs::read_to_string(&kept).ok().and_then(|t| Some((t.split(' ').next()?.parse().ok()?, t.ends_with("minor"))));
                 if let Some(k) = old {
                     return Ok(k);
@@ -585,6 +593,10 @@ pub fn tune(cues: &mut [Cue], cache: &Path) {
         let name = r.title();
         let times = seen.iter().filter(|s| **s == name).count() as u64;
         r.seed = r.made as u64 ^ hash(name.as_bytes()) ^ (times + 1).wrapping_mul(0x9e37_79b9) ^ ((start * 1000.0) as u64).wrapping_mul(0x1000_0001);
+        if let Some(t) = &mut r.tread {
+            t.tone = r.made as u64 ^ hash(name.as_bytes());
+            r.seed = t.tone ^ (2 * t.nth as u64 + t.left as u64 + 1).wrapping_mul(0x9e37_79b9);
+        }
         seen.push(name);
         if let Some((root, minor)) = key.filter(|_| r.pitch != 1.0) {
             (r.root, r.minor) = (root, minor || r.minor);
@@ -970,7 +982,7 @@ pub fn mix(cues: &[Cue], seconds: f64, mut give: impl FnMut(&[[f32; 2]]) -> Resu
 }
 
 fn bands_now(cues: &[Cue], seconds: f64, cache: &Path) -> Result<Vec<[f32; 4]>, String> {
-    let file = cache.join(format!("heard-{:016x}.bin", hash(format!("1|{seconds}|{cues:?}").as_bytes())));
+    let file = cache.join(format!("heard-{:016x}.bin", hash(format!("1|{}|{seconds}|{cues:?}", crate::memo::seal()).as_bytes())));
     if let Ok(b) = fs::read(&file) {
         return Ok(b.as_chunks::<16>().0.iter().map(|c| std::array::from_fn(|i| f32::from_le_bytes([c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]]))).collect());
     }
@@ -1043,7 +1055,7 @@ fn loudness(format: &[&str], file: &Path, feed: Option<&Feed>) -> Result<(f64, f
 }
 
 pub fn place(cues: &[Cue], seconds: f64, cache: &Path) -> PathBuf {
-    cache.join(format!("sound-{:016x}.m4a", hash(format!("4|{seconds}|{cues:?}").as_bytes())))
+    cache.join(format!("sound-{:016x}.m4a", hash(format!("4|{}|{seconds}|{cues:?}", crate::memo::seal()).as_bytes())))
 }
 
 const HELD_ON_DISK: f64 = 600.0;
@@ -1061,6 +1073,7 @@ pub fn track(cues: &[Cue], seconds: f64, cache: &Path) -> Result<PathBuf, String
         to.flush().map_err(|e| format!("the mixed sound could not be written: {e}"))
     };
     let file = out.with_extension(format!("{}.raw", std::process::id()));
+    crate::guard::file(&file);
     let small = seconds <= HELD_ON_DISK;
     if small {
         let made = fs::File::create(&file).map_err(|e| e.to_string()).and_then(|f| feed(&mut std::io::BufWriter::new(f)));
@@ -1071,6 +1084,7 @@ pub fn track(cues: &[Cue], seconds: f64, cache: &Path) -> Result<PathBuf, String
     }
     let (raw, pour): (&Path, Option<&Feed>) = if small { (&file, None) } else { (Path::new("-"), Some(&feed)) };
     let part = out.with_extension(format!("{}.part.m4a", std::process::id()));
+    crate::guard::file(&part);
     let done = level_and_write(raw, pour, &part, seconds);
     let _ = fs::remove_file(&file);
     if done.is_err() {

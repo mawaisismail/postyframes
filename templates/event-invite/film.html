@@ -71,7 +71,7 @@
   function place(t) {
     const l = Object.assign({}, timeLine); l.s *= pulseAt(t) * (0.5 + 0.5 * spring((t - C - 0.15) / 0.7));
     const o = clamp((t - C - 0.12) / 0.1, 0, 1), k = C + 0.4;
-    return `<g opacity="${o.toFixed(2)}">` + bands(t, [l], 200, 50, 66, invite.dark, spring((t - C - 0.15) / 0.8), [invite.colour2, invite.light, invite.colour3]) + `</g>` + plain(at(invite.place, 300, 960, 250), t, k, invite.dark) + plain(at(invite.place_more, 480, 800, 150), t, k + 0.16, invite.dark) + plain(at(invite.please, 1720, 960, 210), t, k + 0.7, invite.dark);
+    return `<g opacity="${o.toFixed(2)}">` + bands(t, [l], 200, 50, 66, invite.dark, spring((t - C - 0.15) / 0.8), [invite.colour2, invite.light, invite.colour3]) + `</g>` + (t > D + 0.42 ? "" : plain(at(invite.place, 300, 960, 250), t, k, invite.dark) + plain(at(invite.place_more, 480, 800, 150), t, k + 0.16, invite.dark) + plain(at(invite.please, 1720, 960, 210), t, k + 0.7, invite.dark));
   }
   const pulseAt = t => 1 + 0.02 * beat(t);
   const nameLast = at(invite.name, 0, 960, 240);

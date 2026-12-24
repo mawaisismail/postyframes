@@ -114,7 +114,7 @@ jobs:
           if grep -E "FAILED|not made" chip.txt; then exit 1; fi
       - if: matrix.says == 'Vulkan'
         timeout-minutes: 60
-        run: cargo test --release --locked --test cli -- chip both_ways skin alike glass mirror same_picture every_answer every_size hangs
+        run: cargo test --release --locked --test cli -- chip both_ways skin alike glass mirror same_picture every_answer every_size hangs crashes one_crash slow_picture second_process behind_the_mcp
       - name: What this run proves
         if: always()
         shell: bash

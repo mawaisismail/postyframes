@@ -422,7 +422,7 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
         keys.iter()
             .map(|frames| {
                 let mut h = DefaultHasher::new();
-                (env!("CARGO_PKG_VERSION"), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, saved, THREADS).hash(&mut h);
+                (crate::memo::seal(), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, saved, THREADS).hash(&mut h);
                 if solid && std::env::var("PF_DRAW").is_ok_and(|v| v == "plain") {
                     "plain".hash(&mut h);
                 }
@@ -443,7 +443,7 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
         && if set.part.is_some() || chip::asked() {
             able && chip::asked()
         } else {
-            other.iter().all(|p| there(p)) || able && (some(&other) || !some(&ours))
+            crate::guard::fell().is_none() && other.iter().all(|p| there(p)) || able && (some(&other) || !some(&ours))
         };
     let plan = keys.into_iter().zip(if chip { other } else { ours }).collect();
     (pieces, plan, chip)
@@ -567,6 +567,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                 }
                 made.fetch_add(1, Ordering::Relaxed);
                 let part = path.with_extension(format!("{}-{i}.part.{saved}", std::process::id()));
+                crate::guard::file(&part);
                 let name = part.to_string_lossy().to_string();
                 let mut cisco = match &own {
                     Some(lib) => Some(crate::h264::Part::new(lib, film.w as usize, film.h as usize, film.fps as f32, set.draft)?),
@@ -716,6 +717,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let ending = if gif { "gif".into() } else { out.extension().map_or("mp4".into(), |e| e.to_string_lossy().to_string()) };
     let fresh = out.with_file_name(format!(".{}-{}.{ending}", out.file_stem().map_or("film".into(), |s| s.to_string_lossy().to_string()), std::process::id()));
     let mp4 = gif.then(|| cache.join(format!("gif-{}.mp4", std::process::id())));
+    [Some(&fresh), mp4.as_ref()].into_iter().flatten().for_each(|p| crate::guard::file(p));
     let failed = |e: String| {
         let _ = fs::remove_file(&fresh);
         if let Some(m) = &mp4 {
@@ -758,6 +760,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         return Ok(done);
     }
     let list = cache.join(format!("list-{}.txt", std::process::id()));
+    crate::guard::file(&list);
     let names: String = plan.iter().filter_map(|p| p.1.file_name()).map(|n| format!("file '{}'\n", n.to_string_lossy())).collect();
     fs::write(&list, names).map_err(|e| e.to_string())?;
     let sound = if gif || film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, total as f64 / film.fps as f64, cache)?) };
@@ -815,7 +818,7 @@ mod tests {
         let (_, made, _) = plan(&film, Path::new(""), &set, "mp4");
         let name = |threads: Option<&str>| {
             let mut h = DefaultHasher::new();
-            let old = (env!("CARGO_PKG_VERSION"), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, "mp4");
+            let old = (crate::memo::seal(), film.w, film.h, film.fps, set.blur, set.draft, film.grain.to_bits(), LOOK, "mp4");
             old.hash(&mut h);
             threads.iter().for_each(|t| t.hash(&mut h));
             made[0].0.iter().for_each(|k| k.hash(&mut h));

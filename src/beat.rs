@@ -1,7 +1,7 @@
 use std::{
     sync::{
         Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -63,13 +63,25 @@ fn line() -> String {
     format!("{what}, {done} of {all} frames{left}")
 }
 
+static HUSHED: AtomicBool = AtomicBool::new(false);
+
+pub fn hush() {
+    HUSHED.store(true, Ordering::Relaxed);
+}
+
+pub fn speak() {
+    HUSHED.store(false, Ordering::Relaxed);
+}
+
 pub fn start() {
     let every = std::env::var("PF_BEAT").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v >= 0.1).unwrap_or(EVERY);
     let begun = Instant::now();
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_secs_f64(every));
-            eprintln!("{MARK}{} ({:.0} s so far)", line(), begun.elapsed().as_secs_f64());
+            if !HUSHED.load(Ordering::Relaxed) {
+                eprintln!("{MARK}{} ({:.0} s so far)", line(), begun.elapsed().as_secs_f64());
+            }
         }
     });
 }

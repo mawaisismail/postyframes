@@ -12,12 +12,12 @@ const FLAT: &str = "at until join sound motion decorative tips falls lands push 
 const SVG: &str = "accumulate additive alignment-baseline amplitude attributename attributetype azimuth basefrequency baseline-shift baseprofile begin bias by calcmode clip clip-path clip-rule clippathunits color color-interpolation color-interpolation-filters color-rendering cursor cx cy d diffuseconstant direction display divisor dominant-baseline dur dx dy edgemode elevation end enable-background exponent fill fill-opacity fill-rule filter filterunits flood-color flood-opacity font font-family font-feature-settings font-size font-size-adjust font-stretch font-style font-variant font-variant-numeric font-weight fr from fx fy glyph-orientation-vertical gradienttransform gradientunits height href image-rendering in in2 intercept isolation k1 k2 k3 k4 kernelmatrix kerning keypoints keysplines keytimes lengthadjust letter-spacing lighting-color limitingconeangle marker marker-end marker-mid marker-start markerheight markerunits markerwidth mask mask-type maskcontentunits maskunits max media method min mix-blend-mode mode numoctaves offset opacity operator order orient origin overflow paint-order path pathlength patterncontentunits patterntransform patternunits pointer-events points pointsatx pointsaty pointsatz preservealpha preserveaspectratio primitiveunits r radius refx refy repeatcount repeatdur result rotate rx ry scale seed shape-rendering side slope spacing specularconstant specularexponent spreadmethod startoffset stddeviation stitchtiles stop-color stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width surfacescale systemlanguage tablevalues targetx targety text-anchor text-decoration text-rendering textlength to transform transform-box transform-origin type unicode-bidi values vector-effect version viewbox visibility white-space width word-spacing writing-mode x x1 x2 xchannelselector y y1 y2 ychannelselector z zoomandpan";
 const SHAPES: [(&str, &str); 7] = [("circle", "cx cy r"), ("ellipse", "cx cy rx ry"), ("rect", "x y width height rx ry"), ("line", "x1 y1 x2 y2"), ("path", "d"), ("polyline", "points"), ("polygon", "points")];
 const SIZES: &str = "cx cy r rx ry x y width height x1 y1 x2 y2 d points";
-const CSS: &str = "align-content align-items align-self animation animation-delay animation-duration aspect-ratio backdrop-filter background background-clip background-color background-image border border-bottom border-color border-left border-radius border-right border-style border-top bottom box-shadow box-sizing clip-path color display draw filter flex flex-basis flex-direction flex-grow flex-shrink flex-wrap font-family font-size font-style font-variant-numeric font-weight gap grid-column grid-row grid-template-columns grid-template-rows height inset justify-content justify-items justify-self left letter-spacing line-height margin margin-bottom margin-left margin-right margin-top max-height max-width min-height min-width mix-blend-mode object-fit object-position opacity overflow padding padding-bottom padding-left padding-right padding-top place-content place-items position right text-align text-decoration text-transform text-wrap top transform transform-origin white-space width z-index";
+const CSS: &str = "align-content align-items align-self animation animation-delay animation-duration aspect-ratio backdrop-filter background background-clip background-color background-image border border-bottom border-color border-left border-radius border-right border-style border-top bottom box-shadow box-sizing clip-path color display draw filter flex flex-basis flex-direction flex-grow flex-shrink flex-wrap font-family font-size font-style font-variant-numeric font-weight gap grid-column grid-row grid-template-columns grid-template-rows height inset justify-content justify-items justify-self left letter-spacing line-height margin margin-bottom margin-left margin-right margin-top mask-image max-height max-width min-height min-width mix-blend-mode object-fit object-position opacity outline outline-offset overflow padding padding-bottom padding-left padding-right padding-top place-content place-items position right text-align text-decoration text-shadow text-transform text-wrap top transform transform-origin white-space width z-index";
 const SKIP: [&str; 14] = ["moves", "world", "mark", "let", "source", "expect", "camera", "set", "script", "style", "story", "note", "title", "mood"];
 const STILL: [&str; 5] = ["row", "backdrop", "meter", "phone", "browser"];
 
 const OWN: [(&str, &str); 38] = [
-    ("film", "width height fps feel grain alive brand dir voice sound"),
+    ("film", "width height fps feel grain alive brand dir voice sound for"),
     ("scene", "duration enter camera gravity src"),
     ("img", "src"),
     ("video", "src skip start speed loop volume keep drop pauses punch words autoplay muted playsinline controls preload poster"),
@@ -176,50 +176,45 @@ fn idle(name: &str, value: &str) -> Option<String> {
     })
 }
 
-struct Said {
-    text: String,
-    slip: bool,
-}
-
-fn say(tag: &str, name: &str, value: &str, flat: bool, own_names: &[&str]) -> Option<Said> {
+fn say(tag: &str, name: &str, value: &str, flat: bool, own_names: &[&str]) -> Option<String> {
     let known = table(tag, flat);
     let plain = !flat && own(tag).is_none() && !part(tag) || matches!(tag, "img" | "video");
     if known.contains(&name) || plain && has(PLAIN, name) || flat && name == "href" {
         return None;
     }
-    let to = |text: String, slip: bool| Some(Said { text: format!("{name}= on <{tag}> does nothing{text}"), slip });
+    let to = |text: String| Some(format!("{name}= on <{tag}> does nothing{text}"));
     if name.contains(['"', '\'']) {
-        return to(". A quote before it is missing or one too many".into(), true);
+        return to(". A quote before it is missing or one too many".into());
     }
     let elsewhere = !flat && tag != "film" && has(HTML, name);
     if elsewhere && (part(tag) || tag == "captions") && !matches!(name, "split" | "fit") && !name.starts_with("count-") {
-        return to(format!(". Put it on a <div> around it: <div {name}=\"{value}\"><{tag} …/></div>"), false);
+        return to(format!(". Put it on a <div> around it: <div {name}=\"{value}\"><{tag} …/></div>"));
     }
     if !flat && has(CSS, name) && tag != "film" && !matches!(tag, "voice" | "audio" | "sound" | "repeat" | "draw") {
         let unit = if ["width", "height", "top", "left", "right", "bottom", "font-size"].contains(&name) && value.parse::<f64>().is_ok() { "px" } else { "" };
-        return to(format!(". It belongs in style: style=\"{name}: {}{unit}\"", if value.is_empty() { "…" } else { value }), false);
+        return to(format!(". It belongs in style: style=\"{name}: {}{unit}\"", if value.is_empty() { "…" } else { value }));
     }
     if let Some(w) = WISHES.iter().find(|w| w.0 == name) {
-        return to(format!(": {}", w.1), false);
+        return to(format!(": {}", w.1));
     }
     let meant = |n: &str| MEANT.iter().filter(|m| m.0 == n).map(|m| m.1).find(|k| known.contains(k));
     if let Some(k) = near(name, known.iter().copied()) {
-        return to(format!(". The nearest right name is {k}: {k}=\"{value}\""), true);
+        return to(format!(". The nearest right name is {k}: {k}=\"{value}\""));
     }
     if !flat && ["in", "appear", "effect", "animate", "entrance"].contains(&name) && value.split_whitespace().next().is_some_and(|w| crate::css::BUILT_IN_NAMES.contains(&w)) {
-        return to(format!(". Write style=\"animation: {} 0.5s both\"", value.split_whitespace().next().unwrap_or("")), false);
+        return to(format!(". Write style=\"animation: {} 0.5s both\"", value.split_whitespace().next().unwrap_or("")));
     }
-    if let Some(k) = meant(name).or_else(|| near(name, MEANT.iter().map(|m| m.0)).and_then(meant)).filter(|k| !own_names.contains(k)) {
-        return to(format!(". The right name here is {k}: {k}=\"{value}\""), true);
+    if let Some(k) = meant(name).or_else(|| near(name, MEANT.iter().map(|m| m.0)).and_then(meant)).filter(|k| !own_names.contains(k) && (!["at", "until", "duration"].contains(k) || value.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '.' | '#' | '{')))) {
+        return to(format!(". The right name here is {k}: {k}=\"{value}\""));
     }
     if flat && has(HTML, name) {
-        return to(". It works on a whole <svg> and on HTML elements, not on a shape inside".into(), false);
+        return to(". It works on a whole <svg> and on HTML elements, not on a shape inside".into());
     }
     let others: Vec<String> = OWN.iter().filter(|o| has(o.1, name)).map(|o| format!("<{}>", o.0)).collect();
     if !others.is_empty() {
-        return to(format!(". It works on {}", others.join(", ")), false);
+        return to(format!(". It works on {}", others.join(", ")));
     }
-    to(String::new(), false)
+    to(String::new())
 }
 
 fn bound(t: &Tag, name: &str, story: bool) -> Option<&'static str> {
@@ -247,14 +242,14 @@ pub fn read(src: &str, path: &Path) -> Vec<Problem> {
     let (tags, rules) = source::every(&files);
     let up = |i: usize| std::iter::successors(tags[i].up, |k| tags[*k].up);
     let story = tags.iter().any(|t| t.name == "story");
-    let mut told: BTreeMap<(usize, bool, String), Vec<(usize, usize)>> = BTreeMap::new();
+    let mut told: BTreeMap<(usize, String), Vec<(usize, usize)>> = BTreeMap::new();
     for (i, t) in tags.iter().enumerate() {
         let name = t.name.as_str();
         let inside = |k: &str| up(i).any(|u| tags[u].name == k);
         let near = source::line(&files[t.file].1, t.open.start);
         let words = |k: &str| t.attrs.iter().find(|a| a.name == k).map_or("", |a| &files[t.file].1[a.value.clone()]);
         if name == "link" && has(words("rel"), "stylesheet") {
-            told.entry((t.file, false, format!("<link href=\"{}\"> loads nothing. Put its CSS into a <style> in the film", words("href")))).or_default().push((near, i));
+            told.entry((t.file, format!("<link href=\"{}\"> loads nothing. Put its CSS into a <style> in the film", words("href")))).or_default().push((near, i));
         }
         if SKIP.contains(&name) || inside("world") || inside("note") || t.file == 0 && name != "film" && !inside("film") {
             continue;
@@ -264,24 +259,24 @@ pub fn read(src: &str, path: &Path) -> Vec<Problem> {
         if !drawn {
             continue;
         }
-        let mut tell = |text: String, slip: bool| told.entry((t.file, slip, text)).or_default().push((near, i));
+        let mut tell = |text: String| told.entry((t.file, text)).or_default().push((near, i));
         if flat && ["animate", "animatetransform", "animatemotion", "set"].contains(&name) {
-            tell(format!("<{name}> does nothing: SVG's own animation is not played. Write style=\"animation: …\" with @keyframes, or a formula like cx=\"{{100 + 50*t}}\""), false);
+            tell(format!("<{name}> does nothing: SVG's own animation is not played. Write style=\"animation: …\" with @keyframes, or a formula like cx=\"{{100 + 50*t}}\""));
             continue;
         }
         if flat && matches!(name, "filter" | "marker") {
-            tell(format!("<{name}> does nothing: it is not drawn. {}", if name == "filter" { "Put style=\"filter: blur(4px)\" or drop-shadow() on an <svg> of its own, or load the drawing as a file with <img>" } else { "Draw the arrow head as a <path> of its own" }), false);
+            tell(format!("<{name}> does nothing: it is not drawn. {}", if name == "filter" { "Put style=\"filter: blur(4px)\" or drop-shadow() on an <svg> of its own, or load the drawing as a file with <img>" } else { "Draw the arrow head as a <path> of its own" }));
         }
         if let Some(over) = t.up.map(|u| tags[u].name.as_str()).filter(|u| flat && (SHAPES.iter().any(|s| s.0 == *u) || matches!(*u, "use" | "curve")) && !matches!(name, "title" | "desc")) {
-            tell(format!("<{name}> inside <{over}> is not drawn: a <{over}> holds nothing. Close the <{over}> first, or put both in a <g>"), false);
+            tell(format!("<{name}> inside <{over}> is not drawn: a <{over}> holds nothing. Close the <{over}> first, or put both in a <g>"));
             continue;
         }
         for d in source::decls(&files[t.file].1, t.attrs.iter().find(|a| a.name == "style").map_or(0..0, |a| a.value.clone())) {
             if flat && d.name == "filter" && files[t.file].1[d.value.clone()].trim() != "none" {
-                tell(format!("filter in the style of a <{name}> inside <svg> does nothing. Put it on the whole <svg>, or give this part an <svg> of its own"), false);
+                tell(format!("filter in the style of a <{name}> inside <svg> does nothing. Put it on the whole <svg>, or give this part an <svg> of its own"));
             }
             if let Some(m) = idle(&d.name, &files[t.file].1[d.value.clone()]).filter(|_| name != "pre" || d.name != "white-space") {
-                tell(m, false);
+                tell(m);
             }
         }
         for a in &t.attrs {
@@ -291,39 +286,39 @@ pub fn read(src: &str, path: &Path) -> Vec<Problem> {
             }
             let shape = SHAPES.iter().find(|s| flat && s.0 == name);
             if let Some(s) = shape.filter(|s| has(SIZES, &a.name) && !has(s.1, &a.name)) {
-                tell(format!("{}= on <{name}> does nothing. The numbers of a <{name}> are {}", a.name, s.1.replace(' ', ", ")), false);
+                tell(format!("{}= on <{name}> does nothing. The numbers of a <{name}> are {}", a.name, s.1.replace(' ', ", ")));
                 continue;
             }
             if name == "svg" && !flat && ["width", "height"].contains(&a.name.as_str()) {
                 let mine = |h: &str| h.contains("svg") || words("class").split_whitespace().any(|c| h.contains(&format!(".{c}"))) || !words("id").is_empty() && h.contains(&format!("#{}", words("id")));
                 let sized = ["width", "height", "inset"].iter().any(|k| words("style").contains(k)) || rules.iter().any(|r| mine(&r.head) && r.decls.iter().any(|d| ["width", "height", "inset"].contains(&d.name.as_str())));
                 if !sized && !value.ends_with('%') {
-                    tell(format!("{0}= on <svg> does nothing. It belongs in style: style=\"{0}: {value}{1}\"", a.name, if value.parse::<f64>().is_ok() { "px" } else { "" }), false);
+                    tell(format!("{0}= on <svg> does nothing. It belongs in style: style=\"{0}: {value}{1}\"", a.name, if value.parse::<f64>().is_ok() { "px" } else { "" }));
                 }
                 continue;
             }
             match say(name, &a.name, value, flat, &t.attrs.iter().map(|a| a.name.as_str()).collect::<Vec<_>>()) {
-                Some(s) => tell(s.text, s.slip),
+                Some(s) => tell(s),
                 None if flat || own(name).is_some_and(|o| has(o, &a.name)) => {}
                 None => if let Some(k) = bound(t, &a.name, story) {
-                    tell(format!("{}= on <{name}> does nothing without {k}", a.name), false);
+                    tell(format!("{}= on <{name}> does nothing without {k}", a.name));
                 },
             }
         }
     }
     for (i, r) in rules.iter().enumerate() {
         let text = &files[r.file].1;
-        let mut tell = |m: String, at: usize| told.entry((r.file, false, m)).or_default().push((source::line(text, at), tags.len() + i));
+        let mut tell = |m: String, at: usize| told.entry((r.file, m)).or_default().push((source::line(text, at), tags.len() + i));
         for d in &r.decls {
             if let Some(m) = idle(&d.name, &text[d.value.clone()]) {
                 tell(m, d.all.start);
             }
         }
     }
-    let mut out: Vec<(usize, usize, Problem)> = told.into_iter().map(|((file, slip, text), all)| {
+    let mut out: Vec<(usize, usize, Problem)> = told.into_iter().map(|((file, text), all)| {
         let more = if all.len() > 1 { format!(" ({} times)", all.len()) } else { String::new() };
         let place = if file == 0 { format!("line {}", all[0].0) } else { format!("line {} of {}", all[0].0, files[file].0) };
-        (file, all[0].1, Problem { error: slip, code: if slip { "attribute" } else { "no-effect" }, text: text + &more, place, time: None })
+        (file, all[0].1, Problem { error: false, code: "no-effect", text: text + &more, place, time: None })
     }).collect();
     out.sort_by_key(|o| (o.0, o.1));
     out.into_iter().map(|o| o.2).collect()

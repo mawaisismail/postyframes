@@ -66,7 +66,7 @@ Notice: one price is far larger than the rest, the ground is plain, the bowl is 
    Words in order: "Invoices, sent." "Paid by Friday." "Harbor"
    Movement: the invoice folds into a paper plane; a coin drops into the box.
    ```
-   Only a website? Save the page with its pictures beside it and run `postyframes start page.html`: it reads name, headings, price, button and colours into a `brief.md` for you to finish.
+   A website? `postyframes start https://example.com -o film.html` films its words, colours, logo and pictures, with free music (or `--no-music`). A saved page works too. Only pages you may use.
 2. Without a brief, `postyframes style bright` (or `paper`, `poster`) shows one finished film to learn from. Plan each film in two or three lines: write down every movement the brief names and give each its `motion` word. A fade or a swap in its place is the most common reason a film loses. Then edit all the films in one command: draw the picture large in the stage and in the close, and move or restyle the words where the brief needs it. How wide words come out: `postyframes measure "Lentil and lemon" --font-size 90 --weight 800`; with `--width 920` it tells the size that fills that width.
 3. `postyframes look 1.html 2.html -o look.png` checks every frame and draws all films. Read its numbers first, then open the picture: it also shows the middle of each change of shape. For a finding: `postyframes why film.html` names the line and a change that was tried, `postyframes apply film.html 1` writes it. Fix every error. Think about a warning.
 4. `postyframes brief brief.md film.html` (`--film 2` for the second film of the brief) says whether each word is on screen, in order and long enough, and whether each thing makes the movement the brief names. Give each thing the brief's word as its `id` (`id="lid"` for "the lid lifts"): a movement of something else is not counted.
@@ -150,6 +150,8 @@ Fix every error. Think about a warning. The check also reads the words inside an
 ## Scenes
 
 `duration` is required. `enter` is how the scene arrives: `cut` (default), `fade`, `push` (both move), `slide` (the new one covers the old), `lift`, `wipe`, `zoom`, `open` (a growing circle), `close` (the old one shrinks away in a circle), `flip` (the frame turns over like a card), `clock`, `blinds`, `flash` (through one colour), `blur`, `cells #id` (this scene eats outwards from that element in blocks, 0.45 s), `grow #id` (this scene grows out of that element of the scene before, from its exact shape and colour), `into #id` (the scene before shrinks into that element of this one), and five that work on the pixels: `glitch` (torn rows and split colours), `split` (the colours part and meet again), `ripple` (rings from a point), `whip` (a fast smeared pan), `dissolve` (the new one eats through in grains). After the name, in any order: a time (`0.5s` is the default), a direction for push, slide, wipe, flip and blinds (`left`, `right`, `up`, `down`), a place for open, close and zoom (`#id` of an element in this scene or the one before, or `"50% 30%"`), a colour for flash. So `enter="open #button 0.6s"` opens the next scene out of the button, and `enter="push up"` moves on like a feed. Two scenes overlap during the change, so the film gets that much shorter. A scene is a centred column with a gap and side padding. Animation times start at the beginning of the scene.
+
+`<film for="tiktok reels shorts">` (also `stories`) says where a tall film goes. `check` then names each word and logo that lies under the buttons of these apps, and how far to move it; `facts` lists them for every tall film. `start` writes it when the brief names the app. The numbers are the apps' own for ads, with their dates. Words on footage: `-webkit-text-stroke: 8px #000; paint-order: stroke fill` gives them an outline.
 
 **Say what happens: `<story>`.** For an app demo, a launch, a how-to: build the scene as normal HTML with everything in it, in flex columns and rows, and write one line for each event. The engine lays the scene out before and after each event and works out the places, times and curves. What stays makes room or closes the gap, no `at`, no px, no `@keyframes`.
 
@@ -342,13 +344,15 @@ Give a thing `lands` or `falls` and it falls, bounces, rolls, stacks and pushes 
 
   A rope starts along its `path`; `long` more than the path and it hangs through. `tied` is `start`, `end`, `both`, `off`, or the things its ends hang on. A cloth is `tied` at its `top`, `ends` (two upper corners), `corners` (all four), `left`, `right`, to a thing (`#rail`), or `off`: then it falls and drapes. In a flat film `moves` stands on any element, and a rope on a `<path>` or `<line>` of an `<svg>` (`long` in px); cloth needs a `<world>`. They pull and carry: a rope holds a lamp up, a tied cloth catches a ball. A door without `to` swings when something hits it.
 - `moves="loose on=#head"`: an ear, a tail, an antenna. It is held at its foot (`at`), follows late and goes on swinging when the head stops: `swings` a second, `calm` seconds until it is still.
-- A walk: move the body with a formula, the feet step under it by themselves and never slide while they are down. Draw the legs straight; the body goes down as far as the steps need. The other leg has `side=-1`.
+- A walk: move the body with a formula, the feet step under it by themselves and never slide while they are down. Draw the legs straight; the body goes down as far as the steps need. The other leg has `side=-1`. `weight=1` on a foot: the body goes over the foot it stands on. Arms: `upper-arm` and `forearm` find their body and swing against the leg on their side; `size=1` is like a person, 2 a cartoon. `jump=5.7 0.4` on a foot: the whole figure leaves the ground at 5.7 s, 0.4 high, and the knees bend before and after. The body may bend with `turn` about its hips, the feet stay. Ears and tails (`loose`) follow all of it. `motion` says when a limb covers the face for the camera, or goes into it: then use a smaller `size`, or turn the figure.
 
 ```html
 <group id="hero" pos="{-4 + 6*ramp(t,0.5,5)} 0 0"><mesh id="body" shape="box" size="0.6 1 0.6" pos="0 1.55 0"/></group>
-<mesh id="thighL" shape="capsule" size="0.2 0.56 0.2" pos="-4 0.84 0.18" moves="thigh on=#hero"/>
-<mesh id="shinL" shape="capsule" size="0.16 0.5 0.16" pos="-4 0.33 0.18" moves="shin on=#thighL foot=#footL"/>
-<mesh id="footL" shape="box" size="0.36 0.12 0.2" pos="-3.93 0.06 0.18" moves="foot on=#hero side=1"/>
+<mesh id="thighL" shape="capsule" size="0.2 0.56 0.2" pos="-4 0.84 -0.18" moves="thigh on=#hero"/>
+<mesh id="shinL" shape="capsule" size="0.16 0.5 0.16" pos="-4 0.33 -0.18" moves="shin on=#thighL foot=#footL"/>
+<mesh id="footL" shape="box" size="0.36 0.12 0.2" pos="-3.93 0.06 -0.18" moves="foot on=#hero side=1 weight=1 jump=6 0.4"/>
+<mesh id="armL" shape="capsule" size="0.16 0.5 0.16" pos="-4 1.75 -0.4" moves="upper-arm size=1.3"/>
+<mesh id="foreL" shape="capsule" size="0.14 0.46 0.14" pos="-4 1.3 -0.4" moves="forearm size=1.3"/>
 ```
 
 - Your own movement is a few rules in the film, between `it` and the world (or `#other`). Places are shares of the thing: `0 -0.5 0` is the middle of its foot.
@@ -424,15 +428,145 @@ A product shot that judges rate well: a light mood, a floor for the shadow, a pr
 
   There are `meadow`, `forest`, `living-room`, `kitchen`, `stage`, `cafe-table`, `desk`, `street`, `beach`, `lake`, `terrace` and `workshop`. `postyframes sets` tells what each shows, `postyframes sets kitchen` its colours, joints, free space and camera. The product stands on y 0 everywhere, also on a table or counter. Leave out your own floor and `background`. `without="toolbox"` takes a thing out of the place when your own stands in front of it (`start` does this for the main object). `seed="3"` scatters the plants and stones differently, `wind="0"` stops the leaves. Lamps and windows switch on by themselves in a `night`, `golden` or `studio` light and follow each `<mood light>`; `light="{ramp(t, 1, 2)}"` takes them over. Outdoor places look best in `day`, `golden` and `night`: `studio` leaves their background black. Use `fill="0.7"` to `0.8` so that the place is seen, and keep the camera's angle between -35 and 35.
 - **Ready 3D objects: look here before you build one from shapes.** `postyframes things 3d` lists 156 finished objects (furniture, vehicles, plants, devices, food and drink, kitchen, beauty, health, cleaning, sport, music, pets, toys, money, chess pieces, buildings, tools, camping). Inside a `<world>`: `<thing name="scooter" id="scooter" pos="1 0 0" turn="0 20 0" scale="1" colors="#2f6fed #1b1c20" wheel="{-90*t}" light="{ramp(t, 1, 1.5)}"/>`. They stand on y 0 at sizes that fit each other. `postyframes things 3d scooter` tells the size, what each colour is and the joints: attributes that move a part and take formulas (a lamp's `arm`, a box's `open`, a plant's `grow`). Animate the joints, not only the camera.
+- **Details of middle size make a thing look real.** A plain box or cylinder that fills more than about a twentieth of the picture looks like a toy. Give it two or three different details, each between a seventh and a third as wide as the thing itself: a printed label, a tape, a cap, a knob, a door. Put something smaller into each, because a blank label adds little: words on the label, ribs on the cap, a handle on the door. Copies must not all be alike: give them slightly different tones, and only one of them a detail that the others do not have, like a strip of tape (`strip="1"` on a ready `cardboard-box`). Small changes of size and turn hardly show. `postyframes guide 3d 2` has five recipes to copy: a parcel, a printed bottle, a book, a wooden box, the front of a machine.
+- **Five recipes for details.** Copy one, then change its words, colours and sizes. Each stands on y 0 and faces the camera.
+
+  A parcel:
+
+  ```html
+  <group id="parcel">
+    <mesh shape="box" size="1.2 0.94 1" pos="0 0.47 0" round="0.02" color="#c9965e"/>
+    <mesh shape="box" size="0.2 0.02 1.01" pos="0 0.94 0" color="#e0c49a" shine="0.5"/>
+    <mesh shape="box" size="0.2 0.24 0.01" pos="0 0.83 0.5" color="#e0c49a" shine="0.5"/>
+    <mesh shape="cut" d="M50 0 L100 50 H70 V100 H30 V50 H0 Z" size="0.17 0.24 0.01" pos="-0.42 0.1 0.5" color="#6b4527"/>
+    <mesh shape="box" size="0.42 0.28 0.01" pos="0.32 0.27 0.5"><skin width="420" height="280"><div style="position:absolute; inset:0; background:#f6f2e8"></div><div style="position:absolute; left:28px; top:22px; font-size:52px; font-weight:800; color:#2b2b2b">LISBON</div><div style="position:absolute; left:28px; top:104px; width:240px; height:14px; background:#777"></div><div style="position:absolute; left:28px; top:134px; width:170px; height:14px; background:#777"></div><div style="position:absolute; left:28px; right:28px; bottom:24px; height:76px; background:repeating-linear-gradient(90deg,#222 0px 6px,#f6f2e8 6px 14px,#222 14px 26px,#f6f2e8 26px 34px)"></div></skin></mesh>
+  </group>
+  ```
+
+  Five parcels that are not all alike: two tones, a small turn, and a strip of tape on the fourth only (`i` counts from 0). `random(i)` is the same on every render. The other details of the parcel go into the same `<group>`. A ready thing takes it too: `strip="{i == 3 ? 1 : 0}"`.
+
+  ```html
+  <repeat n="5" as="i"><group id="parcel{i}" pos="{-2.8 + i*1.4} 0 0" turn="0 {10*random(i) - 5} 0">
+    <mesh shape="box" size="1.2 0.94 1" pos="0 0.47 0" round="0.02" color="#d6a56d #b5824c {random(i + 80)}"/>
+    <mesh shape="box" size="1.19 0.07 0.012" pos="0 0.56 0.5" turn="0 0 7" color="#e0c49a" shine="0.5" opacity="{i == 3 ? 1 : 0}"/>
+  </group></repeat>
+  ```
+
+  A printed bottle (for a can: the same label on a `cylinder`, a thin `torus` at each end):
+
+  ```html
+  <group id="bottle">
+    <mesh shape="lathe" profile="0 0, 0.3 0, 0.34 0.04, 0.34 0.95, 0.13 1.25, 0.13 1.5" color="#2f5d4a" shine="0.8"/>
+    <mesh shape="cylinder" size="0.72 0.56 0.72" pos="0 0.5 0"><skin width="1200" height="320"><div style="position:absolute; inset:0; background:#f3ead6"></div><div style="position:absolute; left:0; right:0; top:0; height:34px; background:#d9822b"></div><div style="position:absolute; left:0; right:0; bottom:0; height:16px; background:#d9822b"></div><div style="position:absolute; left:0; right:0; top:84px; text-align:center; font-size:92px; font-weight:800; color:#23352d">OLIVA</div><div style="position:absolute; left:0; right:0; top:212px; text-align:center; font-size:34px; letter-spacing:6px; color:#d9822b">COLD PRESSED</div></skin></mesh>
+    <mesh shape="cylinder" size="0.31 0.2 0.31" pos="0 1.45 0" color="#d9822b" shine="0.5"/>
+    <mesh shape="cylinder" size="0.33 0.05 0.33" pos="0 1.31 0" color="#b5651a" shine="0.5"/>
+    <repeat n="24" as="k"><mesh shape="box" size="0.014 0.17 0.014" pos="{0.156*sin(k*15*3.1416/180)} 1.45 {0.156*cos(k*15*3.1416/180)}" color="#b5651a"/></repeat>
+  </group>
+  ```
+
+  A book, standing:
+
+  ```html
+  <group id="book">
+    <mesh shape="box" size="0.8 1.1 0.03" pos="0 0.55 0.1"><skin width="800" height="1100"><div style="position:absolute; inset:0; background:#27466b"></div><div style="position:absolute; left:0; top:0; bottom:0; width:70px; background:#1b3352"></div><div style="position:absolute; left:130px; top:110px; right:60px; font-size:120px; line-height:1.05; font-weight:800; color:#f2e3c0">The Long Tide</div><div style="position:absolute; left:130px; top:560px; width:260px; height:260px; border-radius:130px; background:#e0a13c"></div><div style="position:absolute; left:130px; bottom:90px; font-size:56px; color:#f2e3c0">M. Hale</div></skin></mesh>
+    <mesh shape="box" size="0.8 1.1 0.03" pos="0 0.55 -0.1" round="0.01" color="#27466b"/>
+    <mesh shape="box" size="0.04 1.1 0.2" pos="-0.4 0.55 0" round="0.015" color="#1b3352"/>
+    <mesh shape="box" size="0.75 1.04 0.17" pos="0 0.55 0"><skin width="64" height="512"><div style="position:absolute; inset:0; background:repeating-linear-gradient(90deg,#efe6d2 0px 5px,#cfc3a8 5px 7px)"></div></skin></mesh>
+  </group>
+  ```
+
+  A wooden box: planks with gaps before a dark inside:
+
+  ```html
+  <group id="crate">
+    <mesh shape="box" size="1.14 0.88 0.84" pos="0 0.45 0" color="#4a3018"/>
+    <repeat n="2" as="k"><mesh shape="box" size="1.2 0.2 0.9" pos="0 {0.11 + k*0.454} 0" round="0.012" color="#c0915b" surface="wood"/>
+    <mesh shape="box" size="1.2 0.2 0.9" pos="0 {0.337 + k*0.454} 0" round="0.012" color="#a3743f" surface="wood"/></repeat>
+    <repeat n="2" as="k"><mesh shape="box" size="0.14 0.9 0.04" pos="{-0.5 + k} 0.45 0.46" round="0.01" color="#a87843" surface="wood"/>
+    <repeat n="4" as="m"><mesh shape="sphere" size="0.035 0.035 0.02" pos="{-0.5 + k} {0.11 + m*0.227} 0.482" color="#5b5b5b" metal="1"/></repeat></repeat>
+    <text size="0.17" depth="0.006" pos="0 0.27 0.448" color="#4a3018">FRAGILE</text>
+  </group>
+  ```
+
+  The front of a machine or device:
+
+  ```html
+  <group id="machine">
+    <mesh shape="box" size="1.1 1.3 0.8" pos="0 0.7 0" round="0.05" color="#dfe3e6" shine="0.5"/>
+    <mesh shape="box" size="0.94 0.62 0.02" pos="0 0.42 0.4" round="0.01" color="#c3c9ce" shine="0.5"/>
+    <mesh shape="box" size="0.3 0.035 0.05" pos="0 0.64 0.43" round="0.015" color="#8d959c" metal="1"/>
+    <mesh shape="box" size="0.46 0.26 0.02" pos="-0.22 1.08 0.4"><skin width="460" height="260"><div style="position:absolute; inset:0; background:#10242c"></div><div style="position:absolute; left:30px; top:20px; font-size:120px; font-weight:700; color:#7fe3c4">42°</div><div style="position:absolute; left:34px; bottom:34px; width:280px; height:18px; background:#2f8f7a"></div></skin></mesh>
+    <mesh shape="cylinder" size="0.22 0.05 0.22" pos="0.35 1.08 0.42" turn="90 0 0" color="#5c656d" shine="0.6"/>
+    <mesh shape="box" size="0.02 0.09 0.01" pos="0.35 1.13 0.45" color="#ffffff"/>
+    <repeat n="6" as="k"><mesh shape="box" size="0.6 0.022 0.01" pos="0 {0.2 + k*0.05} 0.41" color="#6d757c"/></repeat>
+    <repeat n="2" as="k"><mesh shape="cylinder" size="0.12 0.06 0.12" pos="{-0.42 + k*0.84} 0.03 0.28" color="#2d3237"/></repeat>
+  </group>
+  ```
+- **Four looks for a product scene.** Copy one when the brief names no place, put your things on it and change the colours. In each the top of the table is y 0.
+
+  Clean studio, bright and calm:
+
+  ```html
+  <world light="soft" sun="-0.9 1.5 1.1" background="#e3e8ee" sky="#e8ecf2" ground="#c4ccd6" fov="30" style="position: absolute; inset: 0px">
+    <mesh shape="sweep" size="30 12 12" pos="0 -0.16 0" color="#d5dce5"/>
+    <mesh shape="box" size="4.6 0.16 2.4" pos="0 -0.08 0" round="0.06" color="#c3ccd8"/>
+    <thing name="cup" id="cup" colors="#ff5a36 #3a1c12 #ff5a36"/>
+    <shot on="cup" move="orbit" by="30" angle="12" height="18" clear="top 26%"/>
+  </world>
+  ```
+
+  A white table on a white background vanishes: keep the table one step darker, one thing in a strong colour and the others pale.
+
+  Film close-up, dark and warm:
+
+  ```html
+  <world light="studio" background="#120e0c" ground="#1b1411" sky="#2a2220" focus="2" fov="30" style="position: absolute; inset: 0px">
+    <mesh shape="box" size="6.4 0.16 2.6" pos="0 -0.08 0" round="0.03" color="#2b1c14" surface="wood" shine="0.6"/>
+    <light pos="-3.2 2.6 1.6" to="0.3 0.3 0" cone="60" beam="0" power="6" reach="9" color="#ffc987"/>
+    <light pos="3 1.6 -2.4" color="#7f9cff" power="0.7" reach="6"/>
+    <thing name="cup" id="cup" colors="#c98f4a #1c0f08 #b07a3c"/>
+    <shot on="cup" move="approach" angle="20" height="16" clear="top 26%"/>
+  </world>
+  ```
+
+  Keep `beam="0"` on the warm lamp: a beam you can see lays a brown fog over everything.
+
+  Evening lamp, cosy:
+
+  ```html
+  <world light="night" background="#20283a" sky="#3a4356" ground="#1f222b" fov="30" style="position: absolute; inset: 0px">
+    <mesh shape="box" size="6.4 0.16 2.6" pos="0 -0.08 0" round="0.03" color="#6b4429" surface="wood"/>
+    <mesh shape="box" size="30 14 0.2" pos="0 2 -2.2" color="#4d5668"/>
+    <thing name="cup" id="cup" pos="-0.6 0 0"/>
+    <thing name="desk-lamp" id="lamp" pos="1.4 0 -0.7" turn="0 200 0" colors="#d9a04a #ffe0a0 #2a2f3a" power="1.4"/>
+    <light pos="0.4 1.5 0.5" color="#ffb560" power="2.2" reach="5"/>
+    <shot on="cup lamp" move="approach" angle="-8" height="14" clear="top 26%"/>
+  </world>
+  ```
+
+  Put the lamp on the free side, never behind a large thing, and name it in `on`: a lamp nobody sees makes the picture only dark.
+
+  Bright day, outdoors:
+
+  ```html
+  <world light="day" sun="1.2 1.6 1.4" background="sky #4aa3e8 #cfeaf8" fov="30" style="position: absolute; inset: 0px">
+    <mesh shape="plane" size="90 1 90" pos="0 -1.4 0" color="#9cc596"/>
+    <mesh shape="box" size="6.4 0.16 2.6" pos="0 -0.08 0" round="0.05" color="#f0dcae" shine="0.4"/>
+    <thing name="cup" id="cup" colors="#ffffff #4a2c1a #ef6a4a"/>
+    <shot on="cup" move="orbit" by="-24" angle="14" height="10" clear="top 26%"/>
+  </world>
+  ```
+
+  Pure colours everywhere make a toy: table and ground calm, only the small things strong.
 - **Not built in? Fetch it.** 7,500 more objects can be fetched, one at a time: real ones by NVIDIA (food, tools, furniture, forklifts, at their real size in metres) and low-poly ones by Kenney and Quaternius (vehicles, animals, people, buildings, plants). `postyframes things 3d forklift` shows both kinds with size, colours and the exact line; `postyframes fetch object forklift-blue-a01` brings it, once. Then `<thing name="forklift-blue-a01" id="lift" scale="2.2"/>` works like a built-in one, without network, but has no `colors` and no joints. `scale` is its longest side. Animated ones take `play="Run"`. In a film where things fall, the weight comes with it. Real and low-poly ones in one film look like two films: use one kind. `check` and `render` print the credit it owes, and `render` writes it beside the video as `.credits.txt`: it belongs in the description. To move a film to another computer: `postyframes fetch object forklift-blue-a01 -o assets`.
 - Shapes for your own objects: `pipe` with `path="0 0 0, 0 1 0, 0.5 1.4 0"` and `tube="0.05"` (a smooth bent tube: frames, handles, cables, stems), `leaf` with `size="0.5 1 1.4"` and `bend="0.35"`, and `cut` with `d="M0 0 …"` (an SVG outline) and `size="1 0.8 0.2"` (a flat shape with thickness). For places of your own: `grass`, `flowers`, `ferns`, `stones` (scattered over `size`, `n` of them in the colours of `tones`, `clear="1.5"` leaves the middle free), `leaves` (a tree crown or hedge), `fir`, `hills` with `woods` of the same size and seed on them, `curtain`, and `sweep` (a studio backdrop that curves up from the floor). `sway="0.05"` moves plants in the wind.
-- **Give every object the brief names an `id`** (`<group id="lamp">`). `postyframes motion` then tells, without a picture, where each one is, when an edge cuts it, when it is out of the picture and which words it is behind, how large the main object is and when the camera stands still; `check` warns `small-3d`, `still-camera`, `still-start`, `cut-start`, `cut-close`, `cut-3d` and `words-over-3d` with the object's name and the seconds. `postyframes facts` lists what is nearer the camera than what the `<shot on>` looks at: its share of the picture, how much of the main object it hides, and from when to when. A table top the object stands on is listed too, so look at the picture before you move anything.
+- **Give every object the brief names an `id`** (`<group id="lamp">`). `postyframes motion` then tells, without a picture, where each one is, when an edge cuts it, when it is out of the picture and which words it is behind, how large the main object is and when the camera stands still; `check` warns `small-3d`, `still-camera`, `still-start`, `cut-start`, `cut-close`, `cut-3d` and `words-over-3d` with the object's name and the seconds. `postyframes facts` lists what is nearer the camera than what the `<shot on>` looks at: its share of the picture, how much of the main object it hides, and from when to when. A table top the object stands on is listed too, so look at the picture before you move anything. It also lists each thing with an `id` that stands still and touches nothing, and two that are inside each other, with the change of `pos` that cures it. What flies, hangs in the sky or lies in a box may be meant.
 - `<let open="ramp(t, 1, 2)"/>` inside `<world>` names a value for every formula in it: `turn="0 0 {-80*open}"`. A moment can be named too: `<let touch="#ball meets #cup" tip="ramp(t, touch, touch + 0.5)"/>` with `turn="0 0 {-90*tip}"` on the cup. The two are measured on their real shapes in the world.
 - Give things a real surface: `surface="wood"`, `planks` (floorboards; a wooden floor gets them by itself), `stone`, `marble`, `brushed` (metal), `crust` (bread, pastry), `brick`, `grass`, `fabric` or `rock`, tinted by `color`, with fine relief that catches the light. `grain="2"` makes the pattern twice as large. Plain colour on every object looks like a toy: a table is wood, a plinth is marble or stone, a floor outdoors is grass, a watch case is `metal="1" surface="brushed"`.
 - `<mesh shape>`: `box`, `sphere`, `cylinder`, `capsule` (rounded ends: loaves, pills, bars), `cone`, `torus`, `wedge` (a roof), `pyramid`, `plane`. `round="0.08"` rounds the edges of a box, a `cut` and 3D `<text>` (they look made, not toy-like; letters: 0.02); `tube="0.08"` makes a torus a thin ring instead of a donut (`size` is the ring's outside width and `tube` the tube's radius as a share of half of it, from 0.01 to 0.5: `size="2" tube="0.1"` is a tube 0.2 thick, so for a tube `k` units thick write `tube` = k / size; a `size` formula thickens the tube with the ring); `arc="180"` keeps only half of it (with `turn="90 0 0"` it stands up as an arch: a padlock's shackle, a cup's handle). `size` is wide, high, deep (one number for all three). `pos` is the middle of all of these, so a box 1 high stands on the floor with `pos="0 0.5 0"`; a `plane` lies at its `pos`. `<thing>`, `<model>`, `<text>`, `<flame>` and the shapes `lathe`, `cut`, `pressed` and `mountain` stand on their `pos`; `curtain` hangs down from it, and a `flag` has it at the middle of its left edge. `<model src>` loads a local `.glb` or `.gltf` with its colours and texture, made 1 unit large and standing on y 0; `fit="none"` keeps the size and origin of the file, for parts that belong together. Use `.glb` in the web library.
 - `<text size="1" depth="0.2" color="#d4a64a" edge="#7a5a20" metal="1">Halo</text>`: solid 3D letters in the film's font (`font="Inter"`, `weight="700"` to change), standing on y 0 and centred on x 0, facing the camera. `size` is the letter size in units, `edge` colours the sides. `fit="6"` makes the words smaller when they would be wider than 6 units.
 - A model keeps its own materials, textures, bones and animations. It plays its first animation on a loop; `play="Walk"` picks one by name (check says which names it has), `play="none"` holds it still, `speed="1.5"` plays it faster.
-- On each: `pos="x y z"`, `turn="x y z"` in degrees, `scale`, `color`, `shine` (0 matte to 1 glossy), `metal="1"` (reflects the sky and ground, for chrome and gold), `opacity="0.3"` (see-through: thin panes, bubbles; models keep their own see-through and cut-out parts), `glass` (solid glass, see below), `texture="label.png"` (a picture wrapped round it: round a cylinder like a can's label, with the picture's middle facing you; on each side of a box), `flat` (sharp faces), `from="1s"` and `to="3s"` to show it only then. Round shapes choose how many sides they need by themselves; `detail="24"` overrules that. A formula with t can move these: `turn="0 {t*90} 0"`, `pos`, `scale`, `opacity` and `sway` on every object; `size` of a `<mesh>`, `bend` of a leaf, `wave` of a flag; `power`, `reach`, `to`, `cone` and `beam` of a `<light>`; `power` of a `<flame>`; `speed` of a `<model>`; `angle` and `height` of a `<shot>`; `camera`, `look`, `fov`, `sun`, `haze`, `spot` and `stars` of the `<world>`; and the joints of ready objects. Everything else (`shine`, `metal`, `detail`, `seed`, `round`, `tube`, times) takes a plain value: `shine="{t}"` is an error in `check`, and so is an attribute the tag does not have. A colour can change too: `color="#ffffff #3b6cff {ramp(t, 1, 1.5)}"` goes from the first colour to the second as the formula goes from 0 to 1 (`{t > 1 ? 1 : 0}` switches at once).
+- On each: `pos="x y z"`, `turn="x y z"` in degrees, `scale`, `color`, `shine` (0 matte to 1 glossy), `metal="1"` (reflects the sky and ground, for chrome and gold), `opacity="0.3"` (see-through: thin panes, bubbles; models keep their own see-through and cut-out parts), `glass` (solid glass, see below), `texture="label.png"` (a picture wrapped round it: round a cylinder like a can's label, with the picture's middle facing you; on each side of a box), `flat` (sharp faces), `from="1s"` and `to="3s"` to show it only then. Round shapes choose how many sides they need by themselves; `detail="24"` overrules that. A formula with t can move these: `turn="0 {t*90} 0"`, `pos`, `scale`, `opacity` and `sway` on every object; `size` of a `<mesh>`, `bend` of a leaf, `wave` of a flag; `power`, `reach`, `to`, `cone` and `beam` of a `<light>`; `power` of a `<flame>`; `speed` of a `<model>`; `angle` and `height` of a `<shot>`; `camera`, `look`, `fov`, `sun`, `haze`, `spot` and `stars` of the `<world>`; and the joints of ready objects. Everything else (`shine`, `metal`, `detail`, `seed`, `round`, `tube`, times) takes a plain value: `shine="{t}"` is an error in `check`, and so is an attribute the tag does not have. A colour can change too: `color="#ffffff #3b6cff {ramp(t, 1, 1.5)}"` goes from the first colour to the second as the formula goes from 0 to 1 (`{t > 1 ? 1 : 0}` switches at once). In a `<repeat>` this gives each copy its own tone, in every place that takes a colour.
 - `glass` makes a mesh real glass: what stands behind it is seen bent through it, a ball turns it upside down. `color` is the tint, stronger where the glass is thicker. For a bottle or tumbler draw the wall with its inside, `profile="0 0, 0.36 0, 0.42 1.1, 0.39 1.1, 0.36 0.05, 0 0.05"`, and put `glass="water"` in it, a hair wider than the inside: `profile="0 0.04, 0.362 0.04, 0.382 0.75, 0 0.75"`. It needs something behind it to bend: stripes, a label, words. Words you must read go beside it, not behind.
 - Shapes with character: `shape="lathe" profile="0 0, 0.4 0, 0.45 0.7, 0.16 1, 0.16 1.3"` turns an outline (radius then height, from the bottom up) into a bottle, jar, vase, cup, lamp or chess piece; bends are smoothed, sharp corners stay. `shape="mountain" size="9 4 9" seed="3" snow="0.6"` is a natural peak standing on its `pos` (snow above 60% of its height; its top is at about 0.97 of the height). `shape="pressed" size="2.4 0.1 1.6" deep="0.05" ink="#1B2240" d="M0 0 H150 V100 H0 Z M75 80 L60 30 H90 Z"` is a lying plate with shapes really pressed into it (first the plate's outline, then each shape; `ink` colours their floor): letterpress, a tray, a mould. `shape="flag" size="1.1 0.6"` waves from its left edge (`wave` how far, `wind` how fast).
 - `<flame pos="0 1.1 0" size="0.4"/>` is a living flame that flickers and lights what is around it (`power` for how much, `light="off"` for none); light it with `from="2s"` or `scale="{min(1, t)}"`. Use it for candles, lanterns, ovens and fires instead of building one from shapes.
@@ -563,11 +697,12 @@ Footage: `<video src="talk.mp4" volume="1"/>` plays with its sound; without `vol
 ```
 
 - `keep`: the pieces in the order they play, with `|` between. `first words .. last words` is everything from one to the other. A time range works too: `5.9s-8.6s`. Said more than once: `"the box @5.9s"` takes the one nearest to that time. `I press send +0.8s` stays 0.8 s longer after the words: write it wherever the screen answers a click, else the cut comes before the answer. `pauses` leaves it alone.
-- `drop="um | uh | let me start again"` takes out every place where that is said and keeps the rest. `pauses="out"` shortens every pause to 0.3 s, `pauses="0.5s"` to half a second. They work alone or together with `keep`.
+- `drop="um | uh | let me start again"` takes out every place where that is said and keeps the rest. `pauses="out"` shortens every pause to 0.3 s, `pauses="0.5s"` to half a second; a piece you keep by its seconds stays whole. They work alone or together with `keep`.
 - `punch="1.08"` (up to 1.15) makes the picture larger at a cut and smaller again at a later one, at least 4 s apart, so a cut looks meant. It grows around the middle: look at the face with `postyframes sheet`. The sound plays without `volume`; `volume="0"` takes it away. `words="talk.json"` uses your corrected word list.
 - `duration="video"` makes the scene as long as the pieces. `<captions/>`, `at="words"` and `split="voice"` follow the cut by themselves. Never write their times down.
 - Each cut is moved to the quietest point beside the word and to a whole frame. `facts` lists what stays, what is out, how quiet each cut is and how much the picture jumps. `check` says `loud-cut` when two words run together, and with which word it is quiet.
 - Music goes down under footage that is cut by words or has `<captions src>` of the same file.
+- `postyframes facts recording.mp4` tells what the picture of a screen recording does: `big change` (a new page), `local change` (a menu, a field, typed text) and `moving area` (a video in the app, or a page that scrolls), each with its seconds and box in % (left,top width×height), how long it then stands still, and the words said at that time. `0.4 s after "I press send": +1.0s shows it` is what to write in `keep`; the box is where the camera goes. It cannot know a click, only what the click changes, nor who scrolls or types. It leaves out the pointer, blinking and whatever is smaller than about 5% of the long side: look at the picture for those. Around a film that plays in the page, a small click result can be missing and some local changes are only a faint tint or dirt of the compression, as in a file that a chat app has made small: look at the picture there.
 - A screen recording: leave `punch` out (it cuts the sides of the app) and send the `<camera>` to what is clicked, `at` the words. Give the captions their own strip under the picture, else they lie on the app's words.
 - Say in words what the clip is about, on screen within the first 3 s: a title over the face, not only captions.
 
@@ -667,7 +802,7 @@ offer,Order now,Jetzt bestellen,اطلب الآن,今すぐ注文
 
 ## CSS that works
 
-Flex, grid, `position`, `inset`, sizes, `margin`, `padding`, `gap`, `overflow: hidden`, `z-index`, `aspect-ratio`. `background` with colours and `linear-gradient` or `radial-gradient` (`75% 60% at 50% 40%` or `circle 300px at top` sets its size), stripes with `repeating-linear-gradient(45deg, #000 0px 20px, #fff 20px 40px)` (places in px), `background-clip: text`, `border` (solid, dashed or dotted), `border-radius`, `box-shadow`, `opacity`, `filter: blur()` and `drop-shadow()`, `clip-path: inset()` and `circle()`, `backdrop-filter: blur(30px)` (frosted glass: give the card a half clear background and a thin light border), `mix-blend-mode` (`multiply`, `screen`, `overlay` and the other CSS ones; a soft `screen` gradient that drifts across is a light leak). All text properties. Units `px % em rem vw vh vmin vmax fu`. `--name` and `var()`. No `calc()`.
+Flex, grid, `position`, `inset`, sizes, `margin`, `padding`, `gap`, `overflow: hidden`, `z-index`, `aspect-ratio`. `background` with colours and `linear-gradient`, `conic-gradient(from 90deg, …)` or `radial-gradient` (`75% 60% at 50% 40%` or `circle 300px at top` sets its size), stripes with `repeating-linear-gradient(45deg, #000 0px 20px, #fff 20px 40px)` (places in px), `background-clip: text`, `border` (solid, dashed or dotted), `border-radius`, `box-shadow`, `outline`, `opacity`, `filter: blur()` and `drop-shadow()`, `clip-path: inset()`, `circle()` and `polygon()`, `mask-image` with gradients, `backdrop-filter: blur(30px)` (frosted glass: give the card a half clear background and a thin light border), `mix-blend-mode` (`multiply`, `screen`, `overlay` and the other CSS ones; a soft `screen` gradient that drifts across is a light leak). All text properties, `text-shadow` too. Units `px % em rem vw vh vmin vmax fu`. `--name` and `var()`. No `calc()`.
 
 Fonts inside: Inter (default), Bricolage Grotesque, Instrument Serif, JetBrains Mono. Others go in a `fonts` folder beside the film. `<pre>` keeps line breaks and leading spaces in JetBrains Mono; `<code>` is fixed-width inside a line. `<film grain="2">` adds fine grain. `film { background: transparent }` with `-o film.webm` (web) or `film.mov` (editors) gives a see-through video to lay over other footage. Anything unknown gives an error with its line, and an attribute that does nothing is named (`data-…` is yours).
 
@@ -720,7 +855,7 @@ Mark purely visual things with `decorative`, so `check` ignores them. Two films 
 
 ## Several machines
 
-A film is drawn in pieces of one second, numbered from 0. Any machine with the same version of `postyframes` and with `ffmpeg` can draw pieces: there is no browser to set up. The result is the same as from one machine, frame by frame and in the sound, when the machines have the same kind of processor and the same ffmpeg. Keep the parts of one film on one kind of processor, all Intel (or AMD) or all ARM: a mix is not tested. How many cores each has does not matter. A `<world>` drawn on one Mac alone uses its graphics chip and can differ by a shade: `PF_DRAW=processor` gives the same picture.
+A film is drawn in pieces of one second, numbered from 0. Any machine with the same release of `postyframes` and with `ffmpeg` can draw pieces: there is no browser to set up. The result is the same as from one machine, frame by frame and in the sound, when the machines have the same kind of processor and the same ffmpeg. Keep the parts of one film on one kind of processor, all Intel (or AMD) or all ARM: a mix is not tested. How many cores each has does not matter. A `<world>` drawn on one Mac alone uses its graphics chip and can differ by a shade: `PF_DRAW=processor` gives the same picture.
 
 **Does it pay?** Before a film is shared, its work is measured and printed in seconds of one processor core, with the heaviest piece. `pack` prints it too. Under about 5 s of work, render on one computer. Measured with several servers of 3 cores each on one busy computer, without a real network between them, so take the ratios and not the seconds: a flat film with 4 s of work took 29 s alone, 26 s on two machines and 22 s on three; a 3D film with 29 s of work took 277 s alone, 164 s on two and 115 s on three.
 

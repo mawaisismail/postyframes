@@ -108,7 +108,7 @@ impl Server {
         let r = self.room();
         let n = |s: Step| r.jobs.values().filter(|j| j.step == s).count();
         let cores = std::env::var("PF_CORES").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
-        json!({"postyframes": pack::VERSION, "on": pack::machine(), "cores": cores, "ffmpeg": self.ffmpeg, "running": n(Step::Running), "waiting": n(Step::Waiting), "limits": {"mb_for_one_film": self.limits.mb, "minutes_for_one_job": self.limits.minutes, "seconds_of_film": self.limits.length, "jobs_at_once": self.limits.jobs, "jobs_waiting": self.limits.waiting}})
+        json!({"postyframes": pack::VERSION, "build": pack::BUILD, "on": pack::machine(), "cores": cores, "ffmpeg": self.ffmpeg, "running": n(Step::Running), "waiting": n(Step::Waiting), "limits": {"mb_for_one_film": self.limits.mb, "minutes_for_one_job": self.limits.minutes, "seconds_of_film": self.limits.length, "jobs_at_once": self.limits.jobs, "jobs_waiting": self.limits.waiting}})
     }
 
     fn put_film(&self, sum: &str, list: &[u8]) -> Say {

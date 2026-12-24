@@ -310,6 +310,7 @@ fn cut_between(a: Cut, b: Cut, p: f64, size: (f64, f64)) -> Cut {
     match (a, b) {
         (Cut::Inset(a, r), Cut::Inset(b, q)) => Cut::Inset(std::array::from_fn(|i| mix(a[i], b[i], if i % 2 == 0 { size.1 } else { size.0 })), mix(r, q, size.0)),
         (Cut::Circle(r, x, y), Cut::Circle(q, v, w)) => Cut::Circle(mix(r, q, size.0.hypot(size.1) / 2f64.sqrt()), mix(x, v, size.0), mix(y, w, size.1)),
+        (Cut::Shape(a), Cut::Shape(b)) if a.len() == b.len() => Cut::Shape(a.iter().zip(b.iter()).map(|(a, b)| (mix(a.0, b.0, size.0), mix(a.1, b.1, size.1))).collect()),
         (a, b) => if p < 0.5 { a } else { b },
     }
 }
@@ -322,6 +323,15 @@ fn cut_path(c: Cut, r: Rect) -> BezPath {
             RoundedRect::from_rect(inner, k.of(r.width())).to_path(0.1)
         }
         Cut::Circle(k, x, y) => Circle::new((r.x0 + x.of(r.width()), r.y0 + y.of(r.height())), k.of(r.width().hypot(r.height()) / 2f64.sqrt()).max(0.0)).to_path(0.1),
+        Cut::Shape(all) => {
+            let mut path = BezPath::new();
+            for (i, (x, y)) in all.iter().enumerate() {
+                let at = Point::new(r.x0 + x.of(r.width()), r.y0 + y.of(r.height()));
+                if i == 0 { path.move_to(at) } else { path.line_to(at) }
+            }
+            path.close_path();
+            path
+        }
     }
 }
 
@@ -329,7 +339,7 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
     let size = (area.width(), area.height());
     let (mut o, mut m): (Option<f64>, Option<Affine>) = (None, None);
     let mut out = Pose { opacity: 1.0, at: Affine::IDENTITY, color: s.color, ground: None, blur: s.blur, cut: None, draw: s.draw, held: false, tilt: lean(&s.tf) };
-    let mut cut = s.cut;
+    let mut cut = s.cut.clone();
     let mut own = true;
     for mv in moves {
         let a = &mv.anim;
@@ -366,8 +376,8 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.draw, s.draw) {
             out.draw = (x + (y - x) * a.ease.at(k)).clamp(0.0, 1.0);
         }
-        if let Some((x, y, k)) = around(&mv.frames, p, |f| f.cut, s.cut.unwrap_or(Cut::Inset([Len::Px(0.0); 4], Len::Px(0.0)))) {
-            let open = matches!(y, Cut::Inset(e, _) if e.iter().all(|l| l.of(1000.0) == 0.0));
+        if let Some((x, y, k)) = around(&mv.frames, p, |f| f.cut.clone(), s.cut.clone().unwrap_or(Cut::Inset([Len::Px(0.0); 4], Len::Px(0.0)))) {
+            let open = matches!(&y, Cut::Inset(e, _) if e.iter().all(|l| l.of(1000.0) == 0.0));
             let done = open && (x == y || k >= 1.0 || p >= 1.0);
             cut = if done && s.cut.is_none() { None } else { Some(cut_between(x, y, a.ease.at(k), size)) };
         }
@@ -414,6 +424,11 @@ fn paint(f: &Fill, r: Rect) -> Paint {
             let (rx, ry) = if let Some((a, b)) = size { (a.of(r.width()).max(0.01), b.of(r.height()).max(0.01)) } else if *circle { (w.hypot(h), w.hypot(h)) } else { (w * 2f64.sqrt(), h * 2f64.sqrt()) };
             let squash = Affine::translate(c.to_vec2()) * Affine::scale_non_uniform(1.0, (ry / rx.max(0.01)).max(0.001)) * Affine::translate(-c.to_vec2());
             Paint::Shade(Gradient::new_radial(c, rx.max(0.01) as f32).with_stops(list(s).as_slice()), squash)
+        }
+        Fill::Conic(from, (x, y), round, s) => {
+            let c = Point::new(r.x0 + x.of(r.width()), r.y0 + y.of(r.height()));
+            let sweep = Gradient::new_sweep(c, 0.0, (round * std::f64::consts::TAU) as f32).with_stops(list(s).as_slice());
+            Paint::Shade(if *round < 1.0 { sweep.with_extend(vello_cpu::peniko::Extend::Repeat) } else { sweep }, Affine::rotate_about((from - 90.0).to_radians(), c))
         }
     }
 }
@@ -539,6 +554,9 @@ impl Op {
                     Shape2::Glyphs(g) => {
                         f(&[7.0, g.size as f64]);
                         g.glyphs.iter().for_each(|x| f(&[x.id as f64, x.x as f64, x.y as f64]));
+                        if g.line > 0.0 {
+                            f(&[12.0, g.line]);
+                        }
                         (g.tag, &g.coords, g.skew, g.bold).hash(h);
                     }
                     Shape2::Image(_, tag, p, m) => {
@@ -682,6 +700,10 @@ impl Walk<'_> {
             self.shot.ops.push(Op::Clip(p.clone(), m));
             wraps += 1;
         }
+        if !s.mask.is_empty() {
+            self.shot.ops.push(Op::Blend(Default::default(), 1.0, own.to_path(0.1), m));
+            wraps += 1;
+        }
         let shapes = s.fills.len() + s.shadows.len() + (s.border.0 > 0.0) as usize + s.edges.iter().filter(|e| e.0 > 0.0).count();
         let several = o < 0.999 && (shapes + n.kids.len() + matches!(n.kind, Kind::Text(_) | Kind::Image(..) | Kind::Clip(_)) as usize + if let Kind::Drawing(d) = &n.kind { d.pieces.len() * 2 } else { 0 } > 1 || !n.kids.is_empty());
         let a = if several {
@@ -690,7 +712,7 @@ impl Walk<'_> {
         } else {
             o as f32
         };
-        let whole = self.cuts == 0 && tilt.is_none() && now.cut.is_none() && !now.held && o * seen > 0.98;
+        let whole = self.cuts == 0 && tilt.is_none() && now.cut.is_none() && s.mask.is_empty() && !now.held && o * seen > 0.98;
         let solid = s.fills.iter().any(|f| matches!(f, Fill::Solid(c) if c.components[3] > 0.9) || matches!(f, Fill::Linear(_, s) if s.iter().all(|x| x.1.components[3] > 0.9)));
         self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(own), |h| h.intersect(m.transform_rect_bbox(own))), ink: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], props: vec![], words: vec![], letters: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, ops: (from, from, from), base: vec![], solid: solid && !s.clip_text || matches!(&n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.spots.is_none()), scale });
         if let Kind::Text(x) = &n.kind {
@@ -991,17 +1013,72 @@ impl Walk<'_> {
                         Some(f) if st.clip_text => paint(f, r),
                         _ => Paint::Solid(own),
                     };
+                    let look = if key.0 == 0 { s } else { &span.style };
+                    let mut a = a * o2 as f32;
+                    let mut rims: Vec<(BezPath, f32)> = vec![];
+                    let own_ink = if key.0 == 0 { shade(s, own, tint[0]) } else { shade(&span.style, zone, tint[1]) };
+                    let wide = look.rim.0;
+                    let edge = look.rim.1.unwrap_or(tint[(key.0 > 0) as usize]);
+                    let hollow = wide > 0.0 && matches!(&own_ink, Paint::Solid(c) if c.components[3] < 0.05);
+                    if !look.casts.is_empty() || wide > 0.0 && !hollow {
+                        if a < 0.999 {
+                            self.shot.ops.push(Op::Layer(a));
+                            a = 1.0;
+                            inner += 1;
+                        }
+                        rims = runs.iter().filter(|g| (g.span, if x.split { g.part } else { 0 }) == key && g.fade > 0.001).map(|g| (crate::film::outlines(g), g.fade)).collect();
+                        for (b, c) in look.casts.iter().rev().filter(|c| c.1.components[3] > 0.0) {
+                            let place = m2 * Affine::translate((b[0], b[1]));
+                            let soft = b[2] > 0.2;
+                            let both = wide > 0.0 && c.components[3] < 0.999;
+                            if soft {
+                                self.shot.ops.push(Op::Blur((b[2] / 2.0) as f32, place));
+                            }
+                            if both {
+                                self.shot.ops.push(Op::Layer(c.components[3]));
+                            }
+                            let tone = Paint::Solid(if both { c.with_alpha(1.0) } else { *c });
+                            for (p, fade) in &rims {
+                                if !hollow {
+                                    self.shot.ops.push(Op::Draw(Shape2::Path(p.clone()), tone.clone(), place, a * fade));
+                                }
+                                if wide > 0.0 {
+                                    self.shot.ops.push(Op::Draw(Shape2::Line(p.clone(), wide, true), tone.clone(), place, a * fade));
+                                }
+                            }
+                            (0..both as usize + soft as usize).for_each(|_| self.shot.ops.push(Op::Pop));
+                        }
+                        if wide <= 0.0 || hollow {
+                            rims.clear();
+                        }
+                        let filled = match look.fills.first().filter(|_| look.clip_text) {
+                            Some(Fill::Linear(_, s) | Fill::Stripes(_, _, s) | Fill::Radial(_, _, _, s) | Fill::Conic(_, _, _, s)) => s.iter().all(|x| x.1.components[3] > 0.99),
+                            _ => matches!(&own_ink, Paint::Solid(c) if c.components[3] > 0.99),
+                        };
+                        for (p, fade) in &rims {
+                            if filled && *fade > 0.99 && wide >= look.size * 0.03 {
+                                self.shot.ops.push(Op::Draw(Shape2::Path(p.clone()), Paint::Solid(edge), m2, a));
+                            }
+                            if look.under {
+                                self.shot.ops.push(Op::Draw(Shape2::Line(p.clone(), wide, true), Paint::Solid(edge), m2, a * fade));
+                            }
+                        }
+                    }
+                    if hollow {
+                        let seen = if key.0 == 0 { &mut self.shot.facts[order].color } else { &mut tint[1] };
+                        *seen = edge;
+                    }
                     for g in runs.iter().filter(|g| (g.span, if x.split { g.part } else { 0 }) == key) {
                         if g.fade <= 0.001 {
                             continue;
                         }
-                        let p = if key.0 == 0 { shade(s, own, tint[0]) } else { shade(&span.style, zone, tint[1]) };
+                        let p = if hollow { Paint::Solid(edge) } else { own_ink.clone() };
                         if let Some(u) = g.underline {
-                            self.shot.ops.push(Op::Draw(Shape2::Path(u.to_path(0.1)), p.clone(), m2, a * o2 as f32 * g.fade));
+                            self.shot.ops.push(Op::Draw(Shape2::Path(u.to_path(0.1)), p.clone(), m2, a * g.fade));
                         }
-                        self.shot.ops.push(Op::Draw(Shape2::Glyphs(g.clone()), p.clone(), m2, a * o2 as f32 * g.fade));
+                        self.shot.ops.push(Op::Draw(Shape2::Glyphs(if hollow { crate::film::Glyphs { line: wide, ..g.clone() } } else { g.clone() }), p.clone(), m2, a * g.fade));
                         if let Some(u) = g.struck {
-                            self.shot.ops.push(Op::Draw(Shape2::Path(u.to_path(0.1)), p, m2, a * o2 as f32 * g.fade));
+                            self.shot.ops.push(Op::Draw(Shape2::Path(u.to_path(0.1)), p, m2, a * g.fade));
                         }
                         if o2 * g.fade as f64 > 0.3 {
                             let c = m2.as_coeffs();
@@ -1014,6 +1091,9 @@ impl Walk<'_> {
                                 base.push((m2 * Point::new(g.glyphs[0].x as f64, g.glyphs[0].y as f64)).y);
                             }
                         }
+                    }
+                    for (p, fade) in rims.into_iter().filter(|_| !look.under) {
+                        self.shot.ops.push(Op::Draw(Shape2::Line(p, wide, true), Paint::Solid(edge), m2, a * fade));
                     }
                     (0..inner).for_each(|_| self.shot.ops.push(Op::Pop));
                 }
@@ -1036,7 +1116,7 @@ impl Walk<'_> {
         if s.clip {
             self.view = self.view.intersect(m.transform_rect_bbox(own));
         }
-        self.cuts += (now.cut.is_some() || now.held || tilt.is_some()) as usize;
+        self.cuts += (now.cut.is_some() || !s.mask.is_empty() || now.held || tilt.is_some()) as usize;
         for k in &n.kids {
             self.node(*k, m, seen * o);
         }
@@ -1059,7 +1139,19 @@ impl Walk<'_> {
             };
             self.shot.ops.push(Op::Draw(Shape2::Line(line, w, s.dashes == 2), Paint::Solid(s.border.1), m, a));
         }
+        if s.ring.0 > 0.0 {
+            let (w, _, gap) = s.ring;
+            let grow = gap + w / 2.0;
+            self.shot.ops.push(Op::Draw(Shape2::Line(round(s, own.inflate(grow, grow), grow).to_path(0.1), w, false), Paint::Solid(s.ring.1), m, a));
+        }
         if several {
+            self.shot.ops.push(Op::Pop);
+        }
+        if !s.mask.is_empty() {
+            use vello_cpu::peniko::{BlendMode, Compose, Mix};
+            let all = own.inflate(4.0, 4.0).to_path(0.1);
+            self.shot.ops.push(Op::Blend(BlendMode::new(Mix::Normal, Compose::DestIn), 1.0, all.clone(), m));
+            s.mask.iter().rev().for_each(|f| self.shot.ops.push(Op::Draw(Shape2::Path(all.clone()), paint(f, own), m, 1.0)));
             self.shot.ops.push(Op::Pop);
         }
         (0..wraps).for_each(|_| self.shot.ops.push(Op::Pop));
@@ -1714,6 +1806,10 @@ impl Canvas {
                             self.cx.set_paint(Image { image: ImageSource::Pixmap(p), sampler });
                             self.cx.set_paint_transform(*m);
                             self.cx.fill_path(path);
+                        }
+                        Shape2::Glyphs(g) if text && g.line > 0.0 => {
+                            self.cx.set_stroke(Stroke::new(g.line).with_caps(Cap::Round).with_join(Join::Round));
+                            self.cx.stroke_path(&crate::film::outlines(g));
                         }
                         Shape2::Glyphs(g) if text => {
                             let mut b = self.cx.glyph_run(&mut self.res, &g.font).font_size(g.size).hint(false).normalized_coords(&g.coords);
