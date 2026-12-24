@@ -1180,7 +1180,7 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     if command == "chip" {
-        print!("{}", trial::chip()?);
+        trial::chip()?;
         return Ok(true);
     }
     if command == "voices" {
@@ -1868,6 +1868,11 @@ fn run() -> Result<bool, String> {
 fn main() -> ExitCode {
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());
     let _ = rayon::ThreadPoolBuilder::new().num_threads(room::cores(all)).build_global();
+    world::chip::OURS.store(true, std::sync::atomic::Ordering::SeqCst);
+    if std::env::var_os("PF_CHIP_TRIAL").is_some() {
+        render::try_chip();
+        return ExitCode::SUCCESS;
+    }
     let done = run();
     let mut asked = std::env::args().skip(1);
     let command = asked.next().unwrap_or_default();

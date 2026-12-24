@@ -141,7 +141,7 @@ fn by_shared() -> bool {
 static BENDS: AtomicBool = AtomicBool::new(false);
 
 fn wants_shared() -> bool {
-    BENDS.load(Ordering::SeqCst) || std::env::var("PF_DRAW").is_ok_and(|v| v == "shared" || v == "race" || v.starts_with("chip-hangs-"))
+    BENDS.load(Ordering::SeqCst) || std::env::var("PF_DRAW").is_ok_and(|v| v == "shared" || v == "race" || v == "race-fails" || v == "chip-hangs" || v.starts_with("chip-breaks"))
 }
 
 pub fn suit(bends: bool) {
@@ -324,8 +324,10 @@ pub fn off() {
     crate::draw::forget();
 }
 
+pub static OURS: AtomicBool = AtomicBool::new(false);
+
 pub fn unsure() -> bool {
-    by_shared() && !shared::separate() && (!cfg!(all(target_os = "macos", target_arch = "aarch64")) || std::env::var("PF_DRAW").is_ok_and(|v| v == "race"))
+    by_shared() && !shared::separate() && (!cfg!(all(target_os = "macos", target_arch = "aarch64")) || std::env::var("PF_DRAW").is_ok_and(|v| v == "race" || v == "race-fails"))
 }
 
 pub fn settled() -> Option<bool> {

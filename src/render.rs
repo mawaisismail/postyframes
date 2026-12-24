@@ -54,6 +54,24 @@ pub const TRIAL: &str = include_str!("../assets/chip.html");
 const LOOK: u32 = 24;
 const SHUTTER: f64 = 0.3;
 
+pub fn try_chip() {
+    chip::suit(true);
+    if !chip::able() {
+        if chip::fault().is_some() {
+            println!("not ready: {}", chip::why());
+        }
+        return;
+    }
+    if chip::unsure() {
+        chip_wins();
+        return;
+    }
+    let Ok((film, _)) = crate::film::read(TRIAL, Path::new("chip.html")) else { return };
+    let (mut canvas, mut out) = (Canvas::new(&film), vec![]);
+    chip::choose(true);
+    [0.5, 2.5, 4.5].iter().for_each(|t| canvas.average_into(&film, *t, 1, 0.0, &mut out));
+}
+
 fn chip_wins() -> bool {
     if let Some(quick) = chip::settled() {
         return quick;
@@ -73,7 +91,7 @@ fn chip_wins() -> bool {
     if chip::on() {
         chip::settle(chip < processor);
     }
-    chip < processor || !chip::on()
+    chip < processor && chip::on()
 }
 
 #[cfg(test)]
@@ -387,7 +405,7 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
     let some = |p: &[PathBuf]| p.iter().any(|p| there(p));
     let shared = set.plain || set.only.is_some();
     let able = solid && !shared && !glass(film) && !(set.light && !chip::asked()) && !(room::asked().is_some_and(|m| m < 600 * MB) && !chip::asked()) && chip::able();
-    let able = able && (chip::asked() || some(&other) || some(&ours) || !chip::unsure() || chip_wins());
+    let able = able && (chip::asked() || some(&other) || some(&ours) || !chip::unsure() || chip_wins()) && chip::able();
     let chip = solid && !shared
         && if set.part.is_some() || chip::asked() {
             able && chip::asked()

@@ -4916,11 +4916,18 @@ const METAL: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
 fn drawn_by(way: &str, args: &[&str]) -> (i32, String, String) {
     let mut run = Command::new(env!("CARGO_BIN_EXE_postyframes"));
     run.current_dir(env!("CARGO_MANIFEST_DIR")).env("PF_DRAW", way).env("PF_CHIP_WAIT", "300").args(args);
+    let own = (way == "race-fails").then(|| temp("way-race"));
+    if let Some(d) = &own {
+        run.env("PF_CHIP_DIR", d);
+    }
     let out = run.output().unwrap();
+    if let Some(d) = own {
+        let _ = std::fs::remove_dir_all(d);
+    }
     let said = String::from_utf8(out.stderr).unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
     let sure = matches!(way, "chip" | "shared") && (cfg!(target_os = "macos") || std::env::var("PF_CHIP").is_ok_and(|v| v.contains("software")));
-    assert!(way == "chip-fails" || !text.contains("The graphics chip stopped") && !(sure && text.contains("no graphics chip to use here")), "the processor had to take over: {text}");
+    assert!(way.ends_with("-fails") || !text.contains("The graphics chip stopped") && !(sure && text.contains("no graphics chip to use here")), "the processor had to take over: {text}");
     let said = said.lines().filter(|l| !l.starts_with("Getting the graphics chip ready")).collect::<Vec<_>>().join("\n");
     (out.status.code().unwrap(), text, said)
 }
@@ -5002,9 +5009,11 @@ fn a_film_is_never_drawn_in_both_ways() {
     };
     let (own, film, text) = make("way-own", "processor");
     assert!(own.len() == 3 && text.contains("3D by the processor"), "{text}");
-    for way in ["chip-fails", "no-chip"] {
+    for way in ["chip-fails", "race-fails", "no-chip"] {
         let (names, other, text) = make(&format!("way-{way}"), way);
-        assert!(names == own && other == film && text.contains("3D by the processor"), "{way}: {text}");
+        assert!(text.contains("3D by the processor"), "{way}, the summary names the wrong way: {text}");
+        assert_eq!(names, own, "{way}: pieces of the processor are kept under other names: {text}");
+        assert!(other == film, "{way}: the film differs from the processor's: {text}");
         assert!(if way == "no-chip" { !text.contains("The graphics chip stopped") } else { !METAL || text.contains("The graphics chip stopped") }, "{way}: {text}");
         assert_eq!(text.matches("no graphics chip to use here").count(), (way == "no-chip") as usize, "{text}");
     }
@@ -5059,11 +5068,35 @@ fn a_driver_that_hangs_is_left_and_the_processor_draws() {
         (image::open(&o).unwrap().to_rgba8().into_raw(), text, begun.elapsed().as_secs_f64())
     };
     let processor = ask("processor").0;
-    for (way, least) in [("chip-hangs-0", 2.0), ("chip-hangs-1", 6.0), ("chip-hangs-50", 18.0)] {
-        let (picture, text, took) = ask(way);
-        assert!(picture == processor && took >= least, "{way}: {took} s");
-        assert!(!cfg!(feature = "shared") || text.contains("The graphics chip stopped: its driver was not ready after") && text.contains("the pictures are right"), "{way}: {text}");
+    let (picture, text, took) = ask("chip-hangs");
+    assert!(picture == processor, "{text}");
+    assert!(!cfg!(feature = "shared") || took >= 2.0 && text.contains("The graphics chip stopped: its driver was not ready after 2 s") && text.contains("the pictures are right"), "{took} s: {text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[cfg(feature = "shared")]
+#[test]
+fn a_driver_that_takes_the_program_down_does_so_only_in_a_trial() {
+    let d = temp("way-breaks");
+    let (f, o) = (d.join("f.html"), d.join("o.png"));
+    std::fs::write(&f, SOLID).unwrap();
+    let ask = |way: &str, home: &str| {
+        let run = Command::new(env!("CARGO_BIN_EXE_postyframes")).env("PF_DRAW", way).env("PF_CHIP_WAIT", "300").env("PF_CHIP_DIR", d.join(home)).args(["still", f.to_str().unwrap(), "--at", "1", "-o", o.to_str().unwrap()]).output().unwrap();
+        let text = String::from_utf8(run.stdout).unwrap();
+        assert!(run.status.success(), "{way}: {text}");
+        let notes: Vec<String> = std::fs::read_dir(d.join(home)).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("tried-")).map(|e| std::fs::read_to_string(e.path()).unwrap()).collect();
+        (image::open(&o).unwrap().to_rgba8().into_raw(), text, notes)
+    };
+    let processor = ask("processor", "none").0;
+    for way in ["chip-breaks-early", "chip-breaks"] {
+        for turn in 0..2 {
+            let (picture, text, notes) = ask(way, way);
+            assert!(picture == processor, "{way} {turn}: {text}");
+            assert!(way == "chip-breaks" && !text.contains("The graphics chip stopped") && notes.iter().all(|n| n.starts_with("good\n\n")) || text.contains("The graphics chip stopped: its driver took a test program down") && notes.len() == 1 && notes[0].starts_with("broke\n"), "{way} {turn}: {text} {notes:?}");
+        }
     }
+    let (_, text, notes) = ask("shared", "fine");
+    assert!(!text.contains("The graphics chip stopped") && notes.len() == 1 && notes[0].starts_with("good\n"), "{text} {notes:?}");
     let _ = std::fs::remove_dir_all(d);
 }
 

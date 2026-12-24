@@ -13,7 +13,9 @@ use wgpu::{BufferUsages as Use, TextureFormat as Format};
 const SOURCE: &str = include_str!("shared.wgsl");
 const MOST: usize = 4_400_000;
 const LEAST: usize = 260_000;
-const PATIENCE: Duration = Duration::from_secs(20);
+const TRIAL: &str = "PF_CHIP_TRIAL";
+const START: u64 = 60;
+const DRAW: u64 = 20;
 const SAY: Duration = Duration::from_secs(5);
 const ROOM: usize = 1 << 19;
 const FULL: usize = 3 << 20;
@@ -158,11 +160,11 @@ struct Fixed {
     mats_at: u32,
 }
 
-fn patience() -> Duration {
-    std::env::var("PF_CHIP_WAIT").ok().and_then(|v| v.parse().ok()).map_or(PATIENCE, Duration::from_secs)
+fn patience(usual: u64) -> Duration {
+    Duration::from_secs(std::env::var("PF_CHIP_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(usual))
 }
 
-static STEPS: AtomicUsize = AtomicUsize::new(0);
+static BEGUN: Mutex<Option<Instant>> = Mutex::new(None);
 static CHIP: OnceLock<Result<Chip, No>> = OnceLock::new();
 
 struct No {
@@ -187,26 +189,26 @@ pub fn ready() -> bool {
 fn chip() -> Option<&'static Chip> {
     CHIP.get_or_init(|| {
         let (to, from) = std::sync::mpsc::channel();
+        if let Ok(mut b) = BEGUN.lock() {
+            *b = Some(Instant::now());
+        }
         std::thread::spawn(move || {
             let _ = to.send(std::panic::catch_unwind(Chip::new).unwrap_or_else(|_| Err(No::from("its driver broke off".to_string()))));
         });
-        let most = patience();
+        let most = patience(START);
         let begun = Instant::now();
-        let (mut seen, mut at, mut said) = (0, begun, false);
+        let since = || BEGUN.lock().map_or(None, |b| *b).map_or(0, |b| b.elapsed().as_secs());
+        let mut said = false;
         loop {
             if let Ok(done) = from.recv_timeout(Duration::from_millis(250)) {
                 return done;
-            }
-            let steps = STEPS.load(Ordering::SeqCst);
-            if steps != seen {
-                (seen, at) = (steps, Instant::now());
             }
             if !said && begun.elapsed() > SAY {
                 said = true;
                 eprintln!("Getting the graphics chip ready, only this once. This can take a minute on a busy machine");
             }
-            if at.elapsed() > if seen == 0 { most } else { most * 3 } || begun.elapsed() > most * 9 {
-                return Err(No::from(format!("its driver was not ready after {} s", begun.elapsed().as_secs())));
+            if since() >= most.as_secs() {
+                return Err(No::from(format!("its driver was not ready after {} s", since())));
             }
         }
     })
@@ -226,10 +228,95 @@ pub fn separate() -> bool {
     chip().is_some_and(|c| c.info.device_type == wgpu::DeviceType::DiscreteGpu)
 }
 
-fn answer() -> Option<std::path::PathBuf> {
-    let i = &chip()?.info;
+fn mark(i: &wgpu::AdapterInfo) -> String {
     let all = [&i.name, &i.driver, &i.driver_info].map(|x| x.as_str()).join("|") + way(i.backend);
-    Some(home()?.join(format!("faster-{:016x}-{}.txt", u64::from_le_bytes(seal(all.as_bytes())), env!("CARGO_PKG_VERSION"))))
+    format!("{:016x}", u64::from_le_bytes(seal(all.as_bytes())))
+}
+
+fn answer() -> Option<std::path::PathBuf> {
+    Some(home()?.join(format!("faster-{}-{}.txt", mark(&chip()?.info), env!("CARGO_PKG_VERSION"))))
+}
+
+struct Note {
+    good: bool,
+    mark: String,
+    why: String,
+}
+
+fn note() -> Option<std::path::PathBuf> {
+    let asked = std::env::var("PF_CHIP").unwrap_or_default();
+    Some(home()?.join(format!("tried-{:016x}-{}.txt", u64::from_le_bytes(seal(asked.as_bytes())), env!("CARGO_PKG_VERSION"))))
+}
+
+fn noted() -> Option<Note> {
+    let p = note()?;
+    let text = std::fs::read_to_string(&p).ok()?;
+    let mut lines = text.lines();
+    let (kind, mark, why) = (lines.next()?, lines.next()?, lines.next().unwrap_or_default());
+    let lasts = match kind {
+        "good" => u64::MAX,
+        "broke" => 86_400,
+        "slow" => 3_600,
+        _ => return None,
+    };
+    let old = std::fs::metadata(&p).and_then(|m| m.modified()).ok()?.elapsed().map_or(0, |t| t.as_secs());
+    (old < lasts).then(|| Note { good: kind == "good", mark: mark.into(), why: why.into() })
+}
+
+fn attempt() -> Option<Note> {
+    use std::process::{Command, Stdio};
+    let begun = Instant::now();
+    let mut child = Command::new(std::env::current_exe().ok()?).env(TRIAL, "1").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    *BEGUN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let ended = loop {
+        match child.try_wait() {
+            Ok(Some(how)) => break Some(how),
+            Ok(None) if begun.elapsed() < patience(START) => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let mut said = String::new();
+    let _ = std::io::Read::read_to_string(child.stdout.as_mut()?, &mut said);
+    let line = |k: &str| said.lines().find_map(|l| l.strip_prefix(k)).unwrap_or_default().to_string();
+    let (kind, why) = match ended {
+        None => ("slow", format!("its driver did not finish a test picture within {} s", begun.elapsed().as_secs())),
+        Some(how) if !how.success() => ("broke", format!("its driver took a test program down ({how})")),
+        _ if said.contains("not ready: ") => ("slow", line("not ready: ")),
+        _ => ("good", String::new()),
+    };
+    let made = Note { good: kind == "good", mark: line("driver: "), why };
+    if let Some(p) = note() {
+        let part = p.with_extension(format!("{}.part", std::process::id()));
+        let _ = p.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(&part, format!("{kind}\n{}\n{}\n", made.mark, made.why)).and_then(|_| std::fs::rename(&part, &p));
+    }
+    *BEGUN.lock().ok()? = Some(Instant::now());
+    Some(made)
+}
+
+fn tried() -> Result<(wgpu::Adapter, Vec<String>), No> {
+    let find = || found().map_err(|why| No { broken: false, why });
+    if in_trial() || !super::OURS.load(Ordering::SeqCst) {
+        return find();
+    }
+    let known = noted().or_else(attempt);
+    if let Some(n) = known.as_ref().filter(|n| !n.good && n.mark.is_empty()) {
+        return Err(n.why.clone().into());
+    }
+    let got = find()?;
+    let now = mark(&got.0.get_info());
+    match known.filter(|n| n.mark == now).or_else(attempt) {
+        Some(n) if !n.good => Err(n.why.into()),
+        _ => Ok(got),
+    }
+}
+
+fn in_trial() -> bool {
+    std::env::var_os(TRIAL).is_some()
 }
 
 pub fn settled() -> Option<bool> {
@@ -277,7 +364,7 @@ fn found() -> Result<(wgpu::Adapter, Vec<String>), String> {
     let named = ways.iter().any(|w| asked.contains(w.0));
     let mut seen = vec![];
     for (name, backends) in ways {
-        if named && !asked.contains(name) || !wgpu::Instance::enabled_backend_features().contains(backends) {
+        if named && !asked.contains(name) || !named && name == "dx12" || !wgpu::Instance::enabled_backend_features().contains(backends) {
             continue;
         }
         let mut d = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -313,7 +400,7 @@ fn found() -> Result<(wgpu::Adapter, Vec<String>), String> {
             return Ok((g.1, seen));
         }
     }
-    Err(if seen.is_empty() { "no graphics driver answered".into() } else { format!("nothing usable among: {}", seen.join("; ")) })
+    Err(if seen.is_empty() { if cfg!(windows) && !named { "no Vulkan driver answered" } else { "no graphics driver answered" }.into() } else { format!("nothing usable among: {}", seen.join("; ")) })
 }
 
 fn home() -> Option<std::path::PathBuf> {
@@ -348,20 +435,23 @@ impl Chip {
         if std::env::var("PF_DRAW").is_ok_and(|v| v == "no-chip") {
             return Err(No { broken: false, why: "it is switched off".into() });
         }
-        let step = || STEPS.fetch_add(1, Ordering::SeqCst);
-        if let Some(many) = std::env::var("PF_DRAW").ok().and_then(|v| v.strip_prefix("chip-hangs-")?.parse::<usize>().ok()) {
-            for k in 0..many {
-                std::thread::sleep(patience() * if k == 0 { 0 } else { 2 });
-                step();
-            }
-            std::thread::sleep(patience() * 100);
+        if std::env::var("PF_DRAW").is_ok_and(|v| v == "chip-hangs") {
+            std::thread::sleep(patience(START) * 100);
         }
-        let (adapter, others) = found().map_err(|why| No { broken: false, why })?;
-        step();
+        let breaks = |when: &str| in_trial() && std::env::var("PF_DRAW").is_ok_and(|v| v == when);
+        if breaks("chip-breaks-early") {
+            std::process::abort();
+        }
+        let (adapter, others) = tried()?;
+        if in_trial() {
+            println!("driver: {}", mark(&adapter.get_info()));
+        }
+        if breaks("chip-breaks") {
+            std::process::abort();
+        }
         let keeps = adapter.features() & wgpu::Features::PIPELINE_CACHE;
         let (info, limits) = (adapter.get_info(), adapter.limits());
         let (device, queue) = wait(adapter.request_device(&wgpu::DeviceDescriptor { required_limits: limits.clone(), required_features: keeps, memory_hints: wgpu::MemoryHints::MemoryUsage, ..Default::default() })).map_err(|e| e.to_string())?;
-        step();
         let lost = Arc::new(AtomicBool::new(false));
         let (a, b) = (lost.clone(), lost.clone());
         device.set_device_lost_callback(move |_, _| a.store(true, Ordering::SeqCst));
@@ -415,7 +505,6 @@ impl Chip {
                         n => (Some(drawer(name, n, n == 1)), None),
                     };
                     let wrong = guards.into_iter().rev().filter_map(|g| wait(g.pop())).map(|e| e.to_string()).collect::<Vec<_>>().pop();
-                    STEPS.fetch_add(1, Ordering::SeqCst);
                     wrong.map_or(Ok(made), Err)
                 })
             };
@@ -640,7 +729,7 @@ enum Fault {
 }
 
 pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
-    if std::env::var("PF_DRAW").is_ok_and(|v| v == "chip-fails") && job.t > 0.5 {
+    if std::env::var("PF_DRAW").is_ok_and(|v| v == "chip-fails" || v == "race-fails") && job.t > 0.5 {
         return None;
     }
     let chip = chip()?;
@@ -962,13 +1051,13 @@ fn frame(chip: &Chip, skins: &Fixed, slot: &mut Slot, world: &World, job: &Job, 
     let good = Arc::new(AtomicU8::new(0));
     let told = good.clone();
     back.map_async(wgpu::MapMode::Read, ..(words + strips) as u64 * 4, move |r| told.store(if r.is_ok() { 1 } else { 2 }, Ordering::SeqCst));
-    if chip.device.poll(wgpu::PollType::Wait { submission_index: sent, timeout: Some(patience()) }).is_err() {
-        gave_up(format!("it did not answer within {} s", patience().as_secs()));
+    if chip.device.poll(wgpu::PollType::Wait { submission_index: sent, timeout: Some(patience(DRAW)) }).is_err() {
+        gave_up(format!("it did not answer within {} s", patience(DRAW).as_secs()));
         chip.lost.store(true, Ordering::SeqCst);
         return None;
     }
     let late = Instant::now();
-    while good.load(Ordering::SeqCst) == 0 && late.elapsed() < patience() {
+    while good.load(Ordering::SeqCst) == 0 && late.elapsed() < patience(DRAW) {
         std::thread::yield_now();
     }
     if good.load(Ordering::SeqCst) != 1 {

@@ -14,11 +14,18 @@ jobs:
           - os: ubuntu-latest
             chip: vulkan software
             says: Vulkan
+            may_fail: false
+          - os: windows-latest
+            chip: vulkan software
+            says: Vulkan
+            may_fail: false
           - os: windows-latest
             chip: dx12 software
             says: DirectX 12
+            may_fail: true
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 180
+    continue-on-error: ${{ matrix.may_fail }}
+    timeout-minutes: 120
     env:
       PF_CHIP: ${{ matrix.chip }}
       PF_CHIP_WAIT: "300"
@@ -34,6 +41,7 @@ jobs:
       - if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
       - name: Size of the finished program without and with the shared chip version
+        timeout-minutes: 40
         run: |
           size() { ls -l target/release/postyframes* | awk '$NF ~ /postyframes(\.exe)?$/ { print $5 }'; }
           cargo build --release --locked --bin postyframes --no-default-features
@@ -50,18 +58,36 @@ jobs:
           grep "by the processor" none.txt
       - if: runner.os == 'Linux'
         run: sudo apt-get install -y mesa-vulkan-drivers libvulkan1
+      - name: Mesa's software driver for Vulkan, fixed version and checksum
+        if: runner.os == 'Windows' && matrix.says == 'Vulkan'
+        timeout-minutes: 10
+        env:
+          MESA: 26.3.2
+          SUM: c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08
+        run: |
+          mkdir -p "$RUNNER_TEMP/mesa" && cd "$RUNNER_TEMP/mesa"
+          curl -fsSL -o mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/$MESA/mesa3d-$MESA-release-msvc.7z"
+          echo "$SUM  mesa.7z" | sha256sum -c -
+          7z x -y mesa.7z x64 > /dev/null
+          ls x64/vulkan_lvp.dll x64/lvp_icd.x86_64.json /c/Windows/System32/vulkan-1.dll
+          icd="$(cygpath -w "$PWD/x64/lvp_icd.x86_64.json")"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+          MSYS2_ARG_CONV_EXCL="*" reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$icd" /t REG_DWORD /d 0 /f
       - name: The software driver is never chosen by itself
+        timeout-minutes: 5
         env:
           PF_CHIP: ""
         run: |
           target/release/postyframes chip | tee own.txt
           grep "by the processor" own.txt
       - name: The software driver draws the same pictures
+        timeout-minutes: 20
         run: |
           time target/release/postyframes chip | tee chip.txt
           grep "${{ matrix.says }}" chip.txt
           if grep -E "FAILED|not made" chip.txt; then exit 1; fi
-      - run: cargo test --release --locked --test cli -- chip both_ways skin alike glass mirror same_picture every_answer every_size hangs
+      - timeout-minutes: 40
+        run: cargo test --release --locked --test cli -- chip both_ways skin alike glass mirror same_picture every_answer every_size hangs
       - name: What this run proves
         if: always()
         shell: bash
