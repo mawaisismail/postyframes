@@ -870,6 +870,34 @@ fn movement_is_told_in_words() {
 }
 
 #[test]
+fn sub_and_sup_are_small_and_leave_the_line_without_making_it_taller() {
+    let d = temp("small-letters");
+    let f = d.join("f.html");
+    let film = |low: &str, high: &str| std::fs::write(&f, format!("<film width=\"1000\" height=\"1000\" fps=\"30\"><style>film {{ background: #fff; color: #fff }} i {{ font-style: normal; color: #000 }}</style><scene duration=\"1s\" style=\"padding: 0px; gap: 0px; justify-content: flex-start; font-size: 200px\"><p>H{low}</p><p>H{high}</p><p><i>H</i></p></scene></film>")).unwrap();
+    let look = || -> Vec<(u32, u32)> {
+        let png = d.join("f.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "--big", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let p = image::open(&png).unwrap().to_rgb8();
+        let dark: Vec<u32> = (0..p.height()).filter(|y| (0..p.width()).any(|x| p.get_pixel(x, *y).0[0] < 100)).collect();
+        dark.chunk_by(|a, b| b - a == 1).map(|c| (c[0], c[c.len() - 1])).collect()
+    };
+    film("<i>H</i>", "<i>H</i>");
+    let plain = look();
+    film("<sub><i>H</i></sub>", "<sup><i>H</i></sup>");
+    let small = look();
+    assert_eq!((plain.len(), small.len()), (3, 3), "{plain:?} {small:?}");
+    let tall = |r: (u32, u32)| (r.1 - r.0 + 1) as f64;
+    for i in 0..2 {
+        assert!((tall(small[i]) / tall(plain[i]) - 0.65).abs() < 0.03, "{plain:?} {small:?}");
+    }
+    assert!(small[0].1 > plain[0].1 + 20 && small[0].0 > plain[0].0 + 50, "{plain:?} {small:?}");
+    assert!(small[1].0 + 10 < plain[1].0 && small[1].1 + 50 < plain[1].1, "{plain:?} {small:?}");
+    assert_eq!(small[2], plain[2]);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_film_is_checked_against_its_brief() {
     let d = temp("brief");
     let (f, b) = (d.join("film2.html"), d.join("brief.md"));
