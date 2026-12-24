@@ -928,6 +928,8 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
         "stroke-width" => s.pen.width = Some(number(v.trim_end_matches("px"))?),
         "stroke-linecap" | "stroke-linejoin" => s.pen.round = Some(v == "round"),
         "draw" => s.draw = number(v)?.clamp(0.0, 1.0),
+        "list-style" | "list-style-type" if v == "none" => {}
+        "list-style" | "list-style-type" => return Err(format!("{v} is not supported. Lists have no signs of their own. Write the sign into the item, like <li>• Bread</li>")),
         "transition" => return Err("transition does nothing in a film. Use animation".into()),
         _ => return Err(format!("\"{name}\" is not supported")),
     }
