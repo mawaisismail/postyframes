@@ -85,8 +85,8 @@ note: A hardback book lying flat, 0.24 high closed; 0.76 wide closed and 1.5 wid
 <mesh shape="box" size="0.045 0.005 0.08" pos="0.09 0.1205 0.457" color="#c0392b"/>
 = plant | house plant leafy potted greenery grow nature monstera office
 colors: #c9704a #2f7d4a #5aa55c #d9845c
-joints: grow=1 soil=1
-note: A leafy house plant in an open clay pot, about 1.8 high and 1.8 wide when grown. grow 0 to 1 brings the stems and leaves up and opens them one after another (0 is bare soil), soil 0 to 1 raises the soil. Colours: pot, dark leaf, light leaf, pot rim.
+joints: grow=1 soil=1 droop=0
+note: A leafy house plant in an open clay pot, about 1.8 high and 1.8 wide when grown. grow 0 to 1 brings the stems and leaves up and opens them one after another (0 is bare soil), soil 0 to 1 raises the soil, droop 0 to 1 lets the leaves hang like a thirsty plant. Colours: pot, dark leaf, light leaf, pot rim.
 <mesh shape="lathe" profile="0 0, 0.33 0, 0.34 0.004, 0.36 0.03, 0.46 0.56, 0.461 0.562" color="$a" shine="0.3"/>
 <mesh shape="lathe" profile="0.455 0.555, 0.5 0.56, 0.502 0.57, 0.51 0.7, 0.5 0.718, 0.47 0.722, 0.445 0.715, 0.435 0.7" color="$d" shine="0.3"/>
 <mesh shape="lathe" profile="0.436 0.702, 0.43 0.68, 0.32 0.085, 0.3 0.07, 0 0.068" color="$a" shine="0.15"/>
@@ -100,86 +100,86 @@ note: A leafy house plant in an open clay pot, about 1.8 high and 1.8 wide when 
 <mesh shape="sphere" size="0.05 0.030 0.05" pos="-0.02 0.022 0.08" color="#5b3b29" shine="0.05" detail="14"/>
 <mesh shape="sphere" size="0.045 0.027 0.045" pos="0.1 0.022 0.27" color="#5b3b29" shine="0.05" detail="14"/>
 </group>
-<group id="leaf1" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 20 0" scale="{min(1, max(0.001, (@grow - 0.000)/0.45))}">
+<group id="leaf1" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} 20 0" scale="{min(1, max(0.001, (@grow - 0.000)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.303 0.102, 0 0.550 0.340" color="#4d8a45" shine="0.3"/>
-<group pos="0 0.550 0.340" turn="{8 - (80 + 8)*(1 - min(1, max(0.001, (@grow - 0.000)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.000)/0.45))} 1 1">
+<group pos="0 0.550 0.340" turn="{8 - (80 + 8)*(1 - min(1, max(0.001, (@grow - 0.000)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.000)/0.45))} 1 1">
 <mesh shape="leaf" size="0.56 1 0.68" bend="0.22" pos="0 0 -0.015" color="$b" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.170, 0 -0.058 0.408" color="#a9d18e" shine="0.2"/>
 </group>
 </group>
-<group id="leaf2" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 165 0" scale="{min(1, max(0.001, (@grow - 0.050)/0.45))}">
+<group id="leaf2" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} 165 0" scale="{min(1, max(0.001, (@grow - 0.050)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.374 0.090, 0 0.680 0.300" color="#4d8a45" shine="0.3"/>
-<group pos="0 0.680 0.300" turn="{0 - (80 + 0)*(1 - min(1, max(0.001, (@grow - 0.050)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.050)/0.45))} 1 1">
+<group pos="0 0.680 0.300" turn="{0 - (80 + 0)*(1 - min(1, max(0.001, (@grow - 0.050)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.050)/0.45))} 1 1">
 <mesh shape="leaf" size="0.56 1 0.71" bend="0.22" pos="0 0 -0.015" color="$b" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.177, 0 -0.060 0.426" color="#a9d18e" shine="0.2"/>
 </group>
 </group>
-<group id="leaf3" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 -20 0" scale="{min(1, max(0.001, (@grow - 0.100)/0.45))}">
+<group id="leaf3" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} -20 0" scale="{min(1, max(0.001, (@grow - 0.100)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.275 0.090, 0 0.500 0.300" color="#4d8a45" shine="0.3"/>
-<group pos="0 0.500 0.300" turn="{-14 - (80 + -14)*(1 - min(1, max(0.001, (@grow - 0.100)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.100)/0.45))} 1 1">
+<group pos="0 0.500 0.300" turn="{-14 - (80 + -14)*(1 - min(1, max(0.001, (@grow - 0.100)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.100)/0.45))} 1 1">
 <mesh shape="leaf" size="0.44 1 0.56" bend="0.22" pos="0 0 -0.015" color="$b" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.140, 0 -0.048 0.336" color="#a9d18e" shine="0.2"/>
 </group>
 </group>
-<group id="leaf4" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 130 0" scale="{min(1, max(0.001, (@grow - 0.150)/0.45))}">
+<group id="leaf4" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} 130 0" scale="{min(1, max(0.001, (@grow - 0.150)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.308 0.090, 0 0.560 0.300" color="#4d8a45" shine="0.3"/>
-<group pos="0 0.560 0.300" turn="{-14 - (80 + -14)*(1 - min(1, max(0.001, (@grow - 0.150)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.150)/0.45))} 1 1">
+<group pos="0 0.560 0.300" turn="{-14 - (80 + -14)*(1 - min(1, max(0.001, (@grow - 0.150)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.150)/0.45))} 1 1">
 <mesh shape="leaf" size="0.46 1 0.58" bend="0.22" pos="0 0 -0.015" color="$c" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.145, 0 -0.049 0.348" color="#a9d18e" shine="0.2"/>
 </group>
 </group>
-<group id="leaf5" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 -125 0" scale="{min(1, max(0.001, (@grow - 0.200)/0.45))}">
+<group id="leaf5" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} -125 0" scale="{min(1, max(0.001, (@grow - 0.200)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.253 0.090, 0 0.460 0.300" color="#4d8a45" shine="0.3"/>
-<group pos="0 0.460 0.300" turn="{-16 - (80 + -16)*(1 - min(1, max(0.001, (@grow - 0.200)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.200)/0.45))} 1 1">
+<group pos="0 0.460 0.300" turn="{-16 - (80 + -16)*(1 - min(1, max(0.001, (@grow - 0.200)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.200)/0.45))} 1 1">
 <mesh shape="leaf" size="0.4 1 0.52" bend="0.22" pos="0 0 -0.015" color="$b" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.130, 0 -0.044 0.312" color="#a9d18e" shine="0.2"/>
 </group>
 </group>
-<group id="leaf6" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 -95 0" scale="{min(1, max(0.001, (@grow - 0.250)/0.45))}">
+<group id="leaf6" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} -95 0" scale="{min(1, max(0.001, (@grow - 0.250)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.341 0.108, 0 0.620 0.360" color="#4d8a45" shine="0.3"/>
-<group pos="0 0.620 0.360" turn="{6 - (80 + 6)*(1 - min(1, max(0.001, (@grow - 0.250)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.250)/0.45))} 1 1">
+<group pos="0 0.620 0.360" turn="{6 - (80 + 6)*(1 - min(1, max(0.001, (@grow - 0.250)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.250)/0.45))} 1 1">
 <mesh shape="leaf" size="0.54 1 0.66" bend="0.22" pos="0 0 -0.015" color="$c" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.165, 0 -0.056 0.396" color="#a9d18e" shine="0.2"/>
 </group>
 </group>
-<group id="leaf7" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 95 0" scale="{min(1, max(0.001, (@grow - 0.300)/0.45))}">
+<group id="leaf7" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} 95 0" scale="{min(1, max(0.001, (@grow - 0.300)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.440 0.090, 0 0.800 0.300" color="#4d8a45" shine="0.3"/>
-<group pos="0 0.800 0.300" turn="{-8 - (80 + -8)*(1 - min(1, max(0.001, (@grow - 0.300)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.300)/0.45))} 1 1">
+<group pos="0 0.800 0.300" turn="{-8 - (80 + -8)*(1 - min(1, max(0.001, (@grow - 0.300)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.300)/0.45))} 1 1">
 <mesh shape="leaf" size="0.56 1 0.68" bend="0.22" pos="0 0 -0.015" color="$b" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.170, 0 -0.058 0.408" color="#a9d18e" shine="0.2"/>
 </group>
 </group>
-<group id="leaf8" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 -35 0" scale="{min(1, max(0.001, (@grow - 0.350)/0.45))}">
+<group id="leaf8" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} -35 0" scale="{min(1, max(0.001, (@grow - 0.350)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.495 0.072, 0 0.900 0.240" color="#4d8a45" shine="0.3"/>
-<group pos="0 0.900 0.240" turn="{-20 - (80 + -20)*(1 - min(1, max(0.001, (@grow - 0.350)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.350)/0.45))} 1 1">
+<group pos="0 0.900 0.240" turn="{-20 - (80 + -20)*(1 - min(1, max(0.001, (@grow - 0.350)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.350)/0.45))} 1 1">
 <mesh shape="leaf" size="0.51 1 0.64" bend="0.22" pos="0 0 -0.015" color="$c" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.160, 0 -0.054 0.384" color="#a9d18e" shine="0.2"/>
 </group>
 </group>
-<group id="leaf9" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 215 0" scale="{min(1, max(0.001, (@grow - 0.400)/0.45))}">
+<group id="leaf9" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} 215 0" scale="{min(1, max(0.001, (@grow - 0.400)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.550 0.054, 0 1.000 0.180" color="#4d8a45" shine="0.3"/>
-<group pos="0 1.000 0.180" turn="{-28 - (80 + -28)*(1 - min(1, max(0.001, (@grow - 0.400)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.400)/0.45))} 1 1">
+<group pos="0 1.000 0.180" turn="{-28 - (80 + -28)*(1 - min(1, max(0.001, (@grow - 0.400)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.400)/0.45))} 1 1">
 <mesh shape="leaf" size="0.49 1 0.59" bend="0.22" pos="0 0 -0.015" color="$b" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.147, 0 -0.050 0.354" color="#a9d18e" shine="0.2"/>
 </group>
 </group>
-<group id="leaf10" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 55 0" scale="{min(1, max(0.001, (@grow - 0.450)/0.45))}">
+<group id="leaf10" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} 55 0" scale="{min(1, max(0.001, (@grow - 0.450)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.616 0.042, 0 1.120 0.140" color="#4d8a45" shine="0.3"/>
-<group pos="0 1.120 0.140" turn="{-40 - (80 + -40)*(1 - min(1, max(0.001, (@grow - 0.450)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.450)/0.45))} 1 1">
+<group pos="0 1.120 0.140" turn="{-40 - (80 + -40)*(1 - min(1, max(0.001, (@grow - 0.450)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.450)/0.45))} 1 1">
 <mesh shape="leaf" size="0.44 1 0.55" bend="0.22" pos="0 0 -0.015" color="$c" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.138, 0 -0.047 0.330" color="#a9d18e" shine="0.2"/>
 </group>
 </group>
-<group id="leaf11" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 -140 0" scale="{min(1, max(0.001, (@grow - 0.500)/0.45))}">
+<group id="leaf11" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} -140 0" scale="{min(1, max(0.001, (@grow - 0.500)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.671 0.024, 0 1.220 0.080" color="#4d8a45" shine="0.3"/>
-<group pos="0 1.220 0.080" turn="{-52 - (80 + -52)*(1 - min(1, max(0.001, (@grow - 0.500)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.500)/0.45))} 1 1">
+<group pos="0 1.220 0.080" turn="{-52 - (80 + -52)*(1 - min(1, max(0.001, (@grow - 0.500)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.500)/0.45))} 1 1">
 <mesh shape="leaf" size="0.37 1 0.48" bend="0.22" pos="0 0 -0.015" color="$c" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.120, 0 -0.041 0.288" color="#a9d18e" shine="0.2"/>
 </group>
 </group>
-<group id="leaf12" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="0 10 0" scale="{min(1, max(0.001, (@grow - 0.550)/0.45))}">
+<group id="leaf12" pos="0 {(0.34 + 0.24*@soil) - 0.01} 0" turn="{34*@droop} 10 0" scale="{min(1, max(0.001, (@grow - 0.550)/0.45))}">
 <mesh shape="pipe" tube="0.022" detail="10" path="0 0 0.02, 0 0.715 0.006, 0 1.300 0.020" color="#4d8a45" shine="0.3"/>
-<group pos="0 1.300 0.020" turn="{-72 - (80 + -72)*(1 - min(1, max(0.001, (@grow - 0.550)/0.45)))} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.550)/0.45))} 1 1">
+<group pos="0 1.300 0.020" turn="{-72 - (80 + -72)*(1 - min(1, max(0.001, (@grow - 0.550)/0.45))) + 52*@droop} 0 0" scale="{0.3 + 0.7*min(1, max(0.001, (@grow - 0.550)/0.45))} 1 1">
 <mesh shape="leaf" size="0.27 1 0.39" bend="0.22" pos="0 0 -0.015" color="$c" shine="0.45"/>
 <mesh shape="pipe" tube="0.008" detail="8" path="0 0.004 0, 0 -0.000 0.098, 0 -0.033 0.234" color="#a9d18e" shine="0.2"/>
 </group>
@@ -708,6 +708,7 @@ note: A clear tumbler with a thick base, 0.75 high and 0.52 wide. fill is how fu
 = laptop | computer notebook screen work office coding tech
 colors: #c7cbd1 #2f3138 #2f6fdb #f4f6fa
 joints: open=1
+screen: 8-14 1280 <mesh shape="cut" d="M0 0 H156 V95 H0 Z" size="1.56 0.95 0.005" pos="0 -0.0235 0.1" turn="90 0 0"
 note: A thin laptop, 1.7 wide and 1.15 deep; 1.2 high when open. open goes from shut (0) to open with the screen facing the camera side (1). Colours: metal body, keys and bezel, screen, screen details.
 <mesh shape="box" size="1.7 0.07 1.15" round="0.032" pos="0 0.035 0" color="$a" metal="0.6" shine="0.6"/>
 <mesh shape="box" size="1.5 0.004 0.6" pos="0 0.0705 -0.17" color="#9da2ab" shine="0.3"/>
@@ -729,6 +730,7 @@ note: A thin laptop, 1.7 wide and 1.15 deep; 1.2 high when open. open goes from 
 <mesh shape="cylinder" size="0.05 1.2 0.05" pos="0 0.07 -0.545" turn="0 0 90" color="$b" shine="0.4"/>
 = phone | smartphone mobile cellphone app screen social message
 colors: #3b3f4a #2f6fdb #ffffff #e2533f
+screen: 3-15 390 <mesh shape="cut" d="M8.0 0 H49.6 C54.0 0 57.6 3.6 57.6 8.0 V115.6 C57.6 120.0 54.0 123.6 49.6 123.6 H8.0 C3.6 123.6 0 120.0 0 115.6 V8.0 C0 3.6 3.6 0 8.0 0 Z" size="0.576 1.236 0.004" pos="0 0.032 0.042"
 note: A modern smartphone standing upright, 1.3 high and 0.64 wide, screen to the camera, with an app feed on it and a camera block on the back. Colours: body, screen, cards and text, accent.
 <mesh shape="cut" d="M11.0 0 H53.0 C59.0 0 64.0 5.0 64.0 11.0 V119.0 C64.0 125.0 59.0 130.0 53.0 130.0 H11.0 C5.0 130.0 0 125.0 0 119.0 V11.0 C0 5.0 5.0 0 11.0 0 Z" size="0.64 1.3 0.075" pos="0 0 0" color="$a" metal="0.7" shine="0.7"/>
 <mesh shape="cut" d="M9.7 0 H51.5 C56.8 0 61.2 4.4 61.2 9.7 V117.5 C61.2 122.8 56.8 127.2 51.5 127.2 H9.7 C4.4 127.2 0 122.8 0 117.5 V9.7 C0 4.4 4.4 0 9.7 0 Z" size="0.612 1.272 0.004" pos="0 0.014 0.039" color="#101115" shine="0.9"/>
@@ -834,6 +836,7 @@ note: A wristwatch standing on its strap loop, 1.3 high, facing the camera. hour
 = scooter | electric kick scooter e-scooter micromobility ride
 colors: #2f7de1 #c9ff4a
 joints: wheel=0 steer=0 light=0
+rolls: wheel 0.22
 note: An electric kick scooter, 1.65 high and 1.85 long, driving towards +x. wheel is wheel roll in degrees, steer turns the front in degrees (-40 to 40), light is the headlight, 0 to 1. Colours: body, accent.
 <group id="deck">
 <mesh shape="box" size="0.9 0.11 0.3" pos="-0.07 0.25 0" color="$a" round="0.045" shine="0.7"/>
@@ -888,6 +891,7 @@ note: An electric kick scooter, 1.65 high and 1.85 long, driving towards +x. whe
 = car | city car compact hatchback vehicle auto automobile
 colors: #e4533d #f6f1e8
 joints: wheel=0 light=0
+rolls: wheel 0.38
 note: A compact city hatchback with rounded body, glass cabin and alloy wheels, 1.57 high (1.64 with the aerial) and 4 long, driving towards +x. wheel is wheel roll in degrees, light switches the headlights, 0 to 1. Colours: paint, roof.
 <mesh shape="box" size="0.95 0.5 1.1" pos="-1.25 0.58 0" color="#131417" round="0.02"/>
 <mesh shape="box" size="0.95 0.5 1.1" pos="1.25 0.58 0" color="#131417" round="0.02"/>
@@ -1028,6 +1032,7 @@ note: A compact city hatchback with rounded body, glass cabin and alloy wheels, 
 = van | delivery van courier parcel cargo transport logistics
 colors: #f4f1ea #f08a24
 joints: wheel=0 door=0
+rolls: wheel 0.42
 note: A delivery van, 2.2 high and 4.4 long, driving towards +x. wheel is wheel roll in degrees, door slides the side cargo door open, 0 to 1. A round sign with an arrow is on both sides behind the door. Colours: paint, stripe and sign.
 <mesh shape="box" size="0.94 0.5 1.2" pos="-1.4 0.67 0" color="#1c1e23" round="0.02"/>
 <mesh shape="box" size="0.94 0.5 1.2" pos="1.4 0.67 0" color="#1c1e23" round="0.02"/>
@@ -1096,6 +1101,7 @@ note: A delivery van, 2.2 high and 4.4 long, driving towards +x. wheel is wheel 
 = truck | lorry semi freight cargo haulage transport logistics
 colors: #2f6fd0 #f2efe8
 joints: wheel=0
+rolls: wheel 0.48
 note: A box truck, 2.75 high and 6.2 long, driving towards +x. wheel is wheel roll in degrees. The cargo box has a round sign with an arrow on both sides. Colours: cab, stripe and sign, cargo box.
 <group id="cab">
 <mesh shape="cut" size="1.8 1.98 1.76" pos="2.2 0.62 0" color="$a" d="M0 198 L52 198 A56 56 0 0 1 160 198 L170 198 Q180 198 180 180 L180 105 Q178 85 172 65 L154 18 Q146 0 120 0 L15 0 Q0 0 0 15 L0 180 Q0 198 0 198 Z" shine="0.75"/>
@@ -1171,6 +1177,7 @@ note: A box truck, 2.75 high and 6.2 long, driving towards +x. wheel is wheel ro
 = bus | city bus coach public transport school bus
 colors: #f5b51f #f7f3ea
 joints: wheel=0 door=0
+rolls: wheel 0.46
 note: A city bus, 2.7 high and 6.2 long, driving towards +x. wheel is wheel roll in degrees, door opens the front doors on the camera side, 0 to 1. Colours: paint, trim and doors.
 <mesh shape="box" size="1.04 0.55 1.3" pos="-1.75 0.74 0" color="#1c1e23" round="0.02"/>
 <mesh shape="box" size="1.04 0.55 1.3" pos="1.4 0.74 0" color="#1c1e23" round="0.02"/>
@@ -1233,6 +1240,7 @@ note: A city bus, 2.7 high and 6.2 long, driving towards +x. wheel is wheel roll
 = bicycle | bike cycle pushbike cycling ride
 colors: #1fa38a #6b4128
 joints: wheel=0 steer=0
+rolls: wheel 0.52
 note: A town bicycle, 1.45 high and 2.8 long, heading towards +x. wheel is wheel roll in degrees (pedals turn at half), steer turns the handlebar and front wheel in degrees (-45 to 45). Colours: frame, saddle and grips.
 <group id="wheel-rear" pos="-0.82 0.52 0" turn="0 0 {-@wheel}">
 <mesh shape="torus" size="1.04 1.04 1.04" turn="90 0 0" color="#222327" tube="0.052"/>
@@ -3031,6 +3039,7 @@ note: A paper shopping bag with rope handles, tissue paper and a sparkle label, 
 = shopping-cart | trolley cart basket shop retail checkout ecommerce store buy
 colors: #c3cad4 #e4483f #2c2e35
 joints: wheel=0
+rolls: wheel 0.15
 note: A supermarket trolley of metal wire facing +x, 1.8 high and 2.15 long. wheel is how far the wheels have rolled, in degrees. Colours: frame, handle grip, tyres.
 <mesh shape="pipe" color="$a" tube="0.042" path="-0.85 1.5 -0.52, 0.95 1.5 -0.52, 0.95 1.5 0.52, -0.85 1.5 0.52, -0.85 1.5 -0.52" metal="1" shine="0.75" sharp/>
 <mesh shape="pipe" color="$a" tube="0.03" path="-0.62 0.72 -0.38, 0.72 0.72 -0.38, 0.72 0.72 0.38, -0.62 0.72 0.38, -0.62 0.72 -0.38" metal="1" shine="0.75" sharp/>
@@ -3773,7 +3782,8 @@ note: A three-blade wind turbine, 8 high to the hub and 11.7 to the blade tip, f
 = robot-vacuum | robot vacuum cleaner hoover floor cleaning smart home roomba crumbs
 colors: #fbfbf9 #2a2d33 #ff8a3d
 joints: brush=0 light=1
-note: A round robot vacuum, 0.86 wide and 0.26 high, driving towards the viewer (+z). brush turns the side brush in degrees, light 0 to 1 is its lamp and status ring. Colours: top, body, light. Drive it with a <group> whose pos and turn follow the same path, look down at 25 to 40 degrees and stay close: it is a low object. Its home is robot-dock.
+front: +z
+note: A round robot vacuum, 0.86 wide and 0.26 high, driving towards the viewer (+z). brush turns the side brush in degrees, light 0 to 1 is its lamp and status ring. Colours: top, body, light. Drive it with path="0 0 -1, 1 0 1, -1 0 2" time="6s" turn, look down at 25 to 40 degrees and stay close: it is a low object. Its home is robot-dock.
 <mesh shape="lathe" profile="0 0.035, 0.4 0.035, 0.425 0.05, 0.43 0.08, 0.43 0.15, 0.42 0.17, 0.405 0.178, 0 0.178" detail="96" color="$b" shine="0.5"/>
 <mesh shape="lathe" profile="0 0.17, 0.39 0.17, 0.4 0.178, 0.4 0.19, 0.385 0.2, 0 0.206" detail="96" color="$a" shine="0.65"/>
 <group turn="0 180 0"><mesh shape="torus" size="0.87 0.6 0.87" tube="0.03" pos="0 0.1 0" color="#15171a"/></group>
@@ -5385,6 +5395,7 @@ note: A pet bowl with paw prints and kibble, 0.46 high and 1.29 wide. fill 0 to 
 = dog | puppy pet animal vet grooming companion labrador
 colors: #c98a4b #f6e7cf #e2483f #8a5528
 joints: wag=0 look=0 nod=0 tilt=0 ears=0
+front: +z
 note: A friendly dog sitting and facing the viewer, 1.74 high, 0.95 wide and 1.4 deep. Joints in degrees: wag swings the tail (wag="{35*sin(t*14)}"), look turns the head left and right (-60 to 60), nod lifts it (-25 to 30), tilt leans it to a side (-20 to 20); ears 0 to 1 lifts the ears. Colours: coat, light parts, collar, ears.
 <mesh shape="sphere" size="0.677 0.72 0.72" pos="0 0.36 -0.34" color="$a" detail="28" shine="0.14"/>
 <mesh shape="sphere" size="0.686 0.73 0.73" pos="0 0.393 -0.32" color="$a" detail="28" shine="0.14"/>
@@ -6283,6 +6294,7 @@ note: A sunflower on a small mound of earth, its face to the viewer, 2.75 high a
 = drone | quadcopter drone camera flying aerial uav copter photography tech survey delivery
 colors: #eef1f4 #c9d0d8 #ff7a2e
 joints: spin=20 blur=0 look=10
+front: +z
 note: A camera drone facing the viewer, 0.45 high and 2.2 wide across the propellers, standing on its feet; lift it with pos. spin turns the propellers in degrees (spin="{t*2200}"), blur 0 to 1 adds the pale discs of fast propellers, look tilts the camera (0 ahead, 60 down). In flight: <group pos="0 {1.5 + 0.05*sin(t*2)} 0" turn="8 0 0"> round it. Colours: body, top shell, motor rings.
 <group pos="0 0.26 0">
 <mesh shape="sphere" size="0.86 0.26 0.52" pos="0 0 0" color="$a" shine="0.7" detail="44"/>
@@ -9204,6 +9216,7 @@ note: An open tin of paint with drips, a band label, a wire handle and a brush l
 = tyre | tyre tire wheel car garage mechanic workshop rim alloy motor racing road rubber
 colors: #26282c #c9ced4 #d8412f
 joints: spin=0
+rolls: spin -1.02
 note: A car wheel standing upright, its spokes towards the viewer: a rubber tyre with tread on a five-spoke alloy rim, 2.05 high, 2.05 wide and 0.6 deep. spin rolls it in degrees: for a roll to the right by x units use spin="{-56*x}". Colours: rubber, rim, side line and cap.
 <group id="wheel" pos="0 1.02 0" turn="0 0 {@spin}">
 <group turn="90 0 0">
@@ -9343,6 +9356,7 @@ note: A classic sewing machine with a hand wheel, a spool of thread and cloth un
 = food-truck | food truck van street-food burger catering kitchen festival snack mobile lunch takeaway stand
 colors: #f2b84b #d8412f #a8703f
 joints: open=1 wheel=0
+rolls: wheel -0.38
 note: A street-food truck with a lit serving window, counter, striped awning and a burger sign on the roof, 2.65 high and 4 long, driving towards +x, its window towards the viewer. open 0 to 1 raises the awning, wheel is wheel roll in degrees. Colours: body, stripes and sign, counter.
 <mesh shape="box" size="2.9 1.66 1.6" pos="-0.45 1.37 0" color="$a" round="0.12" shine="0.65"/>
 <mesh shape="box" size="2.96 0.26 1.64" pos="-0.45 0.62 0" color="$b" round="0.05" shine="0.6"/>

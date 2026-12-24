@@ -294,6 +294,80 @@ struct Plan {
 
 const BATCH: usize = 4;
 const THREADS: &str = "3";
+
+enum Turn {
+    Start,
+    Write(Option<Vec<u8>>),
+}
+
+#[derive(Default)]
+struct Lane {
+    alive: usize,
+    asks: bool,
+    done: HashMap<usize, Option<Vec<u8>>>,
+}
+
+struct Row {
+    most: usize,
+    lanes: std::sync::Mutex<Vec<Lane>>,
+    bell: std::sync::Condvar,
+}
+
+impl Row {
+    fn new(lanes: usize) -> Row {
+        Row { most: lanes * BATCH, lanes: std::sync::Mutex::new((0..lanes).map(|_| Lane::default()).collect()), bell: std::sync::Condvar::new() }
+    }
+
+    fn open(&self) -> std::sync::MutexGuard<'_, Vec<Lane>> {
+        self.lanes.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn next(&self, lane: usize, head: usize, more: bool) -> Turn {
+        let mut all = self.open();
+        all[lane].asks = more;
+        self.bell.notify_all();
+        loop {
+            let (sum, own) = (all.iter().map(|l| l.alive).sum::<usize>(), all[lane].alive);
+            if more && sum < self.most && all.iter().all(|l| !l.asks || l.alive >= own) {
+                all[lane].alive += 1;
+                return Turn::Start;
+            }
+            if let Some(image) = all[lane].done.remove(&head) {
+                all[lane].asks = false;
+                self.bell.notify_all();
+                return Turn::Write(image);
+            }
+            all = self.bell.wait(all).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    fn wrote(&self, lane: usize) {
+        self.open()[lane].alive -= 1;
+        self.bell.notify_all();
+    }
+}
+
+struct Place<'a>(&'a Row, usize);
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        self.0.open()[self.1] = Lane::default();
+        self.0.bell.notify_all();
+    }
+}
+
+struct Back<'a> {
+    row: &'a Row,
+    lane: usize,
+    at: usize,
+    image: Option<Vec<u8>>,
+}
+impl Drop for Back<'_> {
+    fn drop(&mut self) {
+        let image = self.image.take();
+        self.row.open()[self.lane].done.insert(self.at, image);
+        self.row.bell.notify_all();
+    }
+}
 pub const CALM: Duration = Duration::from_secs(600);
 pub static HOLD: AtomicBool = AtomicBool::new(false);
 
@@ -536,7 +610,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     room::relieve();
     crate::beat::count(format!("drawing {title}"), frames(true), frames(false));
     let told = AtomicUsize::new(0);
-    let batch = BATCH;
+    let row = Row::new(lanes.min(pieces.len()).max(1));
     let hands = rayon::ThreadPoolBuilder::new().num_threads(cores).build().map_err(|e| e.to_string())?;
     let size = format!("{}x{}", film.w, film.h);
     let rate = fps.to_string();
@@ -558,7 +632,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let caught: std::sync::Mutex<HashMap<(usize, usize), RgbaImage>> = std::sync::Mutex::new(HashMap::new());
     let next = AtomicUsize::new(0);
     let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-    let one = |i: usize| -> Result<(), String> {
+    let one = |lane: usize, i: usize| -> Result<(), String> {
         {
             {
                 let ((a, _), (frames, path)) = (pieces[i], &plan[i]);
@@ -589,67 +663,86 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                     None => None,
                 };
                 let jobs: Vec<(usize, usize)> = frames.iter().enumerate().filter(|(k, key)| *k == 0 || frames[k - 1] != **key).map(|(k, key)| (k, key.1)).collect();
-                for group in jobs.chunks(batch) {
-                    let images: Vec<Vec<u8>> = hands.install(|| {
-                        group
-                            .par_iter()
-                            .with_max_len(1)
-                            .map(|&(k, n)| {
-                                let t = (a + k) as f64 / fps as f64;
-                                let scene = film.scenes.iter().rposition(|s| t >= s.start - 1e-9).unwrap_or(0);
-                                let _pass = gate.enter(scene);
-                                CANVAS.with_borrow_mut(|c| {
-                                    let c = c.get_or_insert_with(|| Canvas::new(film));
-                                    let mut rgba = std::mem::take(&mut c.hold);
-                                    let begun = Instant::now();
-                                    let (seen, peak) = room::peak(|| c.picture(film, t, n, open, &mut rgba));
-                                    add(0, begun);
-                                    gate.learn(scene, peak + px * 8);
-                                    if peak > plan_room.room + plan_room.limit / 8 && !heavy.swap(true, Ordering::Relaxed) {
-                                        eprintln!("warning: one frame of scene \"{}\" needs about {} of memory, more than the {} this render may use. It is drawn alone. Fewer or smaller things in that <world> need less", film.scenes[scene].id, amount(plan_room.rest + peak), amount(limit));
-                                    }
-                                    if wanted.contains(&(i, k))
-                                        && let Some(x) = small(seen.to_vec(), film, size_of_look)
-                                        && let Ok(mut all) = caught.lock()
-                                    {
-                                        all.insert((i, k), x);
-                                    }
-                                    let begun = Instant::now();
-                                    let mut image = spare.lock().map_or(vec![], |mut s| s.pop().unwrap_or_default());
-                                    if input == "rgba" {
-                                        image.clear();
-                                        image.extend_from_slice(seen);
-                                        crate::even::even(&mut image, film.w as usize);
-                                        unmix(&mut image);
-                                    } else {
-                                        yuv_into(seen, film.w as usize, film.h as usize, &mut image);
-                                    }
-                                    add(1, begun);
-                                    c.hold = rgba;
-                                    image
-                                })
-                            })
-                            .collect()
-                    });
-                    let begun = Instant::now();
-                    for (&(k, _), image) in group.iter().zip(&images) {
-                        let same = frames[k..].iter().take_while(|x| **x == frames[k]).count();
-                        for _ in 0..same {
-                            if let Some(c) = &mut cisco {
-                                c.frame(image)?;
-                            }
-                            if let Some(pipe) = &mut pipe {
-                                image.chunks(32768).try_for_each(|part| pipe.write_all(part)).map_err(|_| "ffmpeg stopped early. Is the disk full, or did the machine run out of memory? The finished seconds are kept: run the same command again and it goes on from there".to_string())?;
-                            }
+                let picture = |k: usize, n: usize| -> Vec<u8> {
+                    let t = (a + k) as f64 / fps as f64;
+                    let scene = film.scenes.iter().rposition(|s| t >= s.start - 1e-9).unwrap_or(0);
+                    let _pass = gate.enter(scene);
+                    CANVAS.with_borrow_mut(|c| {
+                        let c = c.get_or_insert_with(|| Canvas::new(film));
+                        let mut rgba = std::mem::take(&mut c.hold);
+                        let begun = Instant::now();
+                        let (seen, peak) = room::peak(|| c.picture(film, t, n, open, &mut rgba));
+                        add(0, begun);
+                        gate.learn(scene, peak + px * 8);
+                        if peak > plan_room.room + plan_room.limit / 8 && !heavy.swap(true, Ordering::Relaxed) {
+                            eprintln!("warning: one frame of scene \"{}\" needs about {} of memory, more than the {} this render may use. It is drawn alone. Fewer or smaller things in that <world> need less", film.scenes[scene].id, amount(plan_room.rest + peak), amount(limit));
                         }
-                        drawn.fetch_add(1, Ordering::Relaxed);
-                        crate::beat::more(same);
-                    }
-                    add(2, begun);
-                    if let Ok(mut s) = spare.lock() {
-                        s.extend(images);
-                    }
-                }
+                        if wanted.contains(&(i, k))
+                            && let Some(x) = small(seen.to_vec(), film, size_of_look)
+                            && let Ok(mut all) = caught.lock()
+                        {
+                            all.insert((i, k), x);
+                        }
+                        let begun = Instant::now();
+                        let mut image = spare.lock().map_or(vec![], |mut s| s.pop().unwrap_or_default());
+                        if input == "rgba" {
+                            image.clear();
+                            image.extend_from_slice(seen);
+                            crate::even::even(&mut image, film.w as usize);
+                            unmix(&mut image);
+                        } else {
+                            yuv_into(seen, film.w as usize, film.h as usize, &mut image);
+                        }
+                        add(1, begun);
+                        c.hold = rgba;
+                        image
+                    })
+                };
+                let (stop, _place) = (AtomicBool::new(false), Place(&row, lane));
+                hands.in_place_scope(|s| {
+                    let mut write = || -> Result<(), String> {
+                        let (mut started, mut written) = (0, 0);
+                        while written < jobs.len() {
+                            let image = match row.next(lane, written, started < jobs.len()) {
+                                Turn::Start => {
+                                    let (at, (k, n), row, stop, picture) = (started, jobs[started], &row, &stop, &picture);
+                                    s.spawn(move |_| {
+                                        let mut back = Back { row, lane, at, image: None };
+                                        if !stop.load(Ordering::Relaxed) {
+                                            back.image = Some(picture(k, n));
+                                        }
+                                    });
+                                    started += 1;
+                                    continue;
+                                }
+                                Turn::Write(image) => image.ok_or("a frame could not be drawn")?,
+                            };
+                            let begun = Instant::now();
+                            let k = jobs[written].0;
+                            let same = frames[k..].iter().take_while(|x| **x == frames[k]).count();
+                            for _ in 0..same {
+                                if let Some(c) = &mut cisco {
+                                    c.frame(&image)?;
+                                }
+                                if let Some(pipe) = &mut pipe {
+                                    image.chunks(32768).try_for_each(|part| pipe.write_all(part)).map_err(|_| "ffmpeg stopped early. Is the disk full, or did the machine run out of memory? The finished seconds are kept: run the same command again and it goes on from there".to_string())?;
+                                }
+                            }
+                            drawn.fetch_add(1, Ordering::Relaxed);
+                            crate::beat::more(same);
+                            add(2, begun);
+                            if let Ok(mut s) = spare.lock() {
+                                s.push(image);
+                            }
+                            written += 1;
+                            row.wrote(lane);
+                        }
+                        Ok(())
+                    };
+                    let end = write();
+                    stop.store(end.is_err(), Ordering::Relaxed);
+                    end
+                })?;
                 drop(pipe);
                 if let Some(c) = cisco {
                     c.finish(&part)?;
@@ -678,8 +771,9 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         }
     };
     std::thread::scope(|s| {
-        for _ in 0..lanes.min(pieces.len()).max(1) {
-            s.spawn(|| loop {
+        for lane in 0..lanes.min(pieces.len()).max(1) {
+            let (one, next, pieces, failed) = (&one, &next, &pieces, &failed);
+            s.spawn(move || loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 if i >= pieces.len() || failed.lock().is_ok_and(|f| f.is_some()) {
                     break;
@@ -687,7 +781,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                 if set.only.as_ref().is_some_and(|o| !o.contains(&i)) {
                     continue;
                 }
-                if let Err(e) = one(i) {
+                if let Err(e) = one(lane, i) {
                     if let Ok(mut f) = failed.lock() {
                         f.get_or_insert(e);
                     }
@@ -763,7 +857,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     crate::guard::file(&list);
     let names: String = plan.iter().filter_map(|p| p.1.file_name()).map(|n| format!("file '{}'\n", n.to_string_lossy())).collect();
     fs::write(&list, names).map_err(|e| e.to_string())?;
-    let sound = if gif || film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, total as f64 / film.fps as f64, cache)?) };
+    let sound = if gif || film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, film.loud, total as f64 / film.fps as f64, cache)?) };
     used.extend(sound.clone());
     let (list_name, sound_name) = (list.to_string_lossy().to_string(), sound.map(|s| s.to_string_lossy().to_string()));
     let mut join = vec!["-f", "concat", "-safe", "0", "-i", &list_name];
@@ -826,6 +920,79 @@ mod tests {
         };
         assert_eq!(made[0].1, name(Some(THREADS)));
         assert!(made[0].1 != name(None) && made[0].1 != name(Some("2")));
+    }
+
+    #[test]
+    fn pictures_are_written_in_order_and_never_more_than_eight_are_alive() {
+        use super::*;
+        let (row, alive, most) = (Row::new(2), AtomicUsize::new(0), AtomicUsize::new(0));
+        let hands = rayon::ThreadPoolBuilder::new().num_threads(9).build().unwrap();
+        std::thread::scope(|s| {
+            for lane in 0..2 {
+                let (row, alive, most, hands) = (&row, &alive, &most, &hands);
+                s.spawn(move || {
+                    for piece in 0..4 {
+                        let _place = Place(row, lane);
+                        hands.in_place_scope(|s| {
+                            let (mut started, mut written) = (0, 0);
+                            while written < 30 {
+                                match row.next(lane, written, started < 30) {
+                                    Turn::Start => {
+                                        let at = started;
+                                        most.fetch_max(alive.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                                        s.spawn(move |_| {
+                                            let mut back = Back { row, lane, at, image: None };
+                                            std::thread::sleep(Duration::from_millis(if at == 15 && piece == 1 { 80 } else { (at * 7 % 5) as u64 }));
+                                            back.image = Some(vec![at as u8, piece, lane as u8]);
+                                        });
+                                        started += 1;
+                                    }
+                                    Turn::Write(image) => {
+                                        assert_eq!(image, Some(vec![written as u8, piece, lane as u8]));
+                                        written += 1;
+                                        alive.fetch_sub(1, Ordering::SeqCst);
+                                        row.wrote(lane);
+                                    }
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        assert_eq!((alive.into_inner(), most.into_inner()), (0, 8));
+    }
+
+    #[test]
+    fn a_picture_that_breaks_off_ends_the_film_and_leaves_its_place() {
+        use super::*;
+        let row = Row::new(1);
+        let hands = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+        let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _place = Place(&row, 0);
+            hands.in_place_scope(|s| {
+                let (mut started, mut written) = (0, 0);
+                loop {
+                    match row.next(0, written, started < 9) {
+                        Turn::Start => {
+                            let (at, row) = (started, &row);
+                            s.spawn(move |_| {
+                                let mut back = Back { row, lane: 0, at, image: None };
+                                assert!(at != 3, "broken on purpose");
+                                back.image = Some(vec![at as u8]);
+                            });
+                            started += 1;
+                        }
+                        Turn::Write(Some(_)) => {
+                            written += 1;
+                            row.wrote(0);
+                        }
+                        Turn::Write(None) => return assert_eq!(written, 3),
+                    }
+                }
+            })
+        }));
+        assert!(end.is_err() && row.open()[0].alive == 0 && row.open()[0].done.is_empty());
     }
 
     #[test]

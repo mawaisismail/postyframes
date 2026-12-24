@@ -13,6 +13,7 @@ pub struct Rule {
     pub selector: Selector,
     pub weight: (usize, usize, usize),
     pub decls: Vec<Decl>,
+    pub side: Option<bool>,
 }
 
 #[derive(Default)]
@@ -164,8 +165,11 @@ pub fn parse(src: &str, first: usize, sheet: &mut Sheet) -> Result<(), (usize, S
         } else {
             let d = decls(body, body_line)?;
             for sel in split_top(head, ',') {
-                let selector = Selector::parse(&icons(&sel)).map_err(|_| (at, format!("the selector \"{sel}\" is not supported{}", if sel.contains(":before") || sel.contains(":after") { ". Write what it draws as a <div> of its own" } else { "" })))?;
-                sheet.rules.push(Rule { selector, weight: if sel == "svg[data-icon]" { (0, 0, 0) } else { weight(&sel) }, decls: d.clone() });
+                let cut = crate::sides::cut(&sel);
+                let base = cut.as_ref().map_or(sel.as_str(), |c| c.0.as_str());
+                let selector = Selector::parse(&icons(base)).map_err(|_| (at, format!("the selector \"{sel}\" is not supported")))?;
+                let (a, b, c) = if sel == "svg[data-icon]" { (0, 0, 0) } else { weight(base) };
+                sheet.rules.push(Rule { selector, weight: (a, b, c + cut.is_some() as usize), decls: d.clone(), side: cut.map(|c| c.1) });
             }
         }
         line += lines(&rest[..=close]);

@@ -1,4 +1,4 @@
-use super::{Course, Group, Mesh, Num, Thing, V3, World, turned};
+use super::{Group, Mesh, Num, Thing, V3, World, turned};
 use crate::bodies::{back, level, Body, Hull, Part, Plane, RATE, V, add as plus, cross, dot, len, mul as by, rot, sin_cos, sub as less, unit};
 use crate::physics::{self, Ask, Item, Path, Stage, WORDS, even};
 use super::{Weave, Woven};
@@ -42,6 +42,9 @@ pub fn ask(c: scraper::ElementRef) -> Result<Option<Ask>, String> {
     let label = format!("<{}>", v.name());
     let place = ids.first().filter(|_| v.id().is_some()).cloned().unwrap_or(label.clone());
     if ["lands", "falls", "push", "hang", "tips", "moves"].iter().any(|k| v.attr(k).is_some()) {
+        if v.attr("path").is_some() && !matches!(v.attr("shape"), Some("pipe" | "rope" | "chain")) {
+            return Err(format!("{place} has a path, and it also falls: only one can move it. Leave one out"));
+        }
         if let Some(k) = ["pos", "turn", "scale", "size"].iter().find(|k| v.attr(k).is_some_and(|x| x.contains('{'))) {
             return Err(format!("{place} {k} has a formula, and it also falls: only one can move it. Give {k} plain numbers"));
         }
@@ -132,7 +135,7 @@ impl World {
                 add(words, hint.clone(), label.clone(), &who);
             }
         }
-        for (i, th) in self.things.iter().enumerate().filter(|t| t.1.ask.is_none()) {
+        for (i, th) in self.things.iter().enumerate().filter(|t| crate::physics::WORDS.iter().all(|k| crate::things::value(&t.1.head, k).is_none_or(|v| *k == "solid" && v.trim() == "off") || t.1.ask.is_none())) {
             if let Some(words) = crate::things::value(&th.head, "sound") {
                 let words = &crate::sound::both(words, crate::things::value(&th.head, "volume")).0;
                 let label = crate::things::value(&th.head, "id").map_or("<mesh>".into(), |i| format!("#{i}"));
@@ -600,11 +603,11 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
         wear(w, i, scale, spun);
     }
     let strung = w.things.iter().any(|t| t.weave.is_some());
-    if strung || w.shots.iter().any(|s| s.path == Some(Course::Follow)) {
+    if strung || w.shots.iter().any(super::way::follows) {
         let first: Vec<_> = w.shots.iter_mut().map(|s| std::mem::take(&mut s.sets)).collect();
         w.plan(None);
         for (s, old) in w.shots.iter_mut().zip(first) {
-            if !strung && s.path != Some(Course::Follow) {
+            if !strung && !super::way::follows(s) {
                 s.sets = old;
             }
         }

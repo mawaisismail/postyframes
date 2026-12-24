@@ -452,7 +452,7 @@ fn split_who(spec: &str, src: &Source) -> Result<(Vec<usize>, String, String), S
 pub fn css_name(name: &str) -> bool {
     let mut s = crate::style::Style::root(100.0);
     let u = crate::style::Units { em: 10.0, w: 100.0, h: 100.0 };
-    name.starts_with("--") || crate::style::apply(&mut s, &mut crate::style::base_layout(), name, "\u{1}", &u).map_or_else(|m| !m.contains("not supported"), |_| true)
+    name.starts_with("--") || crate::short::known(name) || crate::style::apply(&mut s, &mut crate::style::base_layout(), name, "\u{1}", &u).map_or_else(|m| !m.contains("not supported"), |_| true)
 }
 
 fn add(value: &str, d: f64) -> Option<String> {

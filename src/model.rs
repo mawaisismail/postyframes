@@ -298,7 +298,7 @@ pub fn load(dir: &Path, src: &str, play: Option<&str>, own: bool) -> Result<(Mes
                 _ => (None, false),
             };
             let tex = p.base_color_texture().map(|t| t.texture().source().index()).and_then(|k| texture(images.get(k)?, &mut kept[k], tint, blend || cut.is_some()));
-            Mat { color: [tint[0], tint[1], tint[2]], texture: tex, metal: p.metallic_factor().clamp(0.0, 1.0), rough: p.roughness_factor().clamp(0.0, 1.0), alpha: if blend { tint[3] } else { 1.0 }, cut, blend, glow: ours && m.emissive_factor().iter().any(|v| *v > 0.0) }
+            Mat { color: [tint[0], tint[1], tint[2]], texture: tex, metal: p.metallic_factor().clamp(0.0, 1.0), rough: p.roughness_factor().clamp(0.0, 1.0), alpha: if blend { tint[3] } else { 1.0 }, cut, blend, glow: ours && m.emissive_factor().iter().any(|v| *v > 0.0), screen: None }
         })
         .collect();
     let plain = mats.len();

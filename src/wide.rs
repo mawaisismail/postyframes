@@ -876,7 +876,26 @@ fn eight<S: Simd>(s: S, d: &Desk, wants: &[Want]) -> [V3; N] {
     let near_tone = lanes(s, #[inline(always)] |i| w[i].soft.tone);
     let sun = put(s, air.sun);
     let sl = air.sunlight;
-    let diff = dot(n, sun).max(0.0) * lit;
+    let beam = match &d.job.pane {
+        Some(p) => {
+            let v = sub(wp, put(s, p.centre));
+            let t = dot(v, put(s, p.t));
+            let least = dot(sub(wp, eye), fwd).max(d.near) * p.least / dot(smooth_n, toward).abs().max(0.2);
+            let side = tie(#[inline(always)] |i: usize| {
+                let x = dot(v, put(s, if i == 0 { p.a } else { p.b })) + p.full[i] * 0.5;
+                let wide = (t * p.soft[i]).max(least * p.long[i]).max(1e-5);
+                let past = tie(#[inline(always)] |x: F<S>| {
+                    let x = hold(x, 0.0, p.full[i]);
+                    let n = (x / p.every[i]).floor();
+                    n * p.open[i] + (x - n * p.every[i]).min(p.open[i])
+                });
+                (past(x + wide * 0.5) - past(x - wide * 0.5)) / wide
+            });
+            t.simd_gt(0.0).select(lit * side(0) * side(1), all(s, 0.0))
+        }
+        None => lit,
+    };
+    let diff = dot(n, sun).max(0.0) * beam;
     let hemi = n[1] * 0.5 + 0.5;
     let under = match (floor, soil) {
         (Some(f), Some(c)) if !th.ground => {
@@ -894,7 +913,7 @@ fn eight<S: Simd>(s: S, d: &Desk, wants: &[Want]) -> [V3; N] {
     let diff = diff * (0.55 + 0.45 * open);
     let spec = if shine > 0.0 {
         let half = norm(s, add(sun, toward));
-        power(s, dot(n, half).max(0.0), 8.0 + 120.0 * shine) * shine * 0.6 * lit
+        power(s, dot(n, half).max(0.0), 8.0 + 120.0 * shine) * shine * 0.6 * beam
     } else {
         all(s, 0.0)
     };

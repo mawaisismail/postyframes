@@ -1661,6 +1661,8 @@ fn decide(p: &Problem) -> &'static str {
         "brief" | "note" => "what was asked for: read the brief or the note again, and change the film or the note",
         "bounce" => "does something push it at that moment? If so leave it, or show what does. If not, lower the rebound, or let the engine bounce it with lands",
         "physics" => "how it should fall: change where it starts, what it lands on, or its time",
+        "pill" => "which shape is meant: 50% / 50% is an ellipse, 999px is a pill",
+        "no-sign" => "the words: the sign goes, or an <icon> stands in its place. A font that has it, put in fonts/ beside the film, keeps the words as they are",
         "no-effect" => "none about the picture: what is written here does nothing, so it can go",
         _ => "is it meant? If so leave it. If not, change what the cause above names",
     }
@@ -1744,6 +1746,7 @@ fn as_json(a: &Answer, base: &Base, from: usize) -> Value {
 pub fn why(path: &Path, size: Size, what: &[String], t: Option<f64>, json: bool) -> Result<bool, String> {
     let start = Instant::now();
     let base = Base::open(path, size)?;
+    let t = t.map(|t| base.film.at(t));
     let list = {
         let mut l = base.found.list.clone();
         l.sort_by(|a, b| b.error.cmp(&a.error).then(a.time.map_or(0.0, |t| t.0).total_cmp(&b.time.map_or(0.0, |t| t.0))));

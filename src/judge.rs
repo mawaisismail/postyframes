@@ -121,8 +121,8 @@ fn hands(film: &Film, k: usize) -> Vec<Hand> {
         match &n.kind {
             Kind::Box if n.kids.is_empty() && r.width() > 2.0 && r.height() > 2.0 => {
                 let fill = s.fills.iter().map(|f| match f {
-                    Fill::Solid(c) => c.components[3] as f64,
-                    Fill::Linear(_, s) | Fill::Stripes(_, _, s) | Fill::Radial(_, _, _, s) | Fill::Conic(_, _, _, s) => s.iter().map(|x| x.1.components[3] as f64).fold(0.0, f64::max),
+                    Fill::Sheet(x) if x.file.is_some() => 1.0,
+                    f => f.tones().iter().map(|c| c.components[3] as f64).fold(0.0, f64::max),
                 }).fold(0.0, f64::max);
                 let line = s.border.0 > 0.5 && s.border.1.components[3] > 0.3 || s.edges.iter().filter(|e| e.0 > 0.5).count() == 4;
                 let lone = s.edges.iter().filter(|e| e.0 > 0.5).count() == 1;

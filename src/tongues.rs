@@ -342,7 +342,7 @@ pub fn check_all(file: &str, words_file: &str, only: Option<&str>, size: Option<
         }
         let bad: Vec<Problem> = bad.into_iter().filter(|p| !(p.code == "voice" && p.text.starts_with(crate::lang::MUTE))).collect();
         let all = job.problems(&film, bad);
-        let mut wrong: Vec<Problem> = if *lang == first { all } else { stale::fresh(&start, all) }.into_iter().filter(|p| p.error || LAYOUT.contains(&p.code)).collect();
+        let mut wrong: Vec<Problem> = if *lang == first { all } else { stale::fresh(&start, all) }.into_iter().filter(|p| p.code != "no-sign" && (p.error || LAYOUT.contains(&p.code))).collect();
         let (mut lines, mut notes) = (vec![], vec![]);
         SEEN.with_borrow(|s| {
             for (font, letters) in s {
@@ -462,7 +462,7 @@ pub fn stills(file: &str, words_file: &str, only: Option<&str>, size: Option<(u3
         if let Some(p) = bad.iter().find(|p| p.error && p.code != "voice") {
             return Err(format!("{l}: {}", crate::show(p)));
         }
-        let times = if at.is_empty() { vec![film.dur / 2.0] } else { at.to_vec() };
+        let times = if at.is_empty() { vec![film.dur / 2.0] } else { at.iter().map(|t| film.at(*t)).collect() };
         let mut canvas = crate::draw::Canvas::new(&film);
         let wide = if which.len() * times.len() == 1 { film.w as u32 } else if film.w > film.h { 640 } else { 360 }.min(film.w as u32);
         let mut row = vec![];

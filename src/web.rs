@@ -79,6 +79,7 @@ mod truth;
 mod things;
 mod track;
 mod pulse;
+mod travel;
 mod trim;
 mod zones;
 mod scenery;
@@ -93,6 +94,10 @@ mod world;
 mod rules;
 mod kinds;
 mod exact;
+mod short;
+mod calc;
+mod sides;
+mod sheet;
 
 use std::cell::RefCell;
 

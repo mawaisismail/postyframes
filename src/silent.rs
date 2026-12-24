@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, path::Path};
 const EVERY: &str = "id class style title lang role tabindex translate spellcheck contenteditable draggable slot part is nonce itemprop itemscope itemtype";
 const HTML: &str = "at until sound depth decorative join path time ease arc turn loop motion split stagger fit count-from count-duration count-delay count-ease mirror becomes tips falls lands push hang solid bounce mass grip made soft moves goal volume";
 const PLAIN: &str = "alt loading decoding fetchpriority crossorigin referrerpolicy srcset sizes href target rel download type start value reversed cite datetime for name";
-const FLAT: &str = "at until join sound motion decorative tips falls lands push hang solid bounce mass grip made soft moves goal volume stagger morph each hold level liquid level-time";
+pub const FLAT: &str = "at until join sound motion decorative tips falls lands push hang solid bounce mass grip made soft moves goal volume stagger morph each hold level liquid level-time";
 const SVG: &str = "accumulate additive alignment-baseline amplitude attributename attributetype azimuth basefrequency baseline-shift baseprofile begin bias by calcmode clip clip-path clip-rule clippathunits color color-interpolation color-interpolation-filters color-rendering cursor cx cy d diffuseconstant direction display divisor dominant-baseline dur dx dy edgemode elevation end enable-background exponent fill fill-opacity fill-rule filter filterunits flood-color flood-opacity font font-family font-feature-settings font-size font-size-adjust font-stretch font-style font-variant font-variant-numeric font-weight fr from fx fy glyph-orientation-vertical gradienttransform gradientunits height href image-rendering in in2 intercept isolation k1 k2 k3 k4 kernelmatrix kerning keypoints keysplines keytimes lengthadjust letter-spacing lighting-color limitingconeangle marker marker-end marker-mid marker-start markerheight markerunits markerwidth mask mask-type maskcontentunits maskunits max media method min mix-blend-mode mode numoctaves offset opacity operator order orient origin overflow paint-order path pathlength patterncontentunits patterntransform patternunits pointer-events points pointsatx pointsaty pointsatz preservealpha preserveaspectratio primitiveunits r radius refx refy repeatcount repeatdur result rotate rx ry scale seed shape-rendering side slope spacing specularconstant specularexponent spreadmethod startoffset stddeviation stitchtiles stop-color stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width surfacescale systemlanguage tablevalues targetx targety text-anchor text-decoration text-rendering textlength to transform transform-box transform-origin type unicode-bidi values vector-effect version viewbox visibility white-space width word-spacing writing-mode x x1 x2 xchannelselector y y1 y2 ychannelselector z zoomandpan";
 const SHAPES: [(&str, &str); 7] = [("circle", "cx cy r"), ("ellipse", "cx cy rx ry"), ("rect", "x y width height rx ry"), ("line", "x1 y1 x2 y2"), ("path", "d"), ("polyline", "points"), ("polygon", "points")];
 const SIZES: &str = "cx cy r rx ry x y width height x1 y1 x2 y2 d points";
@@ -128,6 +128,16 @@ fn table(tag: &str, flat: bool) -> Vec<&'static str> {
     lists.into_iter().chain(own(tag)).flat_map(|l| l.split(' ')).filter(|k| !k.is_empty()).collect()
 }
 
+#[cfg(test)]
+pub fn flat() -> Vec<&'static str> {
+    [FLAT, SVG, HTML].iter().flat_map(|l| l.split(' ')).collect()
+}
+
+#[cfg(test)]
+pub fn told(tag: &str, name: &str) -> bool {
+    quiet(name) || say(tag, name, "1", true, &[]).is_some()
+}
+
 fn near<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let long = name.chars().count();
     let reach = match long {
@@ -179,7 +189,7 @@ fn idle(name: &str, value: &str) -> Option<String> {
 fn say(tag: &str, name: &str, value: &str, flat: bool, own_names: &[&str]) -> Option<String> {
     let known = table(tag, flat);
     let plain = !flat && own(tag).is_none() && !part(tag) || matches!(tag, "img" | "video");
-    if known.contains(&name) || plain && has(PLAIN, name) || flat && name == "href" {
+    if known.contains(&name) || plain && has(PLAIN, name) || flat && name == "href" && tag != "thing" {
         return None;
     }
     let to = |text: String| Some(format!("{name}= on <{tag}> does nothing{text}"));

@@ -24,22 +24,23 @@ type Row = (&'static str, Want);
 const ALWAYS: [&str; 5] = ["id", "class", "style", "at", "title"];
 const PAGE: [&str; 18] = ["until", "sound", "depth", "decorative", "join", "path", "time", "ease", "arc", "turn", "loop", "motion", "split", "stagger", "volume", "enter", "hidden", "lang"];
 const AIR: [Row; 8] = [("sun", Live), ("sunlight", Colour), ("sky", Colour), ("ground", Colour), ("background", Colour), ("haze", Live), ("spot", Live), ("stars", Live)];
-const WORLD: [Row; 12] = [("wet", Plain), ("focus", Free), ("drift", Number), ("clear", Free), ("light", Free), ("camera", Live), ("look", Live), ("fov", Live), ("orbit", Plain), ("shadows", Off), ("aa", Plain), ("gravity", Plain)];
+const WORLD: [Row; 16] = [("window", Free), ("window-on", Free), ("window-size", Plain), ("window-soft", Plain), ("wet", Plain), ("focus", Free), ("drift", Number), ("clear", Free), ("light", Free), ("camera", Live), ("look", Live), ("fov", Live), ("orbit", Plain), ("shadows", Off), ("aa", Plain), ("gravity", Plain)];
 const PLACED: [Row; 8] = [("join", Free), ("avoid", Free), ("pos", Live), ("turn", Live), ("scale", Live), ("opacity", Live), ("from", Time), ("to", Time)];
 const LOOKS: [Row; 17] = [("color", Mixed), ("glass", Free), ("shine", Plain), ("metal", Plain), ("texture", Free), ("surface", Free), ("grain", Plain), ("snow", Plain), ("glow", Flag), ("light", Off), ("shadow", Off), ("flat", Flag), ("soft", Free), ("sway", Live), ("oneside", Flag), ("mirror", Flag), ("wet", Plain)];
 const BODY: [Row; 15] = [("volume", Plain), ("moves", Free), ("goal", Free), ("soft", Free), ("tips", Free), ("made", Free), ("falls", Moment), ("lands", Moment), ("push", Free), ("hang", Free), ("solid", Off), ("bounce", Plain), ("mass", Plain), ("grip", Plain), ("sound", Free)];
+const WAY: [Row; 5] = [("lean", Plain), ("path", Free), ("time", Time), ("ease", Free), ("loop", Flag)];
 const GROUP: [Row; 3] = [("float", Flag), ("shadow", Off), ("scenery", Flag)];
 const LIGHT: [Row; 8] = [("pos", Live), ("color", Colour), ("power", Live), ("reach", Live), ("to", Live), ("cone", Live), ("beam", Live), ("from", Time)];
 const MODEL: [Row; 4] = [("src", Free), ("fit", Free), ("play", Free), ("speed", Live)];
 const TEXT: [Row; 9] = [("round", Plain), ("split", Free), ("stagger", Plain), ("size", Plain), ("fit", Plain), ("depth", Plain), ("edge", Colour), ("font", Free), ("weight", Number)];
 const FLAME: [Row; 2] = [("size", Plain), ("power", Live)];
 const PARTICLES: [Row; 8] = [("rate", Live), ("life", Plain), ("speed", Three), ("spread", Live), ("size", Live), ("grow", Plain), ("gravity", Plain), ("seed", Plain)];
-const SHOT: [Row; 13] = [("drift", Number), ("on", Free), ("move", Free), ("by", Plain), ("over", Plain), ("at", Plain), ("time", Plain), ("angle", Live), ("height", Live), ("clear", Free), ("fill", Plain), ("push", Plain), ("still", Flag)];
+const SHOT: [Row; 14] = [("path", Free), ("drift", Number), ("on", Free), ("move", Free), ("by", Plain), ("over", Plain), ("at", Plain), ("time", Plain), ("angle", Live), ("height", Live), ("clear", Free), ("fill", Plain), ("push", Plain), ("still", Flag)];
 const MOOD: [Row; 3] = [("at", Plain), ("over", Plain), ("light", Free)];
 const MORPH: [Row; 4] = [("on", Free), ("to", Free), ("at", Plain), ("over", Plain)];
 const COAT: [Row; 12] = [("on", Free), ("color", Colour), ("surface", Free), ("metal", Plain), ("shine", Plain), ("glow", Flag), ("at", Plain), ("over", Plain), ("way", Free), ("point", Free), ("edge", Colour), ("ragged", Plain)];
 const SKIN: [Row; 2] = [("width", Whole), ("height", Whole)];
-pub const THING: [&str; 27] = ["volume", "join", "moves", "goal", "soft", "tips", "made", "avoid", "name", "id", "colors", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound"];
+pub const THING: [&str; 40] = ["screen", "screen-start", "screen-skip", "screen-loop", "screen-volume", "screen-fit", "screen-glare", "name", "colors", "id", "join", "path", "lean", "at", "time", "ease", "loop", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "moves", "goal", "solid", "bounce", "mass", "grip", "made", "tips", "soft", "sound", "volume", "avoid"];
 const READY: [Row; 3] = [("name", Free), ("colors", Free), ("float", Flag)];
 const MESH: [Row; 3] = [("shape", Free), ("size", Size), ("night", Flag)];
 const MOVES: [Row; 2] = [("name", Free), ("values", Free)];
@@ -139,20 +140,26 @@ fn rows(tag: &str) -> Vec<Row> {
         "world" => [&WORLD[..], &AIR[..]].concat(),
         "moves" => MOVES.to_vec(),
         "mood" => [&MOOD[..], &AIR[..]].concat(),
-        "group" => [&PLACED[..], &GROUP[..], &BODY[..]].concat(),
-        "thing" => [&READY[..], &PLACED[..], &BODY[..]].concat(),
+        "group" => [&PLACED[..], &GROUP[..], &WAY[..], &BODY[..]].concat(),
+        "thing" => [&READY[..], &PLACED[..], &WAY[..], &BODY[..]].concat(),
         "light" => LIGHT.to_vec(),
         "shot" => SHOT.to_vec(),
         "morph" => MORPH.to_vec(),
         "coat" => COAT.to_vec(),
         "skin" => SKIN.to_vec(),
-        "mesh" => [&MESH[..], &PLACED[..], &looks(&["soft"])[..], &BODY[..]].concat(),
-        "model" => [&MODEL[..], &PLACED[..], &looks(&["soft"])[..], &BODY[..]].concat(),
-        "text" => [&TEXT[..], &PLACED[..], &looks(&["soft"])[..], &BODY[..]].concat(),
-        "flame" => [&FLAME[..], &PLACED[..], &looks(&["shine", "metal", "shadow"])[..]].concat(),
+        "mesh" => [&MESH[..], &PLACED[..], &WAY[..], &looks(&["soft"])[..], &BODY[..]].concat(),
+        "model" => [&MODEL[..], &PLACED[..], &WAY[..], &looks(&["soft"])[..], &BODY[..]].concat(),
+        "text" => [&TEXT[..], &PLACED[..], &WAY[..], &looks(&["soft"])[..], &BODY[..]].concat(),
+        "flame" => [&FLAME[..], &PLACED[..], &WAY[..], &looks(&["shine", "metal", "shadow"])[..]].concat(),
         "particles" => [&PARTICLES[..], &PLACED.iter().filter(|r| r.0 != "turn").copied().collect::<Vec<Row>>()[..], &looks(&["light", "shadow", "flat", "sway"])[..]].concat(),
         _ => vec![],
     }
+}
+
+#[cfg(test)]
+pub fn names(tag: &str) -> Vec<&'static str> {
+    let shaped = SHAPED.iter().map(|s| s.0.0).filter(|_| tag == "mesh");
+    rows(tag).into_iter().map(|r| r.0).chain(shaped).collect()
 }
 
 fn free(name: &str) -> bool {
@@ -276,8 +283,39 @@ fn look(tag: &str, place: &str, attrs: &[(&str, &str)], out: &mut Vec<Said>) {
             say(false, format!("{name}=\"{v}\" does nothing on shape=\"{shape}\". It works on {}", s.1.replace(' ', ", ")));
             continue;
         }
+        if tag == "model" && name == "colors" && own("src").is_some_and(|v| v.starts_with("object:")) {
+            say(false, format!("{name}=\"{v}\" does nothing on a fetched object: it keeps its own colours. color=\"{}\" gives the whole object one colour", v.split_whitespace().next().unwrap_or("#2f6fed")));
+            continue;
+        }
         let known: Vec<&str> = rows.iter().map(|r| r.0).filter(|k| *k != "scenery").collect();
         say(true, unknown(place, name, &known));
+    }
+    if !crate::physics::WORDS.iter().any(|k| own(k).is_some_and(|v| *k != "solid" || v.trim() != "off")) {
+        if let Some(m) = own("sound").filter(|_| rows.iter().any(|r| r.0 == "volume")).and_then(|v| crate::sound::both(v, own("volume")).1) {
+            say(false, m);
+        }
+    }
+    let shows = own("data-shows").is_some();
+    if shows && own("loop").is_some() && own("path").is_none() {
+        say(false, "loop does nothing without path. To play the video on the screen again and again write screen-loop".to_string());
+    }
+    if let Some(v) = own("volume").filter(|_| shows && own("sound").is_none() && !crate::physics::WORDS.iter().any(|k| own(k).is_some_and(|v| *k != "solid" || v.trim() != "off"))) {
+        say(false, format!("volume does nothing without sound. To hear the video on the screen write screen-volume=\"{v}\""));
+    }
+    if let Some(k) = ["time", "ease", "loop", "lean"].iter().find(|k| own(k).is_some() && !(shows && **k == "loop" && own("path").is_none()) && tag != "shot" && rows.iter().any(|r| r.0 == **k)) {
+        if own("path").is_none() {
+            say(false, format!("{k} does nothing without path, like path=\"0 0 0, 3 0 1, 5 0 1\""));
+        } else if matches!(shape, "pipe" | "rope" | "chain") {
+            say(false, format!("{k} does nothing here: the path of a {shape} is its shape. To move it, put it in a <group path=\"…\">"));
+        }
+    }
+    if own("lean").is_some() && own("path").is_some() && !own("turn").is_some_and(|v| v.trim().is_empty()) && tag != "shot" {
+        say(false, "lean does nothing without turn alone: write path=\"…\" turn lean, then it looks where it goes and leans into the curves".to_string());
+    }
+    if tag == "shot" && own("path").is_some() {
+        if let Some(k) = ["angle", "height", "fill", "push", "by", "drift"].iter().find(|k| own(k).is_some()) {
+            say(false, format!("{k} does nothing on a <shot> with path: the points of the path say where the camera is, and on what it looks at"));
+        }
     }
     match tag {
         "world" => {
@@ -337,6 +375,7 @@ pub fn ready(tag: &str, name: &str, own: &[&str], joints: &[&str], attrs: &str) 
             Some(r) => wrong(tag, k, r.1, v).map(|m| format!("{place} {m}")),
             None if own.contains(&k) => None,
             None if k.contains('=') => Some(format!("{place} {k}: a value needs quotes, like scale=\"2\"")),
+            None if own.contains(&format!("screen-{k}").as_str()) => Some(format!("{place} {k} does nothing here. For what the screen shows write screen-{k}{}", if v.is_empty() { String::new() } else { format!("=\"{v}\"") })),
             None => Some(unknown(&place, k, &known)),
         })
         .collect()

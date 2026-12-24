@@ -22,6 +22,7 @@ use vello_cpu::{
 pub enum Paint {
     Solid(AlphaColor<Srgb>),
     Shade(Gradient, Affine),
+    Tiles(Arc<crate::sheet::Tiles>),
 }
 
 #[derive(Clone)]
@@ -213,6 +214,7 @@ fn matrix(tf: &[Tf], size: (f64, f64)) -> Affine {
             Tf::Scale(x, y) => Affine::scale_non_uniform(x, y),
             Tf::Rotate(d) => Affine::rotate(d.to_radians()),
             Tf::Tilt(..) => Affine::IDENTITY,
+            Tf::Skew(x, y) => Affine::skew(x.to_radians().tan(), y.to_radians().tan()),
         }
     })
 }
@@ -224,6 +226,7 @@ fn between(a: &[Tf], b: &[Tf], p: f64, size: (f64, f64)) -> Affine {
         Tf::Scale(..) => Tf::Scale(1.0, 1.0),
         Tf::Rotate(_) => Tf::Rotate(0.0),
         Tf::Tilt(..) => Tf::Tilt(0.0, 0.0),
+        Tf::Skew(..) => Tf::Skew(0.0, 0.0),
     };
     let (a, b) = match (a.is_empty(), b.is_empty()) {
         (true, false) => (b.iter().map(zero).collect(), b.to_vec()),
@@ -238,6 +241,7 @@ fn between(a: &[Tf], b: &[Tf], p: f64, size: (f64, f64)) -> Affine {
                 (Tf::Move(a, b), Tf::Move(c, d)) => Tf::Move(Len::Px(mix(a.of(size.0), c.of(size.0))), Len::Px(mix(b.of(size.1), d.of(size.1)))),
                 (Tf::Scale(a, b), Tf::Scale(c, d)) => Tf::Scale(mix(a, c), mix(b, d)),
                 (Tf::Rotate(a), Tf::Rotate(b)) => Tf::Rotate(mix(a, b)),
+                (Tf::Skew(a, b), Tf::Skew(c, d)) => Tf::Skew(mix(a, c), mix(b, d)),
                 (x, _) => x,
             })
             .collect();
@@ -341,6 +345,7 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
     let mut out = Pose { opacity: 1.0, at: Affine::IDENTITY, color: s.color, ground: None, blur: s.blur, cut: None, draw: s.draw, held: false, tilt: lean(&s.tf) };
     let mut cut = s.cut.clone();
     let mut own = true;
+    let mut lead = s.own.map(|x| x.map(|x| matrix(&[x], size)));
     for mv in moves {
         let a = &mv.anim;
         let x = (t - a.delay) / a.dur;
@@ -364,6 +369,12 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
             }
             m = Some(m.unwrap_or(Affine::IDENTITY) * between(&x, &y, a.ease.at(k), size));
         }
+        for (i, l) in lead.iter_mut().enumerate().filter(|(i, _)| mv.frames.0.iter().any(|f| f.own[*i].is_some())) {
+            let still = [Tf::Move(Len::Px(0.0), Len::Px(0.0)), Tf::Rotate(0.0), Tf::Scale(1.0, 1.0)][i];
+            if let Some((x, y, k)) = around(&mv.frames, p, |f| f.own[i], s.own[i].unwrap_or(still)) {
+                *l = Some(between(&[x], &[y], a.ease.at(k), size));
+            }
+        }
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.color, s.color) {
             out.color = x.lerp_rect(y, a.ease.at(k).clamp(0.0, 1.0) as f32);
         }
@@ -384,8 +395,8 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
         out.held |= a.name == "reveal" && p < 1.0;
     }
     let c = area.origin().to_vec2() + Vec2::new(s.origin.0.of(size.0), s.origin.1.of(size.1));
-    out.opacity = o.unwrap_or(s.opacity);
-    out.at = Affine::translate(c) * m.map_or_else(|| matrix(&s.tf, size), |m| if own { m * matrix(&s.tf, size) } else { m }) * Affine::translate(-c);
+    out.opacity = if s.hidden { 0.0 } else { o.unwrap_or(s.opacity) };
+    out.at = lead.into_iter().flatten().fold(Affine::translate(c), |m, l| m * l) * m.map_or_else(|| matrix(&s.tf, size), |m| if own { m * matrix(&s.tf, size) } else { m }) * Affine::translate(-c);
     if s.flip {
         out.at *= Affine::new([-1.0, 0.0, 0.0, 1.0, area.x0 + area.x1, 0.0]);
     }
@@ -393,19 +404,43 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
     out
 }
 
-fn round(s: &Style, r: Rect, grow: f64) -> RoundedRect {
+fn oval(r: Rect, (a, b): ([crate::style::Len; 4], [crate::style::Len; 4]), grow: f64) -> BezPath {
+    let (w, h) = (r.width() - 2.0 * grow, r.height() - 2.0 * grow);
+    let (x, y) = (a.map(|v| v.of(w).max(0.0)), b.map(|v| v.of(h).max(0.0)));
+    let k = [w / (x[0] + x[1]), w / (x[2] + x[3]), h / (y[0] + y[3]), h / (y[1] + y[2])].into_iter().filter(|v| v.is_finite()).fold(1.0, f64::min);
+    let c: [(f64, f64); 4] = std::array::from_fn(|i| if x[i] > 0.0 && y[i] > 0.0 { ((x[i] * k + grow).max(0.0), (y[i] * k + grow).max(0.0)) } else { (0.0, 0.0) });
+    let bow = 1.0 - 0.5522847498;
+    let mut p = BezPath::new();
+    p.move_to((r.x0 + c[0].0, r.y0));
+    p.line_to((r.x1 - c[1].0, r.y0));
+    p.curve_to((r.x1 - c[1].0 * bow, r.y0), (r.x1, r.y0 + c[1].1 * bow), (r.x1, r.y0 + c[1].1));
+    p.line_to((r.x1, r.y1 - c[2].1));
+    p.curve_to((r.x1, r.y1 - c[2].1 * bow), (r.x1 - c[2].0 * bow, r.y1), (r.x1 - c[2].0, r.y1));
+    p.line_to((r.x0 + c[3].0, r.y1));
+    p.curve_to((r.x0 + c[3].0 * bow, r.y1), (r.x0, r.y1 - c[3].1 * bow), (r.x0, r.y1 - c[3].1));
+    p.line_to((r.x0, r.y0 + c[0].1));
+    p.curve_to((r.x0, r.y0 + c[0].1 * bow), (r.x0 + c[0].0 * bow, r.y0), (r.x0 + c[0].0, r.y0));
+    p.close_path();
+    p
+}
+
+fn round(s: &Style, r: Rect, grow: f64) -> BezPath {
+    if let Some(b) = s.oval {
+        return oval(r, (s.radius, b), grow);
+    }
     let most = r.width().min(r.height()) / 2.0;
     let c = s.radius.map(|x| {
         let v = x.of(r.width()).min(most);
         if v > 0.0 { (v + grow).max(0.0) } else { 0.0 }
     });
-    RoundedRect::from_rect(r, RoundedRectRadii::new(c[0], c[1], c[2], c[3]))
+    RoundedRect::from_rect(r, RoundedRectRadii::new(c[0], c[1], c[2], c[3])).to_path(0.1)
 }
 
-fn paint(f: &Fill, r: Rect) -> Paint {
+pub fn paint(f: &Fill, r: Rect) -> Paint {
     let list = |s: &[(f32, AlphaColor<Srgb>)]| s.iter().map(|x| ColorStop::from(*x)).collect::<Vec<_>>();
     match f {
         Fill::Solid(c) => Paint::Solid(*c),
+        Fill::Sheet(x) => x.shade(r),
         Fill::Linear(a, s) => {
             let (dx, dy) = (a.to_radians().sin(), -a.to_radians().cos());
             let l = (r.width() * dx).abs() + (r.height() * dy).abs();
@@ -569,6 +604,7 @@ impl Op {
                 match p {
                     Paint::Solid(c) => c.components.iter().for_each(|x| x.to_bits().hash(h)),
                     Paint::Shade(g, m) => format!("{g:?}{m:?}").hash(h),
+                    Paint::Tiles(x) => x.key.hash(h),
                 }
             }
         }
@@ -588,10 +624,46 @@ pub fn fingerprint_bare(ops: &[Op]) -> u64 {
 }
 
 pub fn same_picture(ops: &[Op], text: bool, size: (u16, u16)) -> u64 {
+    same_of(ops.iter(), text, size)
+}
+
+fn same_of<'a>(ops: impl Iterator<Item = &'a Op>, text: bool, size: (u16, u16)) -> u64 {
     let mut h = DefaultHasher::new();
     (text, size, crate::clip::rough()).hash(&mut h);
-    ops.iter().for_each(|o| o.feed(&mut h, true, f64::INFINITY));
+    ops.for_each(|o| o.feed(&mut h, true, f64::INFINITY));
     h.finish()
+}
+
+pub fn same_in_sight(ops: &[Op], size: (u16, u16)) -> u64 {
+    same_of(in_sight(ops, size).into_iter(), true, size)
+}
+
+fn in_sight(ops: &[Op], (w, h): (u16, u16)) -> Vec<&Op> {
+    let all = Rect::new(-8.0, -8.0, w as f64 + 8.0, h as f64 + 8.0);
+    let gone = |r: Rect| r.x1 < all.x0 || r.x0 > all.x1 || r.y1 < all.y0 || r.y0 > all.y1;
+    let (mut out, mut open, mut dead) = (vec![], vec![], 0usize);
+    for op in ops {
+        let wraps = !matches!(op, Op::Draw(..) | Op::Frost(..) | Op::Pop);
+        if dead > 0 {
+            dead = if wraps { dead + 1 } else { dead - matches!(op, Op::Pop) as usize };
+            continue;
+        }
+        let plain = open.iter().all(|p| *p);
+        match op {
+            Op::Clip(p, m) if plain && gone(m.transform_rect_bbox(p.bounding_box())) => {
+                dead = 1;
+                continue;
+            }
+            Op::Draw(Shape2::Path(p) | Shape2::Even(p), _, m, _) if plain && gone(m.transform_rect_bbox(p.bounding_box())) => continue,
+            Op::Pop => {
+                open.pop();
+            }
+            _ if wraps => open.push(matches!(op, Op::Clip(..) | Op::Layer(_))),
+            _ => {}
+        }
+        out.push(op);
+    }
+    out
 }
 
 static FLATS: Mutex<VecDeque<Flat>> = Mutex::new(VecDeque::new());
@@ -704,7 +776,7 @@ impl Walk<'_> {
             self.shot.ops.push(Op::Blend(Default::default(), 1.0, own.to_path(0.1), m));
             wraps += 1;
         }
-        let shapes = s.fills.len() + s.shadows.len() + (s.border.0 > 0.0) as usize + s.edges.iter().filter(|e| e.0 > 0.0).count();
+        let shapes = s.fills.len() + s.shadows.len() + s.wells.len() + s.fills.iter().filter(|f| matches!(f, Fill::Sheet(_))).count() + (s.border.0 > 0.0) as usize + s.edges.iter().filter(|e| e.0 > 0.0).count();
         let several = o < 0.999 && (shapes + n.kids.len() + matches!(n.kind, Kind::Text(_) | Kind::Image(..) | Kind::Clip(_)) as usize + if let Kind::Drawing(d) = &n.kind { d.pieces.len() * 2 } else { 0 } > 1 || !n.kids.is_empty());
         let a = if several {
             self.shot.ops.push(Op::Layer(o as f32));
@@ -713,7 +785,7 @@ impl Walk<'_> {
             o as f32
         };
         let whole = self.cuts == 0 && tilt.is_none() && now.cut.is_none() && s.mask.is_empty() && !now.held && o * seen > 0.98;
-        let solid = s.fills.iter().any(|f| matches!(f, Fill::Solid(c) if c.components[3] > 0.9) || matches!(f, Fill::Linear(_, s) if s.iter().all(|x| x.1.components[3] > 0.9)));
+        let solid = s.fills.iter().any(|f| matches!(f, Fill::Solid(c) if c.components[3] > 0.9) || matches!(f, Fill::Linear(_, s) if s.iter().all(|x| x.1.components[3] > 0.9)) || matches!(f, Fill::Sheet(x) if x.solid()));
         self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(own), |h| h.intersect(m.transform_rect_bbox(own))), ink: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], props: vec![], words: vec![], letters: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, ops: (from, from, from), base: vec![], solid: solid && !s.clip_text || matches!(&n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.spots.is_none()), scale });
         if let Kind::Text(x) = &n.kind {
             self.shot.facts[order].letters = vec![sides(m, x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max))];
@@ -728,10 +800,19 @@ impl Walk<'_> {
         }
         for (b, c) in &s.shadows {
             let r = own.inflate(b[3], b[3]) + Vec2::new(b[0], b[1]);
+            if s.oval.is_some() {
+                let soft = b[2] > 0.2;
+                if soft {
+                    self.shot.ops.push(Op::Blur((b[2] / 2.0) as f32, m));
+                }
+                self.shot.ops.push(Op::Draw(Shape2::Path(round(s, r, b[3])), Paint::Solid(*c), m, a));
+                (0..soft as usize).for_each(|_| self.shot.ops.push(Op::Pop));
+                continue;
+            }
             let corner = s.radius[0].of(r.width()).min(r.width().min(r.height()) / 2.0);
             self.shot.ops.push(Op::Draw(Shape2::Shadow(r, corner as f32, (b[2] / 2.0).max(0.01) as f32, false), Paint::Solid(*c), m, a));
         }
-        let outline = round(s, own, 0.0).to_path(0.1);
+        let outline = round(s, own, 0.0);
         if s.frost > 0.05 && o > 0.02 {
             self.shot.ops.push(Op::Frost(outline.clone(), (s.frost * scale * (o as f64).min(1.0)) as f32, m));
         }
@@ -742,8 +823,26 @@ impl Walk<'_> {
             for f in s.fills.iter().rev() {
                 let tinted = now.ground.filter(|_| matches!(f, Fill::Solid(_))).map(Fill::Solid);
                 let f = tinted.as_ref().unwrap_or(f);
-                self.shot.ops.push(Op::Draw(Shape2::Path(outline.clone()), paint(f, own), m, a));
+                crate::sheet::lay(f, own, s, &outline, m, a, &mut self.shot.ops);
             }
+        }
+        for (b, c) in s.wells.iter().rev() {
+            let e = |i: usize| s.border.0.max(s.edges[i].0);
+            let r = Rect::new(own.x0 + e(3), own.y0 + e(0), (own.x1 - e(1)).max(own.x0 + e(3)), (own.y1 - e(2)).max(own.y0 + e(0)));
+            let thin = -(e(0) + e(1) + e(2) + e(3)) / 4.0;
+            let hole = r.inflate(-b[3], -b[3]) + Vec2::new(b[0], b[1]);
+            let far = b[2] * 2.0 + b[0].abs() + b[1].abs() + b[3].abs() + 4.0;
+            let mut ring = r.inflate(far, far).to_path(0.1);
+            if hole.width() > 0.0 && hole.height() > 0.0 {
+                ring.extend(round(s, hole, thin - b[3]));
+            }
+            let soft = b[2] > 0.2;
+            self.shot.ops.push(Op::Clip(round(s, r, thin), m));
+            if soft {
+                self.shot.ops.push(Op::Blur((b[2] / 2.0) as f32, m));
+            }
+            self.shot.ops.push(Op::Draw(Shape2::Even(ring), Paint::Solid(*c), m, a));
+            (0..1 + soft as usize).for_each(|_| self.shot.ops.push(Op::Pop));
         }
         if s.clip {
             self.shot.ops.push(Op::Clip(outline.clone(), m));
@@ -969,7 +1068,7 @@ impl Walk<'_> {
                     let mut steps: Vec<(Pose, f64)> = vec![];
                     if x.split {
                         let mut neutral = root.style.clone();
-                        (neutral.opacity, neutral.tf, neutral.blur, neutral.cut) = (1.0, vec![], 0.0, None);
+                        (neutral.opacity, neutral.tf, neutral.own, neutral.blur, neutral.cut) = (1.0, vec![], [None; 3], 0.0, None);
                         steps.push((pose(&neutral, &root.moves, t, zone), root.style.size));
                         tint[0] = steps[0].0.color;
                     }
@@ -1006,7 +1105,7 @@ impl Walk<'_> {
                     if key.0 > 0 {
                         for f in span.style.fills.iter().filter(|_| !span.style.clip_text) {
                             let r = Rect::new(zone.x0 - span.style.size * 0.12, zone.y0 - span.style.size * 0.12, zone.x1 + span.style.size * 0.12, zone.y1 + span.style.size * 0.08);
-                            self.shot.ops.push(Op::Draw(Shape2::Path(round(&span.style, r, 0.0).to_path(0.1)), paint(f, r), m2, a * o2 as f32));
+                            crate::sheet::lay(f, r, &span.style, &round(&span.style, r, 0.0), m2, a * o2 as f32, &mut self.shot.ops);
                         }
                     }
                     let shade = |st: &Style, r: Rect, own: Tint| match st.fills.first() {
@@ -1052,7 +1151,7 @@ impl Walk<'_> {
                             rims.clear();
                         }
                         let filled = match look.fills.first().filter(|_| look.clip_text) {
-                            Some(Fill::Linear(_, s) | Fill::Stripes(_, _, s) | Fill::Radial(_, _, _, s) | Fill::Conic(_, _, _, s)) => s.iter().all(|x| x.1.components[3] > 0.99),
+                            Some(f) if !matches!(f, Fill::Solid(_)) => f.tones().iter().all(|c| c.components[3] > 0.99),
                             _ => matches!(&own_ink, Paint::Solid(c) if c.components[3] > 0.99),
                         };
                         for (p, fade) in &rims {
@@ -1073,12 +1172,13 @@ impl Walk<'_> {
                             continue;
                         }
                         let p = if hollow { Paint::Solid(edge) } else { own_ink.clone() };
+                        let ruled = look.rule.color.map_or(p.clone(), Paint::Solid);
                         if let Some(u) = g.underline {
-                            self.shot.ops.push(Op::Draw(Shape2::Path(u.to_path(0.1)), p.clone(), m2, a * g.fade));
+                            self.shot.ops.push(Op::Draw(Shape2::Path(u.to_path(0.1)), ruled.clone(), m2, a * g.fade));
                         }
                         self.shot.ops.push(Op::Draw(Shape2::Glyphs(if hollow { crate::film::Glyphs { line: wide, ..g.clone() } } else { g.clone() }), p.clone(), m2, a * g.fade));
                         if let Some(u) = g.struck {
-                            self.shot.ops.push(Op::Draw(Shape2::Path(u.to_path(0.1)), p, m2, a * g.fade));
+                            self.shot.ops.push(Op::Draw(Shape2::Path(u.to_path(0.1)), ruled, m2, a * g.fade));
                         }
                         if o2 * g.fade as f64 > 0.3 {
                             let c = m2.as_coeffs();
@@ -1131,7 +1231,7 @@ impl Walk<'_> {
         }
         if s.border.0 > 0.0 {
             let w = s.border.0;
-            let line = round(s, own.inflate(-w / 2.0, -w / 2.0), -w / 2.0).to_path(0.1);
+            let line = round(s, own.inflate(-w / 2.0, -w / 2.0), -w / 2.0);
             let line = match s.dashes {
                 1 => vello_cpu::kurbo::dash(line.iter(), 0.0, &[w * 3.0, w * 2.0]).collect(),
                 2 => vello_cpu::kurbo::dash(line.iter(), 0.0, &[0.01, w * 2.0]).collect(),
@@ -1142,7 +1242,7 @@ impl Walk<'_> {
         if s.ring.0 > 0.0 {
             let (w, _, gap) = s.ring;
             let grow = gap + w / 2.0;
-            self.shot.ops.push(Op::Draw(Shape2::Line(round(s, own.inflate(grow, grow), grow).to_path(0.1), w, false), Paint::Solid(s.ring.1), m, a));
+            self.shot.ops.push(Op::Draw(Shape2::Line(round(s, own.inflate(grow, grow), grow), w, false), Paint::Solid(s.ring.1), m, a));
         }
         if several {
             self.shot.ops.push(Op::Pop);
@@ -1178,6 +1278,18 @@ pub fn alone(film: &Film, k: usize, t: f64) -> Shot {
     let lens = lens(x, t, (w, h));
     out.lens = lens;
     Walk { scene: x, index: k, t, held: t, far: w.max(h) * 1.1, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: Affine::IDENTITY, size: (w, h) }.node(0, through(lens, 1.0, (w, h)), 1.0);
+    out.bury();
+    out
+}
+
+pub fn placed(film: &Film, t: f64, at: Affine, (w, h): (f64, f64)) -> Shot {
+    let mut out = Shot::default();
+    let size = (film.w as f64, film.h as f64);
+    let x = &film.scenes[0];
+    let lens = lens(x, t, size);
+    out.lens = lens;
+    let k = at.as_coeffs()[0];
+    Walk { scene: x, index: 0, t, held: t, far: size.0.max(size.1) * 1.1 * k, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: at, size }.node(0, at * through(lens, 1.0, size), 1.0);
     out.bury();
     out
 }
@@ -1741,9 +1853,11 @@ impl Canvas {
                 }
                 Op::Tilt(_) | Op::Frost(..) | Op::Mix(_) | Op::Fx(..) => {}
                 Op::Pop => self.cx.pop_layer(),
+                Op::Draw(_, Paint::Tiles(x), t, a) => self.tiles(x, lead * *t, *a),
                 Op::Draw(s, p, t, a) => {
                     self.cx.set_transform(lead * *t);
                     match p {
+                        Paint::Tiles(_) => {}
                         Paint::Solid(c) => self.cx.set_paint(c.multiply_alpha(*a)),
                         Paint::Shade(g, m) => {
                             self.cx.set_paint(g.clone().multiply_alpha(*a));
@@ -1829,6 +1943,18 @@ impl Canvas {
             }
         }
         open
+    }
+
+    fn tiles(&mut self, x: &crate::sheet::Tiles, t: Affine, a: f32) {
+        self.cx.set_transform(t);
+        for (r, p) in x.each() {
+            if let Paint::Shade(g, m) = p {
+                self.cx.set_paint(g.multiply_alpha(a));
+                self.cx.set_paint_transform(m);
+                self.cx.fill_path(&r.to_path(0.1));
+            }
+        }
+        self.cx.reset_paint_transform();
     }
 
     fn known(&self, ops: &[Op], end: usize, mixed: bool) -> Option<Arc<Pixmap>> {
@@ -2268,6 +2394,18 @@ mod quick {
             sum.iter_mut().zip(c.draw(&s.ops, true)).for_each(|(a, b)| *a += *b as u32);
         }
         sum.iter().map(|v| ((*v as usize + n / 2) / n) as u8).collect()
+    }
+
+    #[test]
+    fn a_pattern_of_many_tiles_is_one_drawing_step() {
+        let ops = |css: &str| {
+            let text = format!(r##"<film width="1080" height="1920" fps="30"><scene duration="1s" style="padding: 0px; {css}"></scene></film>"##);
+            shot(&crate::film::read(&text, std::path::Path::new("test.html")).unwrap().0, 0.5).ops
+        };
+        let plain = ops("background: #f4f1ea");
+        let dots = ops("background: radial-gradient(#cc3333 3px, transparent 4px), #f4f1ea; background-size: 24px 24px");
+        let tiles: Vec<usize> = dots.iter().filter_map(|o| if let Op::Draw(_, Paint::Tiles(x), ..) = o { Some(x.each().count()) } else { None }).collect();
+        assert_eq!((tiles, dots.len()), (vec![3600], plain.len() + 1));
     }
 
     #[test]

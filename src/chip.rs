@@ -25,6 +25,7 @@ pub(super) struct Job<'a> {
     pub rig: &'a Rig,
     pub bright: f32,
     pub faint: f32,
+    pub pane: Option<crate::world::window::Cast>,
     pub bands: f32,
     pub floor: Option<&'a Floor>,
     pub soil: Option<V3>,

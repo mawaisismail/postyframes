@@ -1,9 +1,9 @@
 use super::chipdata::*;
-use super::super::Ink;
+use super::super::{Ink, Tex};
 use super::*;
 use std::{
     sync::{
-        Condvar, Mutex, OnceLock,
+        Condvar, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, AtomicU64, AtomicUsize},
     },
     time::{Duration, Instant},
@@ -48,6 +48,7 @@ struct SScene {
     sizes_of_glass: [f32; 4],
     fill: [f32; 4],
     more: [u32; 8],
+    panes: [[f32; 4]; 6],
 }
 
 impl SAir {
@@ -120,6 +121,7 @@ struct Slot {
     nook: Option<Arc<Nook>>,
     near_at: usize,
     mid_at: usize,
+    worn: Vec<(usize, Weak<Tex>)>,
 }
 
 struct Chip {
@@ -523,7 +525,7 @@ impl Chip {
 
     fn slot(&self) -> Slot {
         let scene = self.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: std::mem::size_of::<SScene>() as u64, usage: Use::UNIFORM | Use::COPY_DST, mapped_at_creation: false });
-        Slot { scene, buffers: Default::default(), up: None, open: Arc::default(), shadow: None, nook: None, near_at: 0, mid_at: 0 }
+        Slot { scene, buffers: Default::default(), up: None, open: Arc::default(), shadow: None, nook: None, near_at: 0, mid_at: 0, worn: vec![] }
     }
 
     fn sheet(&self, format: Format, (w, h): (usize, usize)) -> wgpu::TextureView {
@@ -630,8 +632,8 @@ impl Drop for Lent<'_> {
 
 fn words(m: &Mat, [tex, holes, ink]: [u32; 3], live: bool) -> [u32; 16] {
     let x = m.texture.as_ref();
-    let flags = bits(&[m.blend, m.glow, m.cut.is_some(), x.is_some(), x.is_some_and(|x| x.a.is_some()), x.is_some_and(|x| matches!(x.px, Ink::Small(..))), live]);
-    [m.color[0].to_bits(), m.color[1].to_bits(), m.color[2].to_bits(), m.metal.to_bits(), m.rough.to_bits(), m.alpha.to_bits(), m.cut.unwrap_or(0.0).to_bits(), flags, tex, holes, x.map_or(1, |x| x.w), x.map_or(1, |x| x.h), ink, 0, 0, 0]
+    let flags = bits(&[m.blend, m.glow, m.cut.is_some(), x.is_some(), x.is_some_and(|x| x.a.is_some()), x.is_some_and(|x| matches!(x.px, Ink::Small(..))), live, m.screen.is_some()]);
+    [m.color[0].to_bits(), m.color[1].to_bits(), m.color[2].to_bits(), m.screen.unwrap_or(m.metal).to_bits(), m.rough.to_bits(), m.alpha.to_bits(), m.cut.unwrap_or(0.0).to_bits(), flags, tex, holes, x.map_or(1, |x| x.w), x.map_or(1, |x| x.h), ink, 0, 0, 0]
 }
 
 fn bytes(all: &mut Vec<u32>, x: &[u8]) -> u32 {
@@ -640,25 +642,41 @@ fn bytes(all: &mut Vec<u32>, x: &[u8]) -> u32 {
     at
 }
 
-fn worn(job: &Job, at: usize) -> Vec<[f32; 4]> {
-    let many = job.worn.iter().flatten().count();
-    let mut all = vec![[0.0; 4]; many * 4];
-    for (k, m) in job.worn.iter().flatten().enumerate() {
+fn quads_of(x: &Tex) -> usize {
+    match &x.px {
+        Ink::Full(px) => px.len(),
+        Ink::Small(px, tone) => px.len().div_ceil(4) + tone.as_flattened().len() / 4,
+    }
+}
+
+fn worn(job: &Job, at: usize) -> (Vec<[f32; 4]>, Vec<(usize, Arc<Tex>)>, usize) {
+    let mut head = vec![];
+    let mut next = at + job.worn.iter().flatten().count() * 4;
+    let mut all = vec![];
+    for m in job.worn.iter().flatten() {
         let (mut tex, mut ink) = (0, 0);
         if let Some(x) = &m.texture {
-            let alpha = |i: usize| x.a.as_ref().and_then(|a| a.get(i)).copied().unwrap_or(255);
-            tex = at + all.len();
-            match &x.px {
-                Ink::Full(px) => all.extend(px.iter().enumerate().map(|(i, p)| [p[0], p[1], p[2], alpha(i) as f32 / 255.0])),
-                Ink::Small(px, tone) => {
-                    all.extend(px.chunks(4).enumerate().map(|(i, c)| std::array::from_fn(|k| c.get(k).map_or(0.0, |p| f32::from_bits(u32::from_le_bytes([p[0], p[1], p[2], alpha(i * 4 + k)]))))));
-                    ink = at + all.len();
-                    all.extend_from_slice(tone.as_flattened().as_chunks::<4>().0);
-                }
+            tex = next;
+            next += quads_of(x);
+            if let Ink::Small(_, tone) = &x.px {
+                ink = next - tone.as_flattened().len() / 4;
             }
+            all.push((tex, x.clone()));
         }
-        let w = words(m, [tex as u32, 0, ink as u32], true).map(f32::from_bits);
-        all[k * 4..k * 4 + 4].copy_from_slice(w.as_chunks::<4>().0);
+        head.extend_from_slice(words(m, [tex as u32, 0, ink as u32], true).map(f32::from_bits).as_chunks::<4>().0);
+    }
+    (head, all, next)
+}
+
+fn woven(x: &Tex) -> Vec<[f32; 4]> {
+    let mut all = Vec::with_capacity(quads_of(x));
+    let alpha = |i: usize| x.a.as_ref().and_then(|a| a.get(i)).copied().unwrap_or(255);
+    match &x.px {
+        Ink::Full(px) => all.extend(px.iter().enumerate().map(|(i, p)| [p[0], p[1], p[2], alpha(i) as f32 / 255.0])),
+        Ink::Small(px, tone) => {
+            all.extend(px.chunks(4).enumerate().map(|(i, c)| std::array::from_fn(|k| c.get(k).map_or(0.0, |p| f32::from_bits(u32::from_le_bytes([p[0], p[1], p[2], alpha(i * 4 + k)]))))));
+            all.extend_from_slice(tone.as_flattened().as_chunks::<4>().0);
+        }
     }
     all
 }
@@ -863,12 +881,18 @@ fn frame(chip: &Chip, skins: &Fixed, slot: &mut Slot, world: &World, job: &Job, 
     let boxes_at = sides_at + glass.map_or(0, |g| g.sides.len());
     let pond_at = boxes_at + glass.map_or(0, |g| g.boxes.len());
     let live_at = pond_at + job.pond.map_or(0, |p| p.px.len().div_ceil(16));
-    let skin = worn(job, live_at);
-    let grown = slot.hold(chip, QUADS, (live_at + skin.len()).max(1) * 16)?;
+    let (skin, faces, end) = worn(job, live_at);
+    let grown = slot.hold(chip, QUADS, end.max(1) * 16)?;
+    let lies: Vec<(usize, Weak<Tex>)> = faces.iter().map(|(at, x)| (*at, Arc::downgrade(x))).collect();
+    let same = !grown && lies.len() == slot.worn.len() && lies.iter().zip(&slot.worn).all(|(a, b)| a.0 == b.0 && a.1.ptr_eq(&b.1));
+    let faces: Vec<(usize, Vec<[f32; 4]>)> = if same { vec![] } else { faces.iter().map(|(at, x)| (*at, woven(x))).collect() };
+    crate::world::screen::SENT.fetch_add(faces.len(), Ordering::Relaxed);
+    slot.worn = lies;
     if let Some(p) = job.pond {
         loads.push((QUADS, pond_at * 16, &p.px));
     }
     loads.push((QUADS, live_at * 16, raw(&skin)));
+    faces.iter().for_each(|(at, x)| loads.push((QUADS, at * 16, raw(x))));
     if let Some(g) = glass {
         loads.push((QUADS, kinds_at * 16, raw(&g.kinds)));
         loads.push((QUADS, sides_at * 16, raw(&g.sides)));
@@ -899,7 +923,7 @@ fn frame(chip: &Chip, skins: &Fixed, slot: &mut Slot, world: &World, job: &Job, 
         (ends[1], ends[2]) = (SAir::new(&s.0), SAir::new(&s.1));
     }
     let v = job.view;
-    let flags = [floor.is_some(), nook.is_some(), shadow.is_some(), job.air.haze.is_some(), job.air.spot.is_some(), job.sides.is_some(), job.glowing, job.beams, job.lenses, world.shadows, nook.is_some_and(|n| n.floor.is_some()), p.clears > 0, job.soil.is_some(), job.deep];
+    let flags = [floor.is_some(), nook.is_some(), shadow.is_some(), job.air.haze.is_some(), job.air.spot.is_some(), job.sides.is_some(), job.glowing, job.beams, job.lenses, world.shadows, nook.is_some_and(|n| n.floor.is_some()), p.clears > 0, job.soil.is_some(), job.deep, job.pane.is_some()];
     let mut scene = SScene {
         places: [
             (v.eye, v.f),
@@ -928,6 +952,7 @@ fn frame(chip: &Chip, skins: &Fixed, slot: &mut Slot, world: &World, job: &Job, 
         sizes_of_glass: glass.map_or([0.0; 4], |g| [g.tiny, g.small, 0.0, 0.0]),
         fill: four((job.fill, 0.0)),
         more: [pond_at, job.pond.map_or(1, |p| p.w), job.pond.map_or(1, |p| p.h), 0, 0, span, deep_at, live_at].map(|x| x as u32),
+        panes: job.pane.map_or([[0.0; 4]; 6], |p| p.packed()),
     };
     let clears = p.clears;
     scene.at[10] = room as u32;

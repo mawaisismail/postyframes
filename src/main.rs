@@ -105,6 +105,7 @@ mod tell;
 mod things;
 mod track;
 mod pulse;
+mod travel;
 mod watch;
 mod trim;
 mod zones;
@@ -119,6 +120,10 @@ mod model;
 mod objects;
 mod wish;
 mod known;
+mod sheet;
+mod short;
+mod calc;
+mod sides;
 mod silent;
 mod why;
 mod world;
@@ -354,7 +359,7 @@ fn args() -> Result<Args, String> {
             "--no-music" => a.tune = false,
             "--at" => {
                 let v = it.pop_front().ok_or("--at needs a time in seconds")?;
-                a.at = v.split(',').map(|t| t.trim().trim_end_matches('s').parse().map_err(|_| format!("\"{t}\" is not a time"))).collect::<Result<_, _>>()?;
+                a.at = v.split(',').map(moment).collect::<Result<_, _>>()?;
             }
             "--size" => {
                 let v = it.pop_front().ok_or("--size needs a size, like --size 1080x1080")?;
@@ -855,7 +860,7 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
     let why = world::chip::why();
     let way = match d.chip {
         Some(true) => ", 3D by the graphics chip".to_string(),
-        Some(false) if !why.is_empty() && world::chip::fault().is_none() => format!(", 3D by the processor: {why}"),
+        Some(false) if !why.is_empty() => format!(", 3D by the processor: {}{why}", if world::chip::fault().is_some() { "the chip stopped, " } else { "" }),
         Some(false) => ", 3D by the processor".into(),
         None => String::new(),
     };
@@ -865,17 +870,22 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
     }
     let after = past::checked(film, Path::new(file), a.size, "render", None, Some(out));
     println!("{out}  {:.1}s of film in {:.2}s. Made {} of {} pieces, drew {} of {} frames{way}", film.dur, start.elapsed().as_secs_f64(), d.made, d.pieces, d.drawn, d.frames);
+    if let Some(w) = if out.ends_with(".gif") { None } else { hear::kept(film) } {
+        println!("Sound: {w}");
+    }
     owed(film);
     beside(film, out).iter().for_each(|n| println!("{n}"));
     after.notes.iter().for_each(|n| println!("{n}"));
     if std::env::var("PF_TIMES").is_ok() {
         println!("Times: {}", d.times);
+        world::screen::times().iter().for_each(|n| println!("{n}"));
     }
     let idle: Vec<&Problem> = film.notes.iter().filter(|p| p.code == "no-effect").collect();
     idle.iter().take(5).for_each(|p| println!("warning no-effect [{}] {}", p.place, p.text));
     if idle.len() > 5 {
         println!("And {} more like this. Run: postyframes check {file}", idle.len() - 5);
     }
+    film.notes.iter().filter(|p| p.code == "no-sign").take(3).for_each(|p| println!("error no-sign [{}] {}", p.place, p.text));
     if errors > 0 {
         println!("This film has {errors} error{}. Run: postyframes check {file}", if errors == 1 { "" } else { "s" });
     }
@@ -952,7 +962,7 @@ fn look(a: &Args) -> Result<bool, String> {
         }
         let many = a.files.len() > 1;
         let most = if !many { 12 } else if film.w == film.h { 6 } else { 8 };
-        let own: Vec<f64> = a.at.iter().copied().filter(|t| *t < film.dur).collect();
+        let own: Vec<f64> = a.at.iter().map(|t| film.at(*t)).filter(|t| *t < film.dur).collect();
         beat::now(format!("measuring {f}"));
         let seen = see::facts(&film, most, &own)?;
         if many {
@@ -1016,6 +1026,16 @@ fn look(a: &Args) -> Result<bool, String> {
         println!("Making more films? Write them all first, then look at them together. That is much faster");
     }
     Ok(fine)
+}
+
+fn moment(t: &str) -> Result<f64, String> {
+    let t = t.trim();
+    let bad = || format!("\"{t}\" is not a time. Write seconds, like --at 2.5, --at 500ms or --at end for the last picture");
+    if t == "end" {
+        return Ok(f64::INFINITY);
+    }
+    let (n, k) = t.strip_suffix("ms").map_or((t.trim_end_matches('s'), 1.0), |n| (n, 1000.0));
+    n.trim().parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| n / k).ok_or_else(bad)
 }
 
 fn way(a: &Args) -> stale::Way {
@@ -1213,8 +1233,12 @@ fn run() -> Result<bool, String> {
                 if !found.is_empty() && more.is_some() {
                     println!("Built in, plain smooth shapes with colours and joints to set:");
                 }
+                let screens = found.iter().any(|s| s.screen.is_some());
                 for s in found {
-                    println!("{}\n  {}", s.tag(s.name), s.note);
+                    println!("{}\n  {} Front {}.", s.tag(s.name), s.note, s.front);
+                }
+                if screens {
+                    println!("On the screen of the {}: screen=\"app.mp4\" or screen=\"app.png\" instead of the sample app, or your own HTML in a <skin> inside the <thing>. It fills the screen from the middle (screen-fit=\"contain\" keeps all of it) and shines by itself. For a video: screen-start (when it runs), screen-skip, screen-loop, screen-volume (silent without it). screen-glare=\"0.3\" adds a reflection. The plain words loop, volume and sound mean the thing itself. HTML has 390 x 838 px on the phone and 1280 x 780 on the laptop. What moves in it moves on the screen: animations, formulas in an <svg>, a <story> with tap, type and mark. Ready to copy, an app that is tapped and scrolls:\n{}", things::with_screens(), things::APP);
                 }
                 more.iter().for_each(|m| print!("{m}"));
                 return Ok(true);
@@ -1272,7 +1296,7 @@ fn run() -> Result<bool, String> {
     if command == "part-here" {
         return farm::here(&std::env::args().nth(2).unwrap_or_default(), &std::env::args().nth(3).unwrap_or_default());
     }
-    let a = args()?;
+    let mut a = args()?;
     a.files.iter().chain(&a.data).chain(&a.languages).for_each(|f| film::ours(Path::new(f)));
     if !a.json && matches!(command.as_str(), "check" | "look" | "brief") {
         fit::begin(if command == "look" { fit::FAILS - fit::TAIL } else { fit::FAILS }, if command == "brief" { 1 } else { a.files.len() });
@@ -1373,18 +1397,18 @@ fn run() -> Result<bool, String> {
         }
         let changes: Vec<&str> = film::CHANGES.split([',', ' ']).filter(|w| !w.is_empty() && *w != "or").collect();
         let schema = json!({
-            "film": {"width": "even, 64 to 4096", "height": "same", "fps": "10 to 120 (30)", "feel": style::FEELS, "lang": "voice: en fr de es it pt nl", "sound": "auto: an effect for each entrance", "alive": "yes", "contains": ["style", "scene", "note", "source"]},
-            "scene": {"id": "name", "duration": "2.5s, voice, video or story", "enter": "<change> <seconds>, like fade 0.5s", "changes": changes, "camera": "1 to 2: push in", "contains": "HTML elements, svg, parts, camera, voice"},
+            "film": {"width": "even, 64 to 4096", "height": "same", "fps": "10 to 120 (30)", "feel": style::FEELS, "lang": "voice: en fr de es it pt nl", "sound": "auto: at each entrance", "loud": "yes", "alive": "yes", "contains": ["style", "scene", "note", "source"]},
+            "scene": {"id": "name", "duration": "2.5s, voice, video or story", "enter": "fade 0.5s, one of changes", "changes": changes, "camera": "1 to 2: push in", "contains": "HTML elements, svg, parts, camera, voice"},
             "media": {"video": "src start skip until volume; cut by words: keep drop pauses punch", "audio": "src volume loop skip under", "captions": "src look fix", "use": "guide sound"},
-            "element": {"at": "when it appears: 1.2s, spoken words, or a cause: #lid starts|lands|ends|leaves + 0.3s, #a meets #b", "until": "when it leaves, same", "join": "#cup: goes on from it at its speed", "motion": ["crumble", "fall", "stamp", "settle", "unfold", "hinge", "roll", "gather", "scatter"], "fit": "largest in 1 to 8 lines", "split": ["words", "letters", "voice"], "stagger": "seconds between", "count-from": "number", "style": "CSS, with animation: <name> <seconds> <easing> <delay>"},
+            "element": {"at": "it appears: 1.2s, spoken words or a cause: #lid starts|lands|ends|leaves + 0.3s, #a meets #b", "until": "it leaves, same", "join": "#cup: goes on at its speed", "motion": ["crumble", "fall", "stamp", "settle", "unfold", "hinge", "roll", "gather", "scatter"], "fit": "largest in 1 to 8 lines", "split": ["words", "letters", "voice"], "stagger": "seconds", "count-from": "number", "style": "CSS, with animation: <name> <seconds> <easing> <delay>"},
             "expect": {"use": "<expect what=\"#lid\" touches=\"#jar\"/>: check answers", "kinds": expect::KINDS},
-            "story": "one event a line, timed for you: <story>add #a; type #a; click #b; #b becomes #c; mark #c on; remove #a; count #n; look #c; read #c; #c becomes the next scene</story>",
+            "story": "one event a line, timed: <story>add #a; type #a; click #b; #b becomes #c; mark #c on; remove #a; count #n; look #c; read #c; #c becomes the next scene</story>",
             "animations": css::BUILT_IN_NAMES,
             "easings": ["linear", "ease", "ease-in", "ease-out", "ease-in-out", "soft", "snap", "spring", "bounce", "elastic", "overshoot", "anticipate", "cubic-bezier(a, b, c, d)"],
             "animated": style::ANIMATED,
-            "svg": {"shapes": ["path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "curve", "text", "g", "use"], "defs": ["linearGradient", "radialGradient", "clipPath"], "formulas": "from t (seconds), like r=\"{40 + 10 * sin(t * 3)}\"", "morph": "d=\"…\" morph=\"… | …\" each=\"1.5s\" turns one path into the next"},
+            "svg": {"shapes": ["path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "curve", "text", "g", "use"], "defs": ["linearGradient", "radialGradient", "clipPath"], "formulas": "of t, seconds: r=\"{40 + 9*sin(t*3)}\"", "morph": "d=\"…\" morph=\"… | …\" each=\"1.5s\": path into path"},
             "mark": "point at words: schema mark",
-            "world": "3D: <world light=\"day\"><set name=\"meadow\"/><thing name=\"tent\" id=\"tent\"/><shot on=\"tent\" angle=\"{20 - t*4}\" clear=\"top 30%\"/></world>. First read postyframes schema 3d (schema tool: part 3d)", "script": "<script>emit(html)</script>; <draw js=\"f\"/> in <svg> draws f(t, frame) every frame; d3, gsap: guide js", "parts": parts::NAMES, "things": {"use": "<thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"main second light dark\"/> in an <svg>; x, y: its middle", "count": things::all().len(), "find": "postyframes things <word>"},
+            "world": "3D: <world light=\"day\"><set name=\"meadow\"/><thing name=\"tent\" id=\"tent\"/><shot on=\"tent\"/></world>. First read postyframes schema 3d (schema tool: part 3d)", "script": "<script>emit(html)</script>; <draw js=\"f\"/> in <svg> draws f(t, frame); d3, gsap: guide js", "parts": parts::NAMES, "things": {"use": "<thing name=\"pot\" x y size=\"600\" colors=\"main second light dark\"/> in <svg>; x, y: its middle", "count": things::all().len(), "find": "postyframes things <word>"},
             "more": {"parts": "postyframes parts", "scenes": "postyframes scene", "examples": "postyframes style", "sound": "postyframes hear film.html", "rules": "postyframes guide", "source, languages": "postyframes guide data"}
         });
         println!("{schema}");
@@ -1671,6 +1695,7 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     let Some(film) = open(file, a.json, a.size)? else { return Ok(false) };
+    a.at.iter_mut().for_each(|t| *t = film.at(*t));
     let ms = || start.elapsed().as_secs_f64() * 1000.0;
     for t in &a.at {
         if !(0.0..=film.dur).contains(t) {
@@ -1797,7 +1822,7 @@ fn run() -> Result<bool, String> {
                 if !film.cues.is_empty() {
                     let cache = home.join(".postyframes");
                     std::fs::create_dir_all(&cache).map_err(|e| format!("can't make {}: {e}", cache.display()))?;
-                    let track = sound::track(&film.cues, film.dur, &cache)?;
+                    let track = sound::track(&film.cues, film.loud, film.dur, &cache)?;
                     std::fs::copy(&track, dir.join("sound.m4a")).map_err(|e| format!("can't copy the sound: {e}"))?;
                 }
                 let px = render::over_grey(draw::Canvas::new(&film).average(&film, (film.dur * 0.6).min(film.dur - 0.01), 1, 0.0));
@@ -1843,11 +1868,11 @@ fn run() -> Result<bool, String> {
                 let seen = see::facts(&film, if a.big { 24 } else { 12 }, &a.at)?;
                 if a.json {
                     let (floats, inside) = clear::resting(&film);
-                    println!("{}", json!({"moments": seen.times, "facts": seen.text, "nearer": clear::nearer(&film), "floats": floats, "inside": inside, "twice": clear::twice(&film), "causes": cause::tell(&film)}));
+                    println!("{}", json!({"moments": seen.times, "facts": seen.text, "nearer": clear::nearer(&film), "floats": floats, "inside": inside, "twice": clear::twice(&film), "screens": clear::screens(&film).into_iter().map(|s| s.1.text).collect::<Vec<_>>(), "causes": cause::tell(&film)}));
                 } else {
                     let (floats, inside) = clear::resting(&film);
                     let list = |title: &str, all: Vec<String>| if all.is_empty() { String::new() } else { format!("\n{title}:\n{}\n", all.join("\n")) };
-                    let near = list("Nearer the camera than what the shot is about", clear::nearer(&film)) + &list("Stands still and touches nothing", floats) + &list("One inside the other", inside) + &list("Sized twice", clear::twice(&film));
+                    let near = list("Nearer the camera than what the shot is about", clear::nearer(&film)) + &list("Stands still and touches nothing", floats) + &list("One inside the other", inside) + &list("Sized twice", clear::twice(&film)) + &list("On a screen", clear::screens(&film).into_iter().map(|s| s.1.text).collect());
                     print!("{}{near}{}", seen.text, cause::tell(&film));
                 }
                 return Ok(true);
@@ -2073,9 +2098,13 @@ mod tests {
     #[test]
     fn a_draft_with_causes_asks_the_physics_only_a_few_times() {
         let brief = "# Brief\nEach film is a real 3D scene.\n\n## 1. Parcelo (moving boxes)\n- **Shape:** Tall (1080x1920). **Length:** 10 seconds.\n- **On-screen words, in order:** \"Pack less stress\" / \"We carry it all\" / \"Parcelo\"\n- **Mood:** Friendly, cheerful\n- **Colours:** Cardboard (#C99A62), teal (#1F8A8C), cream (#FFF6E6), coral (#F2705B)\n- **What is seen and moves:** An open cardboard box stands on the floor. A lamp, a ball, a stack of books and a small chair hop into it one by one. The flaps fold shut and a strip of tape runs across. More closed boxes stack up around it, and the camera pulls back to show the neat stack for the close.\n";
+        let d = std::env::temp_dir().join(format!("pf-count-{}-{}", std::process::id(), std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()));
+        std::fs::create_dir_all(&d).unwrap();
         crate::physics::WORK.set((0, 0.0));
-        let made = crate::drafted(brief, Some(1), std::path::Path::new("count-test.html")).unwrap_or_else(|m| panic!("{m}"));
+        let made = crate::drafted(brief, Some(1), &d.join("count-test.html"));
         let (runs, seconds) = crate::physics::WORK.with_borrow(|w| *w);
+        let _ = std::fs::remove_dir_all(&d);
+        let made = made.unwrap_or_else(|m| panic!("{m}"));
         assert!(made.film.contains(" ends + "), "{}", made.film);
         assert!(runs > 0 && runs <= 60 && seconds < 600.0, "the physics ran {runs} times over {seconds:.0} s of falling");
     }

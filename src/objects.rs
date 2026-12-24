@@ -212,7 +212,9 @@ impl Object {
         if let Some(k) = self.kilos {
             out += &format!(", {} kg", number(k));
         }
-        if self.turn.is_none() {
+        if self.turn.is_some() {
+            out += ". Front +z";
+        } else {
             out += if self.real() { ". Front not known, name not checked against a picture: look, then set turn" } else { ". Front not known: look, then set turn" };
         }
         if !self.clips.is_empty() {
@@ -408,9 +410,6 @@ pub fn fetch(asked: &[String], out: Option<&str>) -> Result<String, String> {
 pub fn thing(name: &str, attrs: &str) -> Option<String> {
     let o = exact(name)?;
     let mut kept = attrs.replacen(&format!("name=\"{name}\""), "", 1).replacen(&format!("name='{name}'"), "", 1);
-    if let Some(c) = value(attrs, "colors") {
-        kept = kept.replacen(&format!("colors=\"{c}\""), "", 1);
-    }
     let play = value(attrs, "play");
     if let Some(list) = play {
         let named: Vec<String> = list.split(',').map(|p| p.trim()).map(|p| { let (w, at) = p.rsplit_once(' ').filter(|x| x.1.starts_with(|c: char| c.is_ascii_digit())).map_or((p, String::new()), |x| (x.0, format!(" {}", x.1))); o.clip(w).map_or(p.to_string(), |c| format!("{c}{at}")) }).collect();
@@ -418,12 +417,15 @@ pub fn thing(name: &str, attrs: &str) -> Option<String> {
     } else if let Some(c) = o.rest() {
         kept += &format!(" play=\"{c}\"");
     }
-    if ["falls", "lands", "push", "hang", "tips", "solid"].iter().any(|k| attrs.split_whitespace().any(|w| w == *k || w.starts_with(&format!("{k}=")))) {
+    if ["falls", "lands", "push", "hang", "tips", "solid"].iter().any(|k| value(attrs, k).is_some() || crate::things::bare(attrs, k)) {
         for (k, v) in [("mass", o.mass), ("grip", o.grip), ("bounce", o.bounce)] {
             if let Some(v) = v.filter(|_| value(attrs, k).is_none()) {
                 kept += &format!(" {k}=\"{v}\"");
             }
         }
+    }
+    if value(attrs, "path").is_some() {
+        kept = format!("data-front=\"{}\" {}", if o.turn.is_some() { "+z" } else { "?" }, kept.trim_start());
     }
     Some(format!("<model src=\"object:{name}\" {}></model>", kept.trim().trim_end_matches('/')))
 }

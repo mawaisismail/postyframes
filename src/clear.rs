@@ -376,6 +376,17 @@ pub fn nearer(film: &Film) -> Vec<String> {
 
 const MOST: usize = 8;
 
+pub fn screens(film: &Film) -> Vec<(usize, crate::world::screen::Seen)> {
+    let mut out = vec![];
+    for (i, s) in film.scenes.iter().enumerate() {
+        for n in &s.nodes {
+            let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
+            out.extend(spots.world.get().as_ref().as_ref().map_or(vec![], |w| w.screens(s.dur, n.rect.width(), n.rect.height())).into_iter().map(|x| (i, x)));
+        }
+    }
+    out
+}
+
 pub fn twice(film: &Film) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for n in film.scenes.iter().flat_map(|s| &s.nodes) {

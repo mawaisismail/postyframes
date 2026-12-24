@@ -1,5 +1,7 @@
 use crate::outline;
 use crate::formula::{self, Expr, Names, Now};
+use crate::travel::Ride;
+pub use way::Cure;
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 
@@ -17,6 +19,7 @@ mod glass;
 #[path = "wide.rs"]
 mod wide;
 mod track;
+mod way;
 
 fn add(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
@@ -159,6 +162,24 @@ impl Tex {
         let b = self.level(uv, low + 1);
         [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * part)
     }
+    fn sharp(&self, uv: [f32; 2], l: &Lit, n: V3, view: V3, px: f32) -> V3 {
+        let (e1, e2) = (sub(l.p[1], l.p[0]), sub(l.p[2], l.p[0]));
+        let g = cross(e1, e2);
+        let area = dot(g, g).max(1e-20);
+        let facing = dot(n, view).abs().max(0.12);
+        let lean = sub(view, mul(n, dot(n, view)));
+        let way = mul(lean, px * (1.0 / facing - 1.0) / dot(lean, lean).sqrt().max(1e-6));
+        let (s, t) = (dot(cross(way, e2), g) / area, dot(cross(e1, way), g) / area);
+        let step = [0, 1].map(|c| (l.uv[1][c] - l.uv[0][c]) * s + (l.uv[2][c] - l.uv[0][c]) * t);
+        let many = (1.0 / facing - 0.05).ceil().clamp(1.0, 8.0);
+        let wide = self.wide(l) * px;
+        let mut sum = [0.0; 3];
+        for i in 0..many as usize {
+            let k = (i as f32 + 0.5) / many - 0.5;
+            sum = add(sum, self.seen([0, 1].map(|c| (uv[c] + step[c] * k).clamp(0.0, 0.99999)), wide));
+        }
+        mul(sum, 1.0 / many)
+    }
     fn spot(&self, uv: [f32; 2]) -> usize {
         let u = uv[0].rem_euclid(1.0);
         let v = uv[1].rem_euclid(1.0);
@@ -182,9 +203,22 @@ pub struct Mat {
     pub cut: Option<f32>,
     pub blend: bool,
     pub glow: bool,
+    pub screen: Option<f32>,
+}
+
+impl Mat {
+    fn lift(&self) -> f32 {
+        if self.screen.is_some() { 1.0 } else { 1.15 }
+    }
+
+    fn halo(&self) -> f32 {
+        if self.screen.is_some() { 0.2 } else if self.texture.is_some() { 0.3 } else { 1.0 }
+    }
 }
 
 pub struct Live {
+    kept: screen::Kept,
+    sheet: Option<screen::Sheet>,
     film: crate::film::Film,
     pub runs: Vec<(f64, f64)>,
 }
@@ -202,7 +236,7 @@ impl Live {
                 _ => runs.push((a, b)),
             }
         }
-        Live { film, runs }
+        Live { film, runs, sheet: None, kept: Default::default() }
     }
 }
 
@@ -219,7 +253,10 @@ fn misty(a: &[u8]) -> bool {
 }
 
 fn painted(f: &crate::film::Film, t: f64) -> Tex {
-    let shot = crate::draw::shot(f, t.clamp(0.0, (f.dur - 0.001).max(0.0)));
+    drawn(f, &crate::draw::shot(f, t.clamp(0.0, (f.dur - 0.001).max(0.0))))
+}
+
+fn drawn(f: &crate::film::Film, shot: &crate::draw::Shot) -> Tex {
     let mut cv = crate::draw::Canvas::new(f);
     let raw = cv.draw(&shot.ops, true);
     let un = |i: usize| {
@@ -543,7 +580,7 @@ impl Surface {
 
 impl Mat {
     pub fn plain(color: V3) -> Mat {
-        Mat { color, texture: None, metal: 0.0, rough: 0.6, alpha: 1.0, cut: None, blend: false, glow: false }
+        Mat { color, texture: None, metal: 0.0, rough: 0.6, alpha: 1.0, cut: None, blend: false, glow: false, screen: None }
     }
 }
 
@@ -562,6 +599,8 @@ enum Num {
     Still(f32),
     Live(Expr),
     Path(std::sync::Arc<crate::physics::Path>, usize),
+    Way(std::sync::Arc<Ride>, usize, f64),
+    Gone(std::sync::Arc<Ride>, Expr),
 }
 
 impl Num {
@@ -570,12 +609,139 @@ impl Num {
             Num::Still(v) => *v,
             Num::Live(e) => e.at(&Now { t, u: 0.0, slots: &[] }) as f32,
             Num::Path(p, k) => fall::along(p, *k, t),
+            Num::Way(r, 5, by) => (r.along(5, t) * by) as f32,
+            Num::Way(r, k, more) => (r.along(*k, t) + more) as f32,
+            Num::Gone(r, e) => e.at(&Now { t, u: 0.0, slots: &[r.along(4, t)] }) as f32,
         }
     }
 }
 
 thread_local! {
     static LETS: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static RIDE: std::cell::RefCell<Option<std::sync::Arc<Ride>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn live(f: &str) -> Result<Num, String> {
+    let f = LETS.with_borrow(|l| spell(f, l));
+    if !f.to_ascii_lowercase().contains("travelled") {
+        return formula::read(&f, &Names::new(), false).map(Num::Live);
+    }
+    let ride = RIDE.with_borrow(|r| r.clone()).ok_or("travelled is how far a thing with a path has gone. It works in that thing and in what is inside it")?;
+    formula::read(&f, &Names::from([("travelled".to_string(), formula::Name::Slot(0))]), false).map(|e| Num::Gone(ride, e))
+}
+
+fn stands(e: scraper::ElementRef) -> Result<Vec<[V3; 3]>, String> {
+    std::iter::once(e).chain(e.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).map(|x| {
+        let v = x.value();
+        if v.attr("path").is_some() && !line_shape(v.attr("shape")) {
+            return Err("moves on a path itself, so it has no fixed place".to_string());
+        }
+        let get = |k: &str, d: &str, f: f32| nums(v.attr(k).unwrap_or(d), 3, f).map(|n| [0, 1, 2].map(|i| n[i].at(0.0)));
+        Ok([get("pos", "0 0 0", 0.0)?, get("turn", "0 0 0", 0.0)?, get("scale", "1", 1.0)?])
+    }).collect()
+}
+
+fn line_shape(shape: Option<&str>) -> bool {
+    matches!(shape, Some("pipe" | "rope" | "chain"))
+}
+
+fn whereabouts(c: scraper::ElementRef, word: &str) -> Result<Vec<[f64; 3]>, String> {
+    if word == "here" {
+        let own = nums(c.value().attr("pos").unwrap_or("0 0 0"), 3, 0.0)?;
+        return Ok(vec![[0, 1, 2].map(|i| own[i].at(0.0) as f64)]);
+    }
+    let Some(world) = c.ancestors().filter_map(scraper::ElementRef::wrap).find(|a| a.value().name() == "world") else { return Ok(vec![]) };
+    let id = &word[1..];
+    let named = || world.descendants().filter_map(scraper::ElementRef::wrap).filter(|e| e.value().id().is_some() && matches!(e.value().name(), "group" | "mesh" | "model" | "text" | "flame" | "particles" | "light"));
+    let Some(e) = named().find(|e| e.value().id() == Some(id)) else {
+        let known: Vec<String> = named().filter_map(|e| e.value().id()).filter(|i| c.value().id() != Some(i)).map(|i| format!("#{i}")).collect();
+        let near = crate::known::closest(word, &known.iter().map(String::as_str).collect::<Vec<_>>()).map(str::to_string);
+        return Err(match near {
+            Some(n) => format!("is not a thing in this world. The nearest name is {n}"),
+            None if known.is_empty() => "is not a thing in this world: nothing here has an id".to_string(),
+            None => format!("is not a thing in this world. Known: {}", known.into_iter().take(8).collect::<Vec<_>>().join(", ")),
+        });
+    };
+    let v = e.value();
+    let points: Vec<V3> = if v.name() == "mesh" && line_shape(v.attr("shape")) {
+        let spec = v.attr("path").unwrap_or("");
+        if v.attr("shape") == Some("pipe") { through(spec, v.attr("sharp").is_some())?.0 } else { knots(spec)? }
+    } else {
+        vec![[0.0; 3]]
+    };
+    let up = stands(e)?;
+    let mut down = c.parent().and_then(scraper::ElementRef::wrap).filter(|p| p.value().name() == "group").map_or(Ok(vec![]), stands).map_err(|m| format!("can't be used here: the group around this thing {m}"))?;
+    down.reverse();
+    Ok(points.into_iter().map(|p| {
+        let there = up.iter().fold(p, |p, [pos, turn, size]| add(turned([0, 1, 2].map(|i| p[i] * size[i]), *turn), *pos));
+        down.iter().fold(there, |p, [pos, turn, size]| {
+            let q = sub(p, *pos);
+            [0, 1, 2].map(|i| {
+                let mut one = [0.0; 3];
+                one[i] = 1.0;
+                dot(q, turned(one, *turn)) / if size[i].abs() < 1e-6 { 1.0 } else { size[i] }
+            })
+        }).map(f64::from)
+    }).collect())
+}
+
+fn riding(c: scraper::ElementRef, long: f64) -> Result<Option<std::sync::Arc<Ride>>, String> {
+    let v = c.value();
+    if v.attr("path").is_none() || matches!(v.name(), "light" | "shot") || v.name() == "mesh" && line_shape(v.attr("shape")) {
+        return Ok(None);
+    }
+    let name = v.id().map_or(format!("<{}>", v.name()), |i| format!("#{i}"));
+    let g = |k: &str| v.attr(k);
+    if g("pos").is_some() && !g("path").is_some_and(|p| p.split([',', ' ']).any(|w| w == "here")) {
+        return Err(format!("{name} has pos and path: only one can place it. Leave pos out, or start the path with it: path=\"here, …\""));
+    }
+    let ask = crate::travel::read(&g, &|w| whereabouts(c, w)).map_err(|m| format!("{name} {m}"))?;
+    let world = c.ancestors().filter_map(scraper::ElementRef::wrap).find(|a| a.value().name() == "world");
+    let pull = world.and_then(|w| w.value().attr("gravity")).and_then(|v| crate::physics::pull(Some(v.into())).ok()).unwrap_or(9.81);
+    let unsure = g("data-front") == Some("?") && g("turn").is_some_and(|t| t.trim().is_empty());
+    ask.map(|a| crate::travel::ride(a, name.clone(), long).map(|mut r| {
+        r.unsure = unsure;
+        r.pull = pull;
+        std::sync::Arc::new(r)
+    }).map_err(|m| format!("{name} {m}"))).transpose()
+}
+
+fn flight(c: scraper::ElementRef, aims: &[scraper::ElementRef], long: f64, (at, over): (f64, Option<f64>)) -> Result<Option<std::sync::Arc<Ride>>, String> {
+    let v = c.value();
+    let Some(path) = v.attr("path") else { return Ok(None) };
+    if v.attr("move").is_some() {
+        return Err("<shot> has move and path: only one can lead the camera. Leave move out, and the camera flies along the path and looks at on".into());
+    }
+    let starts = aims.iter().filter_map(|a| a.value().attr("at")).filter_map(|t| t.trim().trim_end_matches('s').parse::<f64>().ok());
+    let next = starts.filter(|t| *t > at + 1e-6).fold(long, f64::min);
+    let (at, time) = (at.to_string(), over.filter(|o| *o > 0.0).unwrap_or(next - at).max(0.1).to_string());
+    let g = |k: &str| match k {
+        "path" => Some(path),
+        "at" => Some(at.as_str()),
+        "time" => Some(time.as_str()),
+        _ => None,
+    };
+    let find = |w: &str| if w == "here" { Err("has no meaning for a camera. Write its place, like 0 1.6 6".to_string()) } else { whereabouts(c, w) };
+    let ask = crate::travel::read(&g, &find).map_err(|m| format!("<shot> {m}"))?;
+    ask.map(|a| crate::travel::ride(a, "the camera".into(), long).map(std::sync::Arc::new).map_err(|m| format!("<shot> {m}"))).transpose()
+}
+
+fn borne(ride: &std::sync::Arc<Ride>) -> Vec<Num> {
+    (0..3).map(|k| Num::Way(ride.clone(), k, 0.0)).collect()
+}
+
+fn faced(ride: &std::sync::Arc<Ride>, e: scraper::ElementRef) -> Option<Vec<Num>> {
+    let v = e.value();
+    let front = v.attr("data-front").filter(|f| *f != "?").unwrap_or("+x");
+    let more = match front {
+        "+z" => 90.0,
+        "-x" => 180.0,
+        "-z" => -90.0,
+        _ => 0.0,
+    };
+    let lean = v.attr("lean").map_or(0.0, |l| if l.trim().is_empty() { 1.0 } else { l.trim().parse::<f64>().unwrap_or(0.0).clamp(-3.0, 3.0) });
+    let roll = |axis: char| if lean != 0.0 && front.ends_with(axis) { Num::Way(ride.clone(), 5, if front.starts_with('-') { lean } else { -lean }) } else { Num::Still(0.0) };
+    v.attr("turn").filter(|v| v.trim().is_empty()).map(|_| vec![roll('x'), Num::Way(ride.clone(), 3, more), roll('z')])
 }
 
 fn spell(f: &str, lets: &[(String, String)]) -> String {
@@ -631,7 +797,7 @@ fn nums(v: &str, want: usize, fill: f32) -> Result<Vec<Num>, String> {
     let mut out = parts
         .iter()
         .map(|p| match p.trim().strip_prefix('{').and_then(|x| x.strip_suffix('}')) {
-            Some(f) => formula::read(&LETS.with_borrow(|l| spell(f, l)), &Names::new(), false).map(Num::Live),
+            Some(f) => live(f),
             None => p.trim().parse::<f32>().map(Num::Still).map_err(|_| format!("\"{p}\" is not a number or a {{formula}}")),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -706,6 +872,7 @@ struct Shot {
     push: f32,
     still: bool,
     path: Option<Course>,
+    fly: Option<std::sync::Arc<Ride>>,
     over: Option<f64>,
     by: f32,
     drift: Option<f32>,
@@ -1526,6 +1693,7 @@ fn woven(line: &[V3], cols: usize) -> Mesh {
 
 struct Thing {
     live: Option<Live>,
+    shows: Option<screen::Shows>,
     grain: Option<grain::Grain>,
     mesh: Mesh,
     outer: Option<Mesh>,
@@ -1647,11 +1815,11 @@ fn seam(l: &Lit, k: [f32; 3], bevel: bool) -> f32 {
 impl Thing {
     fn worn(&self, live: &Live, t: f64) -> Mat {
         let mut m = self.mesh.mats[0].clone();
-        let tex = painted(&live.film, t);
-        if tex.a.is_some() && m.cut.is_none() && !m.blend {
+        let tex = live.seen(t);
+        if m.screen.is_none() && tex.a.is_some() && m.cut.is_none() && !m.blend {
             m.cut = Some(0.5);
         }
-        m.texture = Some(std::sync::Arc::new(tex));
+        m.texture = Some(tex);
         m
     }
 }
@@ -1689,9 +1857,11 @@ pub struct World {
     pub told: crate::physics::Told,
     joins: Vec<carry::Join>,
     carry: carry::Kept,
+    window: Option<window::Window>,
     morphs: Vec<morph::Morph>,
     coats: Vec<morph::Coat>,
     heirs: Vec<(usize, usize)>,
+    rides: Vec<std::sync::Arc<Ride>>,
     written: usize,
 }
 
@@ -1700,6 +1870,8 @@ pub mod carry;
 pub mod rest;
 mod lens;
 mod liquid;
+pub(crate) mod window;
+pub(crate) mod screen;
 pub mod morph;
 
 #[derive(Clone, Copy)]
@@ -1940,7 +2112,7 @@ fn shown(e: scraper::ElementRef) -> Option<(f64, f64)> {
     }
 }
 
-fn gather<'a>(e: scraper::ElementRef<'a>, inside: &[usize], groups: &mut Vec<Group>, out: &mut Vec<(scraper::ElementRef<'a>, Vec<usize>)>) -> Result<(), String> {
+fn gather<'a>(e: scraper::ElementRef<'a>, inside: &[usize], long: f64, rides: &mut Vec<(usize, std::sync::Arc<Ride>)>, groups: &mut Vec<Group>, out: &mut Vec<(scraper::ElementRef<'a>, Vec<usize>)>) -> Result<(), String> {
     for c in e.children().filter_map(scraper::ElementRef::wrap) {
         if c.value().name() == "let" {
             continue;
@@ -1949,12 +2121,19 @@ fn gather<'a>(e: scraper::ElementRef<'a>, inside: &[usize], groups: &mut Vec<Gro
             out.push((c, inside.to_vec()));
             continue;
         }
+        let outer = RIDE.with_borrow(|r| r.clone());
+        let ride = riding(c, long)?;
+        if let Some(r) = &ride {
+            rides.push((groups.len(), r.clone()));
+            RIDE.set(Some(r.clone()));
+        }
         let get = |k: &str, d: &str, want: usize, f: f32| nums(c.value().attr(k).unwrap_or(d), want, f).map_err(|m| format!("<group> {k}: {m}"));
-        let loud = c.value().attr("sound").filter(|_| crate::physics::WORDS.iter().all(|k| c.value().attr(k).is_none())).map(|v| (crate::sound::both(v, c.value().attr("volume")).0, crate::cues::hint(&|k| c.value().attr(k).map(str::to_string)), c.value().attr("id").map_or("<group>".into(), |i| format!("#{i}"))));
-        groups.push(Group { loud, id: c.value().attr("id").map(str::to_string), pos: get("pos", "0 0 0", 3, 0.0)?, turn: get("turn", "0 0 0", 3, 0.0)?, scale: get("scale", "1", 3, 1.0)?, fade: get("opacity", "1", 1, 1.0)?.remove(0), show: shown(c), float: c.value().attr("float").is_some(), scenery: c.value().attr("scenery").is_some(), far: c.value().attr("shadow") == Some("off"), ask: fall::ask(c)? });
+        let loud = c.value().attr("sound").filter(|_| crate::physics::WORDS.iter().all(|k| c.value().attr(k).is_none_or(|v| *k == "solid" && v.trim() == "off"))).map(|v| (crate::sound::both(v, c.value().attr("volume")).0, crate::cues::hint(&|k| c.value().attr(k).map(str::to_string)), c.value().attr("id").map_or("<group>".into(), |i| format!("#{i}"))));
+        groups.push(Group { loud, id: c.value().attr("id").map(str::to_string), pos: ride.as_ref().map_or_else(|| get("pos", "0 0 0", 3, 0.0), |r| Ok(borne(r)))?, turn: ride.as_ref().and_then(|r| faced(r, c)).map_or_else(|| get("turn", "0 0 0", 3, 0.0), Ok)?, scale: get("scale", "1", 3, 1.0)?, fade: get("opacity", "1", 1, 1.0)?.remove(0), show: shown(c), float: c.value().attr("float").is_some(), scenery: c.value().attr("scenery").is_some(), far: c.value().attr("shadow") == Some("off"), ask: fall::ask(c)? });
         let mut chain = vec![groups.len() - 1];
         chain.extend_from_slice(inside);
-        gather(c, &chain, groups, out)?;
+        gather(c, &chain, long, rides, groups, out)?;
+        RIDE.set(outer);
     }
     Ok(())
 }
@@ -2017,12 +2196,16 @@ fn lathe(profile: &str, n: usize, k: f32) -> Result<Mesh, String> {
     Ok(m)
 }
 
-fn pipe(path: &str, r: f32, n: usize, sharp: bool) -> Result<Mesh, String> {
-    let stops: Vec<V3> = path
+fn knots(path: &str) -> Result<Vec<V3>, String> {
+    path
         .split(',')
         .map(|x| x.split_whitespace().filter_map(|v| v.parse().ok()).collect::<Vec<f32>>())
         .map(|v| <[f32; 3]>::try_from(v).map_err(|_| "path is the points a pipe runs through, x y z each, like path=\"0 0 0, 0 1 0, 0.5 1.4 0\"".to_string()))
-        .collect::<Result<_, _>>()?;
+        .collect()
+}
+
+fn through(path: &str, sharp: bool) -> Result<(Vec<V3>, bool), String> {
+    let stops = knots(path)?;
     if stops.len() < 2 {
         return Err("path needs two points or more, like path=\"0 0 0, 0 1 0\"".into());
     }
@@ -2042,6 +2225,11 @@ fn pipe(path: &str, r: f32, n: usize, sharp: bool) -> Result<Mesh, String> {
         }
     }
     line.push(stops[last]);
+    Ok((line, closed))
+}
+
+fn pipe(path: &str, r: f32, n: usize, sharp: bool) -> Result<Mesh, String> {
+    let (line, closed) = through(path, sharp)?;
     Ok(tube(&line, r, n, closed))
 }
 
@@ -2729,8 +2917,9 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
     let triple = |k: &str, d: &str| nums(a(k).unwrap_or(d), 3, 0.0).map_err(|m| format!("{k}: {m}"));
     let mut things = vec![];
     let mut owns: Vec<(usize, f32)> = vec![];
-    let (mut groups, mut parts) = (vec![], vec![]);
-    gather(e, &[], &mut groups, &mut parts)?;
+    let (mut groups, mut parts, mut rides) = (vec![], vec![], vec![]);
+    RIDE.set(None);
+    gather(e, &[], long, &mut rides, &mut groups, &mut parts)?;
     let mut lamps = vec![];
     let mut aims = vec![];
     let mut turns = vec![];
@@ -2746,7 +2935,19 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         let count = if c.value().name() == "text" { texts.get(n).map_or(0, |t| t.1.len()) } else { 0 };
         (0..count.max(1)).map(move |k| (c, inside.clone(), n, (count > 0).then_some(k)))
     }).collect();
+    let mut trips: Vec<std::sync::Arc<Ride>> = rides.iter().map(|r| r.1.clone()).collect();
     for (c, inside, text, letter) in parts {
+        let mut ride = None;
+        if !rides.is_empty() || c.value().attr("path").is_some() {
+            RIDE.set(inside.iter().find_map(|g| rides.iter().find(|r| r.0 == *g)).map(|r| r.1.clone()));
+            ride = riding(c, long)?;
+            if let Some(r) = &ride {
+                RIDE.set(Some(r.clone()));
+                if letter.unwrap_or(0) == 0 {
+                    trips.push(r.clone());
+                }
+            }
+        }
         if c.value().name() == "shot" {
             aims.push(c);
             continue;
@@ -2902,8 +3103,11 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
             mesh.mats[1].color = c.unwrap_or(mesh.mats[1].color);
         }
         let disc = g("shape") == Some("disc");
-        let mut live = None;
-        if let Some(k) = c.children().filter_map(scraper::ElementRef::wrap).find(|k| k.value().name() == "skin") {
+        let (mut live, mut shows) = (None, None);
+        if g("data-screen").is_some() {
+            let made = screen::put(&mut mesh, c, dir, long)?;
+            (live, shows) = (made.0, Some(made.1));
+        } else if let Some(k) = c.children().filter_map(scraper::ElementRef::wrap).find(|k| k.value().name() == "skin") {
             let num = |n: &str, d: u32| k.value().attr(n).and_then(|v| v.trim_end_matches("px").parse::<u32>().ok()).unwrap_or(d).clamp(16, 4096);
             let (sw, sh) = (num("width", 1024), num("height", 512));
             let ground = if disc { r##" style="background:#0000""## } else { "" };
@@ -3125,9 +3329,10 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         let grain = grain.filter(|x| outer.is_some() && live.is_none() && x.same(&mesh));
         let closed = tag == "mesh" && g("arc").is_none() && matches!(g("shape"), Some("box" | "sphere" | "cylinder" | "capsule" | "cone" | "torus" | "wedge" | "pyramid"));
         let block = if tag == "mesh" && g("shape") == Some("box") { 1 + g("round").and_then(|v| v.parse::<f32>().ok()).is_some_and(|v| v > 0.0) as u8 } else { 0 };
-        things.push(Thing { live, grain, mesh, closed, block, outer, surface, remake, bend: curl, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, pourable, liquid: false, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea" | "sweep")), endless, emit, show: shown(c), leafy: mirrored || g("shape").is_some_and(crate::scenery::leafy), shadow: !far && g("shadow") != Some("off") && air <= 0.0 && !night, oneside: g("oneside").is_some() || air > 0.0 || disc, soft, mirror: g("mirror").is_some(), coarse: scenery, sway, kind: named(c), tone: g("color").and_then(|v| v.split_whitespace().next()).map_or(String::new(), |v| format!(" {v}")), bulky: g("size").unwrap_or("").to_string(), line: line_of(c), head: c.value().attrs().filter(|a| !["data-line", "data-called"].contains(&a.0)).fold(tag.to_string(), |s, (k, v)| format!("{s} {k}=\"{v}\"")), ask: if weave.is_some() { None } else { fall::letter(fall::ask(c)?, c, letter.map(|k| (k, texts[text].1[k].0.as_str())))? }, weave, letters: letter.map(|_| 100_000 + text), lamps: (lit, lamps.len()), glass, pool, wet, air, night });
+        things.push(Thing { live, shows, grain, mesh, closed, block, outer, surface, remake, bend: curl, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: ride.as_ref().map_or_else(|| num3("pos", "0 0 0", 0.0), |r| Ok(borne(r)))?, turn: ride.as_ref().and_then(|r| faced(r, c)).map_or_else(|| num3("turn", "0 0 0", 0.0), Ok)?, scale: num3("scale", "1", 1.0)?, shine, pourable, liquid: false, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea" | "sweep")), endless, emit, show: shown(c), leafy: mirrored || g("shape").is_some_and(crate::scenery::leafy), shadow: !far && g("shadow") != Some("off") && air <= 0.0 && !night, oneside: g("oneside").is_some() || air > 0.0 || disc, soft, mirror: g("mirror").is_some(), coarse: scenery, sway, kind: named(c), tone: g("color").and_then(|v| v.split_whitespace().next()).map_or(String::new(), |v| format!(" {v}")), bulky: g("size").unwrap_or("").to_string(), line: line_of(c), head: c.value().attrs().filter(|a| !["data-line", "data-called"].contains(&a.0)).fold(tag.to_string(), |s, (k, v)| format!("{s} {k}=\"{v}\"")), ask: if weave.is_some() { None } else { fall::letter(fall::ask(c)?, c, letter.map(|k| (k, texts[text].1[k].0.as_str())))? }, weave, letters: letter.map(|_| 100_000 + text), lamps: (lit, lamps.len()), glass, pool, wet, air, night });
         shy.push(std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).any(|x| x.value().attr("avoid").is_some()));
     }
+    RIDE.set(None);
     if things.is_empty() {
         return Err("<world> is empty. Put shapes in it: <mesh shape=\"box\" color=\"#e4572e\" turn=\"0 {t*40} 0\"/>".into());
     }
@@ -3141,7 +3346,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
     }
     props.iter_mut().for_each(|p| p.own = owns.iter().find(|o| p.who.contains(&o.0)).map(|o| o.1));
     let mut shots: Vec<Shot> = vec![];
-    for c in aims {
+    for c in aims.iter().copied() {
         let g = |k: &str| c.value().attr(k);
         let secs = |k: &str, d: f64| g(k).map(|v| v.trim_end_matches('s').parse::<f64>().map_err(|_| format!("<shot> {k}=\"{v}\" is a time, like {k}=\"2.5s\""))).transpose().map(|v| v.unwrap_or(d));
         let part = |k: &str, d: f32| g(k).map(|v| v.parse::<f32>().map_err(|_| format!("<shot> {k}=\"{v}\" is a number, like {k}=\"{d}\""))).transpose().map(|v| v.unwrap_or(d));
@@ -3186,7 +3391,9 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         if free[2] - free[0] < 0.1 || free[3] - free[1] < 0.1 {
             return Err("<shot> clear leaves no room for the objects".into());
         }
-        shots.push(Shot { clear: g("clear").is_some(), auto, at: secs("at", 0.0)?, end: long, time: secs("time", 1.2)?.max(0.0), angle: nums(g("angle").unwrap_or("20"), 1, 0.0).map_err(|m| format!("<shot> angle: {m}"))?.remove(0), height: nums(level, 1, 0.0).map_err(|m| format!("<shot> height: {m}. Or use low, eye, high or top"))?.remove(0), free, fill: part("fill", 0.95)?, push: part("push", 1.0)?, still: g("still").is_some(), path: path.map(|p| p.1), over: g("over").map(|_| secs("over", 0.0)).transpose()?, by: part("by", path.map_or(0.0, |p| p.2))?, keys, lead: g("on").and_then(|v| v.split_whitespace().next()).map(|v| format!("#{}", v.trim_start_matches('#'))), sets: vec![], drift: g("drift").map(|_| part("drift", 0.0)).transpose()? });
+        let fly = flight(c, &aims, long, (secs("at", 0.0)?, g("over").map(|_| secs("over", 0.0)).transpose()?))?;
+        trips.extend(fly.clone());
+        shots.push(Shot { clear: g("clear").is_some(), auto, at: secs("at", 0.0)?, end: long, time: secs("time", 1.2)?.max(0.0), angle: nums(g("angle").unwrap_or("20"), 1, 0.0).map_err(|m| format!("<shot> angle: {m}"))?.remove(0), height: nums(level, 1, 0.0).map_err(|m| format!("<shot> height: {m}. Or use low, eye, high or top"))?.remove(0), free, fill: part("fill", 0.95)?, push: part("push", 1.0)?, still: g("still").is_some(), fly, path: path.map(|p| p.1), over: g("over").map(|_| secs("over", 0.0)).transpose()?, by: part("by", path.map_or(0.0, |p| p.2))?, keys, lead: g("on").and_then(|v| v.split_whitespace().next()).map(|v| format!("#{}", v.trim_start_matches('#'))), sets: vec![], drift: g("drift").map(|_| part("drift", 0.0)).transpose()? });
     }
     shots.sort_by(|a, b| a.at.total_cmp(&b.at));
     let slow = e.value().attr("drift").map(|v| v.trim().parse::<f32>().ok().filter(|v| v.abs() <= 40.0).ok_or_else(|| format!("drift=\"{v}\" is how many degrees a second the camera goes on turning, like drift=\"3\", and 0 stands still"))).transpose()?;
@@ -3251,15 +3458,20 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         told: Default::default(),
         reel: None,
         joins,
+        window: None,
         carry: Default::default(),
         morphs: vec![],
         coats: vec![],
         heirs: vec![],
+        rides: trips,
         written: 0,
     };
     made.bulk = made.things.iter().map(|th| th.mesh.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))))).collect();
     made.drift = slow.filter(|d| *d != 0.0 && made.camera.iter().chain(&made.look).all(|n| matches!(n, Num::Still(_)))).map(|d| (d, long));
     made.written = made.groups.len();
+    if let Some(w) = window::asked(&|k| a(k).map(str::to_string))? {
+        made.windowed(&w, long)?;
+    }
     made.dressed(&skins)?;
     Ok(made)
 }
@@ -4313,6 +4525,7 @@ impl World {
             let n = if dot(geo, n) * dot(geo, sub(eye, wp)) < 0.0 && !self.things[sb.who as usize].leafy { mul(n, -1.0) } else { n };
             (wp, n)
         };
+        let pane = self.window.map(|w| w.cast(air.sun, 2.0 / (f * h as f32)));
         let faint = (1.0 - air.bare) * 0.4 * smooth(0.3, 0.08, 0.2126 * air.sky[0] + 0.7152 * air.sky[1] + 0.0722 * air.sky[2]);
         let lit_at = |p: V3, n: V3, known: bool| shadow.as_ref().map_or(1.0, |s| { let v = s.light(p, n, known); v + (1.0 - v) * faint });
         let shaded = |p: V3, n: V3| lit_at(p, n, false);
@@ -4340,7 +4553,9 @@ impl World {
                 Some((c, keep)) if sb.mat as usize != *keep => *c,
                 _ => mat.color,
             };
-            let mut base = mat.texture.as_ref().map_or(color, |x| x.seen(uv, x.wide(fl) * 2.0 * dot(sub(wp, eye), fwd).max(near) / (f * h as f32) / dot(n, view).abs().max(0.12).sqrt()));
+            let mut base = if let Some(x) = mat.texture.as_ref().filter(|_| mat.screen.is_some()) {
+                x.sharp(uv, fl, n, view, 2.0 * dot(sub(wp, eye), fwd).max(near) / (f * h as f32)).map(|v| unroll(v * 0.995))
+            } else { mat.texture.as_ref().map_or(color, |x| x.seen(uv, x.wide(fl) * 2.0 * dot(sub(wp, eye), fwd).max(near) / (f * h as f32) / dot(n, view).abs().max(0.12).sqrt())) };
             let smooth_n = n;
             let mut n = n;
             if let Some(sf) = &th.surface {
@@ -4411,7 +4626,8 @@ impl World {
                     Soft { lit: 1.0, open: 1.0, tone: [0.0; 3], ..soft(sb, k) }
                 }
             });
-            let diff = if mist { 0.42 + 0.2 * dot(n, air.sun).max(0.0) } else { dot(n, air.sun).max(0.0) } * lit;
+            let beam = pane.as_ref().filter(|_| !mist).map_or(lit, |p| lit * p.light(wp, dot(sub(wp, eye), fwd).max(near), dot(smooth_n, view).abs()));
+            let diff = if mist { 0.42 + 0.2 * dot(n, air.sun).max(0.0) } else { dot(n, air.sun).max(0.0) } * beam;
             let hemi = if mist { 0.8 } else { n[1] * 0.5 + 0.5 };
             let under = match (&floor, soil) {
                 (Some(f), Some(c)) if !th.ground && wp[1] > f.y - 0.01 => {
@@ -4425,7 +4641,7 @@ impl World {
             let amb = [0, 1, 2].map(|c| (under[c] + (air.sky[c] - under[c]) * hemi) * (open + (1.0 - open) * near_tone[c] * 0.45) + air.sky[c] * lifted);
             let diff = diff * (0.55 + 0.45 * open);
             let half = norm(add(air.sun, view));
-            let spec = if lit * shine > 0.0 { power(dot(n, half).max(0.0), 8.0 + 120.0 * shine) * shine * 0.6 * lit } else { 0.0 };
+            let spec = if beam * shine > 0.0 { power(dot(n, half).max(0.0), 8.0 + 120.0 * shine) * shine * 0.6 * beam } else { 0.0 };
             let sl = air.sunlight;
             let facing = dot(n, view).max(0.0);
             let rim = (1.0 - facing).powi(3) * 0.12;
@@ -4528,14 +4744,18 @@ impl World {
                 gloss = [0, 1, 2].map(|c| gloss[c] + ((env[c] - 0.95).max(0.0) * 1.6 + env[c] * 0.09) * (0.35 + 0.65 * fr));
             }
             let (col, gloss) = if mat.glow {
-                let mut c = base.map(|v| v * 1.15);
+                let mut c = base.map(|v| v * mat.lift());
                 if th.flame.is_some() {
                     let y = 1.0 - uv[1];
                     let core = facing.powi(2) * smooth(0.95, 0.15, y);
                     let blue = smooth(0.2, 0.0, y);
                     c = [0, 1, 2].map(|i| (c[i] + ([1.5, 1.1, 0.55][i] - c[i]) * core) * (1.0 - blue * 0.6) + [0.02, 0.06, 0.25][i] * blue);
                 }
-                (c, [0.0; 3])
+                let glare = mat.screen.filter(|g| *g > 0.0).map_or([0.0; 3], |g| {
+                    let env = self.studio(&air, bright, &rig, sub(mul(n, 2.0 * dot(n, view)), view), 0.97);
+                    env.map(|e| e * g * (0.3 + 0.7 * (0.05 + 0.95 * (1.0 - facing).powi(4))))
+                });
+                (c, glare)
             } else {
                 (col, gloss)
             };
@@ -4610,7 +4830,7 @@ impl World {
             chip::Bent { sides, boxes, kinds, tiny, small, busy }
         };
         let far = under.as_ref().and_then(|u| u.far);
-        let job = chip::Job { deep: lens.is_some() || far.is_some(), ss, pond: pond.as_ref(), fill, t, w, h, view: &view, lits: tris, extra: &extra, subs: &subs, fades, tints: &tints, loud: &loud, air: &air, sides: sides.as_ref(), rig: &rig, bright, faint, bands, floor: floor.as_ref(), soil, shadow: shadow.as_ref(), nook: nook.as_ref(), lamps: &lamps, glowing, beams, lenses: subs.iter().any(|s| s.clear && is_lens(s)), worn: skins, glass: (lean && subs.iter().any(|s| s.clear && glassy(s.who as usize))).then(bent) };
+        let job = chip::Job { pane, deep: lens.is_some() || far.is_some(), ss, pond: pond.as_ref(), fill, t, w, h, view: &view, lits: tris, extra: &extra, subs: &subs, fades, tints: &tints, loud: &loud, air: &air, sides: sides.as_ref(), rig: &rig, bright, faint, bands, floor: floor.as_ref(), soil, shadow: shadow.as_ref(), nook: nook.as_ref(), lamps: &lamps, glowing, beams, lenses: subs.iter().any(|s| s.clear && is_lens(s)), worn: skins, glass: (lean && subs.iter().any(|s| s.clear && glassy(s.who as usize))).then(bent) };
         if lean {
             match chip::draw(self, &job) {
                 Some(mut d) => {
@@ -4927,7 +5147,7 @@ impl World {
                                 }
                                 if round.air > 0.0 {
                                     let own = tints[sb.who as usize].map_or(mat.color, |x| x.0);
-                                    let col = if mat.glow { own.map(|v| v * 1.15) } else { [0, 1, 2].map(|c| own[c] * air.sunlight[c]) };
+                                    let col = if mat.glow { own.map(|v| v * mat.lift()) } else { [0, 1, 2].map(|c| own[c] * air.sunlight[c]) };
                                     let a = alpha * fades[sb.who as usize] * veil(dot(n, norm(sub(eye, mix(fl.p)))).max(0.0), round.air) * if mat.glow { 1.0 } else { smooth(-0.35, 0.45, day) };
                                     let d = px[i];
                                     let d = if d[3] == 0.0 { back_px(x, y).map_or([0.0; 4], |b| [b[0], b[1], b[2], 1.0]) } else { d };
@@ -5429,7 +5649,7 @@ impl World {
                             let mat = mat_of(sb.who as usize, sb.mat);
                             own += each * if mat.glow { 1.0 } else { 0.36 };
                             if mat.glow && !again {
-                                let k = loud[sb.who as usize] * if mat.texture.is_some() { 0.3 } else { 1.0 };
+                                let k = loud[sb.who as usize] * mat.halo();
                                 let cell = &mut halo[y / 8 * hw + x / 8];
                                 let c = px[first];
                                 (0..3).for_each(|i| cell[i] += c[i] * k * each / 64.0);
@@ -5543,6 +5763,9 @@ impl World {
                     let b = self.aim(shots, k - 1, t, f, aspect);
                     let u = ((t - s.at) / s.time) as f32;
                     let u = u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
+                    if s.fly.is_some() || shots[k - 1].fly.is_some() {
+                        a[3] -= ((a[3] - b[3]) / std::f32::consts::TAU).round() * std::f32::consts::TAU;
+                    }
                     a = std::array::from_fn(|i| b[i] + (a[i] - b[i]) * u);
                 }
                 let (right, up, fwd) = axes(a[3], a[4]);
@@ -5577,6 +5800,9 @@ impl World {
         let s = &shots[k];
         let end = shots.get(k + 1).map_or(s.end, |n| n.at + n.time);
         let t = t.clamp(s.at, end.max(s.at));
+        if let Some(r) = &s.fly {
+            return self.flown(s, r, t, f, aspect);
+        }
         let gone = ((t - s.at) / (end - s.at).max(1e-3)) as f32;
         let mut fill = s.fill * (1.0 + (s.push - 1.0) * gone);
         let mut height = s.height.at(t);
@@ -5861,6 +6087,10 @@ impl World {
             let head = &self.things[k].head;
             format!("<{}{}>", head.chars().take(60).collect::<String>(), if head.chars().count() > 60 { "…" } else { "" })
         }, |p| p.name.clone())
+    }
+
+    pub fn rides(&self) -> &[std::sync::Arc<Ride>] {
+        &self.rides
     }
 
     pub fn climbs(&self, times: &[f64]) -> Vec<(String, Vec<f64>, Vec<bool>)> {
@@ -6463,20 +6693,21 @@ pub fn spots(world: &World, frames: usize, fps: f64, w: usize, h: usize) -> Vec<
 pub fn schema() -> serde_json::Value {
     let surfaces: Vec<&str> = SKINS.iter().map(|s| s.0).chain(["water (plane only)"]).collect();
     serde_json::json!({
-        "units": "y is up, the floor y 0, 1 unit about one object. pos, turn (degrees), scale: \"x y z\". pos: bottom of thing model text flame lathe cut pressed mountain; middle of box, torus and plain shapes: y = half their height",
+        "units": "y is up, floor 0, 1 unit about one object. pos, turn (degrees), scale: \"x y z\". pos: bottom of thing model text flame lathe cut pressed mountain; middle of box, torus and plain shapes: y = half their height",
         "formulas": "turn=\"0 {t*40} 0\". Also pos scale opacity sway, mesh size bend wave, light to reach cone beam, light and flame power, particles rate speed spread size, model speed, shot angle height, camera look fov sun haze spot stars, joints; no others",
-        "world": {"light": "day, golden, studio, soft, night or space (black, stars): sets sun to spot", "sun": "from x y z", "sunlight, sky, ground": "colours", "background": "#a, or sky #above #horizon", "haze": "distance", "stars": "0 to 6", "spot": "pool of light, units", "wet": "0 to 1, wet floors", "focus": "soft: far blurs", "camera, look": "x y z, without a shot", "orbit": "8s a turn", "fov": "35", "shadows": "off", "aa": "1 to 4 (2)"},
-        "shot": {"on": "ids", "move": "approach orbit rise lower fly-over follow reveal handover", "by": "degrees", "over": "seconds", "angle": "degrees", "height": "low, eye, high, top or degrees", "clear": "top 30%, left 45%, or words; also on world", "fill": "0.95", "push": "zoom, 1.1", "at": "2s", "time": "seconds, 0 cuts", "still": "stays put", "drift": "degrees/s after"},
+        "world": {"light": "day, golden, studio, soft, night or space (black, stars): sets sun to spot", "sun": "from x y z", "sunlight, sky, ground": "colours", "background": "#a, or sky #above #horizon", "haze": "distance", "stars": "0 to 6", "spot": "pool of light, units", "window": "sun through 3x3 panes, blinds or door; window-on id, window-size \"w h\", window-soft 2 degrees", "wet": "0 to 1, floors", "focus": "soft: far blurs", "camera, look": "x y z, without a shot", "orbit": "8s a turn", "fov": "35", "shadows": "off", "aa": "1 to 4 (2)"},
+        "shot": {"on": "ids", "move": "approach orbit rise lower fly-over follow reveal handover", "path": "0 2 9, 4 2 5: camera flies there, looks at on", "by": "degrees", "over": "seconds", "angle": "degrees", "height": "low, eye, high, top or degrees", "clear": "top 30%, left 45%, or words; also on world", "fill": "0.95", "push": "zoom, 1.1", "at": "2s", "time": "seconds, 0 cuts", "still": "stays put", "drift": "degrees/s after"},
         "mood": "<mood at=\"3s\" over=\"4s\" light=\"golden\"/> or sun to spot",
-        "morph": "<morph on=\"ball\" to=\"vase\" at=\"2s\"/>: ball becomes vase",
-        "coat": "<coat on color at over way edge/>: new material spreads",
-        "set": "<set name=\"meadow\" colors seed without light=\"0 to 1\" wind/> a ready place: start with one. Lists: postyframes sets, sets <name>",
-        "thing": "<thing name=\"desk-lamp\" id=\"lamp\" pos turn scale colors=\"#main #second\"/> a ready object. Lists: postyframes things 3d, things 3d <name>",
-        "mesh": {"shape": {"box": "round=0.08", "torus": "tube=0.1 arc=180", "disc": "inner=0.6, flat ring", "for places": "grass flowers ferns stones (n, tones, clear) leaves fir hills woods curtain sweep", "lathe": "profile=\"radius height, …\"", "pipe": "path=\"x y z, …\" tube sharp", "leaf": "bend", "cut": "d=\"M0 0 …\" round", "pressed": "d=outline, then shapes pressed in, deep=0.04 ink=#floor", "mountain": "seed snow", "cloth, rope, chain": "moves=\"flag\": guide falls", "flag": "wave wind", "sea": "length wind shore", "plain": "sphere cylinder capsule cone wedge pyramid plane"}, "size": "wide high deep", "detail": "8 to 256", "surface": surfaces, "wet": "on a plane", "grain": "pattern size", "texture": "label.png", "flat": "sharp faces", "inside it": "<skin width=\"1024\" height=\"512\">HTML on it</skin>"},
-        "mesh, model, text": {"color": "#a, or #a #b {ramp(t, 1, 2)}", "shine, metal, opacity": "0 to 1", "glass": "real; or =water", "glow": "bright; a small mesh also lights what is near, light=off: not", "from, to": "seconds", "avoid": "words: keeps off them", "id": "its name"},
+        "morph": "<morph on=\"ball\" to=\"vase\" at=\"2s\"/>",
+        "coat": "<coat on color at over way edge/>: new material",
+        "set": "<set name=\"meadow\" colors seed without light=\"0 to 1\" wind/> a ready place. Lists: postyframes sets [name]",
+        "thing": "<thing name=\"desk-lamp\" id=\"lamp\" pos turn scale colors=\"#main #second\"/> a ready object. phone, laptop: screen=\"app.mp4\" (or .png; screen-start screen-skip screen-loop screen-volume screen-glare screen-fit=contain) or a <skin> inside. Lists: postyframes things 3d [name]",
+        "mesh": {"shape": {"box": "round=0.08", "torus": "tube=0.1 arc=180", "disc": "inner=0.6", "for places": "grass flowers ferns stones (n, tones, clear) leaves fir hills woods curtain sweep", "lathe": "profile=\"radius height, …\"", "pipe": "path=\"x y z, …\" tube sharp", "leaf": "bend", "cut": "d=\"M0 0 …\" round", "pressed": "d=outline, then shapes, deep=0.04 ink=#floor", "mountain": "seed snow", "cloth, rope, chain": "moves=\"flag\": guide falls", "flag": "wave wind", "sea": "length wind shore", "plain": "sphere cylinder capsule cone wedge pyramid plane"}, "size": "wide high deep", "detail": "8 to 256", "surface": surfaces, "wet": "on a plane", "grain": "pattern size", "texture": "label.png", "flat": "sharp faces", "inside it": "<skin width=\"1024\" height=\"512\">HTML on it</skin>"},
+        "mesh, model, text": {"color": "#a, or #a #b {ramp(t, 1, 2)}", "shine, metal, opacity": "0 to 1", "glass": "real; or =water", "glow": "bright; a small one lights what is near, light=off: not", "from, to": "seconds", "avoid": "words: keeps off them", "id": "its name"},
+        "path": "on thing, group, mesh, model, text: path=\"0 0 0, 3 0 1 2s, #id\" time at loop ease, turn: looks where it goes (front +x), lean: into curves. Slows in corners; same point twice waits. {travelled}: how far",
         "model": "<model src=\"x.glb\" play=\"Run, Walk 6s\" speed=\"1\"/> 1 unit large; fit=\"none\": its own size",
         "text": "<text size=\"1\" fit=\"6 widest\" depth=\"0.2\" edge=\"#side\" round font weight>Halo</text>",
-        "group": "<group id pos turn scale opacity from to> moves as one; float: rides the sea; join=\"#cup\": goes on from the scene before",
+        "group": "<group id pos turn scale opacity from to> moves as one; float: rides the sea; join=\"#cup\": goes on from the last scene",
         "light": "<light pos color power reach/> a lamp; to cone=\"50\" beam=\"0.3\": a spotlight",
         "flame": "<flame pos size power light=\"off\"/>",
         "particles": "<particles pos rate life speed spread size grow gravity color opacity shine glow seed from to/>",

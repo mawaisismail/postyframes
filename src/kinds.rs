@@ -496,11 +496,16 @@ pub fn swings(l: &Line, it: usize, on: usize, w: &Walk, site: &Site) -> Result<R
         let t = k as f64 / RATE;
         let jump: f64 = w.jumps.iter().map(|j| {
             let s = t - j.at;
-            if s > 0.0 && s < j.air { facts::UP * exact::sin(std::f64::consts::PI * s / j.air) * if elbow { 0.3 } else { 1.0 } } else { facts::BACK * j.rise(t) / j.deep * if elbow { -0.5 } else { 1.0 } }
+            if s > 0.0 && s < j.air {
+                let (up, along) = exact::sin_cos(std::f64::consts::PI * s / j.air);
+                facts::UP * up * (1.0 + 0.5 * along) / 1.1 * if elbow { 0.75 } else { 1.0 } * size.min(1.0)
+            } else {
+                facts::BACK * j.rise(t) / j.deep * if elbow { -0.5 } else { 1.0 } * size.min(1.5)
+            }
         }).sum();
         let late = if elbow { (facts::LATE * round) as usize } else { 0 };
         let walk = -half * w.lead[k.saturating_sub(late)] + if elbow { facts::at(w.pace, facts::BEND) * busy[k][0] } else { 0.0 };
-        (walk * size + jump * size.min(1.5)).clamp(if elbow { 0.0 } else { -110.0 }, 150.0).to_radians()
+        (walk * size + jump).clamp(if elbow { 0.0 } else { -110.0 }, 150.0).to_radians()
     }).collect();
     let arm = b.mass * EARTH * (hi[1] - lo[1]).max(1e-6) / 2.0;
     let motor = Motor { to, speed: None, force: 40.0 * arm, soft: 0.0, from: 0.0, until: 1e9 };
@@ -1027,6 +1032,22 @@ mod tests {
         for w in walks {
             assert!((0..(3.9 * RATE) as usize - 80).all(|k| w.drive[k].0 == w.drive[0].0), "a foot moved");
             assert!(w.steps.len() > 2);
+        }
+    }
+
+    #[test]
+    fn arms_bend_in_a_jump_and_come_down_before_the_landing() {
+        let (mut bodies, walks, _) = figure(&|_| 0.0, &|_| 0.0, "", &[(2.0, Some(0.45))], 5.0);
+        bodies.push(block(0.15, 0.5, 0.15, [0.0, 1.75, 0.4]));
+        let air = 2.0 * (2.0 * 0.45 / EARTH).sqrt();
+        let site = Site { flat: false, unit: 1.0, find: &|_| Some(0), bodies: &bodies, long: 5.0 };
+        let arm = |spec: &str| swings(&read(spec, &[]).unwrap().1[0], 3, 0, &walks[0], &site).unwrap().motor.unwrap().to;
+        let at = |to: &[f64], u: f64| to[((2.0 + air * u) * RATE) as usize].to_degrees();
+        for size in ["1", "1.3", "3"] {
+            let (one, bend) = (arm(&format!("upper-arm size={size}")), arm(&format!("forearm size={size}")));
+            let top = (0..=100).map(|k| at(&one, k as f64 / 100.0)).fold(0.0, f64::max);
+            assert!((66.0..75.0).contains(&top) && at(&one, 0.9) < top * 0.25, "{size}: {top} {}", at(&one, 0.9));
+            assert!(at(&bend, 0.38) > 45.0, "{size}: {}", at(&bend, 0.38));
         }
     }
 

@@ -41,6 +41,10 @@ pub fn facts(r: &Recipe) -> String {
                 let part = |s: &[f64]| s.iter().sum::<f64>() / s.len() as f64 * 100.0;
                 out.push(format!("slides {:.0}% at first and {:.0}% at the end, the rest rolls", part(&r.slip[..n]), part(&r.slip[r.slip.len() - n..])));
             }
+            if let Some(s) = foley::stones(r).filter(|s| *s > 0.0) {
+                let v = r.curve.iter().map(|c| c[1]).fold(0.0, f64::max).max(if r.curve.is_empty() { r.pace() } else { 0.0 }) / r.hard.max(0.05);
+                out.push(format!("each axle meets {:.0} stones a second", v / s));
+            }
             if r.act == Act::Hit {
                 out.push(format!("contact {:.1} ms", foley::touch(&r.a, &r.under(), r.weight(), r.pace()) * 1000.0));
             }

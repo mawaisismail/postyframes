@@ -433,8 +433,19 @@ fn relative(from: &Path, to: &Path) -> String {
 pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> Result<Site, String> {
     let dir = Path::new(file).parent().unwrap_or(Path::new("")).to_path_buf();
     let home = out.parent().unwrap_or(Path::new("")).to_path_buf();
-    let all = Html::parse_document(text);
-    let meta = |key: &str| every(&all, "meta").iter().find(|m| m.value().attr("name").or(m.value().attr("property")).is_some_and(|n| n.eq_ignore_ascii_case(key))).and_then(|m| m.value().attr("content")).map(|v| v.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|v| !v.is_empty());
+    let mut all = Html::parse_document(text);
+    let shown_text: String = all.root_element().text().collect::<String>() + &every(&all, "meta[content]").iter().filter_map(|m| m.value().attr("content")).collect::<String>();
+    let lacks = crate::film::Ruler::new(&home).lacks(&shown_text);
+    let clean = |s: &str| s.replace(|c| lacks.contains(&c), " ");
+    if !lacks.is_empty() {
+        for n in all.tree.values_mut() {
+            if let scraper::Node::Text(t) = n {
+                t.text = clean(&t.text).into();
+            }
+        }
+    }
+    let all = all;
+    let meta = |key: &str| every(&all, "meta").iter().find(|m| m.value().attr("name").or(m.value().attr("property")).is_some_and(|n| n.eq_ignore_ascii_case(key))).and_then(|m| m.value().attr("content")).map(|v| clean(v).split_whitespace().collect::<Vec<_>>().join(" ")).filter(|v| !v.is_empty());
     let title = every(&all, "title").first().map(words).unwrap_or_default();
     let ld = schema(&all);
     let parts: Vec<ElementRef> = every(&all, "h1, h2, h3, p, li, time, figcaption").into_iter().filter(shown).filter(|e| !e.ancestors().filter_map(ElementRef::wrap).any(|x| matches!(x.value().name(), "blockquote" | "aside" | "form"))).collect();

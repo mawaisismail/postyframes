@@ -239,6 +239,7 @@ struct Scene {
     fill: V3,
     pond_w: u32,
     pond_h: u32,
+    panes: [[f32; 4]; 6],
 }
 
 struct Buffer {
@@ -257,6 +258,9 @@ impl Buffer {
             self.own = None;
             self.own = sized(unsafe { send!(Id, chip.device.0, c"newBufferWithLength:options:", usize = room, usize = 0) }, room);
             self.room = room;
+            if self.own.is_none() {
+                because(FULL.into());
+            }
         }
         let p = unsafe { send!(*mut u8, self.own.as_ref()?.0, c"contents") };
         (!p.is_null()).then_some(p)
@@ -341,6 +345,17 @@ struct Fixed {
 }
 
 static CHIP: OnceLock<Option<Chip>> = OnceLock::new();
+
+const FULL: &str = "its memory is too small for this film";
+
+fn stopped(code: isize) -> String {
+    match code {
+        2 => "a picture took it too long".into(),
+        8 => FULL.into(),
+        11 => "the driver lost it".into(),
+        n => format!("its driver reported error {n}"),
+    }
+}
 
 pub fn ready() -> bool {
     CHIP.get_or_init(Chip::new).is_some()
@@ -428,7 +443,11 @@ impl Chip {
             let d = send!(Id, objc_getClass(c"MTLTextureDescriptor".as_ptr()), c"texture2DDescriptorWithPixelFormat:width:height:mipmapped:", usize = format, usize = w, usize = h, bool = false);
             send!((), d, c"setStorageMode:", usize = 2);
             send!((), d, c"setUsage:", usize = if format == HALF { 7 } else { 5 });
-            sized(send!(Id, self.device.0, c"newTextureWithDescriptor:", Id = d), w * h * if format == HALF { 8 } else { 4 })
+            let made = sized(send!(Id, self.device.0, c"newTextureWithDescriptor:", Id = d), w * h * if format == HALF { 8 } else { 4 });
+            if made.is_none() {
+                because(FULL.into());
+            }
+            made
         }
     }
 
@@ -511,11 +530,11 @@ fn fixed(chip: &Chip, world: &World) -> Option<Fixed> {
             let x = m.texture.as_ref();
             mats.push(GMat {
                 color: m.color,
-                metal: m.metal,
+                metal: m.screen.unwrap_or(m.metal),
                 rough: m.rough,
                 alpha: m.alpha,
                 cut: m.cut.unwrap_or(0.0),
-                flags: m.blend as u32 | (m.glow as u32) << 1 | (m.cut.is_some() as u32) << 2 | (x.is_some() as u32) << 3 | (x.is_some_and(|x| x.a.is_some()) as u32) << 4 | (x.is_some_and(|x| matches!(x.px, Ink::Small(..))) as u32) << 5,
+                flags: m.blend as u32 | (m.glow as u32) << 1 | (m.cut.is_some() as u32) << 2 | (x.is_some() as u32) << 3 | (x.is_some_and(|x| x.a.is_some()) as u32) << 4 | (x.is_some_and(|x| matches!(x.px, Ink::Small(..))) as u32) << 5 | (m.screen.is_some() as u32) << 7,
                 tex: at,
                 holes: hole,
                 w: x.map_or(1, |x| x.w),
@@ -641,7 +660,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
     let left = slot.buffers[LEFT].hold(chip, 16 + w * tall * (ss * ss - 1) * 4)?.cast::<u32>();
     let air = GAir::new(job.air);
     let (floor, shadow, nook) = (job.floor, job.shadow, job.nook);
-    let flags = [floor.is_some(), nook.is_some(), shadow.is_some(), job.air.haze.is_some(), job.air.spot.is_some(), job.sides.is_some(), job.glowing, job.beams, job.lenses, world.shadows, nook.is_some_and(|n| n.floor.is_some()), clears > 0, job.deep];
+    let flags = [floor.is_some(), nook.is_some(), shadow.is_some(), job.air.haze.is_some(), job.air.spot.is_some(), job.sides.is_some(), job.glowing, job.beams, job.lenses, world.shadows, nook.is_some_and(|n| n.floor.is_some()), clears > 0, job.deep, false, job.pane.is_some()];
     let mut scene = Scene {
         eye: job.view.eye,
         look: job.view.focus,
@@ -697,6 +716,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
         fill: job.fill,
         pond_w: job.pond.map_or(1, |p| p.w as u32),
         pond_h: job.pond.map_or(1, |p| p.h as u32),
+        panes: job.pane.map_or([[0.0; 4]; 6], |p| p.packed()),
     };
     let b = &slot.buffers;
     let bound = [b[TRIS].id(), b[THINGS].id(), skins.mats.id(), skins.tex.id(), skins.holes.id(), b[NEAR].id(), b[MID].id(), b[FAR].id(), b[DEPTH].id(), b[FINE].id(), b[ROUGH].id(), b[LEAST].id(), b[LAMPS].id(), b[CONES].id()];
@@ -810,7 +830,12 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
             let _given = given(job.t);
             send!((), cmd, c"commit");
             send!((), cmd, c"waitUntilCompleted");
-            send!(usize, cmd, c"status") == 4
+            let good = send!(usize, cmd, c"status") == 4;
+            if !good {
+                let e = send!(Id, cmd, c"error");
+                because(stopped(if e.is_null() { 0 } else { send!(isize, e, c"code") }));
+            }
+            good
         };
         if !ok {
             return None;

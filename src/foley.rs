@@ -443,11 +443,67 @@ fn whoosh(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
     }).collect()
 }
 
+pub fn stones(r: &Recipe) -> Option<f64> {
+    let tyre = r.said.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| ["tyre", "tyres", "tire", "tires"].contains(&w));
+    if r.act != Act::Roll || !tyre || stuffs()[r.a.stuff].name != "rubber" { return None }
+    match stuffs()[r.under().stuff].name {
+        "concrete" => Some(0.0),
+        "stone" => Some(0.12),
+        "brick" => Some(0.2),
+        _ => None,
+    }
+}
+
+fn turning(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
+    match stones(r) {
+        Some(s) => road(r, s, dice),
+        None => rub(r, true, dice),
+    }
+}
+
+fn road(r: &Recipe, stone: f64, dice: &mut Dice) -> Vec<f64> {
+    let curve = course(r, r.long.unwrap_or(matter::usual(r)), 0.3);
+    let paved = stone > 0.0;
+    let mut f: [Tilt; 7] = std::array::from_fn(|_| Tilt::new());
+    let mut left: [f64; 2] = std::array::from_fn(|_| dice.next() * stone);
+    let (mut hint, mut now, mut goal, mut wob) = (0, 0.0, 0.0, 0.0);
+    let (mut slap, mut push) = (0.0, 0.0);
+    let mut low = [Pole(0.0), Pole(0.0)];
+    (0..span(curve[curve.len() - 1][0])).map(|i| {
+        if i % 32 == 0 {
+            now = at(&curve, i as f64 / RATE, 1, &mut hint).max(0.0) / r.hard.max(0.05);
+            if i % 960 == 0 { goal = dice.sway() }
+            wob += (goal - wob) * 0.05;
+        }
+        let v = now / 5.0;
+        let mut blow = 0.0;
+        if paved {
+            for l in &mut left {
+                *l -= now / RATE;
+                if *l <= 0.0 {
+                    *l += stone * dice.between(0.65, 1.35);
+                    blow += 2f64.powf(1.3 * dice.sway());
+                }
+            }
+        }
+        slap = slap * (1.0 - (90.0 + 40.0 * now) / RATE) + blow;
+        push = push * (1.0 - 160.0 / RATE) + blow;
+        let x = dice.sway();
+        let air = f[0].pass(x, 950.0, 0.75) + 0.45 * f[1].pass(x, 480.0, 0.8) + 0.16 * f[2].pass(x, 2300.0, 0.7);
+        let hit = f[3].pass(x * slap, 800.0, 0.7) + 0.6 * f[4].pass(x * slap, 380.0, 0.8);
+        let y = if paved { x * push } else { x };
+        let body = f[5].pass(y, 105.0, 1.1) + 0.7 * f[6].pass(y, 170.0, 1.0);
+        let (a, b, c) = if paved { (0.5, 0.75, 0.6) } else { (1.0, 0.0, 0.45) };
+        let bare = low[0].low(a * air + b * hit, 1500.0);
+        0.1 * v.powf(1.5) * (1.0 + 0.25 * wob) * (low[1].low(bare, 1500.0) + c * body)
+    }).collect()
+}
+
 fn drag(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
     if r.slip.len() != r.curve.len() || r.slip.is_empty() {
-        return rub(r, r.act == Act::Roll, dice);
+        return if r.act == Act::Roll { turning(r, dice) } else { rub(r, false, dice) };
     }
-    let (mut a, mut b) = (rub(r, true, dice), rub(r, false, dice));
+    let (mut a, mut b) = (turning(r, dice), rub(r, false, dice));
     let n = a.len().max(b.len());
     a.resize(n, 0.0);
     b.resize(n, 0.0);
@@ -1129,6 +1185,9 @@ pub fn level(r: &Recipe) -> f64 {
     } else if let Some(t) = &r.tread {
         let e = (t.down / 1.35).max(0.05).powi(2) * t.load.clamp(0.2, 1.0) * r.heavy;
         db += (4.2 * e.log10()).clamp(-9.0, 6.0) - 2.0 + Dice::new(r.seed ^ 0x57e9).between(-3.0, 3.0);
+    } else if stones(r).is_some() && r.slip.is_empty() {
+        let v = r.curve.iter().map(|c| c[1]).fold(0.0, f64::max).max(if r.curve.is_empty() { r.pace() } else { 0.0 });
+        db += (20.0 * (v / 3.0).max(1e-3).log10()).clamp(-8.0, 3.0) - 18.0;
     } else if matter::moving(r.act) {
         let v = r.curve.iter().map(|c| c[1]).fold(0.0, f64::max).max(if r.curve.is_empty() { r.pace() } else { 0.0 });
         let usual = if r.act == Act::Whoosh { 9.0 } else { 1.0 };
@@ -1263,4 +1322,122 @@ pub fn key(data: &[[f32; 2]]) -> (f64, bool) {
     let best = (0..24).max_by(|a, b| { let v = |n: &usize| fit(if *n < 12 { &major } else { &minor }, n % 12); v(a).total_cmp(&v(b)) }).unwrap_or(0);
     let step = (best % 12) as f64;
     (440.0 * 2f64.powf(if step > 6.0 { step - 12.0 } else { step } / 12.0), best > 11)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn numbers(words: &str) -> Vec<f64> {
+        const N: usize = 16384;
+        let mut r = matter::read(words).unwrap().0;
+        r.seed = 7;
+        let x: Vec<f64> = render(&r).iter().map(|s| (s[0] + s[1]) as f64 / 2.0).collect();
+        let hz = RATE / N as f64;
+        let mut p = vec![0.0; N / 2];
+        for from in (0..x.len()).step_by(N / 2) {
+            waves(&x, from, N).iter().zip(&mut p).for_each(|(v, p)| *p += v);
+        }
+        let mut out = vec![x.len() as f64 / RATE];
+        for (a, b) in [(40.0, 200.0), (200.0, 800.0), (800.0, 2500.0), (2500.0, 6000.0), (6000.0, 14000.0)] {
+            out.push(10.0 * p[(a / hz) as usize..(b / hz) as usize].iter().sum::<f64>().max(1e-12).log10());
+        }
+        let mut tones: Vec<f64> = vec![];
+        let mut left = p.clone();
+        while tones.len() < 3 {
+            let k = (8..left.len() - 8).max_by(|a, b| left[*a].total_cmp(&left[*b])).unwrap();
+            let (a, b, c) = (p[k - 1].ln(), p[k].ln(), p[k + 1].ln());
+            tones.push((k as f64 + 0.5 * (a - c) / (a - 2.0 * b + c)) * hz);
+            let wide = (k / 12).max(8);
+            left[k.saturating_sub(wide)..(k + wide).min(N / 2)].fill(0.0);
+        }
+        tones.sort_by(f64::total_cmp);
+        for f in tones {
+            let most = |i: usize| {
+                let (mut a, mut b) = (0.0, 0.0);
+                for (j, v) in x[i..(i + 960).min(x.len())].iter().enumerate() {
+                    let w = TAU * f * j as f64 / RATE;
+                    (a, b) = (a + v * w.cos(), b + v * w.sin());
+                }
+                a * a + b * b
+            };
+            let at: Vec<f64> = (0..x.len()).step_by(240).map(most).collect();
+            let all = at.iter().sum::<f64>();
+            out.extend([f, at.iter().enumerate().map(|(i, v)| i as f64 * 0.005 * v).sum::<f64>() / all]);
+        }
+        out
+    }
+
+    fn heard(words: &str, curve: Vec<[f64; 3]>) -> (Recipe, Vec<f64>) {
+        let mut r = matter::read(words).unwrap().0;
+        r.curve = curve;
+        let x = render(&r).iter().map(|s| (s[0] + s[1]) as f64 / 2.0).collect();
+        (r, x)
+    }
+
+    #[test]
+    fn tyres_on_stones_are_tread_and_slaps_and_no_thunder() {
+        const N: usize = 16384;
+        let (_, x) = heard("tyres rolling on paving stones", vec![[0.0, 1.5, 0.0], [6.0, 1.5, 0.0], [6.5, 6.0, 0.0], [12.5, 6.0, 0.0]]);
+        let hz = RATE / N as f64;
+        let mut p = vec![0.0; N / 2];
+        for from in (0..x.len() - N).step_by(N / 2) {
+            waves(&x, from, N).iter().zip(&mut p).for_each(|(v, p)| *p += v);
+        }
+        let ear = |f: f64| (12194f64.powi(2) * f.powi(4) / ((f * f + 20.6f64.powi(2)) * ((f * f + 107.7f64.powi(2)) * (f * f + 737.9f64.powi(2))).sqrt() * (f * f + 12194f64.powi(2)))).powi(2);
+        let (a, b) = p.iter().enumerate().skip((25.0 / hz) as usize).fold((0.0, 0.0), |(a, b), (k, v)| { let f = k as f64 * hz; (a + f.log2() * v * ear(f), b + v * ear(f)) });
+        let middle = 2f64.powf(a / b);
+        assert!((750.0..1000.0).contains(&middle), "the middle by ear is {middle:.0} Hz");
+        let tone = (60..4000).map(|k| p[k] / (p[k - 40..k + 41].iter().sum::<f64>() / 81.0)).fold(0.0, f64::max);
+        assert!(tone < 4.0, "a tone stands {:.1} dB above what is around it", 10.0 * tone.log10());
+        let beat = |from: f64| {
+            let e: Vec<f64> = x[span(from)..span(from + 5.0)].chunks(96).map(|c| c.iter().map(|v| v.abs()).sum::<f64>()).collect();
+            let mean = e.iter().sum::<f64>() / e.len() as f64;
+            let e: Vec<f64> = e.iter().map(|v| v / mean - 1.0).collect();
+            let q = waves(&e, 0, 2048);
+            let step = RATE / 96.0 / 2048.0;
+            let share = |a: f64, b: f64| q[(a / step) as usize..(b / step) as usize].iter().sum::<f64>() / (b - a);
+            share(8.0, 18.0) / share(36.0, 64.0)
+        };
+        let (slow, fast) = (beat(0.5), beat(7.0));
+        assert!(slow > 2.0 * fast && slow > 1.0 && fast < 1.0, "slaps do not follow the speed: {slow:.2} and {fast:.2}");
+    }
+
+    #[test]
+    fn tyres_lie_under_a_hit_at_any_speed() {
+        let loud = |x: &[f64]| weigh(&x.iter().map(|v| [*v, *v]).collect::<Vec<_>>());
+        let (_, hit) = heard("cardboard box on stone", vec![]);
+        for v in [1.0, 3.0, 6.0, 15.0, 30.0] {
+            for on in ["asphalt", "paving stones"] {
+                let (_, x) = heard(&format!("tyres rolling on {on}"), vec![[0.0, v, 0.0], [3.0, v, 0.0]]);
+                let under = 20.0 * (loud(&hit) / loud(&x)).log10();
+                assert!(under > 10.0, "{on} at {v} m/s: only {under:.1} dB under the hit");
+            }
+        }
+    }
+
+    #[test]
+    fn only_tyres_on_a_hard_ground_are_a_road() {
+        let road = |w: &str| stones(&matter::read(w).unwrap().0);
+        assert_eq!([road("tyres rolling on asphalt"), road("tire rolling on cobbles"), road("tyres rolling on brick")], [Some(0.0), Some(0.12), Some(0.2)]);
+        for w in ["rubber ball rolling on stone", "tyres rolling on grass", "tyres rolling on wood", "tyres sliding on asphalt", "tyre on concrete", "steel ball rolling on asphalt"] {
+            assert_eq!(road(w), None, "{w}");
+        }
+    }
+
+    #[test]
+    fn struck_sounds_stay_as_they_are() {
+        let kept: [(&str, [f64; 12]); 3] = [
+            ("steel spoon on stone", [0.8139, -19.8230, 41.3705, 37.0183, 28.8555, 16.6451, 431.2867, 0.0822, 686.3841, 0.0609, 1191.8984, 0.0568]),
+            ("wooden crate on wood", [0.1795, 3.2052, 24.0873, 14.9044, -0.0234, -12.7207, 261.2468, 0.0142, 319.0964, 0.0066, 434.9220, 0.0079]),
+            ("glass on wood", [0.5465, -10.9330, 39.7045, 35.3440, 28.5623, 12.2715, 649.9356, 0.0339, 1816.4688, 0.0264, 3484.4024, 0.0136]),
+        ];
+        for (words, want) in kept {
+            let now = numbers(words);
+            for (i, (a, b)) in now.iter().zip(want).enumerate() {
+                let (what, least) = match i { 0 => ("length in s", 0.001), 1..=5 => ("level of a band in dB", 0.02), i if i % 2 == 0 => ("pitch of a tone in Hz", b * 0.0005), _ => ("time of a tone in s", 0.0005) };
+                assert!((a - b).abs() <= least, "{words}: {what} is {a:.4}, it was {b:.4}. A film that is made again would sound different. If that is wanted, say so and put the new numbers here: {now:.4?}");
+            }
+        }
+    }
 }
