@@ -8459,6 +8459,30 @@ fn words_are_measured_again_when_their_ground_turns_dark() {
 }
 
 #[test]
+fn list_style_none_is_accepted_and_other_signs_name_the_way_out() {
+    let d = temp("bread");
+    let f = d.join("f.html");
+    let film = |css: &str| std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\" fps=\"30\">\n<style>ul {{ {css} padding: 0px }}</style>\n<scene duration=\"2s\"><ul style=\"font-size:80px\"><li>Bread</li></ul></scene></film>")).unwrap();
+    let facts = || run(&["facts", f.to_str().unwrap(), "--at", "0.5"]).1;
+    film("");
+    let before = facts();
+    for name in ["list-style", "list-style-type"] {
+        film(&format!("{name}: none;"));
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        assert!(!text.contains("list-style"), "{text}");
+        assert_eq!(facts(), before);
+        for sign in ["disc", "square"] {
+            film(&format!("{name}: {sign};"));
+            let (code, text) = run(&["check", f.to_str().unwrap()]);
+            assert_eq!(code, 1, "{text}");
+            assert!(text.contains(&format!("{name}: {sign} is not supported")) && text.contains("<li>• Bread</li>"), "{text}");
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn ordered_list_warns_when_items_lack_digits_and_is_silent_when_numbered() {
     let d = temp("ol-list");
     let f = d.join("f.html");
