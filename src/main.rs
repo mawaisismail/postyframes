@@ -8,6 +8,7 @@ macro_rules! println {
 }
 
 mod alive;
+mod asked;
 mod area;
 mod farm;
 mod net;
@@ -27,6 +28,7 @@ mod clear;
 mod clip;
 mod css;
 mod doubt;
+mod early;
 mod draw;
 mod expect;
 mod film;
@@ -48,6 +50,7 @@ mod moves;
 mod mcp;
 mod named;
 mod note;
+mod page;
 mod parts;
 mod outline;
 mod physics;
@@ -76,12 +79,14 @@ mod stage;
 mod state;
 mod stale;
 mod steps;
+mod stray;
 mod style;
 mod tell;
 mod things;
 mod track;
 mod tree;
 mod tongues;
+mod trial;
 mod truth;
 mod vector;
 mod voice;
@@ -99,6 +104,19 @@ static HEAP: room::Counted = room::Counted;
 use film::{Film, Kind, Problem};
 use serde_json::json;
 use std::{path::{Path, PathBuf}, process::ExitCode, time::Instant};
+
+const BRIEFLY: &str = "postyframes <command> <film.html>
+
+  guide                            how to write a film. This one part is enough for a flat film; `guide 3d` for a 3D one
+  start   brief.md                 a first film for each film of a written brief: size, colours, words, timing. Or a saved web page
+  style   bright                   without a brief: a finished film to learn from
+  look    a.html b.html -o look.png    check films and show them in one picture
+  why     film.html                for each finding the line that causes it and a change that works. apply film.html 1 writes it
+  brief   brief.md film.html       is every word on screen, does each movement of the brief happen
+  motion  film.html                what moves, when and how, in words
+  render  film.html -o film.mp4    make the video
+
+More commands: `postyframes help all`. One command with its options: `postyframes render --help`.";
 
 const HELP: &str = "postyframes <command> <film.html>
 
@@ -185,6 +203,7 @@ Set up
                                     PF_STORE sets the folder
   mcp                               let an AI agent use all of this over MCP
   codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
+  chip                              which graphics chip draws the 3D here, how much faster it is, and how close its pictures are
   version                           which version this is
 
 Options: --json for check, facts, diff, why and try. --draft and --no-blur for render. --light renders with about 220 to 350 MB of memory, ffmpeg included, and more slowly. --big for a larger sheet.
@@ -417,6 +436,7 @@ fn open(path: &str, json: bool, size: Option<(u32, u32)>) -> Result<Option<Film>
     beat::now(format!("reading {path}"));
     let (film, problems) = film::load(Path::new(path), size)?;
     if problems.is_empty() {
+        render::suit(&film);
         world::chip::choose(!render::glass(&film));
         return Ok(Some(film));
     }
@@ -617,8 +637,7 @@ fn busy(full: &image::RgbaImage) -> Vec<f64> {
     vec![all as f64 / 144.0, busy[0] as f64, busy[1] as f64, busy[2] as f64]
 }
 
-fn tiles(film: &Film, all: &[image::RgbaImage]) -> image::RgbaImage {
-    let (columns, (wide, high)) = (render::columns(film, all.len()), render::tile(film, all.len()));
+fn tiles((columns, (wide, high)): (usize, (u32, u32)), all: &[image::RgbaImage]) -> image::RgbaImage {
     let rows = all.len().div_ceil(columns) as u32;
     let mut page = image::RgbaImage::from_pixel(columns as u32 * (wide + 8) + 8, rows * (high + 8) + 8, image::Rgba([128, 128, 128, 255]));
     for (i, small) in all.iter().enumerate() {
@@ -640,7 +659,7 @@ fn page(film: &Film, times: &[f64]) -> Result<(image::RgbaImage, f64), String> {
         fill += part / times.len().max(1) as f64;
         all.push(image::imageops::resize(&full, wide, high, image::imageops::FilterType::Triangle));
     }
-    Ok((tiles(film, &all), fill))
+    Ok((tiles((render::columns(film, times.len()), (wide, high)), &all), fill))
 }
 
 fn numbered(list: &[Problem]) {
@@ -725,7 +744,13 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
         check::check(film).into_iter().filter(|p| p.error).count()
     };
     let d = render::render(film, Path::new(out), &home, &render::Set { blur: a.blur, draft: a.draft, light: a.light, part: a.part, only: None, plain: false })?;
-    let way = d.chip.map_or("", |c| if c { ", 3D by the graphics chip" } else { ", 3D by the processor" });
+    let why = world::chip::why();
+    let way = match d.chip {
+        Some(true) => ", 3D by the graphics chip".to_string(),
+        Some(false) if !why.is_empty() && world::chip::fault().is_none() => format!(", 3D by the processor: {why}"),
+        Some(false) => ", 3D by the processor".into(),
+        None => String::new(),
+    };
     if let Some((k, n)) = a.part {
         println!("part {k} of {n} is in {}: made {} pieces{way}. When all parts are there, run the same command without --part", home.display(), d.made);
         return Ok(());
@@ -735,17 +760,44 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
     owed(film);
     beside(film, out).iter().for_each(|n| println!("{n}"));
     after.notes.iter().for_each(|n| println!("{n}"));
+    if std::env::var("PF_TIMES").is_ok() {
+        println!("Times: {}", d.times);
+    }
     if errors > 0 {
         println!("This film has {errors} error{}. Run: postyframes check {file}", if errors == 1 { "" } else { "s" });
     }
+    println!("The sheet shows {} s, left to right, then down. One moment larger: postyframes still {file} --at 2.5 -o a.png", render::moments(film).iter().map(|t| format!("{t:.1}")).collect::<Vec<_>>().join(" "));
     println!("Look at the whole film before you hand it over: {}", overview(film, out, &home, d.looks)?.display());
     Ok(())
+}
+
+fn help_for(command: &str) -> Option<String> {
+    let (list, options) = HELP.split_once("\nOptions: ")?;
+    let mut lines: Vec<&str> = vec![];
+    let mut on = false;
+    for l in list.lines() {
+        on = if l.starts_with("  ") && !l.starts_with("   ") { l.split_whitespace().next() == Some(command) } else { on && l.starts_with("      ") };
+        if on {
+            lines.push(l);
+        }
+    }
+    if command.is_empty() || lines.is_empty() {
+        return None;
+    }
+    let word = |l: &str| l.split(|c: char| !c.is_ascii_alphanumeric() && c != '-').any(|w| w == command);
+    let first = options.lines().next().unwrap_or("").split(". ").filter(|s| word(s)).map(str::to_string);
+    let more = options.lines().skip(1).filter(|l| word(l)).map(str::to_string);
+    lines.extend([""]);
+    let mut out = lines.join("\n");
+    first.chain(more).for_each(|l| out += &format!("\n{l}"));
+    Some(out.trim_end().to_string())
 }
 
 fn overview(film: &Film, out: &str, home: &Path, looks: Vec<(f64, render::Look)>) -> Result<PathBuf, String> {
     beat::now(format!("drawing the sheet of {out}"));
     let sheet = home.join(format!("{}-sheet.png", Path::new(out).file_stem().map_or("film".into(), |s| s.to_string_lossy())));
-    let whole = tiles(film, &render::stills(film, looks, render::tile(film, render::LOOKS))?);
+    let layout = render::sheet(film);
+    let whole = tiles(layout, &render::stills(film, looks, layout.1)?);
     std::fs::create_dir_all(home).map_err(|e| format!("can't make {}: {e}", home.display()))?;
     film::free(&sheet)?;
     image::DynamicImage::ImageRgba8(whole).to_rgb8().save(&sheet).map_err(|e| format!("can't write {}: {e}", sheet.display()))?;
@@ -813,7 +865,7 @@ fn look(a: &Args) -> Result<bool, String> {
         fit::end(&keep(f, "look"));
     }
     let next = if broken.is_empty() {
-        format!("No errors. If the pictures look right: postyframes render {} -o out", a.files.join(" "))
+        format!("No errors. If the pictures look right: postyframes render {} -o {}", a.files.join(" "), if let [one] = &a.files[..] { Path::new(one).with_extension("mp4").display().to_string() } else { "out".into() })
     } else {
         format!("Next: fix everything above in one edit, for all films at once. Then look only at what had errors: postyframes look {}", broken.join(" "))
     };
@@ -977,7 +1029,7 @@ fn drafted(text: &str, pick: Option<usize>, out: &Path) -> Result<Drafted, Strin
     cause::keep(true);
     world::trying(true);
     let film = plot::settle(film, &plot, out);
-    let (film, wishes) = wish::first(&film, text, &part);
+    let (film, wishes) = wish::first(&film, &asked::around(text, pick)?, &part);
     let film = clear::mend(alive::swings(&film, out), out);
     let (film, lively) = alive::start(&film, out);
     let (film, more) = plot::renew(film, out);
@@ -993,8 +1045,14 @@ fn run() -> Result<bool, String> {
         println!("postyframes {}", env!("CARGO_PKG_VERSION"));
         return Ok(true);
     }
-    if matches!(command.as_str(), "" | "help") || std::env::args().skip(1).any(|a| matches!(a.as_str(), "--help" | "-h")) {
-        println!("{HELP}");
+    let asks = |w: &str| matches!(w, "help" | "--help" | "-h");
+    if command.is_empty() || std::env::args().nth(1).is_some_and(|a| asks(&a)) || std::env::args().skip(1).any(|a| matches!(a.as_str(), "--help" | "-h")) {
+        let topic = std::env::args().skip(1).find(|a| !asks(a)).unwrap_or_default();
+        match help_for(&topic) {
+            _ if topic == "all" => println!("{HELP}"),
+            Some(text) => println!("{text}"),
+            None => println!("{BRIEFLY}"),
+        }
         return Ok(true);
     }
     if command != "part-here" && !steps::COMMANDS.contains(&command.as_str()) {
@@ -1057,7 +1115,11 @@ fn run() -> Result<bool, String> {
         }
         let found = things::search(&asked.join(" "));
         if found.is_empty() {
-            return Err(format!("no drawn object matches \"{}\". `postyframes things` lists all of them", asked.join(" ")));
+            let icons = icons::search(&asked.join(" "), 4);
+            return Err(format!("no drawn object matches \"{}\": draw it yourself from 10 to 60 shapes. {}`postyframes things` lists all of them", asked.join(" "), if icons.is_empty() { String::new() } else { format!("Line icons of it: {}. ", icons.join(", ")) }));
+        }
+        if !asked.is_empty() && !found.iter().any(|f| asked.iter().any(|w| f.split('-').any(|p| p == w.to_lowercase()) || f.contains(w.to_lowercase().as_str()))) {
+            println!("There is no drawn {}. Nearest: {}. If that is not what you mean, draw it yourself.\n", asked.join(" "), found.join(", "));
         }
         println!("Drawn objects, flat shapes in the colours you give: <thing name=\"pot\" x=\"540\" y=\"900\" size=\"600\" colors=\"#e4572e #4f9d69 #f5ead4 #2a1c14\"/> inside an <svg> (colours: main, second, light, dark).\n{}\n`postyframes things pot` shows one with its shapes, to change or move a part. `postyframes things 3d` lists the 3D objects for a <world>.", found.join(" "));
         return Ok(true);
@@ -1115,6 +1177,10 @@ fn run() -> Result<bool, String> {
             Some(other) => return Err(format!("codec does not know \"{other}\". Use: codec, codec get, codec on, codec off, codec remove, codec license")),
         };
         print!("{said}");
+        return Ok(true);
+    }
+    if command == "chip" {
+        print!("{}", trial::chip()?);
         return Ok(true);
     }
     if command == "voices" {
@@ -1227,8 +1293,26 @@ fn run() -> Result<bool, String> {
     }
     if command == "start" {
         let file = a.files.first().ok_or("start needs the brief: postyframes start brief.md --film 2 -o film2.html")?;
-        let text = std::fs::read_to_string(file).map_err(|e| format!("can't read {file}: {e}"))?;
-        let many = brief::films(&text);
+        if let Some(no) = page::address(file) {
+            return Err(no);
+        }
+        let mut text = std::fs::read_to_string(file).map_err(|e| format!("can't read {file}: {e}"))?;
+        let mut file = file.clone();
+        let mut site = None;
+        if page::is(&file, &text) {
+            let read = page::read(&file, &text)?;
+            let to = Path::new(&file).with_file_name("brief.md").to_string_lossy().to_string();
+            if Path::new(&to).exists() {
+                return Err(format!("{file} is a web page, and {to} is already there. Run: postyframes start {to}. Or remove it, and start writes a new one from the page"));
+            }
+            site = Some(format!("{}  Wrote {to} from it. The page names no shape, length or movement: add them there (Square, 10 seconds. Movement: ...), remove the film and run: postyframes start {to}\n", read.said));
+            (text, file) = (read.brief, to);
+        }
+        let file = &file;
+        let many = asked::count(&text);
+        if let Some(n) = a.film.filter(|n| !asked::holds(&text, *n)) {
+            return Err(format!("the brief has {many} film{}, there is no film {n}", if many == 1 { "" } else { "s" }));
+        }
         let jobs: Vec<(Option<usize>, String)> = if a.film.is_none() && a.out.is_none() && many >= 2 {
             (1..=many).map(|n| (Some(n), format!("film{n}.html"))).collect()
         } else {
@@ -1239,6 +1323,12 @@ fn run() -> Result<bool, String> {
         if let Some((_, out)) = jobs.iter().find(|j| Path::new(&j.1).exists()) {
             return Err(format!("{out} is already there. Give another name with -o, or remove it first"));
         }
+        let told = asked::told(file, &text, &jobs)?;
+        if let Some(said) = site {
+            std::fs::write(file, &text).map_err(|e| format!("can't write {file}: {e}"))?;
+            print!("{said}");
+        }
+        print!("{told}");
         let mut solid = false;
         for (pick, out) in jobs {
             let Drafted { film, said, lively, more, wishes } = drafted(&text, pick, Path::new(&out))?;
@@ -1287,6 +1377,14 @@ fn run() -> Result<bool, String> {
         let own = format!("{}.json", src.rsplit_once('.').map_or(src.as_str(), |x| x.0));
         let ends = |x: &str| a.out.as_ref().is_some_and(|o| o.to_ascii_lowercase().ends_with(x));
         sound::length(Path::new(src))?;
+        if hear::silent(Path::new(src)) {
+            let said = format!("{src} has no sound track. Nothing to hear.");
+            if a.out.is_some() {
+                return Err(said);
+            }
+            println!("{said} A film gets sound from <voice>, <audio> or <sound>: `postyframes guide sound`");
+            return Ok(true);
+        }
         let mut words = vec![];
         if ends(".png") {
             let age = |f: &str| std::fs::metadata(f).and_then(|m| m.modified()).ok();
@@ -1775,6 +1873,13 @@ fn main() -> ExitCode {
     let command = asked.next().unwrap_or_default();
     let film = asked.find(|f| f.ends_with(".html")).unwrap_or("answer.html".into());
     fit::end(&keep(&film, &command));
+    if let Some(f) = world::chip::fault() {
+        if matches!(command.as_str(), "mcp" | "part-here") || std::env::args().any(|a| a == "--json") {
+            eprintln!("{f}");
+        } else {
+            fit::last(&f);
+        }
+    }
     match done {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),

@@ -1,8 +1,9 @@
-use super::{Air, Bulb, Floor, Lit, Nook, Pond, Rig, ShadowMap, Sub, V3, View, World};
+use super::{Air, Bulb, Floor, Lit, Mat, Nook, Pond, Rig, ShadowMap, Sub, V3, View, World};
 use std::cell::Cell;
 use std::sync::{Arc, Condvar, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
+#[cfg_attr(not(all(feature = "shared", not(target_arch = "wasm32"))), allow(dead_code))]
 pub(super) struct Job<'a> {
     pub deep: bool,
     pub ss: usize,
@@ -12,7 +13,7 @@ pub(super) struct Job<'a> {
     pub w: usize,
     pub h: usize,
     pub view: &'a View,
-    pub tris: &'a [Lit],
+    pub lits: &'a super::Lits<'a>,
     pub extra: &'a [Lit],
     pub subs: &'a [Sub],
     pub fades: &'a [f32],
@@ -32,6 +33,18 @@ pub(super) struct Job<'a> {
     pub glowing: bool,
     pub beams: bool,
     pub lenses: bool,
+    pub worn: &'a [Option<Mat>],
+    pub glass: Option<Bent>,
+}
+
+#[cfg_attr(not(all(feature = "shared", not(target_arch = "wasm32"))), allow(dead_code))]
+pub(super) struct Bent {
+    pub sides: Vec<[f32; 4]>,
+    pub boxes: Vec<[f32; 4]>,
+    pub kinds: Vec<[f32; 4]>,
+    pub tiny: f32,
+    pub small: f32,
+    pub busy: bool,
 }
 
 pub(super) struct Drawn {
@@ -67,9 +80,151 @@ mod metal {
 #[path = "metal.rs"]
 mod metal;
 
-pub(super) use metal::{Skins, draw};
+#[cfg(all(feature = "shared", not(target_arch = "wasm32")))]
+#[path = "chipdata.rs"]
+mod chipdata;
+
+#[cfg(all(feature = "shared", not(target_arch = "wasm32")))]
+#[path = "shared.rs"]
+mod shared;
+
+#[cfg(not(all(feature = "shared", not(target_arch = "wasm32"))))]
+mod shared {
+    use super::*;
+    #[derive(Default)]
+    pub struct Skins;
+    pub fn ready() -> bool {
+        false
+    }
+    pub fn told() -> Result<String, String> {
+        Err("this build holds no shared way to the graphics chip".into())
+    }
+    pub fn broken() -> bool {
+        false
+    }
+    pub fn separate() -> bool {
+        false
+    }
+    pub fn settled() -> Option<bool> {
+        None
+    }
+    pub fn settle(_: bool) {}
+    pub fn spent() -> [f64; 3] {
+        [0.0; 3]
+    }
+    pub const SLOTS: usize = 2;
+    pub fn size(_: usize, _: usize) -> (usize, usize) {
+        (0, 0)
+    }
+    pub fn share(_: usize) {}
+    pub fn held() -> [usize; 2] {
+        [0; 2]
+    }
+    pub(in super::super) fn draw(_: &World, _: &Job) -> Option<Drawn> {
+        None
+    }
+}
+
+#[cfg_attr(not(all(feature = "shared", not(target_arch = "wasm32"))), allow(dead_code))]
+#[derive(Default)]
+pub(super) struct Skins {
+    metal: metal::Skins,
+    shared: shared::Skins,
+}
+
+static SHARED: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+
+fn by_shared() -> bool {
+    SHARED[wants_shared() as usize].load(Ordering::SeqCst)
+}
+
+static BENDS: AtomicBool = AtomicBool::new(false);
+
+fn wants_shared() -> bool {
+    BENDS.load(Ordering::SeqCst) || std::env::var("PF_DRAW").is_ok_and(|v| v == "shared" || v == "race" || v.starts_with("chip-hangs-"))
+}
+
+pub fn suit(bends: bool) {
+    let bends = bends && cfg!(feature = "shared");
+    if BENDS.swap(bends, Ordering::SeqCst) != bends {
+        crate::draw::forget();
+    }
+}
+
+fn ready() -> bool {
+    let _doing = crate::beat::aside("getting the graphics chip ready, only this once");
+    if !wants_shared() && metal::ready() {
+        SHARED[0].store(false, Ordering::SeqCst);
+        return true;
+    }
+    let is = shared::ready();
+    SHARED[wants_shared() as usize].store(is, Ordering::SeqCst);
+    is
+}
+
+static WHY: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+static FAULT: AtomicBool = AtomicBool::new(false);
+
+fn because(why: String) {
+    if let Ok(mut w) = WHY.lock()
+        && w.is_empty()
+    {
+        *w = why;
+    }
+}
+
+fn gave_up(why: String) {
+    because(why);
+    FAULT.store(true, Ordering::SeqCst);
+}
+
+pub fn fault() -> Option<String> {
+    FAULT.load(Ordering::SeqCst).then(|| format!("The graphics chip stopped: {}. The processor drew the 3D instead: the pictures are right, it only takes longer", why()))
+}
+
+pub fn why() -> String {
+    WHY.lock().map(|w| w.clone()).unwrap_or_default()
+}
+
+pub fn told() -> (&'static str, String) {
+    if !on() {
+        return ("", shared::told().err().unwrap_or("not used".into()));
+    }
+    if !by_shared() {
+        return ("chip", "Apple chip (Metal, PostyFrames' own way)".into());
+    }
+    ("shared", shared::told().unwrap_or_else(|e| e))
+}
+
+pub fn spent() -> [f64; 3] {
+    shared::spent()
+}
+
+pub fn stored() -> [usize; 2] {
+    if by_shared() { shared::held() } else { [0; 2] }
+}
+
+pub(super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
+    let made = if by_shared() { shared::draw(world, job) } else { metal::draw(world, job) };
+    if made.is_none() {
+        gave_up("it gave no picture for this film".into());
+    }
+    made
+}
+
+pub fn tag() -> &'static str {
+    if wants_shared() || !cfg!(all(target_os = "macos", target_arch = "aarch64")) { "shared" } else { "chip" }
+}
+
+pub fn draws(glass: bool, live: bool) -> bool {
+    !glass && !live || tag() == "shared"
+}
+
 #[cfg(test)]
-pub use metal::held;
+pub fn held() -> usize {
+    if by_shared() { shared::held()[0] } else { metal::held() }
+}
 
 static TURNS: Mutex<usize> = Mutex::new(usize::MAX);
 static LEFT: Condvar = Condvar::new();
@@ -119,10 +274,10 @@ impl Drop for Turn {
     }
 }
 
-static WAY: AtomicU8 = AtomicU8::new(0);
+static WAY: [AtomicU8; 2] = [const { AtomicU8::new(0) }; 2];
 
 pub fn asked() -> bool {
-    std::env::var("PF_DRAW").is_ok_and(|v| v == "chip")
+    std::env::var("PF_DRAW").is_ok_and(|v| v == "chip" || v == "shared")
 }
 
 static USED: AtomicBool = AtomicBool::new(true);
@@ -140,21 +295,48 @@ pub fn choose(yes: bool) {
 const MB: usize = 1 << 20;
 
 pub fn room(px: usize, aa: usize, skins: usize, most: usize) -> usize {
-    let (sheets, one) = metal::size(px, aa);
-    let slots = (most.saturating_sub(sheets) / one.max(1)).clamp(1, metal::SLOTS);
-    metal::share(slots);
+    let shared = tag() == "shared";
+    let (sheets, one) = if shared { shared::size(px, aa) } else { metal::size(px, aa) };
+    let slots = (most.saturating_sub(sheets) / one.max(1)).clamp(1, if shared { shared::SLOTS } else { metal::SLOTS });
+    if shared { shared::share(slots) } else { metal::share(slots) }
     skins + sheets + slots * one + 16 * MB
 }
 
 pub fn able() -> bool {
-    if WAY.load(Ordering::Relaxed) == 0 {
-        let on = std::env::var("PF_DRAW").map_or(true, |v| v != "processor" && v != "plain") && metal::ready();
-        let _ = WAY.compare_exchange(0, 1 + on as u8, Ordering::Relaxed, Ordering::Relaxed);
+    let way = &WAY[wants_shared() as usize];
+    if way.load(Ordering::Relaxed) == 0 {
+        let may = std::env::var("PF_DRAW").map_or(true, |v| v != "processor" && v != "plain");
+        let on = may && ready();
+        if may && !on {
+            match shared::told() {
+                Err(why) if shared::broken() => gave_up(why),
+                Err(why) => because(format!("no graphics chip to use here, {why}")),
+                Ok(_) => {}
+            }
+        }
+        let _ = way.compare_exchange(0, 1 + on as u8, Ordering::Relaxed, Ordering::Relaxed);
     }
-    WAY.load(Ordering::Relaxed) == 2
+    way.load(Ordering::Relaxed) == 2
 }
 
 pub fn off() {
-    WAY.store(1, Ordering::SeqCst);
+    WAY[wants_shared() as usize].store(1, Ordering::SeqCst);
     crate::draw::forget();
+}
+
+pub fn unsure() -> bool {
+    by_shared() && !shared::separate() && (!cfg!(all(target_os = "macos", target_arch = "aarch64")) || std::env::var("PF_DRAW").is_ok_and(|v| v == "race"))
+}
+
+pub fn settled() -> Option<bool> {
+    let quick = shared::settled()?;
+    if !quick {
+        because("it is faster than the graphics chip of this machine".into());
+    }
+    Some(quick)
+}
+
+pub fn settle(quick: bool) {
+    shared::settle(quick);
+    settled();
 }

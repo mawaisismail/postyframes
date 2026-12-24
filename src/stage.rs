@@ -313,6 +313,66 @@ impl Stage<'_> {
         tyre(&a.kind).map_or(0.0, |r| (a.face.to_radians().cos() / (r * a.k)).to_degrees())
     }
 
+    fn fills(&self) -> bool {
+        words(self.ask.seen).iter().any(|w| w == "pours" || w == "pour") && ["kettle", "cup"].iter().all(|k| self.cast.iter().any(|a| a.kind == *k))
+    }
+
+    fn pour(&mut self, i: usize, cup: usize, a: f64, b: f64) {
+        let (k, q, c) = (self.cast[i].k, self.cast[cup].at, self.cast[cup].k);
+        let tilt = -38.0f64;
+        let (s, o) = tilt.to_radians().sin_cos();
+        let mouth = [(1.03 * o - 0.79 * s) * k, (1.03 * s + 0.79 * o) * k];
+        let top = q[1] + 0.62 * c + 0.34;
+        self.cast[i].at = [q[0] - 1.45 * k - 0.1, q[1], q[2]];
+        self.cast[i].face = 0.0;
+        self.cast[i].go = Default::default();
+        let at = self.cast[i].at;
+        let lift = self.beat("lift", a, a + 1.2);
+        let tip = self.beat("tip", a + 0.6, a + 1.5);
+        let (start, end) = (a + 1.5, (b - 0.9).max(a + 3.0).min(self.ask.main - 0.2).max(a + 2.4));
+        let down = self.beat("set_down", end, end + 1.2);
+        let full = format!("0.06 + 0.82*line(t, {}, {})", num(start + 0.15), num(end));
+        self.cast[i].go[0].push(format!("{}*({lift} - {down})", num(q[0] - mouth[0] - at[0])));
+        self.cast[i].go[1].push(format!("{}*({lift} - {down})", num(top - mouth[1] - at[1])));
+        self.cast[i].go[5].push(format!("{}*({tip} - {down})", num(tilt)));
+        self.joint(cup, &["fill"], full.clone());
+        let color = self.cast[cup].colors.get(1).cloned().unwrap_or("6b3a1c".into());
+        let long = format!("({} - {}*({full}))*line(t, {}, {})", num(top - q[1] - 0.2 * c), num(0.34 * c), num(start), num(start + 0.15));
+        self.props += &format!("    <mesh id=\"tea\" shape=\"cylinder\" size=\"{{0.045*(1 - line(t, {}, {}))}} {{{long}}} {{0.045*(1 - line(t, {}, {}))}}\" pos=\"{} {{{} - 0.5*{long}}} {}\" color=\"#{color}\" shine=\"0.25\" from=\"{}s\" to=\"{}s\"/>\n", num(end - 0.2), num(end), num(end - 0.2), num(end), num(q[0]), num(top), num(q[2]), num(start), num(end));
+        let cause = "#tea starts + 0.4s".to_string();
+        self.props += &format!("    <particles id=\"steam\" avoid=\"words\" pos=\"{} {} {}\" rate=\"12\" life=\"2.2\" speed=\"0 0.55 0\" spread=\"0.21\" size=\"0.1\" grow=\"3.4\" color=\"#ffffff\" opacity=\"0.34\" from=\"{cause}\"/>\n", num(q[0]), num(q[1] + 0.55 * c), num(q[2]));
+        self.plot.causes.push((cause, format!("{}s", num(start + 0.4))));
+        self.plot.links.push(("#tea starts".into(), "#steam".into()));
+        self.did.push("pours".into());
+    }
+
+    fn waters(&self) -> Option<(usize, usize)> {
+        let at = |k: &str| self.cast.iter().position(|a| a.kind == k);
+        at("watering-can").zip(at("plant")).filter(|_| words(self.ask.seen).iter().any(|w| ["pours", "pour", "waters"].contains(&w.as_str())))
+    }
+
+    fn water(&mut self, can: usize, plant: usize, a: f64, b: f64) {
+        let (p, k) = (self.cast[plant].at, self.cast[can].k);
+        let a = a.max(0.3);
+        let end = (b - 0.6).max(a + 3.0).min(self.ask.main - 0.4).max(a + 2.2);
+        self.cast[can].at = [p[0] - 1.55 * k, p[1], p[2] + 0.1];
+        self.cast[can].face = 0.0;
+        self.cast[can].go = Default::default();
+        let tip = self.beat("tip", a, a + 1.2);
+        let back = self.beat("tip_back", end, end + 1.0);
+        let pour = self.beat("pour", a + 1.1, end + 0.2);
+        let grow = self.beat("grow_up", a + 1.6, end + 1.2);
+        self.joint(can, &["tilt"], format!("{tip} - {back}"));
+        self.joint(can, &["pour"], pour);
+        self.joint(plant, &["grow"], format!("0.3 + 0.7*{grow}"));
+        self.joint(plant, &["soil"], "1".into());
+        self.did.push("waters".into());
+    }
+
+    fn unmoved(&self, m: &Mark) -> bool {
+        self.lets.len() == m.lets && self.props.len() == m.props && self.cast.len() == m.cast.len() && self.cast.iter().zip(&m.cast).all(|(a, b)| a.go.each_ref().map(Vec::len) == b.0 && a.grow == b.1 && a.joints == b.2 && a.from == b.3)
+    }
+
     fn row(&self, i: usize) -> Vec<usize> {
         let k = self.cast[i].kind.clone();
         (0..self.cast.len()).filter(|j| self.cast[*j].kind == k && self.cast[*j].extra == self.cast[i].extra).collect()
@@ -750,7 +810,24 @@ impl Stage<'_> {
             }
             return Some(i);
         }
-        if says(&["steam"]) && !self.props.contains("grow=\"3.4\"") {
+        if let Some((can, plant)) = self.waters() {
+            if has(&["pours", "pour", "waters"]) {
+                self.water(can, plant, a, b);
+                return Some(can);
+            }
+            if has(&["grows", "grow"]) {
+                return Some(plant);
+            }
+        }
+        if has(&["pours", "pour"]) {
+            let from = Some(i).filter(|i| self.cast[*i].kind == "kettle").or_else(|| self.cast.iter().position(|a| a.kind == "kettle"));
+            let into = self.cast.iter().position(|a| a.kind == "cup");
+            if let Some((from, into)) = from.zip(into) {
+                self.pour(from, into, a, b);
+                return Some(from);
+            }
+        }
+        if says(&["steam"]) && !self.fills() && !self.props.contains("grow=\"3.4\"") {
             let (p, big) = (self.cast[i].at, self.cast[i].size);
             self.props += &format!("    <particles avoid=\"words\" pos=\"{} {} {}\" rate=\"12\" life=\"2.2\" speed=\"0 0.55 0\" spread=\"{}\" size=\"0.1\" grow=\"3.4\" color=\"#ffffff\" opacity=\"0.34\" from=\"{}s\"/>\n", num(p[0]), num(p[1] + big[1] * 0.92), num(p[2]), num((big[0] * 0.12).clamp(0.08, 0.3)), num(a - 1.5));
         }
@@ -1245,20 +1322,34 @@ pub fn build(ask: &Ask) -> Made {
         }
     }
     s.lay();
+    if s.cast[s.hero].kind == "loaf" && all.iter().any(|w| w == "board") {
+        let (h, k) = (s.cast[s.hero].at, s.cast[s.hero].k);
+        s.props += &format!("    <mesh id=\"board\" shape=\"box\" size=\"{} 0.12 {}\" round=\"0.05\" pos=\"{} {} {}\" color=\"#8a5a34\" surface=\"wood\"/>\n", num(3.3 * k), num(1.6 * k), num(h[0] + 0.3 * k), num(h[1] + 0.06), num(h[2]));
+        s.cast[s.hero].at[1] += 0.12;
+    }
     let kinds: Vec<String> = s.cast.iter().map(|a| a.kind.clone()).collect();
     for (i, at, k, face) in crate::meant::spots(&kinds, s.hero, s.cast[s.hero].at) {
         (s.cast[i].at, s.cast[i].k, s.cast[i].face) = (at, k, face);
     }
+    if s.ready.is_some_and(|r| r.0 == "lake") && !crate::meant::afloat() {
+        for a in s.cast.iter_mut().filter(|a| ["sailboat", "boat", "rowing-boat", "canoe", "kayak"].contains(&a.kind.as_str())) {
+            (a.at[1], a.at[2]) = (-0.4, -21.0);
+            a.go[5].push("2.4*sin(t*1.5)".into());
+        }
+    }
     let slot = ask.main / ask.body.len().max(1) as f64;
-    let verbs = ["rolls", "slides", "slide", "drives", "rides", "drops", "drop", "hop", "swings", "opens", "open", "rises", "tilts", "turns", "turning", "grows", "switches", "switch", "lifts", "falls", "fills", "catches", "stack", "fold", "bends", "unfolds", "goes", "roll", "wobbles"];
+    let verbs = ["rolls", "slides", "slide", "drives", "rides", "drops", "drop", "hop", "swings", "opens", "open", "rises", "tilts", "turns", "turning", "grows", "switches", "switch", "lifts", "falls", "fills", "catches", "stack", "fold", "bends", "unfolds", "goes", "roll", "wobbles", "pours", "pour", "cuts", "cut", "slices", "lights"];
+    let leads = ["goes", "pulls", "moves", "comes", "holds", "circles", "stops", "stays", "turns", "rises", "drops", "tilts", "lifts", "slides"];
     let is_camera = |c: &str| c.contains("camera");
     let clauses = |x: &str| -> Vec<String> {
         let mut out: Vec<String> = vec![];
-        for c in x.to_lowercase().replace(", and ", "|").replace(" and ", "|").replace("; ", "|").replace(", ", "|").replace(" as it ", "|it ").split('|') {
+        for c in x.to_lowercase().replace(", and ", "|").replace(" and ", "|").replace("; ", "|").replace(", ", "|").replace(" as it ", "|it ").replace("tilts|pours", "pours").split('|') {
             let c = c.trim();
             let fresh = words(c).iter().any(|w| verbs.contains(&w.as_str())) || is_camera(c) || ["steam", "spark", "vanish", "handle"].iter().any(|k| c.contains(k));
+            let mut first = c.split(' ').skip_while(|w| *w == "then");
+            let on = out.last().is_some_and(|l| is_camera(l)) && first.next().is_some_and(|w| leads.contains(&w));
             match out.last_mut() {
-                Some(l) if !fresh => *l += &format!(" and {c}"),
+                Some(l) if !fresh || on => *l += &format!(" and {c}"),
                 _ => out.push(c.to_string()),
             }
         }
@@ -1290,6 +1381,8 @@ pub fn build(ask: &Ask) -> Made {
     let mut last = s.hero;
     let mut views: Vec<(usize, f64, String)> = vec![];
     let mut story = vec![];
+    let mut missed: Vec<String> = vec![];
+    let stirs = ["spins", "flies", "melts", "shakes", "swims", "walks", "jumps", "floats", "breaks", "splashes", "closes", "bounces", "flickers", "glides", "flows", "swirls", "spills", "burns", "bakes", "peels", "cracks"];
     for (j, x) in sentences.iter().enumerate() {
         let list = clauses(x);
         let acts: Vec<&String> = list.iter().filter(|c| !is_camera(c)).collect();
@@ -1306,7 +1399,11 @@ pub fn build(ask: &Ask) -> Made {
                 continue;
             }
             let was = s.mark();
-            if let Some(i) = s.act(c, last, t, t + step.max(0.5), chess) {
+            let acted = s.act(c, last, t, t + step.max(0.5), chess);
+            if s.unmoved(&was) && !(s.fills() && c.contains("steam")) && s.waters().is_none_or(|_| !words(c).iter().any(|w| w == "grow" || w == "grows")) && words(c).iter().any(|w| verbs.contains(&w.as_str()) || stirs.contains(&w.as_str())) {
+                missed.push(c.to_string());
+            }
+            if let Some(i) = acted {
                 last = i;
                 s.link(&was, i, n == 0 && crate::plot::caused(x) || crate::plot::caused(c) || n > 0 && crate::plot::caused(acts[n - 1]));
             }
@@ -1326,6 +1423,7 @@ pub fn build(ask: &Ask) -> Made {
     s.lets.retain(|l| !trim || used.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == l.0));
     let kinds: Vec<(String, Vec<String>)> = s.cast.iter().map(|a| (a.kind.clone(), a.joints.iter().filter(|j| !j.1.contains(|c: char| c.is_alphabetic())).map(|j| j.0.clone()).collect())).collect();
     for (i, joint, v) in crate::meant::drives(&kinds, &sentences, &starts, ask.main) {
+        missed.retain(|c| !s.cast[i].kind.split('-').any(|k| words(c).iter().any(|w| one(w) == k)));
         if joint == "x" {
             s.cast[i].go[0] = vec![v];
         } else {
@@ -1358,7 +1456,13 @@ pub fn build(ask: &Ask) -> Made {
     let wide = ask.size.0 > ask.size.1 * 1.2;
     let left = wide && matches!(place, Place::Plain | Place::Table | Place::Terrace | Place::Room);
     let ids = |v: &[usize]| v.iter().filter(|i| **i == hero).chain(v.iter().filter(|i| **i != hero)).map(|i| s.cast[*i].id.clone()).collect::<Vec<_>>().join(" ");
-    let heroes = s.row(hero);
+    let mut heroes = s.row(hero);
+    if s.did.iter().any(|d| d == "waters") {
+        heroes.extend((0..s.cast.len()).filter(|i| ["watering-can", "plant"].contains(&s.cast[*i].kind.as_str()) && *i != hero));
+    }
+    if s.did.iter().any(|d| d == "pours") {
+        heroes.extend((0..s.cast.len()).filter(|i| ["kettle", "cup"].contains(&s.cast[*i].kind.as_str()) && *i != hero));
+    }
     let stays: Vec<usize> = (0..s.cast.len()).filter(|i| s.cast[*i].kind != "crumbs" && s.cast[*i].from.is_none_or(|f| f > 0.0) && !(place == Place::Street && matches!(s.cast[*i].kind.as_str(), "car" | "house") && !heroes.contains(i)) && !(place == Place::Room && matches!(s.cast[*i].kind.as_str(), "chair" | "table"))).collect();
     let flat = s.cast[hero].size[1] < s.cast[hero].size[0] * 0.4;
     let open = views.iter().find(|v| v.0 <= 1 || v.2.contains("above to")).map(|v| course(&v.2).unwrap_or(("approach", 10.0)));
@@ -1397,7 +1501,7 @@ pub fn build(ask: &Ask) -> Made {
         let (c, h) = course(what).unwrap_or(("approach", 12.0));
         let far = s.cast.iter().find(|a| what.contains(a.id.as_str()) && a.id != s.cast[hero].id || sentences[*j].to_lowercase().contains(a.id.as_str()) && a.kind == "planet").map(|a| a.id.clone());
         let far = far.map(|f| (f, "approach"));
-        let who: Vec<usize> = (0..s.cast.len()).filter(|i| *i == hero || s.cast[*i].kind == "frame").collect();
+        let who: Vec<usize> = (0..s.cast.len()).filter(|i| *i == hero || s.cast[*i].kind == "frame" || heroes.len() > 1 && s.cast[*i].kind == "cup" && heroes.contains(i)).collect();
         let (on, c) = far.unwrap_or((ids(&who), if c == "follow" { "approach" } else { c }));
         mids.push((*t, on, c, h, if place == Place::Terrace { -14.0 } else { 26.0 }));
     }
@@ -1464,6 +1568,12 @@ pub fn build(ask: &Ask) -> Made {
     let world = format!("  <world light=\"{light}\"{attrs}{rained} focus=\"soft\" fov=\"34\" style=\"position: absolute; inset: 0px\">\n{}{set}{}{cams}  </world>\n", s.moods, s.write());
     let [_, _, third] = s.brand();
     let world = crate::meant::finish(world);
+    let twins: String = world.lines().filter(|l| l.contains(" -21\"") && l.trim_start().starts_with("<thing ")).map(|l| {
+        let bare = l.trim().split(" id=\"").enumerate().map(|(n, x)| if n == 0 { x.to_string() } else { x.split_once('"').map_or(String::new(), |v| v.1.to_string()) }).collect::<String>();
+        format!("    <group pos=\"0 -0.24 0\" scale=\"1 -1 1\" shadow=\"off\">{}</group>\n", bare.replacen("<thing ", "<thing opacity=\"0.5\" ", 1))
+    }).collect();
+    let world = if twins.is_empty() { world } else { world.replacen("    <shot ", &format!("{twins}    <shot "), 1) };
     s.plot.hero = format!("#{}", s.cast[hero].id);
-    Made { plot: std::mem::take(&mut s.plot), world, light, ink, second: third, left, foot, clear, said: format!("On stage: {}. The brief's beats: {}", s.cast.iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", "), story.join("; ")) }
+    let lost = if missed.is_empty() { String::new() } else { format!(". Asked for in the brief, and nothing in the draft moves for it yet: {}", missed.iter().map(|c| format!("\"{}\"", c.chars().take(70).collect::<String>())).collect::<Vec<_>>().join(", ")) };
+    Made { plot: std::mem::take(&mut s.plot), world, light, ink, second: third, left, foot, clear, said: format!("On stage: {}. {}", s.cast.iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", "), if story.is_empty() { "No movement of the brief could be built: write it yourself, and check that every object it names is there".to_string() } else { format!("The brief's beats: {}", story.join("; ")) }) + &lost }
 }

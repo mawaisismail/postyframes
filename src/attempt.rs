@@ -121,6 +121,9 @@ pub fn subject(p: &Problem) -> String {
 }
 
 fn head(p: &Problem) -> String {
+    if p.code == "sparse" {
+        return format!("sparse {} ", p.place);
+    }
     let s = subject(p);
     let cut = [" is ", " sits ", " sticks ", " almost ", " has ", " in the drawing ", " runs ", " run ", " drifts "].iter().filter_map(|w| s.find(w)).min();
     cut.map_or(s.clone(), |i| s[..i].to_string())
@@ -131,7 +134,7 @@ fn numbers(p: &Problem) -> Vec<f64> {
     let mut out = vec![];
     let text = if p.code == "words-over-3d" { fact(p).rsplit_once(" for ").map_or("", |x| x.1) } else { &p.text };
     for word in text.split(' ') {
-        if !quote && !word.starts_with(['#', '.', '"']) {
+        if !quote && !word.starts_with(['#', '.', '"']) && (p.code != "sparse" || word.contains('%')) {
             let t: String = word.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit() || *c == '.').collect();
             out.extend(t.trim_end_matches('.').parse::<f64>());
         }

@@ -6,7 +6,7 @@
       "command": "sh",
       "args": [
         "-c",
-        "test -x ~/.postyframes/bin/postyframes && exec ~/.postyframes/bin/postyframes mcp; command -v postyframes >/dev/null && exec postyframes mcp; echo 'The postyframes program is not installed. Install it with: curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | sh' >&2; exit 1"
+        "test -x \"`printenv PF_HOME`/postyframes\" && exec \"`printenv PF_HOME`/postyframes\" mcp; test -x ~/.postyframes/bin/postyframes && exec ~/.postyframes/bin/postyframes mcp; command -v postyframes >/dev/null && exec postyframes mcp; echo 'The postyframes program is not installed. Install it with: curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | sh' >&2; exit 1"
       ]
     }
   }

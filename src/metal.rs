@@ -531,7 +531,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
         return None;
     }
     let chip = CHIP.get()?.as_ref()?;
-    let skins = world.skins.0.get_or_init(|| fixed(chip, world)).as_ref()?;
+    let skins = world.skins.metal.0.get_or_init(|| fixed(chip, world)).as_ref()?;
     let _pool = Pool::new();
     let mut lent = Lent(chip, chip.take());
     let slot = lent.1.as_mut()?;
@@ -551,6 +551,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
     let holes = solids.iter().filter(|s| kind(s)).count();
     let plain = solids.len() - holes;
     let to = slot.buffers[TRIS].hold(chip, std::mem::size_of::<GTri>() * job.subs.len())?.cast::<GTri>();
+    let moved = job.lits.places();
     let (mut a, mut b) = (0, plain);
     for (i, s) in job.subs.iter().enumerate() {
         let at = if i >= solids.len() {
@@ -562,14 +563,14 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
             a += 1;
             a - 1
         };
-        let l = if s.cut { &job.extra[s.full as usize] } else { &job.tris[s.full as usize] };
+        let l = job.lits.at(s, job.extra, &moved);
         let many = world.things[s.who as usize].mesh.mats.len() as u32 - 1;
         let g = GTri { scr: s.scr, p: l.p, n: l.n, rest: l.rest, uv: l.uv, area: s.area, who: s.who, mat: (skins.first[s.who as usize] + (s.mat as u32).min(many)) | (s.mat as u32).min(255) << 24 };
         unsafe { to.add(at).write(g) };
     }
     let things: Vec<GThing> = world.things.iter().enumerate().map(|(i, th)| {
         let (sf, sea) = (th.surface.as_ref(), th.sea.as_ref());
-        let flags = [th.leafy, th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i])];
+        let flags = [th.leafy, th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i]), th.block == 1, th.block == 2];
         GThing {
             flags: flags.iter().enumerate().map(|(k, on)| (*on as u32) << k).sum(),
             shine: th.shine.unwrap_or(0.0),

@@ -201,6 +201,14 @@ impl Drawing {
         Affine::translate(into.center().to_vec2()) * Affine::scale(k) * Affine::translate(-self.view.center().to_vec2())
     }
 
+    pub fn says(&self, piece: usize, t: f64) -> Option<String> {
+        let said = &self.pieces.get(piece)?.word.as_ref()?.0;
+        Some(match self.pieces[piece].live.as_deref() {
+            Some(Alive::Text { words: Some(w), .. }) => w.said(said, &crate::formula::Now { t, u: 0.0, slots: &self.slots(t) }),
+            _ => said.clone(),
+        })
+    }
+
     pub fn slots(&self, t: f64) -> Vec<f64> {
         let mut out = Vec::with_capacity(self.lets.len());
         for e in &self.lets {

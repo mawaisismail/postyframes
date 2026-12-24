@@ -38,6 +38,11 @@ fn about(tree: &Tree, sentence: &str) -> Option<String> {
     })
 }
 
+pub fn asks(text: &str) -> bool {
+    let low = format!("{} ", text.to_lowercase());
+    ASKS.iter().any(|a| low.match_indices(a).any(|(i, _)| i == 0 || !low[..i].ends_with(char::is_alphabetic)))
+}
+
 pub fn first(film: &str, brief: &str, part: &str) -> (String, usize) {
     let tree = tree::read(film);
     let head = brief.split("\n## ").next().filter(|h| h.len() < brief.len()).unwrap_or("");
@@ -50,8 +55,7 @@ pub fn first(film: &str, brief: &str, part: &str) -> (String, usize) {
                 _ => line,
             };
             for s in line.split_inclusive(['.', '!']).map(str::trim).filter(|s| s.len() > 8) {
-                let low = format!("{} ", s.to_lowercase());
-                if !ASKS.iter().any(|a| low.match_indices(a).any(|(i, _)| i == 0 || !low[..i].ends_with(char::is_alphabetic))) {
+                if !asks(s) || s.contains(['"', '“', '”']) && ["say", "read", "show"].iter().any(|w| s.to_lowercase().split(['"', '“']).next().is_some_and(|b| b.trim_end().trim_end_matches(':').ends_with(w))) {
                     continue;
                 }
                 let who = about(&tree, s);

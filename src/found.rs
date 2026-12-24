@@ -80,6 +80,7 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
     if let Some(src) = src.filter(|_| !asked.is_empty()) {
         list.extend(brief::problems(film, &crate::note::strip(src), &asked, None));
     }
+    list.extend(crate::early::problems(film, src.unwrap_or(wishes)));
     list.extend(crate::meant::problems(film, wishes));
     list.extend(crate::wish::problems(film, wishes));
     let took = start.elapsed().as_secs_f64() * 1000.0;
@@ -122,8 +123,15 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
             }
         }
         if let Some(low) = spans.iter().map(|s| s.2).reduce(f64::min) {
+            let (low_at, high) = at.iter().zip(&fill).filter(|x| *x.1 < 0.2).fold((0.0, 0.0f64), |(t, h), (a, f)| (if *f <= low { *a } else { t }, h.max(*f)));
             let when = spans.iter().take(4).map(|s| if s.1 > s.0 { format!("{:.1}–{:.1} s", s.0, s.1 + 0.25) } else { format!("{:.1} s", s.0) }).collect::<Vec<_>>().join(", ");
-            let text = format!("the frame is almost empty at {when}: only {:.0}% of it has something in it. Keep the last thing on screen until the next has arrived, or bring the next in earlier and bigger", low * 100.0);
+            let share = |v: f64| format!("{:.0}%", v * 100.0);
+            let used = if share(low) == share(high) { share(low) } else { format!("{} to {}, least at {low_at:.2} s,", share(low), share(high)) };
+            let alone = crate::see::only_words(film, spans.iter().flat_map(|s| at.iter().filter(move |t| **t >= s.0 && **t <= s.1)).copied());
+            let text = match alone {
+                Some(said) => format!("only words are on screen at {when} ({said}), no drawing or thing: {used} of the frame is used. Keep the drawing until the next has arrived, or bring the next in earlier and bigger"),
+                None => format!("the frame is almost empty at {when}: {used} of it has something in it. Keep the last thing on screen until the next has arrived, or bring the next in earlier and bigger"),
+            };
             list.push(Problem { error: false, code: "sparse", text, place: film.scenes.iter().rfind(|s| s.start <= spans[0].0 + 0.01).map_or_else(first, |s| s.id.clone()), time: Some((spans[0].0, spans[spans.len() - 1].1)) });
         }
     }

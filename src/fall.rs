@@ -68,7 +68,7 @@ fn wide(p: V3) -> V {
     p.map(|v| v as f64)
 }
 
-type Seat = ([V; 3], V);
+pub(super) type Seat = ([V; 3], V);
 
 fn set(s: &Seat, p: V3) -> V {
     let p = wide(p);
@@ -76,7 +76,7 @@ fn set(s: &Seat, p: V3) -> V {
 }
 
 impl World {
-    fn seat(&self, who: usize, t: f64) -> Seat {
+    pub(super) fn seat(&self, who: usize, t: f64) -> Seat {
         let th = &self.things[who];
         let all = |v: &Vec<Num>| [0, 1, 2].map(|i| v[i].at(t));
         let (pos, turn, sc) = (all(&th.pos), all(&th.turn), all(&th.scale));

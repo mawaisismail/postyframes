@@ -345,7 +345,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     };
     let mut faint: BTreeMap<Id, (f64, f64)> = BTreeMap::new();
     let said = |id: Id, piece: usize| match &node(id).kind {
-        Kind::Drawing(d) => d.pieces.get(piece).and_then(|p| p.word.as_ref()).map_or(String::new(), |w| w.0.clone()),
+        Kind::Drawing(d) => d.says(piece, film.scenes[id.0].dur).unwrap_or_default(),
         _ => String::new(),
     };
     let visible = |f: &crate::draw::Fact| f.node > 0 && f.opacity > 0.3 && (!f.ink.is_empty() || matches!(node((f.scene, f.node)).kind, Kind::Image(..) | Kind::Clip(_) | Kind::Lottie(_)) || (matches!(node((f.scene, f.node)).kind, Kind::Drawing(_)) && f.drawn.iter().any(|r| r.area() > 4.0 && r.area() < w * h * 0.8)) || !node((f.scene, f.node)).style.fills.is_empty());

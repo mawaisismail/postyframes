@@ -136,13 +136,15 @@ The repository is one plugin in several forms. All of them hold the skill and th
 | Claude Code | `.claude-plugin/plugin.json` | installed, with 2.1.356 |
 | Codex | `plugin.json`, `mcp.json` ([Agent Plugins](https://github.com/agentplugins/agent-plugins-spec) 1.0.0; Codex 0.167 refuses 1.1.0) | installed from a folder, its tools called, with 0.167.0 |
 | Antigravity | `plugin.json`, `mcp_config.json` | checked and installed from a folder, with 1.5.27 |
-| Gemini CLI | `gemini-extension.json` | not tested, written after its documentation |
+| Gemini CLI | `gemini-extension.json`. Since 18 June 2026 its free, Pro and Ultra users are on Antigravity CLI: use the row above | not tested, written after its documentation |
 | Cursor, Grok Build, Copilot CLI, VS Code | `plugin.json`, `mcp.json` | not tested, written after their documentation |
+| OpenCode | Copy `skills/postyframes` to `.agents/skills`. For the tools, add the server to `opencode.jsonc` under `mcp.servers` | not tested |
+| Cline | Copy `skills/postyframes` to `.cline/skills`. For the tools, add the server to `cline_mcp_settings.json`. If Cline stops a long `render`, run it again: it goes on | not tested |
 
 Your agent has limits, and PostyFrames keeps to them:
 
-- **Time.** A tool answers over MCP within 45 seconds. When the work takes longer, the answer says how far it is, the work goes on, and the same call again picks it up. `PF_ANSWER=100` changes the 45 seconds. In a shell every command says every 15 seconds how far it is, and a `render` that was stopped goes on from its finished seconds.
-- **Length.** The guide comes in parts under 18,000 bytes. `check`, `look` and `brief` stay under 9,000 and put errors first, other commands under 18,000. What did not fit is in the file the answer names, in `.postyframes` beside the film.
+- **Time.** A tool answers over MCP within 25 seconds, so an agent that stops a call after 30 seconds never cuts one off. An agent that asks for progress (a `progressToken`) hears every few seconds how far it is. When the work takes longer, the answer says how far it is, the work goes on, and the same call again picks it up. `PF_ANSWER=100` changes the 25 seconds. In a shell every command says every 15 seconds how far it is, and a `render` that was stopped goes on from its finished seconds.
+- **Length.** The first part of the guide is enough for a flat film. Every part is under 18,000 bytes. `check`, `look` and `brief` stay under 9,000 and put errors first, other commands under 18,000. What did not fit is in the file the answer names, in `.postyframes` beside the film.
 - **Paths.** Give MCP tools full paths. Some agents start the server in the plugin's own folder.
 
 ### Closed machines
@@ -171,7 +173,7 @@ jobs:
       - run: curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | sh
 ```
 
-For an agent with skills but no plugins, copy `skills/postyframes` into its skills folder. An agent with a shell can also use the commands directly.
+For an agent with skills but no plugins, copy `skills/postyframes` into its skills folder: `.agents/skills` (Codex, Cursor, OpenCode, Copilot), `.claude/skills` (Claude Code, Cline) or `.github/skills` (VS Code). An agent with a shell can also use the commands directly.
 
 What an agent gets that it would otherwise need pictures or guesswork for:
 
@@ -222,7 +224,7 @@ Nothing else is needed: no browser, no Node. [compose.yml](recipes/compose.yml) 
 
 ## Without ffmpeg
 
-**Graphics chip.** On a Mac with an Apple chip, `render` and `still` draw a `<world>` on the graphics chip. Everywhere else, for a film with real `glass` or a `<skin>` that moves, and when the chip fails, the processor draws it and nothing stops. `check` measures on small pictures that the processor draws on every machine. The two look the same but are not equal byte for byte, so a film is always drawn in one way only, and `render` says which: `3D by the graphics chip` or `3D by the processor`. `--part`, `--light`, `--on`, `pack` and a `PF_MEMORY` under 600 use the processor, so parts from different machines fit together. `PF_DRAW=processor` turns the chip off, for example to compare pictures from two machines; the processor works on eight pixels at once, and `PF_DRAW=plain` makes it work on one at a time (slower, at most 1 or 2 of 255 different); `PF_DRAW=chip` uses it with `--part`, `--light` and little memory too.
+**Graphics chip.** `render` and `still` draw a `<world>` on the graphics chip: on a Mac with an Apple chip through Metal (a film with real glass or a moving skin takes the same way as on the other systems, also on the chip), on Windows and Linux through Vulkan (or DirectX 12 on Windows when there is no Vulkan driver), on an Intel Mac through Metal. Nothing has to be installed or chosen: the driver is looked for when a 3D film is drawn, a separate card is taken before one built into the processor, and a built-in one only when it draws a test picture faster than the processor. With no usable chip and when the chip fails or does not answer, the processor draws the whole film. `check` measures on small pictures that the processor draws on every machine. The two look the same but are not equal byte for byte, so a film is always drawn in one way only, and `render` says which: `3D by the graphics chip`, or `3D by the processor` and why. When the chip stops in the middle, every answer that shows pictures says so in one line; the pictures are right, they only take longer. The first 3D film after an update can wait some seconds until the driver has made the chip ready; that happens once. Known limit: on Windows, Linux and Intel Macs, and on Apple chips for a film with real glass or a moving skin, 3D takes more memory: one film peaked at 846 MB that way and at 594 MB through Metal, both on the same Mac. `postyframes chip` shows which chip is found, how fast it is against the processor and how close the pictures are. `--part`, `--light`, `--on`, `pack` and a `PF_MEMORY` under 600 use the processor, so parts from different machines fit together. `PF_DRAW=processor` turns the chip off, for example to compare pictures from two machines; the processor works on eight pixels at once, and `PF_DRAW=plain` makes it work on one at a time (slower, at most 1 or 2 of 255 different); `PF_DRAW=chip` uses it with `--part`, `--light` and little memory too. `cargo build --no-default-features` builds a smaller program without the Vulkan and DirectX part.
 
 On a machine with no `ffmpeg`, run `postyframes codec get` once. It downloads Cisco's OpenH264 encoder (about 0.5 MB) from Cisco's own server into `~/.postyframes/codec` (or `PF_CODEC_DIR`), checks it against Cisco's published checksum, and from then on `render film.html -o film.mp4` writes an H.264 `.mp4` with no other program. A film's sound, and `.webm` and `.mov` output, still need `ffmpeg`.
 

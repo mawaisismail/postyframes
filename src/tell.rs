@@ -64,7 +64,7 @@ fn titled(film: &Film, (scene, node, key): Key, apart: bool) -> String {
     let n = &film.scenes[scene].nodes[node];
     match &n.kind {
         Kind::Drawing(d) if !d.photo => {
-            let word = d.pieces.iter().enumerate().find(|(i, p)| p.word.is_some() && p.groups.last().map_or(-(*i as i64) - 1, |g| *g as i64) == key).and_then(|p| p.1.word.as_ref()).map_or(String::new(), |w| format!(" \"{}\"", w.0));
+            let word = d.pieces.iter().enumerate().find(|(i, p)| p.word.is_some() && p.groups.last().map_or(-(*i as i64) - 1, |g| *g as i64) == key).and_then(|p| d.says(p.0, film.scenes[scene].dur)).map_or(String::new(), |w| format!(" \"{w}\""));
             let name = if key >= 0 { d.groups[key as usize].name.clone() } else {
                 let p = (-key - 1) as usize;
                 d.named.iter().find(|n| n.1 == (p..p + 1)).map_or("shape".to_string(), |n| n.0.clone())
@@ -627,7 +627,19 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
     if still.is_empty() {
         out += "No stretch of a second or more without movement.\n";
     } else {
-        out += &format!("Nothing moves: {}.\n", still.iter().map(|s| format!("{:.1}–{:.1} s", s.0, s.1)).collect::<Vec<_>>().join(", "));
+        let drifts = |(a, b): &(f64, f64)| film.scenes.iter().any(|s| {
+            let (a, b) = (a.max(s.start) + 0.05, b.min(s.start + s.dur) - 0.05);
+            let eye = |t: f64| crate::draw::lens(s, t - s.start, (film.w as f64, film.h as f64)).unwrap_or((1.0, vello_cpu::kurbo::Point::new(film.w as f64 / 2.0, film.h as f64 / 2.0)));
+            b - a > 0.5 && { let (x, y) = (eye(a), eye(b)); (x.0 - y.0).abs() > 0.002 || (x.1 - y.1).hypot() > 1.0 }
+        });
+        let (slow, still): (Vec<_>, Vec<_>) = still.into_iter().partition(drifts);
+        let list = |all: &[(f64, f64)]| all.iter().map(|s| format!("{:.1}–{:.1} s", s.0, s.1)).collect::<Vec<_>>().join(", ");
+        if !still.is_empty() {
+            out += &format!("Nothing moves: {}.\n", list(&still));
+        }
+        if !slow.is_empty() {
+            out += &format!("Only the slow camera moves: {}.\n", list(&slow));
+        }
     }
     if enters >= 3 && (fades + cuts) * 2 > enters {
         out += "More than half of the entrances are fades or cuts. Give the main things a movement: motion=\"fall\", \"stamp\", \"settle\", \"gather\", or animation: rise, pop, from-left.\n";

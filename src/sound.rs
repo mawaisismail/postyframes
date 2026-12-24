@@ -175,6 +175,9 @@ pub fn seconds(path: &Path) -> Option<f64> {
 }
 
 pub fn measure(path: &Path) -> Result<f64, String> {
+    if !path.exists() {
+        return Err(format!("there is no file {}", path.display()));
+    }
     let out = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", MEDIA, "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(path).output().map_err(|_| "ffprobe was not found. It comes with ffmpeg")?;
     String::from_utf8_lossy(&out.stdout).trim().parse().map_err(|_| format!("{} is not a sound file", path.display()))
 }
@@ -185,7 +188,9 @@ fn speak_now(cache: &Path, lines: &[voice::Line]) -> Result<Vec<Speech>, String>
 
 pub fn hear(sound: &Path, json: &Path, tools: &Path, model: Option<&str>) -> Result<Speech, String> {
     if !json.exists() {
-        eprintln!("Listening to {}. The first time also downloads the speech model", sound.display());
+        let what = voice::listening(&sound.display().to_string());
+        eprintln!("{what}");
+        crate::beat::now(what);
         voice::listen(json!({"sound": sound, "json": json, "model": model, "media": MEDIA}), tools).map_err(|m| format!("the words in {} could not be heard: {m}", sound.display()))?;
     }
     read(json, sound.to_path_buf())

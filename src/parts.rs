@@ -25,7 +25,7 @@ pub const LIST: &str = "Parts: one line of code, already drawn and moving. Use t
   <phone> ... </phone>   <browser title=\"harbor.app\"> ... </browser>   frames that hold your own HTML
   <row> left side <next/> right side </row>          side by side in a wide film, stacked in a tall one
   <backdrop look=\"rays\"/>                           slow moving ground behind everything. rays, rings, dots, glow or waves
-  <ending name=\"Harbor\" line=\"Update today.\"> your drawing </ending>  the last picture, filled: your own drawing (or icon=\"anchor\"), the name edge to edge, a line. Side by side in a wide film
+  <ending name=\"Harbor\" line=\"Update today.\"> your drawing </ending>  the last picture, filled: your own drawing (or icon=\"anchor\"), the name edge to edge, a line. style=\"font-size: 216px\" sets the name, and the drawing takes what is left. Side by side in a wide film
 
 All take at=\"1.2s\" (or words of the voice), and style. font-size in style makes the whole part bigger or smaller.
 Colours come from variables on film or scene: --accent, --on (text on the accent), --card, --card-ink, --soft, --round.
@@ -48,6 +48,7 @@ struct Part<'a> {
     inner: &'a str,
     n: usize,
     wide: bool,
+    size: (f64, f64),
 }
 
 pub fn attrs(mut s: &str) -> Get<'_> {
@@ -107,6 +108,10 @@ impl<'a> Part<'a> {
     }
 
     fn root(&self, css: &str, inner: &str) -> String {
+        self.base(css, inner, self.get("style").unwrap_or(""))
+    }
+
+    fn base(&self, css: &str, inner: &str, style: &str) -> String {
         let id = self.get("id").map_or(String::new(), |v| format!(" id=\"{v}\""));
         let class = self.get("class").map_or(String::new(), |v| format!(" class=\"{v}\""));
         let css = css.split("; ").map(|d| match d.strip_prefix("font-size: ").and_then(|v| v.strip_suffix("fu")).and_then(|v| v.parse::<f64>().ok()) {
@@ -114,7 +119,7 @@ impl<'a> Part<'a> {
             _ => d.to_string(),
         }).collect::<Vec<_>>().join("; ");
         let quiet = if self.a.contains_key("decorative") { " decorative" } else { "" };
-        format!("<div{id}{class}{quiet} style=\"{css}; {}\">{inner}</div>", self.get("style").unwrap_or("").replace('"', "'"))
+        format!("<div{id}{class}{quiet} style=\"{css}; {}\">{inner}</div>", style.replace('"', "'"))
     }
 
     fn bars(&self) -> Result<String, String> {
@@ -602,12 +607,38 @@ impl<'a> Part<'a> {
         };
         let rule = format!("<div decorative {}width: 30%; height: 0.2em; border-radius: 0.1em; background: {ACCENT}\"></div>", self.go("stretch 0.5s", 0.45));
         let line = self.get("line").map_or(String::new(), |l| format!("<div fit=\"1\" {}width: 100%; font-family: 'Instrument Serif'; font-style: italic; font-size: 1.45em; text-align: center; line-height: 1.1\">{l}</div>", self.go("rise 0.6s", 0.6)));
+        let size = self.get("style").and_then(|s| s.split(';').find_map(|d| d.trim().strip_prefix("font-size:"))).and_then(|v| v.trim().strip_suffix("px")).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0);
+        if let Some(px) = size {
+            return Ok(self.ending_at(px, own, name, &rule));
+        }
         let words = format!("<div fit=\"3\" {}width: 88%; text-align: center; font-size: 2.5em; font-weight: 800; line-height: 1.04; letter-spacing: -0.025em; text-wrap: balance\">{name}</div>{rule}{line}", if own.contains("join=\"#") { self.go("rise 0.35s", 0.42) } else { self.go("slam 0.5s", -0.2) });
         if self.wide && !own.is_empty() {
             let side = format!("{mark}<div style=\"width: 52%; display: flex; flex-direction: column; align-items: center; gap: 0.8em\">{words}</div>");
             return Ok(self.root("width: 100%; font-size: 6.6fu; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 1.2em", &side));
         }
         Ok(self.root("width: 100%; font-size: 6.6fu; display: flex; flex-direction: column; align-items: center; gap: 0.8em", &format!("{mark}{words}")))
+    }
+
+    fn ending_at(&self, px: f64, own: &str, name: &str, rule: &str) -> String {
+        let joined = own.contains("join=\"#");
+        let under = px * 0.42;
+        let line = self.get("line").map(|l| format!("<div fit=\"1\" {}width: 100%; height: {:.0}px; font-family: 'Instrument Serif'; font-style: italic; text-align: center; line-height: 1.1\">{l}</div>", self.go("rise 0.6s", 0.6), under * 1.12));
+        let lines = if name.trim().contains(' ') && name.chars().count() as f64 * px * 0.5 > self.size.0 * if self.wide && !own.is_empty() { 0.44 } else { 0.82 } { 2.0 } else { 1.0 };
+        let tall = px * 1.05 * lines;
+        let called = format!("<div fit=\"{lines}\" {}width: 100%; height: {tall:.0}px; text-align: center; font-weight: 800; line-height: 1.04; letter-spacing: -0.025em\">{name}</div>", if joined { self.go("rise 0.3s", 0.05) } else { self.go("slam 0.5s", -0.2) });
+        let taken = tall + if line.is_some() { under * 1.12 } else { 0.0 };
+        let words = format!("{called}{rule}{}", line.unwrap_or_default());
+        let wide = self.wide && !own.is_empty();
+        let mark = if own.is_empty() && self.get("icon").is_none() { String::new() } else {
+            let inner = if own.is_empty() { format!("<icon name=\"{}\" style=\"width: 100%; color: {ACCENT}; animation: draw 0.8s 0.25s both\"/>", self.get("icon").unwrap_or("")) } else { own.to_string() };
+            let (w, h) = self.size;
+            let fu = (w / 100.0).min(h / 148.0);
+            let room = if wide { w * 0.36 } else { (h - w * 0.18 - fu * 20.0 - taken).min(h * 0.5).min(w * 0.82).max(h * 0.12) };
+            format!("<div {}width: {room:.0}px; display: flex; justify-content: center\"><div style=\"width: 100%; display: flex; justify-content: center; animation: float 2.2s 0.7s ease-in-out infinite alternate\">{inner}</div></div>", if joined { "style=\"".to_string() } else { self.go("pop 0.6s spring", 0.0) })
+        };
+        let all = if wide { format!("{mark}<div style=\"flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.8em\">{words}</div>") } else { format!("{mark}{words}") };
+        let own = self.get("style").unwrap_or("").split(';').filter(|d| !d.trim().starts_with("font-size:") && !d.trim().is_empty()).collect::<Vec<_>>().join(";");
+        self.base(&format!("width: 100%; font-size: 6.6fu; display: flex; flex-direction: {}; align-items: center; {}", if wide { "row" } else { "column" }, if wide { "justify-content: center; gap: 1.2em" } else { "gap: 0.8em" }), &all, &own)
     }
 
     fn row(&self) -> Result<String, String> {
@@ -796,6 +827,12 @@ fn traced(h: &str, mark: &str) -> String {
 }
 
 pub fn expand(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: bool) -> String {
+    let film = src.find("<film").and_then(|i| tag_end(&src[i + 1..]).map(|e| attrs(&src[i + 5..i + 1 + e])));
+    let side = |k: &str, or: f64| film.as_ref().and_then(|a| a.get(k)).and_then(|v| v.trim_end_matches("px").parse().ok()).unwrap_or(or);
+    grow(src, bad, n, wide, (side("width", 1080.0), side("height", 1920.0)))
+}
+
+fn grow(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: bool, size: (f64, f64)) -> String {
     let mut out = String::with_capacity(src.len() * 2);
     let mut rest = src;
     while let Some(i) = rest.find('<') {
@@ -819,9 +856,9 @@ pub fn expand(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: b
         let shut = format!("</{name}>");
         let (inner, after) = if closed { ("", body) } else { body.find(&shut).map_or(("", body), |k| (&body[..k], &body[k + shut.len()..])) };
         let lines = tail[..end].matches('\n').count();
-        let inside = expand(inner, bad, n, wide);
+        let inside = grow(inner, bad, n, wide, size);
         *n += 1;
-        let part = Part { a: attrs(head.trim_end_matches('/')), inner: &inside, n: *n, wide };
+        let part = Part { a: attrs(head.trim_end_matches('/')), inner: &inside, n: *n, wide, size };
         match part.make(name) {
             Ok(h) => out += &part.a.get("data-src").map_or(h.clone(), |m| traced(&h, m)),
             Err(m) => bad.push((format!("<{name}>"), m)),

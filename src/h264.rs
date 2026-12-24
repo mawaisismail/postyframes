@@ -62,6 +62,7 @@ pub fn get() -> Result<String, String> {
     let _ = fs::remove_file(dir.join("try"));
     let packed = file.with_extension("bz2");
     let url = format!("{SOURCE}{}.bz2", name().unwrap_or_default());
+    eprintln!("Downloading Cisco's OpenH264 encoder (about 0.5 MB) into {}", dir.display());
     let fetched = Command::new("curl").args(["-fsSL", "--max-time", "120", "--proto", "=https", "-o"]).arg(&packed).arg(&url).status();
     if !fetched.is_ok_and(|s| s.success()) {
         let _ = fs::remove_file(&packed);

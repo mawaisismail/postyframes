@@ -116,6 +116,9 @@ pub fn piece(file: &Path, url: &str, size: u64, sum: &str) -> Result<(), String>
     let dir = file.parent().ok_or("no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("can't write to {}: {e}", dir.display()))?;
     let part = file.with_extension(format!("part{}", std::process::id()));
+    let what = format!("Downloading {} ({}) into {}", file.file_name().unwrap_or_default().to_string_lossy(), if size < 1_000_000 { format!("{} KB", size.div_ceil(1000)) } else { format!("{:.1} MB", size as f64 / 1e6) }, dir.display());
+    eprintln!("{what}");
+    crate::beat::now(what);
     let done = Command::new("curl").args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "1800", "--proto", "=https", "-o"]).arg(&part).arg(url).stderr(Stdio::piped()).output();
     let bad = |m: String| {
         let _ = fs::remove_file(&part);
@@ -216,11 +219,12 @@ struct Tool {
     name: &'static str,
     file: &'static str,
     code: &'static str,
+    size: &'static str,
 }
 
-const SPEAKER: Tool = Tool { name: "english", file: "voice.py", code: include_str!("../tools/voice.py") };
-const TALKER: Tool = Tool { name: "voices", file: "speak.py", code: include_str!("../tools/speak.py") };
-const LISTENER: Tool = Tool { name: "hearing", file: "hear.py", code: include_str!("../tools/hear.py") };
+const SPEAKER: Tool = Tool { name: "english", file: "voice.py", code: include_str!("../tools/voice.py"), size: "1.3 GB" };
+const TALKER: Tool = Tool { name: "voices", file: "speak.py", code: include_str!("../tools/speak.py"), size: "0.7 GB" };
+const LISTENER: Tool = Tool { name: "hearing", file: "hear.py", code: include_str!("../tools/hear.py"), size: "0.4 GB" };
 
 fn python(home: &Path) -> PathBuf {
     if cfg!(windows) { home.join("env").join("Scripts").join("python.exe") } else { home.join("env").join("bin").join("python") }
@@ -322,12 +326,12 @@ pub fn make(dir: &Path, lines: &[Line]) -> Result<Vec<(PathBuf, PathBuf)>, Strin
     let (english, others): (Vec<_>, Vec<_>) = new.into_iter().partition(|x| x.0.lang == "en");
     let many = |n: usize| format!("{n} line{}", if n == 1 { "" } else { "s" });
     if !english.is_empty() {
-        eprintln!("Making the English voice for {}{}", many(english.len()), first(&SPEAKER, "it"));
+        eprintln!("Making the English voice for {}{}", many(english.len()), first(&SPEAKER));
         let jobs: Vec<Value> = english.iter().map(|(l, f)| json!({"speaker": l.speaker, "text": l.text, "speed": l.speed, "wav": f.0, "json": f.1})).collect();
         use_python(&SPEAKER, &dir, &jobs, "the English voice", "voice en").map_err(|m| format!("the voice could not be made: {m}"))?;
     }
     if !others.is_empty() {
-        eprintln!("Making the voice for {}{}", many(others.len()), first(&TALKER, "it"));
+        eprintln!("Making the voice for {}{}", many(others.len()), first(&TALKER));
         say(&dir, &others)?;
     }
     Ok(files)
@@ -398,8 +402,17 @@ pub fn listen(job: Value, dir: &Path) -> Result<(), String> {
     use_python(&LISTENER, dir, &[job], "the speech model that hears words", "voice hearing")
 }
 
-fn first(tool: &Tool, what: &str) -> String {
-    if store().is_ok_and(|s| s.join("voice").join(tool.name).join("tried").exists()) { String::new() } else { format!(". The first time also downloads {what}") }
+fn first(tool: &Tool) -> String {
+    let Ok(store) = store() else { return String::new() };
+    if python(&store.join("voice").join(tool.name)).exists() {
+        return String::new();
+    }
+    let place = if std::env::var_os("PF_STORE").is_some() { store.display().to_string() } else { "the caches of uv and Hugging Face (~/.cache)".into() };
+    format!(". If it was never used here, this first downloads about {} into {place}", tool.size)
+}
+
+pub fn listening(what: &str) -> String {
+    format!("Listening to {what}{}", first(&LISTENER))
 }
 
 fn install(tool: &Tool) -> Result<(), String> {

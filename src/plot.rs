@@ -16,6 +16,7 @@ pub struct Flat {
     pub things: String,
     pub hero: String,
     pub plot: Plot,
+    pub stays: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -33,6 +34,8 @@ struct Beat {
     who: String,
     deed: Deed,
     caused: bool,
+    into: Option<String>,
+    away: bool,
 }
 
 const DEEDS: [(Deed, &[&str]); 6] = [
@@ -100,7 +103,7 @@ fn told(seen: &str, find: &dyn Fn(&str) -> Option<String>) -> Vec<Beat> {
             let who = all.iter().take(verb.unwrap_or(all.len())).find_map(|w| find(w));
             if clause.contains("steam") || clause.contains("smoke") {
                 if !out.iter().any(|b| b.deed == Deed::Steam) {
-                    out.push(Beat { who: "steam".into(), deed: Deed::Steam, caused: due });
+                    out.push(Beat { who: "steam".into(), deed: Deed::Steam, caused: due, into: None, away: false });
                 }
                 continue;
             }
@@ -111,7 +114,9 @@ fn told(seen: &str, find: &dyn Fn(&str) -> Option<String>) -> Vec<Beat> {
             let Some(who) = who.or(last.clone()).filter(|w| !out.iter().any(|b| b.who == *w)) else { continue };
             let deed = DEEDS.iter().find(|d| d.1.contains(&all[v])).map_or(Deed::Rise, |d| d.0);
             let deed = if deed == Deed::Turn && (clause.contains("turns on") || clause.contains("turn on")) { Deed::Light } else { deed };
-            out.push(Beat { who, deed, caused: due });
+            let into = all.iter().skip(v).skip_while(|w| !matches!(**w, "into" | "in" | "inside")).skip(1).filter_map(|w| find(w)).last().filter(|w| deed == Deed::Fall && *w != who);
+            let away = all[v..].iter().any(|w| matches!(*w, "off" | "away" | "leaves" | "out"));
+            out.push(Beat { who, deed, caused: due, into, away });
             due = false;
         }
     }
@@ -142,6 +147,15 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
     cast.truncate(3);
     cast.sort_by_key(|c| order.iter().position(|o| o == c));
     beats.retain(|b| b.deed == Deed::Steam || cast.contains(&b.who));
+    let pair = beats.iter().find_map(|b| b.into.clone().filter(|t| cast.contains(t) && cast.contains(&b.who)).map(|t| (b.who.clone(), t)));
+    let mut stays = None;
+    if let Some((_, home)) = &pair {
+        stays = beats.iter().any(|b| b.who == *home && b.away).then(|| home.clone());
+        beats.retain(|b| b.who != *home || !matches!(b.deed, Deed::Slide | Deed::Rise | Deed::Fall));
+        cast.sort_by_key(|c| c != home);
+    }
+    let fallen = pair.as_ref().map(|p| p.0.clone());
+    cast.retain(|c| Some(c) != fallen.as_ref());
     let hero = cast.first()?.clone();
     if !beats.iter().any(|b| b.deed != Deed::Steam) {
         return None;
@@ -155,7 +169,16 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
     let used: f64 = boxes.iter().map(|(k, e)| k * (e.2 - e.0) / 100.0).sum();
     let gap = ((w - used) / (cast.len() + 1) as f64).min(w * 0.08);
     let mut x = (w - used - gap * (cast.len() - 1) as f64) / 2.0;
-    let mut out = Flat { style: String::new(), things: format!("      <g style=\"animation: float 3s ease-in-out infinite alternate\">\n      <rect id=\"floor\" x=\"-400\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#{dark}\" opacity=\"0.16\"/>\n", floor, w + 800.0, h - floor + 400.0), hero: hero.clone(), plot: Plot { hero: format!("#{hero}"), ..Default::default() } };
+    let mut cast = cast;
+    let mut boxes = boxes;
+    if let Some(f) = &fallen {
+        let e = extent(f);
+        let (size, own) = boxes[0];
+        let most = (size * (own.2 - own.0) * 0.62 / (e.2 - e.0)).min(size * (own.3 - own.1) * 0.8 / (e.3 - e.1));
+        cast.insert(0, f.clone());
+        boxes.insert(0, (most, e));
+    }
+    let mut out = Flat { style: String::new(), things: format!("      <g style=\"animation: float 3s ease-in-out infinite alternate\">\n      <rect id=\"floor\" x=\"-400\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#{dark}\" opacity=\"0.16\"/>\n", floor, w + 800.0, h - floor + 400.0), hero: hero.clone(), stays, plot: Plot { hero: format!("#{hero}"), ..Default::default() } };
     let spread = (long * 0.62 / beats.len() as f64).clamp(0.5, 2.0);
     let mut at: Vec<(String, String)> = vec![];
     for (i, b) in beats.iter().enumerate() {
@@ -179,7 +202,13 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
     }
     let mut steam = String::new();
     for (n, (name, (size, e))) in cast.iter().zip(&boxes).enumerate() {
+        let inside = fallen.as_ref() == Some(name);
+        let n = if fallen.is_some() { n.saturating_sub(1) } else { n };
         let wide = size * (e.2 - e.0) / 100.0;
+        let first_x = x;
+        if inside {
+            x += (boxes[1].0 * (boxes[1].1.2 - boxes[1].1.0) / 100.0 - wide) / 2.0;
+        }
         let (cx, cy) = (x + wide / 2.0 - ((e.0 + e.2) / 2.0 - 50.0) * size / 100.0, floor - (e.3 - 50.0) * size / 100.0 + 1.0);
         let beat = beats.iter().position(|b| b.who == *name);
         let when = beat.map_or(String::new(), |k| if beats[k].deed == Deed::Fall {
@@ -194,9 +223,20 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
         } else {
             format!(" at=\"{}\"", at[k].1)
         });
+        let opens = n == 0 && beat == Some(0) && matches!(beats[0].deed, Deed::Rise | Deed::Slide);
+        let when = if opens { String::new() } else { when };
         let base = format!("transform-origin: {}px {}px", num(x + wide / 2.0), floor);
         let how = match beat.map(|k| beats[k].deed) {
             Some(Deed::Fall) => String::new(),
+            Some(Deed::Slide) if opens => {
+                let from = -(x + wide * 0.55);
+                out.style += &format!("    @keyframes come {{ from {{ transform: translateX({}px) }} to {{ transform: translateX(0px) }} }}\n", num(from));
+                " style=\"animation: come 1.1s soft both\"".to_string()
+            }
+            Some(Deed::Rise) if opens => {
+                out.style += "    @keyframes up { from { transform: scaleY(0.45) } to { transform: scaleY(1) } }\n";
+                format!(" style=\"animation: up 0.9s 0.2s soft both; {base}\"")
+            }
             Some(Deed::Slide) => {
                 let left = n == 0 && cast.len() > 1;
                 let name = if left { "in-left" } else { "in-right" };
@@ -212,7 +252,7 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
             _ => String::new(),
         };
         out.things += &format!("      <thing name=\"{name}\" id=\"{name}\" x=\"{}\" y=\"{}\" size=\"{}\" colors=\"{colors}\"{when}{how}/>\n", num(cx), num(cy), num(*size));
-        if n == 0 {
+        if n == 0 && !inside {
             if let Some(k) = beats.iter().position(|b| b.deed == Deed::Steam) {
                 let (top, mid) = (floor - size * (e.3 - e.1) / 100.0, x + wide / 2.0);
                 let tall = (top * 0.7).clamp(h * 0.06, h * 0.22);
@@ -220,7 +260,7 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
                 steam = format!("      <path id=\"steam\" d=\"{}{}{}\" fill=\"none\" stroke=\"#{light}\" stroke-width=\"{}\" stroke-linecap=\"round\" at=\"{}\" style=\"animation: draw 1.2s both\"/>\n", line(-wide * 0.14), line(0.0), line(wide * 0.14), num(w * 0.013), at[k].1);
             }
         }
-        x += wide + gap;
+        x = if inside { first_x } else { x + wide + gap };
     }
     out.things += &steam;
     out.things += "      </g>\n";

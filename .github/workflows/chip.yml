@@ -1,0 +1,70 @@
+name: chip
+on:
+  workflow_dispatch:
+  push:
+    branches: ["chip/**"]
+permissions:
+  contents: read
+jobs:
+  correct:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            chip: vulkan software
+            says: Vulkan
+          - os: windows-latest
+            chip: dx12 software
+            says: DirectX 12
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    env:
+      PF_CHIP: ${{ matrix.chip }}
+      PF_CHIP_WAIT: "300"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1-dev pkg-config
+      - if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - name: Size of the finished program without and with the shared chip version
+        run: |
+          size() { ls -l target/release/postyframes* | awk '$NF ~ /postyframes(\.exe)?$/ { print $5 }'; }
+          cargo build --release --locked --bin postyframes --no-default-features
+          echo "without: $(size) bytes" | tee size.txt
+          cargo build --release --locked --bin postyframes
+          echo "with: $(size) bytes" | tee -a size.txt
+          { echo "Program size on ${{ matrix.os }}"; cat size.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Without a driver it starts, says so and draws with the processor
+        if: runner.os == 'Linux'
+        run: |
+          ldd target/release/postyframes | tee libs.txt
+          if grep -iE "vulkan|libGL|libEGL" libs.txt; then exit 1; fi
+          time target/release/postyframes chip | tee none.txt
+          grep "by the processor" none.txt
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y mesa-vulkan-drivers libvulkan1
+      - name: The software driver is never chosen by itself
+        env:
+          PF_CHIP: ""
+        run: |
+          target/release/postyframes chip | tee own.txt
+          grep "by the processor" own.txt
+      - name: The software driver draws the same pictures
+        run: |
+          time target/release/postyframes chip | tee chip.txt
+          grep "${{ matrix.says }}" chip.txt
+          if grep -E "FAILED|not made" chip.txt; then exit 1; fi
+      - run: cargo test --release --locked --test cli -- chip both_ways skin alike glass mirror same_picture every_answer every_size hangs
+      - name: What this run proves
+        if: always()
+        shell: bash
+        run: |
+          [ -f chip.txt ] && { echo '```'; cat chip.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "Software driver only: this checks that the pictures are right. Not tested here: speed on real NVIDIA, AMD and Intel chips, faults of their drivers, laptops with two chips." >> "$GITHUB_STEP_SUMMARY"

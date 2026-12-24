@@ -21,7 +21,7 @@ struct Scene {
     P3 fill; uint pond_w; uint pond_h;
 };
 
-constant uint LEAFY = 1, GROUND = 2, ENDLESS = 4, EMIT = 8, SOFT = 16, MIRROR = 32, FLAME = 64, SKIN = 128, SEA = 256, TINT = 512, SHINE = 1024, SNOW = 2048, POOL = 4096;
+constant uint LEAFY = 1, GROUND = 2, ENDLESS = 4, EMIT = 8, SOFT = 16, MIRROR = 32, FLAME = 64, SKIN = 128, SEA = 256, TINT = 512, SHINE = 1024, SNOW = 2048, POOL = 4096, BLOCK = 8192, BEVEL = 16384;
 constant uint BLEND = 1, GLOW = 2, CUT = 4, TEX = 8, HOLES = 16, SMALL = 32;
 constant uint BACK = 1, ZENITH = 2;
 constant uint FLOOR = 1, NOOK = 2, SHADE = 4, HAZE = 8, SPOT = 16, SIDES = 32, GLOWING = 64, BEAMS = 128, LENSES = 256, SHADOWS = 512, NOOK_FLOOR = 1024, CLEAR = 2048, DEEP = 4096;
@@ -615,6 +615,21 @@ static float2 mixed2(const device packed_float2 *v, float3 k) { return float2(v[
 
 struct Shaded { float3 col; float3 gloss; float facing; };
 
+static float seam(const device Tri &fl, float3 k, bool bevel) {
+    if (bevel) return min(dot(float3(fl.n[0]), float3(fl.n[1])), min(dot(float3(fl.n[1]), float3(fl.n[2])), dot(float3(fl.n[2]), float3(fl.n[0])))) < 0.995f ? 0.7f : 0.0f;
+    float2 uv = float2(fl.uv[0]) * k.x + float2(fl.uv[1]) * k.y + float2(fl.uv[2]) * k.z, size = 0.0f, near = min(uv, 1.0f - uv);
+    if (min(near.x, near.y) >= 0.06f) return 0.0f;
+    for (uint i = 0; i < 3; i++) {
+        uint j = (i + 1) % 3;
+        float2 d = abs(float2(fl.uv[j]) - float2(fl.uv[i]));
+        float far = length(float3(fl.p[j]) - float3(fl.p[i]));
+        if (d.x > 0.5f && d.y < 0.5f) size.x = far;
+        if (d.y > 0.5f && d.x < 0.5f) size.y = far;
+    }
+    near *= size;
+    return 1.0f - smooth(0.0f, 0.06f, min(near.x, near.y) / max(min(size.x, size.y), 1e-6f));
+}
+
 static Shaded shade(thread const Kit &kit, uint id, float3 k) {
     constant Scene &s = kit.s;
     const device Tri &fl = kit.tris[id];
@@ -925,6 +940,14 @@ fragment Layers see_through(Corner c [[stage_in]], ALL_BUFFERS, texture2d<float,
     a *= fade;
     if (alpha < 0.45f && !puff && !solid && mat.alpha < 0.8f && !(th.flags & EMIT) && (th.flags & SHINE) && th.shine >= 0.9f && all(float3(mat.color) > 0.6f)) a *= 0.3f;
     bool lens = !puff && !solid && alpha < 0.8f && mat.alpha < 0.8f && !(th.flags & EMIT) && (th.flags & SHINE) && th.shine > 0.6f;
+    if (lens && (th.flags & (BLOCK | BEVEL))) {
+        float line = seam(fl, k, th.flags & BEVEL), body = alpha < 0.45f ? alpha * 0.35f : alpha;
+        float w = body + (1.0f - body) * edge * 0.7f;
+        w += (1.0f - w) * line * 0.6f;
+        float full = w + (1.0f - w) * 0.1f;
+        col = (v.col * (1.0f + 0.6f * line) + 0.12f * line) * w / full;
+        a = full * fade;
+    }
     if ((scene.flags & LENSES) && d.w >= 0.999f) {
         if (had.seen.w < 0.0f) had.seen = float4(behind(scene, solids, at.x, at.y), 1.0f);
         if (lens) {
@@ -937,8 +960,8 @@ fragment Layers see_through(Corner c [[stage_in]], ALL_BUFFERS, texture2d<float,
         }
         had.seen.w *= 1.0f - a;
     }
-    float oa = a + d.w * (1.0f - a);
-    had.px = float4((col * a + d.xyz * d.w * (1.0f - a)) / max(oa, 1e-6f) + gloss, oa);
+    float oa = a + d.w * (1.0f - a), na = oa + (1.0f - oa) * clamp(max3(gloss.x, gloss.y, gloss.z), 0.0f, 1.0f);
+    had.px = float4((col * a + d.xyz * d.w * (1.0f - a) + gloss) / max(na, 1e-6f), na);
     return had;
 }
 

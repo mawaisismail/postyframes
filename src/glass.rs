@@ -1,4 +1,5 @@
 use super::{V3, add, cross, dot, mul, norm, sub};
+use std::collections::HashMap;
 
 const DEEP: usize = 9;
 
@@ -74,6 +75,8 @@ impl Panes {
         let (lo, hi) = bounds(&sides);
         let size = sub(hi, lo);
         let tiny = size.iter().cloned().fold(0.0, f32::max) * 2e-5;
+        apart(&mut sides, tiny);
+        let (lo, hi) = bounds(&sides);
         let n = sides.len();
         nodes.push(Node { lo, hi, from: 0, count: n as u32 });
         let mut open = vec![0usize];
@@ -96,6 +99,13 @@ impl Panes {
             open.extend([at, at + 1]);
         }
         Panes { sides, nodes, tiny }
+    }
+
+    pub fn flat(&self) -> (Vec<[f32; 4]>, Vec<[f32; 4]>, f32) {
+        let four = |v: V3, k: u32| [v[0], v[1], v[2], f32::from_bits(k)];
+        let sides = self.sides.iter().flat_map(|s| [four(s.p[0], s.who), four(s.p[1], 0), four(s.p[2], 0), four(s.n[0], 0), four(s.n[1], 0), four(s.n[2], 0)]).collect();
+        let boxes = self.nodes.iter().flat_map(|n| [four(n.lo, n.from), four(n.hi, n.count)]).collect();
+        (sides, boxes, self.tiny)
     }
 
     #[inline]
@@ -219,7 +229,7 @@ impl Panes {
                 d = norm(add(mul(d, e), mul(n, e * c - k2.sqrt())));
                 (inside, depth) = after;
                 kind = kind.wrapping_mul(31).wrapping_add(s.who * 4 + entering as u32);
-                if turn > 0 {
+                if turn > 0 && (now - next).abs() > 1e-4 {
                     let r = ((now - next) / (now + next)).powi(2);
                     let r = r + (1.0 - r) * (1.0 - c.min(1.0)).powi(5);
                     left = left.map(|v| v * (1.0 - r * 0.6));
@@ -228,6 +238,44 @@ impl Panes {
             o = add(at, mul(d, self.tiny * 2.0));
         }
         first.map(|(at, n, who)| (Way { o, d, left, kind }, at, n, who))
+    }
+}
+
+fn apart(sides: &mut [Side], tiny: f32) {
+    let mut bodies: Vec<(u32, V3, V3)> = vec![];
+    for s in sides.iter() {
+        let (lo, hi) = bounds(std::slice::from_ref(s));
+        match bodies.iter_mut().rev().find(|b| b.0 == s.who) {
+            Some(b) => (b.1, b.2) = ([0, 1, 2].map(|c| b.1[c].min(lo[c])), [0, 1, 2].map(|c| b.2[c].max(hi[c]))),
+            None => bodies.push((s.who, lo, hi)),
+        }
+    }
+    let near = |a: &(u32, V3, V3), b: &(u32, V3, V3)| (0..3).all(|c| a.1[c] <= b.2[c] + tiny * 4.0 && b.1[c] <= a.2[c] + tiny * 4.0);
+    let wide: HashMap<u32, f32> = bodies.iter().enumerate().filter(|(i, a)| bodies.iter().enumerate().any(|(j, b)| j != *i && near(a, b))).map(|(i, a)| (a.0, tiny * (2.0 + 4.0 * (i % 8) as f32))).collect();
+    if wide.is_empty() {
+        return;
+    }
+    let key = |who: u32, p: V3| (who, p.map(|v| (v / tiny.max(1e-9)).round() as i64));
+    let mut ways: HashMap<(u32, [i64; 3]), Vec<V3>> = HashMap::new();
+    for s in sides.iter().filter(|s| wide.contains_key(&s.who)) {
+        let face = cross(sub(s.p[1], s.p[0]), sub(s.p[2], s.p[0]));
+        if dot(face, face) <= 0.0 {
+            continue;
+        }
+        let face = norm(if dot(face, add(s.n[0], add(s.n[1], s.n[2]))) < 0.0 { mul(face, -1.0) } else { face });
+        for p in s.p {
+            let list = ways.entry(key(s.who, p)).or_default();
+            if list.iter().all(|n| dot(*n, face) < 0.7) {
+                list.push(face);
+            }
+        }
+    }
+    for s in sides.iter_mut() {
+        let Some(far) = wide.get(&s.who) else { continue };
+        for p in s.p.iter_mut() {
+            let way = ways.get(&key(s.who, *p)).map_or([0.0; 3], |l| l.iter().fold([0.0; 3], |a, n| add(a, *n)));
+            *p = add(*p, mul(way, *far));
+        }
     }
 }
 

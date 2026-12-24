@@ -778,11 +778,11 @@ fn beyond<S: Simd>(s: S, d: &Desk, to: V<S>, miss: V<S>) -> V<S> {
 
 #[inline(always)]
 fn eight<S: Simd>(s: S, d: &Desk, wants: &[Want]) -> [V3; N] {
-    let Job { view, tris, extra, subs, tints, air, rig, bands, floor, soil, nook, lamps, .. } = *d.job;
+    let Job { view, lits, extra, subs, tints, air, rig, bands, floor, soil, nook, lamps, .. } = *d.job;
     let w: [&Want; N] = eight!(i, &wants[i.min(wants.len() - 1)]);
     let whole = tie(#[inline(always)] |i: usize| {
         let q = &subs[w[i].id as usize];
-        if q.cut { &extra[q.full as usize] } else { &tris[q.full as usize] }
+        if q.from == super::Place::Extra { &extra[q.full as usize] } else { &lits.fixed[q.full as usize] }
     });
     let lits: [&super::Lit; N] = eight!(i, whole(i));
     let same = w.iter().all(|x| x.id == w[0].id);

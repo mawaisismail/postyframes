@@ -42,6 +42,10 @@ pub fn say(text: &str) {
     }
 }
 
+pub fn last(text: &str) {
+    put(&format!("{text}\n"));
+}
+
 pub fn end(keep: &Path) {
     let Ok(mut p) = PAGE.lock() else { return };
     let text = std::mem::take(&mut p.text);

@@ -1,4 +1,5 @@
 = cup: mug teacup coffee-cup tea-cup
+= kettle: teapot tea-pot tea-kettle
 = wineglass: wine-glass goblet champagne-glass
 = takeaway-cup: paper-cup coffee-to-go
 = headphones: headset

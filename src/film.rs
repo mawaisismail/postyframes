@@ -1269,7 +1269,7 @@ impl Loader<'_> {
         let html = e.html();
         let tag = crate::world::tag(&format!("{html}|{:x}", used(self.dir, &html)), w, h, fps, frames);
         let dir = crate::world::folder(&cache, tag);
-        match crate::world::read(e, self.dir, self.scene.1, w as f32 / h as f32, &texts) {
+        match crate::world::read(e, self.dir, self.scene.1, (w, h, fps), &texts) {
             Ok(mut world) => {
                 let told = std::mem::take(&mut world.told);
                 let listens = world.listens();
@@ -3141,6 +3141,7 @@ pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
         film.name.clone_from(&name);
         Ok((film, wrong))
     })
+    .map(|(film, wrong)| (film, crate::stray::explain(wrong, raw)))
 }
 
 fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, String)>) -> Result<(Film, Vec<Problem>), String> {

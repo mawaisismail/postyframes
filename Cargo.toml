@@ -44,6 +44,16 @@ rquickjs = { version = "0.15.0", default-features = false }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))'.dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "vulkan", "dx12"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "metal"], optional = true }
+
+[features]
+default = ["shared"]
+shared = ["dep:wgpu"]
+
 [profile.release]
 lto = true
 codegen-units = 1

@@ -32,6 +32,7 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/story.rs` | `<story>`: one line for each event, the engine works out places, times and curves |
 | `src/check.rs` | finds mistakes without rendering |
 | `src/world.rs` | 3D: shapes, light, camera, shading |
+| `src/chip.rs` | chooses how 3D is drawn; `src/metal.rs` with `chip.metal` for Apple chips, `src/shared.rs` with `shared.wgsl` for all others. A change to the shading in `src/world.rs` goes into both shader files; the test `the_graphics_chip_and_the_processor_draw_the_same_picture` compares them |
 | `src/model.rs` | glTF models |
 | `src/things.rs`, `assets/solids.txt` | the library of ready 3D objects |
 | `assets/things.txt`, `src/parts.rs` | flat objects; charts, phones and endings in one line |
@@ -55,7 +56,7 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `install.sh`, `install.ps1` | install the latest release |
 | `.claude-plugin/`, `tools/mcp.sh`, `server.json` | the Claude Code plugin, how it starts the MCP server, the entry for the MCP registry. Their version is the one in `Cargo.toml` |
 | `plugin.json`, `mcp.json`, `mcp_config.json`, `gemini-extension.json` | the same plugin for Codex, Cursor and Copilot, for Antigravity, and for Gemini CLI. The same version again |
-| `src/mcp.rs`, `src/jobs.rs`, `src/beat.rs` | the MCP tools; work that goes on after an answer, so that no answer takes over 45 s; the line that says how far a command is |
+| `src/mcp.rs`, `src/jobs.rs`, `src/beat.rs` | the MCP tools; work that goes on after an answer, so that no answer takes over 25 s; the line that says how far a command is |
 | `src/fit.rs`, `src/guide.rs` | answers short enough for every agent, errors first, the rest in a file; the guide in pages |
 | `tools/hosts.py` | plays the coding agents with their limits: `python3 tools/hosts.py mcp --program target/release/postyframes --folder /tmp/hosts` |
 | `src/web.rs` | the engine in a browser |

@@ -59,7 +59,7 @@ fn hold<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub fn patience() -> Duration {
-    Duration::from_secs_f64(std::env::var("PF_ANSWER").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| (0.1..=86_400.0).contains(v)).unwrap_or(45.0))
+    Duration::from_secs_f64(std::env::var("PF_ANSWER").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| (0.1..=86_400.0).contains(v)).unwrap_or(25.0))
 }
 
 fn full(path: &str, place: Option<&Path>) -> PathBuf {
@@ -272,10 +272,21 @@ pub fn open(ask: Ask) -> Arc<Job> {
     job
 }
 
-pub fn answer(job: &Arc<Job>, name: &str, until: Instant) -> Value {
-    if let Some(v) = job.wait(Some(until)) {
-        hold(&JOBS).retain(|j| !Arc::ptr_eq(j, job));
-        return v;
+pub fn answer(job: &Arc<Job>, name: &str, until: Instant, tell: Option<&dyn Fn(f64, &str)>) -> Value {
+    let begun = Instant::now();
+    let step = Duration::from_secs_f64((patience().as_secs_f64() / 6.0).min(4.0));
+    loop {
+        let stop = if tell.is_some() { until.min(Instant::now() + step) } else { until };
+        if let Some(v) = job.wait(Some(stop)) {
+            hold(&JOBS).retain(|j| !Arc::ptr_eq(j, job));
+            return v;
+        }
+        if Instant::now() >= until {
+            break;
+        }
+        if let Some(t) = tell {
+            t(begun.elapsed().as_secs_f64(), &job.so_far().0);
+        }
     }
     let (doing, had) = job.so_far();
     let kept = if matches!(name, "render" | "refresh" | "embed") { "Finished seconds are kept. " } else { "" };

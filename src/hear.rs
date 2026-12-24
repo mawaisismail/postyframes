@@ -644,6 +644,10 @@ pub fn film(film: &Film, name: &str, events: bool) -> Result<Ears, String> {
     Ok(ears)
 }
 
+pub fn silent(path: &Path) -> bool {
+    probe(path, "a:0", "stream=channels").is_none() && probe(path, "v:0", "stream=width").is_some()
+}
+
 fn probe(path: &Path, stream: &str, what: &str) -> Option<String> {
     let o = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", sound::MEDIA, "-select_streams", stream, "-show_entries", what, "-of", "csv=p=0"]).arg(path).output().ok()?;
     String::from_utf8_lossy(&o.stdout).lines().next().map(|l| l.trim().trim_end_matches(',').to_string()).filter(|l| !l.is_empty())

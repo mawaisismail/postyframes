@@ -93,7 +93,7 @@ fn plain(c: [f32; 4]) -> [f64; 3] {
     [c[0] as f64, c[1] as f64, c[2] as f64]
 }
 
-fn sorted(film: &Film, shot: &Shot) -> Vec<Thing> {
+fn sorted(film: &Film, shot: &Shot, t: f64) -> Vec<Thing> {
     let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let mut out = vec![];
     for f in &shot.facts {
@@ -108,12 +108,14 @@ fn sorted(film: &Film, shot: &Shot) -> Vec<Thing> {
             Kind::Drawing(d) => {
                 for (i, r, size, seen, _) in &f.words {
                     let Some(said) = &d.pieces[*i].word else { continue };
+                    let scene = &film.scenes[f.scene];
+                    let live = |t: f64| d.says(*i, t).unwrap_or(said.0.clone());
                     let tint = match d.pieces[*i].fill {
                         crate::vector::Ink::Own(c) => Some(plain(c.components)),
                         crate::vector::Ink::Current => Some(plain(f.color.components)),
                         _ => None,
                     };
-                    out.push(Thing { key: (f.scene, f.node, *i, 1), name: format!("\"{}\"", said.0), said: said.0.clone(), sort: Sort::Words, full: *r, seen: cutout(*r, frame), ink: vec![*r], shown: *seen, size: *size, tint, ..base.clone() });
+                    out.push(Thing { key: (f.scene, f.node, *i, 1), name: format!("\"{}\"", live(scene.dur)), said: live(t - scene.start), sort: Sort::Words, full: *r, seen: cutout(*r, frame), ink: vec![*r], shown: *seen, size: *size, tint, ..base.clone() });
                 }
                 let mut parts: BTreeMap<usize, (Rect, f64)> = BTreeMap::new();
                 for (i, r, seen, _) in &f.parts {
@@ -145,8 +147,37 @@ fn sorted(film: &Film, shot: &Shot) -> Vec<Thing> {
     out
 }
 
+pub fn standing(film: &Film, scene: usize, node: usize, group: Option<usize>, t: f64) -> bool {
+    let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
+    let now = shot(film, t);
+    let Some(f) = now.facts.iter().find(|f| f.scene == scene && f.node == node) else { return false };
+    let kind = &film.scenes[scene].nodes[node].kind;
+    let there = |r: Rect, shown: f64| shown > 0.3 && area(r) > 1.0 && both(r, frame) > area(r) * 0.5;
+    match (group, kind) {
+        (Some(g), Kind::Drawing(d)) => {
+            let all = f.parts.iter().filter(|p| d.pieces[p.0].groups.contains(&g)).map(|p| (p.1, p.2)).chain(f.words.iter().filter(|w| d.pieces[w.0].groups.contains(&g)).map(|w| (w.1, w.3))).reduce(|a, b| (a.0.union(b.0), a.1.max(b.1)));
+            f.opacity > 0.3 && all.is_some_and(|a| there(a.0, a.1))
+        }
+        (_, Kind::Text(_)) => !f.ink.is_empty() && there(f.rect, f.opacity),
+        _ => there(f.rect, f.opacity),
+    }
+}
+
+pub fn only_words(film: &Film, times: impl Iterator<Item = f64>) -> Option<String> {
+    let mut said = None;
+    for t in times {
+        let all = at(film, t);
+        let there: Vec<&Thing> = all.iter().filter(|x| x.shown > 0.1 && area(x.seen) > 1.0 && !x.calm).collect();
+        if there.iter().any(|x| x.sort != Sort::Words && !all.iter().any(|w| w.sort == Sort::Words && w.key.1 == x.key.1)) {
+            return None;
+        }
+        said = said.or_else(|| there.iter().find(|x| x.sort == Sort::Words).map(|x| format!("\"{}\"", short(&x.said, 40))));
+    }
+    said
+}
+
 fn at(film: &Film, t: f64) -> Vec<Thing> {
-    sorted(film, &shot(film, t))
+    sorted(film, &shot(film, t), t)
 }
 
 fn ticks(film: &Film) -> Vec<Tick> {
@@ -154,7 +185,7 @@ fn ticks(film: &Film) -> Vec<Tick> {
     draw::TELL.store(true, Ordering::Relaxed);
     let out = (0..n).map(|k| {
         let t = k as f64 / film.fps as f64;
-        Tick { t, scene: scene(film, t), all: sorted(film, &draw::shot(film, t)) }
+        Tick { t, scene: scene(film, t), all: sorted(film, &draw::shot(film, t), t) }
     }).collect();
     draw::TELL.store(false, Ordering::Relaxed);
     out
@@ -189,6 +220,11 @@ fn under(word: &Thing, over: &[&Thing]) -> f64 {
         }
     }
     if all > 0.0 { hit / all } else { 0.0 }
+}
+
+fn holds(film: &Film, o: &Thing, word: &Thing) -> bool {
+    let Some(Kind::Drawing(d)) = film.scenes.get(word.key.0).map(|s| &s.nodes[word.key.1].kind) else { return false };
+    o.key.0 == word.key.0 && o.key.1 == word.key.1 && o.key.3 == 2 && word.key.3 == 1 && d.pieces[word.key.2].groups.contains(&o.key.2)
 }
 
 fn walk(v: Vec2) -> String {
@@ -311,7 +347,7 @@ fn story(film: &Film, all: &[Tick], leaps: &[(f64, String)], most: usize) -> Vec
             let (t, why) = list.swap_remove(i);
             if near(&picked, t) < 0.2 {
                 if let Some(m) = picked.iter_mut().find(|m| (m.t - t).abs() < 0.2) {
-                    m.why = format!("{}; {why}", m.why);
+                    m.why = if (t - m.t).abs() > step * 1.5 { format!("{}; {why} at {t:.1} s", m.why) } else { format!("{}; {why}", m.why) };
                 }
             } else if picked.len() < most {
                 picked.push(Moment { t: t.min(last), why });
@@ -469,7 +505,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     let mut last: BTreeMap<Key, Vec<String>> = BTreeMap::new();
     for m in &list {
         let now = shot(film, m.t);
-        let things = sorted(film, &now);
+        let things = sorted(film, &now, m.t);
         let bare = render::over_grey(canvas.draw(&now.plain(), false).to_vec());
         let full = picture(film, &mut canvas, m.t)?;
         let size = (film.w as usize, film.h as usize);
@@ -541,7 +577,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
                 for o in things.iter().filter(|o| o.key != x.key && o.named && !o.calm && o.sort != Sort::Words && (o.sort == Sort::Solid || o.part(film) < 0.8)) {
                     let own = pieces(&things, o);
                     let hit = under(x, &own);
-                    if hit <= 0.05 || o.sort != Sort::Solid && both(o.seen, x.full) > area(x.full) * 0.98 {
+                    if hit <= 0.05 || holds(film, o, x) || o.sort != Sort::Solid && both(o.seen, x.full) > area(x.full) * 0.98 {
                         continue;
                     }
                     let there = own.iter().map(|p| p.seen).filter(|r| x.ink.iter().any(|i| both(*i, *r) > 0.0)).reduce(|a, b| a.union(b)).unwrap_or(o.seen);
@@ -558,6 +594,8 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
                             format!("it only passes there: keep {} {} y {:.0} until {to:.2} s", o.name, if top { "below" } else { "above" }, if top { x.full.y1 + side * 0.02 } else { x.full.y0 - side * 0.02 })
                         } else if let Some(d) = free(film, &all, x) {
                             format!("the words are free of every named thing the whole time when they are {}", walk(Vec2::new(0.0, d)))
+                        } else if o.sort != Sort::Solid {
+                            format!("no height is free the whole time at this size: make {} smaller or keep it {} y {:.0}, or give the words a ground of their own", o.name, if top { "below" } else { "above" }, if top { x.full.y1 + side * 0.02 } else { x.full.y0 - side * 0.02 })
                         } else {
                             format!("no height is free the whole time at this size: clear=\"{} {:.0}%\" on the shot keeps it free", if top { "top" } else { "bottom" }, if top { x.full.y1 / h * 100.0 + 2.0 } else { (h - x.full.y0) / h * 100.0 + 2.0 }.ceil())
                         };
