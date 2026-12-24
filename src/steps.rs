@@ -1,4 +1,5 @@
 pub const COMMANDS: [&str; 50] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "render", "stale", "refresh", "embed", "serve", "machines", "pack", "part", "join", "mcp", "codec", "version", "voices", "music", "sounds", "fetch", "chip"];
+pub const JSON: [&str; 10] = ["check", "facts", "diff", "why", "try", "stale", "sounds", "where", "pack", "machines"];
 const OPTIONS: [&str; 35] = ["--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell"];
 const MEANT: [(&str, &str); 26] = [
     ("outdated", "stale"),
