@@ -21,7 +21,7 @@ struct Scene {
     P3 fill; uint pond_w; uint pond_h;
 };
 
-constant uint LEAFY = 1, GROUND = 2, ENDLESS = 4, EMIT = 8, SOFT = 16, MIRROR = 32, FLAME = 64, SKIN = 128, SEA = 256, TINT = 512, SHINE = 1024, SNOW = 2048, POOL = 4096, BLOCK = 8192, BEVEL = 16384, NIGHT = 32768;
+constant uint LEAFY = 1, GROUND = 2, ENDLESS = 4, EMIT = 8, SOFT = 16, MIRROR = 32, FLAME = 64, SKIN = 128, SEA = 256, TINT = 512, SHINE = 1024, SNOW = 2048, POOL = 4096, BLOCK = 8192, BEVEL = 16384, NIGHT = 32768, LIQUID = 65536;
 constant uint BLEND = 1, GLOW = 2, CUT = 4, TEX = 8, HOLES = 16, SMALL = 32;
 constant uint BACK = 1, ZENITH = 2;
 constant uint FLOOR = 1, NOOK = 2, SHADE = 4, HAZE = 8, SPOT = 16, SIDES = 32, GLOWING = 64, BEAMS = 128, LENSES = 256, SHADOWS = 512, NOOK_FLOOR = 1024, CLEAR = 2048, DEEP = 4096;
@@ -657,6 +657,24 @@ static float seam(const device Tri &fl, float3 k, bool bevel) {
     return 1.0f - smooth(0.0f, 0.06f, min(near.x, near.y) / max(min(size.x, size.y), 1e-6f));
 }
 
+static Shaded aired(constant Scene &s, const device Thing &th, float3 wp, float3 col, float3 gloss, float facing) {
+    float3 eye = s.eye, look = s.look, sky = s.air.sky;
+    if ((th.flags & GROUND) && (th.flags & ENDLESS) && (!(s.flags & HAZE) || !(s.air.has & ZENITH)) && (s.air.has & BACK)) {
+        float span = max(length(eye - look), 0.5f), c = smooth(0.7f, 2.6f, length(wp.xz - look.xz) / span);
+        float4 to = back_dir(s, wp - eye);
+        if (to.w > 0.0f) col += (to.xyz - col) * c;
+        gloss *= 1.0f - c;
+    }
+    if (s.flags & HAZE) {
+        float3 d = wp - eye;
+        float c = 1.0f - exp(-dot(d, d) / (s.haze * s.haze));
+        float4 fog = back_dir(s, d);
+        col += ((fog.w > 0.0f ? fog.xyz : sky) - col) * c;
+        gloss *= 1.0f - c;
+    }
+    return {col, gloss, facing};
+}
+
 static Shaded shade(thread const Kit &kit, uint id, float3 k) {
     constant Scene &s = kit.s;
     const device Tri &fl = kit.tris[id];
@@ -716,6 +734,15 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
         foam = c.w;
         n = unit(n - float3(g.x, 0.0f, g.y) * (1.0f - 0.5f * foam));
     }
+    float facing = max(dot(n, view), 0.0f);
+    if (mat.flags & GLOW) {
+        float3 col = base * 1.15f;
+        if (th.flags & FLAME) {
+            float y = 1.0f - uv.y, core = facing * facing * smooth(0.95f, 0.15f, y), blue = smooth(0.2f, 0.0f, y);
+            col = (col + (float3(1.5f, 1.1f, 0.55f) - col) * core) * (1.0f - blue * 0.6f) + float3(0.02f, 0.06f, 0.25f) * blue;
+        }
+        return aired(s, th, wp, col, 0.0f, facing);
+    }
     float shine = th.flags & SHINE ? th.shine : (1.0f - mat.rough) * 0.9f, metal = mat.metal;
     shine = max(shine, wet * 0.54f);
     float4 seen = 0.0f;
@@ -745,7 +772,7 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
     float diff = raw * (0.55f + 0.45f * open);
     float gleam = 8.0f + 120.0f * shine;
     float spec = lit * shine > 0.0f ? power(max(dot(n, unit(sun + view)), 0.0f), gleam) * shine * 0.6f * lit : 0.0f;
-    float facing = max(dot(n, view), 0.0f), away = 1.0f - facing, rim = away * away * away * 0.12f, pool = 1.0f;
+    float away = 1.0f - facing, rim = away * away * away * 0.12f, pool = 1.0f;
     float edge5 = sq(sq(away)) * away;
     if (s.flags & SPOT) {
         float d = length(wp.xz - look.xz), c = clamp((d - s.spot) / (0.8f * s.spot), 0.0f, 1.0f);
@@ -770,7 +797,9 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
         float coat = metal > 0.0f ? 0.0f : (0.04f + 0.96f * edge5) * (shine - 0.55f) * 2.0f;
         float3 plain = base * (amb * 0.42f + diff * 0.95f * sl), tone = base + (1.0f - base) * (edge5 * 0.7f);
         float3 shiny = tone * (env * 1.1f * (0.35f + 0.65f * pool) + diff * 0.1f);
-        col = plain + (shiny - plain) * metal + env * coat + rim * amb;
+        float3 tinge = 1.0f;
+        if (th.flags & LIQUID) tinge += ((0.1f + 0.9f * base / max(max(base.x, max(base.y, base.z)), 1e-4f)) * 0.7f - 1.0f) * smooth(0.9f, 0.99f, smooth_n.y);
+        col = plain + (shiny - plain) * metal + (env * coat + rim * amb) * tinge;
     } else {
         col = base * (amb * 0.42f + diff * 0.95f * sl) + rim * amb;
     }
@@ -813,30 +842,8 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
         float3 env = studio(s, bounce, 0.97f);
         gloss += (max(env - 0.95f, 0.0f) * 1.6f + env * 0.09f) * (0.35f + 0.65f * (0.05f + 0.95f * sq(sq(away))));
     }
-    if (mat.flags & GLOW) {
-        col = base * 1.15f;
-        gloss = 0.0f;
-        if (th.flags & FLAME) {
-            float y = 1.0f - uv.y, core = facing * facing * smooth(0.95f, 0.15f, y), blue = smooth(0.2f, 0.0f, y);
-            col = (col + (float3(1.5f, 1.1f, 0.55f) - col) * core) * (1.0f - blue * 0.6f) + float3(0.02f, 0.06f, 0.25f) * blue;
-        }
-    } else if (!(th.flags & EMIT)) {
-        col = rich(col);
-    }
-    if ((th.flags & GROUND) && (th.flags & ENDLESS) && (!(s.flags & HAZE) || !(s.air.has & ZENITH)) && (s.air.has & BACK)) {
-        float span = max(length(eye - look), 0.5f), c = smooth(0.7f, 2.6f, length(wp.xz - look.xz) / span);
-        float4 to = back_dir(s, wp - eye);
-        if (to.w > 0.0f) col += (to.xyz - col) * c;
-        gloss *= 1.0f - c;
-    }
-    if (s.flags & HAZE) {
-        float3 d = wp - eye;
-        float c = 1.0f - exp(-dot(d, d) / (s.haze * s.haze));
-        float4 fog = back_dir(s, d);
-        col += ((fog.w > 0.0f ? fog.xyz : sky) - col) * c;
-        gloss *= 1.0f - c;
-    }
-    return {col, gloss, facing};
+    if (!(th.flags & EMIT)) col = rich(col);
+    return aired(s, th, wp, col, gloss, facing);
 }
 
 static float alpha_at(thread const Kit &kit, uint id, float3 k) {
@@ -886,33 +893,58 @@ fragment uint holed(Corner c [[stage_in]], ALL_BUFFERS) {
     return c.id;
 }
 
-kernel void paint(ALL_BUFFERS, texture2d<uint, access::read> vis [[texture(0)]], texture2d<float, access::write> px [[texture(1)]], uint2 at [[thread_position_in_grid]]) {
+static uint taken(thread const uint *ids, uint a, uint all) {
+    uint is = 0;
+    for (uint b = a; b < all; b++) is |= uint(ids[b] == ids[a]) << b;
+    return is;
+}
+
+static void coat(thread const Kit &kit, thread const uint *ids, uint a, uint2 at, texture2d<float, access::write> px) {
+    uint ss = kit.s.ss, all = ss * ss, id = ids[a], is = taken(ids, a, all);
+    float2 from = float2(at * ss) + float2(0.5f, 0.5f + float(kit.s.from * ss)), sum = 0.0f;
+    float n = 0.0f;
+    for (uint b = a; b < all; b++) {
+        if (is >> b & 1) {
+            sum += from + float2(b % ss, b / ss);
+            n += 1.0f;
+        }
+    }
+    Shaded v = shade(kit, id, share(kit.tris[id], sum / n));
+    float4 c = float4(v.col + v.gloss, 1.0f);
+    for (uint b = a; b < all; b++) {
+        if (is >> b & 1) px.write(c, at * ss + uint2(b % ss, b / ss));
+    }
+}
+
+kernel void paint(ALL_BUFFERS, texture2d<uint, access::read> vis [[texture(0)]], texture2d<float, access::write> px [[texture(1)]], device atomic_uint *left [[buffer(20)]], uint2 at [[thread_position_in_grid]]) {
     KIT;
-    uint ss = scene.ss, all = ss * ss, ids[16], done = 0;
+    uint ss = scene.ss, all = ss * ss, ids[16], done = 0, first = NONE;
     for (uint a = 0; a < all; a++) ids[a] = vis.read(at * ss + uint2(a % ss, a / ss)).x;
-    float2 from = float2(at * ss) + float2(0.5f, 0.5f + float(scene.from * ss));
     for (uint a = 0; a < all; a++) {
         if (done >> a & 1) continue;
-        uint id = ids[a];
-        if (id == NONE) {
+        if (ids[a] == NONE) {
             px.write(float4(0.0f), at * ss + uint2(a % ss, a / ss));
             continue;
         }
-        float2 sum = 0.0f;
-        float n = 0.0f;
-        for (uint b = a; b < all; b++) {
-            if (ids[b] == id) {
-                done |= 1u << b;
-                sum += from + float2(b % ss, b / ss);
-                n += 1.0f;
-            }
+        done |= taken(ids, a, all);
+        if (first == NONE) {
+            first = a;
+            continue;
         }
-        Shaded v = shade(kit, id, share(tris[id], sum / n));
-        float4 c = float4(v.col + v.gloss, 1.0f);
-        for (uint b = a; b < all; b++) {
-            if (ids[b] == id) px.write(c, at * ss + uint2(b % ss, b / ss));
-        }
+        uint k = atomic_fetch_add_explicit(&left[3], 1, memory_order_relaxed);
+        if (k % 32 == 0) atomic_fetch_add_explicit(&left[0], 1, memory_order_relaxed);
+        atomic_store_explicit(&left[4 + k], at.x | at.y << 14 | a << 28, memory_order_relaxed);
     }
+    if (first != NONE) coat(kit, ids, first, at, px);
+}
+
+kernel void rest(ALL_BUFFERS, texture2d<uint, access::read> vis [[texture(0)]], texture2d<float, access::write> px [[texture(1)]], const device uint *left [[buffer(20)]], uint k [[thread_position_in_grid]]) {
+    if (k >= left[3]) return;
+    KIT;
+    uint ss = scene.ss, all = ss * ss, ids[16], one = left[4 + k];
+    uint2 at = uint2(one & 16383, one >> 14 & 16383);
+    for (uint a = 0; a < all; a++) ids[a] = vis.read(at * ss + uint2(a % ss, a / ss)).x;
+    coat(kit, ids, one >> 28, at, px);
 }
 
 struct Layers { float4 px [[color(0)]]; float4 seen [[color(1)]]; float4 glow [[color(2)]]; };

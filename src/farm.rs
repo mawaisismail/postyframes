@@ -301,10 +301,11 @@ fn machines(a: &Args) -> Result<bool, String> {
     for h in hosts {
         let (line, v) = match spread::ask(&h) {
             Ok(c) => {
-                let same = c.version == pack::VERSION;
+                let other = pack::differs(&c.version, &c.build);
+                let same = other.is_none();
                 fine &= same;
-                let note = if same { String::new() } else { format!(". It can't help: this computer runs {}", pack::VERSION) };
-                (format!("{}  ready: postyframes {}, {}, {:.0} cores, ffmpeg {}, {} running, {} waiting{note}", h.name, c.version, c.on, c.cores, c.ffmpeg, c.running, c.waiting), json!({"machine": h.name, "ready": same, "version": c.version, "on": c.on, "cores": c.cores, "ffmpeg": c.ffmpeg, "running": c.running, "waiting": c.waiting, "limits": c.limits}))
+                let note = other.map_or(String::new(), |o| format!(". It can't help: it runs {o}. Install the same release on both"));
+                (format!("{}  ready: postyframes {}, {}, {:.0} cores, ffmpeg {}, {} running, {} waiting{note}", h.name, c.version, c.on, c.cores, c.ffmpeg, c.running, c.waiting), json!({"machine": h.name, "ready": same, "version": c.version, "build": c.build, "on": c.on, "cores": c.cores, "ffmpeg": c.ffmpeg, "running": c.running, "waiting": c.waiting, "limits": c.limits}))
             }
             Err((_, why)) => {
                 fine = false;
@@ -323,7 +324,7 @@ fn machines(a: &Args) -> Result<bool, String> {
 }
 
 pub fn here(dir: &str, pieces: &str) -> Result<bool, String> {
-    crate::world::chip::choose(false);
+    crate::world::chip::never();
     let dir = Path::new(dir);
     let list = std::fs::read(dir.join(pack::LIST)).map_err(|e| e.to_string())?;
     let about = pack::About::read(&list)?;
@@ -337,7 +338,7 @@ pub fn here(dir: &str, pieces: &str) -> Result<bool, String> {
 
 pub fn command(command: &str, a: &Args) -> Result<Option<bool>, String> {
     if matches!(command, "part" | "join" | "pack") || command == "render" && a.on.is_some() {
-        crate::world::chip::choose(false);
+        crate::world::chip::never();
     }
     Ok(Some(match command {
         "part" => part(a)?,

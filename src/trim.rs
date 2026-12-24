@@ -23,6 +23,7 @@ pub struct Plan {
     pub out: Vec<(f64, f64, String)>,
     pub words: Vec<Word>,
     pub notes: Vec<(f64, String)>,
+    pub spared: Option<String>,
     pub long: f64,
     pub whole: f64,
 }
@@ -195,8 +196,10 @@ enum Part {
     After(usize, f64),
 }
 
-fn parts(words: &[Word], list: &str, key: &str, name: &str, every: bool, whole: f64) -> Result<Vec<Part>, String> {
-    let mut out = vec![];
+type Asked = (Part, Option<(f64, f64)>);
+
+fn parts(words: &[Word], list: &str, key: &str, name: &str, every: bool, whole: f64) -> Result<Vec<Asked>, String> {
+    let mut out: Vec<Asked> = vec![];
     let find = |phrase: &str, after: Option<usize>, one: &str| -> Result<Vec<(usize, usize)>, String> {
         let (text, near) = match phrase.rsplit_once('@') {
             Some((a, t)) if time(t).is_some() => (a.trim(), time(t)),
@@ -235,19 +238,19 @@ fn parts(words: &[Word], list: &str, key: &str, name: &str, every: bool, whole: 
             }
             let inside: Vec<usize> = (0..words.len()).filter(|i| (a..b).contains(&((words[*i].1 + words[*i].2) / 2.0))).collect();
             match (inside.first(), inside.last()) {
-                (Some(i), Some(j)) if words[*i].1 - a < 0.3 && b - words[*j].2 < 0.3 => out.push(Part::Words(*i, *j)),
-                _ => out.push(Part::Times(a, b.min(whole))),
+                (Some(i), Some(j)) if words[*i].1 - a < 0.3 && b - words[*j].2 < 0.3 => out.push((Part::Words(*i, *j), Some((a, b)))),
+                _ => out.push((Part::Times(a, b.min(whole)), Some((a, b)))),
             }
         } else if let Some((a, b)) = one.split_once("..").or(one.split_once('…')) {
             for (i, j) in find(a.trim(), None, one)? {
                 let end = find(b.trim_start_matches('.').trim(), Some(j + 1), one)?;
-                out.push(Part::Words(i, end[0].1));
+                out.push((Part::Words(i, end[0].1), None));
             }
         } else {
-            out.extend(find(one, None, one)?.into_iter().map(|(i, j)| Part::Words(i, j)));
+            out.extend(find(one, None, one)?.into_iter().map(|(i, j)| (Part::Words(i, j), None)));
         }
         if let Some(t) = more {
-            let Some(Part::Words(_, j)) = out.last() else {
+            let Some((Part::Words(_, j), _)) = out.last() else {
                 return Err(format!("{key}=\"{one} +{t}s\": \"+\" follows words. A time range just ends later"));
             };
             let j = *j;
@@ -255,7 +258,7 @@ fn parts(words: &[Word], list: &str, key: &str, name: &str, every: bool, whole: 
             if words[j].2 + t > end + 0.02 {
                 return Err(format!("{key}=\"{one} +{t}s\": {next} comes {:.1} s after \"{}\" in \"{name}\". Write at most +{:.1}s", end - words[j].2, words[j].0, ((end - words[j].2 - 0.1).max(0.0) * 10.0).floor() / 10.0));
             }
-            out.push(Part::After(j, t));
+            out.push((Part::After(j, t), None));
         }
     }
     if out.is_empty() && !every {
@@ -264,7 +267,7 @@ fn parts(words: &[Word], list: &str, key: &str, name: &str, every: bool, whole: 
     Ok(out)
 }
 
-fn snug(words: &[Word], l: &Loud) -> Vec<Word> {
+pub fn snug(words: &[Word], l: &Loud) -> Vec<Word> {
     let mut out = words.to_vec();
     for i in 0..out.len() {
         let (a, b) = (out[i].1, out[i].2);
@@ -292,21 +295,21 @@ pub fn plan(words: &[Word], l: &Loud, ask: &Ask) -> Result<Plan, String> {
     let n = words.len();
     let mut asked = match ask.keep {
         Some(k) => parts(words, k, "keep", ask.name, false, whole)?,
-        None => vec![Part::Times(0.0, whole)],
+        None => vec![(Part::Times(0.0, whole), None)],
     };
     if let Some(d) = ask.drop {
         let gone = parts(words, d, "drop", ask.name, true, whole)?;
-        for g in gone {
+        for (g, _) in gone {
             let mut next = vec![];
-            for p in asked {
+            for (p, by) in asked {
                 let span = |p: &Part| match p { Part::Words(i, j) => (words[*i].1, words[*j].2), Part::Times(a, b) => (*a, *b), Part::After(j, t) => (words[*j].2, words[*j].2 + t) };
                 let ((a, b), (x, y)) = (span(&p), span(&g));
                 if let Part::After(j, _) = p {
-                    if !(x..y).contains(&((words[j].1 + words[j].2) / 2.0)) { next.push(p) }
+                    if !(x..y).contains(&((words[j].1 + words[j].2) / 2.0)) { next.push((p, by)) }
                     continue;
                 }
                 if y <= a || x >= b {
-                    next.push(p);
+                    next.push((p, by));
                     continue;
                 }
                 let (first, last) = match p {
@@ -322,29 +325,30 @@ pub fn plan(words: &[Word], l: &Loud, ask: &Ask) -> Result<Plan, String> {
                         match (hit.first(), hit.last()) {
                             (Some(i), Some(j)) => (*i, *j),
                             _ => {
-                                if x > a { next.push(Part::Times(a, x)) }
-                                if y < b { next.push(Part::Times(y, b)) }
+                                if x > a { next.push((Part::Times(a, x), by)) }
+                                if y < b { next.push((Part::Times(y, b), by)) }
                                 continue;
                             }
                         }
                     }
                 };
-                if i > first { next.push(Part::Words(first, i - 1)) }
-                if j + 1 < last { next.push(Part::Words(j + 1, last - 1)) }
+                if i > first { next.push((Part::Words(first, i - 1), by)) }
+                if j + 1 < last { next.push((Part::Words(j + 1, last - 1), by)) }
             }
             asked = next;
         }
     }
-    let mut joined: Vec<Part> = vec![];
-    for p in asked {
+    let mut joined: Vec<Asked> = vec![];
+    for (p, by) in asked {
         match (joined.last_mut(), &p) {
-            (Some(Part::Words(_, j)), Part::Words(a, b)) if *a == *j + 1 && *b >= *a => *j = *b,
-            _ => joined.push(p),
+            (Some((Part::Words(_, j), was)), Part::Words(a, b)) if *a == *j + 1 && *b >= *a && (*was == by || ask.pauses.is_none()) => *j = *b,
+            _ => joined.push((p, by)),
         }
     }
     let mut notes = vec![];
     let mut spans: Vec<(Edge, Edge)> = vec![];
-    for p in &joined {
+    let mut spared: Vec<String> = vec![];
+    for (p, by) in &joined {
         let (a, b) = match p {
             Part::After(j, t) => {
                 if let Some(s) = spans.last_mut() {
@@ -374,6 +378,13 @@ pub fn plan(words: &[Word], l: &Loud, ask: &Ask) -> Result<Plan, String> {
                 if y0 - x0 < 0.05 || words.iter().any(|w| { let m = (w.1 + w.2) / 2.0; m > x0 && m < y0 && l.at(m) > l.calm }) {
                     continue;
                 }
+                if let Some((s, e)) = by {
+                    let named = format!("{s}s-{e}s");
+                    if !spared.contains(&named) {
+                        spared.push(named);
+                    }
+                    continue;
+                }
                 let calm = |t: f64| Edge { best: t, quiet: true, room: (x, y) };
                 if x0 > from.best + 0.1 {
                     spans.push((from, calm(x0)));
@@ -385,7 +396,8 @@ pub fn plan(words: &[Word], l: &Loud, ask: &Ask) -> Result<Plan, String> {
             spans.push((from, b));
         }
     }
-    let mut out = Plan { whole, notes, ..Plan::default() };
+    let spared = (!spared.is_empty()).then(|| format!("Pauses: {} of \"{}\" {} whole, because {} asked for by seconds. pauses shortens only pieces found by their words. To make one shorter, write other seconds", spared.join(" and "), ask.name, if spared.len() == 1 { "stays" } else { "stay" }, if spared.len() == 1 { "it is" } else { "they are" }));
+    let mut out = Plan { whole, notes, spared, ..Plan::default() };
     let mut frames = 0usize;
     for (a, b) in spans {
         let cost = |e: &Edge, t: f64| (l.at(t) - l.calm.max(l.floor)).max(0.0) + (t - e.best).abs() * 40.0 + if t < e.room.0 - 1e-9 || t > e.room.1 + 1e-9 { 30.0 } else { 0.0 };
@@ -467,6 +479,27 @@ fn again(words: &[Word]) -> Vec<(usize, usize, usize)> {
     whole
 }
 
+const OPENERS: [&str; 24] = ["so", "no", "yes", "yeah", "well", "now", "hi", "hey", "and", "but", "or", "ok", "okay", "then", "oh", "also", "here", "nein", "ja", "oui", "non", "si", "sí", "bon"];
+
+pub fn alone(words: &[Word], l: &Loud) -> String {
+    let gap = |i: usize| l.calm((words[i].1 + words[i].2) / 2.0, (words[i + 1].1 + words[i + 1].2) / 2.0).into_iter().map(|r| r.1 - r.0).fold(0.0, f64::max);
+    let mut out = String::new();
+    for i in 1..words.len().saturating_sub(1) {
+        let (w, bare) = (&words[i], plain(&words[i].0).concat());
+        let (before, after) = (gap(i - 1), gap(i));
+        if bare.is_empty() || bare.chars().count() > 4 || FILLERS.contains(&bare.as_str()) || OPENERS.contains(&bare.as_str()) && w.0.ends_with(',') || crate::lang::stops(&w.0) && !w.0.ends_with(',') {
+            continue;
+        }
+        let name = w.0.trim_matches(|c: char| !c.is_alphanumeric());
+        if after >= 1.0 && !w.0.ends_with(',') && crate::lang::stops(&words[i - 1].0) {
+            out += &format!("\"{name}\" is heard at {:.2} s, before a pause of {after:.1} s, but it seems to begin the next sentence. Begin that piece at \"{}\", and end the one before with \"{}\"\n", w.1, said(&words[i + 1..(i + 4).min(words.len())]), words[i - 1].0);
+        } else if before.min(after) >= 0.06 && before.max(after) >= 0.25 && w.0.ends_with(',') {
+            out += &format!("\"{name}\" at {:.2} s stands alone between two pauses ({:.1} s long). A filler heard wrongly? Then drop=\"{name} @{:.2}s\"\n", w.1, w.2 - w.1, w.1);
+        }
+    }
+    out
+}
+
 pub fn talk(words: &[Word], l: Option<&Loud>) -> String {
     let near = l.map(|l| snug(words, l));
     let words = near.as_deref().unwrap_or(words);
@@ -497,6 +530,9 @@ pub fn talk(words: &[Word], l: Option<&Loud>) -> String {
         kinds.sort();
         kinds.dedup();
         out += &format!("Filler words: {}. To take them out: drop=\"{}\"\n", um.iter().take(20).map(|w| format!("\"{}\" {:.2} s", w.0.trim_matches(|c: char| !c.is_alphanumeric()), w.1)).collect::<Vec<_>>().join(", "), kinds.join(" | "));
+    }
+    if let Some(l) = l {
+        out += &alone(words, l);
     }
     for (i, j, n) in again(words).into_iter().take(12) {
         out += &format!("Said again: \"{}\" at {:.2} s and at {:.2} s. To keep only the later one: drop=\"{:.2}s-{:.2}s\"\n", brief(&words[i..i + n]), words[i].1, words[j].1, words[i].1, words[j - 1].2);
@@ -610,6 +646,16 @@ mod tests {
     }
 
     #[test]
+    fn a_word_alone_is_asked_about() {
+        let (w, l) = talk(&[("So", 0.5, 0.8), ("yes.", 0.81, 1.2), ("Arm,", 1.7, 1.9), ("it", 2.1, 2.3), ("works.", 2.31, 2.9), ("And", 3.0, 3.2), ("there", 6.0, 6.3), ("it", 6.31, 6.5), ("is.", 6.51, 7.0)]);
+        let text = alone(&w, &l);
+        assert!(text.contains("\"Arm\" at 1.70 s stands alone") && text.contains("drop=\"Arm @1.70s\""), "{text}");
+        assert!(text.contains("\"And\" is heard at 3.00 s, before a pause of 2.8 s") && text.contains("Begin that piece at \"there it is.\""), "{text}");
+        assert_eq!(text.lines().count(), 2, "{text}");
+        assert_eq!(plan(&w, &l, &ask(None, Some("Arm @1.70s"), None)).unwrap().words.len(), 8);
+    }
+
+    #[test]
     fn a_sentence_said_again_with_one_more_word_is_one_repeat() {
         let one = ["These", "are", "mine,", "the", "red", "one", "is", "late."];
         let two = ["These", "are", "mine,", "and", "the", "red", "one", "is", "late."];
@@ -627,5 +673,19 @@ mod tests {
         assert!(p.long < 3.4 && p.long > 2.9, "{}", p.long);
         let p = plan(&w, &l, &ask(None, None, Some(0.25))).unwrap();
         assert!(p.words.len() == 9 && p.words.windows(2).all(|w| w[1].1 - w[0].2 < 0.32), "{p:?}");
+    }
+
+    #[test]
+    fn a_piece_asked_for_by_seconds_stays_whole() {
+        let (w, l) = talk(&SAID);
+        let long = |p: &Plan| p.pieces.iter().map(|x| x.long).collect::<Vec<_>>();
+        let p = plan(&w, &l, &ask(Some("First .. it | 2.9s-3.8s | then plug it in"), None, Some(0.3))).unwrap();
+        assert!(p.pieces.len() == 3 && (p.pieces[1].from - 2.9).abs() < 0.05 && (long(&p)[1] - 0.9).abs() < 0.05, "{p:?}");
+        assert!(p.spared.as_deref().is_some_and(|s| s.contains("2.9s-3.8s of \"t.mp4\" stays whole")), "{:?}", p.spared);
+        let p = plan(&w, &l, &ask(Some("0.4s-2.8s | then .. now"), None, Some(0.3))).unwrap();
+        assert!(p.pieces.len() == 2 && long(&p)[0] > 2.1 && p.spared.is_some(), "{p:?}");
+        let p = plan(&w, &l, &ask(Some("First .. um"), None, Some(0.3))).unwrap();
+        assert!(p.long < 1.9 && p.spared.is_none(), "{p:?}");
+        assert!(plan(&w, &l, &ask(Some("0.4s-1.6s"), None, Some(0.3))).unwrap().spared.is_none());
     }
 }

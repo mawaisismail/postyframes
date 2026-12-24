@@ -1,7 +1,8 @@
 use super::{Air, Bulb, Floor, Lit, Mat, Nook, Pond, Rig, ShadowMap, Sub, V3, View, World};
 use std::cell::Cell;
-use std::sync::{Arc, Condvar, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Condvar, Mutex, Once};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 
 #[cfg_attr(not(all(feature = "shared", not(target_arch = "wasm32"))), allow(dead_code))]
 pub(super) struct Job<'a> {
@@ -141,7 +142,7 @@ fn by_shared() -> bool {
 static BENDS: AtomicBool = AtomicBool::new(false);
 
 fn wants_shared() -> bool {
-    BENDS.load(Ordering::SeqCst) || std::env::var("PF_DRAW").is_ok_and(|v| v == "shared" || v == "race" || v == "race-fails" || v == "chip-hangs" || v.starts_with("chip-breaks"))
+    BENDS.load(Ordering::SeqCst) || std::env::var("PF_DRAW").is_ok_and(|v| v.starts_with("shared") || v == "race" || v == "race-fails" || v == "chip-hangs" || v.starts_with("chip-breaks"))
 }
 
 pub fn suit(bends: bool) {
@@ -152,6 +153,10 @@ pub fn suit(bends: bool) {
 }
 
 fn ready() -> bool {
+    if OURS.load(Ordering::SeqCst) {
+        crate::guard::late();
+    }
+    crate::guard::write("chip");
     let _doing = crate::beat::aside("getting the graphics chip ready, only this once");
     if !wants_shared() && metal::ready() {
         SHARED[0].store(false, Ordering::SeqCst);
@@ -205,7 +210,159 @@ pub fn stored() -> [usize; 2] {
     if by_shared() { shared::held() } else { [0; 2] }
 }
 
+pub(super) const DRAW: u64 = 60;
+
+#[cfg_attr(not(all(feature = "shared", not(target_arch = "wasm32"))), allow(dead_code))]
+pub(super) fn patience(usual: u64) -> Duration {
+    Duration::from_secs(std::env::var("PF_CHIP_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(usual))
+}
+
+pub(super) fn home() -> Option<std::path::PathBuf> {
+    if let Ok(d) = std::env::var("PF_CHIP_DIR") {
+        return Some(d.into());
+    }
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(std::path::PathBuf::from(home).join(".postyframes").join("chip"))
+}
+
+const DAY: u64 = 86_400;
+
+fn shun_note() -> Option<std::path::PathBuf> {
+    Some(home()?.join(format!("crashed-{}.txt", env!("CARGO_PKG_VERSION"))))
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+fn crashes() -> Vec<(u64, String, String)> {
+    let text = shun_note().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let read = |l: &str| {
+        let mut w = l.splitn(3, ' ');
+        Some((w.next()?.parse::<u64>().ok()?, w.next()?.to_string(), w.next()?.to_string()))
+    };
+    text.lines().filter_map(read).filter(|c| now().saturating_sub(c.0) < DAY).collect()
+}
+
+fn this_film() -> String {
+    format!("{:016x}", crate::guard::film())
+}
+
+pub fn shun(why: &str) {
+    let all = crashes().into_iter().filter(|c| c.1 != this_film()).chain([(now(), this_film(), why.replace('\n', " "))]);
+    let text: String = all.map(|(at, film, why)| format!("{at} {film} {why}\n")).collect();
+    if let Some(p) = shun_note() {
+        let part = p.with_extension(format!("{}.part", std::process::id()));
+        let _ = p.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(&part, text).and_then(|_| std::fs::rename(&part, &p));
+    }
+}
+
+fn shunned() -> Option<String> {
+    if asked() || !OURS.load(Ordering::SeqCst) {
+        return None;
+    }
+    let all = crashes();
+    let back = "The chip is used again a day later, or at once with PF_DRAW=chip";
+    if let Some(c) = all.iter().find(|c| c.1 == this_film()) {
+        return Some(format!("the graphics chip stopped in this film less than a day ago, {}. {back}", c.2));
+    }
+    all.get(1).map(|c| format!("the graphics chip stopped in two films within a day, {}. {back}", c.2))
+}
+
+pub fn fell(why: String) {
+    gave_up(why);
+}
+
+static GOING: AtomicUsize = AtomicUsize::new(0);
+static GIVEN: AtomicUsize = AtomicUsize::new(0);
+static STILL: AtomicU64 = AtomicU64::new(0);
+static OUT: AtomicU64 = AtomicU64::new(0);
+static WATCH: Once = Once::new();
+const TICK: u64 = 250;
+
+pub(super) fn moved() {
+    STILL.store(0, Ordering::SeqCst);
+}
+
+fn forced(end: &str) -> bool {
+    std::env::var("PF_DRAW").is_ok_and(|v| (v.starts_with("chip-") || v.starts_with("shared-")) && v.ends_with(end))
+}
+
+fn watch() {
+    let (given, going) = if forced("-freezes") || forced("-slow") { (5, 600) } else { (patience(DRAW).as_secs() * 2, patience(DRAW).as_secs() * 10) };
+    let over = |count: &AtomicUsize, still: &AtomicU64, most: u64| {
+        if count.load(Ordering::SeqCst) == 0 {
+            still.store(0, Ordering::SeqCst);
+            return false;
+        }
+        still.fetch_add(TICK, Ordering::SeqCst) >= most * 1000
+    };
+    loop {
+        std::thread::sleep(Duration::from_millis(TICK));
+        if over(&GIVEN, &OUT, given) {
+            crate::guard::froze(&format!("it did not finish a picture within {given} s"));
+        }
+        if over(&GOING, &STILL, going) {
+            crate::guard::froze(&format!("its driver did not come back within {going} s"));
+        }
+    }
+}
+
+struct Going;
+
+impl Going {
+    fn new() -> Going {
+        if crate::guard::watched() {
+            WATCH.call_once(|| {
+                std::thread::spawn(watch);
+            });
+        }
+        GOING.fetch_add(1, Ordering::SeqCst);
+        Going
+    }
+}
+
+impl Drop for Going {
+    fn drop(&mut self) {
+        moved();
+        GOING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+pub(super) struct Given;
+
+pub(super) fn given(t: f64) -> Given {
+    GIVEN.fetch_add(1, Ordering::SeqCst);
+    if t > 1.5 && forced("-crashes") {
+        std::process::abort();
+    }
+    if t > 1.5 && forced("-freezes") {
+        std::thread::sleep(Duration::from_secs(DAY));
+    }
+    if t > 1.5 && forced("-slow") {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Given
+}
+
+impl Drop for Given {
+    fn drop(&mut self) {
+        OUT.store(0, Ordering::SeqCst);
+        GIVEN.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn linger(t: f64) {
+    static ONCE: AtomicBool = AtomicBool::new(true);
+    if t > 1.5 && forced("-slow") && ONCE.swap(false, Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_secs(9));
+    }
+}
+
 pub(super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
+    let _going = Going::new();
+    linger(job.t);
     let made = if by_shared() { shared::draw(world, job) } else { metal::draw(world, job) };
     if made.is_none() {
         gave_up("it gave no picture for this film".into());
@@ -277,7 +434,7 @@ impl Drop for Turn {
 static WAY: [AtomicU8; 2] = [const { AtomicU8::new(0) }; 2];
 
 pub fn asked() -> bool {
-    std::env::var("PF_DRAW").is_ok_and(|v| v == "chip" || v == "shared")
+    std::env::var("PF_DRAW").is_ok_and(|v| ["chip", "shared"].contains(&["-crashes", "-freezes", "-slow"].iter().fold(v.as_str(), |v, e| v.strip_suffix(e).unwrap_or(v))))
 }
 
 static USED: AtomicBool = AtomicBool::new(true);
@@ -302,12 +459,24 @@ pub fn room(px: usize, aa: usize, skins: usize, most: usize) -> usize {
     skins + sheets + slots * one + 16 * MB
 }
 
+static NEVER: AtomicBool = AtomicBool::new(false);
+
+pub fn never() {
+    NEVER.store(true, Ordering::SeqCst);
+}
+
 pub fn able() -> bool {
+    if NEVER.load(Ordering::Relaxed) {
+        return false;
+    }
     let way = &WAY[wants_shared() as usize];
     if way.load(Ordering::Relaxed) == 0 {
         let may = std::env::var("PF_DRAW").map_or(true, |v| v != "processor" && v != "plain");
-        let on = may && ready();
-        if may && !on {
+        let shunned = may.then(shunned).flatten();
+        let on = may && shunned.is_none() && ready();
+        if let Some(why) = shunned {
+            because(why);
+        } else if may && !on {
             match shared::told() {
                 Err(why) if shared::broken() => gave_up(why),
                 Err(why) => because(format!("no graphics chip to use here, {why}")),

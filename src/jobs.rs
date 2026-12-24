@@ -93,6 +93,7 @@ fn inside(folder: &Path) -> Vec<PathBuf> {
 
 fn stamp(files: &[PathBuf], made: &[PathBuf]) -> u64 {
     let mut h = DefaultHasher::new();
+    crate::memo::program().hash(&mut h);
     let mut met: Vec<PathBuf> = vec![];
     let mut next = files.to_vec();
     while let Some(f) = next.pop() {

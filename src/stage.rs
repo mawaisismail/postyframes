@@ -379,6 +379,28 @@ impl Stage<'_> {
         self.did.push("waters".into());
     }
 
+    fn whole(&self) -> f64 {
+        self.ask.main + (self.ask.main * 0.3158).clamp(2.4, 3.4)
+    }
+
+    fn pace(&self, by: f64, most: f64) -> f64 {
+        (by / self.whole().max(1.0)).min(most)
+    }
+
+    fn faces(&self, i: usize) -> f64 {
+        self.cast[i].face + self.cast[i].go[4].iter().filter_map(|g| {
+            let (a, b) = g.split_once(" + ")?;
+            Some(a.trim().parse::<f64>().ok()? + b.strip_suffix("*t")?.parse::<f64>().ok()? * self.whole())
+        }).sum::<f64>()
+    }
+
+    fn podium(&mut self, stays: &[usize]) {
+        if let Some(("stage", scale)) = self.ready {
+            let far = stays.iter().filter(|i| self.cast[**i].kind != "planet").map(|i| { let a = &self.cast[*i]; a.at[0].hypot(a.at[2]) + a.size[0].max(a.size[2]) * a.k * 0.5 }).fold(0.0, f64::max);
+            self.ready = Some(("stage", scale.max(((far / 1.38).min(2.4) * 20.0).ceil() / 20.0)));
+        }
+    }
+
     fn settles(&mut self, i: usize, place: Place) {
         let a = &self.cast[i];
         let own: Vec<&String> = a.go.iter().flatten().chain(a.joints.iter().map(|j| &j.1)).chain(&a.grow).collect();
@@ -415,6 +437,9 @@ impl Stage<'_> {
                 };
                 let (mut n, extra) = count(&all, i);
                 if first(self, kind) && (!extra || crate::meant::stays(kind)) {
+                    continue;
+                }
+                if w == "glass" && all.get(i + 1).is_some_and(|n| known(&one(n), &all, i + 1, chess).is_some_and(|k| k != "drinking-glass")) {
                     continue;
                 }
                 if kind == "bench" && self.place == Place::Table {
@@ -457,6 +482,13 @@ impl Stage<'_> {
         [main, dark, third]
     }
 
+    fn drink(&self) -> Option<String> {
+        const DRINKS: [(&str, &str); 10] = [("water", "6cc0ea"), ("juice", "f39a1f"), ("lemonade", "f2dc6a"), ("milk", "fbf6ea"), ("coffee", "4a2c1a"), ("tea", "b5601c"), ("wine", "7c1730"), ("oil", "d9a520"), ("beer", "e0a02a"), ("cola", "3a1c12")];
+        let all = words(&self.ask.seen.to_lowercase());
+        let (name, usual) = DRINKS.iter().find(|d| all.iter().any(|w| w == d.0))?;
+        Some(self.hue(name).unwrap_or(usual.to_string()))
+    }
+
     fn paint(&self, s: &Solid) -> Vec<String> {
         if let Some(c) = crate::meant::paint(s.name, &s.colors, &self.brand(), |k| self.hue(k)) {
             return c;
@@ -497,6 +529,13 @@ impl Stage<'_> {
             "robot-dock" => {
                 set(1, Some(dark));
                 set(2, Some(third));
+            }
+            "drinking-glass" | "wineglass" | "bottle" | "dropper-bottle" => {
+                set(1, self.drink());
+                if s.name == "bottle" {
+                    set(2, Some(third));
+                    set(3, Some(main));
+                }
             }
             "cardboard-box" => set(2, Some(self.hue("teal").unwrap_or(main))),
             "wind-turbine" => {}
@@ -632,7 +671,7 @@ impl Stage<'_> {
                     self.cast[i].at = [x * w, y * 0.94, z];
                     self.cast[i].face = [3.0, -4.0, -3.0, 5.0, 2.0][n.min(4)];
                     for j in &mut self.cast[i].joints {
-                        j.1 = if j.0 == "tape" { "1".into() } else { "0".into() };
+                        j.1 = if j.0 == "tape" || j.0 == "strip" && n == 0 { "1".into() } else { "0".into() };
                     }
                 }
                 _ if near == "on" && self.cast[i].said == self.cast[hero].said && base == 0.0 && matches!(kind.as_str(), "stool" | "table" | "book" | "cardboard-box" | "chair") => {
@@ -692,7 +731,7 @@ impl Stage<'_> {
             let wall = blend(&dark, "000000", 0.15);
             let tones = match name {
                 "stage" if evening => format!(" colors=\"#{} #{} #{} #{}\"", blend(&dark, "000000", 0.2), blend(&dark, "ffffff", 0.2), blend(&main, &dark, 0.5), blend(&main, &dark, 0.7)),
-                "stage" => format!(" colors=\"#{} #{} #{} #{}\"", blend(&light, "e6d3c3", 0.25), blend(&light, "ffffff", 0.5), blend(&main, &light, 0.72), blend(&main, &light, 0.82)),
+                "stage" => format!(" colors=\"#{} #{} #{} #{}\"", blend(&light, "e6d3c3", 0.25), if self.legs.is_empty() { blend(&light, "ffffff", 0.5) } else { blend(&light, "a8957f", 0.5) }, blend(&main, &light, 0.72), blend(&main, &light, 0.82)),
                 "desk" if evening => format!(" colors=\"#a8703f #{wall} #{} #{main}\"", blend(&dark, "ffffff", 0.15)),
                 "living-room" if evening => format!(" colors=\"#{wall} #{} #8a5f3c #{main} #{}\"", blend(&dark, "ffffff", 0.18), blend(&light, &dark, 0.5)),
                 "living-room" => format!(" colors=\"#{} #{} #c79a68 #{} #f3ecdf\"", blend(&light, "ffffff", 0.1), blend(&light, "b9c4bd", 0.45), blend(&main, "ffffff", 0.3)),
@@ -704,7 +743,7 @@ impl Stage<'_> {
                 let set = crate::sets::all().into_iter().find(|s| s.name == name)?;
                 [h.id.as_str(), h.kind.as_str(), h.kind.rsplit('-').next().unwrap_or("")].into_iter().find(|w| set.holds(w)).map(|w| format!(" without=\"{w}\""))
             });
-            let twice = twice.unwrap_or_default();
+            let twice = twice.unwrap_or(if name == "stage" { " without=\"ring\"".into() } else { String::new() });
             put(format!("<set name=\"{name}\"{twice}{tones}{away}{} avoid=\"words\"/>", if scale == 1.0 { String::new() } else { format!(" scale=\"{}\"", num(scale)) }));
             return out;
         }
@@ -961,8 +1000,9 @@ impl Stage<'_> {
                     if self.cast[k].fall.is_some() || self.cast[k].raw.as_ref().is_some_and(|r| r.contains(" lands=\"")) {
                         continue;
                     }
-                    self.cast[k].fall = Some(("lands", from + 0.8, None));
-                    self.fell.push((k, from, from + 0.8));
+                    let took = if from < 0.05 && k == self.hero { 0.4 } else { 0.8 };
+                    self.cast[k].fall = Some(("lands", from + took, None));
+                    self.fell.push((k, from, from + took));
                 }
             }
             return Some(i);
@@ -973,7 +1013,8 @@ impl Stage<'_> {
             self.cast[i].go[1].push(format!("0.12 + 1.15*{go}*(1 - {down})"));
             self.cast[i].go[3].push(format!("34*{go}*(1 - {down})"));
             if has(&["turns", "turning", "spins"]) {
-                self.cast[i].go[4].push(format!("40*{go} + 14*t"));
+                let pace = num(self.pace(20.0, 14.0));
+                self.cast[i].go[4].push(format!("20*{go} + {pace}*t"));
             }
             self.did.push(format!("lifted {down}"));
             return Some(i);
@@ -1040,9 +1081,10 @@ impl Stage<'_> {
             return Some(i);
         }
         if has(&["turns", "turning", "turn", "spins", "rotates"]) && self.cast[i].kind != "telescope" && self.cast[i].kind != "planet" && !self.did.iter().any(|d| d == "rides") {
-            let v = format!("{}*t", if kind == "coin" || kind == "gear" { 60 } else { 16 });
-            if !self.joint(i, &["spin"], v.clone()) {
-                self.cast[i].go[4].push(format!("-20 + {v}"));
+            let whole = kind == "coin" || kind == "gear";
+            if !self.joint(i, &["spin"], format!("{}*t", if whole { 60 } else { 16 })) {
+                let pace = num(if whole { 60.0 } else { self.pace(90.0, 16.0) });
+                self.cast[i].go[4].push(format!("{} + {pace}*t", if whole { -20 } else { -50 }));
             }
             return Some(i);
         }
@@ -1491,7 +1533,8 @@ pub fn build(ask: &Ask) -> Made {
     let moving = s.cast[hero].go.iter().any(|g| !g.is_empty()) || s.cast[hero].joints.iter().any(|j| j.1.contains('t'));
     s.settles(hero, place);
     if !moving && place != Place::Board {
-        s.cast[hero].go[4].push("-12 + 4*t".into());
+        let pace = s.pace(32.0, 4.0);
+        s.cast[hero].go[4].push(format!("-12 + {}*t", num(pace)));
     }
     let tall = ask.size.1 > ask.size.0 * 1.2;
     let wide = ask.size.0 > ask.size.1 * 1.2;
@@ -1529,13 +1572,16 @@ pub fn build(ask: &Ask) -> Made {
     }
     let hops: Vec<usize> = (0..s.cast.len()).filter(|i| *i == hero || s.cast[*i].from.is_some_and(|f| f < 0.0)).collect();
     let first_on = if hops.len() > 1 { ids(&hops) } else if s.cast.iter().any(|a| a.kind == "planet") { ids(&(0..s.cast.len()).filter(|i| *i == hero || s.cast[*i].kind == "planet").collect::<Vec<_>>()) } else if place == Place::Hill { ids(&heroes[..1]) } else if place == Place::Forest { ids(&stays) } else if let Some(b) = (0..s.cast.len()).find(|i| *i != hero && s.cast[hero].at[1] > 0.4 && s.cast[*i].at == [0.0; 3]) { ids(&[hero, b]) } else { first_on };
+    let few = matches!(place, Place::Plain | Place::Table) && (2..4).contains(&stays.len()) && stays.contains(&hero) && stays.iter().all(|i| s.cast[*i].from.is_none() && s.cast[*i].fall.is_none() && s.cast[*i].kind != "planet") && !s.cast.iter().any(|a| a.kind == "frame");
     let me = s.cast[hero].id.clone();
+    let first_on = if few && first_on == me { ids(&stays) } else { first_on };
+    let (kind, height) = if few && kind == "follow" { ("approach", height.min(30.0)) } else { (kind, height) };
     let next = s.plot.links.iter().find(|l| l.0 == format!("#{me} lands")).and_then(|l| s.cast.iter().find(|c| l.1 == format!("#{}", c.id)));
     let first_on = match next {
         Some(c) if first_on == me => format!("{me} {}", c.id),
         _ => first_on,
     };
-    shots.push(View { at: 0.0, on: first_on, course: kind, angle: if s.legs.is_empty() && s.cast.iter().any(|a| a.kind == "frame") { -5.0 } else if !s.legs.is_empty() { -14.0 } else if ride { 24.0 } else { -28.0 }, height: if s.cast.iter().any(|a| a.kind == "frame") { 7.0 } else if place == Place::Street { 3.0 } else { height }, by: if kind == "orbit" { 56.0 } else if !s.legs.is_empty() { -20.0 } else { 24.0 }, over: None, time: 0.0, fill: if place == Place::Hill { 0.84 } else if from_above { 0.86 } else if s.legs.is_empty() { 0.95 } else { 0.68 } });
+    shots.push(View { at: 0.0, on: first_on, course: kind, angle: if s.legs.is_empty() && s.cast.iter().any(|a| a.kind == "frame") { -5.0 } else if !s.legs.is_empty() { -14.0 } else if ride { 24.0 } else { -28.0 }, height: if s.cast.iter().any(|a| a.kind == "frame") { 7.0 } else if place == Place::Street { 3.0 } else { height }, by: if kind == "orbit" { 56.0 } else if !s.legs.is_empty() { -20.0 } else { 24.0 }, over: None, time: 0.0, fill: if place == Place::Hill { 0.84 } else if from_above { 0.86 } else if s.legs.is_empty() || few { 0.95 } else { 0.68 } });
     let boxed = s.cast.iter().any(|a| a.kind == "frame");
     let mut mids: Vec<(f64, String, &'static str, f64, f64)> = vec![];
     for (j, t, what) in views.iter().filter(|v| v.0 > 1 && v.0 + 1 < n) {
@@ -1552,9 +1598,9 @@ pub fn build(ask: &Ask) -> Made {
         let mid = under.unwrap_or(ask.main * 0.5);
         let now = starts.iter().take(n).rposition(|t| *t <= mid + 0.4).unwrap_or(0);
         let who: Vec<usize> = (0..s.cast.len()).filter(|i| heroes.contains(i) || stays.contains(i) && s.cast[*i].from.is_none_or(|f| f < mid + 1.0) && s.cast[*i].kind != "house" && (heroes.contains(i) || s.cast[*i].go[0].is_empty()) && s.cast[*i].said + 1 >= now && s.cast[*i].said <= now + 1).collect();
-        let who = if place == Place::Hill { stays.clone() } else if chair { (0..s.cast.len()).filter(|i| *i == hero || s.cast[*i].kind == "chair").collect() } else if s.did.iter().any(|d| d == "rides") || !s.legs.is_empty() { vec![hero] } else { who };
+        let who = if place == Place::Hill { stays.clone() } else if chair { (0..s.cast.len()).filter(|i| *i == hero || s.cast[*i].kind == "chair").collect() } else if few { stays.clone() } else if s.did.iter().any(|d| d == "rides") || !s.legs.is_empty() { vec![hero] } else { who };
         let mid_at = mid - 0.3;
-        mids.push((mid_at, ids(&who), if ride && !s.legs.is_empty() { "follow" } else { "orbit" }, if chair { 9.0 } else if from_above { 34.0 } else if flat { 32.0 } else if matches!(place, Place::Hill | Place::Street) { 3.0 } else { 14.0 }, if place == Place::Street { 14.0 } else { 20.0 }));
+        mids.push((mid_at, ids(&who), if ride && !s.legs.is_empty() && !few { "follow" } else { "orbit" }, if chair { 9.0 } else if from_above { 34.0 } else if flat { 32.0 } else if matches!(place, Place::Hill | Place::Street) { 3.0 } else { 14.0 }, if place == Place::Street { 14.0 } else { 20.0 }));
         if chair {
             mids.push((mid + 1.5, ids(&[hero]), "follow", 26.0, 32.0));
         }
@@ -1563,8 +1609,8 @@ pub fn build(ask: &Ask) -> Made {
         shots.push(View { at: t, on, course: c, angle: if boxed { 8.0 } else { angle }, height: h, by: if boxed { 16.0 } else { 44.0 }, over: None, time: if chair && c == "follow" && h < 12.0 { 0.0 } else { 1.3 }, fill: if place == Place::Hill { 0.84 } else if c == "follow" && chair { 0.74 } else { 0.95 } });
     }
     let (kind, height) = end.unwrap_or(("lower", 9.0));
-    let height = if place == Place::Hill { 5.0 } else if place == Place::Board { 27.0 } else if place == Place::Street { 4.0 } else if flat && kind != "rise" { if from_above { 25.0 } else { 14.0 } } else { height };
-    shots.push(View { at: ask.main - 0.9, on: ids(&stays), course: if kind == "follow" { "approach" } else { kind }, angle: if place == Place::Street { 6.0 } else { -18.0 }, height, by: if kind == "orbit" { 40.0 } else { 26.0 }, over: Some(2.4), time: 1.5, fill: 0.97 });
+    let height = if place == Place::Hill { 5.0 } else if place == Place::Board { 27.0 } else if place == Place::Street { 4.0 } else if flat && kind != "rise" { if from_above || s.legs.is_empty() && s.cast[hero].size[1] < s.cast[hero].size[0] * 0.35 { 28.0 } else { 14.0 } } else { height };
+    shots.push(View { at: ask.main - 0.9, on: ids(&stays), course: if kind == "follow" { "approach" } else { kind }, angle: if place == Place::Street { 6.0 } else if (s.faces(hero) + 18.0).abs() > 40.0 { (s.faces(hero) - 18.0).clamp(-40.0, 40.0) } else { -18.0 }, height, by: if kind == "orbit" { 40.0 } else { 26.0 }, over: Some(2.4), time: 1.5, fill: 0.97 });
     let bare = ids(&stays.iter().copied().filter(|i| s.cast[*i].kind != "pizza-box").collect::<Vec<_>>());
     shots.last_mut().into_iter().for_each(|v| v.on = bare.clone());
     if tall && s.did.iter().any(|d| d == "pours" || d == "waters") {
@@ -1606,6 +1652,7 @@ pub fn build(ask: &Ask) -> Made {
         s.props += &format!("    <light pos=\"{} {} {}\" color=\"#ffd9a0\" power=\"{}\" reach=\"7\"/>\n", num(p[0] - 1.6), num(p[1] + 2.8), num(p[2] + 2.6), if place == Place::Forest { "0.7" } else { "1.8" });
     }
     s.spread();
+    s.podium(&stays);
     let set = s.set();
     s.cast.iter_mut().filter(|a| a.kind == "surfboard").for_each(|a| a.face *= 0.6);
     let rained = if sees(&["rain", "rainy", "wet", "puddle"]) && outside { " wet=\"0.7\"" } else { "" };

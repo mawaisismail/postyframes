@@ -68,7 +68,7 @@ pub fn held() -> usize {
 }
 
 pub fn size(px: usize, aa: usize) -> (usize, usize) {
-    ((px * aa * aa).min(MOST / PARTS + MOST / 8) * 40, px * 13 + (64 << 20))
+    ((px * aa * aa).min(MOST / PARTS + MOST / 8) * 40, px * 13 + (px * aa * aa).min(MOST / PARTS + MOST / 8) * 4 + (64 << 20))
 }
 
 pub fn share(slots: usize) {
@@ -290,6 +290,8 @@ const KEPT: usize = 12;
 const HALO: usize = 13;
 const POND: usize = 14;
 const FAR_AWAY: usize = 15;
+const LEFT: usize = 16;
+const KINDS: usize = 17;
 
 struct Sheets {
     size: (usize, usize),
@@ -301,7 +303,7 @@ struct Sheets {
 }
 
 struct Slot {
-    buffers: [Buffer; 16],
+    buffers: [Buffer; KINDS],
     shadow: Option<Arc<ShadowMap>>,
     nook: Option<Arc<Nook>>,
 }
@@ -313,6 +315,7 @@ struct Chip {
     holed: Own,
     clear: Own,
     paint: Own,
+    rest: Own,
     finish: Own,
     shine: Own,
     deeper: Own,
@@ -395,13 +398,14 @@ impl Chip {
                 send!((), d.0, c"setDepthWriteEnabled:", bool = write);
                 own(send!(Id, device.0, c"newDepthStencilStateWithDescriptor:", Id = d.0))
             };
-            let blank = || Slot { buffers: [const { Buffer::new() }; 16], shadow: None, nook: None };
+            let blank = || Slot { buffers: [const { Buffer::new() }; KINDS], shadow: None, nook: None };
             let mut chip = Chip {
                 queue: own(send!(Id, device.0, c"newCommandQueue"))?,
                 solid: drawer(c"solid", &[ID])?,
                 holed: drawer(c"holed", &[ID])?,
                 clear: drawer(c"see_through", &[HALF, HALF, HALF])?,
                 paint: kernel(c"paint")?,
+                rest: kernel(c"rest")?,
                 finish: kernel(c"finish")?,
                 shine: kernel(c"shine_out")?,
                 deeper: test(true)?,
@@ -571,7 +575,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
     }
     let things: Vec<GThing> = world.things.iter().enumerate().map(|(i, th)| {
         let (sf, sea) = (th.surface.as_ref(), th.sea.as_ref());
-        let flags = [th.leafy, th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i]), th.block == 1, th.block == 2, th.night];
+        let flags = [th.leafy, th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i]), th.block == 1, th.block == 2, th.night, th.liquid];
         GThing {
             flags: flags.iter().enumerate().map(|(k, on)| (*on as u32) << k).sum(),
             shine: th.shine.unwrap_or(0.0),
@@ -634,6 +638,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
     let kept = slot.buffers[KEPT].hold(chip, if job.glowing { w * h } else { 256 })?;
     let halo = slot.buffers[HALO].hold(chip, if job.glowing { hw * hh * 12 } else { 256 })?;
     let deep = slot.buffers[FAR_AWAY].hold(chip, if job.deep { w * h * 4 } else { 256 })?;
+    let left = slot.buffers[LEFT].hold(chip, 16 + w * tall * (ss * ss - 1) * 4)?.cast::<u32>();
     let air = GAir::new(job.air);
     let (floor, shadow, nook) = (job.floor, job.shadow, job.nook);
     let flags = [floor.is_some(), nook.is_some(), shadow.is_some(), job.air.haze.is_some(), job.air.spot.is_some(), job.sides.is_some(), job.glowing, job.beams, job.lenses, world.shadows, nook.is_some_and(|n| n.floor.is_some()), clears > 0, job.deep];
@@ -744,7 +749,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
                     send!((), e, c"drawPrimitives:vertexStart:vertexCount:", usize = 3, usize = from * 3, usize = many * 3);
                 }
             };
-            let work = |how: Id, textures: &[Id], size: Size3, last: Id| {
+            let set = |how: Id, textures: &[Id], last: Id| {
                 let e = send!(Id, cmd, c"computeCommandEncoder");
                 send!((), e, c"setComputePipelineState:", Id = how);
                 send!((), e, c"setBytes:length:atIndex:", *const c_void = bytes, usize = long, usize = 0);
@@ -756,9 +761,14 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
                 send!((), e, c"setBuffer:offset:atIndex:", Id = b[KEPT].id(), usize = 0, usize = 17);
                 send!((), e, c"setBuffer:offset:atIndex:", Id = b[POND].id(), usize = 0, usize = 18);
                 send!((), e, c"setBuffer:offset:atIndex:", Id = b[FAR_AWAY].id(), usize = 0, usize = 19);
+                send!((), e, c"setBuffer:offset:atIndex:", Id = b[LEFT].id(), usize = 0, usize = 20);
                 for (i, x) in textures.iter().enumerate() {
                     send!((), e, c"setTexture:atIndex:", Id = *x, usize = i);
                 }
+                e
+            };
+            let work = |how: Id, textures: &[Id], size: Size3, last: Id| {
+                let e = set(how, textures, last);
                 send!((), e, c"dispatchThreads:threadsPerThreadgroup:", Size3 = size, Size3 = Size3(8, 4, 1));
                 send!((), e, c"endEncoding");
             };
@@ -770,7 +780,13 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
             run(e, chip.holed.0, plain, holes);
             send!((), e, c"endEncoding");
             let grid = Size3(w, rows, 1);
+            left.copy_from_nonoverlapping([0u32, 1, 1, 0].as_ptr(), 4);
             work(chip.paint.0, &[vis, px], grid, b[OUT].id());
+            if ss > 1 {
+                let e = set(chip.rest.0, &[vis, px], b[OUT].id());
+                send!((), e, c"dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:", Id = b[LEFT].id(), usize = 0, Size3 = Size3(32, 1, 1));
+                send!((), e, c"endEncoding");
+            }
             if clears > 0 {
                 if job.lenses {
                     let e = send!(Id, cmd, c"blitCommandEncoder");
@@ -791,6 +807,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
             if job.glowing {
                 work(chip.shine.0, &[vis, px, if clears > 0 { more[2] } else { px }], Size3(hw, rows.div_ceil(8), 1), b[HALO].id());
             }
+            let _given = given(job.t);
             send!((), cmd, c"commit");
             send!((), cmd, c"waitUntilCompleted");
             send!(usize, cmd, c"status") == 4

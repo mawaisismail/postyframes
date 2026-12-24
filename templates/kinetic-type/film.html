@@ -19,7 +19,8 @@
   const CAP = 0.727, M = 54, GAP = 46, W = 1080 - 2 * M, H = 1920 - 2 * M, BEAT = 0.5;
   const cl = p => clamp(p, 0, 1), out = p => 1 - Math.pow(1 - cl(p), 4), ease = p => { p = cl(p); return p * p * (3 - 2 * p); };
   const spring = (p, f) => p <= 0 ? 0 : 1 - Math.exp(-5.5 * p) * Math.cos((f || 9) * p);
-  const beats = type.sentence.replace(/&amp;/g, "&").split("/").map(b => b.split("|").map(w => { const [word, move] = w.trim().split(":"); return { word: word.trim().toUpperCase(), move: (move || "").trim() }; }));
+  const MOVES = ["heavy", "shrink", "stretch", "shake", "turn", "grow", "fall", "run", "open"];
+  const beats = type.sentence.replace(/&amp;/g, "&").split("/").map(b => b.split("|").map(w => { const [, word, move] = /^(.*?)(?::\s*([a-z]+)\s*)?$/.exec(w.trim()); if (move && !MOVES.includes(move)) throw new Error(`"${w.trim()}": ${move} is no move. Use ${MOVES.join(", ")}`); return { word: word.trim().toUpperCase(), move: move || "" }; }));
   const long = b => b.some(r => /heavy|stretch|grow|fall/.test(r.move)) ? 4 : 3;
   const starts = []; let END = 0;
   beats.forEach(b => { starts.push(END); END += long(b) * BEAT; });

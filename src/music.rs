@@ -16,6 +16,17 @@ struct Tune {
     skip: &'static str,
 }
 
+impl Tune {
+    fn lasts(&self) -> f64 {
+        let whole = self.facts.iter().find_map(|f| f.split(" s, ").next().and_then(|n| n.parse::<f64>().ok())).unwrap_or(0.0);
+        whole - self.skip.trim_end_matches('s').parse::<f64>().unwrap_or(0.0)
+    }
+
+    fn proof(&self) -> String {
+        format!("\"{}\" by {}\nCC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0\nLicence and author as stated on {}, {SEEN}\nFile: {}\nsha256 {}\n", self.title, self.author, self.page, self.file, self.sum)
+    }
+}
+
 fn all() -> Vec<Tune> {
     include_str!("../assets/music.txt")
         .split("\n= ")
@@ -60,7 +71,7 @@ pub fn music(words: &[String], out: Option<&str>) -> Result<String, String> {
         let to = out.map_or(format!("{name}.mp3"), str::to_string);
         fs::copy(keep(t)?, &to).map_err(|e| format!("can't write {to}: {e}"))?;
         let proof = Path::new(&to).with_extension("licence.txt");
-        fs::write(&proof, format!("\"{}\" by {}\nCC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0\nLicence and author as stated on {}, {SEEN}\nFile: {}\nsha256 {}\n", t.title, t.author, t.page, t.file, t.sum)).map_err(|e| e.to_string())?;
+        fs::write(&proof, t.proof()).map_err(|e| e.to_string())?;
         let src = Path::new(&to).file_name().map_or(to.clone(), |n| n.to_string_lossy().to_string());
         return Ok(format!("{to}, with its licence in {}\n{}Use it: <audio src=\"{src}\" skip=\"{}\" volume=\"0.35\" fade-out=\"1.5s\"/>\nThen `postyframes hear film.html` tells how far the voice stands above it.\n", proof.display(), show(t), t.skip));
     }
@@ -112,6 +123,76 @@ pub fn fetch(names: &[String]) -> Result<String, String> {
     Ok(format!("{} pieces of music are in {}. `postyframes music get <name>` now works without network", want.len(), store()?.join("music").display()))
 }
 
+const MOODS: [(&[&str], &[(&str, i32)]); 12] = [
+    (&["doctor", "clinic", "patients", "practice", "dentist", "therapy", "hospital", "health"], &[("calm", 3), ("warm", 3), ("relaxed", 2), ("elegant", 1)]),
+    (&["coffee", "bread", "bakery", "menu", "restaurant", "kitchen", "pastry", "pizza", "baked", "oven"], &[("food", 3), ("warm", 3), ("happy", 1), ("relaxed", 1)]),
+    (&["app", "software", "api", "code", "developers", "terminal", "install", "ai", "data", "cloud", "engine"], &[("technology", 3), ("modern", 3), ("software", 2), ("uplifting", 1)]),
+    (&["concert", "festival", "bands", "band", "dj", "party", "stage", "music"], &[("energetic", 3), ("driving", 2), ("groove", 2), ("groovy", 2)]),
+    (&["bike", "bikes", "scooter", "sport", "gym", "training", "run", "race"], &[("energetic", 2), ("joyful", 3), ("groove", 2), ("sport", 1)]),
+    (&["hotel", "beach", "island", "travel", "holiday", "trip", "tours"], &[("travel", 3), ("summer", 3), ("joyful", 1)]),
+    (&["handmade", "oak", "workshop", "wood", "chairs", "pottery", "craft", "carved"], &[("warm", 3), ("guitar", 2), ("story", 2), ("home", 2)]),
+    (&["school", "learn", "course", "courses", "language", "teachers", "lessons", "classes"], &[("hopeful", 3), ("positive", 2), ("inspiring", 2), ("light", 1)]),
+    (&["kids", "toys", "kindergarten", "playground", "puppies", "pets"], &[("playful", 3), ("kids", 3), ("happy", 1)]),
+    (&["fashion", "jewellery", "jewelry", "perfume", "beauty", "wedding", "skin"], &[("elegant", 3), ("romantic", 2), ("calm", 1)]),
+    (&["consulting", "insurance", "finance", "investment", "legal", "business", "team", "teams"], &[("corporate", 3), ("confident", 2), ("positive", 1)]),
+    (&["wine", "cocktails", "bar", "jazz", "hotel", "lounge"], &[("jazz", 3), ("relaxed", 2), ("cool", 1)]),
+];
+
+pub struct Laid {
+    pub src: String,
+    pub skip: String,
+    pub said: String,
+}
+
+fn chosen<'a>(shelf: &'a [Tune], text: &str, secs: f64, scenes: usize) -> Option<&'a Tune> {
+    let low = text.to_lowercase();
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let mut want: std::collections::BTreeMap<&str, i32> = Default::default();
+    for (names, feels) in &MOODS {
+        let n = words.iter().filter(|w| names.contains(w)).count().min(6) as i32;
+        feels.iter().for_each(|(f, k)| *want.entry(f).or_default() += k * n);
+    }
+    if want.values().all(|v| *v == 0) {
+        want.extend([("positive", 3), ("inspiring", 2), ("light", 1)]);
+    }
+    let most = want.values().copied().max().unwrap_or(1).max(1);
+    let quick = secs / (scenes.max(1) as f64) < 2.6;
+    let marked: Vec<(i32, &Tune)> = shelf.iter().filter(|t| t.lasts() >= secs + 2.0).map(|t| {
+        let feels: Vec<&str> = t.feel.split(", ").collect();
+        let mood: i32 = feels.iter().map(|f| want.get(f).copied().unwrap_or(0) * 100 / most).sum();
+        let pace = if ["energetic", "driving"].iter().any(|f| feels.contains(f)) == quick { 20 } else { 0 };
+        (mood + pace, t)
+    }).collect();
+    let best = marked.iter().map(|m| m.0).max()?;
+    let near: Vec<&Tune> = marked.iter().filter(|m| m.0 * 100 >= best * 85).map(|m| m.1).collect();
+    let seed = words.iter().flat_map(|w| w.bytes()).fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    near.get((seed % near.len() as u64) as usize).copied()
+}
+
+fn laid(t: &Tune, store: &Path, shelf: &Path, link: &str, kinds: &str) -> Result<Laid, String> {
+    let kept = store.join("music").join(format!("{}.mp3", t.name));
+    if !crate::voice::summed(&kept).is_ok_and(|s| s == t.sum) {
+        crate::voice::pull(&kept, t.file, t.size, t.sum, kinds, "60")?;
+    }
+    fs::create_dir_all(shelf).map_err(|e| e.to_string())?;
+    fs::copy(&kept, shelf.join(format!("{}.mp3", t.name))).map_err(|e| e.to_string())?;
+    fs::write(shelf.join(format!("{}.licence.txt", t.name)), t.proof()).map_err(|e| e.to_string())?;
+    Ok(Laid { src: format!("{link}/{}.mp3", t.name), skip: t.skip.to_string(), said: format!("  music \"{}\" by {}, CC0 (free in any film, no credit needed), from {}\n    another: postyframes music, postyframes music get NAME, then its name in music at the top of the film. None: music: null, or start with --no-music\n", t.title, t.author, t.page) })
+}
+
+pub fn under(text: &str, secs: f64, scenes: usize, shelf: &Path, link: &str) -> Result<Laid, String> {
+    let all = all();
+    let t = chosen(&all, text, secs, scenes).ok_or("no piece is long enough")?;
+    laid(t, &store()?, shelf, link, "=https")
+}
+
+pub fn into_film(film: &str, music: Result<Laid, String>) -> (String, String) {
+    match music {
+        Ok(m) => (film.replacen("\n    music: null", &format!("\n    music: {{\"src\":\"{}\",\"skip\":\"{}\"}}", m.src, m.skip), 1), m.said),
+        Err(why) => (film.to_string(), format!("  no music in it: {}. Later: postyframes music, then music at the top of the film\n", why.trim_end_matches('.'))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -121,5 +202,58 @@ mod tests {
         for t in &all {
             assert!(t.sum.len() == 64 && t.size > 100_000 && t.file.starts_with("https://") && !t.author.is_empty() && t.page.contains('.') && t.facts.len() >= 3 && t.skip != "0s" || t.facts.iter().any(|f| f.contains("skip=\"0")), "{}", t.name);
         }
+    }
+
+    use super::*;
+    use std::io::{Read, Write};
+
+    fn served(body: Vec<u8>) -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}/a.mp3", l.local_addr().unwrap());
+        std::thread::spawn(move || while let Ok((mut s, _)) = l.accept() {
+            let _ = s.read(&mut [0; 2048]);
+            let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes()).and_then(|_| s.write_all(&body));
+        });
+        at
+    }
+
+    fn tune(file: String, size: usize, sum: &'static str) -> Tune {
+        Tune { name: "a", title: "A Song", author: "Ada", page: "example.org/songs", file: file.leak(), size: size as u64, sum, feel: "positive", facts: vec![], skip: "3s" }
+    }
+
+    #[test]
+    fn a_page_keeps_its_piece_and_other_pages_get_others() {
+        let all = all();
+        let pick = |t: &str| chosen(&all, t, 14.0, 5).unwrap();
+        let pages = ["Coffee and pastry from the oven next door. See the menu", "A family doctor who has time for you. Patients, clinic", "Two nights of live music, 14 bands, festival tickets", "Search ten million log lines. Install the terminal app for developers", "I make chairs from oak in my workshop", "Learn a language after work, our teachers and courses"];
+        let names: Vec<&str> = pages.iter().map(|p| pick(p).name).collect();
+        assert_eq!(names, pages.iter().map(|p| pick(p).name).collect::<Vec<_>>());
+        assert!(names.iter().collect::<std::collections::HashSet<_>>().len() >= 5, "{names:?}");
+        assert!(pick(pages[0]).feel.contains("food") || pick(pages[0]).feel.contains("warm"));
+        assert!(!["energetic", "driving", "kids", "dark"].iter().any(|f| pick(pages[1]).feel.contains(f)), "{}", names[1]);
+        assert!(all.iter().all(|t| t.lasts() > 10.0) && chosen(&all, "x", 100_000.0, 5).is_none());
+    }
+
+    #[test]
+    fn music_is_fetched_once_with_its_licence_and_a_wrong_or_missing_file_leaves_the_film_whole() {
+        let d = std::env::temp_dir().join(format!("pf-music-{}", std::process::id()));
+        let (store, shelf) = (d.join("store"), d.join("site"));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("body"), b"a song").unwrap();
+        let sum: &'static str = crate::voice::summed(&d.join("body")).unwrap().leak();
+        let film = "const page = {\n    logo: null,\n    music: null,\n    font: 1 }";
+        let (now, said) = into_film(film, laid(&tune(served(b"a song".to_vec()), 6, sum), &store, &shelf, "site", "=http"));
+        assert!(now.contains("music: {\"src\":\"site/a.mp3\",\"skip\":\"3s\"},") && shelf.join("a.mp3").exists() && fs::read_to_string(shelf.join("a.licence.txt")).unwrap().contains(sum), "{now}");
+        for w in ["\"A Song\" by Ada", "CC0", "example.org/songs", "--no-music", "music: null"] {
+            assert!(said.contains(w), "{w}: {said}");
+        }
+        let gone = "http://127.0.0.1:9/a.mp3".to_string();
+        assert!(laid(&tune(gone.clone(), 6, sum), &store, &shelf, "site", "=http").is_ok());
+        fs::write(store.join("music/a.mp3"), b"b song").unwrap();
+        for at in [gone, served(b"c song".to_vec())] {
+            let (now, said) = into_film(film, laid(&tune(at, 6, sum), &store, &d.join("other"), "other", "=http"));
+            assert!(now == film && said.starts_with("  no music in it: ") && said.lines().count() == 1 && !d.join("other").exists(), "{said}");
+        }
+        fs::remove_dir_all(d).unwrap();
     }
 }

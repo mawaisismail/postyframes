@@ -16,6 +16,7 @@ use std::{
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const BUILD: &str = env!("PF_BUILD");
 pub const FILM: &str = "postyframes-film.html";
 pub const LIST: &str = "postyframes-pack.json";
 const FACTS: &str = "postyframes-sound.json";
@@ -141,15 +142,18 @@ pub fn unspan(s: &str) -> Result<Vec<usize>, String> {
 
 impl About {
     fn json(&self) -> Value {
-        json!({"pack": 1, "postyframes": VERSION, "kind": self.kind, "encoder": self.encoder, "blur": self.blur, "draft": self.draft, "fps": self.fps, "frames": self.frames, "loose": self.loose, "from": self.from, "keys": self.keys, "faces": self.faces, "files": self.files})
+        json!({"pack": 1, "postyframes": VERSION, "build": BUILD, "kind": self.kind, "encoder": self.encoder, "blur": self.blur, "draft": self.draft, "fps": self.fps, "frames": self.frames, "loose": self.loose, "from": self.from, "keys": self.keys, "faces": self.faces, "files": self.files})
     }
 
     pub fn read(text: &[u8]) -> Result<About, String> {
         let bad = |what: &str| format!("the pack's list can't be read: {what}");
         let v: Value = serde_json::from_slice(text).map_err(|e| bad(&e.to_string()))?;
         let made = v["postyframes"].as_str().ok_or_else(|| bad("no version"))?;
-        if made != VERSION || v["pack"] != 1 {
-            return Err(format!("this pack was made by postyframes {made} and this is {VERSION}. All machines need the same version, so that every piece looks the same"));
+        if let Some(other) = differs(made, v["build"].as_str().unwrap_or("unknown")) {
+            return Err(format!("this pack was made by {other}. All machines need the same release, so that every piece looks the same"));
+        }
+        if v["pack"] != 1 {
+            return Err(bad("it is another kind of pack"));
         }
         let s = |k: &str| v[k].as_str().map(str::to_string).ok_or_else(|| bad(k));
         let n = |k: &str| v[k].as_u64().map(|x| x as usize).ok_or_else(|| bad(k));
@@ -209,8 +213,16 @@ fn neighbours(dir: &Path, name: &str) -> Vec<String> {
     out
 }
 
-fn keys(plan: &render::Seconds) -> Vec<String> {
-    plan.1.iter().map(|p| p.1.file_stem().map_or(String::new(), |s| s.to_string_lossy().to_string())).collect()
+pub fn differs(version: &str, build: &str) -> Option<String> {
+    match (version == VERSION, build == BUILD) {
+        (true, true) => None,
+        (true, false) => Some(format!("another build of postyframes {VERSION} (its source is {build}, here it is {BUILD})")),
+        _ => Some(format!("postyframes {version}, and this is {VERSION}")),
+    }
+}
+
+fn keys(film: &Film, plan: &render::Seconds) -> Vec<String> {
+    plan.1.iter().map(|p| format!("{:016x}", film::hash(format!("{} {} {} {:?}", film.w, film.h, film.grain.to_bits(), p.0).as_bytes()))).collect()
 }
 
 fn fonts() -> Vec<String> {
@@ -302,7 +314,7 @@ pub fn make(film: &Film, file: &str, size: Option<(u32, u32)>, name: &str, kind:
         frames,
         loose: loose(film),
         from: machine(),
-        keys: keys(&plan),
+        keys: keys(film, &plan),
         faces: fonts(),
         files: items.iter().map(|i| (i.name.clone(), i.bytes, i.sum.clone())).collect(),
     };
@@ -412,7 +424,7 @@ pub fn draw(dir: &Path, about: &About, only: &[usize], told: impl FnOnce(&[Made]
     }
     let cache = dir.join(".postyframes");
     let plan = render::plan(&film, &cache, &about.set(None), saved);
-    let here = keys(&plan);
+    let here = keys(&film, &plan);
     let other: Vec<usize> = only.iter().copied().filter(|i| here[*i] != about.keys[*i]).collect();
     let same = other.is_empty() || about.loose;
     if !same && about.from == machine() {
@@ -550,7 +562,7 @@ pub fn write_part(out: &Path, made: &[(&Open, Vec<Made>)]) -> Result<u64, String
             }
         }
         z.start_file("part.json", whole).map_err(|e| e.to_string())?;
-        z.write_all(json!({"part": 1, "postyframes": VERSION, "on": machine(), "ffmpeg": ffmpeg(), "made": list}).to_string().as_bytes()).map_err(|e| e.to_string())?;
+        z.write_all(json!({"part": 1, "postyframes": VERSION, "build": BUILD, "on": machine(), "ffmpeg": ffmpeg(), "made": list}).to_string().as_bytes()).map_err(|e| e.to_string())?;
         z.finish().map_err(|e| e.to_string())?.flush().map_err(|e| e.to_string())
     };
     run().and_then(|_| fs::rename(&tmp, out).map_err(|e| e.to_string())).map_err(|e| {
@@ -573,8 +585,8 @@ pub fn read_part(file: &Path) -> Result<Part, String> {
     let text = entry(&mut z, "part.json", 32 << 20).map_err(|_| format!("{} is not a part. Make one with: postyframes part film.pack --part 1/4 -o 1.part", file.display()))?;
     let v: Value = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))?;
     let version = v["postyframes"].as_str().unwrap_or("?");
-    if version != VERSION {
-        return Err(format!("{} was drawn by postyframes {version} and this is {VERSION}. Draw it again with the same version as the others", file.display()));
+    if let Some(other) = differs(version, v["build"].as_str().unwrap_or("unknown")) {
+        return Err(format!("{} was drawn by {other}. Draw it again with the same release as the others", file.display()));
     }
     let mut out = Part { on: v["on"].as_str().unwrap_or("?").into(), ffmpeg: v["ffmpeg"].as_str().unwrap_or("?").into(), pieces: vec![], damaged: vec![], films: vec![] };
     for (n, m) in v["made"].as_array().into_iter().flatten().enumerate() {
