@@ -910,7 +910,7 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
                 "left" | "start" => Align::Start,
                 "center" => Align::Center,
                 "right" | "end" => Align::End,
-                _ => return Err(format!("text-align: {v} is not supported")),
+                _ => return Err(format!("{v} is not supported")),
             }
         }
         "text-transform" => {
@@ -918,7 +918,8 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
                 "none" => 0,
                 "uppercase" => 1,
                 "lowercase" => 2,
-                _ => return Err(format!("text-transform: {v} is not supported")),
+                "capitalize" => 3,
+                _ => return Err(format!("{v} is not supported")),
             }
         }
         "text-decoration" | "text-decoration-line" => {
