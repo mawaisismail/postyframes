@@ -1337,12 +1337,26 @@ fn run() -> Result<bool, String> {
         return preview::serve(a.files.first().ok_or("which film? Give the .html file")?, a.size);
     }
     if command == "icons" {
-        let words = a.files.join(" ");
-        if words.is_empty() {
+        if a.files.is_empty() {
             println!("{} icons. Find one: postyframes icons <word> [word ...]\nUse it: <icon name=\"mic\" style=\"width: 20fu; color: #5b4bff\"/>", icons::all().count());
+            return Ok(true);
         }
+        let mut any = false;
+        let mut missing = Vec::new();
         for w in &a.files {
-            println!("{w}: {}", icons::search(w, 14).join(" "));
+            let found = icons::search(w, 14);
+            if found.is_empty() {
+                missing.push(format!("no icon matches \"{w}\". Use another English word for it, or draw it as an <svg>"));
+            } else {
+                any = true;
+                println!("{w}: {}", found.join(" "));
+            }
+        }
+        if !any {
+            return Err(missing.join("\n"));
+        }
+        for line in missing {
+            println!("{line}");
         }
         return Ok(true);
     }
