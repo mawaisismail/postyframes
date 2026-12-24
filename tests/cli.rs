@@ -4888,6 +4888,7 @@ fn a_closed_machine_makes_a_film() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_installer_names_a_folder_it_can_write_to() {
     let o = Command::new("sh").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh")).env("PF_HOME", "/dev/null/bin").output().unwrap();
@@ -7918,7 +7919,7 @@ fn a_video_without_sound_is_heard_at_once() {
     std::fs::write(&f, FILM).unwrap();
     assert_eq!(run(&["render", f.to_str().unwrap(), "-o", v.to_str().unwrap(), "--draft"]).0, 0);
     let hear = |args: &[&str]| {
-        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(args).env("PF_STORE", d.join("store")).env("PATH", format!("{}:{}", d.display(), std::env::var("PATH").unwrap())).output().unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(args).env("PF_STORE", d.join("store")).env("PATH", std::env::join_paths(std::iter::once(d.clone()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))).unwrap()).output().unwrap();
         (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
     };
     std::fs::write(d.join("uv"), "#!/bin/sh\necho uv was started >&2\nexit 1\n").unwrap();
@@ -7945,6 +7946,7 @@ fn every_file_for_agents_names_one_home_page() {
     assert_eq!(met, 3);
 }
 
+#[cfg(unix)]
 #[test]
 fn every_agent_file_finds_the_program_in_pf_home() {
     use std::io::Write;
