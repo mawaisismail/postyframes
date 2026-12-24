@@ -753,6 +753,14 @@ pub fn around(text: &str, n: Option<usize>) -> Result<String, String> {
     Ok(format!("{}\n{}", w.common, ask(&lent(&w, i), &w.parts[i], "").text))
 }
 
+pub fn apps(text: &str, n: Option<usize>) -> Vec<&'static str> {
+    let w = split(text);
+    let Ok(i) = pick(&w, n) else { return vec![] };
+    let bare = |t: &str| t.replace(['“', '”'], "\"").lines().map(|l| l.split('"').step_by(2).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n");
+    let own = crate::zones::meant(&bare(&w.parts[i].text));
+    if own.is_empty() { crate::zones::meant(&bare(&w.common)) } else { own }
+}
+
 pub fn count(text: &str) -> usize {
     split(text).parts.len()
 }
@@ -782,4 +790,16 @@ pub fn told(file: &str, text: &str, jobs: &[(Option<usize>, String)]) -> Result<
         out += "If something was read wrongly, write it into the brief as shown, remove the film and run start again.\n";
     }
     Ok(out + "\n")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_app_of_a_film_is_read_from_its_own_part_first() {
+        let two = "# Two films\n\nBoth for TikTok.\n\n## 1. Alder\n- **Shape:** Tall, for Instagram Reels.\n\n## 2. Bun\n- **Shape:** Tall.\n";
+        assert_eq!(super::apps(two, Some(1)), ["reels"]);
+        assert_eq!(super::apps(two, Some(2)), ["tiktok"]);
+        assert_eq!(super::apps("# Bun\n- **Shape:** Tall. For TikTok.\n- **Words:** \"Made for Reels\"\n", None), ["tiktok"]);
+        assert!(super::apps("# Bun\n- **Shape:** Tall.\n- **Words:** \"Made for Reels\"\n", None).is_empty());
+    }
 }

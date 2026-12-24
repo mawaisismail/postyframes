@@ -124,7 +124,7 @@ light: soft
 <mesh shape="cut" d="M0 160 V50 A50 50 0 0 1 100 50 V160 Z" size="2.3 4.3 0.4" pos="3.3 -0.5 -3.4" color="$d"/>
 <mesh shape="cut" d="M0 130 V50 A50 50 0 0 1 100 50 V130 Z" size="1.9 2.9 0.4" pos="-3.2 -0.5 -3.1" color="$b"/>
 <mesh shape="cylinder" size="1 1 1" detail="96" pos="-2.75 0 -1.5" color="$d"/><mesh shape="sphere" size="0.72" detail="96" pos="-2.75 0.86 -1.5" color="$b" shine="0.7"/>
-<mesh shape="cylinder" size="0.85 0.5 0.85" detail="96" pos="2.55 -0.25 -1.1" color="$b" surface="marble"/><mesh shape="torus" size="0.62" tube="0.2" detail="96" turn="90 24 0" pos="2.55 0.31 -1.1" color="#d9b06a" metal="1" shine="0.9"/>
+<group kind="ring"><mesh shape="cylinder" size="0.85 0.5 0.85" detail="96" pos="2.55 -0.25 -1.1" color="$b" surface="marble"/><mesh shape="torus" size="0.62" tube="0.2" detail="96" turn="90 24 0" pos="2.55 0.31 -1.1" color="#d9b06a" metal="1" shine="0.9"/></group>
 <light pos="0 1.5 -1.9" color="#ffd9a8" power="{1.2*@light}" reach="6"/>
 <light pos="1.8 3.6 3.6" color="#ffd2a0" power="{1.7*@light}" reach="9"/>
 = cafe-table | cafe coffee table window bistro restaurant tea latte bar bakery espresso croissant

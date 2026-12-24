@@ -937,11 +937,18 @@ fn eight<S: Simd>(s: S, d: &Desk, wants: &[Want]) -> [V3; N] {
         let off5 = off * (off2 * off2);
         let coat = if metal > 0.0 { all(s, 0.0) } else { (0.04 + 0.96 * off5) * (shine - 0.55) * 2.0 };
         let edge = off5 * 0.7;
+        let own = if th.liquid {
+            let top = base[0].max(base[1]).max(base[2]).max(1e-4);
+            let k = ramp(s, 0.9, 0.99, smooth_n[1]);
+            three!(c, 1.0 + ((0.1 + 0.9 * base[c] / top) * 0.7 - 1.0) * k)
+        } else {
+            put(s, [1.0; 3])
+        };
         three!(c, {
             let plain = base[c] * (amb[c] * 0.42 + diff * 0.95 * sl[c]);
             let tone = base[c] + (1.0 - base[c]) * edge;
             let shiny = tone * (env[c] * 1.1 * (0.35 + 0.65 * pool) + diff * 0.1);
-            plain + (shiny - plain) * metal + env[c] * coat + rim * amb[c]
+            plain + (shiny - plain) * metal + (env[c] * coat + rim * amb[c]) * own[c]
         })
     } else {
         three!(c, base[c] * (amb[c] * 0.42 + diff * 0.95 * sl[c]) + rim * amb[c])

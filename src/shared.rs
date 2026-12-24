@@ -15,7 +15,6 @@ const MOST: usize = 4_400_000;
 const LEAST: usize = 260_000;
 const TRIAL: &str = "PF_CHIP_TRIAL";
 const START: u64 = 60;
-const DRAW: u64 = 20;
 const SAY: Duration = Duration::from_secs(5);
 const ROOM: usize = 1 << 19;
 const FULL: usize = 3 << 20;
@@ -132,6 +131,8 @@ struct Chip {
     holed: wgpu::RenderPipeline,
     layer: wgpu::RenderPipeline,
     paint: wgpu::ComputePipeline,
+    rest: wgpu::ComputePipeline,
+    args: wgpu::Buffer,
     stack: wgpu::ComputePipeline,
     finish: wgpu::ComputePipeline,
     shine: wgpu::ComputePipeline,
@@ -158,10 +159,6 @@ struct Fixed {
     all: wgpu::Buffer,
     first: Vec<u32>,
     mats_at: u32,
-}
-
-fn patience(usual: u64) -> Duration {
-    Duration::from_secs(std::env::var("PF_CHIP_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(usual))
 }
 
 static BEGUN: Mutex<Option<Instant>> = Mutex::new(None);
@@ -234,7 +231,7 @@ fn mark(i: &wgpu::AdapterInfo) -> String {
 }
 
 fn answer() -> Option<std::path::PathBuf> {
-    Some(home()?.join(format!("faster-{}-{}.txt", mark(&chip()?.info), env!("CARGO_PKG_VERSION"))))
+    Some(home()?.join(format!("faster-{}-{:016x}.txt", mark(&chip()?.info), crate::memo::seal())))
 }
 
 struct Note {
@@ -245,7 +242,7 @@ struct Note {
 
 fn note() -> Option<std::path::PathBuf> {
     let asked = std::env::var("PF_CHIP").unwrap_or_default();
-    Some(home()?.join(format!("tried-{:016x}-{}.txt", u64::from_le_bytes(seal(asked.as_bytes())), env!("CARGO_PKG_VERSION"))))
+    Some(home()?.join(format!("tried-{:016x}-{:016x}.txt", u64::from_le_bytes(seal(asked.as_bytes())), crate::memo::seal())))
 }
 
 fn noted() -> Option<Note> {
@@ -403,14 +400,6 @@ fn found() -> Result<(wgpu::Adapter, Vec<String>), String> {
     Err(if seen.is_empty() { if cfg!(windows) && !named { "no Vulkan driver answered" } else { "no graphics driver answered" }.into() } else { format!("nothing usable among: {}", seen.join("; ")) })
 }
 
-fn home() -> Option<std::path::PathBuf> {
-    if let Ok(d) = std::env::var("PF_CHIP_DIR") {
-        return Some(d.into());
-    }
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    Some(std::path::PathBuf::from(home).join(".postyframes").join("chip"))
-}
-
 fn seal(x: &[u8]) -> [u8; 8] {
     x.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3)).to_le_bytes()
 }
@@ -495,7 +484,7 @@ impl Chip {
         };
         let last = |name: &str| device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&groups[0], &groups[1], &groups[2], &groups[if name == "backdrop" { 4 } else { 3 }]].map(Some), immediate_size: 0 });
         let kernel = |name: &str| device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: Some(&last(name)), module: &module, entry_point: Some(name), compilation_options: wgpu::PipelineCompilationOptions { zero_initialize_workgroup_memory: false, ..Default::default() }, cache: cache.as_ref() });
-        let ((solid, holed), (layer, paint), (stack, (finish, shine)), (backdrop, bend)) = std::thread::scope(|s| {
+        let ((solid, holed), (layer, (paint, rest)), (stack, (finish, shine)), (backdrop, bend)) = std::thread::scope(|s| {
             let caught = |name: &'static str, how: usize| {
                 let (drawer, kernel, device) = (&drawer, &kernel, &device);
                 s.spawn(move || {
@@ -508,11 +497,11 @@ impl Chip {
                     wrong.map_or(Ok(made), Err)
                 })
             };
-            let all = [("solid", 1), ("holed", 1), ("layer", 3), ("paint", 0), ("stack", 0), ("finish", 0), ("shine_out", 0), ("backdrop", 0), ("bend", 0)].map(|(n, h)| caught(n, h)).map(|h| h.join().unwrap_or_else(|_| Err("the driver stopped".into())));
-            let [a, b, c, d, e, f, g, h, i] = all;
+            let all = [("solid", 1), ("holed", 1), ("layer", 3), ("paint", 0), ("stack", 0), ("finish", 0), ("shine_out", 0), ("backdrop", 0), ("bend", 0), ("rest", 0)].map(|(n, h)| caught(n, h)).map(|h| h.join().unwrap_or_else(|_| Err("the driver stopped".into())));
+            let [a, b, c, d, e, f, g, h, i, j] = all;
             let draw = |x: Result<(Option<wgpu::RenderPipeline>, _), String>| x.and_then(|x| x.0.ok_or(String::new()));
             let work = |x: Result<(_, Option<wgpu::ComputePipeline>), String>| x.and_then(|x| x.1.ok_or(String::new()));
-            Ok::<_, String>(((draw(a)?, draw(b)?), (draw(c)?, work(d)?), (work(e)?, (work(f)?, work(g)?)), (work(h)?, work(i)?)))
+            Ok::<_, String>(((draw(a)?, draw(b)?), (draw(c)?, (work(d)?, work(j)?)), (work(e)?, (work(f)?, work(g)?)), (work(h)?, work(i)?)))
         })?;
         let blank = |usage| device.create_texture(&wgpu::TextureDescriptor { label: None, size: Default::default(), mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: Format::Rgba16Float, usage, view_formats: &[], texture_binding_view_dimension: None }).create_view(&Default::default());
         let none = [blank(wgpu::TextureUsages::TEXTURE_BINDING), blank(wgpu::TextureUsages::STORAGE_BINDING), blank(wgpu::TextureUsages::STORAGE_BINDING)];
@@ -524,7 +513,10 @@ impl Chip {
         {
             keep(p, &new);
         }
-        let chip = Chip { kept: had.is_some(), others, backdrop, bend, device, queue, info, limits, solid, holed, layer, paint, stack, finish, shine, groups, none, slots: Mutex::new(vec![]), free: Condvar::new(), most: AtomicUsize::new(MOST), room: AtomicUsize::new(ROOM), common: Mutex::default(), lost, ready: start.elapsed().as_secs_f32(), spent: Default::default() };
+        let args = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 16, usage: Use::INDIRECT | Use::COPY_DST, mapped_at_creation: true });
+        args.get_mapped_range_mut(..).map_err(|e| e.to_string())?.copy_from_slice(raw(&[0u32, 1, 1, 0]));
+        args.unmap();
+        let chip = Chip { kept: had.is_some(), others, backdrop, bend, device, queue, info, limits, solid, holed, layer, paint, rest, args, stack, finish, shine, groups, none, slots: Mutex::new(vec![]), free: Condvar::new(), most: AtomicUsize::new(MOST), room: AtomicUsize::new(ROOM), common: Mutex::default(), lost, ready: start.elapsed().as_secs_f32(), spent: Default::default() };
         *chip.slots.lock().map_err(|e| e.to_string())? = (0..SLOTS).map(|_| chip.slot()).collect();
         Ok(chip)
     }
@@ -736,6 +728,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
     let skins = world.skins.shared.0.get_or_init(|| fixed(chip, world)).as_ref()?;
     let mut lent = Lent(chip, chip.take());
     for _ in 0..6 {
+        super::moved();
         if chip.lost.load(Ordering::SeqCst) {
             gave_up("the driver lost it".into());
             return None;
@@ -819,7 +812,7 @@ fn frame(chip: &Chip, skins: &Fixed, slot: &mut Slot, world: &World, job: &Job, 
             want(BENT, Format::Rgba16Float, size);
             want(BEHIND, Format::Rgba32Float, (w, h));
         }
-        let bytes = if p.clears > 0 { (nodes_at + room * 2) as u64 * 4 } else { 256 };
+        let bytes = if p.clears > 0 { nodes_at + room * 2 } else { 2 + w * tall * (ss * ss - 1) }.max(64) as u64 * 4;
         if bytes > chip.limits.max_buffer_size.min(chip.limits.max_storage_buffer_binding_size as u64) {
             return Some(Err(Fault::Room));
         }
@@ -984,7 +977,16 @@ fn frame(chip: &Chip, skins: &Fixed, slot: &mut Slot, world: &World, job: &Job, 
     let grid = |rows: usize| (w.div_ceil(8), rows.div_ceil(4));
     let begin = |cmd: &mut wgpu::CommandEncoder, set: &Set, rows: usize, up: usize| {
         raster(cmd, &set.vis, &set.depth, true, &[(&chip.solid, 0, p.plain), (&chip.holed, p.plain, p.holes)], up);
-        work(cmd, &chip.paint, &seen(&set.vis, &set.depth, &none[0], &none[0], &none[0]), &onto(&set.px, &none[2]), grid(rows));
+        let (seen, to) = (seen(&set.vis, &set.depth, &none[0], &none[0], &none[0]), onto(&set.px, &none[2]));
+        cmd.clear_buffer(&lists, 0, Some(8));
+        work(cmd, &chip.paint, &seen, &to, grid(rows));
+        if ss > 1 {
+            cmd.copy_buffer_to_buffer(&lists, 0, &chip.args, 0, 4);
+            let mut p = cmd.begin_compute_pass(&Default::default());
+            p.set_pipeline(&chip.rest);
+            [&base, &out, &seen, &to].iter().enumerate().for_each(|(i, g)| p.set_bind_group(i as u32, *g, &[]));
+            p.dispatch_workgroups_indirect(&chip.args, 0);
+        }
     };
     let mut whole = vec![];
     let behind = if glass.is_some() { more[BEHIND].as_ref() } else { None };
@@ -999,7 +1001,7 @@ fn frame(chip: &Chip, skins: &Fixed, slot: &mut Slot, world: &World, job: &Job, 
             whole.push(cmd.finish());
         }
     }
-    let mut sent = None;
+    let (mut sent, mut given) = (None, None);
     for (strip, &(top, from)) in strip_of.iter().enumerate() {
         let rows = tall.min((top + span).min(h) - from);
         let set = &sets[if behind.is_some() { strip } else { 0 }];
@@ -1041,6 +1043,7 @@ fn frame(chip: &Chip, skins: &Fixed, slot: &mut Slot, world: &World, job: &Job, 
         }
         whole.push(cmd.finish());
         if behind.is_none() || from + rows == h {
+            given.get_or_insert_with(|| super::given(job.t));
             sent = chip.queue.submit(whole.drain(..));
         }
     }
@@ -1063,6 +1066,7 @@ fn frame(chip: &Chip, skins: &Fixed, slot: &mut Slot, world: &World, job: &Job, 
     if good.load(Ordering::SeqCst) != 1 {
         return Some(Err(Fault::Other));
     }
+    drop(given);
     chip.add(1, begun);
     if begun.elapsed().as_secs_f32() / strips as f32 / 3.0 > LONG && most / 2 >= LEAST {
         let _ = chip.most.compare_exchange(most, most / 2, Ordering::Relaxed, Ordering::Relaxed);

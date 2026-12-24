@@ -131,7 +131,7 @@ impl Set {
 
     pub fn about(&self) -> String {
         let own = self.pieces();
-        let less = if own.is_empty() { String::new() } else { format!("\n  Can be left out, so your own does not stand there twice: without=\"{}\" (also: {})", own[0], own.iter().skip(1).copied().collect::<Vec<_>>().join(", ")) };
+        let less = if own.is_empty() { String::new() } else { format!("\n  Can be left out, so your own does not stand there twice: without=\"{}\"{}", own[0], if own.len() > 1 { format!(" (also: {})", own[1..].join(", ")) } else { String::new() }) };
         format!("{}\n  {}\n  Free for the product: {}{less}\n  Camera that fits: {}\n  Looks best with light=\"{}\"; every light and <mood> works.", self.tag(), self.note, self.free, self.shot, self.light)
     }
 }

@@ -9,6 +9,7 @@ pub struct Plot {
     pub falls: Vec<(String, String)>,
     pub hero: String,
     pub title: String,
+    pub under: bool,
 }
 
 pub struct Flat {
@@ -123,7 +124,7 @@ fn told(seen: &str, find: &dyn Fn(&str) -> Option<String>) -> Vec<Beat> {
     out
 }
 
-pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str, light: &str) -> Option<Flat> {
+pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str, light: &str, words_over: Option<f64>) -> Option<Flat> {
     let text = seen.split_once(":**").map_or(seen, |b| b.1);
     let all = crate::things::all();
     let low = text.to_lowercase();
@@ -181,11 +182,14 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
     let mut out = Flat { style: String::new(), things: format!("      <g style=\"animation: float 3s ease-in-out infinite alternate\">\n      <rect id=\"floor\" x=\"-400\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#{dark}\" opacity=\"0.16\"/>\n", floor, w + 800.0, h * 1.2), hero: hero.clone(), stays, plot: Plot { hero: format!("#{hero}"), ..Default::default() } };
     let spread = (long * 0.62 / beats.len() as f64).clamp(0.5, 2.0);
     let mut at: Vec<(String, String)> = vec![];
+    let mut clock: Vec<f64> = vec![];
+    let mut free = 0.2;
     for (i, b) in beats.iter().enumerate() {
         let before = i.checked_sub(1).map(|k| &beats[k]);
         let words = before.map_or("0.2s".to_string(), |p| {
             let event = if p.deed == Deed::Fall { "lands" } else { "ends" };
             let wait = if b.caused { 0.0 } else { (spread - 0.8).max(0.2) };
+            free += wait;
             let cause = format!("#{} {event}", p.who);
             out.plot.links.push((cause.clone(), format!("#{}", b.who)));
             if wait > 0.0 { format!("{cause} + {}s", num(wait)) } else { cause }
@@ -199,6 +203,14 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
             out.plot.moved.push(format!("#{}", b.who));
         }
         at.push((b.who.clone(), words));
+        clock.push(free);
+        free += match b.deed {
+            Deed::Fall => 0.6,
+            Deed::Rise => 0.8,
+            Deed::Turn | Deed::Steam => 1.2,
+            Deed::Light => 1.0,
+            _ => 0.9,
+        };
     }
     let mut steam = String::new();
     for (n, (name, (size, e))) in cast.iter().zip(&boxes).enumerate() {
@@ -219,7 +231,8 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
             if !base.is_empty() {
                 out.plot.causes.push((said.clone(), format!("{}s", num(0.8 + k as f64 * spread))));
             }
-            format!(" lands=\"{said}\"")
+            let high = words_over.map(|gap| (cy - (50.0 - e.1) * size / 100.0 + gap).max(h * 0.04));
+            high.map_or(format!(" lands=\"{said}\""), |d| format!(" lands=\"{}s {}\"", num(clock[k] + 0.6), num(d.round())))
         } else {
             format!(" at=\"{}\"", at[k].1)
         });
@@ -251,7 +264,16 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
             Some(Deed::Light) => " style=\"animation: pulse 0.5s 2 both\"".to_string(),
             _ => String::new(),
         };
-        out.things += &format!("      <thing name=\"{name}\" id=\"{name}\" x=\"{}\" y=\"{}\" size=\"{}\" colors=\"{colors}\"{when}{how}/>\n", num(cx), num(cy), num(*size));
+        let thing = format!("<thing name=\"{name}\" id=\"{name}\" x=\"{}\" y=\"{}\" size=\"{}\" colors=\"{colors}\"{when}{how}/>", num(cx), num(cy), num(*size));
+        let beside = beat.filter(|k| words_over.is_some() && beats[*k].deed == Deed::Fall).map(|k| {
+            let left = x + wide / 2.0 <= w / 2.0;
+            let out_by = if k == 0 { 0.0 } else { wide * 0.3 };
+            let from = if left { -(x + wide + out_by) } else { w - x + out_by };
+            let (time, wait) = if k == 0 { (clock[0] + 0.6, 0.0) } else { (0.6, clock[k]) };
+            out.style += &format!("    @keyframes beside-{name} {{ from {{ transform: translateX({}px) }} to {{ transform: translateX(0px) }} }}\n", num(from.round()));
+            format!("<g style=\"animation: beside-{name} {}s {}s ease-out both\">", num(time), num(wait))
+        });
+        out.things += &beside.map_or(format!("      {thing}\n"), |g| format!("      {g}{thing}</g>\n"));
         if n == 0 && !inside {
             if let Some(k) = beats.iter().position(|b| b.deed == Deed::Steam) {
                 let (top, mid) = (floor - size * (e.3 - e.1) / 100.0, x + wide / 2.0);
@@ -269,6 +291,13 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
 
 fn drop_line(film: &str, n: usize) -> String {
     film.lines().enumerate().filter(|l| l.0 + 1 != n).map(|l| format!("{}\n", l.1)).collect()
+}
+
+pub fn faulty(text: &str, plot: &Plot, codes: &[&str]) -> bool {
+    let text = settle(text.to_string(), plot, Path::new(""));
+    let Ok((film, _)) = film::read(&text, Path::new("")) else { return true };
+    let main = film.scenes[0].id.clone();
+    crate::check::check(&film).iter().any(|p| p.place == main && codes.contains(&p.code))
 }
 
 pub fn settle(text: String, plot: &Plot, out: &Path) -> String {

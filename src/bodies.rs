@@ -413,23 +413,6 @@ impl Body {
         Body { parts, rest: [0.0; 3], at: [0.0; 3], q: [0.0, 0.0, 0.0, 1.0], v: [0.0; 3], w: [0.0; 3], mass: 0.0, spin: [[0.0; 3]; 3], free: f64::MAX, here: 0.0, asleep: false, grip, bounce, size, hang: None, drive: None, fixed: true, team: 0, calm: 0.0, steady: false, roll: 0.025 }
     }
 
-    pub fn mark(&self, put: &mut dyn FnMut(f64)) {
-        let some = |v: Option<V>| v.map_or([f64::MAX; 3], |v| v);
-        let flags = [self.asleep, self.fixed, self.steady].map(|v| v as u8 as f64);
-        let all = self.rest.into_iter().chain(self.at).chain(self.q).chain(self.v).chain(self.w).chain(some(self.hang)).chain(flags);
-        all.chain([self.mass, self.free, self.here, self.grip, self.bounce, self.size, self.calm, self.roll, self.team as f64, self.parts.len() as f64]).for_each(&mut *put);
-        for p in &self.parts {
-            match p {
-                Part::Ball(c, r) => c.iter().chain([r]).for_each(|v| put(*v)),
-                Part::Hull(h) => h.pts.iter().flatten().for_each(|v| put(*v)),
-            }
-        }
-        for (p, q, on) in self.drive.iter().flatten() {
-            p.iter().chain(q).for_each(|v| put(*v));
-            put(*on as u8 as f64);
-        }
-    }
-
     pub fn ball(&self) -> Option<f64> {
         match self.parts[..] {
             [Part::Ball(_, r)] => Some(r),

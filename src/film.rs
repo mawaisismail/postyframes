@@ -57,6 +57,7 @@ pub struct Move {
 #[derive(Clone)]
 pub struct Glyphs {
     pub fade: f32,
+    pub line: f64,
     pub ink: Rect,
     pub font: FontData,
     pub tag: u64,
@@ -354,6 +355,7 @@ pub struct Film {
     pub credits: Vec<String>,
     pub lang: String,
     pub name: Option<String>,
+    pub posts: Vec<&'static str>,
 }
 
 pub const PACKED: [&[u8]; 5] = [
@@ -445,6 +447,7 @@ pub struct Loader<'a> {
     trims: Vec<Trim>,
     raw: &'a str,
     ol_at: usize,
+    posts: Vec<&'static str>,
 }
 
 struct Draft {
@@ -978,6 +981,12 @@ impl Loader<'_> {
         self.cues.push(Cue { source: Source::Effect(name.into()), start, end: start + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], under: None, from: self.wrote.clone() });
     }
 
+    fn idle(&mut self, place: &str, text: String) {
+        if !self.ghost && !self.problems.iter().any(|p| p.text == text && p.place == place) {
+            self.problems.push(Problem { error: false, code: "no-effect", text, place: place.to_string(), time: None });
+        }
+    }
+
     fn heed(&mut self, place: &str, text: String) {
         if !self.problems.iter().any(|p| p.text == text && p.place == place) {
             self.problems.push(Problem { error: false, code: "sound-words", text, place: place.to_string(), time: None });
@@ -1335,7 +1344,16 @@ impl Loader<'_> {
             return;
         }
         let ids = std::iter::once(e).chain(e.ancestors().filter_map(ElementRef::wrap).take_while(|x| x.value().name() != "scene")).filter_map(|x| x.value().id()).map(|i| format!("#{i}")).collect();
-        match crate::physics::Ask::read(&|k| e.value().attr(k).map(str::to_string), ids, bare(e)) {
+        let mut lost = vec![];
+        if let Some(v) = e.value().attr("moves").filter(|v| !self.raw.contains("<moves") && !crate::kinds::known(v)) {
+            lost.push("moves");
+            self.idle(place, crate::kinds::read(v, &[]).err().map_or(format!("moves=\"{v}\" does nothing"), |m| format!("{m}. It does nothing here")));
+        }
+        if let Some(m) = e.value().attr("goal").and_then(crate::physics::unclear) {
+            lost.push("goal");
+            self.idle(place, format!("{m}. It does nothing here"));
+        }
+        match crate::physics::Ask::read(&|k| e.value().attr(k).filter(|_| !lost.contains(&k)).map(str::to_string), ids, bare(e)) {
             Ok(Some(ask)) => self.wishes.push(crate::physics::Wish { node, group, ask }),
             Ok(None) => {}
             Err(m) => self.fail("physics", place, m),
@@ -1355,7 +1373,7 @@ impl Loader<'_> {
             if bad { self.fail("sound", &format!("{place} {who}"), text) } else { self.heed(&format!("{place} {who}"), text) }
         }
         for m in made {
-            self.cues.push(Cue { from: m.from, ..sound::made(m.recipe, self.scene.0 + m.at, m.volume) });
+            self.cues.push(Cue { from: m.from, fade: (0.0, sound::EASE), ..sound::made(m.recipe, self.scene.0 + m.at, m.volume) });
         }
         if self.auto.0 && !self.ghost {
             for (name, at, volume, from) in &told.quiet {
@@ -1368,6 +1386,7 @@ impl Loader<'_> {
                 f.1.knocks.extend(told.knocks);
                 f.1.events.extend(told.events);
                 f.1.lines.extend(told.lines);
+                f.1.limbs.extend(told.limbs);
             }
             None => self.falls.push((scene, told)),
         }
@@ -1510,17 +1529,10 @@ impl Loader<'_> {
                 return None;
             }
         }
-        let pauses = match own("pauses") {
-            None => None,
-            Some("out") => Some(0.3),
-            Some(v) => match seconds(v) {
-                Ok(t) if (0.05..=5.0).contains(&t) => Some(t),
-                _ => {
-                    self.fail("cut", &place, format!("pauses=\"{v}\": write pauses=\"out\", or the longest pause that may stay, like pauses=\"0.4s\""));
-                    return None;
-                }
-            },
-        };
+        if let Some(v) = own("pauses") {
+            self.unclear_pauses(&place, v);
+        }
+        let pauses = own("pauses").and_then(longest_pause);
         let start = attr_seconds(e, "start").ok().flatten().unwrap_or(0.0);
         let made = inside(self.dir, src).map_err(|m| format!("the video {m}")).and_then(|file| {
             let needs = own("keep").is_some() || own("drop").is_some();
@@ -1541,6 +1553,12 @@ impl Loader<'_> {
                 self.fail("cut", &place, m);
                 None
             }
+        }
+    }
+
+    fn unclear_pauses(&mut self, place: &str, v: &str) {
+        if longest_pause(v).is_none() {
+            self.idle(place, format!("pauses=\"{v}\" does nothing: write pauses=\"out\", or the longest pause that may stay, like pauses=\"0.4s\""));
         }
     }
 
@@ -1617,8 +1635,11 @@ impl Loader<'_> {
         if let Some(x) = self.trims.iter().find(|x| x.node == e.id()).cloned() {
             return self.trimmed(e, place, &x);
         }
-        if TRIM.iter().any(|k| e.value().attr(k).is_some()) {
+        if is_cut(e) {
             return None;
+        }
+        if let Some(v) = e.value().attr("pauses") {
+            self.unclear_pauses(place, v);
         }
         let mut time = |n: &str| attr_seconds(e, n).unwrap_or_else(|m| {
             self.fail("attribute", place, m);
@@ -2132,10 +2153,10 @@ impl Loader<'_> {
                                 if let Some(m) = note.filter(|m| !self.ghost && !self.problems.iter().any(|p| p.text == *m)) {
                                     self.problems.push(Problem { error: false, code: "text-path", text: m, place: bare(e), time: None });
                                 }
+                                continue;
                             }
-                            Err(m) => self.fail("svg", bare(e), format!("<textPath> {m}")),
+                            Err(m) => self.idle(&bare(e), format!("<textPath> {m}. Its words stand in a straight line")),
                         }
-                        continue;
                     }
                     let a: Attrs = k.value().attrs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
                     let em = |v: &str| v.strip_suffix("em").and_then(|n| n.parse::<f64>().ok()).map(|n| n * 100.0 / zoom);
@@ -2521,7 +2542,7 @@ impl Loader<'_> {
         }
         let safe = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         let style = e.value().attr("style").map_or(String::new(), |s| format!(" style=\"{}\"", s.replace('"', "&quot;")));
-        let mut out = match crate::zones::talk(self.w, self.h) {
+        let mut out = match crate::zones::talk(self.w, self.h, &self.posts) {
             Some(r) => format!("<div class=\"pf-caps pf-tall\"{}>", format!(" style=\"--free-left: {:.1}px; --free-right: {:.1}px; --free-bottom: {:.1}px; {}\"", r.x0, self.w - r.x1, self.h - r.y1, e.value().attr("style").unwrap_or("").replace('"', "&quot;"))),
             None => format!("<div class=\"pf-caps\"{style}>"),
         };
@@ -3083,6 +3104,7 @@ impl Fonts {
                     continue;
                 }
                 let mut made = Glyphs {
+                    line: 0.0,
                     fade: 1.0,
                     row,
                     at,
@@ -3133,7 +3155,14 @@ pub const COUNT_RATE: f64 = 60.0;
 
 const PUNCH: f64 = 4.0;
 
-const TRIM: [&str; 3] = ["keep", "drop", "pauses"];
+fn longest_pause(v: &str) -> Option<f64> {
+    if v == "out" { Some(0.3) } else { seconds(v).ok().filter(|t| (0.05..=5.0).contains(t)) }
+}
+
+fn is_cut(e: ElementRef) -> bool {
+    let own = |k: &str| e.value().attr(k);
+    own("keep").is_some() || own("drop").is_some() || own("pauses").and_then(longest_pause).is_some()
+}
 
 #[derive(Clone)]
 struct Trim {
@@ -3678,7 +3707,7 @@ const NO_SCENE: &str = "the film has no <scene>";
 
 impl Film {
     fn none() -> Film {
-        Film { w: 1080, h: 1920, fps: 30, dur: 0.0, scenes: vec![], cues: vec![], songs: vec![], said: vec![], grain: 0.0, clear: false, notes: vec![], moments: vec![], falls: vec![], causes: vec![], pledges: vec![], credits: vec![], lang: String::new(), name: None }
+        Film { w: 1080, h: 1920, fps: 30, dur: 0.0, scenes: vec![], cues: vec![], songs: vec![], said: vec![], grain: 0.0, clear: false, notes: vec![], moments: vec![], falls: vec![], causes: vec![], pledges: vec![], credits: vec![], lang: String::new(), name: None, posts: vec![] }
     }
 }
 
@@ -3746,6 +3775,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         }
     }
     let alive = crate::alive::on(root.value().attr("alive"))?;
+    let posts = root.value().attr("for").map_or(Ok(vec![]), crate::zones::named)?;
     let size = |n: &str, d: u32| root.value().attr(n).map_or(Ok(d), |v| v.parse().map_err(|_| format!("<film {n}=\"{v}\"> is not a whole number")));
     let (w, h, fps) = (size("width", 1080)?, size("height", 1920)?, size("fps", 30)?);
     if !(64..=4096).contains(&w) || !(64..=4096).contains(&h) || w % 2 + h % 2 > 0 || !(10..=120).contains(&fps) {
@@ -3806,6 +3836,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         trims: vec![],
         raw,
         ol_at: 0,
+        posts: posts.clone(),
     };
     bad.into_iter().for_each(|(p, m)| l.fail("part", p, m));
     for s in dom.select(&pick("style")?) {
@@ -3846,7 +3877,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         l.trims.clear();
         let mut shown: f64 = 0.0;
         for v in e.descendants().filter_map(ElementRef::wrap).filter(|v| v.value().name() == "video") {
-            if TRIM.iter().any(|k| v.value().attr(k).is_some()) {
+            if is_cut(v) {
                 if let Some(x) = l.trim(v) {
                     shown = shown.max(x.start + x.plan.long);
                     l.said.extend(x.plan.words.iter().map(|w| (w.0.clone(), w.1 + x.start, w.2 + x.start)));
@@ -4070,7 +4101,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         }
         songs.extend(l.songs(e, opens, opens + scenes.get(i).map_or(0.0, |s| s.dur)));
     }
-    let mut film = Film { songs, w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), lang: root.value().attr("lang").unwrap_or("").to_string(), name: None };
+    let mut film = Film { songs, w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), lang: root.value().attr("lang").unwrap_or("").to_string(), name: None, posts };
     if !draft {
         film.credits.extend(crate::objects::owed(path.parent().unwrap_or(Path::new("")), &src));
     }
@@ -4106,7 +4137,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         film.scenes[i].frame = Some((rect, round, color));
         film.scenes[i].rush = if grow { crate::carry::speed_of(&film, i, n) } else { (0.0, 0.0) };
     }
-    crate::clear::finish(&mut film, &cache, raw);
+    crate::memo::beside(l.dir, || crate::clear::finish(&mut film, &cache, raw));
     crate::carry::join(&mut film, &cache, &mut l.problems);
     for i in later {
         let (name, grow) = (film.scenes[i].out_of.clone().unwrap_or_default(), film.scenes[i].enter != Enter::Into);
@@ -4155,6 +4186,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
     for (error, place, text) in crate::cues::finish(&mut film, std::mem::take(&mut l.waits)) {
         l.problems.push(Problem { error, code: if error { "sound" } else { "sound-words" }, text, place, time: None });
     }
+    sound::ease(&mut film.cues, film.dur);
     sound::tune(&mut film.cues, &cache);
     if l.problems.iter().all(|p| !p.error) {
         film.notes = std::mem::take(&mut l.problems);

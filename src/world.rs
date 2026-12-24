@@ -105,7 +105,26 @@ pub struct Tex {
     pub a: Option<Vec<u8>>,
 }
 
+static PICTURES: std::sync::Mutex<Vec<(u64, std::sync::Weak<Tex>)>> = std::sync::Mutex::new(Vec::new());
+
 impl Tex {
+    fn shared(bytes: &[u8]) -> Option<std::sync::Arc<Tex>> {
+        let key = crate::film::hash(bytes);
+        let known = || PICTURES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(x) = known().iter().find(|x| x.0 == key).and_then(|x| x.1.upgrade()) {
+            return Some(x);
+        }
+        let img = crate::film::upright(bytes)?.to_rgba8();
+        let (w, h) = img.dimensions();
+        let px = Ink::small(std::sync::Arc::new(levels(w, h, img.pixels().map(|p| [p[0], p[1], p[2]]).collect())), [1.0; 3]);
+        let a = img.pixels().any(|p| p[3] < 255).then(|| img.pixels().map(|p| p[3]).collect());
+        let made = std::sync::Arc::new(Tex { w, h, px, a });
+        let mut all = known();
+        all.retain(|x| x.0 != key && x.1.strong_count() > 0);
+        all.push((key, std::sync::Arc::downgrade(&made)));
+        Some(made)
+    }
+
     fn level(&self, uv: [f32; 2], level: usize) -> V3 {
         let (mut from, mut x, mut y) = (0usize, self.w as usize, self.h as usize);
         for _ in 0..level {
@@ -629,9 +648,12 @@ fn nums(v: &str, want: usize, fill: f32) -> Result<Vec<Num>, String> {
 }
 
 fn colour(v: &str) -> Result<V3, String> {
-    let c = crate::style::color(v)?;
-    let [r, g, b, _] = c.components;
-    Ok([lin(r), lin(g), lin(b)])
+    let light = |c: crate::style::Color| [0, 1, 2].map(|i| lin(c.components[i]));
+    if let Some((a, b, k)) = crate::style::between(v) {
+        let (a, b) = (light(a), light(b));
+        return Ok([0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * k));
+    }
+    crate::style::color(v).map(light)
 }
 
 pub fn lin(c: f32) -> f32 {
@@ -1523,6 +1545,8 @@ struct Thing {
     turn: Vec<Num>,
     scale: Vec<Num>,
     shine: Option<f32>,
+    pourable: bool,
+    liquid: bool,
     flat: bool,
     ground: bool,
     closed: bool,
@@ -1673,7 +1697,9 @@ pub struct World {
 
 pub mod keep;
 pub mod carry;
+pub mod rest;
 mod lens;
+mod liquid;
 pub mod morph;
 
 #[derive(Clone, Copy)]
@@ -2265,8 +2291,8 @@ fn shape(kind: &str, size: [f32; 3], n: usize, tube: f32, round: f32, arc: f32) 
                     let (ua, va) = ((axis + 1) % 3, (axis + 2) % 3);
                     let (us, vs) = (line(half[ua]), line(half[va]));
                     let b = m.pos.len() as u32;
-                    for (iv, v) in vs.iter().enumerate() {
-                        for (iu, u) in us.iter().enumerate() {
+                    for v in &vs {
+                        for u in &us {
                             let mut x = [0.0f32; 3];
                             x[axis] = side * half[axis];
                             x[ua] = *u;
@@ -2275,7 +2301,15 @@ fn shape(kind: &str, size: [f32; 3], n: usize, tube: f32, round: f32, arc: f32) 
                             let nn = norm(sub(x, q));
                             m.pos.push(add(q, mul(nn, r)));
                             m.nor.push(nn);
-                            m.uv.push([iu as f32 / (us.len() - 1) as f32, 1.0 - iv as f32 / (vs.len() - 1) as f32]);
+                            let [fx, fy, fz] = [0, 1, 2].map(|i| (x[i] / half[i] + 1.0) / 2.0);
+                            m.uv.push(match (axis, side > 0.0) {
+                                (0, true) => [1.0 - fz, 1.0 - fy],
+                                (0, false) => [fz, 1.0 - fy],
+                                (1, true) => [fx, fz],
+                                (1, false) => [fx, 1.0 - fz],
+                                (_, true) => [fx, 1.0 - fy],
+                                (_, false) => [1.0 - fx, 1.0 - fy],
+                            });
                         }
                     }
                     let k = us.len() as u32;
@@ -2618,6 +2652,11 @@ struct Script {
 }
 
 impl Script {
+    fn key(&self, tag: u64, said: &[keep::Said]) -> u64 {
+        let words: Vec<_> = said.iter().map(|s| (s.t, s.who, s.size, &s.boxes)).collect();
+        crate::film::hash(format!("{tag:x} {} {} {words:?} {:?} {:?}", self.long, self.wide, self.texts, self.heard).as_bytes())
+    }
+
     fn made(&self) -> Option<World> {
         crate::formula::HEARD.set(self.heard.clone());
         let page = scraper::Html::parse_fragment(&self.html);
@@ -2673,7 +2712,8 @@ impl Lend {
     pub fn settled(&self, tag: u64, said: Vec<keep::Said>) -> Option<std::sync::Arc<Lend>> {
         let own = if self.held.is_none() { crate::room::take::<Option<World>>(self.tag) } else { None };
         let mut world = own.and_then(std::sync::Arc::into_inner).flatten().or_else(|| self.again())?;
-        world.settle(said, self.script.long);
+        let key = self.script.key(self.tag, &said);
+        world.settle(said, self.script.long, key);
         world.ready();
         Some(Lend::new(world, tag, self.script.clone()))
     }
@@ -2894,13 +2934,10 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
                 return Err(format!("{place} texture \"{file}\" is an SVG. Put it on with a skin: <skin width=\"1024\" height=\"512\"><img src=\"{file}\" style=\"width: 1024px; height: 512px; object-fit: contain\"></skin>"));
             }
             let bytes = crate::film::fetch(dir, file).map_err(|m| format!("{place} texture: {m}"))?;
-            let img = crate::film::upright(&bytes).ok_or_else(|| format!("{place} texture {}", crate::film::unread(&bytes, file)))?.to_rgba8();
-            let (w, h) = img.dimensions();
-            let px = Ink::small(std::sync::Arc::new(levels(w, h, img.pixels().map(|p| [p[0], p[1], p[2]]).collect())), [1.0; 3]);
-            let a = img.pixels().any(|p| p[3] < 255).then(|| img.pixels().map(|p| p[3]).collect());
-            let cut = a.is_some();
+            let tex = Tex::shared(&bytes).ok_or_else(|| format!("{place} texture {}", crate::film::unread(&bytes, file)))?;
+            let cut = tex.a.is_some();
             if let Some(m) = mesh.mats.first_mut() {
-                m.texture = Some(std::sync::Arc::new(Tex { w, h, px, a }));
+                m.texture = Some(tex);
                 if cut && (disc || misty(m.texture.as_ref().and_then(|t| t.a.as_deref()).unwrap_or(&[]))) {
                     m.blend = true;
                 } else if cut && m.cut.is_none() && !m.blend {
@@ -3039,6 +3076,12 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
             _ if floor_like && (wet > 0.0 || shine.unwrap_or(0.0) > 0.55) => 3,
             _ => 0,
         };
+        let filled = match g("shape") {
+            Some("cylinder" | "disc" | "cut") => true,
+            Some("lathe") => liquid::lid(g("profile").unwrap_or("")),
+            _ => false,
+        };
+        let pourable = filled && pool == 0 && shine.unwrap_or(0.0) > 0.55 && mesh.mats.iter().all(|m| m.metal <= 0.0) && g("glass").is_none();
         let me = things.len();
         let scenery = inside.iter().any(|k: &usize| groups[*k].scenery);
         let mirrored = inside.iter().any(|k: &usize| groups[*k].scale.iter().enumerate().any(|(i, v)| (scenery || i == 1) && matches!(v, Num::Still(v) if *v < 0.0)));
@@ -3082,7 +3125,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         let grain = grain.filter(|x| outer.is_some() && live.is_none() && x.same(&mesh));
         let closed = tag == "mesh" && g("arc").is_none() && matches!(g("shape"), Some("box" | "sphere" | "cylinder" | "capsule" | "cone" | "torus" | "wedge" | "pyramid"));
         let block = if tag == "mesh" && g("shape") == Some("box") { 1 + g("round").and_then(|v| v.parse::<f32>().ok()).is_some_and(|v| v > 0.0) as u8 } else { 0 };
-        things.push(Thing { live, grain, mesh, closed, block, outer, surface, remake, bend: curl, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea" | "sweep")), endless, emit, show: shown(c), leafy: mirrored || g("shape").is_some_and(crate::scenery::leafy), shadow: !far && g("shadow") != Some("off") && air <= 0.0 && !night, oneside: g("oneside").is_some() || air > 0.0 || disc, soft, mirror: g("mirror").is_some(), coarse: scenery, sway, kind: named(c), tone: g("color").and_then(|v| v.split_whitespace().next()).map_or(String::new(), |v| format!(" {v}")), bulky: g("size").unwrap_or("").to_string(), line: line_of(c), head: c.value().attrs().filter(|a| !["data-line", "data-called"].contains(&a.0)).fold(tag.to_string(), |s, (k, v)| format!("{s} {k}=\"{v}\"")), ask: if weave.is_some() { None } else { fall::letter(fall::ask(c)?, c, letter.map(|k| (k, texts[text].1[k].0.as_str())))? }, weave, letters: letter.map(|_| 100_000 + text), lamps: (lit, lamps.len()), glass, pool, wet, air, night });
+        things.push(Thing { live, grain, mesh, closed, block, outer, surface, remake, bend: curl, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, pourable, liquid: false, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea" | "sweep")), endless, emit, show: shown(c), leafy: mirrored || g("shape").is_some_and(crate::scenery::leafy), shadow: !far && g("shadow") != Some("off") && air <= 0.0 && !night, oneside: g("oneside").is_some() || air > 0.0 || disc, soft, mirror: g("mirror").is_some(), coarse: scenery, sway, kind: named(c), tone: g("color").and_then(|v| v.split_whitespace().next()).map_or(String::new(), |v| format!(" {v}")), bulky: g("size").unwrap_or("").to_string(), line: line_of(c), head: c.value().attrs().filter(|a| !["data-line", "data-called"].contains(&a.0)).fold(tag.to_string(), |s, (k, v)| format!("{s} {k}=\"{v}\"")), ask: if weave.is_some() { None } else { fall::letter(fall::ask(c)?, c, letter.map(|k| (k, texts[text].1[k].0.as_str())))? }, weave, letters: letter.map(|_| 100_000 + text), lamps: (lit, lamps.len()), glass, pool, wet, air, night });
         shy.push(std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).any(|x| x.value().attr("avoid").is_some()));
     }
     if things.is_empty() {
@@ -3590,6 +3633,7 @@ impl Shot {
 impl World {
     fn ready(&mut self) {
         self.grained();
+        self.liquids();
         self.fixed = Default::default();
         self.id = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.still = self.things.iter().zip(&self.shy).enumerate().map(|(k, (th, shy))| !shy && th.live.is_none() && self.stays(th) && !self.bound(k)).collect();
@@ -3745,8 +3789,9 @@ impl World {
     }
 
     fn weight(&self) -> usize {
+        let mut seen = std::collections::HashSet::new();
         self.things.iter().map(|th| {
-            let mesh = |m: &Mesh| m.pos.len() * 32 + m.tri.len() * 14 + m.mats.iter().filter_map(|m| m.texture.as_ref()).map(|x| x.px.weight() + x.a.as_ref().map_or(0, |a| a.len())).sum::<usize>();
+            let mut mesh = |m: &Mesh| m.pos.len() * 32 + m.tri.len() * 14 + m.mats.iter().filter_map(|m| m.texture.as_ref()).filter(|x| seen.insert(std::sync::Arc::as_ptr(x))).map(|x| x.px.weight() + x.a.as_ref().map_or(0, |a| a.len())).sum::<usize>();
             mesh(&th.mesh) * (1 + th.rig.is_some() as usize) + if self.firm(th) { th.mesh.tri.len() * std::mem::size_of::<Lit>() } else { 0 } + th.outer.as_ref().map_or(0, mesh) + 1000
         }).sum()
     }
@@ -4384,6 +4429,13 @@ impl World {
             let sl = air.sunlight;
             let facing = dot(n, view).max(0.0);
             let rim = (1.0 - facing).powi(3) * 0.12;
+            let own = if th.liquid {
+                let top = base[0].max(base[1]).max(base[2]).max(1e-4);
+                let k = smooth(0.9, 0.99, smooth_n[1]);
+                base.map(|c| 1.0 + ((0.1 + 0.9 * c / top) * 0.7 - 1.0) * k)
+            } else {
+                [1.0; 3]
+            };
             let pool = air.spot.map_or(1.0, |r| {
                 let dx = wp[0] - look[0];
                 let dz = wp[2] - look[2];
@@ -4419,7 +4471,7 @@ impl World {
                     let plain = base[c] * (amb[c] * 0.42 + diff * 0.95 * sl[c]);
                     let tone = base[c] + (1.0 - base[c]) * edge;
                     let shiny = tone * (env[c] * 1.1 * (0.35 + 0.65 * pool) + diff * 0.1);
-                    plain + (shiny - plain) * metal + env[c] * coat + rim * amb[c]
+                    plain + (shiny - plain) * metal + (env[c] * coat + rim * amb[c]) * own[c]
                 })
             } else {
                 [0, 1, 2].map(|c| base[c] * (amb[c] * 0.42 + diff * 0.95 * sl[c]) + rim * amb[c])
@@ -6442,6 +6494,27 @@ mod tests {
         let page = scraper::Html::parse_fragment(&format!("<world camera=\"0 2 8\" look=\"0 1 0\">{inside}</world>"));
         let e = page.root_element().descendants().filter_map(scraper::ElementRef::wrap).find(|e| e.value().name() == "world").unwrap();
         read(e, Path::new("."), 3.0, (1620, 1080, 30.0), &[]).unwrap_or_else(|m| panic!("{m}"))
+    }
+
+    #[test]
+    fn a_picture_on_many_meshes_is_held_once_and_let_go_with_them() {
+        let png = |v: u8| {
+            let mut out = std::io::Cursor::new(vec![]);
+            image::RgbaImage::from_fn(96, 80, |x, y| image::Rgba([x as u8, y as u8, v, 255])).write_to(&mut out, image::ImageFormat::Png).unwrap();
+            out.into_inner()
+        };
+        let (one, other) = (png(17), png(18));
+        let (a, b, c) = (Tex::shared(&one).unwrap(), Tex::shared(&one).unwrap(), Tex::shared(&other).unwrap());
+        assert!(std::sync::Arc::ptr_eq(&a, &b) && !std::sync::Arc::ptr_eq(&a, &c));
+        let gone = std::sync::Arc::downgrade(&a);
+        let mut w = world(MIXED);
+        let bare = w.weight();
+        (w.things[0].mesh.mats[0].texture, w.things[1].mesh.mats[0].texture) = (Some(a), Some(b));
+        let size = w.things[0].mesh.mats[0].texture.as_ref().unwrap().px.weight();
+        assert_eq!(w.weight(), bare + size);
+        drop(w);
+        assert!(gone.upgrade().is_none());
+        assert_eq!(Tex::shared(&one).unwrap().w, 96);
     }
 
     const MIXED: &str = r##"<mesh shape="plane" size="20 1 20" color="#dddddd"/><mesh shape="box" size="1 1 1" pos="-2 0.5 0"/><mesh shape="sphere" size="1" pos="{t} 0.5 0"/><group pos="2 0 0" turn="0 {t*40} 0"><mesh shape="box" size="1 2 1" pos="0 1 0"/></group><group pos="0 1 -2"><mesh shape="cone" size="1 1 1"/></group>"##;

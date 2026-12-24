@@ -111,7 +111,7 @@ pub fn things_of(world: &World, job: &Job) -> Vec<GThing> {
         .enumerate()
         .map(|(i, th)| {
             let (sf, sea) = (th.surface.as_ref(), th.sea.as_ref());
-            let flags = [th.leafy, th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i]), th.block == 1, th.block == 2, th.night];
+            let flags = [th.leafy, th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i]), th.block == 1, th.block == 2, th.night, th.liquid];
             GThing {
                 flags: bits(&flags),
                 shine: th.shine.unwrap_or(0.0),

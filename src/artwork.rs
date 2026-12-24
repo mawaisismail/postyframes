@@ -105,6 +105,10 @@ fn holes(p: &BezPath) -> bool {
     p.elements().iter().filter(|e| matches!(e, vello_cpu::kurbo::PathEl::MoveTo(_))).count() > 1
 }
 
+pub fn plain(data: &[u8]) -> bool {
+    open(data, &Style::root(1080.0), &mut |_, _| (BezPath::new(), 0.0)).is_ok()
+}
+
 pub fn open(data: &[u8], base: &Style, line: Line) -> Result<Artwork, String> {
     if data.starts_with(&[0x1f, 0x8b]) {
         return Err("is a packed SVG (.svgz). Unpack it and save it as plain .svg".into());

@@ -533,9 +533,9 @@ fn trimmed(n: &crate::film::Node, c: &crate::clip::Clip, x: &crate::clip::Shot, 
 }
 
 fn captions(film: &Film) -> String {
-    let Some(r) = crate::zones::talk(film.w as f64, film.h as f64) else { return String::new() };
+    let Some(r) = crate::zones::talk(film.w as f64, film.h as f64, &film.posts) else { return String::new() };
     let own = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| n.label == ".pf-caps" && (n.rect.x0 - r.x0).abs() < 1.0 && (n.rect.x1 - r.x1).abs() < 1.0 && (n.rect.y1 - r.y1).abs() < 1.0);
-    if own { format!("Captions stand in {}: x {:.0} to {:.0}, y {:.0} to {:.0}\n", crate::zones::told(), r.x0, r.x1, r.y0, r.y1) } else { String::new() }
+    if own { format!("Captions stand in {}: x {:.0} to {:.0}, y {:.0} to {:.0}\n", crate::zones::told(&film.posts), r.x0, r.x1, r.y0, r.y1) } else { String::new() }
 }
 
 fn beats(film: &Film, all: &[Tick]) -> String {
@@ -622,7 +622,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     let (w, h) = (film.w as f64, film.h as f64);
     let (side, step) = (w.min(h), 1.0 / film.fps as f64);
     let mut canvas = Canvas::new(film);
-    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h) + &footage(film, &all) + &beats(film, &all) + &captions(film);
+    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h) + &footage(film, &all) + &beats(film, &all) + &captions(film) + &crate::zones::facts(film);
     let mut seen = Seen { times: vec![], text: String::new(), notes: vec![], whys: vec![], shots: vec![] };
     let mut fixes: BTreeMap<(String, u8), (f64, f64, f64, usize, String)> = BTreeMap::new();
     let mut fix = |who: &str, kind: u8, t: f64, bad: f64, text: String| {

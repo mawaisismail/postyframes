@@ -29,6 +29,7 @@ pub enum Fill {
     Linear(f64, Vec<(f32, Color)>),
     Stripes(f64, f64, Vec<(f32, Color)>),
     Radial(bool, (Len, Len), Option<(Len, Len)>, Vec<(f32, Color)>),
+    Conic(f64, (Len, Len), f64, Vec<(f32, Color)>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,10 +97,11 @@ pub enum Align {
     End,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Cut {
     Inset([Len; 4], Len),
     Circle(Len, Len, Len),
+    Shape(Arc<[(Len, Len)]>),
 }
 
 #[derive(Clone, Debug)]
@@ -118,6 +120,11 @@ pub struct Style {
     pub frost: f64,
     pub blend: Option<vello_cpu::peniko::Mix>,
     pub cut: Option<Cut>,
+    pub mask: Vec<Fill>,
+    pub ring: (f64, Color, f64),
+    pub casts: Vec<([f64; 3], Color)>,
+    pub rim: (f64, Option<Color>),
+    pub under: bool,
     pub draw: f64,
     pub pen: Pen,
     pub clip: bool,
@@ -164,6 +171,8 @@ impl Style {
             frost: 0.0,
             blend: None,
             cut: None,
+            mask: vec![],
+            ring: (0.0, Color::TRANSPARENT, 0.0),
             draw: 1.0,
             pen: Pen::default(),
             clip: false,
@@ -171,6 +180,9 @@ impl Style {
             still: false,
             family: "Inter, system-ui, sans-serif".into(),
             size: (w * 0.04).round(),
+            casts: vec![],
+            rim: (0.0, None),
+            under: false,
             weight: 400.0,
             italic: false,
             underline: false,
@@ -208,6 +220,8 @@ impl Style {
             frost: 0.0,
             blend: None,
             cut: None,
+            mask: vec![],
+            ring: (0.0, Color::TRANSPARENT, 0.0),
             draw: 1.0,
             pen: Pen::default(),
             clip: false,
@@ -299,8 +313,33 @@ pub fn seconds(s: &str) -> Result<f64, String> {
     s.strip_suffix('s').ok_or(format!("\"{s}\" is not a time. Use s or ms")).and_then(number)
 }
 
+fn single(s: &str) -> Option<Color> {
+    parse_color(s.trim()).ok().map(|c| c.to_alpha_color::<Srgb>())
+}
+
+fn pair(bits: &[String]) -> Option<(Color, Color, f32)> {
+    let [a, b, k] = bits else { return None };
+    let k: f32 = k.parse().ok().filter(|k: &f32| k.is_finite())?;
+    Some((single(a)?, single(b)?, k.clamp(0.0, 1.0)))
+}
+
+pub fn between(s: &str) -> Option<(Color, Color, f32)> {
+    pair(&split_top(s.trim(), ' '))
+}
+
+fn blend((a, b, k): (Color, Color, f32)) -> Color {
+    AlphaColor::new(std::array::from_fn(|i| a.components[i] + (b.components[i] - a.components[i]) * k))
+}
+
+fn lead(bits: &[String]) -> Result<(Color, usize), String> {
+    match bits.get(..3).and_then(pair) {
+        Some(m) => Ok((blend(m), 3)),
+        None => Ok((color(&bits[0])?, 1)),
+    }
+}
+
 pub fn color(s: &str) -> Result<Color, String> {
-    parse_color(s.trim()).map(|c| c.to_alpha_color::<Srgb>()).map_err(|_| format!("\"{s}\" is not a colour"))
+    single(s).or_else(|| between(s).map(blend)).ok_or_else(|| format!("\"{s}\" is not a colour"))
 }
 
 fn args<'a>(s: &'a str, name: &str) -> Option<&'a str> {
@@ -321,11 +360,11 @@ fn stops(parts: &[String]) -> Result<Vec<(f32, Color)>, String> {
     let mut out: Vec<(Option<f32>, Color)> = vec![];
     for p in parts {
         let bits = split_top(p, ' ');
-        let c = color(&bits[0])?;
-        if bits.len() == 1 {
+        let (c, own) = lead(&bits)?;
+        if bits.len() == own {
             out.push((None, c));
         }
-        for b in &bits[1..] {
+        for b in &bits[own..] {
             let n = b.strip_suffix('%').ok_or(format!("gradient stop \"{b}\" must be a percentage"))?;
             out.push((Some(number(n)? as f32 / 100.0), c));
         }
@@ -385,11 +424,11 @@ fn fill(s: &str, u: &Units) -> Result<Fill, String> {
         let mut out: Vec<(f64, Color)> = vec![];
         for part in &p {
             let bits = split_top(part, ' ');
-            let c = color(&bits[0])?;
-            if bits.len() == 1 {
+            let (c, own) = lead(&bits)?;
+            if bits.len() == own {
                 return Err(format!("in a repeating gradient every colour needs its place in px: {} 0px 20px", bits[0]));
             }
-            for b in &bits[1..] {
+            for b in &bits[own..] {
                 out.push((u.px(b).map_err(|_| format!("repeating gradient stop \"{b}\" must be in px"))?, c));
             }
         }
@@ -399,8 +438,29 @@ fn fill(s: &str, u: &Units) -> Result<Fill, String> {
         }
         return Ok(Fill::Stripes(angle.unwrap_or(180.0), period, out.iter().map(|x| ((x.0 / period).clamp(0.0, 1.0) as f32, x.1)).collect()));
     }
-    if s.starts_with("repeating-") || s.starts_with("conic-") {
-        return Err("repeating radial and conic gradients are not supported. Use repeating-linear-gradient, or draw the pattern with an <svg>".into());
+    if let Some((a, again)) = args(s, "conic-gradient").map(|a| (a, false)).or(args(s, "repeating-conic-gradient").map(|a| (a, true))) {
+        let mut p = split_top(a, ',');
+        let first = p.first().cloned().unwrap_or_default();
+        let (mut from, mut at) = (0.0, (Len::Pct(0.5), Len::Pct(0.5)));
+        if first.starts_with("from ") || first.starts_with("at ") {
+            let (turn, pos) = if let Some(pos) = first.strip_prefix("at ") { ("", pos) } else { first.split_once(" at ").unwrap_or((&first, "center")) };
+            if let Some(d) = turn.strip_prefix("from ") {
+                from = degrees(d.trim())?;
+            }
+            at = position(&split_top(pos, ' '), u)?;
+            p.remove(0);
+        }
+        let share = |b: &String| degrees(b).map_or(b.clone(), |d| format!("{}%", d / 3.6));
+        let p: Vec<String> = p.iter().map(|x| split_top(x, ' ').iter().enumerate().map(|(i, b)| if i == 0 { b.clone() } else { share(b) }).collect::<Vec<_>>().join(" ")).collect();
+        let list = stops(&p)?;
+        let round = if again { list.last().map_or(1.0, |x| x.0 as f64) } else { 1.0 };
+        if round <= 0.0 {
+            return Err("a repeating conic gradient needs a last place above 0: repeating-conic-gradient(#000 0deg 15deg, #fff 15deg 30deg)".into());
+        }
+        return Ok(Fill::Conic(from, at, round, list.into_iter().map(|(x, c)| ((x as f64 / round) as f32, c)).collect()));
+    }
+    if s.starts_with("repeating-") {
+        return Err("repeating radial gradients are not supported. Use repeating-linear-gradient or repeating-conic-gradient, or draw the pattern with an <svg>".into());
     }
     if let Some(a) = args(s, "linear-gradient") {
         let mut p = split_top(a, ',');
@@ -634,7 +694,22 @@ pub fn cut(v: &str, u: &Units) -> Result<Option<Cut>, String> {
         let at = position(&split_top(at, ' '), u)?;
         return Ok(Some(Cut::Circle(u.len(r)?, at.0, at.1)));
     }
-    Err(format!("\"{v}\" is not supported. Use inset() or circle()"))
+    if let Some(a) = args(v, "polygon") {
+        let mut p = split_top(a, ',');
+        if p.first().is_some_and(|f| f == "nonzero") {
+            p.remove(0);
+        }
+        let corner = |c: &String| {
+            let xy = split_top(c, ' ');
+            if xy.len() == 2 { Ok((u.len(&xy[0])?, u.len(&xy[1])?)) } else { Err(format!("polygon(): \"{c}\" is not a corner. Write x and y: polygon(50% 0%, 100% 100%, 0% 100%)")) }
+        };
+        let all: Vec<(Len, Len)> = p.iter().map(corner).collect::<Result<_, _>>()?;
+        if all.len() < 3 {
+            return Err("polygon() needs at least three corners: polygon(50% 0%, 100% 100%, 0% 100%)".into());
+        }
+        return Ok(Some(Cut::Shape(all.into())));
+    }
+    Err(format!("\"{v}\" is not supported. Use inset(), circle() or polygon()"))
 }
 
 pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units) -> Result<(), String> {
@@ -918,7 +993,60 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
                 _ => return Err(format!("mix-blend-mode: {v} is not supported. Use multiply, screen, overlay, darken, lighten, color-dodge, color-burn, hard-light, soft-light, difference, exclusion, hue, saturation, color or luminosity")),
             }).filter(|m| *m != Mix::Normal);
         }
-        "clip-path" => s.cut = cut(v, u)?,
+        "clip-path" | "-webkit-clip-path" => s.cut = cut(v, u)?,
+        "mask" | "mask-image" | "-webkit-mask" | "-webkit-mask-image" => {
+            s.mask.clear();
+            for one in split_top(v, ',').iter().filter(|x| *x != "none") {
+                if !one.contains("gradient(") {
+                    return Err(format!("{name}: {one} is not supported. A mask is a gradient, like mask-image: linear-gradient(to right, transparent, #000 20%). For a shape use clip-path: polygon(), or a picture that is already cut out"));
+                }
+                if !one.ends_with(')') {
+                    return Err(format!("{name}: {one} is not supported. Write only the gradient, it covers the whole element"));
+                }
+                s.mask.push(fill(one, u)?);
+            }
+        }
+        "text-shadow" => {
+            s.casts.clear();
+            for one in split_top(v, ',').iter().filter(|x| *x != "none") {
+                let (mut n, mut c) = (vec![], s.color);
+                for p in split_top(one, ' ') {
+                    match u.px(&p) {
+                        Ok(x) => n.push(x),
+                        Err(_) => c = color(&p)?,
+                    }
+                }
+                if !(2..=3).contains(&n.len()) {
+                    return Err(format!("text-shadow: {one} needs right, down and blur: text-shadow: 0px 4px 12px rgba(0, 0, 0, 0.6)"));
+                }
+                s.casts.push(([n[0], n[1], n.get(2).copied().unwrap_or(0.0).max(0.0)], c));
+            }
+        }
+        "-webkit-text-stroke" | "text-stroke" => {
+            s.rim = (0.0, None);
+            for p in split_top(v, ' ').iter().filter(|p| *p != "none") {
+                match u.px(p) {
+                    Ok(x) => s.rim.0 = x.max(0.0),
+                    Err(_) => s.rim.1 = Some(color(p)?),
+                }
+            }
+        }
+        "-webkit-text-stroke-width" => s.rim.0 = u.px(v)?.max(0.0),
+        "-webkit-text-stroke-color" => s.rim.1 = Some(color(v)?),
+        "paint-order" => s.under = v.starts_with("stroke") || v.starts_with("markers stroke"),
+        "outline" => {
+            s.ring = (0.0, s.color, s.ring.2);
+            for p in split_top(v, ' ').iter().filter(|p| !matches!(p.as_str(), "none" | "0" | "solid")) {
+                if matches!(p.as_str(), "dashed" | "dotted" | "double" | "auto") {
+                    return Err(format!("outline: {p} is not supported. Use solid, or a dashed border"));
+                }
+                match u.px(p) {
+                    Ok(x) => s.ring.0 = x.max(0.0),
+                    Err(_) => s.ring.1 = color(p)?,
+                }
+            }
+        }
+        "outline-offset" => s.ring.2 = u.px(v)?,
         "fill" | "stroke" => {
             let ink = match v {
                 "none" => Ink::None,

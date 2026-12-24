@@ -288,6 +288,7 @@ struct Blow<'a> {
     b: &'a Part,
     mass: f64,
     speed: f64,
+    tone: Option<u64>,
 }
 
 fn strike(x: &Blow, out: &mut Vec<f64>, at: f64, dice: &mut Dice) {
@@ -306,8 +307,13 @@ fn strike(x: &Blow, out: &mut Vec<f64>, at: f64, dice: &mut Dice) {
         add(&mut force, &bit, from, 1.0);
     }
     let held = 5.0 + 55.0 * soft + if x.a.build == Build::Plate { if p.loss > 0.008 { 14.0 } else { 3.0 } } else { 0.0 };
-    let own = modes(x.a, held, &mut tones);
-    let under = if q.press < 5e6 { vec![] } else { modes(x.b, 9.0, &mut tones) };
+    let spot = x.tone.map(|t| std::mem::replace(&mut tones, Dice::new(t)));
+    let mut own = modes(x.a, held, &mut tones);
+    let mut under = if q.press < 5e6 { vec![] } else { modes(x.b, 9.0, &mut tones) };
+    if let Some(mut spot) = spot {
+        let shift = spot.between(0.98, 1.02);
+        own.iter_mut().chain(&mut under).for_each(|m| (m.hz, m.gain) = (m.hz * shift, m.gain * spot.between(0.45, 1.55)));
+    }
     let share = |list: &[Mode]| 1.0 / list.iter().map(|m| m.gain * m.gain).sum::<f64>().sqrt().max(1e-6);
     let own_mass = matter::mass(x.a).max(1e-4);
     let floor = matter::mass(x.b).max(0.05);
@@ -359,7 +365,7 @@ fn hit(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
     let mut out = vec![];
     let hard = stuffs()[b.stuff].press.min(stuffs()[r.a.stuff].press) > 2e7;
     let rigid = !matches!(r.a.build, Build::Bag | Build::Sheet | Build::Ball) && hard;
-    let blow = |k: f64| Blow { a: &r.a, b: &b, mass: m, speed: v * k };
+    let blow = |k: f64| Blow { a: &r.a, b: &b, mass: m, speed: v * k, tone: None };
     if r.a.build == Build::Links {
         for k in 0..14 {
             strike(&Blow { mass: m / 9.0, ..blow(dice.between(0.3, 1.0) * (1.0 - k as f64 / 20.0)) }, &mut out, dice.between(0.0, 0.16), dice);
@@ -438,18 +444,40 @@ fn whoosh(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
 }
 
 fn drag(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
+    if r.slip.len() != r.curve.len() || r.slip.is_empty() {
+        return rub(r, r.act == Act::Roll, dice);
+    }
+    let (mut a, mut b) = (rub(r, true, dice), rub(r, false, dice));
+    let n = a.len().max(b.len());
+    a.resize(n, 0.0);
+    b.resize(n, 0.0);
+    let share: Vec<[f64; 3]> = r.curve.iter().zip(&r.slip).map(|(c, s)| [c[0], *s, 0.0]).collect();
+    let mut hint = 0;
+    let slip: Vec<f64> = (0..n).map(|i| at(&share, i as f64 / RATE, 1, &mut hint)).collect();
+    let heard = |x: &[f64]| {
+        let (mut p, mut q) = (Pole(0.0), Pole(0.0));
+        x.iter().zip(&slip).map(|(v, s)| { let y = p.high(*v, 95.0); (y + 0.6 * q.high(y, 1500.0)).powi(2) * (s * (1.0 - s) + 1e-3) }).sum::<f64>().sqrt().max(1e-9)
+    };
+    let even = heard(&a) / heard(&b);
+    (0..n).map(|i| a[i] * (1.0 - slip[i]).sqrt() + b[i] * even * slip[i].sqrt()).collect()
+}
+
+fn rub(r: &Recipe, roll: bool, dice: &mut Dice) -> Vec<f64> {
     let b = r.under();
     let curve = course(r, r.long.unwrap_or(matter::usual(r)), 0.3);
     let long = curve[curve.len() - 1][0];
     let (p, q) = (stuffs()[r.a.stuff], stuffs()[b.stuff]);
-    let roll = r.act == Act::Roll;
     let rough = (p.rough + q.rough) * 0.5;
     let n = span(long);
     let mut force = vec![0.0; n];
     let (mut a, mut c) = (Pole(0.0), Pole(0.0));
     let (mut hint, mut now, mut phase, mut wob, mut goal) = (0, 0.0, 0.0, 0.0, 0.0);
     let radius = (r.a.size / 2.0).max(0.004);
-    let mut bump = 0.0;
+    let (mut bump, mut long_bump) = (0.0, 0.0);
+    let (mut d, mut e) = (Pole(0.0), Pole(0.0));
+    let ball = matches!(r.a.build, Build::Ball | Build::Solid) || r.a.name.is_some_and(|n| n.contains("ball"));
+    let small = (if ball { 0.07 } else { 0.022 } / radius).clamp(0.3, 5.0);
+    let marks: [f64; 7] = if roll { std::array::from_fn(|_| dice.sway()) } else { [0.0; 7] };
     for (i, f) in force.iter_mut().enumerate() {
         if i % 32 == 0 {
             now = at(&curve, i as f64 / RATE, 1, &mut hint).max(0.0);
@@ -459,10 +487,17 @@ fn drag(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
         let x = dice.sway();
         if roll {
             phase += now / radius / RATE;
-            let hz = (now / (rough * 14.0)).clamp(30.0, 2500.0);
-            if dice.next() < now / 0.05 / RATE { bump = dice.next().powi(3) * 5.0 }
+            let hz = (now * small.powf(0.8) / (rough * 14.0)).clamp(60.0, 3200.0);
+            if dice.next() < (3.0 + now / 0.08).min(28.0) / RATE {
+                bump = (dice.next().max(1e-3).powf(-0.5) - 1.0).min(4.5);
+                long_bump = bump;
+            }
             bump *= 0.985;
-            *f = (a.low(x, hz) * 1.8 * (0.65 + 0.35 * phase.sin()) + bump * x * 0.5) * now.powf(0.8);
+            long_bump *= 0.997;
+            let turn = 1.0 + 0.16 * (phase + marks[0] * PI).sin() + marks[1] * 0.14 * (2.0 * phase + marks[2] * PI).sin() + marks[3] * 0.14 * (3.0 * phase + marks[4] * PI).sin() + marks[5] * 0.1 * (5.0 * phase + marks[6] * PI).sin() + 0.5 * wob;
+            let v = a.low(x, hz) * (1.8 * turn.max(0.15) + 2.0 * long_bump) + bump * x * 0.5;
+            let edge = 110.0 * small.powf(0.6);
+            *f = e.high(d.high(v, edge), edge) * now.powf(0.8);
         } else {
             let hz = (now / rough).clamp(120.0, 11000.0);
             let v = c.high(a.low(x, hz), 90.0);
@@ -583,8 +618,8 @@ fn click(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
     let mut out = vec![];
     let k = r.hard.powf(0.5);
     let one = |out: &mut Vec<f64>, at: f64, v: f64, dice: &mut Dice| {
-        strike(&Blow { a: &cap, b: &case, mass: 0.004 * r.heavy, speed: 0.9 * v * k }, out, at, dice);
-        strike(&Blow { a: &small("steel", 0.012, 0.0006, Build::Plate), b: &case, mass: 0.0006, speed: 1.6 * v * k }, out, at + 0.0011, dice);
+        strike(&Blow { a: &cap, b: &case, mass: 0.004 * r.heavy, speed: 0.9 * v * k, tone: None }, out, at, dice);
+        strike(&Blow { a: &small("steel", 0.012, 0.0006, Build::Plate), b: &case, mass: 0.0006, speed: 1.6 * v * k, tone: None }, out, at + 0.0011, dice);
     };
     one(&mut out, 0.0, 0.35, dice);
     one(&mut out, dice.between(0.0045, 0.009), 1.0, dice);
@@ -603,8 +638,8 @@ fn keys(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
         let key = Part { size: 0.017 * dice.between(0.9, 1.25), ..small("plastic", 0.017, 0.0016, Build::Plate) };
         let plate = small("plastic", 0.3, 0.003, Build::Box);
         let v = dice.between(0.7, 1.25);
-        strike(&Blow { a: &key, b: &plate, mass: 0.0025, speed: 0.8 * v }, &mut out, t, dice);
-        strike(&Blow { a: &key, b: &plate, mass: 0.0018, speed: 0.3 * v }, &mut out, t + dice.between(0.05, 0.085), dice);
+        strike(&Blow { a: &key, b: &plate, mass: 0.0025, speed: 0.8 * v, tone: None }, &mut out, t, dice);
+        strike(&Blow { a: &key, b: &plate, mass: 0.0018, speed: 0.3 * v, tone: None }, &mut out, t + dice.between(0.05, 0.085), dice);
         t += long / count as f64 * if k % 6 == 5 { dice.between(1.1, 1.6) } else { dice.between(0.6, 1.25) };
         if t > long { break }
     }
@@ -630,8 +665,8 @@ fn foot(ground: &Part, r: &Recipe, k: usize, dice: &mut Dice) -> Vec<f64> {
         return out;
     }
     let shoe = Part { size: 0.08, thick: 0.02, ..small(sole, 0.08, 0.02, Build::Solid) };
-    strike(&Blow { a: &shoe, b: ground, mass: 3.2 * r.heavy.powf(0.5), speed: v }, &mut out, 0.0, dice);
-    strike(&Blow { a: &shoe, b: ground, mass: 1.3, speed: v * 0.45 }, &mut out, roll, dice);
+    strike(&Blow { a: &shoe, b: ground, mass: 3.2 * r.heavy.powf(0.5), speed: v, tone: None }, &mut out, 0.0, dice);
+    strike(&Blow { a: &shoe, b: ground, mass: 1.3, speed: v * 0.45, tone: None }, &mut out, roll, dice);
     let mut f = Tilt::new();
     let n = span(0.07);
     let scuff: Vec<f64> = (0..n).map(|i| { let u = i as f64 / n as f64; f.pass(dice.sway(), 1900.0 - 700.0 * u, 0.7) * (PI * u).sin().powi(2) }).collect();
@@ -640,8 +675,64 @@ fn foot(ground: &Part, r: &Recipe, k: usize, dice: &mut Dice) -> Vec<f64> {
     out
 }
 
+fn tinted(out: &mut [f64], much: f64, dice: &mut Dice) {
+    let g: [f64; 5] = std::array::from_fn(|_| 10f64.powf(dice.between(-much, much) / 20.0));
+    let mut p = [Pole(0.0), Pole(0.0), Pole(0.0), Pole(0.0)];
+    for v in out {
+        let (mut rest, mut sum) = (*v, 0.0);
+        for ((p, hz), g) in p.iter_mut().zip([180.0, 500.0, 1400.0, 4000.0]).zip(g) {
+            let low = p.low(rest, hz);
+            sum += low * g;
+            rest -= low;
+        }
+        *v = sum + rest * g[4];
+    }
+}
+
+fn tread(ground: &Part, r: &Recipe, t: &matter::Tread, dice: &mut Dice) -> Vec<f64> {
+    let mut out = vec![];
+    let s = &stuffs()[ground.stuff];
+    let v = 0.75 * r.hard.powf(0.5) * (t.down / 1.35).clamp(0.1, 6.0).powf(0.6) * dice.between(0.92, 1.08);
+    let heavy = r.heavy.powf(0.5) * t.load.clamp(0.2, 1.0);
+    let two = t.flat > 0.012;
+    let (first, second) = if !two { (1.0, 0.0) } else if t.turn >= 0.0 { (1.0, dice.between(0.38, 0.52)) } else { (0.5, 0.9) };
+    let slide = (t.along / 3.0).clamp(0.3, 1.8);
+    if let Some(g) = s.grain {
+        let parts = if two { vec![(0.0, 0.1, first), (t.flat, 0.15, second.max(0.6))] } else { vec![(0.0, 0.13, 1.15)] };
+        for (at, long, gain) in parts {
+            let mut bits = vec![];
+            let peak = dice.between(0.15, 0.35);
+            grains(&mut bits, 0.0, long * slide.powf(0.3), [g[0] * 2.6, g[1] * 0.4, g[2] * 0.7, g[3] * 1.6], &|u| if u < peak { u / peak } else { ((1.0 - u) / (1.0 - peak)).powf(1.3) }, dice);
+            add(&mut out, &bits, span(at), gain * v);
+        }
+        let thump = [(72.0, 48.0, 2.2), (150.0, 60.0, 1.6), (290.0, 90.0, 0.9)].map(|(hz, fall, gain)| Mode { hz: hz * dice.between(0.9, 1.1), fall, gain: gain * v * heavy });
+        ring(&pulse(0.007, 1.0, 0.0, dice), &thump, &mut out, 0, 1.0);
+        tinted(&mut out, 6.0, dice);
+        return out;
+    }
+    let sole = if r.a.name == Some("shoe") && stuffs()[r.a.stuff].press < 5e6 || !r.sure.0 { "rubber" } else { stuffs()[r.a.stuff].name };
+    let long = if two { 0.08 } else { 0.2 };
+    let shoe = Part { size: long, thick: 0.02, ..small(sole, long, 0.02, Build::Solid) };
+    let tone = Some(t.tone);
+    strike(&Blow { a: &shoe, b: ground, mass: 3.2 * heavy * first, speed: v, tone }, &mut out, 0.0, dice);
+    if two {
+        strike(&Blow { a: &shoe, b: ground, mass: 1.3 * heavy, speed: v * second, tone }, &mut out, t.flat, dice);
+    }
+    let mut f = Tilt::new();
+    let n = span(0.07);
+    let hz = dice.between(1700.0, 2100.0) * slide.powf(0.3);
+    let scuff: Vec<f64> = (0..n).map(|i| { let u = i as f64 / n as f64; f.pass(dice.sway(), hz * (1.0 - 0.37 * u), 0.7) * (PI * u).sin().powi(2) }).collect();
+    let peak = out.iter().fold(0.0f64, |a, b| a.max(b.abs()));
+    add(&mut out, &scuff, span(t.flat + 0.02), peak * 0.08 * slide * dice.between(0.7, 1.3));
+    tinted(&mut out, 8.0, dice);
+    out
+}
+
 fn steps(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
     let ground = r.b.unwrap_or_else(|| if r.sure.0 && r.a.name != Some("shoe") { matter::ground(r.a, false) } else { small("wood", 3.0, 0.022, Build::Floor) });
+    if let Some(t) = &r.tread {
+        return tread(&ground, r, t, dice);
+    }
     let gap = r.long.filter(|_| r.count.unwrap_or(0) > 1).map_or(if r.quick { 0.34 } else { 0.56 }, |l| l / r.count.unwrap_or(1) as f64);
     let many = match r.count { None => 1, Some(0) => r.long.map_or(4, |l| ((l / gap).round() as usize).max(1)), Some(n) => n };
     let mut out = vec![];
@@ -662,7 +753,7 @@ fn shatter(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
     let mut f = (Pole(0.0), Pole(0.0));
     let n = span(if hard { 0.03 } else { 0.06 });
     let crack: Vec<f64> = (0..n).map(|i| { let u = i as f64 / n as f64; f.1.high(f.0.low(dice.sway(), if hard { 13000.0 } else { 5200.0 }), if hard { 900.0 } else { 220.0 }) * (1.0 - u).powi(3) * (u * 40.0).min(1.0) }).collect();
-    strike(&Blow { a: &r.a, b: &floor, mass: r.weight(), speed: v }, &mut out, 0.0, dice);
+    strike(&Blow { a: &r.a, b: &floor, mass: r.weight(), speed: v, tone: None }, &mut out, 0.0, dice);
     let top = out.iter().fold(1e-6f64, |a, b| a.max(b.abs()));
     out.iter_mut().for_each(|x| *x /= top * 1.2);
     add(&mut out, &crack, 0, 1.6);
@@ -866,7 +957,7 @@ fn boom(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
     }).collect();
     let hit = Part { size: 0.8, thick: 0.05, ..small("wood", 0.8, 0.05, Build::Box) };
     let mut body = vec![];
-    strike(&Blow { a: &hit, b: &small("concrete", 3.0, 0.12, Build::Floor), mass: 40.0, speed: 4.0 }, &mut body, 0.0, dice);
+    strike(&Blow { a: &hit, b: &small("concrete", 3.0, 0.12, Build::Floor), mass: 40.0, speed: 4.0, tone: None }, &mut body, 0.0, dice);
     let top = body.iter().fold(1e-6f64, |a, b| a.max(b.abs()));
     add(&mut out, &body, 0, 0.35 / top);
     out
@@ -1035,11 +1126,14 @@ pub fn level(r: &Recipe) -> f64 {
     if r.act == Act::Hit || r.act == Act::Break {
         let e = 0.5 * r.weight() * r.pace().powi(2);
         db += (4.2 * (e / 2.0).log10()).clamp(-16.0, 6.0);
+    } else if let Some(t) = &r.tread {
+        let e = (t.down / 1.35).max(0.05).powi(2) * t.load.clamp(0.2, 1.0) * r.heavy;
+        db += (4.2 * e.log10()).clamp(-9.0, 6.0) - 2.0 + Dice::new(r.seed ^ 0x57e9).between(-3.0, 3.0);
     } else if matter::moving(r.act) {
         let v = r.curve.iter().map(|c| c[1]).fold(0.0, f64::max).max(if r.curve.is_empty() { r.pace() } else { 0.0 });
         let usual = if r.act == Act::Whoosh { 9.0 } else { 1.0 };
-        let most = if matches!(r.act, Act::Slide | Act::Roll) { -1.0 } else { 6.0 };
-        db += (14.0 * (v / usual).max(1e-3).log10()).clamp(-14.0, most) - if most < 0.0 { 6.0 } else { 2.0 };
+        let (most, less) = match r.act { Act::Slide | Act::Roll if !r.slip.is_empty() => (6.0 - 7.0 * r.slip.iter().sum::<f64>() / r.slip.len() as f64, 6.0), Act::Slide => (-1.0, 6.0), Act::Roll => (6.0, 6.0), _ => (6.0, 2.0) };
+        db += (14.0 * (v / usual).max(1e-3).log10()).clamp(-14.0, most) - less;
     } else if bed(r.act) {
         db -= 9.0;
     } else if r.act == Act::Ui {
