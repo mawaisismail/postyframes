@@ -10984,3 +10984,52 @@ fn start_takes_no_file_fact_no_repeat_and_no_half_sentence_as_a_reason() {
     assert!(std::fs::read_to_string(&out).unwrap().contains("button: \"Start free\""));
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn semicolon_csv_is_understood() {
+    let d = temp("semi-csv");
+    std::fs::write(
+        d.join("people.csv"),
+        "name;price\nCoffee;3,80\n\"Tea; green\";2,90\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("words.csv"),
+        "key;en;de\nhi;Hello;Hallo\n",
+    )
+    .unwrap();
+    let f = d.join("f.html");
+    std::fs::write(
+        &f,
+        r#"<film width="1080" height="1080" fps="30"><scene duration="1s"><p style="font-size:80px">{{name}} {{price}}</p></scene></film>"#,
+    )
+    .unwrap();
+    let (code, out) = run(&["check", f.to_str().unwrap(), "--data", d.join("people.csv").to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}");
+    let (code, facts) = run(&["facts", f.to_str().unwrap(), "--data", d.join("people.csv").to_str().unwrap(), "--row", "1", "--at", "0.5"]);
+    assert_eq!(code, 0, "{facts}");
+    assert!(facts.contains("Coffee 3,80"), "{facts}");
+    let (code, facts2) = run(&["facts", f.to_str().unwrap(), "--data", d.join("people.csv").to_str().unwrap(), "--row", "2", "--at", "0.5"]);
+    assert_eq!(code, 0, "{facts2}");
+    assert!(facts2.contains("Tea; green 2,90"), "{facts2}");
+
+    let fl = d.join("lang.html");
+    std::fs::write(
+        &fl,
+        r#"<film width="1080" height="1080" fps="30"><scene duration="1s"><p style="font-size:80px">{{hi}}</p></scene></film>"#,
+    )
+    .unwrap();
+    let (code, out) = run(&["check", fl.to_str().unwrap(), "--languages", d.join("words.csv").to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}");
+
+    let fs = d.join("src.html");
+    std::fs::write(
+        &fs,
+        r#"<film width="1080" height="1080" fps="30"><source name="p" from="people.csv" at="Coffee.price"/><scene duration="1s"><p style="font-size:80px">{{p}}</p></scene></film>"#,
+    )
+    .unwrap();
+    let (code, sfacts) = run(&["facts", fs.to_str().unwrap(), "--at", "0.5"]);
+    assert_eq!(code, 0, "{sfacts}");
+    assert!(sfacts.contains("3,80"), "{sfacts}");
+    let _ = std::fs::remove_dir_all(d);
+}
