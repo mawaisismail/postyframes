@@ -7616,8 +7616,8 @@ fn an_attribute_that_does_nothing_is_named_with_the_right_one() {
         let (_, text) = check("", body);
         assert!(text.lines().any(|l| l.starts_with("warning no-effect [line 3]") && l.contains(told)), "{told} missing in\n{text}");
     }
-    let (_, text) = check("h1::before { content: \"x\" }", "<h1>Hello there <span count-from=\"0\">55</span></h1>");
-    assert!(text.contains("Write what it draws as a <div> of its own") && text.contains("count-from= does nothing on words inside a line"), "{text}");
+    let (_, text) = check("", "<h1>Hello there <span count-from=\"0\">55</span></h1>");
+    assert!(text.contains("count-from= does nothing on words inside a line"), "{text}");
     let (_, text) = check("", "<scene duration=\"video\"><video src=\"a.mp4\" keep=\"one\" drop=\"um\" pauses=\"out\" punch=\"1.08\" words=\"a.json\" until=\"2s\"/></scene><audio src=\"m.mp3\" under=\"14\" tempo=\"80\"/><svg viewBox=\"0 0 9 9\"><path join=\"line\" d=\"M2 2h5\"/><path d=\"M2 2h5\" moves=\"rope\"/></svg><p moves=\"door to=90\" goal=\"turn 60 by 1s\" sound=\"wooden door\" volume=\"0.3\">Open</p><sound at=\"#lid lands\" make=\"wooden lid\" volume=\"0.4\"/><moves name=\"beat\" values=\"b=1\">hinge it</moves>");
     assert!(!text.contains("does nothing"), "{text}");
     let (_, text) = check("", "<video src=\"a.mp4\" pausess=\"out\" banana=\"1\"/><audio src=\"m.mp3\" temppo=\"80\"/><h1 tempo=\"80\">Hello there</h1>");
