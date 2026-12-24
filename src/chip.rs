@@ -290,7 +290,7 @@ fn forced(end: &str) -> bool {
 }
 
 fn watch() {
-    let (given, going) = if forced("-freezes") || forced("-slow") { (5, 600) } else { (patience(DRAW).as_secs() * 2, patience(DRAW).as_secs() * 10) };
+    let (given, going) = if forced("-freezes") { (5, 600) } else if forced("-slow") { (30, 600) } else { (patience(DRAW).as_secs() * 2, patience(DRAW).as_secs() * 10) };
     let over = |count: &AtomicUsize, still: &AtomicU64, most: u64| {
         if count.load(Ordering::SeqCst) == 0 {
             still.store(0, Ordering::SeqCst);
@@ -356,7 +356,7 @@ impl Drop for Given {
 fn linger(t: f64) {
     static ONCE: AtomicBool = AtomicBool::new(true);
     if t > 1.5 && forced("-slow") && ONCE.swap(false, Ordering::SeqCst) {
-        std::thread::sleep(Duration::from_secs(9));
+        std::thread::sleep(Duration::from_secs(33));
     }
 }
 
