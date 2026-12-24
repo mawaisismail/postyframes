@@ -3749,10 +3749,12 @@ pub fn inner(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
 const NO_SCENE: &str = "the film has no <scene>";
 
 fn capitalize_next(prior: &str) -> bool {
-    prior
-        .rsplit(char::is_whitespace)
-        .next()
-        .is_none_or(|word| !word.chars().any(char::is_alphanumeric))
+    let word = |c: char| (c.is_alphanumeric() || c == '_' || crate::lang::mark_of(c)) && !crate::lang::close_script(c);
+    let mut before = prior.chars().rev();
+    match before.next() {
+        Some('\'' | '\u{2019}') => !before.next().is_some_and(word),
+        last => !last.is_some_and(word),
+    }
 }
 
 impl Film {

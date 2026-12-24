@@ -11105,3 +11105,15 @@ fn a_raised_sign_does_not_make_a_line_small_but_raised_words_can_be() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn capitalize_begins_a_word_where_a_browser_does() {
+    let d = temp("cap-words");
+    let f = d.join("f.html");
+    for (own, seen) in [("e-mail (and/or) o'neil 3d", "E-Mail (And/Or) O'neil 3d"), ("don\u{2019}t 'tis rock 'n' roll", "Don\u{2019}t 'Tis Rock 'N' Roll"), ("he<b>llo</b> a<b>-b</b> o<b>'neil</b>", "Hello A-B O'neil"), ("x_y a.b foo:bar 5pm #tag 1st/2nd", "X_y A.B Foo:Bar 5pm #Tag 1st/2nd")] {
+        std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\" fps=\"30\"><scene duration=\"4s\"><p style=\"font-size: 50px; text-transform: capitalize\">{own}</p></scene></film>")).unwrap();
+        let (code, text) = run(&["read", f.to_str().unwrap()]);
+        assert!(code == 0 && text.contains(seen), "{own}: {text}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
