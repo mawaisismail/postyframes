@@ -819,6 +819,8 @@ fn twin(th: &Thing, mats: Vec<Mat>, shine: Option<f32>, surface: Option<Surface>
         wet: th.wet,
         air: 0.0,
         night: false,
+        pourable: false,
+        liquid: false,
     }
 }
 

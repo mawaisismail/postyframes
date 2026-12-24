@@ -36,6 +36,11 @@ pub fn facts(r: &Recipe) -> String {
             let v = r.curve.iter().map(|c| c[1]).fold(0.0, f64::max);
             out.push(weight(r.weight()));
             out.push(format!("{:.1} m/s", if v > 0.0 { v } else { r.pace() }));
+            if !r.slip.is_empty() {
+                let n = r.slip.len().div_ceil(4);
+                let part = |s: &[f64]| s.iter().sum::<f64>() / s.len() as f64 * 100.0;
+                out.push(format!("slides {:.0}% at first and {:.0}% at the end, the rest rolls", part(&r.slip[..n]), part(&r.slip[r.slip.len() - n..])));
+            }
             if r.act == Act::Hit {
                 out.push(format!("contact {:.1} ms", foley::touch(&r.a, &r.under(), r.weight(), r.pace()) * 1000.0));
             }

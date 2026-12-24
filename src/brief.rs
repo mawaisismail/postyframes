@@ -305,7 +305,7 @@ pub fn name(part: &str) -> String {
     head.split('(').next().unwrap_or(head).trim().to_string()
 }
 
-pub fn stranger(film: &Film, part: &str) -> Option<String> {
+fn lines(film: &Film) -> Vec<String> {
     let mut all = vec![];
     for n in film.scenes.iter().flat_map(|s| &s.nodes) {
         match &n.kind {
@@ -314,15 +314,39 @@ pub fn stranger(film: &Film, part: &str) -> Option<String> {
             _ => {}
         }
     }
-    let shown = format!(" {} ", all.join(" "));
-    let has = |s: &str| {
+    all
+}
+
+fn shown(film: &Film) -> impl Fn(&str) -> bool {
+    let shown = format!(" {} ", lines(film).join(" "));
+    move |s| {
         let k = plain(s);
         !k.is_empty() && (shown.contains(&format!(" {k} ")) || k.chars().count() >= 6 && shown.replace(' ', "").contains(&k.replace(' ', "")))
-    };
-    let own = name(part);
+    }
+}
+
+pub fn exact(film: &Film, part: &str) -> (usize, usize) {
+    let has = shown(film);
     let words = crate::asked::one(part, None).map(|a| a.words).unwrap_or_default();
-    let there = words.iter().filter(|w| has(w)).count();
-    (!has(&own) && (there == 0 || there * 2 < words.len())).then_some(own)
+    (words.iter().filter(|w| has(w)).count(), words.len())
+}
+
+pub fn reworded(film: &Film, part: &str) -> bool {
+    let (has, lines) = (shown(film), lines(film));
+    let words = crate::asked::one(part, None).map(|a| a.words).unwrap_or_default();
+    let lost: Vec<String> = words.iter().filter(|w| !has(w)).map(|w| plain(w)).collect();
+    let near = lost.iter().filter(|w| {
+        let own: Vec<&str> = w.split(' ').collect();
+        let most = lines.iter().map(|l| own.iter().filter(|x| l.split(' ').any(|y| y == **x)).count()).max().unwrap_or(0);
+        most >= 2 && most * 2 >= own.len()
+    }).count();
+    lost.len() * 2 > words.len() && near * 2 > lost.len()
+}
+
+pub fn stranger(film: &Film, part: &str) -> Option<String> {
+    let own = name(part);
+    let (there, all) = exact(film, part);
+    (!shown(film)(&own) && (there == 0 || there * 2 < all)).then_some(own)
 }
 
 pub const NEXT: &str = "Every word of the brief is placed large and timed in its order, and the close is there. What is missing is the picture: draw it in <svg id=\"stage\"> (the space under the words), edge to edge, there at 0 s and moving the whole time, and put the same drawing inside <ending> so the close is the largest picture of the film. Move, retime or restyle the words where the brief needs it: labels go beside their thing, numbers that stay keep no `until`.";
@@ -361,6 +385,14 @@ fn solid(text: &str) -> bool {
 }
 
 pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String, crate::plot::Plot), String> {
+    let first = draft(text, pick, false)?;
+    if !first.2.under || !crate::plot::faulty(&first.0, &first.2, &["covered", "overlap"]) {
+        return Ok(first);
+    }
+    Ok(draft(text, pick, true).ok().filter(|d| !crate::plot::faulty(&d.0, &d.2, &["covered", "overlap", "physics", "cause", "expect", "broken"])).unwrap_or(first))
+}
+
+fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, String, crate::plot::Plot), String> {
     let part = section(text, pick)?;
     let line = |k: &str| labelled(&part, k);
     let brand = name(&part);
@@ -428,15 +460,19 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String, crate::
     };
     let close = (dur * 0.24).clamp(2.4, 3.4);
     let main = dur - close;
+    let apps = crate::asked::apps(text, pick);
+    let free = crate::zones::talk(w, h, &apps).filter(|_| !apps.is_empty());
+    let goes = free.map_or(String::new(), |_| format!(" for=\"{}\"", apps.join(" ")));
     if solid(&crate::asked::around(text, pick)?) {
         let meant = crate::meant::main(&part, &line("seen")).owned();
-        let (film, said, plot) = world_start(&part, &brand, (w, h), dur, close, &hues, &mood, &line("seen"), &title, tag.as_deref(), &body, light);
+        let (film, said, plot) = world_start(&part, &brand, (w, h), dur, close, &hues, &mood, &line("seen"), &title, tag.as_deref(), &body, free.map(|b| (b, goes.as_str())), light);
         let (film, said) = meant.note(film, said, false);
         return Ok((film, said + &meant.others(&line("seen")), plot));
     }
     let tall = h > w * 1.2;
     let edge = (w.min(h) * 0.074).round();
     let (top, high) = if tall { ((h * 0.085).round(), (h * 0.2).round()) } else { ((h * 0.07).round(), (h * 0.26).round()) };
+    let (left, top, wide, high) = free.map_or((edge, top, w - 2.0 * edge, high), |b| (b.x0.round(), b.y0.round(), b.width().round(), high));
     let (stage_top, stage_high) = ((top + high + h * 0.03).round(), (h - (top + high + h * 0.03) - edge).round());
     let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
     let seen = line("seen").to_lowercase();
@@ -456,18 +492,37 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String, crate::
     let main_hue = if light(&accent) < 0.06 || accent == dark { other.clone() } else { accent.clone() };
     let other = if main_hue == other { accent.clone() } else { other };
     let object = found.map_or_else(|| if blank { meant.flat(w, stage_high, &main_hue) } else { String::new() }, |(_, name)| format!("      <thing name=\"{name}\" id=\"{name}\" x=\"{}\" y=\"{}\" size=\"{size}\" colors=\"#{main_hue} #{other} #fff8ee #{dark}\" style=\"animation: zoom 0.9s overshoot both, float 3s ease-in-out 0.9s infinite alternate\"/>\n", (w / 2.0).round(), (stage_high / 2.0).round()));
-    let flat = if blank { None } else { crate::plot::flat(&line("seen"), (w, stage_high), main, &format!("#{main_hue} #{other} #fff8ee #{dark}"), &dark, if light(&ground) > 0.6 { &dark } else { "ffffff" }) };
+    let above = seen.replace("from above", "").contains(" above ");
+    let build = |high: f64| if blank { None } else { crate::plot::flat(&line("seen"), (w, high), main, &format!("#{main_hue} #{other} #fff8ee #{dark}"), &dark, if light(&ground) > 0.6 { &dark } else { "ffffff" }, beside.then_some(h * 0.02)) };
+    let sinks = |p: &crate::plot::Plot| !(p.falls.is_empty() || body.is_empty() || above);
+    let flat = build(stage_high);
+    let (flat, stage_high) = match free.filter(|_| flat.as_ref().is_some_and(|f| sinks(&f.plot))) {
+        Some(b) => {
+            let below = (b.y1 - high - h * 0.045 - edge).round();
+            let mut flat = build(below);
+            flat.iter_mut().for_each(|f| f.things = f.things.replacen(&format!("height=\"{}\"", below * 1.2), &format!("height=\"{}\"", h * 1.2), 1));
+            (flat, below)
+        }
+        None => (flat, stage_high),
+    };
     let stays = flat.as_ref().and_then(|f| f.stays.clone()).map_or(String::new(), |s| format!("  The brief lets the {s} leave. In this draft it stays, so that no picture is empty: move it off (`path`, or `leave`) when you have drawn the picture that follows\n"));
     let (style, object, found, mut plot) = match flat {
         Some(f) => (f.style, f.things, all.iter().find(|t| t.0 == f.hero).map(|t| (0, t.0)), f.plot),
         None => (String::new(), object, found, crate::plot::Plot { hero: found.map_or(String::new(), |f| format!("#{}", f.1)), ..Default::default() }),
     };
-    let (top, stage_top) = if plot.falls.is_empty() || body.is_empty() || seen.replace("from above", "").contains(" above ") { (top, stage_top) } else { ((h - top - high).round(), edge.min(top)) };
-    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\"{feel}>\n  <style>\n    film {{ background: #{ground}; color: #{ink}; --accent: #{accent} }}\n    .word {{ position: absolute; left: {edge}px; top: {top}px; width: {}px; height: {high}px; font-weight: 800; line-height: 1; letter-spacing: -0.02em }}\n    #stage {{ position: absolute; left: 0px; top: {stage_top}px; width: {w}px; height: {stage_high}px }}\n{style}  </style>\n  <scene id=\"main\" duration=\"{main:.1}s\" style=\"padding: 0px\">\n    <svg id=\"stage\" viewBox=\"0 0 {w} {stage_high}\">\n{object}    </svg>\n", w - 2.0 * edge);
-    let room = w * if w > h { 0.44 } else { 0.82 };
+    plot.under = above && !body.is_empty() && !plot.falls.is_empty();
+    let (top, stage_top) = if !sinks(&plot) { (top, stage_top) } else { (free.map_or(h - top - high, |b| b.y1 - high - h * 0.015).round(), edge.min(top)) };
+    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\"{feel}{goes}>\n  <style>\n    film {{ background: #{ground}; color: #{ink}; --accent: #{accent} }}\n    .word {{ position: absolute; left: {left}px; top: {top}px; width: {wide}px; height: {high}px; font-weight: 800; line-height: 1; letter-spacing: -0.02em }}\n    #stage {{ position: absolute; left: 0px; top: {stage_top}px; width: {w}px; height: {stage_high}px }}\n{style}  </style>\n  <scene id=\"main\" duration=\"{main:.1}s\" style=\"padding: 0px\">\n    <svg id=\"stage\" viewBox=\"0 0 {w} {stage_high}\">\n{object}    </svg>\n");
+    let room = free.map_or(w * if w > h { 0.44 } else { 0.82 }, |b| b.width());
+    let most = w.min(h) * if free.is_some() { 0.16 } else { 0.2 };
     let across = |t: &str| room / (t.chars().count().max(1) as f64 * 0.5);
-    let halves = title.match_indices(' ').map(|(i, _)| across(&title[..i]).min(across(&title[i + 1..]))).fold(0.0, f64::max).min(w.min(h) * if w == h { 0.17 } else { 0.2 });
-    let named_size = across(&title).max(halves).min(w.min(h) * 0.2).max(48.0).round();
+    let halves = title.match_indices(' ').map(|(i, _)| across(&title[..i]).min(across(&title[i + 1..]))).fold(0.0, f64::max).min(if w == h { w * 0.17 } else { most });
+    let named_size = across(&title).max(halves).min(most).max(48.0).round();
+    let inside = free.map_or(String::new(), |b| format!(" style=\"padding: {:.0}px {:.0}px {:.0}px {:.0}px\"", b.y0, w - b.x1, h - b.y1, b.x0));
+    let mark = free.map_or("100%".to_string(), |b| format!("{:.0}px", {
+        let lines = if title.trim().contains(' ') && title.chars().count() as f64 * named_size * 0.5 > w * 0.82 { 2.0 } else { 1.0 };
+        (b.height() - h * 0.115 - named_size * (1.05 * lines + if tag.is_some() { 0.5 } else { 0.0 })).min(b.width() * 0.9)
+    }));
     let mut plan = String::new();
     let slot = if body.is_empty() { main } else { main / body.len() as f64 };
     for (i, word) in body.iter().enumerate() {
@@ -476,10 +531,10 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String, crate::
         let id = format!(" id=\"words{}\"", i + 1);
         plot.causes.extend((i > 0).then(|| (format!("#words{i} leaves"), format!("{from:.1}s"))));
         let gone = if i + 1 == body.len() { String::new() } else { format!(" until=\"{to:.1}s\"") };
-        film += &format!("    <h1{id} class=\"word\" fit=\"2\"{when}{gone}>{}</h1>\n", safe(word));
+        film += &format!("    <h1{id} class=\"word\" fit=\"{}\"{when}{gone}>{}</h1>\n", if free.is_some() { 3 } else { 2 }, safe(word));
         plan += &format!("  {from:>4.1}–{to:.1} s  \"{word}\"\n");
     }
-    film += &format!("  </scene>\n  <scene id=\"close\" duration=\"{close:.1}s\" enter=\"{}\">\n    <ending name=\"{}\"{} style=\"font-size: {named_size}px\">\n{}    </ending>\n  </scene>\n</film>\n", if found.is_some() { "open #stage 0.6s" } else { "wipe 0.6s" }, safe(&title), tag.as_ref().map_or(String::new(), |t| format!(" line=\"{}\"", safe(t))), found.map_or(String::new(), |(_, name)| format!("      <svg viewBox=\"0 0 100 100\" style=\"width: 100%\"><thing name=\"{name}\" x=\"50\" y=\"50\" size=\"100\" colors=\"#{main_hue} #{other} #fff8ee #{dark}\"/></svg>\n")));
+    film += &format!("  </scene>\n  <scene id=\"close\" duration=\"{close:.1}s\" enter=\"{}\"{inside}>\n    <ending name=\"{}\"{} style=\"font-size: {named_size}px\">\n{}    </ending>\n  </scene>\n</film>\n", if found.is_some() { "open #stage 0.6s" } else { "wipe 0.6s" }, safe(&title), tag.as_ref().map_or(String::new(), |t| format!(" line=\"{}\"", safe(t))), found.map_or(String::new(), |(_, name)| format!("      <svg viewBox=\"0 0 100 100\" style=\"width: {mark}\"><thing name=\"{name}\" x=\"50\" y=\"50\" size=\"100\" colors=\"#{main_hue} #{other} #fff8ee #{dark}\"/></svg>\n")));
     plan += &format!("  {main:>4.1}–{dur:.1} s  the close: \"{title}\"{}\n", tag.as_ref().map_or(String::new(), |t| format!(" with \"{t}\" under it")));
     let drawn = found.map_or(String::new(), |(_, name)| format!(" It holds a drawn {name} from the library (postyframes things): keep it, change it or use another"));
     let said = format!("{brand}: {w}×{h}, {dur} s, ground #{ground}, words #{ink}, accent #{accent}. Stage: <svg id=\"stage\"> viewBox 0 0 {w} {stage_high}.{drawn}\n{plan}");
@@ -493,7 +548,7 @@ pub fn start(text: &str, pick: Option<usize>) -> Result<(String, String, crate::
 }
 
 #[allow(clippy::too_many_arguments)]
-fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64, hues: &[String], mood: &str, seen: &str, title: &str, tag: Option<&str>, body: &[String], light: impl Fn(&str) -> f64) -> (String, String, crate::plot::Plot) {
+fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64, hues: &[String], mood: &str, seen: &str, title: &str, tag: Option<&str>, body: &[String], free: Option<(vello_cpu::kurbo::Rect, &str)>, light: impl Fn(&str) -> f64) -> (String, String, crate::plot::Plot) {
     let seen_l = seen.to_lowercase();
     let has = |t: &str, k: &[&str]| k.iter().any(|x| t.contains(x));
     let seen_words: Vec<&str> = seen_l.split(|c: char| !c.is_alphanumeric()).collect();
@@ -570,11 +625,21 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let tall = h > w * 1.2;
     let edge = (w.min(h) * 0.074).round();
     let rim = if made.left { 0.12 } else if tall { 0.07 } else { 0.05 };
-    let top = (h * if made.foot { 1.0 - made.clear / 100.0 } else { rim }).round();
-    let (wide, high) = if made.left { ((w * (made.clear + 1.0) / 100.0 - edge).round(), (h * 0.5).round()) } else { (w - 2.0 * edge, (h * (made.clear / 100.0 - rim)).round()) };
+    let top = (h * if made.foot { 1.02 - made.clear / 100.0 } else { rim }).round();
+    let (wide, high) = if made.left { ((w * (made.clear - 1.5) / 100.0 - edge).round(), (h * 0.5).round()) } else { (w - 2.0 * edge, (h * (made.clear / 100.0 - rim - 0.02)).round()) };
+    let (edge, top, wide, high) = match free {
+        Some((b, _)) if made.foot => (b.x0.round(), (b.y1 - h * 0.14).round(), b.width().round(), (h * 0.14).round()),
+        Some((b, _)) => (b.x0.round(), b.y0.round(), b.width().round(), (h * made.clear / 100.0 - b.y0).round()),
+        None => (edge, top, wide, high),
+    };
+    let world = match free {
+        Some(_) if made.foot => made.world.replace(&format!("clear=\"bottom {}%\"", made.clear), &format!("clear=\"bottom {:.0}%\"", (1.0 - top / h) * 100.0)),
+        _ => made.world,
+    };
+    let goes = free.map_or("", |f| f.1);
     let align = if made.left { "left" } else { "center" };
     let lines = |x: &str| if made.left { x.split_whitespace().count().clamp(1, 3) } else if tall && x.chars().count() > 11 || !tall && w < h * 1.2 && x.chars().count() > 16 { 2 } else { 1 };
-    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\">\n  <style>\n    film {{ background: #{ground}; color: #{ink} }}\n    .word {{ position: absolute; left: {edge}px; top: {top}px; width: {wide}px; height: {high}px; margin: 0px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; text-align: {align} }}\n  </style>\n  <scene id=\"main\" duration=\"{dur:.1}s\" style=\"padding: 0px\">\n{}", made.world);
+    let mut film = format!("<film width=\"{w}\" height=\"{h}\" fps=\"30\"{goes}>\n  <style>\n    film {{ background: #{ground}; color: #{ink} }}\n    .word {{ position: absolute; left: {edge}px; top: {top}px; width: {wide}px; height: {high}px; margin: 0px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; text-align: {align} }}\n  </style>\n  <scene id=\"main\" duration=\"{dur:.1}s\" style=\"padding: 0px\">\n{world}");
     let mut plan = String::new();
     let slot = if body.is_empty() { main } else { main / body.len() as f64 };
     for (i, word) in body.iter().enumerate() {
@@ -585,7 +650,7 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
         film += &format!("    <h1{id} class=\"word\" fit=\"{}\"{when} until=\"{to:.1}s\">{}</h1>\n", lines(word), safe(word));
         plan += &format!("  {from:>4.1}–{to:.1} s  \"{word}\"\n");
     }
-    let broad = if made.left { format!("; width: {}px", (wide + w * 0.04).round()) } else { String::new() };
+    let broad = if made.left { format!("; width: {}px", (wide + w * 0.025).round()) } else { String::new() };
     let room = if tag.is_some() { format!("; height: {}px", (high * 0.68).round()) } else { String::new() };
     film += &format!("    <h1 id=\"name\" class=\"word\" fit=\"{}\" at=\"{}\" style=\"animation: rise 0.4s soft both{room}{broad}\">{}</h1>\n", if tag.is_none() && title.contains(' ') && title.chars().count() > if tall { 11 } else if broad.is_empty() { usize::MAX } else { 8 } { 2 } else { 1 }, if body.is_empty() { format!("{main:.1}s") } else { format!("#words{} leaves", body.len()) }, safe(title));
     if !body.is_empty() {

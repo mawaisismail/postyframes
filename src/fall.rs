@@ -248,6 +248,27 @@ fn volume(m: &Mesh, s: &Seat) -> f64 {
     }).sum::<f64>().abs()
 }
 
+fn empty(m: &Mesh) -> bool {
+    let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| ([0, 1, 2].map(|i| l[i].min(p[i])), [0, 1, 2].map(|i| h[i].max(p[i]))));
+    let mid = [0, 1, 2].map(|i| (lo[i] + hi[i]) as f64 / 2.0);
+    let ways: [V; 5] = [[0.93, 0.11, 0.35], [-0.61, 0.23, 0.76], [-0.42, -0.17, -0.89], [0.57, 0.31, -0.76], [0.71, -0.29, 0.64]];
+    ways.iter().filter(|d| {
+        m.tri.iter().filter(|t| {
+            let [a, b, c] = t.map(|k| wide(m.pos[k as usize]));
+            let (u, v) = (less(b, a), less(c, a));
+            let p = cross(**d, v);
+            let det = dot(u, p);
+            if det.abs() < 1e-14 {
+                return false;
+            }
+            let s = less(mid, a);
+            let (x, q) = (dot(s, p) / det, cross(s, u));
+            let y = dot(**d, q) / det;
+            x >= 0.0 && y >= 0.0 && x + y <= 1.0 && dot(v, q) / det > 0.0
+        }).count() % 2 == 0
+    }).count() > 3
+}
+
 fn full(h: &Hull) -> f64 {
     h.faces.iter().map(|f| (1..f.ring.len() - 1).map(|i| dot(h.pts[f.ring[0]], cross(h.pts[f.ring[i]], h.pts[f.ring[i + 1]])) / 6.0).sum::<f64>()).sum::<f64>().abs()
 }
@@ -344,7 +365,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
     let gravity = physics::pull(gravity.map(str::to_string))?;
     let solid = |th: &Thing| th.emit.is_none() && th.flame.is_none() && th.sea.is_none() && !th.leafy && !th.soft && th.weave.is_none() && !th.mesh.tri.is_empty();
     let mut taken = vec![false; w.things.len()];
-    let mut stage = Stage { items: vec![], planes: vec![], under: vec![], gravity, flat: false, placed: false, long, unit: 1.0, strands: vec![], rules: vec![], apart: vec![], walks: vec![], dips: vec![] };
+    let mut stage = Stage { items: vec![], planes: vec![], under: vec![], gravity, flat: false, placed: false, long, unit: 1.0, strands: vec![], rules: vec![], apart: vec![], walks: vec![], dips: vec![], limbs: vec![] };
     let mut owners: Vec<Option<(bool, usize)>> = vec![];
     let list: Vec<(bool, usize)> = groups.iter().map(|g| (true, *g)).chain(singles.iter().map(|i| (false, *i))).collect();
     for (grouped, k) in list {
@@ -400,6 +421,10 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
         if parts.is_empty() {
             return Err(format!("{name} has nothing solid in it that could fall"));
         }
+        ask.hollow = match hard[..] {
+            [i] => empty(&w.things[i].mesh).then_some(true),
+            _ => None,
+        };
         let mut body = Body::new(parts, false, ask.mass);
         body.hang = ask.hang.as_ref().map(|h| [h[0], h[1], h.get(2).copied().unwrap_or(0.0)]);
         physics::finish(&mut body, &ask);
@@ -513,7 +538,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
     let dips = std::mem::take(&mut stage.dips);
     let (paths, told) = stage.solve();
     for (id, dip) in dips {
-        let path = Arc::new(Path { here: 0.0, com: [0.0; 3], steps: dip.iter().map(|d| ([0.0, -d, 0.0], [0.0, 0.0, 0.0, 1.0])).collect(), give: vec![] });
+        let path = Arc::new(Path { here: 0.0, com: [0.0; 3], steps: dip.iter().map(|d| (*d, [0.0, 0.0, 0.0, 1.0])).collect(), give: vec![] });
         let new = w.groups.len();
         let same = |v: f32| vec![Num::Still(v), Num::Still(v), Num::Still(v)];
         w.groups.push(Group { loud: None, id: None, pos: (0..3).map(|i| Num::Path(path.clone(), i)).collect(), turn: same(0.0), scale: same(1.0), fade: Num::Still(1.0), show: None, float: false, scenery: false, far: false, ask: None });

@@ -674,7 +674,7 @@ pub fn open(data: Vec<u8>, ink: Ink) -> Result<(Arc<Composition>, Pics), String>
     Ok((Arc::new(c), Arc::new(pics)))
 }
 
-fn base64(code: &str) -> Option<Vec<u8>> {
+pub fn base64(code: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(code.len() * 3 / 4);
     let (mut held, mut bits) = (0u32, 0);
     for c in code.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {

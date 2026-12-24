@@ -1,10 +1,10 @@
-use crate::bodies::{Body, Q, RATE, V, add, cross, len, mul, rot, spun, sub, unit};
+use crate::bodies::{Body, Q, RATE, V, add, cross, dot, len, mul, rot, spun, sub, unit};
 use crate::formula::{self, Names, Now};
 use crate::exact;
 use crate::rules::{EARTH, Hold, Law, Link, Motor, Net, Rule, Tie};
 
 const READY: &str = include_str!("../assets/moves.txt");
-const WORDS: [&str; 12] = ["step", "points", "keep", "bend", "fill", "pin", "hinge", "slide", "motor", "wind", "drag", "touch"];
+const WORDS: [&str; 13] = ["step", "swing", "points", "keep", "bend", "fill", "pin", "hinge", "slide", "motor", "wind", "drag", "touch"];
 
 #[derive(Clone, Debug, Default)]
 pub struct Kind {
@@ -84,6 +84,11 @@ fn list(all: &[String]) -> String {
     all.join(", ")
 }
 
+pub fn known(spec: &str) -> bool {
+    let (_, args) = pairs(spec);
+    args.first().is_some_and(|n| ready().iter().any(|k| k.name == *n || k.also.contains(n)))
+}
+
 pub fn read(spec: &str, own: &[Kind]) -> Result<(String, Vec<Line>), String> {
     let (given, args) = pairs(spec);
     let name = args.first().ok_or("moves=\"\" needs the name of a movement, like moves=\"door\"")?;
@@ -129,7 +134,11 @@ pub fn read(spec: &str, own: &[Kind]) -> Result<(String, Vec<Line>), String> {
 }
 
 impl Line {
-    fn get(&self, k: &str) -> Option<&str> {
+    pub fn on(&self) -> Option<&str> {
+        self.args.get(1).map(String::as_str).filter(|a| a.starts_with('#'))
+    }
+
+    pub fn get(&self, k: &str) -> Option<&str> {
         self.keys.iter().find(|x| x.0 == k).map(|x| x.1.as_str())
     }
 
@@ -207,11 +216,37 @@ fn ahead(d: &[(V, Q, bool)]) -> Option<V> {
     (len(far) > 0.02).then(|| unit(far))
 }
 
+#[derive(Clone, Debug, Default)]
 pub struct Walk {
     pub on: String,
     pub drive: Vec<(V, Q, bool)>,
     pub beat: f64,
     pub steps: Vec<(f64, f64, V)>,
+    pub lead: Vec<f64>,
+    pub over: Vec<V>,
+    pub shift: f64,
+    pub pace: f64,
+    pub jumps: Vec<Jump>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Jump {
+    pub at: f64,
+    pub high: f64,
+    pub speed: f64,
+    pub air: f64,
+    pub deep: f64,
+}
+
+impl Jump {
+    fn rise(&self, t: f64) -> f64 {
+        let s = t - self.at;
+        if s >= 0.0 && s <= self.air {
+            return self.speed * s - self.speed * self.speed / (4.0 * self.high) * s * s;
+        }
+        let (s, deep) = if s < 0.0 { (-s, 0.8 * self.deep) } else { (s - self.air, self.deep) };
+        -self.speed * s * (-self.speed * s / (std::f64::consts::E * deep)).exp()
+    }
 }
 
 pub struct Leg {
@@ -220,13 +255,51 @@ pub struct Leg {
     pub foot: usize,
 }
 
-pub fn dips(on: &[(V, Q, bool)], legs: &[Leg], bodies: &[Body]) -> Vec<f64> {
+mod facts {
+    pub const DOWN: f64 = 0.6;
+    pub const LEG: f64 = 0.9;
+    pub const SHIFT: [(f64, f64); 2] = [(0.7, 0.0699), (1.6, 0.0385)];
+    pub const SHOULDER: [(f64, f64); 2] = [(0.6, 16.0), (1.8, 34.0)];
+    pub const ELBOW: [(f64, f64); 2] = [(0.6, 5.0), (1.8, 20.0)];
+    pub const BEND: [(f64, f64); 2] = [(0.6, 11.0), (1.8, 43.0)];
+    pub const LATE: f64 = 0.066;
+    pub const BACK: f64 = 35.0;
+    pub const UP: f64 = 70.0;
+    pub const SOFT: f64 = 1.0;
+    pub const DEEPEST: f64 = 0.35;
+
+    pub fn at(v: f64, line: [(f64, f64); 2]) -> f64 {
+        let [a, b] = line;
+        a.1 + (b.1 - a.1) * ((v - a.0) / (b.0 - a.0)).clamp(-0.5, 1.5)
+    }
+}
+
+fn even(v: &[V], near: usize) -> Vec<V> {
+    let mut sum = vec![[0.0; 3]];
+    v.iter().for_each(|x| sum.push(add(sum[sum.len() - 1], *x)));
+    (0..v.len()).map(|k| {
+        let (a, b) = (k.saturating_sub(near), (k + near + 1).min(v.len()));
+        mul(sub(sum[b], sum[a]), 1.0 / (b - a) as f64)
+    }).collect()
+}
+
+pub fn rides(on: &[(V, Q, bool)], legs: &[Leg], bodies: &[Body], walks: &[&Walk]) -> Vec<V> {
+    let mut go: Vec<V> = vec![[0.0; 3]; on.len()];
+    let shift = walks.iter().map(|w| w.shift).fold(0.0, f64::max);
+    if shift > 0.0 {
+        let near = walks.iter().map(|w| (0.2 / w.beat * RATE) as usize).max().unwrap_or(0);
+        let over: Vec<V> = (0..on.len()).map(|k| walks.iter().filter_map(|w| w.over.get(k.min(w.over.len() - 1))).fold([0.0; 3], |a, b| add(a, *b))).collect();
+        go = even(&even(&over, near), near).into_iter().map(|v| mul(v, shift)).collect();
+    }
+    if let Some(w) = walks.iter().find(|w| !w.jumps.is_empty()) {
+        go.iter_mut().enumerate().for_each(|(k, v)| v[1] += w.jumps.iter().map(|j| j.rise(k as f64 / RATE)).sum::<f64>());
+    }
     let need: Vec<f64> = on.iter().enumerate().map(|(k, (p, q, _))| {
         legs.iter().filter_map(|l| {
             let d = bodies[l.foot].drive.as_ref()?;
             let (at, turn, _) = d[k.min(d.len() - 1)];
             let long = len(sub(l.hip, l.ankle)) * 0.985;
-            let gap = sub(add(*p, rot(*q, l.hip)), add(at, rot(turn, sub(l.ankle, bodies[l.foot].rest))));
+            let gap = sub(add(add(*p, go[k]), rot(*q, l.hip)), add(at, rot(turn, sub(l.ankle, bodies[l.foot].rest))));
             let wide = exact::hypot(gap[0], gap[2]).min(long * 0.95);
             Some(gap[1] - (long * long - wide * wide).sqrt())
         }).fold(0.0, f64::max)
@@ -234,83 +307,204 @@ pub fn dips(on: &[(V, Q, bool)], legs: &[Leg], bodies: &[Body]) -> Vec<f64> {
     let near = (RATE * 0.1) as usize;
     let around = |v: &[f64], f: &dyn Fn(&[f64]) -> f64| -> Vec<f64> { (0..v.len()).map(|k| f(&v[k.saturating_sub(near)..(k + near + 1).min(v.len())])).collect() };
     let most = around(&need, &|v| v.iter().copied().fold(0.0, f64::max));
-    around(&most, &|v| v.iter().sum::<f64>() / v.len() as f64)
+    let dip = around(&most, &|v| v.iter().sum::<f64>() / v.len() as f64);
+    go.into_iter().zip(dip).map(|(v, d)| [v[0], v[1] - d, v[2]]).collect()
 }
 
-const DOWN: f64 = 0.6;
+pub fn jumps(l: &Line) -> Result<Vec<(f64, Option<f64>)>, String> {
+    let Some(v) = l.get("jump") else { return Ok(vec![]) };
+    v.split(',').map(|j| {
+        let n: Vec<f64> = j.split_whitespace().map(|x| l.sum(x)).collect::<Result<_, _>>()?;
+        match n[..] {
+            [at] if at > 0.0 => Ok((at, None)),
+            [at, high] if at > 0.0 && high > 0.0 => Ok((at, Some(high))),
+            _ => Err(format!("\"{}\": jump is the second it leaves the ground and how high, jump=5.7 0.4, more than one with a comma: jump=2 0.3, 4 0.5", l.text)),
+        }
+    }).collect()
+}
 
-pub fn walk(l: &Line, it: usize, site: &Site) -> Result<Walk, String> {
-    l.only(&["side", "beat", "lift"])?;
+fn mix(a: Q, b: Q, k: f64) -> Q {
+    let s = if (0..4).map(|i| a[i] * b[i]).sum::<f64>() < 0.0 { -1.0 } else { 1.0 };
+    let v: Q = std::array::from_fn(|i| a[i] + (b[i] * s - a[i]) * k);
+    let n = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    v.map(|x| x / n)
+}
+
+pub fn walk(l: &Line, it: usize, site: &Site, jumps: &[(f64, Option<f64>)], gravity: f64) -> Result<Walk, String> {
+    l.only(&["side", "beat", "lift", "weight", "jump"])?;
     let id = l.args.get(1).filter(|a| a.starts_with('#')).ok_or_else(|| format!("\"{}\": say under what it walks, on=#body", l.text))?;
     let on = site.thing(id, l)?;
     let still = || format!("{id} does not move, so a foot has nowhere to step. Move it with a formula, like pos=\"{{-3 + 1.2*t}} 1 0\"");
     let d = site.bodies[on].drive.as_ref().filter(|d| d.len() > 2).ok_or_else(still)?;
     let (low, high) = site.bounds(on);
     let mid = mul(add(low, high), 0.5);
+    let hip = [mid[0], low[1], mid[2]];
     let (sole, _) = site.bounds(it);
     let rest = site.bodies[it].rest;
     let end = d.len() - 1;
     let pose = |t: f64| -> (V, f64) {
         let x = t * RATE;
         let (p, q, _) = d[(x.max(0.0) as usize).min(end)];
-        let at = add(p, rot(q, mid));
+        let at = add(p, rot(q, hip));
         let past = (x - end as f64).max(0.0);
-        let last = sub(add(d[end].0, rot(d[end].1, mid)), add(d[end - 1].0, rot(d[end - 1].1, mid)));
+        let last = sub(add(d[end].0, rot(d[end].1, hip)), add(d[end - 1].0, rot(d[end - 1].1, hip)));
         let f = rot(q, [1.0, 0.0, 0.0]);
         (add(at, mul(last, past)), if site.flat { 0.0 } else { exact::atan2(-f[2], f[0]) })
     };
+    let bent = |t: f64| rot(d[((t * RATE).max(0.0) as usize).min(end)].1, [0.0, 1.0, 0.0])[1] < 0.99985;
     let yaw = |a: f64| -> Q { let (s, c) = exact::sin_cos(a / 2.0); [0.0, s, 0.0, c] };
     let level = |v: V| [v[0], 0.0, v[2]];
     let wide = RATE as usize / 5;
     let fast = (0..end.saturating_sub(wide)).map(|k| len(level(sub(pose((k + wide) as f64 / RATE).0, pose(k as f64 / RATE).0))) * 5.0).fold(0.0, f64::max);
-    if fast < 0.02 {
+    if fast < 0.02 && jumps.is_empty() {
         return Err(still());
     }
     let tall = (low[1] - sole[1]).max(0.1 * (high[1] - sole[1])).max(1e-3);
-    let usual = 2.0 * fast / (1.9 * tall * exact::pow(fast * fast / (EARTH * tall), 0.3));
+    let pace = fast.max(0.02);
+    let usual = 2.0 * pace / (1.9 * tall * exact::pow(pace * pace / (EARTH * tall), 0.3));
     let beat = l.num("beat", usual.clamp(0.8, 5.0))?;
     if !(0.2..=12.0).contains(&beat) {
         return Err(format!("\"{}\": beat is steps a second, 0.2 to 12", l.text));
     }
     let lift = l.num("lift", 0.16 * tall * site.unit)? / site.unit;
+    let weight = l.num("weight", 0.0)?;
+    if !(0.0..=5.0).contains(&weight) {
+        return Err(format!("\"{}\": weight is how far the body goes over the foot it stands on, 1 like a person, 0 not at all, 5 at most", l.text));
+    }
     let phase = if l.num("side", 1.0)? < 0.0 { 0.5 } else { 0.0 };
     let round = 2.0 / beat;
-    let plant = |k: f64| -> (V, f64) {
-        let (at, a) = pose((k + phase + DOWN / 2.0) * round);
+    let down = facts::DOWN;
+    let mut plants: Vec<(V, f64)> = vec![];
+    let mut was = false;
+    for k in 0..=((end as f64 / RATE / round) as usize + 3) {
+        let t = (k as f64 - 1.0 + phase + down / 2.0) * round;
+        let (at, a) = pose(t);
         let off = rot(yaw(a), sub(rest, mid));
-        ([at[0] + off[0], rest[1], at[2] + off[2]], a)
+        let new = ([at[0] + off[0], rest[1], at[2] + off[2]], a);
+        let now = bent(t);
+        let stays = plants.last().filter(|o| (was || now) && len(sub(o.0, new.0)) < 0.08 * tall).copied();
+        plants.push(stays.unwrap_or(new));
+        was = now;
+    }
+    let plant = |k: f64| plants[((k + 1.0).max(0.0) as usize).min(plants.len() - 1)];
+    let aside = {
+        let (_, a) = pose(0.0);
+        let ahead = rot(yaw(a), [1.0, 0.0, 0.0]);
+        let off = level(sub(rest, mid));
+        let out = sub(off, mul(ahead, dot(off, ahead)));
+        rot(yaw(-a), out)
     };
-    let mut steps: Vec<(f64, f64, V)> = vec![];
-    let drive = (0..=end).map(|s| {
+    let side = if len(aside) > 1e-6 { unit(aside) } else { [0.0; 3] };
+    let (mut over, mut lead) = (vec![], vec![]);
+    let mut drive: Vec<(V, Q, bool)> = (0..=end).map(|s| {
         let x = s as f64 / RATE / round - phase;
         let k = x.floor();
         let part = x - k;
         let (from, a) = plant(k);
-        if part < DOWN {
-            if steps.last().is_none_or(|l| len(sub(l.2, from)) > 1e-9) {
-                steps.push((s as f64 / RATE, s as f64 / RATE, from));
-            } else if let Some(l) = steps.last_mut() {
-                l.1 = s as f64 / RATE;
+        let (at, q, free) = if part < down {
+            (from, yaw(a), 0.0)
+        } else {
+            let (to, b) = plant(k + 1.0);
+            let u = (part - down) / (1.0 - down);
+            let way = sub(to, from);
+            let much = (len(way) / (0.25 * tall)).min(1.0);
+            let ease = u * u * (3.0 - 2.0 * u);
+            let mut at = add(from, mul(way, ease));
+            at[1] += lift * much * 16.0 * u * u * (1.0 - u) * (1.0 - u);
+            let turn = b - a - ((b - a) / std::f64::consts::TAU).round() * std::f64::consts::TAU;
+            let q = yaw(a + turn * ease);
+            if len(way) < 1e-6 {
+                (at, q, 0.0)
+            } else {
+                let side = cross([0.0, 1.0, 0.0], unit(way));
+                let (s1, c1) = exact::sin_cos(0.2 * much * exact::sin(u * std::f64::consts::TAU));
+                (at, spun([side[0] * s1, side[1] * s1, side[2] * s1, c1], q), much)
             }
-            return (from, yaw(a), d[s].2);
-        }
-        let (to, b) = plant(k + 1.0);
-        let u = (part - DOWN) / (1.0 - DOWN);
-        let way = sub(to, from);
-        let much = (len(way) / (0.25 * tall)).min(1.0);
-        let ease = u * u * (3.0 - 2.0 * u);
-        let mut at = add(from, mul(way, ease));
-        at[1] += lift * much * 16.0 * u * u * (1.0 - u) * (1.0 - u);
-        let turn = b - a - ((b - a) / std::f64::consts::TAU).round() * std::f64::consts::TAU;
-        let q = yaw(a + turn * ease);
-        if len(way) < 1e-6 {
-            return (at, q, d[s].2);
-        }
-        let side = cross([0.0, 1.0, 0.0], unit(way));
-        let (s1, c1) = exact::sin_cos(0.2 * much * exact::sin(u * std::f64::consts::TAU));
-        (at, spun([side[0] * s1, side[1] * s1, side[2] * s1, c1], q), d[s].2)
+        };
+        let (hips, a) = pose(s as f64 / RATE);
+        let ahead = rot(yaw(a), [1.0, 0.0, 0.0]);
+        over.push(mul(rot(yaw(a), side), 1.0 - free));
+        lead.push([dot(sub(level(at), add(level(hips), rot(yaw(a), level(sub(rest, mid))))), ahead), 0.0, 0.0]);
+        (at, q, d[s].2)
     }).collect();
-    Ok(Walk { on: id.clone(), drive, beat, steps })
+    let jumps: Vec<Jump> = jumps.iter().map(|(at, high)| {
+        let high = high.map_or(0.3 * tall, |h| h / site.unit);
+        if gravity <= 0.0 {
+            return Err(format!("\"{}\": a jump needs gravity, else it never comes down", l.text));
+        }
+        let speed = (2.0 * gravity * high).sqrt();
+        Ok(Jump { at: *at, high, speed, air: 2.0 * speed / gravity, deep: (facts::SOFT * high).min(facts::DEEPEST * tall) })
+    }).collect::<Result<_, String>>()?;
+    for j in &jumps {
+        let spot = |t: f64| ((t * RATE).round() as usize).min(end);
+        let (a, b) = (spot(j.at), spot(j.at + j.air));
+        let (from, to) = (drive[a], drive[b]);
+        for (s, v) in drive.iter_mut().enumerate().take(b).skip(a) {
+            let u = (s as f64 / RATE - j.at) / j.air;
+            let up = j.rise(s as f64 / RATE).max(0.0);
+            *v = (add(add(from.0, mul(sub(to.0, from.0), u.clamp(0.0, 1.0))), [0.0, up, 0.0]), mix(from.1, to.1, u.clamp(0.0, 1.0)), v.2);
+        }
+    }
+    let mut steps: Vec<(f64, f64, V)> = vec![];
+    for (s, v) in drive.iter().enumerate() {
+        let t = s as f64 / RATE;
+        let part = { let x = t / round - phase; x - x.floor() };
+        if v.0[1] - rest[1] > 1e-9 || part >= down && len(sub(drive[(s + 1).min(end)].0, v.0)) > 1e-12 {
+            continue;
+        }
+        match steps.last_mut() {
+            Some(l) if len(sub(l.2, v.0)) < 1e-9 && t - l.1 < 1.5 / RATE => l.1 = t,
+            _ => steps.push((t, t, v.0)),
+        }
+    }
+    let lead = even(&even(&lead, (0.05 * round * RATE) as usize), (0.05 * round * RATE) as usize);
+    let most = lead.iter().map(|v| v[0].abs()).fold(1e-9, f64::max);
+    let speed = fast / (EARTH * tall).sqrt() * (EARTH * facts::LEG).sqrt();
+    Ok(Walk {
+        on: id.clone(),
+        drive,
+        beat,
+        steps,
+        lead: lead.iter().map(|v| if fast < 0.02 { 0.0 } else { v[0] / most }).collect(),
+        over,
+        shift: weight * (0.5 * facts::at(speed, facts::SHIFT) / facts::LEG * tall).min(0.8 * len(aside)),
+        pace: speed,
+        jumps,
+    })
+}
+
+pub fn swings(l: &Line, it: usize, on: usize, w: &Walk, site: &Site) -> Result<Rule, String> {
+    l.only(&["foot", "size", "elbow"])?;
+    let size = l.num("size", 1.0)?;
+    if !(0.0..=6.0).contains(&size) {
+        return Err(format!("\"{}\": size is how far it swings, 1 like a person, 0 not at all, 6 at most", l.text));
+    }
+    let (lo, hi) = site.bounds(it);
+    let at = [(lo[0] + hi[0]) / 2.0, hi[1], (lo[2] + hi[2]) / 2.0];
+    let b = &site.bodies[it];
+    let way = ahead(&w.drive).unwrap_or([1.0, 0.0, 0.0]);
+    let end = w.lead.len() - 1;
+    let round = 2.0 / w.beat * RATE;
+    let elbow = l.get("elbow").is_some();
+    let half = facts::at(w.pace, if elbow { facts::ELBOW } else { facts::SHOULDER }) / 2.0;
+    let busy = {
+        let near = (round / 2.0) as usize;
+        let most: Vec<V> = (0..=end).map(|k| [w.lead[k.saturating_sub(near)..(k + near + 1).min(end + 1)].iter().map(|x| x.abs()).fold(0.0, f64::max), 0.0, 0.0]).collect();
+        even(&most, near / 2)
+    };
+    let to = (0..=end).map(|k| {
+        let t = k as f64 / RATE;
+        let jump: f64 = w.jumps.iter().map(|j| {
+            let s = t - j.at;
+            if s > 0.0 && s < j.air { facts::UP * exact::sin(std::f64::consts::PI * s / j.air) * if elbow { 0.3 } else { 1.0 } } else { facts::BACK * j.rise(t) / j.deep * if elbow { -0.5 } else { 1.0 } }
+        }).sum();
+        let late = if elbow { (facts::LATE * round) as usize } else { 0 };
+        let walk = -half * w.lead[k.saturating_sub(late)] + if elbow { facts::at(w.pace, facts::BEND) * busy[k][0] } else { 0.0 };
+        (walk * size + jump * size.min(1.5)).clamp(if elbow { 0.0 } else { -110.0 }, 150.0).to_radians()
+    }).collect();
+    let arm = b.mass * EARTH * (hi[1] - lo[1]).max(1e-6) / 2.0;
+    let motor = Motor { to, speed: None, force: 40.0 * arm, soft: 0.0, from: 0.0, until: 1e9 };
+    Ok(Rule { a: site.hold(on, at), b: site.hold(it, at), law: Law::Hinge { axis: cross(way, [0.0, 1.0, 0.0]), min: -1e9, max: 1e9 }, soft: 0.0, damp: 0.0, tears: 0.0, from: 0.0, until: 1e9, motor: Some(motor), back: None })
 }
 
 pub fn joints(lines: &[Line], it: usize, site: &Site) -> Result<Vec<Rule>, String> {
@@ -429,7 +623,7 @@ pub fn joints(lines: &[Line], it: usize, site: &Site) -> Result<Vec<Rule>, Strin
                 let soft = l.soft(0.0)?;
                 on.motor = Some(Motor { to, speed, force: l.num("force", 10.0)? * arm, soft: soft * soft * if turn { 1.0 } else { size } / arm, from: if l.get("by").is_some() { 0.0 } else { start }, until: l.num("until", 1e9)? });
             }
-            "step" => {}
+            "step" | "swing" => {}
             w => return Err(format!("\"{}\": {w} is for things made of points (shape=\"rope\", \"cloth\"), this is a stiff one", l.text)),
         }
     }
@@ -631,7 +825,7 @@ mod tests {
         for k in ready() {
             let spec = k.name.clone() + if k.values.iter().any(|v| v.0 == "speed" && v.1.is_empty()) { " speed=90" } else { "" } + if k.values.iter().any(|v| v.0 == "to" && v.1.is_empty()) { " to=90 by=2" } else { "" };
             let (_, lines) = read(&spec, &[]).unwrap();
-            if lines.iter().any(|l| l.word == "step") {
+            if lines.iter().any(|l| l.word == "step" || l.word == "swing") {
                 continue;
             }
             let bodies = vec![block(0.4, 2.0, 0.2, [0.0, 3.0, 0.0])];
@@ -742,7 +936,7 @@ mod tests {
         for (i, side) in [(1, 1), (4, -1)] {
             let (_, lines) = read(&format!("foot on=#body side={side}"), &[]).unwrap();
             let site = Site { flat: false, unit: 1.0, find: &|id| find(id.trim_start_matches('#')), bodies: &bodies, long };
-            let w = walk(&lines[0], i, &site).unwrap();
+            let w = walk(&lines[0], i, &site, &[], EARTH).unwrap();
             assert!(w.steps.len() >= 4 && (0.8..5.0).contains(&w.beat), "{} steps, {} a second", w.steps.len(), w.beat);
             for (from, to, at) in &w.steps {
                 for k in (from * RATE).round() as usize..=(to * RATE).round() as usize {
@@ -756,7 +950,7 @@ mod tests {
             bodies[i].drive = Some(d);
         }
         let legs: Vec<Leg> = [(1, -0.15), (4, 0.15)].iter().map(|(foot, z)| Leg { hip: [0.0, 1.06, *z], ankle: [0.0, 0.04, *z], foot: *foot }).collect();
-        let dip = dips(bodies[0].drive.as_ref().unwrap(), &legs, &bodies);
+        let dip = rides(bodies[0].drive.as_ref().unwrap(), &legs, &bodies, &[]).into_iter().map(|v| -v[1]).collect::<Vec<f64>>();
         let most = dip.iter().copied().fold(0.0, f64::max);
         assert!(dip[0] < 0.03 && (0.02..0.2).contains(&most), "the body goes down by {} and {most}", dip[0]);
         bodies[0].drive.iter_mut().flatten().zip(&dip).for_each(|(p, d)| p.0[1] -= d);
@@ -800,5 +994,77 @@ mod tests {
         r.paths.iter().for_each(|p| p[p.len() - 1].0.iter().chain(&p[p.len() - 1].1).for_each(|v| put(v.to_bits())));
         o.nets.iter().for_each(|n| n.frames[n.frames.len() - 1].iter().flatten().for_each(|v| put(v.to_bits() as u64)));
         assert_eq!(sum, 10975455563509631627, "the end of this scene is another one than on the machine it was written on");
+    }
+    fn figure(turn: &dyn Fn(f64) -> f64, way: &dyn Fn(f64) -> f64, spec: &str, jumps: &[(f64, Option<f64>)], long: f64) -> (Vec<Body>, Vec<Walk>, Vec<V>) {
+        let mut hips = block(0.4, 0.8, 0.5, [0.0; 3]);
+        let up = [0.0, 1.35, 0.0];
+        hips.parts = vec![Part::from(Hull::new(&(0..8).map(|k| add(up, [if k & 1 == 0 { -0.2 } else { 0.2 }, if k & 2 == 0 { -0.4 } else { 0.4 }, if k & 4 == 0 { -0.25 } else { 0.25 }])).collect::<Vec<V>>()).unwrap())];
+        (hips.fixed, hips.at, hips.rest) = (true, [0.0; 3], [0.0; 3]);
+        let joint = [0.0, 0.95, 0.0];
+        hips.drive = Some((0..(long * RATE) as usize + 2).map(|k| {
+            let t = k as f64 / RATE;
+            let (s, c) = exact::sin_cos(-turn(t).to_radians() / 2.0);
+            let q = [0.0, 0.0, s, c];
+            (add([way(t), 0.0, 0.0], sub(joint, rot(q, joint))), q, true)
+        }).collect());
+        let mut bodies = vec![hips, block(0.3, 0.1, 0.15, [0.05, 0.05, -0.15]), block(0.3, 0.1, 0.15, [0.05, 0.05, 0.15])];
+        let walks: Vec<Walk> = [(1, 1), (2, -1)].into_iter().map(|(i, side)| {
+            let (_, lines) = read(&format!("foot on=#body side={side} {spec}"), &[]).unwrap();
+            walk(&lines[0], i, &Site { flat: false, unit: 1.0, find: &|_| Some(0), bodies: &bodies, long }, jumps, EARTH).unwrap()
+        }).collect();
+        for (i, w) in walks.iter().enumerate() {
+            bodies[i + 1].drive = Some(w.drive.clone());
+        }
+        let legs: Vec<Leg> = [(1, -0.15), (2, 0.15)].iter().map(|(foot, z)| Leg { hip: [0.0, 1.06, *z], ankle: [0.0, 0.04, *z], foot: *foot }).collect();
+        let go = rides(bodies[0].drive.as_ref().unwrap(), &legs, &bodies, &walks.iter().collect::<Vec<_>>());
+        (bodies, walks, go)
+    }
+
+    #[test]
+    fn a_body_that_bends_leaves_its_feet_alone() {
+        let turn = |t: f64| { let x = ((t - 1.0) / 0.5).clamp(0.0, 1.0) - ((t - 2.0) / 0.5).clamp(0.0, 1.0); 30.0 * x };
+        let (_, walks, _) = figure(&turn, &|t| 1.0 * (t - 4.0).clamp(0.0, 2.0), "", &[], 6.0);
+        for w in walks {
+            assert!((0..(3.9 * RATE) as usize - 80).all(|k| w.drive[k].0 == w.drive[0].0), "a foot moved");
+            assert!(w.steps.len() > 2);
+        }
+    }
+
+    #[test]
+    fn a_jump_is_as_high_and_as_long_as_gravity_says() {
+        let (_, walks, go) = figure(&|_| 0.0, &|_| 0.0, "", &[(2.0, Some(0.45))], 5.0);
+        let stands = go[0][1];
+        let high = go.iter().map(|v| v[1] - stands).fold(f64::MIN, f64::max);
+        assert!((high - 0.45).abs() < 0.002, "{high}");
+        let air = 2.0 * (2.0 * 0.45 / EARTH).sqrt();
+        for w in &walks {
+            let off = w.drive.iter().filter(|p| p.0[1] > 0.0501).count() as f64 / RATE;
+            assert!((off - air).abs() < 0.03, "{off} for {air}");
+            assert!(w.drive.iter().zip(&go).filter(|(p, _)| p.0[1] > 0.0501).all(|(p, g)| (p.0[1] - 0.05 - g[1] + stands).abs() < 0.01));
+        }
+        let low = |a: f64, b: f64| go[(a * RATE) as usize..(b * RATE) as usize].iter().map(|v| v[1]).fold(f64::MAX, f64::min);
+        assert!((0.15..0.4).contains(&-low(0.5, 2.0)) && (0.15..0.4).contains(&-low(2.0 + air, 5.0)) && go[0][1].abs() < 0.03 && go[590][1].abs() < 0.03);
+        let fast = go.windows(3).map(|w| (w[2][1] - 2.0 * w[1][1] + w[0][1]).abs() * RATE * RATE).fold(0.0, f64::max);
+        assert!(fast < 8.0 * EARTH, "a jerk of {fast}");
+    }
+
+    #[test]
+    fn the_weight_goes_over_the_standing_foot_and_the_arm_against_the_leg() {
+        let way = |t: f64| 1.2 * t;
+        let (bodies, walks, go) = figure(&|_| 0.0, &way, "weight=1", &[], 6.0);
+        let (lo, hi) = go[240..600].iter().fold((f64::MAX, f64::MIN), |a, v| (a.0.min(v[2]), a.1.max(v[2])));
+        let want = facts::at(walks[0].pace, facts::SHIFT) / facts::LEG * 0.95;
+        assert!((hi - lo - want).abs() < 0.15 * want && (hi + lo).abs() < 0.1 * want, "{lo} to {hi}, not {want}");
+        let up = |w: &Walk, k: usize| w.drive[k].0[1] > 0.08;
+        assert!((240..600).filter(|k| up(&walks[0], *k)).all(|k| go[k][2] > 0.0) && (240..600).filter(|k| up(&walks[1], *k)).all(|k| go[k][2] < 0.0));
+        let mut all = bodies.clone();
+        all.push(block(0.1, 0.4, 0.1, [0.0, 1.5, -0.35]));
+        let site = Site { flat: false, unit: 1.0, find: &|_| Some(0), bodies: &all, long: 6.0 };
+        let arm = |spec: &str| swings(&read(spec, &[]).unwrap().1[0], 3, 0, &walks[0], &site).unwrap().motor.unwrap().to;
+        let (one, two, elbow) = (arm("upper-arm"), arm("upper-arm size=2"), arm("forearm"));
+        let most = |v: &[f64]| v[240..600].iter().copied().fold(f64::MIN, f64::max);
+        assert!((most(&one).to_degrees() * 2.0 - facts::at(walks[0].pace, facts::SHOULDER)).abs() < 3.0);
+        assert!((most(&two) - 2.0 * most(&one)).abs() < 1e-9 && elbow.iter().all(|a| *a >= 0.0));
+        assert!((240..600).all(|k| one[k] * (walks[0].drive[k].0[0] - way(k as f64 / RATE) - 0.05) < 0.02), "the arm goes with its own leg");
     }
 }

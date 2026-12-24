@@ -1,10 +1,16 @@
 = cup | mug coffee tea espresso
 colors: #f3ecdc #4a2c1a #c8714a
 joints: fill=1
-note: A cup with a handle on a saucer, 0.62 high, 1.3 wide with the saucer. fill is how full it is, 0 to 1. Colours: cup, drink, saucer.
+note: A cup with a handle on a saucer, 0.62 high, 1.3 wide with the saucer. fill is how full it is, 0 to 1. A coloured rim and band and a printed bean are on the cup. Colours: cup, drink, saucer and print.
 <mesh shape="lathe" profile="0 0, 0.3 0, 0.34 0.02, 0.62 0.09, 0.64 0.1, 0.6 0.1, 0.34 0.045, 0 0.04" color="$c" shine="0.6"/>
 <mesh shape="lathe" profile="0 0.05, 0.2 0.05, 0.22 0.08, 0.32 0.2, 0.38 0.4, 0.4 0.6, 0.4 0.62, 0.37 0.62, 0.35 0.4, 0.29 0.22, 0.18 0.12, 0 0.11" color="$a" shine="0.7"/>
 <mesh shape="cylinder" size="{0.56 + 0.16*@fill} 0.01 {0.56 + 0.16*@fill}" pos="0 {0.2 + 0.34*@fill} 0" color="$b" shine="0.8"/>
+<mesh shape="lathe" profile="0.39 0.592, 0.406 0.596, 0.407 0.624, 0.37 0.626, 0.366 0.605" color="$c" shine="0.7"/>
+<mesh shape="lathe" profile="0.38 0.5, 0.4 0.5, 0.403 0.53, 0.385 0.53" color="$c" shine="0.7"/>
+<group id="bean" pos="0 0.335 0.36" turn="14 0 0">
+<mesh shape="sphere" size="0.15 0.2 0.05" color="$c" shine="0.6"/>
+<mesh shape="pipe" tube="0.007" path="0.012 0.092 0.01, -0.016 0.045 0.022, 0.016 -0.045 0.022, -0.012 -0.092 0.01" color="$a" shine="0.6"/>
+</group>
 <mesh shape="pipe" tube="0.035" path="0.36 0.5 0, 0.5 0.53 0, 0.6 0.42 0, 0.55 0.27 0, 0.33 0.22 0" color="$a" shine="0.7"/>
 = desk-lamp | lamp table light reading study anglepoise office
 colors: #e2533f #f2c14e #2f2f35
@@ -35,7 +41,7 @@ note: A jointed desk lamp, about 1.6 high at the default pose, facing +x. arm le
 = book | novel reading pages open hardback diary notebook education
 colors: #2f6f6a #f6efdc #e0a83c
 joints: open=1
-note: A hardback book lying flat, 0.24 high closed; 0.76 wide closed and 1.5 wide open, 1.04 deep. open goes from closed (0) to lying open flat (1). Colours: cover, paper, cover title and heading.
+note: A hardback book lying flat, 0.24 high closed; 0.76 wide closed and 1.5 wide open, 1.04 deep. open goes from closed (0) to lying open flat (1). The cover has a title and a sun over water. Colours: cover, paper, cover print and heading.
 <mesh shape="box" size="0.76 0.035 1.04" round="0.014" pos="0.38 0.0175 0" color="$a" shine="0.4"/>
 <mesh shape="cut" d="M0 100 L0 32 C3 10 9 0 18 0 L100 0 L100 100 Z" size="0.71 0.085 0.98" pos="0.355 0.035 0" color="$b" shine="0.1"/>
 <mesh shape="box" size="0.004 0.004 0.982" pos="0.71 0.055 0" color="#cfc3a6"/>
@@ -63,8 +69,14 @@ note: A hardback book lying flat, 0.24 high closed; 0.76 wide closed and 1.5 wid
 <mesh shape="box" size="0.500 0.004 0.026" pos="0.390 -0.0005 0.145" color="#7d746a" shine="0.1"/>
 <mesh shape="box" size="0.450 0.004 0.026" pos="0.415 -0.0005 0.240" color="#7d746a" shine="0.1"/>
 <mesh shape="box" size="0.375 0.004 0.026" pos="0.453 -0.0005 0.335" color="#7d746a" shine="0.1"/>
-<mesh shape="box" size="0.46 0.008 0.2" round="0.003" pos="0.4 0.12 -0.2" color="$c" shine="0.5"/>
-<mesh shape="box" size="0.3 0.008 0.035" pos="0.4 0.12 0.06" color="$c" shine="0.5"/>
+<mesh shape="box" size="0.54 0.006 0.24" pos="0.41 0.12 -0.32" color="$c" shine="0.5"/>
+<mesh shape="box" size="0.42 0.008 0.052" pos="0.41 0.12 -0.365" color="$a" shine="0.4"/>
+<mesh shape="box" size="0.28 0.008 0.052" pos="0.41 0.12 -0.275" color="$a" shine="0.4"/>
+<mesh shape="cylinder" size="0.36 0.006 0.36" pos="0.41 0.12 0.08" color="$c" shine="0.5"/>
+<mesh shape="box" size="0.354 0.008 0.014" pos="0.41 0.12 0.1" color="$a" shine="0.4"/>
+<mesh shape="box" size="0.324 0.008 0.02" pos="0.41 0.12 0.15" color="$a" shine="0.4"/>
+<mesh shape="box" size="0.236 0.008 0.026" pos="0.41 0.12 0.205" color="$a" shine="0.4"/>
+<mesh shape="box" size="0.26 0.006 0.03" pos="0.41 0.12 0.4" color="$c" shine="0.5"/>
 </group>
 <group id="spine" pos="{-0.012*(1-@open)} {0.12*(1-@open) + 0.014*@open} 0" turn="0 0 {90*@open}">
 <mesh shape="box" size="0.028 0.24 1.04" round="0.013" color="$a" shine="0.4"/>
@@ -312,8 +324,8 @@ note: A rosette succulent in a small open pot, about 0.62 high and 0.8 wide. Col
 <mesh shape="lathe" detail="20" profile="0 0, 0.04 0.02, 0.05 0.1, 0.025 0.17, 0 0.2" pos="0 0.35 0" color="$b"/>
 = cardboard-box | box parcel package shipping delivery carton moving unboxing
 colors: #c99a63 #b98751 #e8d9b0
-joints: open=1 tape=0
-note: A cardboard shipping box, 0.92 high closed, 1.6 wide, 1.2 deep, with four flaps. open 0 to 1 folds the flaps from shut to flung open (long flaps first). tape 0 to 1 runs packing tape across the shut top from left to right (only seen while shut). Colours: card, inside card, tape.
+joints: open=1 tape=0 strip=0
+note: A cardboard shipping box, 0.92 high closed, 1.6 wide, 1.2 deep, with four flaps. open 0 to 1 folds the flaps from shut to flung open (long flaps first). tape 0 to 1 runs packing tape across the shut top from left to right (only seen while shut; flaps that open take their half along). strip="1" adds a slanting strip of tape across the front: give it to one box of a stack, so that they are not all the same. Colours: card, inside card, tape.
 <mesh shape="box" size="1.6 0.04 1.2" pos="0 0.02 0" color="$b" shine="0.08"/>
 <mesh shape="box" size="1.6 0.9 0.035" round="0.008" pos="0 0.45 0.5825" color="$a" shine="0.08"/>
 <mesh shape="box" size="1.6 0.9 0.035" round="0.008" pos="0 0.45 -0.5825" color="$a" shine="0.08"/>
@@ -321,9 +333,11 @@ note: A cardboard shipping box, 0.92 high closed, 1.6 wide, 1.2 deep, with four 
 <mesh shape="box" size="0.035 0.898 1.165" round="0.006" pos="0.782 0.45 0" color="$a" shine="0.08"/>
 <group id="front" pos="0 0.918 0.598" turn="{235*min(1, 1.6*@open)} 0 0">
 <mesh shape="box" size="1.59 0.026 0.598" round="0.008" pos="0 0 -0.299" color="$a" shine="0.08"/>
+<mesh shape="box" size="1.59 0.004 0.1" pos="0 0.014 -0.548" color="$c" shine="0.8" opacity="{max(0, 30*@tape - 29)*min(1, 30*@open)}"/>
 </group>
 <group id="back" pos="0 0.918 -0.598" turn="{-235*min(1, 1.6*@open)} 0 0">
 <mesh shape="box" size="1.59 0.026 0.598" round="0.008" pos="0 0 0.299" color="$a" shine="0.08"/>
+<mesh shape="box" size="1.59 0.004 0.1" pos="0 0.014 0.548" color="$c" shine="0.8" opacity="{max(0, 30*@tape - 29)*min(1, 30*@open)}"/>
 </group>
 <group id="left" pos="-0.798 0.89 0" turn="0 0 {225*max(0, (@open - 0.3)/0.7)}">
 <mesh shape="box" size="0.6 0.024 1.13" round="0.008" pos="0.3 0 0" color="$b" shine="0.08"/>
@@ -334,11 +348,10 @@ note: A cardboard shipping box, 0.92 high closed, 1.6 wide, 1.2 deep, with four 
 <mesh shape="box" size="{1.61*@tape + 0.001} 0.006 0.2" pos="{-0.805 + 0.805*@tape} 0.933 0" color="$c" shine="0.8" opacity="{min(1, 40*@tape)*max(0, 1 - 30*@open)}"/>
 <mesh shape="box" size="0.006 0.22 0.2" pos="-0.805 0.823 0" color="$c" shine="0.8" opacity="{min(1, 40*@tape)*max(0, 1 - 30*@open)}"/>
 <mesh shape="box" size="0.006 0.22 0.2" pos="0.805 0.823 0" color="$c" shine="0.8" opacity="{min(1, max(0, 30*@tape - 29))*max(0, 1 - 30*@open)}"/>
-<mesh shape="box" size="0.34 0.22 0.004" pos="0.45 0.38 0.601" color="#f4efe4" shine="0.2"/>
-<mesh shape="box" size="0.24 0.022 0.004" pos="0.43 0.43 0.603" color="#4a4540"/>
-<mesh shape="box" size="0.18 0.022 0.004" pos="0.4 0.385 0.603" color="#4a4540"/>
-<mesh shape="cut" d="M0 40 L30 0 L60 40 H42 V100 H18 V40 Z" size="0.12 0.2 0.006" pos="-0.52 0.24 0.601" color="#7c5830"/>
-<mesh shape="cut" d="M0 40 L30 0 L60 40 H42 V100 H18 V40 Z" size="0.12 0.2 0.006" pos="-0.36 0.24 0.601" color="#7c5830"/>
+<mesh shape="box" size="0.46 0.3 0.004" pos="0.46 0.3 0.601" shine="0.2"><skin width="460" height="300"><div style="position:absolute; inset:0; background:#f4efe4"></div><div style="position:absolute; left:30px; top:28px; width:250px; height:40px; background:#3a3632"></div><div style="position:absolute; left:30px; top:92px; width:300px; height:16px; background:#8a847b"></div><div style="position:absolute; left:30px; top:124px; width:210px; height:16px; background:#8a847b"></div><div style="position:absolute; left:350px; top:28px; width:80px; height:80px; background:$c"></div><div style="position:absolute; left:30px; right:30px; bottom:28px; height:88px; background:repeating-linear-gradient(90deg,#2a2725 0px 7px,#f4efe4 7px 15px,#2a2725 15px 29px,#f4efe4 29px 37px)"></div></skin></mesh>
+<mesh shape="box" size="1.595 0.1 0.006" pos="0 0.66 0.602" turn="0 0 5" color="$c" shine="0.8" opacity="{@strip}"/>
+<mesh shape="cut" d="M0 42 L30 0 L60 42 H42 V100 H18 V42 Z" size="0.17 0.26 0.006" pos="-0.6 0.17 0.601" color="#7c5830"/>
+<mesh shape="cut" d="M0 42 L30 0 L60 42 H42 V100 H18 V42 Z" size="0.17 0.26 0.006" pos="-0.38 0.17 0.601" color="#7c5830"/>
 = chair | seat dining wooden furniture kitchen office
 colors: #b9794a #3f6f78
 note: A wooden dining chair with a padded seat and curved backrest, 1.6 high and 0.82 wide. Colours: wood, seat fabric.
@@ -531,12 +544,12 @@ note: A twin-bell alarm clock, 1.45 high and 1.1 wide. hour and minute turn the 
 = gift | present box bow ribbon birthday surprise christmas reward
 colors: #d8435a #f4c14f #fbf1e1
 joints: open=0
-note: A wrapped gift box with ribbon and bow, 1.1 high and 1.16 wide when shut. open 0 to 1 lifts the lid up and tips it back to show the tissue inside. Colours: wrapping, ribbon, tissue.
+note: A wrapped gift box with ribbon and bow, 1.1 high and 1.16 wide when shut. open 0 to 1 lifts the lid up and tips it back to show the tissue inside. The paper has dots and a small tag hangs from the ribbon. Colours: wrapping, ribbon, tissue and dots.
 <mesh shape="box" size="1.06 0.04 1.06" pos="0 0.02 0" color="$a" shine="0.45"/>
-<mesh shape="box" size="1.06 0.74 0.04" round="0.012" pos="0 0.37 0.51" color="$a" shine="0.45"/>
-<mesh shape="box" size="1.06 0.74 0.04" round="0.012" pos="0 0.37 -0.51" color="$a" shine="0.45"/>
-<mesh shape="box" size="0.04 0.738 1.02" round="0.012" pos="-0.51 0.37 0" color="$a" shine="0.45"/>
-<mesh shape="box" size="0.04 0.738 1.02" round="0.012" pos="0.51 0.37 0" color="$a" shine="0.45"/>
+<mesh shape="box" size="1.06 0.74 0.04" round="0.012" pos="0 0.37 0.51" shine="0.45"><skin width="424" height="296"><svg viewBox="0 0 424 296" style="position:absolute; left:0px; top:0px; width:424px; height:296px"><rect width="424" height="296" fill="$a"/><g fill="$c" opacity="0.6"><circle cx="48" cy="60" r="24"/><circle cx="128" cy="122" r="24"/><circle cx="48" cy="184" r="24"/><circle cx="128" cy="246" r="24"/><circle cx="296" cy="60" r="24"/><circle cx="376" cy="122" r="24"/><circle cx="296" cy="184" r="24"/><circle cx="376" cy="246" r="24"/></g></svg></skin></mesh>
+<mesh shape="box" size="1.06 0.74 0.04" round="0.012" pos="0 0.37 -0.51" shine="0.45"><skin width="424" height="296"><svg viewBox="0 0 424 296" style="position:absolute; left:0px; top:0px; width:424px; height:296px"><rect width="424" height="296" fill="$a"/><g fill="$c" opacity="0.6"><circle cx="48" cy="60" r="24"/><circle cx="128" cy="122" r="24"/><circle cx="48" cy="184" r="24"/><circle cx="128" cy="246" r="24"/><circle cx="296" cy="60" r="24"/><circle cx="376" cy="122" r="24"/><circle cx="296" cy="184" r="24"/><circle cx="376" cy="246" r="24"/></g></svg></skin></mesh>
+<mesh shape="box" size="0.04 0.738 1.02" round="0.012" pos="-0.51 0.37 0" shine="0.45"><skin width="408" height="296"><svg viewBox="0 0 408 296" style="position:absolute; left:0px; top:0px; width:408px; height:296px"><rect width="408" height="296" fill="$a"/><g fill="$c" opacity="0.6"><circle cx="48" cy="60" r="24"/><circle cx="128" cy="122" r="24"/><circle cx="48" cy="184" r="24"/><circle cx="128" cy="246" r="24"/><circle cx="280" cy="60" r="24"/><circle cx="360" cy="122" r="24"/><circle cx="280" cy="184" r="24"/><circle cx="360" cy="246" r="24"/></g></svg></skin></mesh>
+<mesh shape="box" size="0.04 0.738 1.02" round="0.012" pos="0.51 0.37 0" shine="0.45"><skin width="408" height="296"><svg viewBox="0 0 408 296" style="position:absolute; left:0px; top:0px; width:408px; height:296px"><rect width="408" height="296" fill="$a"/><g fill="$c" opacity="0.6"><circle cx="48" cy="60" r="24"/><circle cx="128" cy="122" r="24"/><circle cx="48" cy="184" r="24"/><circle cx="128" cy="246" r="24"/><circle cx="280" cy="60" r="24"/><circle cx="360" cy="122" r="24"/><circle cx="280" cy="184" r="24"/><circle cx="360" cy="246" r="24"/></g></svg></skin></mesh>
 <mesh shape="box" size="0.19 0.74 0.012" pos="0 0.37 0.532" color="$b" shine="0.6"/>
 <mesh shape="box" size="0.19 0.74 0.012" pos="0 0.37 -0.532" color="$b" shine="0.6"/>
 <mesh shape="box" size="0.012 0.74 0.19" pos="-0.532 0.37 0" color="$b" shine="0.6"/>
@@ -544,6 +557,13 @@ note: A wrapped gift box with ribbon and bow, 1.1 high and 1.16 wide when shut. 
 <mesh shape="box" size="0.96 0.1 0.96" round="0.04" pos="0 0.6 0" color="$c" shine="0.15"/>
 <mesh shape="pyramid" size="0.42 0.22 0.42" pos="-0.18 0.72 -0.12" turn="12 20 16" color="$c" shine="0.15"/>
 <mesh shape="pyramid" size="0.4 0.2 0.4" pos="0.2 0.71 0.14" turn="-14 55 -12" color="$c" shine="0.15"/>
+<group id="tag" pos="0.29 0.2 0.546" turn="0 0 -12">
+<mesh shape="cut" d="M12 0 H88 L100 22 V150 H0 V22 Z M50 14 A8 8 0 1 0 50 30 A8 8 0 1 0 50 14 Z" size="0.2 0.3 0.012" pos="0 0 0" color="#fffaf0" shine="0.2"/>
+<mesh shape="box" size="0.13 0.018 0.004" pos="0 0.17 0.007" color="$a"/>
+<mesh shape="box" size="0.13 0.018 0.004" pos="0 0.125 0.007" color="$a"/>
+<mesh shape="box" size="0.08 0.018 0.004" pos="-0.025 0.08 0.007" color="$a"/>
+</group>
+<mesh shape="pipe" tube="0.007" path="0.06 0.62 0.542, 0.2 0.56 0.55, 0.34 0.46 0.55" color="$b" shine="0.6"/>
 <group id="lid" pos="0 {0.83 + 0.75*@open} {-0.3*@open}" turn="{-28*@open} 0 {10*@open}">
 <mesh shape="box" size="1.16 0.2 1.16" round="0.025" color="$a" shine="0.45"/>
 <mesh shape="box" size="0.19 0.012 1.175" pos="0 0.101 0" color="$b" shine="0.6"/>
@@ -594,13 +614,25 @@ note: A hard-shell cabin suitcase on four wheels with a top grip and a pull hand
 <group pos="0.39 1.38 0.305" turn="0 0 12"><mesh shape="box" size="0.17 0.27 0.025" round="0.012" color="$c" shine="0.4"/><mesh shape="box" size="0.11 0.09 0.006" pos="0 -0.03 0.014" color="#fbf6ea"/></group>
 = kettle | teapot gooseneck coffee tea boil water kitchen pour over
 colors: #e9dfc9 #2f2f35 #b9794a
-note: A gooseneck pour-over kettle with a lid and a wooden-grip handle, 1.15 high and 1.75 wide; the spout points to +x. Colours: body, base and fittings, grip and lid knob.
+note: A gooseneck pour-over kettle with a lid and a wooden-grip handle, 1.15 high and 1.75 wide; the spout points to +x. A thermometer is on the front and a band runs round the foot. Colours: body, base and fittings, grip, lid knob and band.
 <mesh shape="lathe" profile="0 0, 0.46 0, 0.48 0.01, 0.485 0.07, 0.47 0.085" color="$b" shine="0.45"/>
 <mesh shape="lathe" profile="0 0.08, 0.475 0.08, 0.49 0.11, 0.47 0.36, 0.41 0.62, 0.34 0.76, 0.3 0.79, 0 0.8" color="$a" shine="0.75"/>
 <mesh shape="lathe" profile="0.305 0.775, 0.31 0.8, 0.3 0.815, 0.22 0.855, 0.1 0.88, 0 0.885" color="$a" shine="0.75"/>
 <mesh shape="torus" size="0.63" tube="0.022" pos="0 0.79 0" color="#c9ccd2" metal="1" shine="0.8"/>
 <mesh shape="lathe" profile="0 0.87, 0.05 0.875, 0.04 0.92, 0.085 0.95, 0.09 0.99, 0.06 1.02, 0 1.025" color="$c" shine="0.4" surface="wood"/>
 <mesh shape="pipe" tube="0.055" path="0.4 0.22 0, 0.6 0.23 0, 0.69 0.34 0, 0.72 0.52 0, 0.73 0.68 0, 0.8 0.81 0, 0.9 0.84 0, 0.99 0.8 0" color="$a" shine="0.75"/>
+<mesh shape="lathe" profile="0.47 0.125, 0.496 0.125, 0.49 0.175, 0.465 0.175" color="$c" shine="0.6"/>
+<group id="dial" pos="0 0.44 0.446" turn="-13 0 0">
+<mesh shape="cylinder" size="0.27 0.05 0.27" turn="90 0 0" color="#c9ccd2" metal="1" shine="0.8"/>
+<mesh shape="cylinder" size="0.23 0.056 0.23" turn="90 0 0" color="#fbf8ef" shine="0.5"/>
+<mesh shape="box" size="0.01 0.024 0.006" pos="-0.071 -0.041 0.029" turn="0 0 120" color="$b"/>
+<mesh shape="box" size="0.01 0.024 0.006" pos="-0.071 0.041 0.029" turn="0 0 60" color="$b"/>
+<mesh shape="box" size="0.01 0.024 0.006" pos="0.000 0.082 0.029" turn="0 0 0" color="$b"/>
+<mesh shape="box" size="0.01 0.024 0.006" pos="0.071 0.041 0.029" turn="0 0 -60" color="$b"/>
+<mesh shape="box" size="0.01 0.024 0.006" pos="0.071 -0.041 0.029" turn="0 0 -120" color="$b"/>
+<mesh shape="box" size="0.013 0.085 0.006" pos="0.024 0.024 0.031" turn="0 0 -45" color="#d8432f"/>
+<mesh shape="cylinder" size="0.03 0.066 0.03" turn="90 0 0" color="$b"/>
+</group>
 <mesh shape="sphere" size="0.17" pos="0.43 0.22 0" color="$a" shine="0.75"/>
 <mesh shape="pipe" tube="0.04" path="-0.29 0.74 0, -0.48 0.88 0, -0.66 0.86 0" color="$b" shine="0.45"/>
 <mesh shape="pipe" tube="0.07" path="-0.63 0.87 0, -0.73 0.78 0, -0.74 0.55 0, -0.68 0.36 0" color="$c" shine="0.35"/>
@@ -610,7 +642,7 @@ colors: #bfe3d6 #d98609 #fbf3e0 #2f5d50
 joints: fill=0.8
 note: A clear glass bottle with a printed paper label and a ribbed screw cap, 1.75 high and 0.6 wide. fill 0 to 1 is how much drink is in it. Colours: glass tint, drink, label, cap and label print.
 <group id="drink" pos="0 0.07 0" scale="{@fill > 0.004 ? 1 : 0.001} {max(0.001, @fill)} {@fill > 0.004 ? 1 : 0.001}">
-<mesh shape="lathe" color="$b" profile="0 0, 0.214 0, 0.25 0, 0.28 0.02, 0.29 0.06, 0.29 0.101, 0.29 1, 0 1" shine="0.8" detail="64"/>
+<mesh shape="lathe" color="$b" profile="0 0, 0.29 0, 0.3015 0.012, 0.3015 0.02, 0.3015 1, 0 1" shine="0.8" detail="64"/>
 </group>
 <mesh shape="lathe" color="$a" profile="0 0.03, 0.155 0.022, 0.2 0.02, 0.24 0, 0.27 0.006, 0.295 0.03, 0.3 0.08, 0.3 0.13, 0.3 0.959, 0.3 1.06, 0.285 1.16, 0.225 1.26, 0.15 1.35, 0.118 1.44, 0.112 1.6" opacity="0.24" shine="0.6" metal="0.45" detail="64"/>
 <mesh shape="lathe" color="$a" profile="0.112 1.44, 0.122 1.45, 0.122 1.47, 0.112 1.48" opacity="0.4" shine="0.6" metal="0.45"/>
@@ -662,8 +694,13 @@ note: A clear glass bottle with a printed paper label and a ribbed screw cap, 1.
 colors: #d6eef2 #5cb6e6
 joints: fill=0.6
 note: A clear tumbler with a thick base, 0.75 high and 0.52 wide. fill is how full it is, 0 to 1. Colours: glass tint, drink.
-<group id="drink" pos="0 0.095 0" scale="{(0.826 + 0.166*@fill)*(@fill > 0.004)} {max(0.001, @fill)} {(0.826 + 0.166*@fill)*(@fill > 0.004)}">
-<mesh shape="lathe" color="$b" profile="0 0, 0.179 0, 0.195 0, 0.206 0.012, 0.207 0.028, 0.246 0.6, 0 0.6" shine="0.75" detail="64"/>
+<group id="drink">
+<group pos="0 0.095 0" scale="{(min(1, max(0, @fill*6)) > 0) + 0} {max(0.001, min(1, max(0, @fill*6)))} {(min(1, max(0, @fill*6)) > 0) + 0}"><mesh shape="lathe" color="$b" profile="0 0, 0.2119 0, 0.2188 0.1, 0 0.1" shine="0.75" detail="64"/></group>
+<group pos="0 0.195 0" scale="{(min(1, max(0, @fill*6 - 1)) > 0) + 0} {max(0.001, min(1, max(0, @fill*6 - 1)))} {(min(1, max(0, @fill*6 - 1)) > 0) + 0}"><mesh shape="lathe" color="$b" profile="0 0, 0.2188 0, 0.2257 0.1, 0 0.1" shine="0.75" detail="64"/></group>
+<group pos="0 0.295 0" scale="{(min(1, max(0, @fill*6 - 2)) > 0) + 0} {max(0.001, min(1, max(0, @fill*6 - 2)))} {(min(1, max(0, @fill*6 - 2)) > 0) + 0}"><mesh shape="lathe" color="$b" profile="0 0, 0.2257 0, 0.2325 0.1, 0 0.1" shine="0.75" detail="64"/></group>
+<group pos="0 0.395 0" scale="{(min(1, max(0, @fill*6 - 3)) > 0) + 0} {max(0.001, min(1, max(0, @fill*6 - 3)))} {(min(1, max(0, @fill*6 - 3)) > 0) + 0}"><mesh shape="lathe" color="$b" profile="0 0, 0.2325 0, 0.2394 0.1, 0 0.1" shine="0.75" detail="64"/></group>
+<group pos="0 0.495 0" scale="{(min(1, max(0, @fill*6 - 4)) > 0) + 0} {max(0.001, min(1, max(0, @fill*6 - 4)))} {(min(1, max(0, @fill*6 - 4)) > 0) + 0}"><mesh shape="lathe" color="$b" profile="0 0, 0.2394 0, 0.2463 0.1, 0 0.1" shine="0.75" detail="64"/></group>
+<group pos="0 0.595 0" scale="{(min(1, max(0, @fill*6 - 5)) > 0) + 0} {max(0.001, min(1, max(0, @fill*6 - 5)))} {(min(1, max(0, @fill*6 - 5)) > 0) + 0}"><mesh shape="lathe" color="$b" profile="0 0, 0.2463 0, 0.2531 0.1, 0 0.1" shine="0.75" detail="64"/></group>
 </group>
 <mesh shape="lathe" color="$a" profile="0 0.001, 0.157 0.001, 0.18 0.001, 0.2 0.012, 0.207 0.05, 0.21 0.089, 0.255 0.744" opacity="0.2" shine="0.6" metal="0.45" detail="64"/>
 <mesh shape="lathe" color="$a" profile="0 0.076, 0.11 0.082, 0.15 0.084, 0.19 0.09" opacity="0.45" shine="0.6" metal="0.45" detail="64"/>
@@ -991,7 +1028,7 @@ note: A compact city hatchback with rounded body, glass cabin and alloy wheels, 
 = van | delivery van courier parcel cargo transport logistics
 colors: #f4f1ea #f08a24
 joints: wheel=0 door=0
-note: A delivery van, 2.2 high and 4.4 long, driving towards +x. wheel is wheel roll in degrees, door slides the side cargo door open, 0 to 1. Colours: paint, stripe.
+note: A delivery van, 2.2 high and 4.4 long, driving towards +x. wheel is wheel roll in degrees, door slides the side cargo door open, 0 to 1. A round sign with an arrow is on both sides behind the door. Colours: paint, stripe and sign.
 <mesh shape="box" size="0.94 0.5 1.2" pos="-1.4 0.67 0" color="#1c1e23" round="0.02"/>
 <mesh shape="box" size="0.94 0.5 1.2" pos="1.4 0.67 0" color="#1c1e23" round="0.02"/>
 <group id="body">
@@ -999,6 +1036,9 @@ note: A delivery van, 2.2 high and 4.4 long, driving towards +x. wheel is wheel 
 <mesh shape="cut" size="4.33 1.764 1.8" pos="0 0.361 0" color="$a" d="M10 176.4 L27.1 176.4 A50 50 0 1 1 125.9 176.4 L307.1 176.4 A50 50 0 1 1 405.9 176.4 L418 176.4 Q433 176.4 433 157.5 L433 114.5 Q431 102 408 96 L395 92 L345 14 Q335 0 316.5 0 L16 0 Q0 0 0 12.5 L0 164.5 Q0 176.4 10 176.4 Z" shine="0.7"/>
 <mesh shape="cut" size="0.84 0.6 1.815" pos="1.1 1.3 0" color="#27394d" d="M0 60 L0 0 L46 0 L84 60 Z" shine="1"/>
 <mesh shape="box" size="0.82 0.035 1.54" pos="1.575 1.64 0" turn="0 0 -57.3" color="#2b4158" round="0.012" shine="1"/>
+<mesh shape="cylinder" size="0.92 1.824 0.92" pos="-1.4 1.45 0" turn="90 0 0" color="$a" shine="0.7"/>
+<mesh shape="cylinder" size="0.82 1.832 0.82" pos="-1.4 1.45 0" turn="90 0 0" color="$b" shine="0.7"/>
+<mesh shape="cut" d="M0 34 H52 V8 L100 50 L52 92 V66 H0 Z" size="0.54 0.45 1.842" pos="-1.4 1.225 0" color="$a" shine="0.7"/>
 </group>
 <mesh shape="box" size="0.18 0.24 1.68" pos="2.13 0.46 0" color="#2a2c31" round="0.08"/>
 <mesh shape="box" size="0.16 0.24 1.68" pos="-2.14 0.46 0" color="#2a2c31" round="0.07"/>
@@ -1056,7 +1096,7 @@ note: A delivery van, 2.2 high and 4.4 long, driving towards +x. wheel is wheel 
 = truck | lorry semi freight cargo haulage transport logistics
 colors: #2f6fd0 #f2efe8
 joints: wheel=0
-note: A box truck, 2.75 high and 6.2 long, driving towards +x. wheel is wheel roll in degrees. Colours: cab and stripe, cargo box.
+note: A box truck, 2.75 high and 6.2 long, driving towards +x. wheel is wheel roll in degrees. The cargo box has a round sign with an arrow on both sides. Colours: cab, stripe and sign, cargo box.
 <group id="cab">
 <mesh shape="cut" size="1.8 1.98 1.76" pos="2.2 0.62 0" color="$a" d="M0 198 L52 198 A56 56 0 0 1 160 198 L170 198 Q180 198 180 180 L180 105 Q178 85 172 65 L154 18 Q146 0 120 0 L15 0 Q0 0 0 15 L0 180 Q0 198 0 198 Z" shine="0.75"/>
 <mesh shape="cut" size="1.7 1.88 1.86" pos="2.2 0.67 0" color="$a" d="M0 188 L47 188 A56 56 0 0 1 155 188 L160 188 Q170 188 170 175 L170 100 Q168 80 162 60 L144 18 Q136 0 115 0 L15 0 Q0 0 0 10 L0 175 Q0 188 0 188 Z" shine="0.75"/>
@@ -1070,6 +1110,14 @@ note: A box truck, 2.75 high and 6.2 long, driving towards +x. wheel is wheel ro
 <mesh shape="box" size="4.1 1.95 1.9" pos="-0.9 1.75 0" color="$b" round="0.09" shine="0.45"/>
 <mesh shape="box" size="4.14 0.12 1.94" pos="-0.9 0.83 0" color="#8f959e" round="0.04" metal="0.6" shine="0.6"/>
 <mesh shape="box" size="3.3 0.26 1.93" pos="-0.9 1.62 0" color="$a" round="0.01" shine="0.6"/>
+<mesh shape="box" size="0.022 1.66 1.912" pos="-2.2 1.77 0" color="#a9a79f"/>
+<mesh shape="box" size="0.022 1.66 1.912" pos="-0.05 1.77 0" color="#a9a79f"/>
+<mesh shape="cylinder" size="1.1 1.95 1.1" pos="-1.12 1.75 0" turn="90 0 0" color="$b" shine="0.5"/>
+<mesh shape="cylinder" size="0.96 1.962 0.96" pos="-1.12 1.75 0" turn="90 0 0" color="$a" shine="0.6"/>
+<mesh shape="cut" d="M0 34 H52 V8 L100 50 L52 92 V66 H0 Z" size="0.62 0.52 1.976" pos="-1.12 1.49 0" color="$b" shine="0.5"/>
+<mesh shape="box" size="0.012 1.66 0.024" pos="-2.952 1.78 0" color="#6d727a"/>
+<mesh shape="box" size="0.03 1.5 0.035" pos="-2.96 1.78 -0.16" color="#8f959e" metal="0.6" shine="0.6"/>
+<mesh shape="box" size="0.03 1.5 0.035" pos="-2.96 1.78 0.16" color="#8f959e" metal="0.6" shine="0.6"/>
 </group>
 <mesh shape="box" size="1.3 0.3 0.5" pos="0.2 0.55 0.55" color="#4a4f58" round="0.1" metal="0.5" shine="0.6"/>
 <mesh shape="box" size="0.07 0.13 0.26" pos="3.165 0.62 -0.65" color="#fff6da" round="0.03" shine="0.9" glow/>
@@ -3084,35 +3132,35 @@ note: A rounded backpack with a front pocket, zips, side pockets, a top loop and
 colors: #e0493f #f4f1ea #24272f
 note: A running shoe in side view, toe towards +x, with a cushioned sole, padded collar and tied laces, 1.05 high and 1.9 long. Colours: upper, sole and laces and stripes, heel and collar and outsole.
 <group id="upper">
-<mesh shape="sphere" size="0.28 0.791 0.363" pos="-0.74 0.339 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.815 0.381" pos="-0.699 0.345 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.826 0.39" pos="-0.659 0.347 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.831 0.393" pos="-0.618 0.348 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.83 0.392" pos="-0.578 0.348 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.826 0.388" pos="-0.537 0.347 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.821 0.384" pos="-0.497 0.346 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.819 0.38" pos="-0.456 0.345 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.821 0.378" pos="-0.416 0.346 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.825 0.375" pos="-0.375 0.347 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.83 0.373" pos="-0.335 0.348 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.835 0.371" pos="-0.294 0.349 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.84 0.37" pos="-0.254 0.35 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.845 0.37" pos="-0.213 0.351 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.853 0.372" pos="-0.172 0.353 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.86 0.373" pos="-0.132 0.354 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.861 0.376" pos="-0.091 0.355 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.854 0.38" pos="-0.051 0.353 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.837 0.385" pos="-0.01 0.349 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.811 0.39" pos="0.03 0.344 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.779 0.397" pos="0.071 0.337 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.746 0.404" pos="0.111 0.33 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.713 0.41" pos="0.152 0.323 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.679 0.417" pos="0.192 0.315 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.642 0.425" pos="0.233 0.308 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.605 0.433" pos="0.274 0.3 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.569 0.44" pos="0.314 0.292 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.535 0.444" pos="0.355 0.285 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
-<mesh shape="sphere" size="0.34 0.504 0.448" pos="0.395 0.278 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.28 0.705 0.363" pos="-0.74 0.3823 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.722 0.381" pos="-0.699 0.3912 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.73 0.39" pos="-0.659 0.395 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.733 0.393" pos="-0.618 0.3967 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.733 0.392" pos="-0.578 0.3965 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.73 0.388" pos="-0.537 0.395 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.726 0.384" pos="-0.497 0.3932 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.724 0.38" pos="-0.456 0.3922 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.726 0.378" pos="-0.416 0.3932 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.729 0.375" pos="-0.375 0.3947 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.733 0.373" pos="-0.335 0.3965 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.736 0.371" pos="-0.294 0.3982 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.74 0.37" pos="-0.254 0.4 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.743 0.37" pos="-0.213 0.4017 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.749 0.372" pos="-0.172 0.4047 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.754 0.373" pos="-0.132 0.407 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.755 0.376" pos="-0.091 0.4078 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.75 0.38" pos="-0.051 0.405 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.737 0.385" pos="-0.01 0.3987 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.72 0.39" pos="0.03 0.3898 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.697 0.397" pos="0.071 0.3783 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.673 0.404" pos="0.111 0.3665 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.649 0.41" pos="0.152 0.3548 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.625 0.417" pos="0.192 0.3423 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.599 0.425" pos="0.233 0.3295 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.573 0.433" pos="0.274 0.3163 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.546 0.44" pos="0.314 0.3033 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.522 0.444" pos="0.355 0.2913 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
+<mesh shape="sphere" size="0.34 0.5 0.448" pos="0.395 0.28 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
 <mesh shape="sphere" size="0.34 0.475 0.452" pos="0.436 0.272 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
 <mesh shape="sphere" size="0.34 0.447 0.454" pos="0.476 0.266 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
 <mesh shape="sphere" size="0.34 0.42 0.453" pos="0.517 0.26 0" color="$a" detail="24" shine="0.2" surface="fabric"/>
@@ -3748,13 +3796,19 @@ note: A round robot vacuum, 0.86 wide and 0.26 high, driving towards the viewer 
 = robot-dock | charging dock station robot vacuum home base charger
 colors: #fbfbf9 #2a2d33 #ff8a3d
 joints: light=1
-note: The charging station of robot-vacuum, 0.62 wide, 0.72 high and 0.75 deep, open to the viewer (+z). Put it against a wall, never on the robot's path; the parked robot stands at its pos plus 0 0.02 0.3. light 0 to 1 is the lamp. Colours: body, ramp, light.
+note: The charging station of robot-vacuum, 0.62 wide, 0.72 high and 0.75 deep, open to the viewer (+z). Put it against a wall, never on the robot's path; the parked robot stands at its pos plus 0 0.02 0.3. light 0 to 1 is the lamp; a charging sign and air slots are on the front. Colours: body, ramp, light.
 <mesh shape="box" size="0.62 0.7 0.24" pos="0 0.36 -0.26" color="$a" round="0.08" shine="0.6"/>
 <mesh shape="box" size="0.44 0.2 0.02" pos="0 0.14 -0.135" color="$b" round="0.01" shine="0.5"/>
 <mesh shape="box" size="0.6 0.025 0.62" pos="0 0.0125 0.12" color="$b" round="0.01" shine="0.4"/>
 <mesh shape="box" size="0.05 0.012 0.14" pos="-0.1 0.026 -0.02" color="#d9a441" metal="1" shine="0.8"/>
 <mesh shape="box" size="0.05 0.012 0.14" pos="0.1 0.026 -0.02" color="#d9a441" metal="1" shine="0.8"/>
 <mesh shape="box" size="0.24 0.028 0.02" pos="0 0.52 -0.138" color="$c" round="0.008" glow="1" opacity="{@light}"/>
+<mesh shape="cut" d="M60 0 L0 58 H42 L30 100 L100 38 H56 Z" size="0.075 0.1 0.012" pos="0 0.555 -0.138" color="$b" shine="0.5"/>
+<mesh shape="box" size="0.44 0.007 0.006" pos="0 0.45 -0.139" color="#b9bdbd"/>
+<mesh shape="box" size="0.28 0.014 0.008" pos="0 0.3 -0.138" round="0.003" color="$b" shine="0.3"/>
+<mesh shape="box" size="0.28 0.014 0.008" pos="0 0.335 -0.138" round="0.003" color="$b" shine="0.3"/>
+<mesh shape="box" size="0.28 0.014 0.008" pos="0 0.37 -0.138" round="0.003" color="$b" shine="0.3"/>
+<mesh shape="box" size="0.28 0.014 0.008" pos="0 0.405 -0.138" round="0.003" color="$b" shine="0.3"/>
 <light pos="0 0.52 0.08" color="$c" power="{0.7*@light}" reach="1.4"/>
 = telescope | telescope stars astronomy observatory space night sky planet brass
 colors: #d9a441 #6b3f26 #1f1c22
