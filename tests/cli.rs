@@ -11044,3 +11044,41 @@ fn semicolon_csv_is_understood() {
     assert!(sfacts.contains("3,80"), "{sfacts}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn text_transform_capitalize_works() {
+    let d = temp("cap");
+    let f = d.join("a.html");
+    std::fs::write(
+        &f,
+        r#"<film width="1080" height="1080" fps="30"><scene duration="1s"><p style="font-size:60px;text-transform:capitalize">hello there</p><p style="font-size:60px;text-transform:capitalize">don't he<b>llo</b></p><p style="font-size:60px;text-transform:capitalize">the iPhone</p><div style="font-size:60px;text-transform:capitalize">side text <span>ok</span></div></scene></film>"#,
+    )
+    .unwrap();
+    let (code, out) = run(&["check", f.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}");
+    let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "0.5"]);
+    assert_eq!(code, 0, "{facts}");
+    assert!(facts.contains("Hello There"), "{facts}");
+    assert!(facts.contains("Don't Hello"), "{facts}");
+    assert!(facts.contains("The IPhone"), "{facts}");
+    assert!(facts.contains("Side Text Ok"), "{facts}");
+    let p = d.join("punct.html");
+    std::fs::write(
+        &p,
+        r#"<film width="1080" height="1080" fps="30"><scene duration="1s"><p style="font-size:60px;text-transform:capitalize">&quot;hello there&quot; (free)</p></scene></film>"#,
+    )
+    .unwrap();
+    let (code, pfacts) = run(&["facts", p.to_str().unwrap(), "--at", "0.5"]);
+    assert_eq!(code, 0, "{pfacts}");
+    assert!(pfacts.contains("\"Hello There\" (Free)"), "{pfacts}");
+
+    let bad = d.join("bad.html");
+    std::fs::write(
+        &bad,
+        r#"<film width="1080" height="1080" fps="30"><scene duration="1s"><p style="font-size:60px;text-transform:small-caps">hi</p></scene></film>"#,
+    )
+    .unwrap();
+    let (_, err) = run(&["check", bad.to_str().unwrap()]);
+    assert!(err.contains("text-transform: small-caps is not supported") && !err.contains("text-transform: text-transform:"), "{err}");
+    let _ = std::fs::remove_dir_all(d);
+}

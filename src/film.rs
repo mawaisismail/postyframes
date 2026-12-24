@@ -2317,9 +2317,11 @@ impl Loader<'_> {
                             continue;
                         }
                         let at = d.text.len();
+                        let start_of_word = capitalize_next(&d.text);
                         match case {
                             1 => d.text.extend(ch.to_uppercase()),
                             2 => d.text.extend(ch.to_lowercase()),
+                            3 if start_of_word => d.text.extend(ch.to_uppercase()),
                             _ => d.text.push(ch),
                         }
                         match d.runs.last_mut() {
@@ -2595,6 +2597,17 @@ impl Loader<'_> {
         let text = match style.case {
             1 => words.to_uppercase(),
             2 => words.to_lowercase(),
+            3 => {
+                let mut out = String::with_capacity(words.len());
+                for ch in words.chars() {
+                    if capitalize_next(&out) {
+                        out.extend(ch.to_uppercase());
+                    } else {
+                        out.push(ch);
+                    }
+                }
+                out
+            }
             _ => words.to_string(),
         };
         let mut parents = self.nodes[me].parents.clone();
@@ -3734,6 +3747,13 @@ pub fn inner(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
 }
 
 const NO_SCENE: &str = "the film has no <scene>";
+
+fn capitalize_next(prior: &str) -> bool {
+    prior
+        .rsplit(char::is_whitespace)
+        .next()
+        .is_none_or(|word| !word.chars().any(char::is_alphanumeric))
+}
 
 impl Film {
     fn none() -> Film {
