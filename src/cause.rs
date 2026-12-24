@@ -445,7 +445,7 @@ impl Page<'_> {
     }
 }
 
-fn write(src: &str, items: &[Item], vals: &[f64]) -> String {
+fn write(src: &str, tags: &[Tag], items: &[Item], vals: &[f64]) -> String {
     let mut order: Vec<usize> = (0..items.len()).filter(|i| items[*i].named.is_none()).collect();
     order.sort_by_key(|i| items[*i].spot.0);
     let mut out = String::with_capacity(src.len());
@@ -454,6 +454,10 @@ fn write(src: &str, items: &[Item], vals: &[f64]) -> String {
         let (a, b) = items[i].spot;
         out += &src[at..a];
         out += &format!("{:.5}s", vals[i].max(0.0));
+        if items[i].key == "at" && tags[items[i].tag].name == "sound" {
+            let q = &src[b..b + 1];
+            out += &format!("{q} data-pf-at={q}{}", items[i].words);
+        }
         at = b;
     }
     out += &src[at..];
@@ -581,7 +585,7 @@ pub fn solve(first: &str, build: &mut dyn FnMut(&str) -> Built) -> Built {
     }
     let mut try_with = |vals: &[f64]| -> Built {
         let was = DRAFT.replace(true);
-        let made = build(&write(&src, &items, vals));
+        let made = build(&write(&src, &tags, &items, vals));
         DRAFT.set(was);
         made
     };
@@ -668,10 +672,11 @@ pub fn solve(first: &str, build: &mut dyn FnMut(&str) -> Built) -> Built {
             }
         }
     }
-    let (mut film, mut bad) = build(&write(&src, &items, &vals))?;
+    let (mut film, mut bad) = build(&write(&src, &tags, &items, &vals))?;
     if problems.is_empty() {
         let still = |i: &Item| !matches!(i.want.what, What::Leaves | What::Starts) || track::find(&film, &i.want.id, i.scene.unwrap_or(0)).is_some_and(|w| !w.solid());
-        KNOWN.with_borrow_mut(|k| if let Some(k) = k { *k = (mark, vals.clone(), items.iter().all(still)) });
+        let all = items.iter().all(still);
+        KNOWN.with_borrow_mut(|k| if let Some(k) = k { *k = (mark, vals.clone(), all) });
         for i in 0..n {
             let it = &items[i];
             let scene = it.scene.and_then(|k| film.scenes.get(k));

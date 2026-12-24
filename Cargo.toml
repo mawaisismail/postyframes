@@ -1,6 +1,6 @@
 [package]
 name = "postyframes"
-version = "0.9.28"
+version = "0.9.29"
 edition = "2024"
 description = "A video engine that AI agents can question. Web style code in, film facts and video out. By Inposty."
 license = "Apache-2.0"
@@ -43,6 +43,16 @@ rquickjs = { version = "0.15.0", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))'.dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "vulkan", "dx12"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "metal"], optional = true }
+
+[features]
+default = ["shared"]
+shared = ["dep:wgpu"]
 
 [profile.release]
 lto = true

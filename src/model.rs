@@ -272,7 +272,7 @@ fn texture(img: &gltf::image::Data, kept: &mut Raw, tint: [f32; 4], holes: bool)
     Some(Arc::new(Tex { w: img.width, h: img.height, px, a }))
 }
 
-pub fn load(dir: &Path, src: &str, play: Option<&str>) -> Result<(Mesh, Option<Rig>), String> {
+pub fn load(dir: &Path, src: &str, play: Option<&str>, own: bool) -> Result<(Mesh, Option<Rig>, f32), String> {
     let read = |e: gltf::Error| format!("the model \"{src}\" can't be read: {e}");
     let (doc, buffers, images) = if src.to_ascii_lowercase().ends_with(".gltf") && !cfg!(target_arch = "wasm32") {
         crate::film::took(src.to_string());
@@ -451,9 +451,11 @@ pub fn load(dir: &Path, src: &str, play: Option<&str>) -> Result<(Mesh, Option<R
     let (pos, nor) = rig.raw(0.0, &|t| t);
     let (lo, hi) = pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
     let big = (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f32::max).max(1e-6);
-    rig.fit = ([(lo[0] + hi[0]) / 2.0, lo[1], (lo[2] + hi[2]) / 2.0], 1.0 / big);
+    if !own {
+        rig.fit = ([(lo[0] + hi[0]) / 2.0, lo[1], (lo[2] + hi[2]) / 2.0], 1.0 / big);
+    }
     let (mid, k) = rig.fit;
     mesh.pos = pos.iter().map(|p| [(p[0] - mid[0]) * k, (p[1] - mid[1]) * k, (p[2] - mid[2]) * k]).collect();
     mesh.nor = nor;
-    Ok((mesh, moving.then_some(rig)))
+    Ok((mesh, moving.then_some(rig), big))
 }

@@ -10,6 +10,8 @@ type V3 = [f32; 3];
 
 #[path = "fall.rs"]
 mod fall;
+#[path = "grain.rs"]
+mod grain;
 #[path = "glass.rs"]
 mod glass;
 #[path = "wide.rs"]
@@ -185,6 +187,18 @@ impl Live {
     }
 }
 
+const BANDS: u32 = 16;
+
+fn over(v: f32) -> f32 {
+    if v < 0.0 { 1.0 / v.min(-1e-6) } else { 1.0 / v.max(1e-6) }
+}
+
+fn misty(a: &[u8]) -> bool {
+    let seen = a.iter().filter(|v| **v > 12).count();
+    let half = a.iter().filter(|v| (32..224).contains(*v)).count();
+    half * 5 > seen
+}
+
 fn painted(f: &crate::film::Film, t: f64) -> Tex {
     let shot = crate::draw::shot(f, t.clamp(0.0, (f.dur - 0.001).max(0.0)));
     let mut cv = crate::draw::Canvas::new(f);
@@ -218,6 +232,39 @@ pub struct Emit {
     gravity: f32,
     alpha: f32,
     seed: u32,
+    live: Option<Flow>,
+}
+
+struct Flow {
+    born: Vec<f32>,
+    vel: Vec<Num>,
+    spread: Num,
+    size: Num,
+}
+
+impl Flow {
+    fn read(rate: &Num, vel: Vec<Num>, spread: Num, size: Num, long: f64) -> (Flow, [f32; 6]) {
+        const STEP: f64 = 1.0 / 240.0;
+        let steps = (long.clamp(0.0, 3600.0) / STEP).ceil() as usize + 1;
+        let (mut born, mut sum, mut top) = (vec![0.0f32], 0.0f64, [0.0f32; 6]);
+        for i in 0..steps {
+            let t = (i as f64 + 0.5) * STEP;
+            let own = rate.at(t).clamp(0.0, 400.0) as f64 * STEP;
+            let from = sum;
+            sum += own;
+            for k in from.floor() as usize + 1..=sum.floor() as usize {
+                born.push((i as f64 * STEP + (k as f64 - from) / own * STEP) as f32);
+            }
+            if i % 8 == 0 {
+                let now = [vel[0].at(t), vel[1].at(t), vel[2].at(t), spread.at(t), size.at(t), (own / STEP) as f32];
+                top.iter_mut().zip(now).filter(|(a, b)| b.abs() > a.abs()).for_each(|(a, b)| *a = b);
+            }
+        }
+        if rate.at(0.0) <= 0.0 {
+            born.remove(0);
+        }
+        (Flow { born, vel, spread, size }, top)
+    }
 }
 
 fn rnd(i: u32, k: u32) -> f32 {
@@ -353,6 +400,7 @@ fn plank(q: V3, b: f32) -> (f32, f32, f32) {
     (1.0 - (1.0 - smooth(gap * 0.4, gap * 1.6, side.min(end))) * seen, tone, cell(row as i32, col as i32, 23) * 4.0)
 }
 
+#[derive(Clone)]
 struct Surface {
     skin: Skin,
     grain: f32,
@@ -671,6 +719,7 @@ struct Prop {
     name: String,
     named: bool,
     who: Vec<usize>,
+    own: Option<f32>,
 }
 
 struct Lamp {
@@ -793,7 +842,7 @@ struct ConeShadow {
 }
 
 impl ConeShadow {
-    fn new(tris: impl Iterator<Item = Lit>, at: V3, dir: V3, half: f32, reach: f32) -> Self {
+    fn new<'a>(tris: impl Iterator<Item = Face<'a>>, at: V3, dir: V3, half: f32, reach: f32) -> Self {
         let size = 720usize;
         let right = norm(cross(dir, if dir[1].abs() > 0.99 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
         let mut s = ConeShadow { blocks: Blocks { n: 0, ends: vec![] }, size, depth: vec![0.0; size * size], at, right, up: cross(right, dir), dir, k: size as f32 / 2.0 / (half * 1.03).tan() };
@@ -862,23 +911,31 @@ fn blurred(from: &[[f32; 3]], w: usize, h: usize, sigma: f32) -> Vec<[f32; 3]> {
     let r = ((12.0 * sigma * sigma / 3.0 + 1.0).sqrt() - 1.0) / 2.0;
     let (whole, part) = (r.floor() as isize, r.fract());
     let size = 1.0 + 2.0 * r;
-    let mut a = from.to_vec();
-    let mut b = a.clone();
-    for (count, len, step, next) in [(h, w, 1, w), (w, h, w, 1)] {
+    let smear = |mut a: Vec<[f32; 3]>, wide: usize, tall: usize| {
+        let mut b = vec![[0.0f32; 3]; a.len()];
+        let none = vec![[0.0f32; 3]; wide];
+        let mut sum = vec![[0.0f32; 3]; wide];
         for _ in 0..3 {
-            for line in 0..count {
-                let at = |i: isize| if i < 0 || i >= len as isize { [0.0; 3] } else { a[line * next + i as usize * step] };
-                let mut sum = (-whole..=whole).fold([0.0; 3], |s, i| add(s, at(i)));
-                for i in 0..len as isize {
-                    let ends = add(at(i - whole - 1), at(i + whole + 1));
-                    b[line * next + i as usize * step] = [0, 1, 2].map(|c| ((sum[c] + ends[c] * part) / size).max(0.0));
-                    sum = sub(add(sum, at(i + whole + 1)), at(i - whole));
+            let line = |i: isize| if i < 0 || i >= tall as isize { &none[..] } else { &a[i as usize * wide..(i as usize + 1) * wide] };
+            sum.fill([0.0; 3]);
+            (-whole..=whole).filter(|i| *i >= 0 && *i < tall as isize).for_each(|i| sum.iter_mut().zip(line(i)).for_each(|(s, v)| *s = add(*s, *v)));
+            for (i, to) in b.chunks_exact_mut(wide).enumerate() {
+                let i = i as isize;
+                let (before, after, gone) = (line(i - whole - 1), line(i + whole + 1), line(i - whole));
+                for ((((o, s), p), q), g) in to.iter_mut().zip(&mut sum).zip(before).zip(after).zip(gone) {
+                    for c in 0..3 {
+                        o[c] = ((s[c] + (p[c] + q[c]) * part) / size).max(0.0);
+                        s[c] = s[c] + q[c] - g[c];
+                    }
                 }
             }
             std::mem::swap(&mut a, &mut b);
         }
-    }
-    a
+        a
+    };
+    let turned = |a: &[[f32; 3]], w: usize, h: usize| -> Vec<[f32; 3]> { (0..w).flat_map(|x| (0..h).map(move |y| a[y * w + x])).collect() };
+    let across = smear(turned(from, w, h), h, w);
+    smear(turned(&across, h, w), w, h)
 }
 
 fn bloom(out: &mut [u8], kept: &[u8], halo: Vec<[f32; 3]>, [w, h, hw, hh]: [usize; 4], gain: f32) {
@@ -898,6 +955,7 @@ fn bloom(out: &mut [u8], kept: &[u8], halo: Vec<[f32; 3]>, [w, h, hw, hh]: [usiz
         let v = ((y as f32 + 0.5) / 8.0 - 0.5).clamp(0.0, hh as f32 - 1.0);
         let (y0, fy) = (v as usize, v.fract());
         let y1 = (y0 + 1).min(hh - 1);
+        let (high, deep) = (&light[y0 * hw..(y0 + 1) * hw], &light[y1 * hw..(y1 + 1) * hw]);
         let rows = [&loud[y0 * hw..(y0 + 1) * hw], &loud[y1 * hw..(y1 + 1) * hw]];
         let Some(from) = (0..hw).find(|i| rows[0][*i] || rows[1][*i]) else { continue };
         let to = (0..hw).rev().find(|i| rows[0][*i] || rows[1][*i]).unwrap_or(from);
@@ -905,9 +963,13 @@ fn bloom(out: &mut [u8], kept: &[u8], halo: Vec<[f32; 3]>, [w, h, hw, hh]: [usiz
             let u = ((x as f32 + 0.5) / 8.0 - 0.5).clamp(0.0, hw as f32 - 1.0);
             let (x0, fx) = (u as usize, u.fract());
             let x1 = (x0 + 1).min(hw - 1);
-            let (p, q, r, s) = (light[y0 * hw + x0], light[y0 * hw + x1], light[y1 * hw + x0], light[y1 * hw + x1]);
+            let (p, q, r, s) = (high[x0], high[x1], deep[x0], deep[x1]);
             let free = 1.0 - kept[y * w + x] as f32 / 255.0;
-            let g = [0, 1, 2].map(|c| ((p[c] * (1.0 - fx) + q[c] * fx) * (1.0 - fy) + (r[c] * (1.0 - fx) + s[c] * fx) * fy) * free);
+            let (gx, gy) = (1.0 - fx, 1.0 - fy);
+            let mut g = [0.0f32; 3];
+            for c in 0..3 {
+                g[c] = ((p[c] * gx + q[c] * fx) * gy + (r[c] * gx + s[c] * fx) * fy) * free;
+            }
             let top = g[0].max(g[1]).max(g[2]);
             if top < 0.0008 {
                 continue;
@@ -1068,7 +1130,7 @@ fn grow(lo: &mut V3, hi: &mut V3, points: &[V3; 3]) {
 }
 
 impl Nook {
-    fn new(id: u64, still: impl Iterator<Item = (Lit, f32)> + Clone, loose: impl Iterator<Item = (Lit, f32)> + Clone, color: impl Fn(&Lit) -> V3, cell: f32, focus: V3, floor: Option<f32>) -> Option<std::sync::Arc<Nook>> {
+    fn new<'a>(id: u64, still: impl Iterator<Item = (Face<'a>, f32)> + Clone, loose: impl Iterator<Item = (Face<'a>, f32)> + Clone, color: impl Fn(&Face) -> V3, cell: f32, focus: V3, floor: Option<f32>) -> Option<std::sync::Arc<Nook>> {
         let block = cell * 4.0;
         let most = [30i32, 18, 30];
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -1100,7 +1162,7 @@ impl Nook {
         Some(std::sync::Arc::new(own))
     }
 
-    fn fill(&mut self, tris: impl Iterator<Item = (Lit, f32)>, color: &impl Fn(&Lit) -> V3) {
+    fn fill<'a>(&mut self, tris: impl Iterator<Item = (Face<'a>, f32)>, color: &impl Fn(&Face) -> V3) {
         let Nook { cell, low, n, near, mid, .. } = self;
         let (cell, low, n) = (*cell, *low, *n);
         let m = n.map(|v| v / 2);
@@ -1118,8 +1180,9 @@ impl Nook {
                 for (dy, wy) in [(0, 1.0 - f[1]), (1, f[1])] {
                     let i = ((b[2] + dz) * n[1] + b[1] + dy) * n[0] + b[0];
                     let w = k * wz * wy;
-                    near[i] += w * (1.0 - f[0]);
-                    near[i + 1] += w * f[0];
+                    let two = &mut near[i..i + 2];
+                    two[0] += w * (1.0 - f[0]);
+                    two[1] += w * f[0];
                 }
             }
             let mid_at = |i: usize| ((p[i] - low[i]) * inv * 0.5 - 0.5).clamp(0.0, half[i] - 0.001);
@@ -1131,8 +1194,10 @@ impl Nook {
                 for (dy, wy) in [(0, 1.0 - f[1]), (1, f[1])] {
                     let i = ((b[2] + dz) * m[1] + b[1] + dy) * m[0] + b[0];
                     let w = k * 0.25 * wz * wy;
-                    (0..4).for_each(|c| mid[i][c] += v[c] * w * (1.0 - f[0]));
-                    (0..4).for_each(|c| mid[i + 1][c] += v[c] * w * f[0]);
+                    let two = &mut mid[i..i + 2];
+                    let vw = v.map(|v| v * w);
+                    two[0] = std::array::from_fn(|c| two[0][c] + vw[c] * (1.0 - f[0]));
+                    two[1] = std::array::from_fn(|c| two[1][c] + vw[c] * f[0]);
                 }
             }
         };
@@ -1330,6 +1395,8 @@ impl Sea {
 
 #[derive(Clone)]
 struct Group {
+    loud: Option<(String, String, String)>,
+    id: Option<String>,
     pos: Vec<Num>,
     turn: Vec<Num>,
     scale: Vec<Num>,
@@ -1341,8 +1408,103 @@ struct Group {
     ask: Option<crate::physics::Ask>,
 }
 
+#[derive(Clone, Copy)]
+enum Woven {
+    Rope(f32),
+    Chain(f32),
+    Sheet(usize),
+}
+
+struct Weave {
+    kind: Woven,
+    line: Vec<V3>,
+    long: f64,
+    spec: String,
+    mass: f64,
+    falls: Option<f64>,
+    scale: f64,
+    spun: Option<std::sync::Arc<crate::rules::Spun>>,
+}
+
+impl Weave {
+    fn at(&self, t: f64) -> Vec<V3> {
+        self.spun.as_ref().filter(|s| !s.frames.is_empty()).map_or_else(|| self.line.clone(), |s| s.at(t))
+    }
+
+    fn mesh(&self, line: &[V3]) -> Mesh {
+        match self.kind {
+            Woven::Rope(r) => tube(line, r, 10, false),
+            Woven::Chain(r) => chain(line, r),
+            Woven::Sheet(cols) => woven(line, cols),
+        }
+    }
+}
+
+fn chain(line: &[V3], r: f32) -> Mesh {
+    let (around, thick) = (14usize, 6usize);
+    let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], mats: vec![Mat::plain([0.8, 0.8, 0.8])], tri_mat: vec![] };
+    let mut side = [0.0; 3];
+    for (k, p) in line.windows(2).enumerate() {
+        let way = norm(sub(p[1], p[0]));
+        if k == 0 {
+            side = cross(way, if way[1].abs() > 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] });
+        }
+        side = norm(sub(side, mul(way, dot(side, way))));
+        let other = cross(way, side);
+        let wide = if k % 2 == 0 { side } else { other };
+        let deep = cross(way, wide);
+        let mid = mul(add(p[0], p[1]), 0.5);
+        let half = dot(sub(p[1], p[0]), sub(p[1], p[0])).sqrt() / 2.0;
+        let from = m.pos.len() as u32;
+        for i in 0..=around {
+            let (s, c) = (i as f32 / around as f32 * std::f32::consts::TAU).sin_cos();
+            let out = add(mul(way, c), mul(wide, s));
+            let at = add(mid, add(mul(way, c * (half + r * 0.4)), mul(wide, s * r * 2.1)));
+            for j in 0..=thick {
+                let (sj, cj) = (j as f32 / thick as f32 * std::f32::consts::TAU).sin_cos();
+                let n = add(mul(out, cj), mul(deep, sj));
+                m.pos.push(add(at, mul(n, r * 0.62)));
+                m.nor.push(n);
+                m.uv.push([i as f32 / around as f32, j as f32 / thick as f32]);
+            }
+        }
+        let w = thick as u32 + 1;
+        for i in 0..around as u32 {
+            for j in 0..thick as u32 {
+                let (a, b) = (from + i * w + j, from + (i + 1) * w + j);
+                m.tri.push([a, b, b + 1]);
+                m.tri.push([a, b + 1, a + 1]);
+            }
+        }
+    }
+    m.tri_mat = vec![0; m.tri.len()];
+    m
+}
+
+fn woven(line: &[V3], cols: usize) -> Mesh {
+    let rows = line.len() / cols;
+    let at = |r: usize, c: usize| line[r.min(rows - 1) * cols + c.min(cols - 1)];
+    let mut m = Mesh { pos: line.to_vec(), nor: vec![], uv: vec![], tri: vec![], mats: vec![Mat::plain([0.8, 0.8, 0.8])], tri_mat: vec![] };
+    for r in 0..rows {
+        for c in 0..cols {
+            let (x, y) = (sub(at(r, c + 1), at(r, c.saturating_sub(1))), sub(at(r.saturating_sub(1), c), at(r + 1, c)));
+            m.nor.push(norm(cross(x, y)));
+            m.uv.push([c as f32 / (cols - 1) as f32, r as f32 / (rows - 1) as f32]);
+            if r > 0 && c > 0 {
+                let i = (r * cols + c) as u32;
+                let (a, b) = (i - cols as u32 - 1, i - 1);
+                m.tri.push([a, b, i]);
+                m.tri.push([a, i, i - cols as u32]);
+            }
+        }
+    }
+    m.tri_mat = vec![0; m.tri.len()];
+    m
+}
+
 struct Thing {
     live: Option<Live>,
+    grain: Option<grain::Grain>,
     mesh: Mesh,
     outer: Option<Mesh>,
     size: Option<Vec<Num>>,
@@ -1364,6 +1526,7 @@ struct Thing {
     flat: bool,
     ground: bool,
     closed: bool,
+    block: u8,
     endless: bool,
     emit: Option<Emit>,
     show: Option<(f64, f64)>,
@@ -1377,13 +1540,28 @@ struct Thing {
     kind: &'static str,
     tone: String,
     bulky: String,
+    line: Option<String>,
     head: String,
     ask: Option<crate::physics::Ask>,
+    weave: Option<Weave>,
     letters: Option<usize>,
     lamps: (usize, usize),
     glass: Option<f32>,
     pool: u8,
     wet: f32,
+    air: f32,
+    night: bool,
+}
+
+fn veil(facing: f32, deep: f32) -> f32 {
+    let out = 1.0 + deep;
+    let off = (1.0 - facing * facing).max(0.0) * out * out;
+    if off >= 1.0 {
+        let k = (off.sqrt() - 1.0) / deep;
+        return grown(-3.5 * k) * smooth(1.0, 0.6, k);
+    }
+    let long = (out * out - off).sqrt() - (1.0 - off).sqrt();
+    power(long / (out * out - 1.0).sqrt(), 1.6)
 }
 
 struct Pond {
@@ -1401,6 +1579,8 @@ struct Under<'a> {
     skins: &'a [Option<Mat>],
     shadow: &'a Option<std::sync::Arc<ShadowMap>>,
     nook: &'a Option<std::sync::Arc<Nook>>,
+    far: Option<&'a std::sync::Mutex<Vec<f32>>>,
+    lamps: &'a [Bulb],
 }
 
 impl Pond {
@@ -1416,6 +1596,30 @@ impl Pond {
     }
 }
 
+fn seam(l: &Lit, k: [f32; 3], bevel: bool) -> f32 {
+    if bevel {
+        return if (0..3).any(|i| dot(l.n[i], l.n[(i + 1) % 3]) < 0.995) { 0.7 } else { 0.0 };
+    }
+    let near = [0, 1].map(|c| { let q = l.uv[0][c] * k[0] + l.uv[1][c] * k[1] + l.uv[2][c] * k[2]; q.min(1.0 - q) });
+    if near[0].min(near[1]) >= 0.06 {
+        return 0.0;
+    }
+    let mut size = [0.0f32; 2];
+    for i in 0..3 {
+        let j = (i + 1) % 3;
+        let d = [0, 1].map(|c| (l.uv[j][c] - l.uv[i][c]).abs());
+        let v = sub(l.p[j], l.p[i]);
+        let far = dot(v, v).sqrt();
+        if d[0] > 0.5 && d[1] < 0.5 {
+            size[0] = far;
+        }
+        if d[1] > 0.5 && d[0] < 0.5 {
+            size[1] = far;
+        }
+    }
+    1.0 - smooth(0.0, 0.06, (near[0] * size[0]).min(near[1] * size[1]) / size[0].min(size[1]).max(1e-6))
+}
+
 impl Thing {
     fn worn(&self, live: &Live, t: f64) -> Mat {
         let mut m = self.mesh.mats[0].clone();
@@ -1429,6 +1633,7 @@ impl Thing {
 }
 
 pub struct World {
+    reel: Option<grain::Reel>,
     things: Vec<Thing>,
     groups: Vec<Group>,
     lamps: Vec<Lamp>,
@@ -1458,11 +1663,18 @@ pub struct World {
     wide: f32,
     blur: f32,
     pub told: crate::physics::Told,
+    joins: Vec<carry::Join>,
+    carry: carry::Kept,
+    morphs: Vec<morph::Morph>,
+    coats: Vec<morph::Coat>,
+    heirs: Vec<(usize, usize)>,
     written: usize,
 }
 
 pub mod keep;
+pub mod carry;
 mod lens;
+pub mod morph;
 
 #[derive(Clone, Copy)]
 struct Air {
@@ -1478,6 +1690,7 @@ struct Air {
     spot: Option<f32>,
     dim: f32,
     soft: f32,
+    bare: f32,
 }
 
 const AIR: [&str; 8] = ["sun", "sunlight", "sky", "ground", "background", "haze", "spot", "stars"];
@@ -1537,11 +1750,12 @@ impl Air {
             },
             zenith,
             horizon,
-            stars: a("stars").map(|v| if v.trim().is_empty() { Ok(1.0) } else { v.parse::<f32>().map_err(|_| format!("stars=\"{v}\" is how many stars the sky has: 1 is a clear night, 3 is full of them, 0 is none")) }).transpose()?.unwrap_or(0.0).clamp(0.0, 6.0),
+            stars: got.iter().rev().find(|m| m.0 == "stars" || m.0 == "night" && zenith.is_some()).map(|m| m.1.as_str()).map(|v| if v.trim().is_empty() { Ok(1.0) } else { v.parse::<f32>().map_err(|_| format!("stars=\"{v}\" is how many stars the sky has: 1 is a clear night, 3 is full of them, 0 is none")) }).transpose()?.unwrap_or(0.0).clamp(0.0, 6.0),
             haze: a("haze").map(|v| v.parse::<f32>().map_err(|_| format!("haze=\"{v}\" is how far away things fade into the sky, in units, like haze=\"30\""))).transpose()?.map(|v| v.max(0.5)),
             spot,
             dim: if spot.is_some() { 1.0 } else { 0.0 },
-            soft: if zenith.is_some() { 0.05 } else { 0.1 },
+            soft: if zenith.is_some() || a("bare").is_some() { 0.05 } else { 0.1 },
+            bare: if a("bare").is_some() { 1.0 } else { 0.0 },
         })
     }
 
@@ -1562,6 +1776,7 @@ impl Air {
             spot: self.spot.zip(to.spot).map(|(a, b)| a + (b - a) * k).or(self.spot).or(to.spot),
             dim: self.dim + (to.dim - self.dim) * k,
             soft: self.soft + (to.soft - self.soft) * k,
+            bare: self.bare + (to.bare - self.bare) * k,
         }
     }
 
@@ -1624,6 +1839,53 @@ fn star(d: V3, many: f32, t: f64) -> f32 {
     smooth(wide * 1.6, wide * 0.4, away) * (0.3 + 0.7 * big) * blink * smooth(0.0, 0.18, d[1])
 }
 
+struct Lens {
+    fwd: V3,
+    right: V3,
+    up: V3,
+    f: f32,
+    dot: f32,
+}
+
+fn far_stars(d: V3, at: [f32; 2], many: f32, lens: &Lens) -> V3 {
+    let d = norm(d);
+    let axis = (0..3).max_by(|a, b| d[*a].abs().total_cmp(&d[*b].abs())).unwrap_or(2);
+    let far = d[axis].abs().max(1e-6);
+    let (u, v) = (d[(axis + 1) % 3] / far, d[(axis + 2) % 3] / far);
+    let side = axis as u32 * 2 + (d[axis] < 0.0) as u32;
+    let mut sum = [0.0; 3];
+    for (size, chance, layer) in [(0.024f32, 0.085f32, 0u32), (0.09, 0.05, 1)] {
+        let (i, j) = ((u / size).floor(), (v / size).floor());
+        let mut h = (i as i32 as u32).wrapping_mul(0x9E37_79B1) ^ (j as i32 as u32).wrapping_mul(0x85EB_CA77) ^ (side + layer * 6 + 7).wrapping_mul(0xC2B2_AE3D);
+        let mut next = || {
+            h ^= h >> 15;
+            h = h.wrapping_mul(0x2C1B_3C6D);
+            h ^= h >> 12;
+            h = h.wrapping_mul(0x297A_2D39);
+            h ^= h >> 15;
+            h as f32 / u32::MAX as f32
+        };
+        let (luck, x, y, big, warm) = (next(), (i + 0.12 + 0.76 * next()) * size, (j + 0.12 + 0.76 * next()) * size, next(), next());
+        let mut s = [0.0; 3];
+        s[axis] = if d[axis] < 0.0 { -1.0 } else { 1.0 };
+        s[(axis + 1) % 3] = x;
+        s[(axis + 2) % 3] = y;
+        let crowd = 1.0 + 1.1 * noise(mul(norm(s), 2.6));
+        let deep = dot(s, lens.fwd);
+        if luck > chance * many * crowd || deep <= 0.0 {
+            continue;
+        }
+        let k = lens.f / deep;
+        let away = ((dot(s, lens.right) * k - at[0]).powi(2) + (dot(s, lens.up) * k - at[1]).powi(2)).sqrt();
+        let (wide, light) = if layer == 0 { (0.0013 + 0.0006 * big, 0.05 + 0.3 * big * big * big) } else { (0.0019 + 0.0021 * big * big, 0.35 + 0.65 * big) };
+        let wide = wide.max(lens.dot);
+        let shown = smooth(wide * 1.5, wide * 0.3, away) * light;
+        let tint = [0.72 + 0.28 * (warm * 2.0).min(1.0), 0.84 + 0.12 * (1.0 - (warm * 2.0 - 1.0).abs()), 1.0 - 0.34 * (warm * 2.0 - 1.0).max(0.0)];
+        (0..3).for_each(|c| sum[c] += tint[c] * shown);
+    }
+    sum
+}
+
 fn mood(name: Option<&str>) -> Result<&'static [(&'static str, &'static str)], String> {
     Ok(match name.map(str::trim) {
         None => &[],
@@ -1631,8 +1893,9 @@ fn mood(name: Option<&str>) -> Result<&'static [(&'static str, &'static str)], S
         Some("golden") => &[("sun", "-2 0.75 1.2"), ("sunlight", "#ffc98a"), ("sky", "#c9cde0"), ("ground", "#6e4a33"), ("background", "sky #5f7fc4 #ffc08a"), ("haze", "55")],
         Some("studio") => &[("sun", "-1 2 1.6"), ("sunlight", "#fffaf2"), ("sky", "#f2ede6"), ("ground", "#2c2622"), ("background", "#0f0f12"), ("spot", "3")],
         Some("soft") => &[("sun", "-0.6 2.5 1.4"), ("sunlight", "#fffdf8"), ("sky", "#ffffff"), ("ground", "#d9d2c8"), ("background", "#f4f1ec")],
-        Some("night") => &[("sun", "1 1.4 1"), ("sunlight", "#9fb6ff"), ("sky", "#3a4a78"), ("ground", "#141824"), ("background", "sky #0d1630 #2b3a66"), ("haze", "45"), ("stars", "1")],
-        Some(v) => return Err(format!("light=\"{v}\" is not a light. Use day, golden, studio, soft or night (each sets sun, sky, ground, background and haze; any of those you also give wins)")),
+        Some("night") => &[("sun", "1 1.4 1"), ("sunlight", "#9fb6ff"), ("sky", "#3a4a78"), ("ground", "#141824"), ("background", "sky #0d1630 #2b3a66"), ("haze", "45"), ("night", "1")],
+        Some("space") => &[("sun", "-2 0.5 0.7"), ("sunlight", "#fff6ea"), ("sky", "#0b0f1c"), ("ground", "#05070d"), ("background", "#02030a"), ("stars", "3"), ("bare", "1")],
+        Some(v) => return Err(format!("light=\"{v}\" is not a light. Use day, golden, studio, soft, night or space (each sets sun, sky, ground, background and haze; any of those you also give wins)")),
     })
 }
 
@@ -1661,7 +1924,8 @@ fn gather<'a>(e: scraper::ElementRef<'a>, inside: &[usize], groups: &mut Vec<Gro
             continue;
         }
         let get = |k: &str, d: &str, want: usize, f: f32| nums(c.value().attr(k).unwrap_or(d), want, f).map_err(|m| format!("<group> {k}: {m}"));
-        groups.push(Group { pos: get("pos", "0 0 0", 3, 0.0)?, turn: get("turn", "0 0 0", 3, 0.0)?, scale: get("scale", "1", 3, 1.0)?, fade: get("opacity", "1", 1, 1.0)?.remove(0), show: shown(c), float: c.value().attr("float").is_some(), scenery: c.value().attr("scenery").is_some(), far: c.value().attr("shadow") == Some("off"), ask: fall::ask(c)? });
+        let loud = c.value().attr("sound").filter(|_| crate::physics::WORDS.iter().all(|k| c.value().attr(k).is_none())).map(|v| (crate::sound::both(v, c.value().attr("volume")).0, crate::cues::hint(&|k| c.value().attr(k).map(str::to_string)), c.value().attr("id").map_or("<group>".into(), |i| format!("#{i}"))));
+        groups.push(Group { loud, id: c.value().attr("id").map(str::to_string), pos: get("pos", "0 0 0", 3, 0.0)?, turn: get("turn", "0 0 0", 3, 0.0)?, scale: get("scale", "1", 3, 1.0)?, fade: get("opacity", "1", 1, 1.0)?.remove(0), show: shown(c), float: c.value().attr("float").is_some(), scenery: c.value().attr("scenery").is_some(), far: c.value().attr("shadow") == Some("off"), ask: fall::ask(c)? });
         let mut chain = vec![groups.len() - 1];
         chain.extend_from_slice(inside);
         gather(c, &chain, groups, out)?;
@@ -1752,6 +2016,10 @@ fn pipe(path: &str, r: f32, n: usize, sharp: bool) -> Result<Mesh, String> {
         }
     }
     line.push(stops[last]);
+    Ok(tube(&line, r, n, closed))
+}
+
+fn tube(line: &[V3], r: f32, n: usize, closed: bool) -> Mesh {
     let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], mats: vec![Mat::plain([0.8, 0.8, 0.8])], tri_mat: vec![] };
     let count = line.len();
     let way = |i: usize| -> V3 {
@@ -1794,7 +2062,7 @@ fn pipe(path: &str, r: f32, n: usize, sharp: bool) -> Result<Mesh, String> {
         }
     }
     m.tri_mat = vec![0; m.tri.len()];
-    Ok(m)
+    m
 }
 
 fn leaf(size: [f32; 3], bend: f32) -> Mesh {
@@ -1829,15 +2097,22 @@ fn leaf(size: [f32; 3], bend: f32) -> Mesh {
     m
 }
 
-fn cut(d: &str, size: [f32; 3]) -> Result<Mesh, String> {
+fn cut(d: &str, size: [f32; 3], round: f32) -> Result<Mesh, String> {
     use vello_cpu::kurbo::{Affine, BezPath, Shape};
     let path = BezPath::from_svg(d).map_err(|_| "d is an outline like in an SVG path, like d=\"M0 0 H60 L80 30 V60 H0 Z\"".to_string())?;
     let b = path.bounding_box();
     if b.width() < 1e-6 || b.height() < 1e-6 {
         return Err("d is an outline like in an SVG path, like d=\"M0 0 H60 L80 30 V60 H0 Z\"".into());
     }
+    if round > 0.0 {
+        let shape = Affine::scale_non_uniform(200.0 / b.width(), 200.0 / b.height() * (size[1] / size[0]) as f64) * path;
+        let mut m = extrude(&shape, size[0] / 2.0, size[2], &shape, round)?;
+        m.mats.truncate(1);
+        m.tri_mat.fill(0);
+        return Ok(m);
+    }
     let shape = Affine::scale_non_uniform(200.0 / b.width(), 200.0 / b.height()) * path;
-    let mut m = extrude(&shape, 1.0, size[2], &shape)?;
+    let mut m = extrude(&shape, 1.0, size[2], &shape, 0.0)?;
     for (p, n) in m.pos.iter_mut().zip(&mut m.nor) {
         *p = [p[0] * size[0] / 2.0, p[1] * size[1] / 2.0, p[2]];
         *n = norm([n[0] * size[1], n[1] * size[0], n[2] * size[0].max(size[1])]);
@@ -1867,11 +2142,11 @@ fn pressed(d: &str, size: [f32; 3], deep: f32) -> Result<Mesh, String> {
         plate.extend(if p.area().signum() == way { p.reverse_subpaths() } else { p.clone() });
     }
     let deep = deep.clamp(0.0, size[1] * 0.95);
-    let mut out = extrude(&plate, 1.0, size[1], &plate)?;
+    let mut out = extrude(&plate, 1.0, size[1], &plate, 0.0)?;
     out.tri_mat.fill(0);
     for p in &holes {
         let at = p.bounding_box().center();
-        let mut m = extrude(p, 1.0, size[1] - deep, p)?;
+        let mut m = extrude(p, 1.0, size[1] - deep, p, 0.0)?;
         let low = -p.bounding_box().max_y() / 100.0 + 1.0;
         let from = out.pos.len() as u32;
         out.pos.extend(m.pos.iter().map(|v| [v[0] + at.x as f32 / 100.0, v[1] + low as f32, v[2] - deep / 2.0]));
@@ -2121,6 +2396,26 @@ fn shape(kind: &str, size: [f32; 3], n: usize, tube: f32, round: f32, arc: f32) 
             let q = [c[0] * b.cos(), b.sin(), c[2] * b.cos()];
             ([c[0] * big + q[0] * small, q[1] * small, c[2] * big + q[2] * small], q)
         }),
+        "disc" => {
+            for up in [1.0f32, -1.0] {
+                let b = m.pos.len() as u32;
+                for j in 0..=n {
+                    let a = j as f32 / n as f32 * tau;
+                    for i in 0..=BANDS {
+                        let u = i as f32 / BANDS as f32;
+                        let k = tube + (1.0 - tube) * u;
+                        m.pos.push([-a.sin() * w * k, 0.0, -a.cos() * d * k]);
+                        m.nor.push([0.0, up, 0.0]);
+                        m.uv.push([u, j as f32 / n as f32]);
+                    }
+                }
+                for (j, i) in (0..n as u32).flat_map(|j| (0..BANDS).map(move |i| (j, i))) {
+                    let a = b + j * (BANDS + 1) + i;
+                    let two = [[a, a + 1, a + BANDS + 2], [a, a + BANDS + 2, a + BANDS + 1]];
+                    m.tri.extend(if up > 0.0 { two } else { two.map(|[a, b, c]| [a, c, b]) });
+                }
+            }
+        }
         "cylinder" | "cone" => {
             let top = if kind == "cone" { 0.0 } else { 1.0 };
             let slope = (1.0 - top) * w / (2.0 * h);
@@ -2151,7 +2446,7 @@ fn shape(kind: &str, size: [f32; 3], n: usize, tube: f32, round: f32, arc: f32) 
             }
             caps = Some(side);
         }
-        _ => return Err(format!("shape=\"{kind}\" is not known. Use box, sphere, cylinder, capsule, cone, torus, wedge, pyramid, plane, lathe (with profile=), mountain, flag, sea, pipe (with path=), leaf, cut (with d=), grass, flowers, ferns, stones, leaves, fir, hills, woods, panes, curtain or sweep")),
+        _ => return Err(format!("shape=\"{kind}\" is not known. Use box, sphere, cylinder, capsule, cone, torus, disc (flat, inner=\"0.6\" makes it a ring), wedge, pyramid, plane, lathe (with profile=), mountain, flag, sea, pipe (with path=), leaf, cut (with d=), grass, flowers, ferns, stones, leaves, fir, hills, woods, panes, curtain or sweep")),
     }
     if kind == "torus" && arc < 360.0 {
         let small = w * tube;
@@ -2188,25 +2483,40 @@ fn cleared(v: &str) -> Option<keep::Auto> {
     if v == "words" { Some(keep::Auto::Any) } else { ["left", "top", "right", "bottom"].iter().position(|s| *s == v).map(keep::Auto::Side) }
 }
 
+fn line_of(e: scraper::ElementRef) -> Option<String> {
+    let up: Vec<scraper::ElementRef> = std::iter::once(e).chain(e.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).collect();
+    let moves = |a: &scraper::ElementRef| a.value().attrs().any(|(k, v)| v.contains('{') || ["falls", "lands", "push", "hang", "tips", "float"].contains(&k));
+    let own = up.iter().find(|a| a.value().attr("data-called").is_some()).or(up[1..].iter().rev().find(|a| a.value().attr("data-line").is_some() && moves(a))).unwrap_or(&up[0]);
+    let v = own.value();
+    let kind = v.attr("data-called").map(|n| format!("thing name=\"{n}\"")).unwrap_or_else(|| ["shape", "src"].iter().find_map(|k| v.attr(k).map(|x| format!("{} {k}=\"{x}\"", v.name()))).unwrap_or(v.name().to_string()));
+    v.attr("data-line").map(|n| format!("<{kind}> line {n}"))
+}
+
 fn named(e: scraper::ElementRef) -> &'static str {
     let tag = e.value().name();
     let kind = if tag == "mesh" { e.value().attr("shape").unwrap_or("box") } else { tag };
-    ["sphere", "cylinder", "capsule", "cone", "torus", "wedge", "pyramid", "plane", "lathe", "pipe", "leaf", "cut", "mountain", "flag", "sea", "text", "model", "flame", "particles"].into_iter().chain(crate::scenery::SHAPES).find(|k| *k == kind).unwrap_or("box")
+    ["sphere", "cylinder", "capsule", "cone", "torus", "disc", "wedge", "pyramid", "plane", "lathe", "pipe", "leaf", "cut", "mountain", "flag", "rope", "chain", "cloth", "sea", "text", "model", "flame", "particles"].into_iter().chain(crate::scenery::SHAPES).find(|k| *k == kind).unwrap_or("box")
 }
 
 pub type Lettered = (vello_cpu::kurbo::BezPath, Vec<(String, vello_cpu::kurbo::BezPath)>);
 
-pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lettered]) -> Result<World, String> {
+pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, (w, h, fps): (usize, usize, f64), texts: &[Lettered]) -> Result<World, String> {
+    let wide = w as f32 / h as f32;
     let mut made = built(e, dir, long, wide, texts)?;
+    made.reel = Some(grain::Reel { tall: h as f32, fps, long });
     let same = TRIED.with_borrow(|t| t.is_some()).then(|| {
         let mut text = format!("{long}|{wide}|");
-        for (k, part) in e.html().split("<shot").enumerate() {
+        for (k, part) in crate::tags::unlined(&e.html()).split("<shot").enumerate() {
             text += if k == 0 { part } else { part.split_once('>').map_or("", |p| p.1) };
         }
         crate::film::hash(text.as_bytes())
     });
     made.plan(same);
-    fall::settle(&mut made, e.value().attr("gravity"), long)?;
+    let kinds = crate::kinds::all(e)?;
+    crate::memo::beside(dir, || fall::settle(&mut made, e.value().attr("gravity"), long, &kinds))?;
+    for (from, to) in made.heirs.clone() {
+        made.things[to].inside = made.things[from].inside.clone();
+    }
     made.cell = made.grid(long);
     made.ready();
     Ok(made)
@@ -2256,11 +2566,13 @@ struct Rest {
     shots: Vec<(Vec<Vec<Vec<V3>>>, [f32; 4])>,
     groups: Vec<Group>,
     things: Vec<Vec<usize>>,
+    worn: Vec<(usize, f64, std::sync::Arc<crate::rules::Spun>)>,
     lamps: Vec<Vec<usize>>,
     keep: Option<keep::Keep>,
     said: Vec<keep::Said>,
     gone: Vec<usize>,
     cell: f32,
+    carry: carry::Kept,
 }
 
 impl Rest {
@@ -2269,11 +2581,13 @@ impl Rest {
             shots: w.shots.iter().map(|s| (s.sets.clone(), s.free)).collect(),
             groups: w.groups[w.written..].to_vec(),
             things: w.things.iter().map(|t| t.inside.clone()).collect(),
+            worn: w.things.iter().enumerate().filter_map(|(i, t)| t.weave.as_ref().and_then(|x| Some((i, x.scale, x.spun.clone()?)))).collect(),
             lamps: w.lamps.iter().map(|l| l.inside.clone()).collect(),
             keep: w.keep.clone(),
             said: w.said.clone(),
             gone: w.gone.clone(),
             cell: w.cell,
+            carry: w.carry.clone(),
         }
     }
 
@@ -2281,11 +2595,13 @@ impl Rest {
         if (w.shots.len(), w.things.len(), w.lamps.len()) != (self.shots.len(), self.things.len(), self.lamps.len()) {
             return None;
         }
+        self.worn.iter().for_each(|(i, scale, spun)| fall::wear(&mut w, *i, *scale, spun.clone()));
         w.shots.iter_mut().zip(&self.shots).for_each(|(s, x)| (s.sets, s.free) = x.clone());
         w.things.iter_mut().zip(&self.things).for_each(|(t, x)| t.inside.clone_from(x));
         w.lamps.iter_mut().zip(&self.lamps).for_each(|(l, x)| l.inside.clone_from(x));
         w.groups.extend(self.groups.iter().cloned());
         (w.keep, w.said, w.gone, w.cell) = (self.keep.clone(), self.said.clone(), self.gone.clone(), self.cell);
+        w.carry = self.carry.clone();
         w.ready();
         Some(w)
     }
@@ -2296,6 +2612,7 @@ struct Script {
     dir: std::path::PathBuf,
     long: f64,
     wide: f32,
+    reel: Option<grain::Reel>,
     texts: Vec<Lettered>,
     heard: Option<(f64, crate::formula::Heard)>,
 }
@@ -2307,7 +2624,7 @@ impl Script {
         let found = page.root_element().descendants().filter_map(scraper::ElementRef::wrap).find(|e| e.value().name() == "world");
         let made = found.and_then(|e| built(e, &self.dir, self.long, self.wide, &self.texts).ok());
         crate::formula::HEARD.set(None);
-        made
+        made.map(|w| World { reel: self.reel, ..w })
     }
 }
 
@@ -2315,6 +2632,7 @@ pub struct Lend {
     tag: u64,
     pub size: usize,
     pub glass: bool,
+    pub live: bool,
     pub aa: usize,
     script: std::sync::Arc<Script>,
     rest: Rest,
@@ -2323,21 +2641,21 @@ pub struct Lend {
 
 pub fn lend(world: World, tag: u64, html: &str, dir: &Path, long: f64, texts: Vec<Lettered>) -> std::sync::Arc<Lend> {
     let heard = crate::formula::HEARD.with_borrow(|h| h.clone()).filter(|_| ["loud", "bass", "mid", "high"].iter().any(|w| html.contains(w)));
-    let script = Script { html: html.to_string(), dir: dir.to_path_buf(), long, wide: world.wide, texts, heard };
+    let script = Script { html: html.to_string(), dir: dir.to_path_buf(), long, wide: world.wide, reel: world.reel, texts, heard };
     Lend::new(world, tag, std::sync::Arc::new(script))
 }
 
 impl Lend {
     fn new(world: World, tag: u64, script: std::sync::Arc<Script>) -> std::sync::Arc<Lend> {
         let (size, rest) = (world.weight(), Rest::of(&world));
-        let (glass, aa) = (world.things.iter().any(|th| th.glass.is_some() || th.live.is_some()), world.aa);
+        let (glass, live, aa) = (world.things.iter().any(|th| th.glass.is_some()), world.things.iter().any(|th| th.live.is_some()), world.aa);
         let world = std::sync::Arc::new(Some(world));
         let stays = cfg!(target_arch = "wasm32") || crate::film::GIVEN.with_borrow(|g| g.is_some());
         let held = stays.then(|| world.clone());
         if !stays {
             crate::room::keep(tag, || (world, size));
         }
-        std::sync::Arc::new(Lend { tag, size, glass, aa, script, rest, held })
+        std::sync::Arc::new(Lend { tag, size, glass, live, aa, script, rest, held })
     }
 
     fn again(&self) -> Option<World> {
@@ -2370,12 +2688,15 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
     let a = |k: &str| e.value().attr(k);
     let triple = |k: &str, d: &str| nums(a(k).unwrap_or(d), 3, 0.0).map_err(|m| format!("{k}: {m}"));
     let mut things = vec![];
+    let mut owns: Vec<(usize, f32)> = vec![];
     let (mut groups, mut parts) = (vec![], vec![]);
     gather(e, &[], &mut groups, &mut parts)?;
     let mut lamps = vec![];
     let mut aims = vec![];
     let mut turns = vec![];
+    let mut skins = vec![];
     let mut props: Vec<Prop> = vec![];
+    let mut joins: Vec<carry::Join> = vec![];
     let mut floor: Option<f32> = None;
     let mut shy = vec![];
     let mut said = 0usize;
@@ -2388,6 +2709,13 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
     for (c, inside, text, letter) in parts {
         if c.value().name() == "shot" {
             aims.push(c);
+            continue;
+        }
+        if c.value().name() == "moves" {
+            continue;
+        }
+        if matches!(c.value().name(), "morph" | "coat") {
+            skins.push(c);
             continue;
         }
         if c.value().name() == "mood" {
@@ -2407,7 +2735,9 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         let mut speed = Num::Still(1.0);
         let mut grows = None;
         let mut remake = None;
+        let mut grain = None;
         let mut curl = None;
+        let mut weave = None;
         let mut mesh = match tag {
             "mesh" => {
                 let given = g("size").unwrap_or("1");
@@ -2428,16 +2758,26 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
                     _ => return Err(format!("{place} size takes one to three numbers, like size=\"2 1 1\" (wide, high, deep)")),
                 };
                 let kind = g("shape").unwrap_or("box");
-                let detail = g("detail").and_then(|v| v.parse().ok()).unwrap_or(48usize).clamp(8, 256);
+                let detail = g("detail").and_then(|v| v.parse().ok()).unwrap_or(if kind == "disc" || g("air").is_some() { 128 } else { 48usize }).clamp(8, 256);
                 let tube = g("tube").map(|v| v.parse::<f32>().map_err(|_| format!("{place} tube=\"{v}\" is the tube's radius as a share of the ring's radius (half its size), from 0.01 to 0.5, like tube=\"0.08\""))).transpose()?.unwrap_or(0.3).clamp(0.01, 0.5);
+                let tube = if kind == "disc" { g("inner").map(|v| v.parse::<f32>().ok().filter(|v| (0.0..=0.99).contains(v)).ok_or_else(|| format!("{place} inner=\"{v}\" is how large the hole is, as a share of the disc, from 0 (no hole) to 0.99, like inner=\"0.6\""))).transpose()?.unwrap_or(0.0) } else { tube };
                 let round = g("round").map(|v| v.parse::<f32>().map_err(|_| format!("{place} round=\"{v}\" is how round a box's edges are in units, like round=\"0.08\""))).transpose()?.unwrap_or(0.0).max(0.0);
                 let arc = g("arc").map(|v| v.parse::<f32>().map_err(|_| format!("{place} arc=\"{v}\" is how much of a torus is there, in degrees, like arc=\"180\" for half a ring"))).transpose()?.unwrap_or(360.0).clamp(1.0, 360.0);
                 if grows.is_some() && (kind == "capsule" || (kind == "box" && round > 0.0)) {
                     remake = Some((kind.to_string(), detail, round));
                 }
+                if g("detail").is_none() && g("flat").is_none() {
+                    grain = grain::Grain::of(kind, size, detail, tube, arc);
+                }
                 match kind {
                     "lathe" => lathe(g("profile").unwrap_or(""), detail, size[0]).map_err(|x| format!("{place} {x}"))?,
                     "pipe" => pipe(g("path").unwrap_or(""), g("tube").and_then(|v| v.parse().ok()).unwrap_or(0.05), g("detail").map_or(14, |_| detail), g("sharp").is_some()).map_err(|x| format!("{place} {x}"))?,
+                    "rope" | "chain" | "cloth" => {
+                        let w = fall::weave(kind, size, &g).map_err(|x| format!("{place} {x}"))?;
+                        let made = w.mesh(&w.line);
+                        weave = Some(w);
+                        made
+                    }
                     "leaf" => {
                         let bend = nums(g("bend").unwrap_or("0.35"), 1, 0.0).map_err(|m| format!("{place} bend: {m}"))?.remove(0);
                         let made = leaf(size, bend.at(0.0));
@@ -2445,7 +2785,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
                         made
                     }
                     "pressed" => pressed(g("d").unwrap_or(""), size, g("deep").map_or(Ok(0.04), |v| v.parse::<f32>().map_err(|_| format!("{place} deep=\"{v}\" is how far the shapes are pressed in, in units, like deep=\"0.04\"")))?).map_err(|x| format!("{place} {x}"))?,
-                    "cut" => cut(g("d").unwrap_or(""), size).map_err(|x| format!("{place} {x}"))?,
+                    "cut" => cut(g("d").unwrap_or(""), size, round).map_err(|x| format!("{place} {x}"))?,
                     k if crate::scenery::SHAPES.contains(&k) => crate::scenery::shape(k, size, &g, &colour).map_err(|x| format!("{place} {x}"))?,
                     "mountain" => mountain(size, g("detail").map_or(110, |_| detail), g("seed").and_then(|v| v.parse().ok()).unwrap_or(1.0)),
                     _ => shape(kind, size, detail, tube, round, arc).map_err(|x| format!("{place} {x}"))?,
@@ -2462,7 +2802,15 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
                     return Err(format!("{place} src must be a local .glb or .gltf file"));
                 }
                 speed = nums(g("speed").unwrap_or("1"), 1, 1.0).map_err(|m| format!("{place} speed: {m}"))?.remove(0);
-                let (m, r) = crate::model::load(dir, src, g("play")).map_err(|m| format!("{place} {m}"))?;
+                let own = match g("fit").map(str::trim) {
+                    None => false,
+                    Some("none") => true,
+                    Some(v) => return Err(format!("{place} fit=\"{v}\": a model takes fit=\"none\", which keeps the size and the origin of its file. Without fit it is 1 unit large and stands on y 0; scale=\"2\" makes it larger")),
+                };
+                let (m, r, big) = crate::model::load(dir, src, g("play"), own).map_err(|m| format!("{place} {m}"))?;
+                if own {
+                    owns.push((things.len(), big));
+                }
                 rig = r;
                 m
             }
@@ -2471,10 +2819,20 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
                     return Err(format!("{place} split=\"{v}\": use split=\"letters\" or split=\"words\", so that each one falls by itself"));
                 }
                 let size = g("size").map(|v| v.parse::<f32>().map_err(|_| format!("{place} size=\"{v}\" is the letter size in units, like size=\"1\""))).transpose()?.unwrap_or(1.0);
+                let words = texts.get(text).ok_or(format!("{place} has no words"))?;
+                let size = match g("fit") {
+                    None => size,
+                    Some(v) => {
+                        use vello_cpu::kurbo::Shape;
+                        let room = v.trim().parse::<f64>().ok().filter(|v| *v > 0.0).ok_or(format!("{place} fit=\"{v}\" is the widest the words may be, in units, like fit=\"6\""))?;
+                        size.min((room * 100.0 / words.0.bounding_box().width().max(1e-6)) as f32)
+                    }
+                };
                 let depth = g("depth").map(|v| v.parse::<f32>().map_err(|_| format!("{place} depth=\"{v}\" is how thick the letters are, like depth=\"0.2\""))).transpose()?.unwrap_or(0.2 * size);
-                let (whole, each) = texts.get(text).ok_or(format!("{place} has no words"))?;
+                let round = g("round").map(|v| v.parse::<f32>().map_err(|_| format!("{place} round=\"{v}\" is how round the edges of the letters are in units, like round=\"0.02\""))).transpose()?.unwrap_or(0.0);
+                let (whole, each) = words;
                 let path = letter.map_or(whole, |k| &each[k].1);
-                let mut m = extrude(path, size, depth, whole).map_err(|x| format!("{place} {x}"))?;
+                let mut m = extrude(path, size, depth, whole, round).map_err(|x| format!("{place} {x}"))?;
                 if let Some(c) = g("edge") {
                     m.mats[1].color = colour(c).map_err(|x| format!("{place} edge: {x}"))?;
                 }
@@ -2503,12 +2861,14 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
             let c = g("ink").or(g("color").filter(|v| !v.contains('{'))).map(colour).transpose().map_err(|m| format!("{place} ink: {m}"))?;
             mesh.mats[1].color = c.unwrap_or(mesh.mats[1].color);
         }
+        let disc = g("shape") == Some("disc");
         let mut live = None;
         if let Some(k) = c.children().filter_map(scraper::ElementRef::wrap).find(|k| k.value().name() == "skin") {
             let num = |n: &str, d: u32| k.value().attr(n).and_then(|v| v.trim_end_matches("px").parse::<u32>().ok()).unwrap_or(d).clamp(16, 4096);
             let (sw, sh) = (num("width", 1024), num("height", 512));
+            let ground = if disc { r##" style="background:#0000""## } else { "" };
             let made = |long: f64| -> Result<crate::film::Film, String> {
-                let src = format!(r#"<film width="{sw}" height="{sh}" fps="30"><scene duration="{long}s">{}</scene></film>"#, k.inner_html());
+                let src = format!(r#"<film width="{sw}" height="{sh}" fps="30"{ground}><scene duration="{long}s">{}</scene></film>"#, k.inner_html());
                 let (f, probs) = crate::film::inner(&src, &dir.join("skin.html")).map_err(|m| format!("{place} <skin>: {m}"))?;
                 match probs.iter().find(|p| p.error) {
                     Some(p) => Err(format!("{place} <skin>: {}", p.text)),
@@ -2522,7 +2882,9 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
             }
             if let Some(m) = mesh.mats.first_mut() {
                 m.texture = Some(std::sync::Arc::new(tex));
-                if m.texture.as_ref().is_some_and(|t| t.a.is_some()) && m.cut.is_none() && !m.blend {
+                if m.texture.as_ref().is_some_and(|t| t.a.is_some()) && disc {
+                    m.blend = true;
+                } else if m.texture.as_ref().is_some_and(|t| t.a.is_some()) && m.cut.is_none() && !m.blend {
                     m.cut = Some(0.5);
                 }
             }
@@ -2532,14 +2894,16 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
                 return Err(format!("{place} texture \"{file}\" is an SVG. Put it on with a skin: <skin width=\"1024\" height=\"512\"><img src=\"{file}\" style=\"width: 1024px; height: 512px; object-fit: contain\"></skin>"));
             }
             let bytes = crate::film::fetch(dir, file).map_err(|m| format!("{place} texture: {m}"))?;
-            let img = image::load_from_memory(&bytes).map_err(|e| format!("{place} texture \"{file}\" can't be read: {e}"))?.to_rgba8();
+            let img = crate::film::upright(&bytes).ok_or_else(|| format!("{place} texture {}", crate::film::unread(&bytes, file)))?.to_rgba8();
             let (w, h) = img.dimensions();
             let px = Ink::small(std::sync::Arc::new(levels(w, h, img.pixels().map(|p| [p[0], p[1], p[2]]).collect())), [1.0; 3]);
             let a = img.pixels().any(|p| p[3] < 255).then(|| img.pixels().map(|p| p[3]).collect());
             let cut = a.is_some();
             if let Some(m) = mesh.mats.first_mut() {
                 m.texture = Some(std::sync::Arc::new(Tex { w, h, px, a }));
-                if cut && m.cut.is_none() && !m.blend {
+                if cut && (disc || misty(m.texture.as_ref().and_then(|t| t.a.as_deref()).unwrap_or(&[]))) {
+                    m.blend = true;
+                } else if cut && m.cut.is_none() && !m.blend {
                     m.cut = Some(0.5);
                 }
             }
@@ -2567,17 +2931,24 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
             mesh.mats.iter_mut().for_each(|m| m.glow = true);
         }
         let emit = if tag == "particles" {
-            let v: Vec<f32> = g("speed").unwrap_or("0 1 0").split_whitespace().filter_map(|x| x.parse().ok()).collect();
-            let vel = match v[..] {
-                [a, b, c] => [a, b, c],
-                _ => return Err(format!("{place} speed is where the particles fly, in units a second, like speed=\"0 1.5 0\"")),
+            let speed = num3("speed", "0 1 0", 0.0)?;
+            let vel = [0, 1, 2].map(|c| speed[c].at(0.0));
+            let live = if ["rate", "speed", "spread", "size"].iter().any(|k| g(k).is_some_and(|v| v.contains('{'))) {
+                let num = |k: &str, d: &str| nums(g(k).unwrap_or(d), 1, 0.0).map(|mut v| v.remove(0)).map_err(|m| format!("{place} {k}: {m}"));
+                Some(Flow::read(&num("rate", "30")?, speed, num("spread", "0.3")?, num("size", "0.06")?, long))
+            } else {
+                None
             };
             let base = mesh.mats[0].clone();
             let alpha = base.alpha;
             let steps = if base.glow { 8 } else { 64 };
             mesh.mats = (1..=steps).map(|k| Mat { alpha: k as f32 / steps as f32, blend: k < steps || alpha < 1.0, ..base.clone() }).collect();
             mesh.tri_mat = vec![0; mesh.tri.len()];
-            Some(Emit { rate: one("rate", 30.0)?.clamp(0.1, 400.0), life: one("life", 1.5)?.clamp(0.05, 30.0), vel, spread: one("spread", 0.3)?.max(0.0), size: one("size", 0.06)?.max(0.001), grow: one("grow", 1.0)?.max(0.0), gravity: one("gravity", 0.0)?, alpha, seed: one("seed", 1.0)? as u32 })
+            let (life, grow, gravity, seed) = (one("life", 1.5)?.clamp(0.05, 30.0), one("grow", 1.0)?.max(0.0), one("gravity", 0.0)?, one("seed", 1.0)? as u32);
+            Some(match live {
+                Some((flow, [x, y, z, spread, size, rate])) => Emit { rate: rate.max(0.1), life, vel: [x, y, z], spread: spread.max(0.0), size: size.max(0.001), grow, gravity, alpha, seed, live: Some(flow) },
+                None => Emit { rate: one("rate", 30.0)?.clamp(0.1, 400.0), life, vel, spread: one("spread", 0.3)?.max(0.0), size: one("size", 0.06)?.max(0.001), grow, gravity, alpha, seed, live: None },
+            })
         } else {
             None
         };
@@ -2619,7 +2990,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
             };
             lamps.push(Lamp { pos, color: colour("#ff9d45")?, tint: None, power: nums(g("power").unwrap_or("1.6"), 1, 0.0).map_err(|m| format!("{place} power: {m}"))?.remove(0), reach: Num::Still(s * 14.0), inside: inside.clone(), show: shown(c), flame, grow: num3("scale", "1", 1.0)?.remove(1), cone: None });
         }
-        if tag == "mesh" && g("glow").is_some() && g("light") != Some("off") && lamps.len() < 8 {
+        if tag == "mesh" && g("glow").is_some() && g("light") != Some("off") && g("air").is_none() && g("night").is_none() && lamps.len() < 8 {
             let size: Vec<f32> = g("size").unwrap_or("1").split_whitespace().filter_map(|v| v.parse().ok()).collect();
             let (thin, wide) = (size.iter().copied().fold(f32::MAX, f32::min), size.iter().copied().fold(0.0f32, f32::max));
             if (0.08..=1.2).contains(&thin) && wide <= 1.6 {
@@ -2670,18 +3041,31 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         };
         let me = things.len();
         let scenery = inside.iter().any(|k: &usize| groups[*k].scenery);
-        let mirrored = scenery && inside.iter().any(|k: &usize| groups[*k].scale.iter().any(|v| matches!(v, Num::Still(v) if *v < 0.0)));
+        let mirrored = inside.iter().any(|k: &usize| groups[*k].scale.iter().enumerate().any(|(i, v)| (scenery || i == 1) && matches!(v, Num::Still(v) if *v < 0.0)));
         let far = inside.iter().any(|k: &usize| groups[*k].far);
-        let soft = g("soft").is_some() && !["falls", "lands", "push", "hang", "tips"].iter().any(|k| g(k).is_some());
-        if soft {
+        let soft = g("soft").is_some() && !["falls", "lands", "push", "hang", "tips", "moves"].iter().any(|k| g(k).is_some());
+        let air = one("air", 0.0)?;
+        if g("air").is_some() && !(0.005..=4.0).contains(&air) {
+            return Err(format!("{place} air=\"{}\" is how thick the glow round a ball is, as a share of the ball: 0.05 is a planet's air, 1 the glow of a sun", g("air").unwrap_or("")));
+        }
+        let night = g("night").is_some();
+        if soft || air > 0.0 || night {
             mesh.mats.iter_mut().for_each(|m| m.blend = true);
         }
         let sway = g("sway").map(|v| nums(v, 1, 0.0).map_err(|m| format!("{place} sway: {m}"))).transpose()?.map(|mut v| (v.remove(0), mesh.pos.iter().map(|p| p[1].abs()).fold(0.0, f32::max).max(1e-4)));
+        for x in std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).filter(|x| !scenery && x.value().attr("join").is_some()) {
+            let name = x.value().attr("join").unwrap_or("").trim().to_string();
+            let label = x.value().attr("id").map_or(format!("<{}>", x.value().name()), |i| format!("#{i}"));
+            match joins.iter_mut().find(|j| j.name == name && j.label == label) {
+                Some(j) => j.who.push(me),
+                None => joins.push(carry::Join { name, label, who: vec![me] }),
+            }
+        }
         for name in std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).filter_map(|x| x.value().attr("id")).filter(|_| !scenery) {
             let name = format!("#{name}");
             match props.iter_mut().find(|p| p.name == name) {
                 Some(p) => p.who.push(me),
-                None => props.push(Prop { name, named: true, who: vec![me] }),
+                None => props.push(Prop { name, named: true, who: vec![me], own: None }),
             }
         }
         if tag == "mesh" && g("shape") == Some("plane") {
@@ -2690,13 +3074,15 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         if scenery && floor.is_none() {
             floor = inside.iter().find(|k| groups[**k].scenery).map(|k| groups[*k].pos[1].at(0.0));
         }
-        let outer = (rig.is_none() && wave.is_none() && sea.is_none() && sway.is_none() && flame.is_none() && emit.is_none() && mesh.pos.len() > 60).then(|| {
+        let outer = (rig.is_none() && weave.is_none() && wave.is_none() && sea.is_none() && sway.is_none() && flame.is_none() && emit.is_none() && mesh.pos.len() > 60).then(|| {
             let keep = known_edge(&mesh.pos);
             let pick = |k: &u32| mesh.pos[*k as usize];
             Mesh { pos: keep.iter().map(pick).collect(), nor: vec![[0.0, 1.0, 0.0]; keep.len()], uv: vec![], tri: (0..keep.len() as u32).map(|i| [i, i, i]).collect(), mats: mesh.mats.iter().take(1).cloned().collect(), tri_mat: vec![] }
         });
+        let grain = grain.filter(|x| outer.is_some() && live.is_none() && x.same(&mesh));
         let closed = tag == "mesh" && g("arc").is_none() && matches!(g("shape"), Some("box" | "sphere" | "cylinder" | "capsule" | "cone" | "torus" | "wedge" | "pyramid"));
-        things.push(Thing { live, mesh, closed, outer, surface, remake, bend: curl, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea" | "sweep")), endless, emit, show: shown(c), leafy: mirrored || g("shape").is_some_and(crate::scenery::leafy), shadow: !far && g("shadow") != Some("off"), oneside: g("oneside").is_some(), soft, mirror: g("mirror").is_some(), coarse: scenery, sway, kind: named(c), tone: g("color").and_then(|v| v.split_whitespace().next()).map_or(String::new(), |v| format!(" {v}")), bulky: g("size").unwrap_or("").to_string(), head: c.value().attrs().fold(tag.to_string(), |s, (k, v)| format!("{s} {k}=\"{v}\"")), ask: fall::letter(fall::ask(c)?, c, letter.map(|k| (k, texts[text].1[k].0.as_str())))?, letters: letter.map(|_| 100_000 + text), lamps: (lit, lamps.len()), glass, pool, wet });
+        let block = if tag == "mesh" && g("shape") == Some("box") { 1 + g("round").and_then(|v| v.parse::<f32>().ok()).is_some_and(|v| v > 0.0) as u8 } else { 0 };
+        things.push(Thing { live, grain, mesh, closed, block, outer, surface, remake, bend: curl, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: num3("pos", "0 0 0", 0.0)?, turn: num3("turn", "0 0 0", 0.0)?, scale: num3("scale", "1", 1.0)?, shine, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea" | "sweep")), endless, emit, show: shown(c), leafy: mirrored || g("shape").is_some_and(crate::scenery::leafy), shadow: !far && g("shadow") != Some("off") && air <= 0.0 && !night, oneside: g("oneside").is_some() || air > 0.0 || disc, soft, mirror: g("mirror").is_some(), coarse: scenery, sway, kind: named(c), tone: g("color").and_then(|v| v.split_whitespace().next()).map_or(String::new(), |v| format!(" {v}")), bulky: g("size").unwrap_or("").to_string(), line: line_of(c), head: c.value().attrs().filter(|a| !["data-line", "data-called"].contains(&a.0)).fold(tag.to_string(), |s, (k, v)| format!("{s} {k}=\"{v}\"")), ask: if weave.is_some() { None } else { fall::letter(fall::ask(c)?, c, letter.map(|k| (k, texts[text].1[k].0.as_str())))? }, weave, letters: letter.map(|_| 100_000 + text), lamps: (lit, lamps.len()), glass, pool, wet, air, night });
         shy.push(std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).any(|x| x.value().attr("avoid").is_some()));
     }
     if things.is_empty() {
@@ -2707,9 +3093,10 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         let th: &Thing = &things[*k];
         if props.iter().filter(|p| !p.named).count() < 400 && th.emit.is_none() && th.flame.is_none() && !th.mesh.mats.iter().any(|m| m.glow || m.alpha < 0.5) {
             let near = props.iter().filter(|p| p.named && p.who.contains(k)).min_by_key(|p| p.who.len()).map(|p| p.name.clone());
-            props.push(Prop { name: near.unwrap_or(format!("object {}", k + 1)), named: false, who: vec![*k] });
+            props.push(Prop { name: near.or(th.line.clone()).unwrap_or(format!("object {}", k + 1)), named: false, who: vec![*k], own: None });
         }
     }
+    props.iter_mut().for_each(|p| p.own = owns.iter().find(|o| p.who.contains(&o.0)).map(|o| o.1));
     let mut shots: Vec<Shot> = vec![];
     for c in aims {
         let g = |k: &str| c.value().attr(k);
@@ -2772,7 +3159,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         let secs = |k: &str| m.value().attr(k).map(|v| v.trim().trim_end_matches('s').parse::<f64>().map_err(|_| format!("<mood> {k}=\"{v}\" is a time, like {k}=\"3s\""))).transpose();
         let at = secs("at")?.ok_or("<mood> needs at=\"3s\", when the light starts to change: <mood at=\"3s\" over=\"4s\" light=\"golden\"/>")?;
         if m.value().attr("light").is_none() && AIR.iter().all(|k| m.value().attr(k).is_none()) {
-            return Err("<mood> needs what the light becomes: light=\"day\", golden, studio, soft or night, or any of sun, sunlight, sky, ground, background, haze, stars and spot".into());
+            return Err("<mood> needs what the light becomes: light=\"day\", golden, studio, soft, night or space, or any of sun, sunlight, sky, ground, background, haze, stars and spot".into());
         }
         moods.push((at, secs("over")?.unwrap_or(2.0).max(0.0), m));
     }
@@ -2819,12 +3206,24 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
             Some(v) => v.parse::<f32>().ok().filter(|k| (0.0..=4.0).contains(k)).ok_or(format!("focus=\"{v}\" is how soft everything behind the object of the shot is: focus=\"soft\", or a number from 0 to 4 (1 is soft)"))?,
         },
         told: Default::default(),
+        reel: None,
+        joins,
+        carry: Default::default(),
+        morphs: vec![],
+        coats: vec![],
+        heirs: vec![],
         written: 0,
     };
     made.bulk = made.things.iter().map(|th| th.mesh.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))))).collect();
     made.drift = slow.filter(|d| *d != 0.0 && made.camera.iter().chain(&made.look).all(|n| matches!(n, Num::Still(_)))).map(|d| (d, long));
     made.written = made.groups.len();
+    made.dressed(&skins)?;
     Ok(made)
+}
+
+#[inline(always)]
+fn between(from: f32, to: f32) -> bool {
+    to - from < 1.0 && (from - 0.52).floor() == (to - 0.48).floor()
 }
 
 fn span(q: [[f32; 2]; 3], inv: f32, y: f32, x0: usize, x1: usize) -> (usize, usize) {
@@ -2910,6 +3309,25 @@ fn slope(q: &[[f32; 3]; 3], inv: f32, v: [f32; 3]) -> f32 {
     -((q[2][1] - q[1][1]) * v[0] + (q[0][1] - q[2][1]) * v[1] + (q[1][1] - q[0][1]) * v[2]) * inv
 }
 
+fn arranged(subs: Vec<Sub>) -> Vec<Sub> {
+    if !subs.iter().any(|s| s.clear) {
+        return subs;
+    }
+    let (mut out, mut last): (Vec<Sub>, Vec<(i32, u64)>) = (Vec::with_capacity(subs.len()), vec![]);
+    for (i, s) in subs.iter().enumerate() {
+        if s.clear {
+            let bits = s.far.to_bits();
+            let order = bits ^ if bits >> 31 == 1 { u32::MAX } else { 1 << 31 };
+            last.push((-s.stage, (!order as u64) << 32 | i as u64));
+        } else {
+            out.push(*s);
+        }
+    }
+    last.sort_unstable();
+    out.extend(last.iter().map(|k| subs[k.1 as u32 as usize]));
+    out
+}
+
 fn around(n: usize) -> Vec<V3> {
     (0..n).map(|i| {
         let y = 1.0 - (i as f32 + 0.5) / n as f32 * 2.0;
@@ -2923,17 +3341,49 @@ fn shades() -> &'static [u8] {
     TABLE.get_or_init(|| (0..=16384).map(|i| srgb(roll((i as f32 / 16384.0).powi(2) * 4.0))).collect())
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Fixed,
+    Extra,
+    Loose,
+    Moved,
+}
+
+#[derive(Clone, Copy)]
 struct Sub {
     scr: [[f32; 3]; 3],
     area: f32,
     full: u32,
-    cut: bool,
+    from: Place,
     who: u32,
     mat: u16,
     low: f32,
     high: f32,
     clear: bool,
+    stage: i32,
     far: f32,
+}
+
+fn staged(subs: &mut [Sub], eye: f32, corners: impl Fn(&Sub) -> [V3; 3]) {
+    let mut levels: Vec<(u32, f32)> = vec![];
+    for part in subs.iter().filter(|s| s.clear).collect::<Vec<_>>().chunk_by(|a, b| a.who == b.who) {
+        let mut size = [[f32::MAX; 3], [f32::MIN; 3]];
+        part.iter().flat_map(|q| corners(q)).for_each(|p| (0..3).for_each(|c| (size[0][c], size[1][c]) = (size[0][c].min(p[c]), size[1][c].max(p[c]))));
+        let [x, y, z] = [0, 1, 2].map(|c| size[1][c] - size[0][c]);
+        if y < 0.03 * x.min(z) && !levels.iter().any(|l| l.0 == part[0].who) {
+            levels.push((part[0].who, (size[0][1] + size[1][1]) / 2.0));
+        }
+    }
+    if levels.is_empty() {
+        return;
+    }
+    levels.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let stage = |y: f32| levels.iter().filter(|l| l.1 < y).count() as i32 * 2;
+    let own = stage(eye);
+    for q in subs.iter_mut().filter(|q| q.clear) {
+        let at = levels.iter().position(|l| l.0 == q.who).map_or_else(|| stage(corners(q).iter().map(|p| p[1]).sum::<f32>() / 3.0), |k| k as i32 * 2 + 1);
+        q.stage = (at - own).abs();
+    }
 }
 
 struct Fixed {
@@ -2974,7 +3424,41 @@ impl Lits<'_> {
     }
 
     fn iter(&self) -> impl Iterator<Item = Lit> + Clone {
-        self.of(|_| true)
+        self.of(|_| true).map(|f| f.whole())
+    }
+
+    #[inline(always)]
+    fn at(&self, s: &Sub, extra: &[Lit], moved: &[usize]) -> Lit {
+        let k = s.full as usize;
+        match s.from {
+            Place::Fixed => self.fixed[k],
+            Place::Extra => extra[k],
+            Place::Loose => self.loose[k],
+            Place::Moved => {
+                let v = &self.moved[moved[s.who as usize]];
+                let m = self.mesh(v);
+                Face { p: m.tri[k].map(|k| v.p[k as usize]), who: v.who, mat: m.tri_mat.get(k).copied().unwrap_or(0), from: From::Moved(v, m, k) }.whole()
+            }
+        }
+    }
+
+    fn corners(&self, s: &Sub, extra: &[Lit], moved: &[usize]) -> [V3; 3] {
+        let k = s.full as usize;
+        match s.from {
+            Place::Fixed => self.fixed[k].p,
+            Place::Extra => extra[k].p,
+            Place::Loose => self.loose[k].p,
+            Place::Moved => {
+                let v = &self.moved[moved[s.who as usize]];
+                self.mesh(v).tri[k].map(|k| v.p[k as usize])
+            }
+        }
+    }
+
+    fn places(&self) -> Vec<usize> {
+        let mut all = vec![0; self.world.things.len()];
+        self.moved.iter().enumerate().for_each(|(i, m)| all[m.who] = i);
+        all
     }
 
     fn who(&self, run: &Run) -> usize {
@@ -2985,55 +3469,74 @@ impl Lits<'_> {
         }
     }
 
-    fn of(&self, want: impl Fn(usize) -> bool + Clone) -> impl Iterator<Item = Lit> + Clone {
+    fn of(&self, want: impl Fn(usize) -> bool + Clone) -> impl Iterator<Item = Face<'_>> + Clone {
         self.runs.iter().filter(move |run| want(self.who(run))).flat_map(move |run| {
-            let all = match run {
-                Run::Fixed(r) | Run::Loose(r) => r.clone(),
-                Run::Moved(k) => 0..self.mesh(&self.moved[*k]).tri.len(),
+            let (all, moved) = match run {
+                Run::Fixed(r) => (&self.fixed[r.clone()], None),
+                Run::Loose(r) => (&self.loose[r.clone()], None),
+                Run::Moved(k) => (&self.fixed[..0], Some((&self.moved[*k], self.mesh(&self.moved[*k])))),
             };
-            all.map(move |i| match run {
-                Run::Fixed(_) => self.fixed[i],
-                Run::Loose(_) => self.loose[i],
-                Run::Moved(k) => self.made(&self.moved[*k], i),
-            })
+            let made = moved.into_iter().flat_map(move |(v, m)| {
+                m.tri.iter().enumerate().map(move |(at, t)| {
+                    let k = t.map(|k| k as usize);
+                    Face { p: [v.p[k[0]], v.p[k[1]], v.p[k[2]]], who: v.who, mat: m.tri_mat.get(at).copied().unwrap_or(0), from: From::Moved(v, m, at) }
+                })
+            });
+            all.iter().map(|l| Face { p: l.p, who: l.who, mat: l.mat, from: From::Lit(l) }).chain(made)
         })
-    }
-
-    #[inline(always)]
-    fn each(&self, mut f: impl FnMut(Option<usize>, Lit)) {
-        for run in &self.runs {
-            match run {
-                Run::Fixed(r) => r.clone().for_each(|i| f(Some(i), self.fixed[i])),
-                Run::Loose(r) => self.loose[r.clone()].iter().for_each(|l| f(None, *l)),
-                Run::Moved(k) => {
-                    let m = &self.moved[*k];
-                    (0..self.mesh(m).tri.len()).for_each(|i| f(None, self.made(m, i)));
-                }
-            }
-        }
     }
 
     fn mesh<'b>(&'b self, m: &'b Moved) -> &'b Mesh {
         let th = &self.world.things[m.who];
         m.own.as_ref().or(th.outer.as_ref().filter(|_| m.rough)).unwrap_or(&th.mesh)
     }
+}
+
+#[derive(Clone, Copy)]
+enum From<'a> {
+    Lit(&'a Lit),
+    Moved(&'a Moved, &'a Mesh, usize),
+}
+
+#[derive(Clone, Copy)]
+struct Face<'a> {
+    p: [V3; 3],
+    who: usize,
+    mat: u16,
+    from: From<'a>,
+}
+
+impl Face<'_> {
+    #[inline(always)]
+    fn n(&self) -> [V3; 3] {
+        match self.from {
+            From::Lit(l) => l.n,
+            From::Moved(v, _, at) if v.flat => [v.n[at]; 3],
+            From::Moved(v, m, at) => m.tri[at].map(|k| v.n[k as usize]),
+        }
+    }
 
     #[inline(always)]
-    fn made(&self, v: &Moved, at: usize) -> Lit {
-        let m = self.mesh(v);
-        let [a, b, c] = m.tri[at];
-        let (a, b, c) = (a as usize, b as usize, c as usize);
-        let d = v.drawn;
-        let rest = |k: usize| {
-            let p = &m.pos[k];
-            [p[0] * d[0], p[1] * d[1], p[2] * d[2]]
-        };
-        let uv = |k: usize| match m.uv.get(k) {
-            Some(u) => *u,
-            None => [0.0, 0.0],
-        };
-        let n = if v.flat { [v.n[at]; 3] } else { [v.n[a], v.n[b], v.n[c]] };
-        Lit { p: [v.p[a], v.p[b], v.p[c]], rest: [rest(a), rest(b), rest(c)], n, uv: [uv(a), uv(b), uv(c)], who: v.who, mat: m.tri_mat.get(at).copied().unwrap_or(0) }
+    fn uv(&self) -> [[f32; 2]; 3] {
+        match self.from {
+            From::Lit(l) => l.uv,
+            From::Moved(_, m, at) => m.tri[at].map(|k| m.uv.get(k as usize).copied().unwrap_or([0.0, 0.0])),
+        }
+    }
+
+    #[inline(always)]
+    fn whole(&self) -> Lit {
+        match self.from {
+            From::Lit(l) => *l,
+            From::Moved(v, m, at) => {
+                let d = v.drawn;
+                let rest = m.tri[at].map(|k| {
+                    let p = &m.pos[k as usize];
+                    [p[0] * d[0], p[1] * d[1], p[2] * d[2]]
+                });
+                Lit { p: self.p, rest, n: self.n(), uv: self.uv(), who: self.who, mat: self.mat }
+            }
+        }
     }
 }
 
@@ -3048,9 +3551,13 @@ struct Lit {
 }
 
 fn turned(p: V3, r: V3) -> V3 {
-    let (sx, cx) = r[0].to_radians().sin_cos();
-    let (sy, cy) = r[1].to_radians().sin_cos();
-    let (sz, cz) = r[2].to_radians().sin_cos();
+    let both = |v: f32| {
+        let (s, c) = crate::exact::sin_cos(v.to_radians() as f64);
+        (s as f32, c as f32)
+    };
+    let (sx, cx) = both(r[0]);
+    let (sy, cy) = both(r[1]);
+    let (sz, cz) = both(r[2]);
     let p = [p[0] * cz - p[1] * sz, p[0] * sz + p[1] * cz, p[2]];
     let p = [p[0], p[1] * cx - p[2] * sx, p[1] * sx + p[2] * cx];
     [p[0] * cy + p[2] * sy, p[1], -p[0] * sy + p[2] * cy]
@@ -3082,9 +3589,10 @@ impl Shot {
 
 impl World {
     fn ready(&mut self) {
+        self.grained();
         self.fixed = Default::default();
         self.id = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.still = self.things.iter().zip(&self.shy).map(|(th, shy)| !shy && th.live.is_none() && self.stays(th)).collect();
+        self.still = self.things.iter().zip(&self.shy).enumerate().map(|(k, (th, shy))| !shy && th.live.is_none() && self.stays(th) && !self.bound(k)).collect();
     }
 
     fn stays(&self, th: &Thing) -> bool {
@@ -3102,7 +3610,7 @@ impl World {
             && th.bend.as_ref().is_none_or(|b| one(&b.1))
             && th.sea.as_ref().is_none_or(|s| s.amp <= 0.0)
             && th.sway.as_ref().is_none_or(|s| matches!(s.0, Num::Still(v) if v <= 0.0))
-            && (th.wave.is_none() && th.flame.is_none() && th.rig.is_none() && th.emit.is_none())
+            && (th.weave.is_none() && th.wave.is_none() && th.flame.is_none() && th.rig.is_none() && th.emit.is_none())
             && th.inside.iter().map(|g| &self.groups[*g]).all(|g| still(&g.pos) && still(&g.turn) && still(&g.scale) && !g.float)
     }
 
@@ -3116,6 +3624,7 @@ impl World {
         let mut out: Vec<f32> = self.things.iter().map(|th| if off(&th.show) { 0.0 } else { th.inside.iter().fold(th.fade.at(t).clamp(0.0, 1.0), |k, g| k * own[*g]) }).collect();
         self.shyness(t, tw).into_iter().for_each(|(k, v)| out[k] *= v);
         self.gone.iter().chain(&tw.gone).for_each(|k| out[*k] = 0.0);
+        self.veils(t, &mut out);
         out
     }
 
@@ -3137,6 +3646,9 @@ impl World {
     }
 
     fn placed(&self, t: f64, fades: &[f32]) -> Lits<'_> {
+        if self.busy() {
+            return self.worn(t, false, None, false);
+        }
         let fixed = self.fixed.get_or_init(|| {
             let firm: Vec<bool> = self.things.iter().map(|th| self.firm(th)).collect();
             let lits = self.moved(t, self.alone(t, false, &|who| firm[who], None));
@@ -3185,7 +3697,34 @@ impl World {
 
     fn any_of(&self, t: f64, rough: bool, pick: Option<&[bool]>, faded: bool) -> Lits<'_> {
         let fades = self.fades(t);
+        if self.busy() {
+            return self.worn(t, rough, pick, faded);
+        }
         self.laid(t, rough, None, &|who| (faded || fades[who] > 0.0) && pick.is_none_or(|p| p[who]))
+    }
+
+    fn busy(&self) -> bool {
+        !self.morphs.is_empty() || !self.coats.is_empty() || self.carry.read().is_ok_and(|c| !c.is_empty())
+    }
+
+    fn bound(&self, who: usize) -> bool {
+        self.joins.iter().any(|j| j.who.contains(&who)) || self.heirs.iter().any(|h| h.0 == who || h.1 == who)
+    }
+
+    fn worn(&self, t: f64, rough: bool, pick: Option<&[bool]>, faded: bool) -> Lits<'_> {
+        let own = self.worn_by(t, pick);
+        let mut loose = self.moved(t, self.bare(t, rough, own.as_deref().or(pick), faded));
+        self.morphed(t, rough, pick, &mut loose);
+        self.carried(t, &mut loose);
+        self.coated(t, &mut loose);
+        let mut at = 0;
+        let runs = loose.chunk_by(|a, b| a.who == b.who).map(|r| { at += r.len(); Run::Loose(at - r.len()..at) }).collect();
+        Lits { world: self, fixed: &[], loose, moved: vec![], runs }
+    }
+
+    fn bare(&self, t: f64, rough: bool, pick: Option<&[bool]>, faded: bool) -> Vec<Lit> {
+        let fades = self.fades(t);
+        self.alone(t, rough, &|who| (faded || fades[who] > 0.0) && pick.is_none_or(|p| p[who]), None)
     }
 
     fn moved(&self, t: f64, mut out: Vec<Lit>) -> Vec<Lit> {
@@ -3200,7 +3739,7 @@ impl World {
         for g in inside {
             let [pos, turn, sc] = at[*g];
             p.iter_mut().for_each(|v| *v = add(turned([v[0] * sc[0], v[1] * sc[1], v[2] * sc[2]], turn), pos));
-            let inv = sc.map(|v| 1.0 / if placed { v.abs() } else { v }.max(1e-6));
+            let inv = sc.map(|v| over(if placed { v.abs() } else { v }));
             n.iter_mut().for_each(|v| *v = norm(turned([v[0] * inv[0], v[1] * inv[1], v[2] * inv[2]], turn)));
         }
     }
@@ -3222,7 +3761,7 @@ impl World {
             let pos: V3 = [0, 1, 2].map(|i| th.pos[i].at(t));
             let turn: V3 = [0, 1, 2].map(|i| th.turn[i].at(t));
             let size: V3 = [0, 1, 2].map(|i| th.size.as_ref().map_or(1.0, |s| s[i].at(t)));
-            let fresh = th.remake.as_ref().filter(|_| !rough).and_then(|(kind, n, round)| shape(kind, size.map(|v| v.max(1e-4)), *n, 0.3, *round, 360.0).ok());
+            let fresh = th.remake.as_ref().filter(|_| !rough).and_then(|(kind, n, round)| if kind == "pill" { Some(grain::pill(size.map(|v| v.max(1e-4)), *n)) } else { shape(kind, size.map(|v| v.max(1e-4)), *n, 0.3, *round, 360.0).ok() });
             let curled = th.bend.as_ref().map(|(size, bend)| leaf(*size, bend.at(t)));
             let sc: V3 = [0, 1, 2].map(|i| th.scale[i].at(t) * if fresh.is_some() { 1.0 } else { size[i] });
             let drawn: V3 = if th.surface.is_none() || fresh.is_some() || curled.is_some() { [1.0; 3] } else { size };
@@ -3237,10 +3776,20 @@ impl World {
                 let more = if mist { (dot(em.vel, em.vel).sqrt() / em.rate / (body * 0.3)).ceil().clamp(1.0, 5.0) } else { 1.0 };
                 let rate = em.rate * more;
                 let thin = if mist { 1.0 - (1.0 - em.alpha).powf(2.0 / more) } else { em.alpha };
-                let first = ((t - em.life) * rate).floor().max(0.0) as u32;
-                let last = (t * rate).floor().max(0.0) as u32;
-                for i in first..=last {
-                    let born = i as f32 / rate;
+                let list = em.live.as_ref().map(|l| &l.born);
+                let (first, last) = list.map_or((((t - em.life) * rate).floor().max(0.0) as u32, (t * rate).floor().max(0.0) as u32 + 1), |b| [t - em.life, t].map(|t| b.partition_point(|x| *x <= t) as u32 * more as u32).into());
+                for i in first..last {
+                    let born = match list {
+                        Some(b) => {
+                            let (k, part) = ((i / more as u32) as usize, (i % more as u32) as f32 / more);
+                            b[k] + (b.get(k + 1).map_or(1.0 / em.rate, |n| n - b[k])).min(4.0 / em.rate) * part
+                        }
+                        None => i as f32 / rate,
+                    };
+                    let (vel, spread, wide) = em.live.as_ref().map_or((em.vel, em.spread, em.size), |l| {
+                        let t = born as f64;
+                        ([0, 1, 2].map(|c| l.vel[c].at(t)), l.spread.at(t).max(0.0), l.size.at(t).max(0.0))
+                    });
                     let age = t - born;
                     if age < 0.0 || age >= em.life {
                         continue;
@@ -3249,17 +3798,17 @@ impl World {
                     let s = em.seed;
                     let jit = [rnd(i, s * 3 + 1), rnd(i, s * 3 + 2), rnd(i, s * 3 + 3)];
                     let loose = if mist { 0.45 } else { 1.0 };
-                    let v = [0, 1, 2].map(|c| em.vel[c] + jit[c] * em.spread * loose);
-                    let start = [0, 1, 2].map(|c| pos[c] + jit[(c + 1) % 3] * em.spread * 0.15);
+                    let v = [0, 1, 2].map(|c| vel[c] + jit[c] * spread * loose);
+                    let start = [0, 1, 2].map(|c| pos[c] + jit[(c + 1) % 3] * spread * 0.15);
                     let at = [start[0] + v[0] * age, start[1] + v[1] * age - 0.5 * em.gravity * age * age, start[2] + v[2] * age];
                     let at = if mist {
-                        let far = (body * 1.1 + em.spread * em.life * 0.25) * k;
+                        let far = (body * 1.1 + spread * em.life * 0.25) * k;
                         let curl = |c: f32| noise([born * 1.5, k * 1.7, s as f32 * 3.1 + c]) * far;
                         add(at, [curl(0.0), curl(20.0) * 0.4, curl(40.0)])
                     } else {
                         at
                     };
-                    let r = if mist { 1.5 } else { 1.0 } * em.size * (1.0 + (em.grow - 1.0) * k) * (1.0 + 0.3 * rnd(i, s + 7)) * sc[0];
+                    let r = if mist { 1.5 } else { 1.0 } * wide * (1.0 + (em.grow - 1.0) * k) * (1.0 + 0.3 * rnd(i, s + 7)) * sc[0];
                     let a = thin * (k / 0.12).min(1.0) * (1.0 - k).powf(if mist { 1.3 } else { 0.8 });
                     let a = aside.as_ref().map_or(a, |v| a * self.spare(who, when, at, r, v));
                     let level = ((a * steps).round() as i32).clamp(0, steps as i32);
@@ -3285,7 +3834,10 @@ impl World {
                 }
             };
             let posed = th.rig.as_ref().map(|r| r.pose(t, &clock));
-            let bent: Option<(Vec<V3>, Vec<V3>)> = if let Some((amp, wide, wind)) = &th.wave {
+            let bent: Option<(Vec<V3>, Vec<V3>)> = if let Some(w) = th.weave.as_ref().filter(|w| w.spun.is_some()) {
+                let made = w.mesh(&w.at(t));
+                Some((made.pos, made.nor))
+            } else if let Some((amp, wide, wind)) = &th.wave {
                 let (amp, wide, wind) = (amp.at(t), *wide, *wind);
                 let tt = t as f32 * 6.0 * wind;
                 let z = |x: f32, y: f32| amp * (x / wide).powf(0.8) * ((x / wide * 7.5 - tt + y * 0.6 / wide).sin() + 0.35 * (x / wide * 13.0 - tt * 1.6).sin());
@@ -3323,7 +3875,7 @@ impl World {
             };
             let (bp, bn) = bent.as_ref().or(posed.as_ref()).map_or((&m.pos, &m.nor), |x| (&x.0, &x.1));
             let mut p: Vec<V3> = bp.iter().map(|v| add(turned([v[0] * sc[0], v[1] * sc[1], v[2] * sc[2]], turn), pos)).collect();
-            let inv = [1.0 / sc[0].max(1e-6), 1.0 / sc[1].max(1e-6), 1.0 / sc[2].max(1e-6)];
+            let inv = sc.map(over);
             let mut n: Vec<V3> = bn.iter().map(|v| norm(turned([v[0] * inv[0], v[1] * inv[1], v[2] * inv[2]], turn))).collect();
             if let Some(list) = &mut apart
                 && m.tri.iter().flatten().all(|k| (*k as usize) < p.len() && (th.flat || (*k as usize) < n.len()))
@@ -3371,14 +3923,14 @@ impl World {
         self.paint(t, w, h, true, None)
     }
 
-    fn pond(&self, t: f64, w: usize, h: usize, rough: bool, eye: V3, shadow: &Option<std::sync::Arc<ShadowMap>>, nook: &Option<std::sync::Arc<Nook>>, tris: &Lits, fades: &[f32], skins: &[Option<Mat>]) -> Option<Pond> {
+    fn pond(&self, t: f64, w: usize, h: usize, rough: bool, eye: V3, shadow: &Option<std::sync::Arc<ShadowMap>>, nook: &Option<std::sync::Arc<Nook>>, tris: &Lits, fades: &[f32], skins: &[Option<Mat>], lamps: &[Bulb]) -> Option<Pond> {
         let many = self.things.len();
         if self.things.iter().any(|th| th.mirror) || self.things.iter().all(|th| th.pool == 0) {
             return None;
         }
         let mut own = vec![(f32::MIN, 0.0f32); many];
         for l in tris.of(|who| self.things[who].pool > 0 && fades[who] > 0.02) {
-            if l.n[0][1] > 0.9 || self.things[l.who].sea.is_some() {
+            if l.n()[0][1] > 0.9 || self.things[l.who].sea.is_some() {
                 let geo = cross(sub(l.p[1], l.p[0]), sub(l.p[2], l.p[0]));
                 let o = &mut own[l.who];
                 *o = (o.0.max(l.p[0][1]).max(l.p[1][1]).max(l.p[2][1]), o.1 + geo[1].abs());
@@ -3395,16 +3947,29 @@ impl World {
         let floor = self.things[best].pool == 3;
         let part = if floor { 4 } else { 2 };
         let (pw, ph) = ((w / part).max(8), (h / part).max(8));
-        let mut px = self.paint(t, pw, ph, rough, Some(Under { y, tris, fades, skins, shadow, nook }));
+        let far = std::sync::Mutex::new(vec![]);
+        let mut px = self.paint(t, pw, ph, rough, Some(Under { y, tris, fades, skins, shadow, nook, lamps, far: floor.then_some(&far) }));
         if floor {
             let shine = self.things[best].shine.unwrap_or(0.0).max(self.things[best].wet * 0.8);
             let sigma = 0.6 + (1.0 - shine) * ph as f32 * 0.035;
             let rgb: Vec<[f32; 3]> = px.chunks_exact(4).map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
             let part: Vec<[f32; 3]> = px.chunks_exact(4).map(|p| [p[3] as f32, 255.0, 0.0]).collect();
+            let fine = sigma.min(0.9);
+            let (clear, whole) = (blurred(&rgb, pw, ph, fine), blurred(&part, pw, ph, fine));
             let (soft, part) = (blurred(&rgb, pw, ph, sigma), blurred(&part, pw, ph, sigma));
-            for ((p, s), a) in px.chunks_exact_mut(4).zip(&soft).zip(&part) {
-                (0..3).for_each(|c| p[c] = (s[c] * 255.0 / a[0].max(1.0) + 0.5).min(255.0) as u8);
-                p[3] = (a[0] * 255.0 / a[1].max(1.0) + 0.5).min(255.0) as u8;
+            let v = self.view(t, pw, ph);
+            let (low, down) = (y - v.eye[1], [v.fwd[0], -v.fwd[1], v.fwd[2]]);
+            let tall = cross(v.right, down)[1];
+            let far = far.into_inner().unwrap();
+            for (i, p) in px.chunks_exact_mut(4).enumerate() {
+                let near = far.get(i).copied().unwrap_or(0.0);
+                let over = [(2.0 * ((i % pw) as f32 + 0.5) / pw as f32 - 1.0) * v.aspect / v.f, (1.0 - 2.0 * ((i / pw) as f32 + 0.5) / ph as f32) / v.f];
+                let high = if near > 1e-6 { low + (down[1] + v.right[1] * over[0] + tall * over[1]) / near } else { 9.0 };
+                let k = smooth(0.0, 0.8, high);
+                let mix = |a: f32, b: f32| a + (b - a) * k;
+                let (a, full) = (mix(whole[i][0], part[i][0]), mix(whole[i][1], part[i][1]));
+                (0..3).for_each(|c| p[c] = (mix(clear[i][c], soft[i][c]) * 255.0 / a.max(1.0) + 0.5).min(255.0) as u8);
+                p[3] = (a * 255.0 / full.max(1.0) + 0.5).min(255.0) as u8;
             }
         }
         let table: Vec<f32> = (0..256).map(|v| unroll(lin(v as f32 / 255.0))).collect();
@@ -3455,8 +4020,9 @@ impl World {
             let [a, b] = [&from, &to].map(|s| s.toward(d).map(|c| if s.zenith.is_none() { c.map(unroll) } else { c }));
             a.zip(b).map(|(a, b)| [0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * k)).or(a).or(b)
         };
+        let lens_of_stars = Lens { fwd, right, up, f, dot: 1.6 / bh as f32 };
         let back_at = |gx: f32, gy: f32| -> Option<V3> {
-            if air.zenith.is_none() {
+            if air.zenith.is_none() && air.stars <= 0.0 {
                 return flat;
             }
             let nx = gx / bw as f32 * 2.0 - 1.0;
@@ -3466,26 +4032,47 @@ impl World {
             if air.stars <= 0.0 {
                 return sky;
             }
+            if air.zenith.is_none() {
+                let shown = far_stars(d, [nx * aspect, ny], air.stars, &lens_of_stars);
+                return sky.map(|c| [0, 1, 2].map(|i| c[i] + (1.0 - c[i]).max(0.0) * shown[i].min(1.0)));
+            }
             let shown = star(d, air.stars.max(1.0), t) * air.stars.min(1.0);
             sky.map(|c| c.map(|x| x + (1.0 - x).max(0.0) * shown))
         };
         let back_px = |gx: usize, gy: usize| back_at(gx as f32 + 0.5, gy as f32 + 0.5);
         let casts = |who: usize| self.things[who].shadow && self.things[who].emit.is_none() && fades[who] >= 0.5 && !self.things[who].ground;
-        let dense = |t: &Lit| !mat_of(t.who, t.mat).glow && !(mat_of(t.who, t.mat).blend && mat_of(t.who, t.mat).alpha < 0.5);
+        let dense = |t: &Face| {
+            let m = mat_of(t.who, t.mat);
+            let clear = m.texture.as_ref().filter(|x| x.a.is_some() && (m.blend || self.things[t.who].closed));
+            !m.glow && !(m.blend && m.alpha < 0.5) && clear.is_none_or(|x| {
+                let uv = t.uv();
+                x.alpha([0, 1].map(|c| (uv[0][c] + uv[1][c] + uv[2][c]) / 3.0)) >= 0.5
+            })
+        };
         let casters = tris.of(casts).filter(dense);
-        let faced = |t: &Lit| {
+        let faced = |t: &Face| {
             !self.things[t.who].closed || {
                 let geo = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]));
-                dot(geo, add(t.n[0], add(t.n[1], t.n[2]))).signum() * dot(geo, air.sun) >= 0.0
+                let n = t.n();
+                dot(geo, add(n[0], add(n[1], n[2]))).signum() * dot(geo, air.sun) >= 0.0
             }
         };
         let half = |still: bool| tris.of(move |who| casts(who) && self.still[who] == still).filter(dense).filter(faced);
         let floor = self.below(t, fades, skins);
+        let mut firsts = Vec::with_capacity(self.things.len());
+        let mut lent: Vec<(f32, Option<V3>)> = vec![];
+        for (who, th) in self.things.iter().enumerate() {
+            firsts.push(lent.len());
+            lent.extend((0..th.mesh.mats.len()).map(|i| {
+                let m = mat_of(who, i as u16);
+                (if m.glow { -1.0 } else { fades[who] * if m.blend { m.alpha * 0.5 } else { 1.0 } }, m.texture.is_none().then_some(m.color))
+            }));
+        }
+        let (firsts, lent) = (&firsts, &lent);
         let around = |still: bool| {
             tris.of(move |who| !rough && self.things[who].shadow && self.things[who].emit.is_none() && !self.things[who].ground && fades[who] > 0.02 && self.still[who] == still).filter_map(|t| {
-                let m = mat_of(t.who, t.mat);
-                let k = fades[t.who] * if m.blend { m.alpha * 0.5 } else { 1.0 };
-                (!m.glow).then_some((t, k))
+                let (k, _) = lent[firsts[t.who] + (t.mat as usize).min(self.things[t.who].mesh.mats.len() - 1)];
+                (k >= 0.0).then_some((t, k))
             })
         };
         let shadow_own;
@@ -3503,8 +4090,14 @@ impl World {
             around(true),
             around(false),
             |t| {
+                if let (_, Some(c)) = lent[firsts[t.who] + (t.mat as usize).min(self.things[t.who].mesh.mats.len() - 1)] {
+                    return c;
+                }
                 let m = mat_of(t.who, t.mat);
-                m.texture.as_ref().map_or(m.color, |x| x.at([0, 1].map(|c| (t.uv[0][c] + t.uv[1][c] + t.uv[2][c]) / 3.0)))
+                m.texture.as_ref().map_or(m.color, |x| {
+                    let uv = t.uv();
+                    x.at([0, 1].map(|c| (uv[0][c] + uv[1][c] + uv[2][c]) / 3.0))
+                })
             },
             self.cell,
             look,
@@ -3512,83 +4105,7 @@ impl World {
         );
             &nook_own
         };
-        let pond = if under.is_none() { self.pond(t, w, h, rough, eye, shadow, nook, tris, fades, skins) } else { None };
-        let soil = floor.as_ref().map(|f| {
-            let up = air.sun[1].max(0.0);
-            [0, 1, 2].map(|c| f.color[c] * (air.sky[c] * 0.42 + air.sunlight[c] * up * 0.95))
-        });
-        let bright = {
-            let b = air.back.unwrap_or(air.sky);
-            0.2126 * b[0] + 0.7152 * b[1] + 0.0722 * b[2]
-        };
-        let bands = 27.0 * self.cell;
-        let rig = Rig::new(&air);
-        let fill = norm([-fwd[0] - air.sun[0] * 0.5, 0.25, -fwd[2] - air.sun[2] * 0.5]);
-        let lens = if rough || under.is_some() { None } else { self.focused(t, eye, look, fwd, h) };
-        let near = 0.05f32;
-        let mut subs: Vec<Sub> = Vec::with_capacity(tris.runs.iter().map(|r| tris.count(r)).sum::<usize>() / 2);
-        let mut extra: Vec<Lit> = Vec::with_capacity(tris.runs.iter().filter(|r| !matches!(r, Run::Fixed(_))).map(|r| tris.count(r)).sum::<usize>() / 2);
-        let screen = |c: V3| [(c[0] * f / aspect / c[2] + 1.0) * 0.5 * bw as f32, (1.0 - c[1] * f / c[2]) * 0.5 * bh as f32, c[2]];
-        let (edge, side) = (1.0 / f, aspect / f);
-        let mut keep = |scr: [V3; 3], full: usize, cut: bool, tri: &Lit, clear: bool| {
-            let area = (scr[1][0] - scr[0][0]) * (scr[2][1] - scr[0][1]) - (scr[2][0] - scr[0][0]) * (scr[1][1] - scr[0][1]);
-            if area.abs() >= 1e-9 {
-                let low = scr.iter().map(|s| s[1]).fold(f32::MAX, f32::min);
-                let high = scr.iter().map(|s| s[1]).fold(f32::MIN, f32::max);
-                subs.push(Sub { scr, area, full: full as u32, cut, who: tri.who as u32, mat: tri.mat, low, high, clear, far: scr[0][2] + scr[1][2] + scr[2][2] });
-            }
-        };
-        tris.each(|at, tri| {
-            if let Some(u) = &under {
-                let y = u.y;
-                let th = &self.things[tri.who];
-                if th.ground || th.pool > 0 || th.emit.is_some() || tri.p.iter().all(|p| p[1] < y + 1e-3) {
-                    return;
-                }
-            }
-            let seen = |p: V3| {
-                let d = sub(p, eye);
-                [dot(d, right), dot(d, up), dot(d, fwd)]
-            };
-            let cam: [V3; 3] = [seen(tri.p[0]), seen(tri.p[1]), seen(tri.p[2])];
-            let out = |k: fn(&V3) -> f32, r: f32| cam.iter().all(|c| k(c) > c[2] * r);
-            if cam.iter().all(|c| c[2] < near) || cam.iter().all(|c| c[2] >= near) && (out(|c| c[0], side) || out(|c| -c[0], side) || out(|c| c[1], edge) || out(|c| -c[1], edge)) {
-                return;
-            }
-            if tri.uv[0][0] > 0.5 && self.things[tri.who].emit.is_some() && dot(add(tri.n[0], add(tri.n[1], tri.n[2])), sub(eye, tri.p[0])) < 0.0 {
-                return;
-            }
-            if self.things[tri.who].oneside && dot(tri.n[0], sub(eye, tri.p[0])) < 0.0 {
-                return;
-            }
-            let clear = mat_of(tri.who, tri.mat).blend || fades[tri.who] < 1.0;
-            if cam.iter().all(|c| c[2] >= near) {
-                if self.things[tri.who].closed && !clear {
-                    let geo = cross(sub(tri.p[1], tri.p[0]), sub(tri.p[2], tri.p[0]));
-                    let out = dot(geo, add(tri.n[0], add(tri.n[1], tri.n[2]))).signum();
-                    if out * dot(geo, sub(eye, tri.p[0])) < 0.0 {
-                        return;
-                    }
-                }
-                match at {
-                    Some(at) => keep(cam.map(screen), at, false, &tri, clear),
-                    None => {
-                        keep(cam.map(screen), extra.len(), true, &tri, clear);
-                        extra.push(tri);
-                    }
-                }
-                return;
-            }
-            let poly = clip_near(&cam, &tri, near);
-            for k in 1..poly.len().saturating_sub(1) {
-                let c = [&poly[0], &poly[k], &poly[k + 1]];
-                keep(c.map(|c| screen(c.0)), extra.len(), true, &tri, clear);
-                extra.push(Lit { p: c.map(|c| c.1), n: c.map(|c| c.2), uv: c.map(|c| c.3), rest: c.map(|c| c.4), who: tri.who, mat: tri.mat });
-            }
-        });
-        let whole = |q: &Sub| -> &Lit { if q.cut { &extra[q.full as usize] } else { &tris.fixed[q.full as usize] } };
-        subs.sort_by(|a, b| a.clear.cmp(&b.clear).then(if a.clear { b.far.total_cmp(&a.far) } else { std::cmp::Ordering::Equal }));
-        let lamps: Vec<Bulb> = self
+        let lamps_own: Vec<Bulb> = if under.is_some() { vec![] } else { self
             .lamps
             .iter()
             .filter(|l| l.show.is_none_or(|(a, b)| t >= a && t < b))
@@ -3619,7 +4136,123 @@ impl World {
                 let color = l.tint.and_then(|k| tints[k]).map_or(l.color, |x| x.0);
                 Some(Bulb { p, c: mul(color, power), reach, aim, shade })
             })
-            .collect();
+            .collect() };
+        let pond = if under.is_none() { self.pond(t, w, h, rough, eye, shadow, nook, tris, fades, skins, &lamps_own) } else { None };
+        let soil = floor.as_ref().map(|f| {
+            let up = air.sun[1].max(0.0);
+            [0, 1, 2].map(|c| f.color[c] * (air.sky[c] * 0.42 + air.sunlight[c] * up * 0.95))
+        });
+        let bright = {
+            let b = air.back.unwrap_or(air.sky);
+            0.2126 * b[0] + 0.7152 * b[1] + 0.0722 * b[2]
+        };
+        let bands = 27.0 * self.cell;
+        let rig = Rig::new(&air);
+        let fill = norm([-fwd[0] - air.sun[0] * 0.5, 0.25, -fwd[2] - air.sun[2] * 0.5]);
+        let lens = if rough || under.is_some() { None } else { self.focused(t, eye, look, fwd, h) };
+        let near = 0.05f32;
+        let mut subs: Vec<Sub> = Vec::with_capacity(tris.runs.iter().map(|r| tris.count(r)).sum::<usize>() / 2);
+        let lean = !rough && chip::on() && self.things.iter().all(|th| chip::draws(th.glass.is_some(), th.live.is_some()));
+        let mut extra: Vec<Lit> = Vec::with_capacity(if lean { 64 } else { tris.runs.iter().filter(|r| !matches!(r, Run::Fixed(_))).map(|r| tris.count(r)).sum::<usize>() / 2 });
+        let screen = |c: V3| [(c[0] * f / aspect / c[2] + 1.0) * 0.5 * bw as f32, (1.0 - c[1] * f / c[2]) * 0.5 * bh as f32, c[2]];
+        let (edge, side) = (1.0 / f, aspect / f);
+        let mut keep = |scr: [V3; 3], full: usize, from: Place, tri: &Face, clear: bool| {
+            let area = (scr[1][0] - scr[0][0]) * (scr[2][1] - scr[0][1]) - (scr[2][0] - scr[0][0]) * (scr[1][1] - scr[0][1]);
+            if area.abs() >= 1e-9 {
+                let scr = if clear { scr.map(|s| [s[0], s[1], s[2] / 1.00003]) } else { scr };
+                let low = scr.iter().map(|s| s[1]).fold(f32::MAX, f32::min);
+                let high = scr.iter().map(|s| s[1]).fold(f32::MIN, f32::max);
+                let left = scr.iter().map(|s| s[0]).fold(f32::MAX, f32::min);
+                let wide = scr.iter().map(|s| s[0]).fold(f32::MIN, f32::max);
+                if between(left, wide) || between(low, high) {
+                    return;
+                }
+                subs.push(Sub { scr, area, full: full as u32, from, who: tri.who as u32, mat: tri.mat, low, high, clear, stage: 0, far: scr[0][2] + scr[1][2] + scr[2][2] });
+            }
+        };
+        let seen = |p: V3| {
+            let d = sub(p, eye);
+            [dot(d, right), dot(d, up), dot(d, fwd)]
+        };
+        let codes = |c: V3| (c[2] < near) as u8 | ((c[0] > c[2] * side) as u8) << 1 | ((-c[0] > c[2] * side) as u8) << 2 | ((c[1] > c[2] * edge) as u8) << 3 | ((-c[1] > c[2] * edge) as u8) << 4;
+        let mut spots: Vec<(V3, V3, u8)> = vec![];
+        let mut one = |place: Place, at: usize, tri: Face, spots: [(V3, V3, u8); 3]| {
+            if let Some(u) = &under {
+                let y = u.y;
+                let th = &self.things[tri.who];
+                if th.ground || th.pool > 0 || th.emit.is_some() || tri.p.iter().all(|p| p[1] < y + 1e-3) {
+                    return;
+                }
+            }
+            let (common, some) = (spots[0].2 & spots[1].2 & spots[2].2, spots[0].2 | spots[1].2 | spots[2].2);
+            if common & 1 != 0 || some & 1 == 0 && common != 0 {
+                return;
+            }
+            let away = |n: [V3; 3]| dot(add(n[0], add(n[1], n[2])), sub(eye, tri.p[0])) < 0.0;
+            if self.things[tri.who].emit.is_some() && tri.uv()[0][0] > 0.5 && away(tri.n()) {
+                return;
+            }
+            if self.things[tri.who].oneside && dot(tri.n()[0], sub(eye, tri.p[0])) < 0.0 {
+                return;
+            }
+            let clear = mat_of(tri.who, tri.mat).blend || fades[tri.who] < 1.0;
+            if some & 1 == 0 {
+                if self.things[tri.who].closed && !clear {
+                    let geo = cross(sub(tri.p[1], tri.p[0]), sub(tri.p[2], tri.p[0]));
+                    let n = tri.n();
+                    let out = dot(geo, add(n[0], add(n[1], n[2]))).signum();
+                    if out * dot(geo, sub(eye, tri.p[0])) < 0.0 {
+                        return;
+                    }
+                }
+                if place == Place::Fixed || lean {
+                    keep(spots.map(|s| s.1), at, place, &tri, clear);
+                } else {
+                    keep(spots.map(|s| s.1), extra.len(), Place::Extra, &tri, clear);
+                    extra.push(tri.whole());
+                }
+                return;
+            }
+            let poly = clip_near(&spots.map(|s| s.0), &tri.whole(), near);
+            for k in 1..poly.len().saturating_sub(1) {
+                let c = [&poly[0], &poly[k], &poly[k + 1]];
+                keep(c.map(|c| screen(c.0)), extra.len(), Place::Extra, &tri, clear);
+                extra.push(Lit { p: c.map(|c| c.1), n: c.map(|c| c.2), uv: c.map(|c| c.3), rest: c.map(|c| c.4), who: tri.who, mat: tri.mat });
+            }
+        };
+        let spot = |p: V3| {
+            let c = seen(p);
+            (c, screen(c), codes(c))
+        };
+        for run in &tris.runs {
+            match run {
+                Run::Fixed(r) => r.clone().for_each(|i| {
+                    let l = &tris.fixed[i];
+                    one(Place::Fixed, i, Face { p: l.p, who: l.who, mat: l.mat, from: From::Lit(l) }, l.p.map(spot));
+                }),
+                Run::Loose(r) => r.clone().for_each(|i| {
+                    let l = &tris.loose[i];
+                    one(Place::Loose, i, Face { p: l.p, who: l.who, mat: l.mat, from: From::Lit(l) }, l.p.map(spot));
+                }),
+                Run::Moved(k) => {
+                    let v = &tris.moved[*k];
+                    let m = tris.mesh(v);
+                    spots.clear();
+                    spots.extend(v.p.iter().map(|p| spot(*p)));
+                    for (at, t) in m.tri.iter().enumerate() {
+                        let k = t.map(|k| k as usize);
+                        one(Place::Moved, at, Face { p: k.map(|k| v.p[k]), who: v.who, mat: m.tri_mat.get(at).copied().unwrap_or(0), from: From::Moved(v, m, at) }, k.map(|k| spots[k]));
+                    }
+                }
+            }
+        }
+        let whole = |q: &Sub| -> &Lit { if q.from == Place::Extra { &extra[q.full as usize] } else { &tris.fixed[q.full as usize] } };
+        if subs.iter().any(|s| s.clear) {
+            let moved = tris.places();
+            staged(&mut subs, eye[1], |q| tris.corners(q, &extra, &moved));
+        }
+        let subs = arranged(subs);
+        let lamps: &[Bulb] = under.as_ref().map_or(&lamps_own, |u| u.lamps);
         let veiled = |lamp: &Bulb, wp: V3, n: V3| -> f32 {
             let to = sub(lamp.p, wp);
             match nook {
@@ -3635,7 +4268,7 @@ impl World {
             let n = if dot(geo, n) * dot(geo, sub(eye, wp)) < 0.0 && !self.things[sb.who as usize].leafy { mul(n, -1.0) } else { n };
             (wp, n)
         };
-        let faint = 0.4 * smooth(0.3, 0.08, 0.2126 * air.sky[0] + 0.7152 * air.sky[1] + 0.0722 * air.sky[2]);
+        let faint = (1.0 - air.bare) * 0.4 * smooth(0.3, 0.08, 0.2126 * air.sky[0] + 0.7152 * air.sky[1] + 0.0722 * air.sky[2]);
         let lit_at = |p: V3, n: V3, known: bool| shadow.as_ref().map_or(1.0, |s| { let v = s.light(p, n, known); v + (1.0 - v) * faint });
         let shaded = |p: V3, n: V3| lit_at(p, n, false);
         let cover = |wp: V3, n: V3, lit: f32| -> Soft {
@@ -3898,11 +4531,35 @@ impl World {
             let e = &mut spans[q.who as usize];
             *e = q.scr.iter().fold(*e, |e, v| [e[0].min(v[0]), e[1].max(v[0]), e[2].min(v[1]), e[3].max(v[1])]);
         }
-        let loud: Vec<f32> = spans.iter().zip(&self.things).map(|(e, th)| if th.emit.is_some() { 1.0 } else { smooth(0.014, 0.03, (e[1] - e[0]).max(e[3] - e[2]) / bh as f32) }).collect();
+        let loud: Vec<f32> = spans.iter().zip(&self.things).map(|(e, th)| if th.air > 0.0 || th.night { 0.0 } else if th.emit.is_some() { 1.0 } else { smooth(0.014, 0.03, (e[1] - e[0]).max(e[3] - e[2]) / bh as f32) }).collect();
         let glowing = subs.iter().any(|q| mat_of(q.who as usize, q.mat).glow && loud[q.who as usize] > 0.0);
         let beams = lamps.iter().any(|l| l.aim.is_some_and(|a| a.3 > 0.0));
-        let job = chip::Job { deep: lens.is_some(), ss, pond: pond.as_ref(), fill, t, w, h, view: &view, tris: tris.fixed, extra: &extra, subs: &subs, fades, tints: &tints, loud: &loud, air: &air, sides: sides.as_ref(), rig: &rig, bright, faint, bands, floor: floor.as_ref(), soil, shadow: shadow.as_ref(), nook: nook.as_ref(), lamps: &lamps, glowing, beams, lenses: subs.iter().any(|s| s.clear && is_lens(s)) };
-        if !rough && chip::on() && self.things.iter().all(|th| th.glass.is_none() && th.live.is_none()) {
+        let glassy = |who: usize| self.things[who].glass.is_some();
+        let panes_of = || glass::Panes::new(tris.iter().filter(|t| glassy(t.who) && fades[t.who] > 0.0).map(|t| glass::Side { p: t.p, n: t.n, who: t.who as u32 }).collect());
+        let pieces_of = || {
+            let mut ends = vec![([f32::MAX; 3], [f32::MIN; 3]); self.things.len()];
+            for t in tris.iter() {
+                for p in t.p {
+                    let e = &mut ends[t.who];
+                    (0..3).for_each(|c| (e.0[c], e.1[c]) = (e.0[c].min(p[c]), e.1[c].max(p[c])));
+                }
+            }
+            let busy = (0..ends.len()).any(|i| !glassy(i) && !self.things[i].ground && self.things[i].emit.is_none() && (0..ends.len()).any(|j| glassy(j) && (0..3).all(|c| ends[i].0[c] < ends[j].1[c] && ends[i].1[c] > ends[j].0[c])));
+            (ends.iter().map(|e| ((e.1[0] - e.0[0]) + (e.1[1] - e.0[1]) + (e.1[2] - e.0[2])).max(1e-4) / 5.0).collect::<Vec<f32>>(), busy)
+        };
+        let bent = || {
+            let (sides, boxes, tiny) = panes_of().flat();
+            let (thick, busy) = pieces_of();
+            let small = thick.iter().enumerate().filter(|(i, _)| glassy(*i)).map(|x| *x.1).fold(f32::MAX, f32::min);
+            let kinds = self.things.iter().enumerate().flat_map(|(i, th)| {
+                let c = tints[i].as_ref().map_or(th.mesh.mats[0].color, |x| x.0);
+                [[c[0], c[1], c[2], th.glass.unwrap_or(1.5)], [thick[i], 0.0, 0.0, 0.0]]
+            }).collect();
+            chip::Bent { sides, boxes, kinds, tiny, small, busy }
+        };
+        let far = under.as_ref().and_then(|u| u.far);
+        let job = chip::Job { deep: lens.is_some() || far.is_some(), ss, pond: pond.as_ref(), fill, t, w, h, view: &view, lits: tris, extra: &extra, subs: &subs, fades, tints: &tints, loud: &loud, air: &air, sides: sides.as_ref(), rig: &rig, bright, faint, bands, floor: floor.as_ref(), soil, shadow: shadow.as_ref(), nook: nook.as_ref(), lamps: &lamps, glowing, beams, lenses: subs.iter().any(|s| s.clear && is_lens(s)), worn: skins, glass: (lean && subs.iter().any(|s| s.clear && glassy(s.who as usize))).then(bent) };
+        if lean {
             match chip::draw(self, &job) {
                 Some(mut d) => {
                     if glowing {
@@ -3911,9 +4568,15 @@ impl World {
                     if let Some(l) = &lens {
                         lens::soften(&mut d.out, &d.deep, w, h, l);
                     }
+                    if let Some(f) = far {
+                        *f.lock().unwrap() = d.deep;
+                    }
                     return d.out;
                 }
-                None => chip::off(),
+                None => {
+                    chip::off();
+                    return self.paint(t, w, h, rough, under);
+                }
             }
         }
         let band = 32usize;
@@ -3939,10 +4602,10 @@ impl World {
         });
         let glows = subs.iter().filter(|_| glowing).map(|q| mat_of(q.who as usize, q.mat).glow).collect();
         let shares = std::array::from_fn(|n| ((0..n).fold(0.0f32, |a, _| a + 0.25 * 0.36) * 255.0) as u8);
-        let finish = wide::Finish { table, blank: air.zenith.is_none().then_some(blank), glows, shares };
+        let finish = wide::Finish { table, blank: (air.zenith.is_none() && air.stars <= 0.0).then_some(blank), glows, shares };
         let mut rest: Vec<usize> = Vec::with_capacity(w);
         let mut out = vec![0u8; w * h * 4];
-        let mut deep = vec![0.0f32; if lens.is_some() { w * h } else { 0 }];
+        let mut deep = vec![0.0f32; if lens.is_some() || far.is_some() { w * h } else { 0 }];
         let mut z = vec![0.0f32; bw * band * ss];
         let mut px: Vec<[f32; 4]> = vec![[0.0; 4]; bw * band * ss];
         let mut vis: Vec<u32> = vec![u32::MAX; bw * band * ss];
@@ -3958,7 +4621,7 @@ impl World {
         let (hw, hh) = (w.div_ceil(8), h.div_ceil(8));
         let mut halo = vec![[0.0f32; 3]; if glowing { hw * hh } else { 0 }];
         let mut kept = vec![0u8; if glowing { w * h } else { 0 }];
-        let glassy = |who: usize| self.things[who].glass.is_some();
+        let mut shut = vec![0.0f32; kept.len()];
         let mut reach: Vec<Option<(usize, usize)>> = vec![None; bins.len()];
         for (k, b) in bins.iter().enumerate() {
             let side = b[1].iter().map(|i| &subs[*i as usize]).filter(|q| glassy(q.who as usize)).flat_map(|q| q.scr.iter().map(|s| s[0])).fold((f32::MAX, f32::MIN), |a, x| (a.0.min(x), a.1.max(x)));
@@ -3967,22 +4630,12 @@ impl World {
                 reach[k] = Some((((side.0 - more).max(0.0) as usize) / ss, (((side.1 + more).max(0.0) as usize) / ss + 1).min(w)));
             }
         }
-        let panes = reach.iter().any(Option::is_some).then(|| glass::Panes::new(tris.iter().filter(|t| glassy(t.who) && fades[t.who] > 0.0).map(|t| glass::Side { p: t.p, n: t.n, who: t.who as u32 }).collect()));
+        let panes = reach.iter().any(Option::is_some).then(panes_of);
         let mut behind = vec![[0.0f32; 4]; if panes.is_some() { w * h } else { 0 }];
         type Kept = (Vec<[f32; 4]>, Vec<f32>, Vec<u32>);
         let mut stash: Vec<Option<Kept>> = reach.iter().map(|_| None).collect();
         let jobs: Vec<(usize, bool)> = (0..h).step_by(band).map(|b| (b, false)).chain((0..h).step_by(band).filter(|b| reach[b / band].is_some()).map(|b| (b, true))).collect();
-        let pieces = panes.as_ref().map(|_| {
-            let mut ends = vec![([f32::MAX; 3], [f32::MIN; 3]); self.things.len()];
-            for t in tris.iter() {
-                for p in t.p {
-                    let e = &mut ends[t.who];
-                    (0..3).for_each(|c| (e.0[c], e.1[c]) = (e.0[c].min(p[c]), e.1[c].max(p[c])));
-                }
-            }
-            let busy = (0..ends.len()).any(|i| !glassy(i) && !self.things[i].ground && self.things[i].emit.is_none() && (0..ends.len()).any(|j| glassy(j) && (0..3).all(|c| ends[i].0[c] < ends[j].1[c] && ends[i].1[c] > ends[j].0[c])));
-            (ends.iter().map(|e| ((e.1[0] - e.0[0]) + (e.1[1] - e.0[1]) + (e.1[2] - e.0[2])).max(1e-4) / 5.0).collect::<Vec<f32>>(), busy)
-        });
+        let pieces = panes.as_ref().map(|_| pieces_of());
         for (b0, again) in jobs {
             let (x_from, x_to) = if again { reach[b0 / band].unwrap_or((0, w)) } else { (0, w) };
             let b1 = (b0 + band).min(h);
@@ -4090,7 +4743,7 @@ impl World {
                         let th = &self.things[who as usize];
                         glass::Kind { bend: th.glass.unwrap_or(1.5), tint: tints[who as usize].as_ref().map_or(th.mesh.mats[0].color, |x| x.0), thick: thick[who as usize] }
                     };
-                    let stop = |o: V3, d: V3, t: f32| if *busy { ahead(o, d, (t * 0.02).max(small * 0.02), t, 10) } else { None };
+                    let stop = |o: V3, d: V3, t: f32| if *busy { ahead(o, d, (t * 0.02).max(small * 0.02), t * 0.996 - small * 0.002, 10) } else { None };
                     let gleam = |at: V3, n: V3| -> (V3, f32) {
                         let view = norm(sub(eye, at));
                         let facing = dot(n, view).clamp(0.0, 1.0);
@@ -4206,11 +4859,30 @@ impl World {
                                 continue;
                             }
                             let k = share(si as u32, x as f32 + 0.5, y as f32 + 0.5);
-                            let Some(alpha) = alpha_at(sb, k) else { continue };
+                            let Some(mut alpha) = alpha_at(sb, k) else { continue };
                             if !clear {
                                 z[i] = depth;
                                 vis[i] = si as u32;
                                 continue;
+                            }
+                            let round = &self.things[sb.who as usize];
+                            if round.night || round.air > 0.0 {
+                                let mix = |v: [V3; 3]| [0, 1, 2].map(|c| v[0][c] * k[0] + v[1][c] * k[1] + v[2][c] * k[2]);
+                                let n = norm(mix(fl.n));
+                                let day = dot(n, air.sun);
+                                if round.night {
+                                    alpha *= smooth(0.1, -0.15, day);
+                                }
+                                if round.air > 0.0 {
+                                    let own = tints[sb.who as usize].map_or(mat.color, |x| x.0);
+                                    let col = if mat.glow { own.map(|v| v * 1.15) } else { [0, 1, 2].map(|c| own[c] * air.sunlight[c]) };
+                                    let a = alpha * fades[sb.who as usize] * veil(dot(n, norm(sub(eye, mix(fl.p)))).max(0.0), round.air) * if mat.glow { 1.0 } else { smooth(-0.35, 0.45, day) };
+                                    let d = px[i];
+                                    let d = if d[3] == 0.0 { back_px(x, y).map_or([0.0; 4], |b| [b[0], b[1], b[2], 1.0]) } else { d };
+                                    let whole = a + d[3] * (1.0 - a);
+                                    px[i] = [0, 1, 2, 3].map(|c| if c == 3 { whole } else { (col[c] * a + d[c] * d[3] * (1.0 - a)) / whole.max(1e-6) });
+                                    continue;
+                                }
                             }
                             let (cell, held) = (((y / ss) as u32, si as u32), &mut held_px[x / ss]);
                             if held.0 != cell {
@@ -4241,27 +4913,44 @@ impl World {
                             let puff = (self.things[sb.who as usize].emit.is_some() || self.things[sb.who as usize].soft) && gloss.iter().all(|g| *g < 0.05);
                             let mat = mat_of(sb.who as usize, sb.mat);
                             if mat.glow {
+                                let th = &self.things[sb.who as usize];
+                                let cover = if th.emit.is_some() || th.flame.is_some() { 0.0 } else { 1.0 - (1.0 - smooth(0.95, 0.99, alpha * fade)).powi(2) };
                                 let a = alpha * fade * power(facing, 0.8);
+                                let a = a + (alpha * fade - a) * cover;
                                 let d = px[i];
                                 let d = if d[3] == 0.0 { back_px(x, y).map_or([0.0; 4], |b| [b[0], b[1], b[2], 1.0]) } else { d };
-                                let na = (d[3] + a).min(1.0);
-                                px[i] = [0, 1, 2, 3].map(|c| if c == 3 { na } else { (d[c] * d[3] + col[c] * a) / na.max(1e-6) });
+                                let under = d[3] * (1.0 - cover);
+                                let na = (under + a).min(1.0);
+                                px[i] = [0, 1, 2, 3].map(|c| if c == 3 { na } else { (d[c] * under + col[c] * a) / na.max(1e-6) });
                                 if glowing && !again {
+                                    shut[y / ss * w + x / ss] += cover / (ss * ss) as f32;
                                     let cell = &mut halo[y / ss / 8 * hw + x / ss / 8];
                                     (0..3).for_each(|c| cell[c] += col[c] * a * loud[sb.who as usize] / (ss * ss) as f32 / 64.0);
                                 }
                                 continue;
                             }
                             let edge = power(1.0 - facing, 1.6);
+                            let plain = col;
                             let (a, col) = if puff { (alpha * if fl.uv[0][0] > 0.5 && self.things[sb.who as usize].emit.is_some() {
                                 let q = [0, 1, 2].map(|c| fl.rest[0][c] * k[0] + fl.rest[1][c] * k[1] + fl.rest[2][c] * k[2]);
                                 power(facing, 2.6) * (0.75 + 0.9 * noise(q) + 0.35 * noise(mul(q, 2.3))).clamp(0.0, 1.4)
                             } else {
                                 power(facing, 1.8)
-                            }, col) } else if solid || self.things[sb.who as usize].mirror { (alpha, col) } else { (alpha + (1.0 - alpha) * edge * 0.85, col.map(|v| v * (1.0 - 0.7 * edge))) };
+                            }, col) } else if solid || self.things[sb.who as usize].mirror || mat.texture.as_ref().is_some_and(|x| x.a.is_some()) { (alpha, col) } else { (alpha + (1.0 - alpha) * edge * 0.85, col.map(|v| v * (1.0 - 0.7 * edge))) };
                             let clear_glass = alpha < 0.45 && !puff && is_lens(sb) && self.things[sb.who as usize].shine.unwrap_or(0.0) >= 0.9 && mat.color.iter().all(|c| *c > 0.6);
                             let a = a * fade * if clear_glass { 0.3 } else { 1.0 };
                             let lens = !puff && alpha < 0.8 && is_lens(sb);
+                            let block = self.things[sb.who as usize].block;
+                            let (a, col) = if lens && block > 0 {
+                                let line = seam(fl, k, block == 2);
+                                let body = if alpha < 0.45 { alpha * 0.35 } else { alpha };
+                                let w = body + (1.0 - body) * edge * 0.7;
+                                let w = w + (1.0 - w) * line * 0.6;
+                                let full = w + (1.0 - w) * 0.1;
+                                (full * fade, plain.map(|v| (v * (1.0 + 0.6 * line) + 0.12 * line) * w / full))
+                            } else {
+                                (a, col)
+                            };
                             let mut d = px[i];
                             if d[3] == 0.0 {
                                 if let Some(b) = back_px(x, y) {
@@ -4291,7 +4980,8 @@ impl World {
                                 seen[i][3] *= 1.0 - a;
                             }
                             let oa = a + d[3] * (1.0 - a);
-                            px[i] = [0, 1, 2, 3].map(|c| if c == 3 { oa } else { (col[c] * a + d[c] * d[3] * (1.0 - a)) / oa.max(1e-6) + gloss[c] });
+                            let na = oa + (1.0 - oa) * gloss[0].max(gloss[1]).max(gloss[2]).clamp(0.0, 1.0);
+                            px[i] = [0, 1, 2, 3].map(|c| if c == 3 { na } else { (col[c] * a + d[c] * d[3] * (1.0 - a) + gloss[c]) / na.max(1e-6) });
                         }
                     }
                 }
@@ -4739,10 +5429,14 @@ impl World {
             }
         }
         if glowing {
+            kept.iter_mut().zip(&shut).for_each(|(k, s)| *k = (*k).max((s.min(1.0) * 255.0) as u8));
             bloom(&mut out, &kept, halo, [w, h, hw, hh], 1.0 - 0.6 * bright.min(1.0));
         }
         if let Some(l) = &lens {
             lens::soften(&mut out, &deep, w, h, l);
+        }
+        if let Some(f) = far {
+            *f.lock().unwrap() = deep;
         }
         out
     }
@@ -5267,19 +5961,21 @@ impl ShadowMap {
         }
     }
 
-    fn new(id: u64, still: impl Iterator<Item = Lit> + Clone, loose: impl Iterator<Item = Lit> + Clone, sun: V3, soft: f32) -> std::sync::Arc<Self> {
+    fn new<'a>(id: u64, still: impl Iterator<Item = Face<'a>> + Clone, loose: impl Iterator<Item = Face<'a>> + Clone, sun: V3, soft: f32) -> std::sync::Arc<Self> {
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        still.clone().chain(loose.clone()).for_each(|t| grow(&mut lo, &mut hi, &t.p));
+        let loose: Vec<[V3; 3]> = loose.map(|t| t.p).collect();
+        still.clone().for_each(|t| grow(&mut lo, &mut hi, &t.p));
+        loose.iter().for_each(|p| grow(&mut lo, &mut hi, p));
         let centre = mul(add(lo, hi), 0.5);
         let reach = (dot(sub(hi, lo), sub(hi, lo)).sqrt() * 0.5).max(0.01);
         let size = ((reach * 170.0) as usize).clamp(700, 2048);
         let dir = mul(sun, -1.0);
         let right = norm(cross(dir, if dir[1].abs() > 0.99 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
         let up = cross(right, dir);
-        let all = loose.clone().next().is_none();
+        let all = loose.is_empty();
         let held = kept(&MAPS, (id, all, lo.map(f32::to_bits), hi.map(f32::to_bits), sun.map(f32::to_bits), soft.to_bits()), || {
             let mut s = ShadowMap { size, depth: vec![f32::MAX; size * size], right, up, dir, centre, reach, soft, spans: vec![[u32::MAX, 0]; size], fine: vec![], rough: vec![], least: vec![], part: [0, size - 1, 0, size - 1] };
-            s.cast(still);
+            s.cast(still.map(|t| t.p));
             if all {
                 s.sum();
                 s.trim();
@@ -5290,25 +5986,30 @@ impl ShadowMap {
             return held;
         }
         let mut s = (*held).clone();
-        s.cast(loose);
+        s.cast(loose.into_iter());
         s.sum();
         s.trim();
         std::sync::Arc::new(s)
     }
 
-    fn cast(&mut self, tris: impl Iterator<Item = Lit>) {
+    fn cast(&mut self, tris: impl Iterator<Item = [V3; 3]>) {
         let size = self.size;
         let s = self;
         tris.for_each(|t| {
-            let q = [s.project(t.p[0]), s.project(t.p[1]), s.project(t.p[2])];
+            let q = [s.project(t[0]), s.project(t[1]), s.project(t[2])];
             let area = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1]);
             if area.abs() < 1e-9 {
                 return;
             }
-            let x0 = q.iter().map(|v| v[0]).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
-            let x1 = (q.iter().map(|v| v[0]).fold(f32::MIN, f32::max).ceil() as usize).min(size - 1);
-            let y0 = q.iter().map(|v| v[1]).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
-            let y1 = (q.iter().map(|v| v[1]).fold(f32::MIN, f32::max).ceil() as usize).min(size - 1);
+            let ends = |c: usize| (q[0][c].min(q[1][c]).min(q[2][c]), q[0][c].max(q[1][c]).max(q[2][c]));
+            let ((left, right), (low, high)) = (ends(0), ends(1));
+            let long = (right - left).max(high - low);
+            let between = |a: f32, b: f32| (a - 0.51).ceil() > (b - 0.49).floor();
+            if area.abs() > 1e-4 * long * long * (long + 1.0) && (between(low, high) || between(left, right)) {
+                return;
+            }
+            let (x0, x1) = (left.floor().max(0.0) as usize, (right.ceil() as usize).min(size - 1));
+            let (y0, y1) = (low.floor().max(0.0) as usize, (high.ceil() as usize).min(size - 1));
             let inv = 1.0 / area;
             let far = q.map(|v| v[2]);
             let step = slope(&q, inv, far);
@@ -5562,7 +6263,49 @@ pub fn folder(cache: &Path, tag: u64) -> PathBuf {
 }
 
 
-pub fn extrude(path: &vello_cpu::kurbo::BezPath, size: f32, depth: f32, whole: &vello_cpu::kurbo::BezPath) -> Result<Mesh, String> {
+const CURVE: u32 = 4;
+
+fn insets(rings: &[Vec<[f32; 2]>], buried: &[Vec<bool>], round: f32, side: f32) -> Vec<Vec<[f32; 2]>> {
+    let normal = |a: [f32; 2], b: [f32; 2]| {
+        let (x, y) = ((b[1] - a[1]) * side, (a[0] - b[0]) * side);
+        let l = x.hypot(y).max(1e-9);
+        [x / l, y / l]
+    };
+    rings.iter().enumerate().map(|(ri, q)| {
+        let n = q.len();
+        (0..n).map(|i| {
+            if buried[ri][i] {
+                return [0.0; 2];
+            }
+            let (a, b) = (normal(q[(i + n - 1) % n], q[i]), normal(q[i], q[(i + 1) % n]));
+            let (x, y) = (a[0] + b[0], a[1] + b[1]);
+            let l = x.hypot(y).max(1e-6);
+            let way = [-x / l, -y / l];
+            let mut far = (round * 2.0 / l).min(round * 2.0);
+            for (rj, o) in rings.iter().enumerate() {
+                for j in 0..o.len() {
+                    let next = (j + 1) % o.len();
+                    if rj == ri && (j == i || next == i) {
+                        continue;
+                    }
+                    let (c, e) = (o[j], o[next]);
+                    let (ex, ey, cx, cy) = (e[0] - c[0], e[1] - c[1], c[0] - q[i][0], c[1] - q[i][1]);
+                    let det = way[1] * ex - way[0] * ey;
+                    if det.abs() < 1e-12 {
+                        continue;
+                    }
+                    let (t, u) = ((cy * ex - cx * ey) / det, (way[0] * cy - way[1] * cx) / det);
+                    if t > 1e-6 && (0.0..=1.0).contains(&u) {
+                        far = far.min(t * 0.45);
+                    }
+                }
+            }
+            [way[0] * far, way[1] * far]
+        }).collect()
+    }).collect()
+}
+
+pub fn extrude(path: &vello_cpu::kurbo::BezPath, size: f32, depth: f32, whole: &vello_cpu::kurbo::BezPath, round: f32) -> Result<Mesh, String> {
     let rings = outline::rings(path);
     if rings.is_empty() {
         return Err("has no letters to draw".into());
@@ -5582,7 +6325,20 @@ pub fn extrude(path: &vello_cpu::kurbo::BezPath, size: f32, depth: f32, whole: &
     let outer = outline::outer(&rings);
     let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], mats: vec![Mat::plain([0.8, 0.8, 0.8]), Mat::plain([0.8, 0.8, 0.8])], tri_mat: vec![] };
     let d = depth / 2.0;
-    for (pts, tris) in outline::fill(&rings)? {
+    let round = round.clamp(0.0, d * 0.98);
+    let buried: Vec<Vec<bool>> = rings.iter().enumerate().map(|(ri, r)| {
+        r.iter().map(|p| (0..rings.len()).any(|o| o != ri && outer[o] && outer[ri] && outline::holds(&rings[o], *p)) && !(0..rings.len()).any(|h| !outer[h] && outline::holds(&rings[h], *p))).collect()
+    }).collect();
+    let flat: Vec<Vec<[f32; 2]>> = rings.iter().map(|r| r.iter().map(|p| map(*p)).collect()).collect();
+    let largest = flat.iter().map(|q| (0..q.len()).map(|i| q[i][0] * q[(i + 1) % q.len()][1] - q[(i + 1) % q.len()][0] * q[i][1]).sum::<f32>()).max_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(1.0);
+    let way = if round > 0.0 { largest.signum() } else { 1.0 };
+    let inward = if round > 0.0 { insets(&flat, &buried, round, way) } else { vec![] };
+    let faces: Vec<Vec<[f64; 2]>> = if round > 0.0 {
+        rings.iter().zip(&inward).map(|(r, w)| r.iter().zip(w).map(|(p, w)| [p[0] + w[0] as f64 / k, p[1] - w[1] as f64 / k]).collect()).collect()
+    } else {
+        rings.clone()
+    };
+    for (pts, tris) in outline::fill(&faces)? {
         for (z, nz) in [(d, 1.0f32), (-d, -1.0)] {
             let b = m.pos.len() as u32;
             for p in &pts {
@@ -5599,16 +6355,14 @@ pub fn extrude(path: &vello_cpu::kurbo::BezPath, size: f32, depth: f32, whole: &
         }
     }
     for (ri, r) in rings.iter().enumerate() {
-        let buried = |p: [f64; 2]| (0..rings.len()).any(|o| o != ri && outer[o] && outer[ri] && outline::holds(&rings[o], p)) && !(0..rings.len()).any(|h| !outer[h] && outline::holds(&rings[h], p));
-        let q: Vec<[f32; 2]> = r.iter().map(|p| map(*p)).collect();
+        let q = &flat[ri];
         let n = q.len();
         let edge = |i: usize| -> V3 {
             let (a, b) = (q[i % n], q[(i + 1) % n]);
-            norm([b[1] - a[1], -(b[0] - a[0]), 0.0])
+            norm([(b[1] - a[1]) * way, -(b[0] - a[0]) * way, 0.0])
         };
         for i in 0..n {
-            let (a, b) = (r[i], r[(i + 1) % n]);
-            if buried(a) && buried(b) {
+            if buried[ri][i] && buried[ri][(i + 1) % r.len()] {
                 continue;
             }
             let e = edge(i);
@@ -5617,7 +6371,8 @@ pub fn extrude(path: &vello_cpu::kurbo::BezPath, size: f32, depth: f32, whole: &
             let at_b = if dot(after, e) > 0.82 { norm(add(after, e)) } else { e };
             let (a, b) = (q[i], q[(i + 1) % n]);
             let base = m.pos.len() as u32;
-            for (p, nn, z) in [(a, at_a, d), (b, at_b, d), (b, at_b, -d), (a, at_a, -d)] {
+            let side = d - round;
+            for (p, nn, z) in [(a, at_a, side), (b, at_b, side), (b, at_b, -side), (a, at_a, -side)] {
                 m.pos.push([p[0], p[1], z]);
                 m.nor.push(nn);
                 m.uv.push([0.0, 0.0]);
@@ -5625,6 +6380,25 @@ pub fn extrude(path: &vello_cpu::kurbo::BezPath, size: f32, depth: f32, whole: &
             m.tri.push([base, base + 1, base + 2]);
             m.tri.push([base, base + 2, base + 3]);
             m.tri_mat.extend([1, 1]);
+            if round > 0.0 {
+                let (wa, wb, ua, ub) = (inward[ri][i], inward[ri][(i + 1) % n], uvof(r[i]), uvof(r[(i + 1) % n]));
+                for face in [1.0f32, -1.0] {
+                    let from = m.pos.len() as u32;
+                    for j in 0..=CURVE {
+                        let (s, c) = (j as f32 / CURVE as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
+                        for (p, w, nn, uv) in [(a, wa, at_a, ua), (b, wb, at_b, ub)] {
+                            m.pos.push([p[0] + w[0] * (1.0 - c), p[1] + w[1] * (1.0 - c), face * (side + round * s)]);
+                            m.nor.push(norm([nn[0] * c, nn[1] * c, face * s]));
+                            m.uv.push(uv);
+                        }
+                    }
+                    for j in 0..CURVE {
+                        let [e, f, g, h] = [0, 1, 2, 3].map(|x| from + j * 2 + x);
+                        m.tri.extend(if face > 0.0 { [[e, h, f], [e, g, h]] } else { [[e, f, h], [e, h, g]] });
+                        m.tri_mat.extend([0, 0]);
+                    }
+                }
+            }
         }
     }
     Ok(m)
@@ -5637,21 +6411,23 @@ pub fn spots(world: &World, frames: usize, fps: f64, w: usize, h: usize) -> Vec<
 pub fn schema() -> serde_json::Value {
     let surfaces: Vec<&str> = SKINS.iter().map(|s| s.0).chain(["water (plane only)"]).collect();
     serde_json::json!({
-        "units": "y is up, things stand on y 0, 1 unit is about one object. pos, turn (degrees), scale: \"x y z\"",
-        "formulas": "turn=\"0 {t*40} 0\". Also pos scale opacity sway, mesh size bend wave, light to reach cone beam, light and flame power, model speed, shot angle height, camera look fov sun haze spot stars, joints; no others",
-        "world": {"light": "day, golden, studio, soft or night: sets sun to spot; any you give wins", "sun": "x y z it shines from", "sunlight, sky, ground": "colours", "background": "#colour, or sky #above #horizon", "haze": "distance", "stars": "0 to 6", "spot": "pool of light, in units", "wet": "0 to 1, floors after rain", "focus": "soft: blurs far behind the shot's subject", "camera, look": "x y z, when there is no shot", "orbit": "8s a turn", "fov": "35", "shadows": "off", "aa": "1 to 4, default 2"},
-        "shot": {"on": "ids", "move": "approach orbit rise lower fly-over follow reveal handover", "by": "degrees", "over": "its seconds", "angle": "degrees", "height": "low, eye, high, top or degrees", "clear": "top 30%, left 45%; words finds them (also on world)", "fill": "0.95", "push": "zoom, 1.1", "at": "2s", "time": "seconds, 0 cuts", "still": "stays put", "drift": "degrees/s after it"},
-        "mood": "<mood at=\"3s\" over=\"4s\" light=\"golden\"/> also takes sun to spot of world",
-        "set": "<set name=\"meadow\" colors seed light=\"0 to 1\" wind/> a ready place: start with one. Lists: postyframes sets, sets <name>",
+        "units": "y is up, the floor y 0, 1 unit about one object. pos, turn (degrees), scale: \"x y z\". pos: bottom of thing model text flame lathe cut pressed mountain; middle of box, torus and plain shapes: y = half their height",
+        "formulas": "turn=\"0 {t*40} 0\". Also pos scale opacity sway, mesh size bend wave, light to reach cone beam, light and flame power, particles rate speed spread size, model speed, shot angle height, camera look fov sun haze spot stars, joints; no others",
+        "world": {"light": "day, golden, studio, soft, night or space (black, stars): sets sun to spot", "sun": "from x y z", "sunlight, sky, ground": "colours", "background": "#a, or sky #above #horizon", "haze": "distance", "stars": "0 to 6", "spot": "pool of light, units", "wet": "0 to 1, wet floors", "focus": "soft: far blurs", "camera, look": "x y z, without a shot", "orbit": "8s a turn", "fov": "35", "shadows": "off", "aa": "1 to 4 (2)"},
+        "shot": {"on": "ids", "move": "approach orbit rise lower fly-over follow reveal handover", "by": "degrees", "over": "seconds", "angle": "degrees", "height": "low, eye, high, top or degrees", "clear": "top 30%, left 45%, or words; also on world", "fill": "0.95", "push": "zoom, 1.1", "at": "2s", "time": "seconds, 0 cuts", "still": "stays put", "drift": "degrees/s after"},
+        "mood": "<mood at=\"3s\" over=\"4s\" light=\"golden\"/> or sun to spot",
+        "morph": "<morph on=\"ball\" to=\"vase\" at=\"2s\"/>: ball becomes vase",
+        "coat": "<coat on color at over way edge/>: new material spreads",
+        "set": "<set name=\"meadow\" colors seed without light=\"0 to 1\" wind/> a ready place: start with one. Lists: postyframes sets, sets <name>",
         "thing": "<thing name=\"desk-lamp\" id=\"lamp\" pos turn scale colors=\"#main #second\"/> a ready object. Lists: postyframes things 3d, things 3d <name>",
-        "mesh": {"shape": {"box": "round=0.08", "torus": "tube=0.1 arc=180", "for places": "grass flowers ferns stones (n, tones, clear) leaves fir hills woods curtain sweep", "lathe": "profile=\"radius height, …\"", "pipe": "path=\"x y z, …\" tube sharp", "leaf": "bend", "cut": "d=\"M0 0 …\"", "pressed": "a lying plate, d=outline then shapes pressed in, deep=0.04 ink=#colour of their floor", "mountain": "seed snow", "flag": "wave wind", "sea": "length wind shore", "plain": "sphere cylinder capsule cone wedge pyramid plane"}, "size": "wide high deep", "detail": "8 to 256", "surface": surfaces, "wet": "0 to 1, on a plane", "grain": "pattern size", "texture": "label.png", "flat": "sharp faces", "inside it": "<skin width=\"1024\" height=\"512\">HTML painted on it</skin>"},
-        "mesh, model, text": {"color": "#a, or changing: #a #b {ramp(t, 1, 2)}", "shine": "0 to 1", "metal": "0 to 1", "opacity": "0 to 1", "glass": "real; or =water", "glow": "gives light; light=off: only bright", "from, to": "seconds", "avoid": "words: keeps off them (also set, particles)", "id": "name for shot and check"},
-        "model": "<model src=\"x.glb\" play=\"Run, Walk 6s\" speed=\"1\"/>",
-        "text": "<text size=\"1\" depth=\"0.2\" edge=\"#side\" font weight>Halo</text>",
-        "group": "<group id pos turn scale opacity from to> moves as one; float: rides the sea",
-        "light": "<light pos color power reach/> a lamp; with to=\"x y z\" cone=\"50\" beam=\"0.3\" a spotlight",
+        "mesh": {"shape": {"box": "round=0.08", "torus": "tube=0.1 arc=180", "disc": "inner=0.6, flat ring", "for places": "grass flowers ferns stones (n, tones, clear) leaves fir hills woods curtain sweep", "lathe": "profile=\"radius height, …\"", "pipe": "path=\"x y z, …\" tube sharp", "leaf": "bend", "cut": "d=\"M0 0 …\" round", "pressed": "d=outline, then shapes pressed in, deep=0.04 ink=#floor", "mountain": "seed snow", "cloth, rope, chain": "moves=\"flag\": guide falls", "flag": "wave wind", "sea": "length wind shore", "plain": "sphere cylinder capsule cone wedge pyramid plane"}, "size": "wide high deep", "detail": "8 to 256", "surface": surfaces, "wet": "on a plane", "grain": "pattern size", "texture": "label.png", "flat": "sharp faces", "inside it": "<skin width=\"1024\" height=\"512\">HTML on it</skin>"},
+        "mesh, model, text": {"color": "#a, or #a #b {ramp(t, 1, 2)}", "shine, metal, opacity": "0 to 1", "glass": "real; or =water", "glow": "bright; a small mesh also lights what is near, light=off: not", "from, to": "seconds", "avoid": "words: keeps off them", "id": "its name"},
+        "model": "<model src=\"x.glb\" play=\"Run, Walk 6s\" speed=\"1\"/> 1 unit large; fit=\"none\": its own size",
+        "text": "<text size=\"1\" fit=\"6 widest\" depth=\"0.2\" edge=\"#side\" round font weight>Halo</text>",
+        "group": "<group id pos turn scale opacity from to> moves as one; float: rides the sea; join=\"#cup\": goes on from the scene before",
+        "light": "<light pos color power reach/> a lamp; to cone=\"50\" beam=\"0.3\": a spotlight",
         "flame": "<flame pos size power light=\"off\"/>",
-        "particles": "<particles pos rate life speed=\"0 1 0\" spread size grow gravity color opacity shine glow seed from to/>",
+        "particles": "<particles pos rate life speed spread size grow gravity color opacity shine glow seed from to/>",
         "falling": "lands=\"1.8s\" falls tips push hang made=\"wood\" soft bounce mass grip solid: guide falls",
         "let": "<let open=\"ramp(t, 1, 2)\"/> names a formula; touch=\"#ball meets #cup\" a moment"
     })
@@ -5665,10 +6441,32 @@ mod tests {
         let inside: String = inside.split_inclusive("/>").map(|x| x.strip_suffix("/>").map_or(x.to_string(), |x| format!("{x}></mesh>"))).collect();
         let page = scraper::Html::parse_fragment(&format!("<world camera=\"0 2 8\" look=\"0 1 0\">{inside}</world>"));
         let e = page.root_element().descendants().filter_map(scraper::ElementRef::wrap).find(|e| e.value().name() == "world").unwrap();
-        read(e, Path::new("."), 3.0, 1.5, &[]).unwrap_or_else(|m| panic!("{m}"))
+        read(e, Path::new("."), 3.0, (1620, 1080, 30.0), &[]).unwrap_or_else(|m| panic!("{m}"))
     }
 
     const MIXED: &str = r##"<mesh shape="plane" size="20 1 20" color="#dddddd"/><mesh shape="box" size="1 1 1" pos="-2 0.5 0"/><mesh shape="sphere" size="1" pos="{t} 0.5 0"/><group pos="2 0 0" turn="0 {t*40} 0"><mesh shape="box" size="1 2 1" pos="0 1 0"/></group><group pos="0 1 -2"><mesh shape="cone" size="1 1 1"/></group>"##;
+
+    #[test]
+    fn the_guide_says_what_stands_and_what_is_centred() {
+        let low = |m: Mesh| m.pos.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+        for kind in ["box", "sphere", "cylinder", "capsule", "cone", "torus", "wedge", "pyramid"] {
+            let m = shape(kind, [1.0, 2.0, 1.0], 48, 0.3, 0.0, 360.0).unwrap();
+            let high = m.pos.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+            assert!((high + low(m)).abs() < 1e-3, "{kind}");
+        }
+        assert!(shape("box", [1.0, 2.0, 1.0], 48, 0.3, 0.1, 360.0).unwrap().pos.iter().any(|p| (p[1] + 1.0).abs() < 1e-3));
+        let d = "M0 0 H100 V70 H0 Z M50 20 L70 50 H30 Z";
+        for (kind, m) in [("cut", cut("M0 0 H60 V60 H0 Z", [1.0, 2.0, 0.2], 0.0).unwrap()), ("pressed", pressed(d, [2.0, 0.2, 1.0], 0.05).unwrap()), ("lathe", lathe("0 0, 0.4 0, 0.4 1", 24, 1.0).unwrap()), ("mountain", mountain([4.0, 2.0, 4.0], 60, 1.0))] {
+            let y = low(m);
+            assert!((-0.12..0.01).contains(&y), "{kind} {y}");
+        }
+        for kind in crate::scenery::SHAPES {
+            if let Ok(m) = crate::scenery::shape(kind, [2.0, 2.0, 2.0], &|_| None, &colour) {
+                println!("{kind} {:.2}", low(m));
+            }
+        }
+        println!("leaf {:.2} flag {:.2} sea {:.2}", low(leaf([1.0, 1.0, 1.0], 0.35)), low(shape("flag", [1.0, 2.0, 1.0], 48, 0.3, 0.0, 360.0).unwrap()), low(shape("sea", [9.0, 0.5, 9.0], 48, 0.3, 0.0, 360.0).unwrap()));
+    }
 
     #[test]
     fn things_that_stand_still_are_shared_and_everything_keeps_its_place() {
@@ -5679,20 +6477,79 @@ mod tests {
             assert_eq!(own.len(), shared.iter().count());
             assert!(shared.fixed.len() > 14 && shared.moved.len() == 2 && shared.loose.is_empty(), "{} {}", shared.fixed.len(), shared.moved.len());
             assert!(own.iter().zip(shared.iter()).all(|(a, b)| (a.who, a.mat) == (b.who, b.mat) && a.p == b.p && a.n == b.n && a.rest == b.rest && a.uv == b.uv));
-            shared.each(|i, l| assert!(i.is_none_or(|i| shared.fixed[i].p == l.p)));
+            assert!(shared.of(|_| true).zip(shared.iter()).all(|(f, l)| f.p == l.p && f.n() == l.n && f.uv() == l.uv));
         }
+    }
+
+    #[test]
+    fn a_triangle_is_left_out_only_where_no_sample_can_touch_it() {
+        let (mut kept, mut empty) = (0, 0);
+        for i in 0..200_000u32 {
+            let from = -4.0 + (i as f32 * 0.618_034).fract() * if i % 2 == 0 { 12.0 } else { 4000.0 };
+            let to = from + (i as f32 * 0.414_213_57).fract() * 1.3;
+            let touched = ((from - 0.51) as f64).ceil() <= ((to - 0.49) as f64).floor();
+            assert!(!(touched && between(from, to)), "{from} {to}");
+            empty += !touched as u32;
+            kept += (!touched && !between(from, to)) as u32;
+        }
+        assert!(empty > 50_000 && kept * 10 < empty, "{kept} of {empty}");
+    }
+
+    fn sides(w: &World) -> Vec<usize> {
+        w.things.iter().map(|th| th.mesh.tri.len()).collect()
+    }
+
+    #[test]
+    fn small_round_things_get_fewer_sides_and_large_ones_and_large_shadows_keep_theirs() {
+        let ball = |size: &str, more: &str| format!(r##"<mesh shape="plane" size="20 1 20" color="#dddddd"/><mesh shape="sphere" size="{size}" pos="0 1 0" {more}/>"##);
+        let count = |inside: &str| sides(&world(inside))[1];
+        let full = 48 * 24 * 2;
+        assert_eq!(count(&ball("2", "")), full);
+        assert!(count(&ball("0.1", "")) < full / 2);
+        assert_eq!(count(&ball("0.1", "detail=\"48\"")), full);
+        assert_eq!(count(&ball("0.1", "flat")), full);
+        let near = r##"<mesh shape="sphere" size="0.1" pos="0 1 {t*2.6}"/>"##;
+        let still = r##"<mesh shape="sphere" size="0.1" pos="0 1 0"/>"##;
+        assert!(sides(&world(near))[0] > sides(&world(still))[0]);
+        let lamp = r##"<mesh shape="plane" size="20 1 20"/><mesh shape="sphere" size="0.1" pos="0 1 0"/><light pos="0 1.2 0" to="0 0 0" cone="80" reach="9"/>"##;
+        assert!(count(lamp) > count(&ball("0.1", "")));
+    }
+
+    #[test]
+    fn the_sides_are_off_by_less_than_a_quarter_pixel_and_the_same_when_a_world_is_made_again() {
+        for r in [0.3f32, 1.0, 4.0, 17.0, 60.0, 105.0] {
+            let n = grain::sides(r, 4096) as f32;
+            assert!(2.0 * r * (1.0 - (std::f32::consts::PI / n).cos()) <= grain::OFF, "{r} {n}");
+        }
+        for (size, n) in [([0.04, 0.9, 0.04], 12), ([0.5, 0.8, 0.5], 24), ([1.0, 1.0, 1.0], 32)] {
+            let m = grain::pill(size, n);
+            let (r, h) = (size[0] / 2.0, size[1] / 2.0);
+            for p in &m.pos {
+                let y = (p[1].abs() - (h - r)).max(0.0);
+                assert!(((p[0] * p[0] + p[2] * p[2] + y * y).sqrt() - r).abs() < 1e-5);
+            }
+            assert!((m.pos.iter().map(|p| p[1]).fold(0.0, f32::max) - h).abs() < 1e-6);
+        }
+        let html = format!("<world camera=\"0 2 8\" look=\"0 1 0\">{}</world>", r##"<mesh shape="sphere" size="0.1" pos="{t} 1 0"></mesh><mesh shape="capsule" size="0.05 {0.3+t*0.2} 0.05" pos="1 1 0"></mesh><mesh shape="cone" size="0.2" pos="0 1 0"></mesh>"##);
+        let page = scraper::Html::parse_fragment(&html);
+        let e = page.root_element().descendants().filter_map(scraper::ElementRef::wrap).find(|e| e.value().name() == "world").unwrap();
+        let made = read(e, Path::new("."), 3.0, (1620, 1080, 30.0), &[]).unwrap();
+        let first = (sides(&made), made.things[1].remake.clone());
+        let again = lend(made, 77, &html, Path::new("."), 3.0, vec![]).again().unwrap();
+        assert_eq!((sides(&again), again.things[1].remake.clone()), first);
+        assert!(first.0[0] < 48 * 24 * 2 && first.1.is_some_and(|x| x.0 == "pill"));
     }
 
     #[test]
     fn a_cut_shadow_map_gives_the_same_light_as_a_whole_one() {
         let w = world(MIXED);
         let lits = w.set(0.7, false);
-        let tris = lits.iter().filter(|l| l.who > 0);
+        let tris = lits.of(|who| who > 0);
         for sun in [[0.4f32, 0.8, 0.45], [-0.9, 0.2, 0.3]] {
             let cut = ShadowMap::new(w.id, tris.clone().filter(|l| w.still[l.who]), tris.clone().filter(|l| !w.still[l.who]), norm(sun), 0.06);
             let size = cut.size;
             let mut whole = ShadowMap { depth: vec![f32::MAX; size * size], spans: vec![[u32::MAX, 0]; size], part: [0, size - 1, 0, size - 1], ..(*cut).clone() };
-            whole.cast(tris.clone());
+            whole.cast(tris.clone().map(|l| l.p));
             whole.sum();
             let mut back = vec![0.0; size * size];
             cut.whole(&mut back);

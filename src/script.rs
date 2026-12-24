@@ -317,7 +317,7 @@ fn native(op: &str, a: &str, b: &str, dir: &std::path::Path, ruler: &std::cell::
         "file" => crate::film::fetch(dir, a).map(|b| String::from_utf8_lossy(&b).into_owned()),
         "image" => {
             let bytes = crate::film::fetch(dir, a)?;
-            let (p, _) = crate::film::pixels(&bytes).ok_or(format!("the picture \"{a}\" can't be read. Use PNG, JPEG or WebP"))?;
+            let (p, _) = crate::film::pixels(&bytes).ok_or_else(|| format!("the picture {}", crate::film::unread(&bytes, a)))?;
             Ok(format!("{} {}", p.width(), p.height()))
         }
         "length" => Ok(format!("{:.4}", part(f64::INFINITY)?.0)),
@@ -411,8 +411,96 @@ fn bare(src: &str) -> String {
 
 const PAGE: [&str; 17] = ["document", "window", "requestAnimationFrame", "setTimeout", "setInterval", "performance", "eachFrame", "fetch", "gsap", "anime", "d3.select", "jQuery", "getComputedStyle", "addEventListener", "navigator", "console", "import("];
 
+fn naked(text: &str) -> Option<String> {
+    let c: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut open: Vec<usize> = vec![];
+    let mut quoted = false;
+    let mut i = 0;
+    while i < c.len() {
+        if quoted {
+            match (c[i], c.get(i + 1)) {
+                ('\\', _) => i += 1,
+                ('`', _) => quoted = false,
+                ('$', Some('{')) => {
+                    out.push('(');
+                    open.push(0);
+                    quoted = false;
+                    i += 1;
+                }
+                _ => {}
+            }
+            i += 1;
+            continue;
+        }
+        match (c[i], c.get(i + 1)) {
+            ('/', Some('/')) => {
+                while i < c.len() && c[i] != '\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            ('/', Some('*')) => {
+                i = (i + 2..c.len()).find(|k| c[*k] == '*' && c.get(k + 1) == Some(&'/'))? + 2;
+                out.push(' ');
+                continue;
+            }
+            (q @ ('"' | '\''), _) => {
+                i += 1;
+                while *c.get(i).filter(|x| **x != '\n')? != q {
+                    i += if c[i] == '\\' { 2 } else { 1 };
+                }
+                out.push_str("\"\"");
+            }
+            ('`', _) => {
+                quoted = true;
+                out.push_str("\"\"");
+            }
+            ('/', _) => {
+                let last = out.trim_end();
+                let word = last.rsplit(|x: char| !(x.is_alphanumeric() || x == '_' || x == '$')).next().unwrap_or("");
+                let divides = if word.is_empty() { last.ends_with([')', ']', '}', '"']) } else { !["return", "typeof", "case", "in", "of", "void", "delete", "do", "else", "yield", "await"].contains(&word) };
+                if divides {
+                    out.push('/');
+                } else {
+                    let mut set = false;
+                    i += 1;
+                    while *c.get(i).filter(|x| **x != '\n')? != '/' || set {
+                        match c[i] {
+                            '\\' => i += 1,
+                            '[' => set = true,
+                            ']' => set = false,
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                    out.push_str("\"\"");
+                }
+            }
+            ('{', _) => {
+                open.iter_mut().last().into_iter().for_each(|n| *n += 1);
+                out.push('{');
+            }
+            ('}', _) if open.last() == Some(&0) => {
+                open.pop();
+                quoted = true;
+                out.push(')');
+            }
+            ('}', _) => {
+                open.iter_mut().last().into_iter().for_each(|n| *n -= 1);
+                out.push('}');
+            }
+            (x, _) => out.push(x),
+        }
+        i += 1;
+    }
+    (!quoted && open.is_empty()).then_some(out)
+}
+
 fn paged(src: &str) -> bool {
     scripts(src).any(|(tag, text)| {
+        let code = naked(text);
+        let text = code.as_deref().unwrap_or(text);
         let word = |w: &str| text.match_indices(w).any(|(i, _)| !text[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '$') && !text[i + w.len()..].starts_with(|c: char| c.is_alphanumeric() && !w.ends_with('(') || c == '_'));
         matches!(attr(tag, "type"), Some("module" | "importmap")) || PAGE.iter().any(|w| word(w))
     })
@@ -540,6 +628,67 @@ for (const [on, names] of [[typeof Document === "function" && Document.prototype
 #[cfg(not(target_arch = "wasm32"))]
 const NO_PAGE: &str = "";
 
+fn one(from: &str) -> (&str, usize) {
+    let Some(close) = from.find('>') else { return (from, from.len()) };
+    let tail = if from[..close].ends_with('/') { close + 1 } else { from[close..].find("</draw>").map_or(close + 1, |e| close + e + 7) };
+    (&from[..close], tail)
+}
+
+fn draw(js: &mut engine::Js, tag: &str, fps: f64, out: &mut String, groups: &mut usize, bad: &mut Vec<(String, String)>) {
+    let name = attr(tag, "js").unwrap_or("");
+    let scene = out.rfind("<scene").map(|k| &out[k..k + out[k..].find('>').unwrap_or(0)]);
+    let length = attr(tag, "for").or_else(|| scene.and_then(|t| attr(t, "duration"))).and_then(seconds);
+    match (name.is_empty(), length) {
+        (true, _) => bad.push(("<draw>".into(), "needs js=\"name\": the name of a function(t, frame) that returns svg shapes as a string".into())),
+        (_, None) => bad.push(("<draw>".into(), format!("js=\"{name}\" needs a length: put it in a <scene duration=\"4s\"> or give for=\"4s\""))),
+        (false, Some(length)) => {
+            let frames = (length * fps).round().max(1.0) as usize;
+            js.allow(20);
+            let drawn: Result<Vec<String>, String> = if !js.has(name) {
+                Err(format!("js=\"{name}\" is not a function. Define it in a <script> before: function {name}(t, frame) {{ return `<circle cx=\"${{100 + 50 * t}}\" cy=\"100\" r=\"40\" fill=\"#e4572e\"/>` }}"))
+            } else {
+                (0..frames)
+                    .map(|k| match js.call(name, k as f64 / fps, k) {
+                        Ok(v) => Ok(v.unwrap_or_default()),
+                        Err(m) if m.contains("must return") => Err(format!("{name}(t) must return the shapes as a string, like `<circle .../>`")),
+                        Err(m) => Err(format!("{name}(t = {:.2}): {m}", k as f64 / fps)),
+                    })
+                    .collect()
+            };
+            match drawn {
+                Ok(all) => {
+                    let kept: String = ["id", "class", "style", "opacity", "transform"].iter().filter_map(|k| attr(tag, k).map(|v| format!(" {k}=\"{v}\""))).collect();
+                    *out += &format!("<g data-draw=\"{name}\"{kept}>");
+                    let (mut k, mut was) = (0, "-".to_string());
+                    while k < all.len() {
+                        let mut j = k + 1;
+                        while j < all.len() && all[j] == all[k] {
+                            j += 1;
+                        }
+                        if !all[k].trim().is_empty() {
+                            *groups += 1;
+                            let gone = if j < all.len() { format!("+{j}") } else { "-".into() };
+                            *out += &format!("<g data-pf=\"w{groups} +{k} {gone} {was}\">{}</g>", all[k]);
+                            was = format!("w{groups}");
+                        }
+                        k = j;
+                    }
+                    *out += "</g>";
+                }
+                Err(m) => bad.push(("<draw>".into(), m)),
+            }
+        }
+    }
+}
+
+fn spotted(m: &str, src: &str) -> String {
+    let line = m.split_once("eval_script:").and_then(|x| x.1.split(':').next()?.parse::<usize>().ok());
+    let Some(n) = line.filter(|n| *n > 0) else { return m.to_string() };
+    let said = m.split("    at ").next().unwrap_or(m).trim();
+    let near: String = src.lines().nth(n - 1).unwrap_or("").trim().chars().take(60).collect();
+    format!("{said}. It happened in film line {n}{}", if near.is_empty() { String::new() } else { format!(": {near}") })
+}
+
 fn write(src: &str, dir: &std::path::Path, bad: &mut Vec<(String, String)>) -> String {
     let Some(mut js) = engine::Js::new(&format!("{PRELUDE}{NO_PAGE}")) else {
         bad.push(("<script>".into(), "this page gives the engine no JavaScript: hand it the pf imports (see the guide) or make the page with `postyframes embed --live`".into()));
@@ -549,6 +698,7 @@ fn write(src: &str, dir: &std::path::Path, bad: &mut Vec<(String, String)>) -> S
     let mut out = String::with_capacity(src.len());
     let mut rest = src;
     let mut drawn_groups = 0;
+    let own = scripts(src).all(|(tag, _)| attr(tag, "src").is_none());
     loop {
         let s = rest.find("<script");
         let d = rest.find("<draw");
@@ -566,7 +716,7 @@ fn write(src: &str, dir: &std::path::Path, bad: &mut Vec<(String, String)>) -> S
             let loaded = match attr(tag, "src") {
                 Some(file) if file.contains("://") || file.starts_with("//") => Err(format!("<script src=\"{file}\">: scripts load from files in the film's folder, not from the web. Save the library next to the film")),
                 Some(file) => crate::film::fetch(dir, file).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|m| format!("<script src>: {m}")),
-                None => Ok(inline.to_string()),
+                None => Ok("\n".repeat(src[..src.len() - rest.len() + close + 1].matches('\n').count()) + inline),
             };
             let code = match loaded {
                 Ok(c) => c,
@@ -578,58 +728,23 @@ fn write(src: &str, dir: &std::path::Path, bad: &mut Vec<(String, String)>) -> S
             };
             js.allow(10);
             match js.eval(&code) {
-                Ok(said) => out.push_str(&said),
-                Err(m) => bad.push(("<script>".into(), m)),
+                Ok(said) => {
+                    let mut more = said.as_str();
+                    while let Some(i) = more.find("<draw") {
+                        out.push_str(&more[..i]);
+                        let (tag, tail) = one(&more[i..]);
+                        draw(&mut js, tag, fps, &mut out, &mut drawn_groups, bad);
+                        more = &more[i + tail..];
+                    }
+                    out.push_str(more);
+                }
+                Err(m) => bad.push(("<script>".into(), if own { spotted(&m, src) } else { m })),
             }
             rest = &rest[end + 9..];
             continue;
         }
-        let tail = if tag.ends_with('/') { close + 1 } else { rest[close..].find("</draw>").map_or(close + 1, |e| close + e + 7) };
-        let name = attr(tag, "js").unwrap_or("");
-        let scene = out.rfind("<scene").map(|k| &out[k..k + out[k..].find('>').unwrap_or(0)]);
-        let length = attr(tag, "for").or_else(|| scene.and_then(|t| attr(t, "duration"))).and_then(seconds);
-        match (name.is_empty(), length) {
-            (true, _) => bad.push(("<draw>".into(), "needs js=\"name\": the name of a function(t, frame) that returns svg shapes as a string".into())),
-            (_, None) => bad.push(("<draw>".into(), format!("js=\"{name}\" needs a length: put it in a <scene duration=\"4s\"> or give for=\"4s\""))),
-            (false, Some(length)) => {
-                let frames = (length * fps).round().max(1.0) as usize;
-                js.allow(20);
-                let drawn: Result<Vec<String>, String> = if !js.has(name) {
-                    Err(format!("js=\"{name}\" is not a function. Define it in a <script> before: function {name}(t, frame) {{ return `<circle cx=\"${{100 + 50 * t}}\" cy=\"100\" r=\"40\" fill=\"#e4572e\"/>` }}"))
-                } else {
-                    (0..frames)
-                        .map(|k| match js.call(name, k as f64 / fps, k) {
-                            Ok(v) => Ok(v.unwrap_or_default()),
-                            Err(m) if m.contains("must return") => Err(format!("{name}(t) must return the shapes as a string, like `<circle .../>`")),
-                            Err(m) => Err(format!("{name}(t = {:.2}): {m}", k as f64 / fps)),
-                        })
-                        .collect()
-                };
-                match drawn {
-                    Ok(all) => {
-                        let kept: String = ["id", "class", "style", "opacity", "transform"].iter().filter_map(|k| attr(tag, k).map(|v| format!(" {k}=\"{v}\""))).collect();
-                        out += &format!("<g data-draw=\"{name}\"{kept}>");
-                        let (mut k, mut was) = (0, "-".to_string());
-                        while k < all.len() {
-                            let mut j = k + 1;
-                            while j < all.len() && all[j] == all[k] {
-                                j += 1;
-                            }
-                            if !all[k].trim().is_empty() {
-                                drawn_groups += 1;
-                                let gone = if j < all.len() { format!("+{j}") } else { "-".into() };
-                                out += &format!("<g data-pf=\"w{drawn_groups} +{k} {gone} {was}\">{}</g>", all[k]);
-                                was = format!("w{drawn_groups}");
-                            }
-                            k = j;
-                        }
-                        out += "</g>";
-                    }
-                    Err(m) => bad.push(("<draw>".into(), m)),
-                }
-            }
-        }
-        rest = &rest[tail..];
+        draw(&mut js, tag, fps, &mut out, &mut drawn_groups, bad);
+        rest = &rest[i + one(&rest[i..]).1..];
     }
     out + rest
 }

@@ -7,7 +7,8 @@ HOSTS = {
     "Grok Build": dict(call=6000, shell=120, quiet=None, fine=20000, fail=20000, text=None, closed=True),
     "Claude Code": dict(call=None, shell=120, quiet=None, fine=30000, fail=10000, text=50000, closed=False),
     "OpenCode": dict(call=None, shell=120, quiet=None, fine=51200, fail=51200, text=None, closed=False),
-    "Copilot": dict(call=None, shell=None, quiet=None, fine=None, fail=None, text=None, closed=True),
+    "Copilot CLI": dict(call=30, shell=None, quiet=None, fine=20480, fail=20480, text=20480, closed=False),
+    "Copilot cloud agent": dict(call=None, shell=None, quiet=None, fine=None, fail=None, text=None, closed=True),
 }
 
 
@@ -53,7 +54,7 @@ def shell(program, args, folder, limit=None, before=()):
 class Mcp:
     def __init__(self, program, folder, before=(), env=None):
         self.p = subprocess.Popen([*before, program, "mcp"], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**os.environ, **(env or {})})
-        self.got, self.n = queue.Queue(), 0
+        self.got, self.n, self.told = queue.Queue(), 0, 0
         threading.Thread(target=lambda: [self.got.put(json.loads(l)) for l in self.p.stdout], daemon=True).start()
         self.send("initialize", {"protocolVersion": "2025-06-18"})
         self.got.get(timeout=10)
@@ -65,11 +66,16 @@ class Mcp:
 
     def call(self, name, given, limit):
         start = time.time()
-        self.send("tools/call", {"name": name, "arguments": given})
+        self.send("tools/call", {"name": name, "arguments": given, "_meta": {"progressToken": f"p{self.n}"}})
+        told = []
         try:
-            got = self.got.get(timeout=limit)["result"]
+            while "result" not in (got := self.got.get(timeout=max(0.01, start + limit - time.time()))):
+                told.append(got["params"]["progress"])
         except queue.Empty:
             return dict(text="", took=time.time() - start, late=True, wrong=True)
+        assert told == sorted(set(told)), told
+        self.told += len(told)
+        got = got["result"]
         text = "\n".join(c.get("text", "") for c in got["content"])
         return dict(text=text, took=time.time() - start, late=False, wrong=got["isError"], pictures=sum(c["type"] == "image" for c in got["content"]))
 
@@ -170,7 +176,7 @@ def main():
                 m = Mcp(program, folder)
                 for name, given in [("look", {"films": [str(f)]}), ("motion", {"film": str(f)}), ("hear", {"film": str(f)}), ("render", {"film": str(f), "out": str(folder / f"{f.stem}.mp4")})]:
                     got = m.through(name, given, v["call"] or 3600)
-                    print(h, name, f.name, "TIME LIMIT" if got["late"] else "error" if got["wrong"] else "done", f"{got['calls']} calls", f"longest {got['longest']:.1f} s", f"{len(got['text'].encode())} bytes", sep="\t", flush=True)
+                    print(h, name, f.name, "TIME LIMIT" if got["late"] else "error" if got["wrong"] else "done", f"{got['calls']} calls", f"longest {got['longest']:.1f} s", f"{len(got['text'].encode())} bytes", f"{m.told} progress messages so far", sep="\t", flush=True)
                     if got["late"]:
                         break
                 m.p.kill()

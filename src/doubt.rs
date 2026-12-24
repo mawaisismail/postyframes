@@ -28,9 +28,13 @@ fn letters(film: &Film, canvas: &mut Canvas, t: f64, r: Rect) -> f64 {
     (y0..y1).flat_map(|y| (x0..x1).map(move |x| (y * w + x) * 4)).map(|o| (0..3).map(|k| (with[o + k] as f64 - bare[o + k] as f64).abs()).sum::<f64>()).sum()
 }
 
-fn crossings(s: &Story, out: &mut Vec<Doubt>) {
+fn told(list: &[Problem], w: &Track) -> bool {
+    list.iter().any(|p| p.code == "covered" && (p.text.contains(&w.who) || p.text.contains(&said(w))))
+}
+
+fn crossings(s: &Story, list: &[Problem], out: &mut Vec<Doubt>) {
     let mut found: Vec<(f64, usize, usize, usize, usize, Rect)> = vec![];
-    for (i, w) in s.tracks.iter().enumerate().filter(|(_, w)| w.sort == Sort::Words && !w.calm && w.words.chars().filter(|c| c.is_alphabetic()).count() > 1) {
+    for (i, w) in s.tracks.iter().enumerate().filter(|(_, w)| w.sort == Sort::Words && !w.calm && !told(list, w) && w.words.chars().filter(|c| c.is_alphabetic()).count() > 1) {
         let from = w.from();
         for (j, d) in s.tracks.iter().enumerate().filter(|(_, d)| matches!(d.sort, Sort::Drawn | Sort::Box | Sort::Picture) && !w.up.contains(&bare(&d.who).to_string())) {
             let mut best: Option<(f64, usize, Rect)> = None;
@@ -77,7 +81,7 @@ fn letters_on_pictures(s: &Story, list: &[Problem], out: &mut Vec<Doubt>) {
             _ => false,
         }
     });
-    let some: Vec<(&Track, &same::Spot)> = s.tracks.iter().filter(|w| w.sort == Sort::Words && !w.calm && !w.who.starts_with('"') && !list.iter().any(|p| p.code.contains("contrast") && (p.text.contains(&w.who) || p.text.contains(&said(w))))).flat_map(|w| (1..6).filter_map(move |k| w.spots.get(w.spots.len() * k / 6)).filter(|p| p.o > 0.9 && under(p)).map(move |p| (w, p))).take(40).collect();
+    let some: Vec<(&Track, &same::Spot)> = s.tracks.iter().filter(|w| w.sort == Sort::Words && !w.calm && !w.who.starts_with('"') && !told(list, w) && !list.iter().any(|p| p.code.contains("contrast") && (p.text.contains(&w.who) || p.text.contains(&said(w))))).flat_map(|w| (1..6).filter_map(move |k| w.spots.get(w.spots.len() * k / 6)).filter(|p| p.o > 0.9 && under(p)).map(move |p| (w, p))).take(40).collect();
     let mut real: Vec<(usize, Doubt)> = some.par_iter().filter_map(|(w, p)| {
         let t = s.time(p.f);
         let read = same::contrast(s.film, &mut Canvas::new(s.film), t, w.scene, w.node)?;
@@ -183,13 +187,13 @@ fn photos(s: &Story, out: &mut Vec<Doubt>) {
     for d in s.tracks.iter().filter(|d| d.sort == Sort::Picture && !d.calm) {
         let n = &s.film.scenes[d.scene].nodes[d.node];
         let Kind::Image(p, _) = &n.kind else { continue };
-        if !n.style.cover {
+        if !n.style.cover || n.style.stretch {
             continue;
         }
         let (own, now) = (p.width() as f64 / p.height() as f64, n.rect.width() / n.rect.height().max(1.0));
         let kept = (own / now).min(now / own);
         if let Some(b) = d.best().filter(|_| kept < 0.8) {
-            out.push(Doubt { t: s.time(b.f), who: d.who.clone(), ask: format!("{} shows only {:.0}% of its picture: is the part that matters in it?", d.who, kept * 100.0), r: b.r, more: vec![], kind: "photo", sign: format!("{} {kept:.2}", d.made), weight: 0.7 + (1.0 - kept) * 0.4 });
+            out.push(Doubt { t: s.time(b.f), who: d.who.clone(), ask: format!("{} shows only {:.0}% of its picture: is the part that matters in it? object-position: left, right or 30% 50% chooses the part", d.who, kept * 100.0), r: b.r, more: vec![], kind: "photo", sign: format!("{} {kept:.2}", d.made), weight: 0.7 + (1.0 - kept) * 0.4 });
         }
     }
 }
@@ -216,6 +220,80 @@ fn mood(s: &Story, text: &str, out: &mut Vec<Doubt>) {
     let i = (0..5).max_by(|a, b| if bright.is_some() { light[*b].total_cmp(&light[*a]) } else { light[*a].total_cmp(&light[*b]) }).unwrap_or(0);
     let word = bright.or(dark).unwrap_or_default();
     out.push(Doubt { t: times[i], who: "the frame".into(), ask: format!("the brief asks for a {word} mood, and the whole frame is at {:.0}% brightness here ({mean:.0}% on average): is that the mood?", light[i]), r: Rect::new(0.0, 0.0, s.film.w as f64, s.film.h as f64), more: vec![], kind: "mood", sign: format!("{:.0}", mean / 5.0), weight: 0.8 + far / 100.0 });
+}
+
+pub type Body = (usize, usize, Option<usize>);
+
+pub fn bodies(film: &Film, facts: &[draw::Fact]) -> Vec<(Body, Rect)> {
+    let whole = film.w as f64 * film.h as f64;
+    let mut out: Vec<(Body, Rect)> = vec![];
+    for f in facts.iter().filter(|f| f.opacity > 0.6 && f.node != 0 && f.flat.is_none()) {
+        let n = &film.scenes[f.scene].nodes[f.node];
+        if n.quiet {
+            continue;
+        }
+        let Kind::Drawing(d) = &n.kind else {
+            if matches!(n.kind, Kind::Box | Kind::Image(..)) && f.solid && !n.style.fills.is_empty() || matches!(n.kind, Kind::Image(..)) {
+                out.push(((f.scene, f.node, None), f.rect));
+            }
+            continue;
+        };
+        let count = |g: usize| d.pieces.iter().filter(|p| p.groups.contains(&g)).count();
+        let mut all: std::collections::BTreeMap<usize, Rect> = Default::default();
+        for p in f.parts.iter().filter(|p| p.2 > 0.6) {
+            let x = &d.pieces[p.0];
+            if x.word.is_some() || x.groups.iter().any(|g| d.groups[*g].clip.is_some()) || area(p.1) > whole * 0.5 {
+                continue;
+            }
+            let id = x.groups.iter().copied().find(|g| count(*g) * 10 < d.pieces.len() * 6).map_or(p.0, |g| d.pieces.len() + g);
+            all.entry(id).and_modify(|r| *r = r.union(p.1)).or_insert(p.1);
+        }
+        out.extend(all.into_iter().map(|(i, r)| ((f.scene, f.node, Some(i)), r)));
+    }
+    out
+}
+
+fn named(film: &Film, (k, n, i): Body) -> String {
+    let node = &film.scenes[k].nodes[n];
+    let (Kind::Drawing(d), Some(i)) = (&node.kind, i) else { return node.label.clone() };
+    let own: Vec<usize> = if i < d.pieces.len() { vec![i] } else { (0..d.pieces.len()).filter(|p| d.pieces[*p].groups.contains(&(i - d.pieces.len()))).collect() };
+    let Some(first) = own.first() else { return node.label.clone() };
+    let fits = |r: &std::ops::Range<usize>| own.iter().all(|p| r.contains(p)) && r.len() * 10 < d.pieces.len() * 6;
+    if let Some(x) = d.named.iter().filter(|x| fits(&x.1)).min_by_key(|x| x.1.len()) {
+        return x.0.clone();
+    }
+    let ink = own.iter().find_map(|p| match (d.pieces[*p].fill, d.pieces[*p].stroke) {
+        (crate::vector::Ink::Own(c), _) | (_, crate::vector::Ink::Own(c)) => Some(same::hex(c)),
+        _ => None,
+    });
+    format!("the {}{} in {}", ink.map_or(String::new(), |c| c + " "), if own.len() > 1 { format!("drawing of {} shapes, the {}. shape on,", own.len(), first + 1) } else { "shape".into() }, node.label)
+}
+
+fn edges(s: &Story, out: &mut Vec<Doubt>) {
+    let film = s.film;
+    let (w, h, side) = (film.w as f64, film.h as f64, film.w.min(film.h) as f64);
+    let frame = Rect::new(0.0, 0.0, w, h);
+    let (step, all) = (s.pause, &s.bodies);
+    let mut by: std::collections::BTreeMap<Body, Vec<(usize, Rect)>> = Default::default();
+    for (k, list) in all.iter().enumerate() {
+        list.iter().for_each(|&(b, r)| by.entry(b).or_default().push((k, r)));
+    }
+    let mut list: Vec<(f64, Doubt)> = vec![];
+    for (body, spots) in by {
+        let past = |r: &Rect| 1.0 - meet(*r, frame) / area(*r).max(1.0);
+        let still = |i: usize| spots.get(i + 1).or(spots.get(i.wrapping_sub(1))).is_some_and(|b| (b.1.center() - spots[i].1.center()).hypot() < side * 0.02 && (b.1.width() - spots[i].1.width()).abs() < side * 0.03);
+        let cut: Vec<usize> = (0..spots.len()).filter(|i| {
+            let r = &spots[*i].1;
+            let across = r.x0 < 0.0 && r.x1 > w || r.y0 < 0.0 && r.y1 > h;
+            still(*i) && !across && area(*r) > side * side * 0.012 && (0.03..0.45).contains(&past(r))
+        }).collect();
+        let long = cut.len() as f64 * step;
+        let Some(r) = cut.get(cut.len() / 2).map(|i| spots[*i].1).filter(|r| long >= 0.8 && area(*r) > w * h * 0.02) else { continue };
+        let (at, to) = (spots[cut[0]].0 as f64 * step, spots[cut[cut.len() - 1]].0 as f64 * step);
+        let side = [(-r.x0 / w, "left"), (r.x1 / w - 1.0, "right"), (-r.y0 / h, "top"), (r.y1 / h - 1.0, "bottom")].into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).map_or("", |s| s.1);
+        list.push((long * past(&r), Doubt { t: spots[cut[cut.len() / 2]].0 as f64 * step, who: named(film, body), ask: format!("{} rests with {:.0}% of it past the {side} edge ({at:.1}\u{2013}{to:.1} s): is it meant to be cut?", named(film, body), past(&r) * 100.0), r, more: vec![], kind: "cut", sign: format!("{side} {:.0}", past(&r) * 20.0), weight: 0.62 }));
+    }
+    out.extend(list.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1));
 }
 
 const TURNS: &str = " turns becomes become transforms splits folds unfolds unfold twirl twirls bends curls breaks opens flips morphs melts gathers gather builds build cracks flattens wraps peels pours closes assembles shape ";
@@ -249,12 +327,13 @@ pub fn ask(film: &Film, file: &Path, list: &[Problem], open: bool) -> Vec<Doubt>
     let s = Story::new(film, &src, same::pace(film.dur, film.dur));
     let brief = past::brief(film, file).0;
     let mut out = vec![];
-    crossings(&s, &mut out);
+    crossings(&s, list, &mut out);
     letters_on_pictures(&s, list, &mut out);
     shapes(&s, &src, &brief, &log, file, &mut out);
     morphs(&s, &mut out);
     prints(&s, &mut out);
     photos(&s, &mut out);
+    edges(&s, &mut out);
     mood(&s, &brief, &mut out);
     if !open || log.answered.keys().filter(|k| k.starts_with("beat")).count() < 2 {
         beats(&s, &brief, &mut out);

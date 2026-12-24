@@ -71,7 +71,7 @@ You are the user here, so you know best what is missing. The maintainer is an ag
 | Add a [template](AGENTS.md#add-a-template) | One HTML file, no Rust |
 | Fix something | Take a [good first issue](https://github.com/xhusnain/postyframes/labels/good%20first%20issue) |
 
-Most wanted: checks that catch mistakes agents really make, 3D objects and places, faster 3D, and honest reports of films that came out weak.
+Most wanted: checks that catch mistakes agents really make, templates, 3D places, faster 3D, and honest reports of films that came out weak.
 
 ## What it does
 
@@ -140,13 +140,15 @@ The repository is one plugin in several forms. All of them hold the skill and th
 | Claude Code | `.claude-plugin/plugin.json` | installed, with 2.1.356 |
 | Codex | `plugin.json`, `mcp.json` ([Agent Plugins](https://github.com/agentplugins/agent-plugins-spec) 1.0.0; Codex 0.167 refuses 1.1.0) | installed from a folder, its tools called, with 0.167.0 |
 | Antigravity | `plugin.json`, `mcp_config.json` | checked and installed from a folder, with 1.5.27 |
-| Gemini CLI | `gemini-extension.json` | not tested, written after its documentation |
+| Gemini CLI | `gemini-extension.json`. Since 18 June 2026 its free, Pro and Ultra users are on Antigravity CLI: use the row above | not tested, written after its documentation |
 | Cursor, Grok Build, Copilot CLI, VS Code | `plugin.json`, `mcp.json` | not tested, written after their documentation |
+| OpenCode | Copy `skills/postyframes` to `.agents/skills`. For the tools, add the server to `opencode.jsonc` under `mcp.servers` | not tested |
+| Cline | Copy `skills/postyframes` to `.cline/skills`. For the tools, add the server to `cline_mcp_settings.json`. If Cline stops a long `render`, run it again: it goes on | not tested |
 
 Your agent has limits, and PostyFrames keeps to them:
 
-- **Time.** A tool answers over MCP within 45 seconds. When the work takes longer, the answer says how far it is, the work goes on, and the same call again picks it up. `PF_ANSWER=100` changes the 45 seconds. In a shell every command says every 15 seconds how far it is, and a `render` that was stopped goes on from its finished seconds.
-- **Length.** The guide comes in parts under 18,000 bytes. `check`, `look` and `brief` stay under 9,000 and put errors first, other commands under 18,000. What did not fit is in the file the answer names, in `.postyframes` beside the film.
+- **Time.** A tool answers over MCP within 25 seconds, so an agent that stops a call after 30 seconds never cuts one off. An agent that asks for progress (a `progressToken`) hears every few seconds how far it is. When the work takes longer, the answer says how far it is, the work goes on, and the same call again picks it up. `PF_ANSWER=100` changes the 25 seconds. In a shell every command says every 15 seconds how far it is, and a `render` that was stopped goes on from its finished seconds.
+- **Length.** The first part of the guide is enough for a flat film. Every part is under 18,000 bytes. `check`, `look` and `brief` stay under 9,000 and put errors first, other commands under 18,000. What did not fit is in the file the answer names, in `.postyframes` beside the film.
 - **Paths.** Give MCP tools full paths. Some agents start the server in the plugin's own folder.
 
 ### Closed machines
@@ -175,7 +177,7 @@ jobs:
       - run: curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | sh
 ```
 
-For an agent with skills but no plugins, copy `skills/postyframes` into its skills folder. An agent with a shell can also use the commands directly.
+For an agent with skills but no plugins, copy `skills/postyframes` into its skills folder: `.agents/skills` (Codex, Cursor, OpenCode, Copilot), `.claude/skills` (Claude Code, Cline) or `.github/skills` (VS Code). An agent with a shell can also use the commands directly.
 
 What an agent gets that it would otherwise need pictures or guesswork for:
 
@@ -194,16 +196,16 @@ What an agent gets that it would otherwise need pictures or guesswork for:
 
 ## Voice
 
-Seven languages, all on your computer: `<film lang="fr">` picks the voice. The first use downloads it, which can take a while. Your own recordings need nothing extra.
+Seven languages, all on your computer: `<film lang="fr">` picks the voice. The first use downloads it: Kokoro about 1.3 GB, all invented voices together about 0.7 GB, the word times about 0.4 GB. It says so first and then shows how far it is. Your own recordings need nothing extra.
 
 | Language | Speakers | Whose voice it is | Licence, read at its source on 23 December 2026 |
 |---|---|---|---|
-| English | `af_heart` and five more | The makers of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) do not document the origin of each voice; training used public domain audio, openly licensed audio and synthetic speech | Apache 2.0 |
-| French, German, Spanish (Spain), Italian, Portuguese (Brazil), Dutch | `fr-woman`, `fr-man`, `de-woman`, `de-man` and so on | Nobody's: each was made from a written description, with [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) or [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2). No person's recording was used as its sample | Apache 2.0, both |
+| English | `af_heart` (the default) and five more | The makers of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) do not document the origin of each voice; training used public domain audio, openly licensed audio and synthetic speech | Apache 2.0 |
+| English (US and UK), French, German, Spanish (Spain), Italian, Portuguese (Brazil), Dutch | `en-woman`, `en-man`, `gb-woman`, `gb-man`, `fr-woman`, `fr-man`, `de-woman` and so on | Nobody's: each was made from a written description, with [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) or [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2). No person's recording was used as its sample | Apache 2.0, both |
 
-All but English are spoken by [Pokka](https://huggingface.co/bgub/pokka) (Apache 2.0, with the Mimi codec by Kyutai, CC BY 4.0), so a film with them owes one credit line; `check` and `render` print it. The voices need [uv](https://docs.astral.sh/uv/). Numbers, prices, dates and times are said as people say them, and a line with a missing or doubled phrase is said again.
+All but the Kokoro voices are spoken by [Pokka](https://huggingface.co/bgub/pokka) (Apache 2.0, with the Mimi codec by Kyutai, CC BY 4.0), so a film with them owes one credit line; `check` and `render` print it. The voices need [uv](https://docs.astral.sh/uv/). Numbers, prices, dates and times are said as people say them (with Kokoro, write them in words), and a line with a missing or doubled phrase is said again.
 
-`fr-man` is the French default: in our test `fr-woman` had 7 of 134 words that a speech model did not understand. A film that names a voice from an older version keeps working: `check` says which voice speaks now.
+A silence that falls inside a phrase, where a person would not stop, is shortened, and the word times move with it. A film that names a voice from an older version keeps working: `check` says which voice speaks now.
 
 The speakers are computer voices. Let somebody who speaks the language listen before a film goes out.
 
@@ -226,7 +228,7 @@ Nothing else is needed: no browser, no Node. [compose.yml](recipes/compose.yml) 
 
 ## Without ffmpeg
 
-**Graphics chip.** On a Mac with an Apple chip, `render` and `still` draw a `<world>` on the graphics chip. Everywhere else, for a film with real `glass` or a `<skin>` that moves, and when the chip fails, the processor draws it and nothing stops. `check` measures on small pictures that the processor draws on every machine. The two look the same but are not equal byte for byte, so a film is always drawn in one way only, and `render` says which: `3D by the graphics chip` or `3D by the processor`. `--part`, `--light`, `--on`, `pack` and a `PF_MEMORY` under 600 use the processor, so parts from different machines fit together. `PF_DRAW=processor` turns the chip off, for example to compare pictures from two machines; the processor works on eight pixels at once, and `PF_DRAW=plain` makes it work on one at a time (slower, at most 1 or 2 of 255 different); `PF_DRAW=chip` uses it with `--part`, `--light` and little memory too.
+**Graphics chip.** `render` and `still` draw a `<world>` on the graphics chip: on a Mac with an Apple chip through Metal (a film with real glass or a moving skin takes the same way as on the other systems, also on the chip), on Windows and Linux through Vulkan, which the drivers of NVIDIA, AMD and Intel bring, on an Intel Mac through Metal. Nothing has to be installed or chosen: the driver is looked for when a 3D film is drawn, a separate card is taken before one built into the processor, and a built-in one only when it draws a test picture faster than the processor. With no usable chip and when the chip fails or does not answer, the processor draws the whole film. `check` measures on small pictures that the processor draws on every machine. The two look the same but are not equal byte for byte, so a film is always drawn in one way only, and `render` says which: `3D by the graphics chip`, or `3D by the processor` and why. When the chip stops in the middle, every answer that shows pictures says so in one line; the pictures are right, they only take longer. The first 3D film after an update can wait some seconds until the driver has made the chip ready; that happens once, and after 60 seconds the processor takes over. Each new driver first draws a test picture in a program of its own: when it crashes there, the processor draws and the answer says why. Still open: a driver that crashes later, in the middle of a film, ends the program. DirectX 12 is only for trying, with `PF_CHIP=dx12`. Known limit: on Windows, Linux and Intel Macs, and on Apple chips for a film with real glass or a moving skin, 3D takes more memory: one film peaked at 846 MB that way and at 594 MB through Metal, both on the same Mac. `postyframes chip` shows which chip is found, how fast it is against the processor and how close the pictures are. `--part`, `--light`, `--on`, `pack` and a `PF_MEMORY` under 600 use the processor, so parts from different machines fit together. `PF_DRAW=processor` turns the chip off, for example to compare pictures from two machines; the processor works on eight pixels at once, and `PF_DRAW=plain` makes it work on one at a time (slower, at most 1 or 2 of 255 different); `PF_DRAW=chip` uses it with `--part`, `--light` and little memory too. `cargo build --no-default-features` builds a smaller program without the Vulkan and DirectX part.
 
 On a machine with no `ffmpeg`, run `postyframes codec get` once. It downloads Cisco's OpenH264 encoder (about 0.5 MB) from Cisco's own server into `~/.postyframes/codec` (or `PF_CODEC_DIR`), checks it against Cisco's published checksum, and from then on `render film.html -o film.mp4` writes an H.264 `.mp4` with no other program. A film's sound, and `.webm` and `.mov` output, still need `ffmpeg`.
 

@@ -385,7 +385,7 @@ fn node_clouds(film: &Film, s: usize, i: usize, t: f64, up: Affine, seen: f64, o
     match &n.kind {
         Kind::Text(x) if !framed => out.extend(turned.as_ref().and_then(|k| k.glyphs.as_ref()).unwrap_or(&x.glyphs).iter().map(|g| corners(Rect::new(g.rect.x0, g.rect.y0, g.rect.x1, g.ink.y1.clamp(g.rect.y1 - g.size as f64 * 0.2, g.rect.y1)), m))),
         Kind::Drawing(d) => {
-            let place = m * d.place(own, style.cover);
+            let place = m * d.place(own, style);
             out.extend((0..d.pieces.len()).filter_map(|p| piece_cloud(d, p, t - n.since, place)));
         }
         Kind::Box | Kind::Text(_) if !framed => {}
@@ -428,7 +428,7 @@ pub fn clouds(film: &Film, who: Who, t: f64) -> Vec<Cloud> {
             let own = draw::area(n, t);
             let q = draw::pose(&n.style, &n.moves, t, own);
             if seen * q.opacity * alpha(n, t) > 0.05 {
-                let place = m * draw::carried(n, t) * q.at * d.place(own, n.style.cover);
+                let place = m * draw::carried(n, t) * q.at * d.place(own, &n.style);
                 out.extend(members(d, who).into_iter().filter_map(|p| piece_cloud(d, p, t - n.since, place)));
             }
         }
@@ -611,6 +611,10 @@ fn sampled(at: &(dyn Fn(f64) -> Cloud + Sync), dur: f64, down: P, small: f64) ->
         .collect()
 }
 
+type Seen = std::collections::HashMap<(u64, usize, u64), Vec<Go>>;
+
+static SEEN: std::sync::LazyLock<std::sync::Mutex<Seen>> = std::sync::LazyLock::new(Default::default);
+
 pub fn life(film: &Film, who: Who) -> Life {
     let s = who.scene();
     let dur = film.scenes[s].dur;
@@ -618,12 +622,18 @@ pub fn life(film: &Film, who: Who) -> Life {
     match who {
         Who::Scene(_) => out.goes.push(Go { from: 0.0, to: dur, land: dur, open: false }),
         Who::Prop(_, i, k) => {
-            let Kind::Clip(crate::clip::Clip { spots: Some(x), .. }) = &film.scenes[s].nodes[i].kind else { return out };
+            let Kind::Clip(crate::clip::Clip { spots: Some(x), tag, .. }) = &film.scenes[s].nodes[i].kind else { return out };
+            let key = (*tag, k, dur.to_bits());
+            if let Some(goes) = SEEN.lock().ok().and_then(|m| m.get(&key).cloned()) {
+                out.goes = goes;
+                return out;
+            }
             let held = x.world.get();
             if let Some(world) = held.as_ref().as_ref().filter(|w| !w.alive(k)) {
                 let size = bounds(&world.clouds(k, 0.0).concat());
                 let small = (long(sub(size.1, size.0)) * 0.01).max(0.005);
                 out.goes = sampled(&|t| world.clouds(k, t).concat(), dur, [0.0, -1.0, 0.0], small);
+                SEEN.lock().iter_mut().for_each(|m| { m.insert(key, out.goes.clone()); });
             }
         }
         Who::Node(_, i) => {
@@ -828,6 +838,18 @@ mod tests {
     }
 
     #[test]
+    fn a_movement_is_remembered_only_for_the_same_world() {
+        let read = |over: &str, long: &str| {
+            let text = format!("<film width=\"160\" height=\"90\" fps=\"30\"><scene duration=\"{long}\"><world style=\"position: absolute; inset: 0px\"><mesh id=\"a\" shape=\"box\" pos=\"{{ramp(t, 0.5, {over})}} 0 0\"/></world></scene></film>");
+            let film = crate::film::read(&text, std::path::Path::new("remember.html")).unwrap().0;
+            life(&film, find(&film, "#a", 0).unwrap()).goes.first().map(|g| (g.from, g.to)).unwrap()
+        };
+        let (one, two, again, long) = (read("1.0", "3s"), read("2.0", "3s"), read("1.0", "3s"), read("1.0", "4s"));
+        assert!((one.1 - 1.0).abs() < 0.1 && (two.1 - 2.0).abs() < 0.1, "{one:?} {two:?}");
+        assert!(one == again && (long.1 - 1.0).abs() < 0.1, "{again:?} {long:?}");
+    }
+
+    #[test]
     fn a_landing_is_the_first_contact() {
         let ball = |t: f64| vec![[0.0, if t < 1.0 { 4.0 * (1.0 - t * t) } else { (0.6 * ((t - 1.0) * 6.0).sin().abs() * (2.0 - t)).max(0.0) }, 0.0]];
         let g = sampled(&ball, 3.0, [0.0, -1.0, 0.0], 0.01);
@@ -836,4 +858,35 @@ mod tests {
         let g = sampled(&ease, 3.0, [0.0, -1.0, 0.0], 0.01);
         assert!((g[0].from - 1.0).abs() < 0.03 && (g[0].to - 2.0).abs() < 0.03, "{:?}", g[0]);
     }
+}
+
+pub fn placed_clip(film: &Film, s: usize, i: usize, t: f64, size: (u16, u16)) -> Affine {
+    let n = &film.scenes[s].nodes[i];
+    let own = draw::area(n, t);
+    let zoom = (own.width() / size.0 as f64).min(own.height() / size.1 as f64);
+    let mid = own.center();
+    above(film, s, i, t).0 * draw::pose(&n.style, &n.moves, t, own).at * Affine::translate((mid.x - size.0 as f64 * zoom / 2.0, mid.y - size.1 as f64 * zoom / 2.0)) * Affine::scale(zoom)
+}
+
+pub fn turn(film: &Film, who: Who, t: f64) -> f64 {
+    let (s, i) = match who {
+        Who::Scene(_) | Who::Prop(..) => return 0.0,
+        Who::Node(s, i) | Who::Group(s, i, _) | Who::Piece(s, i, _) => (s, i),
+    };
+    let n = &film.scenes[s].nodes[i];
+    let mut m = above(film, s, i, t).0 * draw::carried(n, t) * draw::pose(&n.style, &n.moves, t, draw::area(n, t)).at;
+    if let (Kind::Drawing(d), Some(p)) = (&n.kind, if matches!(who, Who::Node(..)) { None } else if let Kind::Drawing(d) = &n.kind { members(d, who).first().copied() } else { None }) {
+        let (slots, t) = (d.slots(t - n.since), t - n.since);
+        let now = Now { t, u: 0.0, slots: &slots };
+        for k in &d.pieces[p].groups {
+            let g = &d.groups[*k];
+            let at = g.live.as_ref().and_then(|l| l.at(&now).get("transform").and_then(|v| crate::vector::transform(v).ok())).unwrap_or(g.place);
+            m = m * at * draw::pose(&g.style, &g.moves, t, g.area).at;
+            if matches!(who, Who::Group(_, _, x) if x == *k) {
+                break;
+            }
+        }
+    }
+    let c = m.as_coeffs();
+    c[1].atan2(c[0]).to_degrees()
 }

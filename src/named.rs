@@ -17,7 +17,7 @@ pub enum Found {
     Things(String, Vec<usize>),
 }
 
-const FRAME: [&str; 26] = ["film", "style", "script", "scene", "audio", "sound", "voice", "let", "mood", "shot", "camera", "world", "set", "defs", "lineargradient", "radialgradient", "clippath", "stop", "filter", "captions", "repeat", "draw", "skin", "next", "expect", "story"];
+const FRAME: [&str; 29] = ["moves", "morph", "coat", "film", "style", "script", "scene", "audio", "sound", "voice", "let", "mood", "shot", "camera", "world", "set", "defs", "lineargradient", "radialgradient", "clippath", "stop", "filter", "captions", "repeat", "draw", "skin", "next", "expect", "story"];
 const PLAIN: [&str; 32] = ["div", "p", "span", "g", "svg", "h1", "h2", "h3", "h4", "ul", "ol", "li", "section", "header", "footer", "main", "article", "img", "image", "thing", "icon", "model", "mesh", "group", "path", "rect", "circle", "ellipse", "line", "polygon", "polyline", "curve"];
 const SPLIT: [&str; 14] = [", ", "; ", ": ", " and ", " while ", " then ", " as ", " until ", " when ", " before ", " after ", " but ", " so ", " which "];
 const PLACE: [&str; 25] = ["round", "of", "on", "in", "into", "with", "from", "at", "by", "under", "over", "inside", "beside", "near", "behind", "above", "below", "to", "onto", "across", "through", "off", "around", "along", "between"];

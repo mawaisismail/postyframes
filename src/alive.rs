@@ -3,7 +3,7 @@ use crate::{
     draw::{self, Canvas},
     film::{self, Film, Frame, Frames, Kind, Move, Scene},
     parts::{attrs, tag_end},
-    style::{Anim, Ease, Len, Tf},
+    style::{Anim, Ease, Tf},
 };
 use rayon::prelude::*;
 use std::{path::Path, sync::Arc, sync::atomic::Ordering};
@@ -20,6 +20,9 @@ const CALM: f64 = 0.28;
 const ROUGH: usize = 8;
 const OVER: f64 = 2.4;
 const FAR: f64 = 34.0;
+const CLEAR: f64 = 4.0;
+const FAINT: f64 = 3.0;
+const GROUNDS: f64 = 1.9;
 
 fn tags(src: &str, name: &str) -> Vec<(usize, usize)> {
     let open = format!("<{name}");
@@ -92,17 +95,23 @@ fn small(px: &[u8], w: usize, h: usize) -> Vec<[u8; 3]> {
 fn drawn(film: &Film, times: &[f64]) -> Vec<Vec<[u8; 3]>> {
     let _small = Small::on();
     let last = film.dur - 0.5 / film.fps as f64;
-    times.par_iter().map_init(|| Canvas::new(film), |c, t| small(&c.average(film, t.min(last), 1, 0.0), film.w as usize, film.h as usize)).collect()
+    times.par_iter().map_init(|| Canvas::new(film), |c, t| small(&c.measured(film, t.min(last)), film.w as usize, film.h as usize)).collect()
 }
 
 fn apart(a: &[[u8; 3]], b: &[[u8; 3]]) -> f64 {
     a.iter().zip(b).filter(|(a, b)| (0..3).any(|c| (a[c] as i32 - b[c] as i32).abs() > SEEN)).count() as f64 / a.len().max(1) as f64
 }
 
-pub fn change(film: &Film) -> Vec<f64> {
-    let n = (film.dur / STEP + 0.02) as usize;
-    let all = drawn(film, &(0..=n).map(|k| k as f64 * STEP).collect::<Vec<_>>());
+fn quarters(film: &Film, from: usize) -> Vec<Vec<[u8; 3]>> {
+    drawn(film, &(from..=(film.dur / STEP + 0.02) as usize).map(|k| k as f64 * STEP).collect::<Vec<_>>())
+}
+
+fn steps(all: &[Vec<[u8; 3]>]) -> Vec<f64> {
     all.windows(2).map(|w| apart(&w[0], &w[1])).collect()
+}
+
+pub fn change(film: &Film) -> Vec<f64> {
+    steps(&quarters(film, 0))
 }
 
 fn opening(film: &Film) -> f64 {
@@ -218,6 +227,12 @@ pub fn pushed(s: &Scene, j: usize) -> Option<f64> {
     s.nodes[j].moves.iter().filter(|m| m.anim.name == "zoom" && m.anim.dur == s.dur && m.anim.ease == Ease::Linear).find_map(|m| if let [a, b] = &m.frames.0[..] { Some(size(b)? / size(a)?) } else { None })
 }
 
+fn to_the_edges(film: &Film, i: usize, j: usize) -> bool {
+    let s = &film.scenes[i];
+    let parts = boxes(film, i, j, s.start + s.over + (s.dur - s.over) / 2.0).0;
+    parts.iter().any(|p| p.x0 <= 1.0) && parts.iter().any(|p| p.x1 >= film.w as f64 - 1.0)
+}
+
 pub fn push(film: &mut Film) {
     let last = film.scenes.len() - 1;
     for i in 0..film.scenes.len() {
@@ -229,9 +244,10 @@ pub fn push(film: &mut Film) {
         let list: Vec<(usize, f64)> = (0..s.nodes.len()).filter(|j| calm(s, *j)).filter_map(|j| room(film, i, j).map(|k| (j, k))).collect();
         let (dur, all) = (s.dur, (s.dur * 0.03).clamp(0.05, 0.22));
         for (j, high) in list {
+            let edged = to_the_edges(film, i, j);
             let n = &mut film.scenes[i].nodes[j];
             let high = high.min(1.0 + all);
-            let low = if n.join.is_some() { 1.0 } else { high - all };
+            let low = if n.join.is_some() || edged { 1.0 } else { high - all };
             if high - low < 0.02 {
                 continue;
             }
@@ -244,34 +260,6 @@ pub fn push(film: &mut Film) {
 
 pub fn carried(e: scraper::ElementRef) -> bool {
     e.value().id().is_some_and(|id| e.tree().nodes().any(|n| n.value().as_element().and_then(|x| x.attr("join")).is_some_and(|j| j.strip_prefix('#') == Some(id))))
-}
-
-pub fn hand_over(film: &Film, i: usize, j: usize, name: &str) -> Option<Move> {
-    let start = film.scenes[i].start;
-    let before = &film.scenes[i.checked_sub(1)?];
-    let join = |a: Rect, b: Rect| a.union(b);
-    draw::TELL.store(true, Ordering::Relaxed);
-    draw::TIGHT.store(true, Ordering::Relaxed);
-    let (last, next) = (draw::shot(film, start - 0.5 / film.fps as f64), draw::shot(film, start + 0.65));
-    draw::TIGHT.store(false, Ordering::Relaxed);
-    draw::TELL.store(false, Ordering::Relaxed);
-    let old = last.facts.iter().filter(|f| f.scene == i - 1 && f.opacity > 0.05).find_map(|f| {
-        let n = &before.nodes[f.node];
-        if before.named.iter().any(|x| x.1 == f.node && x.0.trim_start_matches('#') == &name[1..]) {
-            return f.parts.iter().map(|p| p.1).chain(f.ink.iter().copied()).reduce(join).or(Some(f.rect));
-        }
-        let Kind::Drawing(d) = &n.kind else { return None };
-        f.parts.iter().filter(|p| p.2 > 0.05 && d.pieces[p.0].groups.iter().any(|g| d.groups[*g].name == name)).map(|p| p.1).reduce(join)
-    })?;
-    let new = next.facts.iter().find(|f| (f.scene, f.node) == (i, j))?;
-    let new = new.parts.iter().map(|p| p.1).reduce(join).unwrap_or(new.rect);
-    let n = &film.scenes[i].nodes[j];
-    let k = (old.width() / new.width().max(1.0) + old.height() / new.height().max(1.0)) / 2.0;
-    let o = (n.rect.x0 + n.style.origin.0.of(n.rect.width()), n.rect.y0 + n.style.origin.1.of(n.rect.height()));
-    let (x, y) = (old.center().x - o.0 - k * (new.center().x - o.0), old.center().y - o.1 - k * (new.center().y - o.1));
-    let at = |at: f64, x: f64, y: f64, k: f64| Frame { at, tf: Some(vec![Tf::Move(Len::Px(x), Len::Px(y)), Tf::Scale(k, k)]), ..Default::default() };
-    let anim = Anim { name: "fade".into(), dur: 0.65, delay: 0.0, ease: Ease::Bezier(0.6, 0.0, 0.1, 1.0), count: 1.0, alternate: false, reverse: false, before: true, after: true };
-    Some(Move { anim, frames: Arc::new(Frames(vec![at(0.0, x, y, k), at(1.0, 0.0, 0.0, 1.0)])) })
 }
 
 fn covered(film: &Film) -> f64 {
@@ -330,7 +318,199 @@ pub fn swings(draft: &str, path: &Path) -> String {
 pub fn start(draft: &str, path: &Path) -> (String, String) {
     let Some(f) = tags(draft, "film").first().copied() else { return (draft.to_string(), String::new()) };
     let text = swap(draft, f, &put(&draft[f.0..f.1], "alive", "yes"));
-    if text.contains("<world") { solid(text, path) } else { flat(text) }
+    if text.contains("<world") {
+        let (text, said) = solid(text, path);
+        let (text, even) = one_ground(text, path);
+        let (text, more) = legible(text, path);
+        (text, said + &even + &more)
+    } else {
+        flat(text)
+    }
+}
+
+fn luminance(c: [f64; 3]) -> f64 {
+    let f = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
+}
+
+fn behind(film: &Film, canvas: &mut Canvas, t: f64, who: &[(usize, usize)]) -> Vec<((usize, usize), Rect, Vec<f64>)> {
+    let s = draw::shot(film, t);
+    let shown: Vec<_> = s.facts.iter().filter(|f| who.contains(&(f.scene, f.node)) && !f.ink.is_empty() && f.opacity > 0.5).collect();
+    if shown.is_empty() {
+        return vec![];
+    }
+    let (w, h) = (film.w as f64, film.h as f64);
+    let px = canvas.draw(&s.ops, false);
+    let one = |f: &draw::Fact| {
+        let mut all = vec![];
+        for r in &f.ink {
+            let side = (r.height() / 3.0).max(4.0);
+            let (n, m) = ((r.width() / side).ceil().max(1.0) as usize, 3);
+            for (i, j) in (0..n).flat_map(|i| (0..m).map(move |j| (i, j))) {
+                let (mut sum, mut k) = ([0.0; 3], 0.0);
+                for (a, b) in (0..4).flat_map(|a| (0..4).map(move |b| (a, b))) {
+                    let (x, y) = (r.x0 + r.width() * (i as f64 + (a as f64 + 0.5) / 4.0) / n as f64, r.y0 + r.height() * (j as f64 + (b as f64 + 0.5) / 4.0) / m as f64);
+                    if x < 0.0 || y < 0.0 || x >= w || y >= h {
+                        continue;
+                    }
+                    let o = (y as usize * film.w as usize + x as usize) * 4;
+                    (0..3).for_each(|c| sum[c] += px[o + c] as f64 / 255.0);
+                    k += 1.0;
+                }
+                if k > 0.0 {
+                    all.push(luminance(sum.map(|v| v / k)));
+                }
+            }
+        }
+        all
+    };
+    shown.into_iter().map(|f| ((f.scene, f.node), f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(f.rect), one(f))).collect()
+}
+
+fn sound(text: &str, path: &Path) -> Option<Film> {
+    film::read(text, path).ok().filter(|r| r.1.iter().all(|p| !p.error)).map(|r| r.0)
+}
+
+fn uneven(l: &[f64]) -> f64 {
+    let mut l = l.to_vec();
+    l.sort_by(f64::total_cmp);
+    if l.is_empty() { 1.0 } else { (l[l.len() * 9 / 10] + 0.05) / (l[l.len() / 10] + 0.05) }
+}
+
+fn one_ground(mut text: String, path: &Path) -> (String, String) {
+    let _rough = Small::on();
+    let mut said = String::new();
+    let count = tags(&text, "shot").len();
+    if text.matches("<world").count() != 1 {
+        return (text, said);
+    }
+    let Some(mut film) = sound(&text, path).filter(|f| f.scenes.first().is_some_and(|s| s.nodes.iter().any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some())))) else { return (text, said) };
+    for k in 0..count {
+        let when = |text: &str, k: usize, d: f64| tags(text, "shot").get(k).map(|t| value(&text[t.0..t.1], "at").and_then(|v| v.trim_end_matches('s').parse::<f64>().ok()).unwrap_or(0.0)).unwrap_or(d);
+        let from = when(&text, k, 0.0) + if k == 0 { 0.4 } else { 1.0 };
+        let to = when(&text, k + 1, film.scenes[0].dur).min(film.scenes[0].dur);
+        if to - from < 0.4 {
+            continue;
+        }
+        let at: Vec<f64> = (0..4).map(|i| from + (to - from) * (i as f64 + 0.5) / 4.0).collect();
+        let grade = |film: &Film| -> f64 {
+            let who: Vec<(usize, usize)> = film.scenes[0].nodes.iter().enumerate().filter(|(_, n)| matches!(n.kind, Kind::Text(_))).map(|(j, _)| (0, j)).collect();
+            let all: Vec<f64> = at.par_iter().map_init(|| Canvas::new(film), |c, t| behind(film, c, *t, &who).iter().map(|b| uneven(&b.2)).fold(1.0, f64::max)).collect();
+            all.iter().sum::<f64>() / all.len() as f64
+        };
+        let was = grade(&film);
+        if was < GROUNDS {
+            continue;
+        }
+        let held = state(&film);
+        let t = tags(&text, "shot")[k];
+        let tag = text[t.0..t.1].to_string();
+        let num = |n: &str| value(&tag, n).and_then(|v| v.parse::<f64>().ok());
+        let mut tries: Vec<Vec<(&str, f64)>> = vec![];
+        if let Some(a) = num("angle").filter(|a| a.abs() > 6.0) {
+            tries.push(vec![("angle", -a)]);
+            tries.push(vec![("angle", a * 0.4)]);
+        }
+        if let Some(h) = num("height") {
+            tries.extend([10.0, 20.0, -7.0].iter().map(|d| vec![("height", (h + d).clamp(4.0, 50.0))]));
+            if let Some(a) = num("angle").filter(|a| a.abs() > 6.0) {
+                tries.push(vec![("angle", -a), ("height", h + 10.0)]);
+                tries.push(vec![("angle", a * 0.4), ("height", h + 10.0)]);
+            }
+        }
+        let mut best: Option<(f64, String, Film, String)> = None;
+        for way in tries {
+            let new = way.iter().fold(tag.clone(), |s, (n, v)| put(&s, n, &format!("{v:.0}")));
+            let new = match num("by").filter(|_| way[0].0 == "angle" && way[0].1 * num("angle").unwrap_or(0.0) < 0.0) {
+                Some(b) => put(&new, "by", &format!("{:.0}", -b)),
+                None => new,
+            };
+            let out = swap(&text, t, &new);
+            let Some(now) = sound(&out, path) else { continue };
+            let g = grade(&now);
+            if g > was * 0.72 || best.as_ref().is_some_and(|b| g >= b.0) {
+                continue;
+            }
+            let s = state(&now);
+            if s.words <= held.words + 0.02 && s.whole >= held.whole.min(0.98) - 0.02 && s.large >= held.large * 0.85 && s.first >= held.first.min(GOAL) * 0.8 {
+                best = Some((g, out, now, way.iter().map(|(n, v)| format!("{n}=\"{v:.0}\"")).collect::<Vec<_>>().join(" ")));
+            }
+        }
+        if let Some((g, out, now, way)) = best {
+            said += &format!("Words: an edge ran behind them (light to dark {was:.1} to 1), with {way} on shot {} it is {g:.1} to 1.\n", k + 1);
+            (text, film) = (out, now);
+        }
+    }
+    (text, said)
+}
+
+fn legible(text: String, path: &Path) -> (String, String) {
+    let _rough = Small::on();
+    let Some(film) = film::read(&text, path).ok().filter(|r| r.1.iter().all(|p| !p.error)).map(|r| r.0) else { return (text, String::new()) };
+    let mut spots: Vec<(usize, usize)> = ["h1", "p"].iter().flat_map(|n| tags(&text, n)).filter(|t| value(&text[t.0..t.1], "class") == Some("word")).collect();
+    spots.sort_unstable();
+    let who: Vec<(usize, usize)> = film.scenes.iter().enumerate().flat_map(|(i, s)| s.nodes.iter().enumerate().filter(|(_, n)| matches!(n.kind, Kind::Text(_))).map(move |(j, _)| (i, j))).collect();
+    if spots.is_empty() || spots.len() != who.len() {
+        return (text, String::new());
+    }
+    let n = (film.dur / 0.5) as usize;
+    let seen: Vec<_> = (0..n).into_par_iter().map_init(|| Canvas::new(&film), |c, k| behind(&film, c, k as f64 * 0.5 + 0.35, &who)).flatten().collect();
+    let mut lines: Vec<(Rect, Vec<f64>)> = vec![(Rect::ZERO, vec![]); who.len()];
+    for (id, r, l) in seen {
+        let k = who.iter().position(|w| *w == id).unwrap_or(0);
+        lines[k].0 = if lines[k].1.is_empty() { r } else { lines[k].0.union(r) };
+        lines[k].1.extend(l);
+    }
+    let tone = |hex: &str| {
+        let v = u32::from_str_radix(hex, 16).unwrap_or(0);
+        luminance([16, 8, 0].map(|s| (v >> s & 255) as f64 / 255.0))
+    };
+    let weak = |ink: f64, all: &[f64]| {
+        let mut r: Vec<f64> = all.iter().map(|b| (ink.max(*b) + 0.05) / (ink.min(*b) + 0.05)).collect();
+        r.sort_by(f64::total_cmp);
+        r.get(r.len() / 20).copied().unwrap_or(21.0)
+    };
+    let Some(at) = text.find("; color: #").map(|i| i + 10).filter(|i| text.len() > i + 6 && text[*i..i + 6].chars().all(|c| c.is_ascii_hexdigit())) else { return (text, String::new()) };
+    let own = text[at..at + 6].to_string();
+    let toward = |to: f64, k: f64| {
+        let v = u32::from_str_radix(&own, 16).unwrap_or(0);
+        [16, 8, 0].iter().map(|s| format!("{:02x}", ((v >> s & 255) as f64 * (1.0 - k) + to * k).round() as u8)).collect::<String>()
+    };
+    let (deep, pale) = (toward(0.0, if tone(&own) > 0.3 { 0.88 } else { 0.55 }), toward(255.0, 0.9));
+    let inks = [own.as_str(), deep.as_str(), pale.as_str()];
+    let worst = |ink: &str| lines.iter().map(|l| weak(tone(ink), &l.1)).fold(21.0, f64::min);
+    if worst(&own) >= CLEAR {
+        return (text, String::new());
+    }
+    let one = inks.iter().copied().max_by(|a, b| worst(a).total_cmp(&worst(b)).then(b.cmp(a))).unwrap_or(inks[0]);
+    let (mut out, mut said) = (text.clone(), vec![]);
+    let mut calm: Vec<(usize, Rect, String)> = vec![];
+    for (k, t) in spots.iter().enumerate().rev() {
+        let l = &lines[k];
+        let ink = one;
+        let least = weak(tone(ink), &l.1);
+        if ink != own {
+            let tag = &text[t.0..t.1];
+            let style = value(tag, "style").map_or(String::new(), |s| format!("{s}; "));
+            out = swap(&out, *t, &put(tag, "style", &format!("{style}color: #{ink}")));
+        }
+        if least < FAINT {
+            calm.push((t.0, l.0, if tone(ink) > 0.4 { "0, 0, 0" } else { "255, 255, 255" }.into()));
+        }
+        said.push(format!("line {} #{ink}{}", k + 1, if least < FAINT { " on a calmed ground" } else { "" }));
+    }
+    if let Some(first) = spots.first().map(|s| s.0).filter(|_| !calm.is_empty()) {
+        let r = calm.iter().map(|c| c.1).reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
+        let (h, pad) = (film.h as f64, r.height() * 0.45);
+        let (a, b) = ((r.y0 - pad).max(0.0), (r.y1 + pad).min(h));
+        let shade = &calm[0].2;
+        let ends = if a <= h * 0.12 { format!("rgba({shade}, 0.5) 0%, rgba({shade}, 0.45) 60%, rgba({shade}, 0) 100%") } else if b >= h * 0.88 { format!("rgba({shade}, 0) 0%, rgba({shade}, 0.45) 40%, rgba({shade}, 0.5) 100%") } else { format!("rgba({shade}, 0) 0%, rgba({shade}, 0.45) 30%, rgba({shade}, 0.45) 70%, rgba({shade}, 0) 100%") };
+        let (a, b) = (if a <= h * 0.12 { 0.0 } else { a }, if b >= h * 0.88 { h } else { b });
+        let line = out[..first].rfind('\n').map_or(first, |i| i + 1);
+        out.insert_str(line, &format!("    <div id=\"calm\" style=\"position: absolute; left: 0px; top: {:.0}px; width: {}px; height: {:.0}px; background: linear-gradient(180deg, {ends})\"></div>\n", a, film.w, b - a));
+    }
+    said.reverse();
+    (out, format!("Words: #{own} fell to contrast {:.1} on what passes behind it, so {}.\n", worst(&own), said.join(", ")))
 }
 
 fn flat(text: String) -> (String, String) {
@@ -406,7 +586,8 @@ fn solid(text: String, path: &Path) -> (String, String) {
     }
     let best = best.map_or((text, was.first), |b| (b.0, b.1));
     let mut text = best.0;
-    let mut all = read(&text).map_or(vec![], |f| change(&f));
+    let mut seen = read(&text).map_or(vec![], |f| quarters(&f, 0));
+    let mut all = steps(&seen);
     for _ in 0..2 {
         let still = quiet(&all, film.dur - 1.5);
         if still.is_empty() {
@@ -416,17 +597,24 @@ fn solid(text: String, path: &Path) -> (String, String) {
         let from = |k: usize| list.get(k).map_or(film.dur, |t| value(&text[t.0..t.1], "at").and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(0.0));
         let raised = |skip: usize| {
             let mut out = text.clone();
-            for (_, t) in list.iter().enumerate().skip(skip).rev().filter(|(k, _)| still.iter().any(|s| s.0 < from(*k + 1) && s.1 > from(*k))) {
+            let mut same = 0;
+            for (k, t) in list.iter().enumerate().skip(skip).rev().filter(|(k, _)| still.iter().any(|s| s.0 < from(*k + 1) && s.1 > from(*k))) {
                 let had: f64 = value(&text[t.0..t.1], "drift").and_then(|v| v.parse().ok()).unwrap_or(DRIFT);
                 out = swap(&out, *t, &put(&text[t.0..t.1], "drift", &format!("{}", had + 2.0)));
+                same = (from(k) / STEP).floor() as usize;
             }
             let film = read(&out).filter(|f| out != text && covered(f) <= was.words + 0.02)?;
-            let now = change(&film);
-            let first = |a: &[f64]| a.first().copied().unwrap_or(0.0);
-            (first(&now) <= (first(&all) + 0.02).max(CALM)).then_some((out, now))
+            let calm = |v: f64| v <= (all.first().copied().unwrap_or(0.0) + 0.02).max(CALM);
+            if same < 2 && !calm(opening(&film)) {
+                return None;
+            }
+            let same = same.min(seen.len());
+            let now: Vec<_> = seen[..same].iter().cloned().chain(quarters(&film, same)).collect();
+            Some((out, now))
         };
         let Some(next) = raised(0).or_else(|| raised(1)) else { break };
-        (text, all) = next;
+        (text, seen) = next;
+        all = steps(&seen);
     }
     let opens = all.first().copied().unwrap_or(best.1);
     let said = format!("Movement: {} of the picture changes in the first quarter second{}, {} on average before the close. alive=\"yes\" on <film> keeps every camera turning {DRIFT}° a second; drift=\"0\" on a <shot> stands still.\n", share(opens), if opens > was.first + 0.005 { format!(" ({} before the first <shot> was given more way)", share(was.first)) } else { String::new() }, share(all.iter().take(all.len().saturating_sub(6)).sum::<f64>() / all.len().saturating_sub(6).max(1) as f64));

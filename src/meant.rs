@@ -70,6 +70,7 @@ pub struct Main {
     listed: bool,
     solid: Option<&'static str>,
     said: Vec<String>,
+    own: Option<(&'static crate::objects::Object, f32)>,
 }
 
 thread_local! {
@@ -344,6 +345,11 @@ fn num(v: f64) -> String {
     if s == "-0" { "0".into() } else { s.to_string() }
 }
 
+pub fn opened(said: &str, line: &str) -> String {
+    let at = said.find('\n').map_or(said.len(), |i| i + 1);
+    format!("{}  {line}\n{}", &said[..at], &said[at..])
+}
+
 impl Main {
     fn shape(&self) -> (&'static str, [f64; 3], Vec<&'static str>, &'static str) {
         let Some(l) = self.form else { return ("box", [1.4, 1.4, 1.2], vec![], "") };
@@ -354,6 +360,28 @@ impl Main {
         h.enumerate().take(3).for_each(|(i, v)| size[i] = v.parse().unwrap_or(1.4));
         let mut parts = rest.split(" | ").skip(1);
         (form, size, parts.next().unwrap_or("").split(' ').filter(|w| !w.is_empty()).collect(), parts.next().unwrap_or(""))
+    }
+
+    fn long(&self) -> f32 {
+        let size = self.ready.and_then(|k| crate::things::solids().into_iter().find(|s| s.name == k)).map_or(self.shape().1, |s| crate::stage::measured(&s));
+        size.iter().fold(0.0, |a: f64, b| a.max(*b)) as f32
+    }
+
+    pub fn owned(mut self) -> Main {
+        if self.like.is_none() && self.form.is_none() {
+            return self;
+        }
+        if let Some(o) = crate::objects::ready(&self.word) {
+            self.own = Some((o, self.long()));
+            (self.ready, self.like) = (None, None);
+            MAIN.set(self.clone());
+        }
+        self
+    }
+
+    fn offer(&self) -> String {
+        let Some(o) = crate::objects::closer(&self.word) else { return String::new() };
+        format!(" A closer one is free, a real one by NVIDIA: `postyframes fetch object {}`, then {} in its place", o.name, o.sized(self.long()))
     }
 
     pub fn lacks(&self) -> bool {
@@ -370,6 +398,9 @@ impl Main {
     pub fn stand(&self, hue: &str) -> Option<(String, String, [f64; 3])> {
         if !self.lacks() {
             return None;
+        }
+        if let Some((o, long)) = self.own {
+            return Some((self.id.clone(), o.sized(long), o.size.map(|v| (v * long / o.long()) as f64)));
         }
         let (form, [w, h, d], ..) = self.shape();
         let tones = [shade(hue, "cfcac2", 0.55), shade(hue, "6d6a66", 0.6)];
@@ -425,13 +456,14 @@ impl Main {
         flat.map_or(String::new(), |f| format!("  MISSING: the library has no drawn {word}, and the brief is about it. The draft shows the {f}, which the brief also names. Draw the {word} in <svg id=\"stage\"> and make it the main picture\n"))
     }
 
-    fn told(&self) -> Option<(String, String)> {
+    fn told(&self, more: &str) -> Option<(String, String)> {
+        let more = if more.is_empty() { String::new() } else { format!("{more}.") };
         let a = article(&self.word);
         let word = &self.word;
         if let (Some(k), Some(tells)) = (self.ready, self.like) {
             return Some((
-                format!("STAND-IN: the library has no {word}. #{} is its nearest relative, the {k}, not {a} {word}. A viewer will name it {k} until you change it: {tells}", self.id),
-                format!("Stand-in. Meant as: {word}. The library has no {word}, so a {k} stands here. Add what makes it {a} {word}: {tells}. Put it and the <thing> in one <group id=\"{}\">. When a stranger would say {word}, delete this note.", self.id),
+                format!("STAND-IN: the library has no {word}. #{} is its nearest relative, the {k}, not {a} {word}.{more} A viewer will name it {k} until you change it: {tells}", self.id),
+                format!("Stand-in. Meant as: {word}. The library has no {word}, so a {k} stands here. Add what makes it {a} {word}: {tells}. Put it and the <thing> in one <group id=\"{}\">. When a stranger would say {word}, delete this note.{more}", self.id),
             ));
         }
         if !self.lacks() {
@@ -443,21 +475,26 @@ impl Main {
         let by = if tells.is_empty() { "the three parts a stranger names it by".to_string() } else { tells.to_string() };
         let size = if self.form.is_some() { format!("about {} wide, {} high, {} deep", num(size[0]), num(size[1]), num(size[2])) } else { "size unknown: set its real proportions first".into() };
         Some((
-            format!("STAND-IN: the library has no {what}. #{} is plain blocks ({size}), not a finished {word}. Closest objects: {near}. Build it from <mesh> and <group>: first {by}, then surfaces. The <note> in the film has the recipe, and check reminds you until it is built", self.id),
-            format!("Stand-in. Meant as: {word}. The library has no {what}; these are plain blocks, {size}. Closest objects: {near}. Recipe: 1. Correct the big blocks until the outline alone says {word}. 2. Add {by}. 3. Give what moves its own <group id=\"{}-lid\" pos=\"its hinge\" turn=\"0 0 {{40*ramp(t, 1, 2)}}\"> with its <mesh> parts inside. 4. Bent tubes are shape=\"pipe\", turned bodies \"lathe\", flat outlines \"cut\"; add surface=\"wood\" or metal=\"1\". 5. Ask `postyframes retell` what a stranger sees. Then delete {MARK} and this note.", self.id),
+            format!("STAND-IN: the library has no {what}. #{} is plain blocks ({size}), not a finished {word}.{more} Closest objects: {near}. Build it from <mesh> and <group>: first {by}, then surfaces. The <note> in the film has the recipe, and check reminds you until it is built", self.id),
+            format!("Stand-in. Meant as: {word}. The library has no {what}; these are plain blocks, {size}. Closest objects: {near}. Recipe: 1. Correct the big blocks until the outline alone says {word}. 2. Add {by}. 3. Give what moves its own <group id=\"{}-lid\" pos=\"its hinge\" turn=\"0 0 {{40*ramp(t, 1, 2)}}\"> with its <mesh> parts inside. 4. Bent tubes are shape=\"pipe\", turned bodies \"lathe\", flat outlines \"cut\"; add surface=\"wood\" or metal=\"1\". 5. Ask `postyframes retell` what a stranger sees. Then delete {MARK} and this note.{more}", self.id),
         ))
     }
 
     pub fn note(&self, film: String, said: String, flat: bool) -> (String, String) {
         let now = MAIN.with_borrow(|m| m.clone());
         let now = if self.word.is_empty() { &now } else { self };
-        let more = crate::objects::offer(&now.word);
-        let Some((line, note)) = now.told().map(|(l, n)| (if more.is_empty() { l } else { l + "." + &more }, n + &more)) else { return (film, said) };
+        if let Some((o, _)) = now.own {
+            let paint = if o.colors.is_empty() || o.colors == "none" { String::new() } else { format!(" Its own colours: {}.", o.colors.replace(' ', " and ")) };
+            let whole = if o.whole() { " It is one piece: nothing in it opens or turns by itself." } else { "" };
+            return (film, opened(&said, &format!("#{} is {}, a real {} by NVIDIA that is already on this computer. The library itself has none.{paint}{whole}", now.id, o.name, now.word)));
+        }
+        let more = if flat { String::new() } else { now.offer() };
+        let Some((line, note)) = now.told(&more) else { return (film, said) };
         let (line, note) = if flat { [line, note].map(|s| s.replace("<mesh> and <group>", "<path> and <g>").replace("things 3d", "things")).into() } else { (line, note) };
         let note = if flat { note.split(" 3. ").next().unwrap_or("").to_string() + " 3. Put what moves in its own <g id>. Then delete data-stand-in and this note." } else { note };
         let safe = note.replace('&', "&amp;").replace('<', "&lt;");
         let Some(at) = film.find("</style>").map(|i| i + 8) else { return (film, said) };
-        (format!("{}\n  <note for=\"#{}\">{safe}</note>{}", &film[..at], now.id, &film[at..]), format!("{said}  {line}\n"))
+        (format!("{}\n  <note for=\"#{}\">{safe}</note>{}", &film[..at], now.id, &film[at..]), opened(&said, &line))
     }
 
     pub fn others(&self, seen: &str) -> String {
@@ -665,8 +702,8 @@ mod tests {
 
     #[test]
     fn a_fetchable_object_is_offered_by_its_name() {
-        assert!(crate::objects::offer("forklift").contains("postyframes fetch object forklift-"));
-        assert_eq!(crate::objects::offer("loom"), "");
+        assert!(crate::objects::closer("forklift").is_some_and(|o| o.name.starts_with("forklift-")));
+        assert!(crate::objects::closer("loom").is_none());
     }
 
     #[test]

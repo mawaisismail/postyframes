@@ -462,6 +462,19 @@ fn put(d: &mut Html, id: NodeId, name: &str, value: &str) {
     }
 }
 
+fn anew(d: &mut Html, id: NodeId) {
+    let Some(mut n) = d.tree.get_mut(id) else { return };
+    let Dom::Element(e) = n.value() else { return };
+    let mut fresh = scraper::node::Element::new(e.name.clone(), vec![]);
+    fresh.attrs = std::mem::take(&mut e.attrs);
+    *e = fresh;
+}
+
+fn other(a: &Snap, b: &Snap) -> bool {
+    let d = [a.rect.x0 - b.rect.x0, a.rect.y0 - b.rect.y0, a.rect.x1 - b.rect.x1, a.rect.y1 - b.rect.y1];
+    d.iter().any(|v| v.abs() > 0.05) || format!("{:?}", a.style) != format!("{:?}", b.style)
+}
+
 fn mark(d: &mut Html, id: NodeId, class: &str, on: bool) {
     let has = d.tree.get(id).and_then(ElementRef::wrap).map_or(String::new(), |e| e.value().attr("class").unwrap_or("").to_string());
     let mut all: Vec<&str> = has.split_whitespace().filter(|c| *c != class).collect();
@@ -469,6 +482,7 @@ fn mark(d: &mut Html, id: NodeId, class: &str, on: bool) {
         all.push(class);
     }
     put(d, id, "class", &all.join(" "));
+    anew(d, id);
 }
 
 fn find(d: &Html, scene: NodeId, name: &str) -> Vec<NodeId> {
@@ -575,6 +589,18 @@ fn pushed(at: f64, x: f64, y: f64, k: f64) -> Frame {
     Frame { at, tf: Some(vec![Tf::Move(Len::Px(x), Len::Px(y)), Tf::Scale(k, k)]), ..Default::default() }
 }
 
+pub fn slipped(at: f64, time: f64, off: (f64, f64), speed: (f64, f64)) -> Move {
+    let n = 20;
+    let frames = (0..=n).map(|k| {
+        let u = k as f64 / n as f64;
+        let (e, l) = (crate::carry::early(u), crate::carry::late(u) * time);
+        pushed(u, off.0 * e + speed.0 * l, off.1 * e + speed.1 * l, 1.0)
+    }).collect();
+    let mut m = moved(time, at, Ease::Linear, frames);
+    m.anim.before = false;
+    m
+}
+
 type Key = (NodeId, u8);
 
 pub struct Played {
@@ -582,6 +608,7 @@ pub struct Played {
     pub looks: Vec<Look>,
     pub told: Vec<Told>,
     pub next: Option<usize>,
+    pub turns: Vec<(usize, usize, f64, f64)>,
 }
 
 impl Loader<'_> {
@@ -683,7 +710,7 @@ impl Loader<'_> {
         let mut fresh: HashSet<Key> = index.iter().filter(|(_, i)| hidden(self, **i, &gone)).map(|(k, _)| *k).collect();
         let props: HashSet<Key> = self.named.iter().filter(|n| ["#pf-cursor", ".pf-ring", ".pf-finger"].contains(&n.0.as_str())).filter_map(|n| self.nodes[n.1].dom).collect();
         let mut clock = first;
-        let mut played = Played { end: 0.0, looks: vec![], told: vec![], next: None };
+        let mut played = Played { end: 0.0, looks: vec![], told: vec![], next: None, turns: vec![] };
         let mut legs: Vec<Leg> = vec![];
         let (mut rings, mut fingers) = (0, 0);
         let mut view = Rect::new(0.0, 0.0, w, h);
@@ -693,7 +720,7 @@ impl Loader<'_> {
             let place = format!("<story> \"{}\"", step.line);
             let start = match &step.at {
                 None => clock,
-                Some(v) if v.ends_with('s') && seconds(v).is_ok() => seconds(v).unwrap_or(clock),
+                Some(v) if crate::style::timed(v).is_some() => crate::style::timed(v).unwrap_or(clock),
                 Some(v) => match sound::find(&self.said, v) {
                     Some(t) => (t - 0.1).max(0.0),
                     None => {
@@ -999,12 +1026,23 @@ impl Loader<'_> {
                             let at = kids.iter().position(|k| *k == ib).map_or(kids.len(), |k| k + 1);
                             kids.insert(at, ia);
                         }
+                        played.turns.push((ia, ib, turn, glide));
                         did.push(format!("{a} turns into {b} in {glide:.2} s: {} to {}", px(from.rect), px(goal.rect)));
                         next = next.max(turn + glide * 0.8);
                         stop = stop.max(turn + glide);
                     }
                     Act::Mark(name, class, on) => {
-                        did.push(format!("{name} {} \"{class}\" and changes in {glide:.2} s", if *on { "becomes" } else { "is no longer" }));
+                        let word = if *on { "becomes" } else { "is no longer" };
+                        let own = find(clean, id, name).contains(&id);
+                        if now.iter().any(|(k, n)| (own || k.0 != id) && was.get(k).is_none_or(|w| other(w, n))) {
+                            did.push(format!("{name} {word} \"{class}\" and changes in {glide:.2} s"));
+                        } else {
+                            did.push(format!("{name} {word} \"{class}\" and nothing changes"));
+                            let text = format!("\"{}\" changes nothing: no style of .{class} makes {name} look different", step.line.trim());
+                            if !self.problems.iter().any(|p| p.text == text) {
+                                self.problems.push(Problem { error: false, code: "story", text, place: place.clone(), time: Some((self.scene.0 + start, self.scene.0 + start)) });
+                            }
+                        }
                         next = next.max(turn + glide * 0.6);
                         stop = stop.max(turn + glide);
                     }
@@ -1122,11 +1160,7 @@ impl Loader<'_> {
                     }
                     let Some(t) = tracks.get_mut(k) else { continue };
                     let before = t.then.last().map_or(&t.first, |s| &s.to);
-                    let differs = {
-                        let d = [before.rect.x0 - snap.rect.x0, before.rect.y0 - snap.rect.y0, before.rect.x1 - snap.rect.x1, before.rect.y1 - snap.rect.y1];
-                        let (a, b) = (&before.style, &snap.style);
-                        d.iter().any(|v| v.abs() > 0.05) || a.fills != b.fills || a.color != b.color || a.radius != b.radius || a.border != b.border || a.shadows != b.shadows || a.opacity != b.opacity || a.blur != b.blur || a.size != b.size || a.weight != b.weight || a.edges != b.edges
-                    };
+                    let differs = other(before, snap);
                     if differs && t.then.last().is_none_or(|s| s.at < at - 1e-6) {
                         t.then.push(Shift { at, time: glide, ease: GLIDE, to: snap.clone() });
                     }

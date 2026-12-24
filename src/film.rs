@@ -239,6 +239,7 @@ pub struct Node {
     pub hand: Vec<story::Leg>,
     pub since: f64,
     pub board: bool,
+    pub called: bool,
     pub acts: Option<Box<Acts>>,
     pub page: u32,
 }
@@ -306,9 +307,10 @@ pub enum Enter {
     Dissolve,
     Grow,
     Into,
+    Cells,
 }
 
-pub const CHANGES: &str = "cut, fade, push, slide, lift, wipe, zoom, open, close, flip, clock, blinds, flash, blur, glitch, split, ripple, whip, dissolve, grow or into";
+pub const CHANGES: &str = "cut, fade, push, slide, lift, wipe, zoom, open, close, flip, clock, blinds, flash, blur, glitch, split, ripple, whip, dissolve, grow, into or cells";
 
 pub struct Scene {
     pub id: String,
@@ -328,6 +330,8 @@ pub struct Scene {
     pub story: Vec<story::Told>,
     pub leaves: Option<usize>,
     pub out_of: Option<String>,
+    pub rush: (f64, f64),
+    pub turns: Vec<(usize, usize, f64, f64)>,
     pub frame: Option<(Rect, f64, Option<Color>)>,
 }
 
@@ -338,6 +342,7 @@ pub struct Film {
     pub dur: f64,
     pub scenes: Vec<Scene>,
     pub cues: Vec<Cue>,
+    pub songs: Vec<crate::pulse::Song>,
     pub said: Vec<(String, f64, f64)>,
     pub grain: f64,
     pub clear: bool,
@@ -359,9 +364,15 @@ pub const PACKED: [&[u8]; 5] = [
     include_bytes!("../assets/fonts/JetBrainsMono.ttf"),
 ];
 
-const SILENT: [&str; 7] = ["style", "voice", "audio", "sound", "camera", "story", crate::marks::TAG];
+const SILENT: [&str; 8] = ["moves", "style", "voice", "audio", "sound", "camera", "story", crate::marks::TAG];
 const INLINE: [&str; 13] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small", "code"];
 const BLOCK: [&str; 27] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video", "pre"];
+
+const SIZES: [&str; 15] = ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points"];
+
+pub fn known(tag: &str) -> bool {
+    BLOCK.contains(&tag) || INLINE.contains(&tag)
+}
 
 fn defaults(tag: &str) -> &'static str {
     match tag {
@@ -404,6 +415,11 @@ pub struct Loader<'a> {
     texts: HashMap<usize, Draft>,
     images: HashMap<PathBuf, Option<(Arc<clip::Pic>, u64)>>,
     total: f64,
+    waits: Vec<crate::cues::Later>,
+    sounding: Option<Vec<crate::spot::Want>>,
+    wrote: sound::Written,
+    called: String,
+    here: usize,
     pub said: Vec<(String, f64, f64)>,
     names: Names,
     scene: (f64, f64),
@@ -425,6 +441,7 @@ pub struct Loader<'a> {
     sizes: HashMap<ego_tree::NodeId, (f32, f32)>,
     ghost: bool,
     strange: bool,
+    trims: Vec<Trim>,
     raw: &'a str,
     ol_at: usize,
 }
@@ -463,6 +480,28 @@ fn kin(s: &Style) -> (String, [f64; 4], [bool; 6], u8) {
 
 pub fn attr_seconds(e: ElementRef, name: &str) -> Result<Option<f64>, String> {
     e.value().attr(name).map(|v| v.trim().parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.0).map_or_else(|| seconds(v), Ok).map_err(|m| format!("{name}: {m}"))).transpose()
+}
+
+fn tidy(t: f64) -> f64 {
+    (t * 1000.0).round() / 1000.0
+}
+
+fn named(e: ElementRef) -> String {
+    let v = e.value();
+    let said = short(&e.text().collect::<String>());
+    match (v.id(), v.classes().next()) {
+        (Some(i), _) => format!("<{} id=\"{i}\">", v.name()),
+        (_, Some(c)) => format!("<{} class=\"{c}\">{}", v.name(), if said.is_empty() { said } else { format!(" ({said})") }),
+        _ => format!("<{}>{}", v.name(), if said.is_empty() { said } else { format!(" ({said})") }),
+    }
+}
+
+fn written(e: ElementRef) -> String {
+    let first = |k: &str| ["src", "name", "make", "voice"].iter().position(|w| *w == k).unwrap_or(9);
+    let mut own: Vec<(&str, &str)> = e.value().attrs().collect();
+    own.sort_by_key(|a| first(a.0));
+    let all: String = own.into_iter().filter(|a| !a.0.starts_with("data-pf")).map(|(k, v)| (k, if k == "at" { e.value().attr("data-pf-at").unwrap_or(v) } else { v })).map(|(k, v)| if v.is_empty() { format!(" {k}") } else { format!(" {k}=\"{v}\"") }).collect();
+    format!("<{}{all}/>", e.value().name())
 }
 
 pub fn bare(e: ElementRef) -> String {
@@ -528,6 +567,14 @@ impl Loader<'_> {
         self.vars(&format!("{}{}{}", &v[..a], value.trim(), &v[b + 1..]), vars, depth + 1)
     }
 
+    fn lifted(&self, e: ElementRef) -> bool {
+        if !INLINE.contains(&e.value().name()) {
+            return false;
+        }
+        let said = |name: &str| self.sheet.rules.iter().enumerate().filter(|r| r.1.selector.matches(&e)).flat_map(|(i, r)| r.decls.iter().map(move |d| ((d.strong, r.weight, i), d))).filter(|x| x.1.name == name).max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)).map(|x| x.1.value.trim());
+        said("position") == Some("absolute") || e.children().next().is_none() && matches!(said("display"), Some("block" | "flex" | "grid"))
+    }
+
     fn style(&mut self, e: ElementRef, parent: &Style, place: &str) -> (Style, taffy::Style) {
         let mut lay = base_layout();
         let mut s = parent.child();
@@ -540,7 +587,14 @@ impl Loader<'_> {
         }
         hits.sort_by_key(|x| (x.0, x.1));
         let mut all: Vec<(Decl, u8)> = css::decls(defaults(tag), 0).unwrap_or_default().into_iter().map(|d| (d, 0)).collect();
+        let first = all.len();
         all.extend(hits.iter().flat_map(|x| x.2.iter().cloned().map(|d| (d, 1))));
+        if let Some(v) = e.value().attr("animation") {
+            match css::decls(&format!("animation: {v}"), 0) {
+                Ok(d) => drop(all.splice(first..first, d.into_iter().map(|d| (d, 2)))),
+                Err((_, m)) => self.fail("style", place, m),
+            }
+        }
         let worn = self.worn.take();
         match css::decls(worn.as_deref().or(e.value().attr("style")).unwrap_or(""), 0) {
             Ok(d) => all.extend(d.into_iter().map(|d| (d, 2))),
@@ -580,19 +634,27 @@ impl Loader<'_> {
         (s, lay)
     }
 
+    fn has(&mut self, name: &str) -> bool {
+        ["system-ui", "sans-serif", "serif", "monospace", "ui-monospace", "-apple-system", "inherit"].contains(&name) || *self.fonts.known.entry(name.to_string()).or_insert_with(|| self.fonts.cx.collection.family_id(name).is_some())
+    }
+
     fn family(&mut self, list: &str, place: &str) {
         let first = list.split(',').next().unwrap_or("").trim().trim_matches(['"', '\'']).to_string();
-        let generic = ["system-ui", "sans-serif", "serif", "monospace", "ui-monospace", "-apple-system", "inherit"].contains(&first.as_str());
-        let known = generic || *self.fonts.known.entry(first.clone()).or_insert_with(|| self.fonts.cx.collection.family_id(&first).is_some());
-        if !known && !self.problems.iter().any(|p| p.code == "font" && p.text.contains(&format!("\"{first}\""))) {
+        if !self.has(&first) && !self.problems.iter().any(|p| p.code == "font" && p.text.contains(&format!("\"{first}\""))) {
             self.fail("font", place, format!("the font \"{first}\" was not found. Put its .ttf or .otf file in a \"fonts\" folder beside the film"));
         }
+    }
+
+    fn joins(&self, e: ElementRef, mine: &str, other: &str) -> bool {
+        let time = |x: ElementRef, k: &str| x.value().attr(k).and_then(|v| seconds(v).ok());
+        let Some(t) = time(e, mine).filter(|_| e.value().name() == "video") else { return false };
+        e.prev_siblings().chain(e.next_siblings()).filter_map(ElementRef::wrap).any(|x| x.value().name() == "video" && time(x, other).is_some_and(|o| (o - t).abs() < 0.5 / self.fps as f64))
     }
 
     fn timing(&mut self, e: ElementRef, s: &mut Style, place: &str) -> f64 {
         let mut at = 0.0;
         if let Some(words) = e.value().attr("at") {
-            let found = if words.ends_with('s') && seconds(words).is_ok() { seconds(words).ok() } else { sound::find(&self.said, words).map(|t| (t - 0.1).max(0.0)) };
+            let found = style::timed(words).or_else(|| sound::find(&self.said, words).map(|t| (t - 0.1).max(0.0)));
             match found {
                 Some(t) => at = t,
                 None if self.problems.iter().any(|p| p.error && p.code == "voice") => {}
@@ -602,7 +664,7 @@ impl Loader<'_> {
             if s.anims.iter().all(|a| a.name == "leave") && e.value().attr("count-from").is_none() && e.value().attr("level").is_none() && e.value().attr("morph").is_none() && e.value().attr("path").is_none() {
                 let u = Units { em: s.size, w: self.w, h: self.h };
                 let leaves = std::mem::take(&mut s.anims);
-                let _ = apply(s, &mut base_layout(), "animation", "rise 0.6s", &u);
+                let _ = apply(s, &mut base_layout(), "animation", if self.joins(e, "at", "until") { "pf-in 0.001s -0.002s" } else { "rise 0.6s" }, &u);
                 s.anims.extend(leaves);
             }
             s.anims.iter_mut().filter(|a| a.name != "leave").for_each(|a| (a.delay, a.before) = (a.delay + at, true));
@@ -618,11 +680,12 @@ impl Loader<'_> {
             self.fail("timing", place, "split=\"voice\" already starts each word when it is said, so leave out at");
         }
         if let Some(words) = e.value().attr("until") {
-            match if words.ends_with('s') && seconds(words).is_ok() { seconds(words).ok() } else { sound::find(&self.said, words) } {
+            match style::timed(words).or_else(|| sound::find(&self.said, words)) {
                 Some(t) => {
                     let u = Units { em: s.size, w: self.w, h: self.h };
                     let before = std::mem::take(&mut s.anims);
-                    let _ = apply(s, &mut base_layout(), "animation", &format!("leave 0.22s ease-in {:.3}s", (t - 0.22).max(0.0)), &u);
+                    let leave = if self.joins(e, "until", "at") { format!("pf-out 0.001s {t:.3}s forwards") } else { format!("leave 0.22s ease-in {:.3}s", (t - 0.22).max(0.0)) };
+                    let _ = apply(s, &mut base_layout(), "animation", &leave, &u);
                     s.anims = before.into_iter().chain(std::mem::take(&mut s.anims)).collect();
                 }
                 None => self.fail("timing", place, format!("until=\"{words}\" is not a time like until=\"2.4s\", and the voice in this scene never says it")),
@@ -642,8 +705,16 @@ impl Loader<'_> {
         }
         if let Some(v) = e.value().attr("sound") {
             let start = self.scene.0 + s.anims.first().map_or(at, |a| a.delay);
-            let (name, volume) = v.split_once(' ').map_or((v, 0.5), |(n, g)| (n, g.trim().parse().unwrap_or(0.5)));
-            self.effect(name, start, volume, place);
+            let clip = matches!(e.value().name(), "video" | "img");
+            let (v, bad) = sound::both(v, e.value().attr("volume").filter(|_| !clip));
+            if let Some(m) = bad {
+                self.heed(place, m);
+            }
+            let (name, volume) = sound::asked(&v);
+            self.wrote = if clip { sound::Written { before: format!("In {} add: ", self.around()), text: format!("<sound name=\"{name}\" start=\"{}s\"/>", tidy(start - self.scene.0)), gain: volume } } else { sound::Written { before: format!("On {} write: ", named(e)), text: format!("sound=\"{name}\""), gain: volume } };
+            self.sounding = (!self.strange && !self.ghost).then(|| vec![crate::spot::Want::Node(self.nodes.len())]);
+            self.effect(&name, start, volume, place);
+            self.sounding = None;
         } else if self.auto.0 {
             if let Some(a) = s.anims.first().filter(|a| a.name != "leave" && a.count <= 1.0 && !a.reverse) {
                 let start = self.scene.0 + a.delay.max(0.0);
@@ -661,7 +732,10 @@ impl Loader<'_> {
                 };
                 if let Some((name, volume, late)) = pick.filter(|_| start + 0.05 >= self.auto.1 + 0.3) {
                     self.auto.1 = start;
-                    self.effect(name, start + late, volume, place);
+                    self.wrote = self.added(name, start + late, volume);
+                    if !self.placed(name, start + late) {
+                        self.effect(name, start + late, volume, place);
+                    }
                 }
             }
         }
@@ -793,7 +867,7 @@ impl Loader<'_> {
             }
             let at = match c.value().attr("at") {
                 None => 0.0,
-                Some(v) => match if v.ends_with('s') && seconds(v).is_ok() { seconds(v).ok() } else { sound::find(&self.said, v).map(|t| (t - 0.1).max(0.0)) } {
+                Some(v) => match style::timed(v).or_else(|| sound::find(&self.said, v).map(|t| (t - 0.1).max(0.0))) {
                     Some(t) => t,
                     None => {
                         bad(self, format!("at=\"{v}\" is not a time like at=\"2s\", and the voice in this scene never says it"));
@@ -871,12 +945,42 @@ impl Loader<'_> {
         (drift, looks)
     }
 
+    fn around(&self) -> String {
+        format!("scene {}", self.called)
+    }
+
+    fn placed(&self, name: &str, at: f64) -> bool {
+        self.cues.iter().any(|c| (c.start - at).abs() < 0.006 && c.from.text.starts_with("<sound ") && matches!(&c.source, Source::Effect(e) if e == name))
+    }
+
+    fn added(&self, name: &str, at: f64, volume: f64) -> sound::Written {
+        sound::Written { before: format!("In {} add: ", self.around()), text: format!("<sound name=\"{name}\" start=\"{}s\"/>", tidy(at - self.scene.0)), gain: volume }
+    }
+
     fn effect(&mut self, name: &str, start: f64, volume: f64, place: &str) {
         if !EFFECTS.contains(&name) && !crate::sound::struck(name) {
-            self.fail("sound", place, format!("there is no sound called \"{name}\". Use {}", EFFECTS.join(", ")));
+            match crate::matter::read(name) {
+                Ok((r, lost)) => {
+                    if !lost.is_empty() {
+                        self.heed(place, crate::cues::lost_text(name, &lost));
+                    }
+                    let bare = r.act;
+                    self.cues.push(Cue { from: self.wrote.clone(), ..sound::made(r, start, volume) });
+                    if let Some(want) = self.sounding.take().filter(|_| !crate::matter::bed(bare)) {
+                        self.waits.push(crate::cues::Later { cue: Some(self.cues.len() - 1), scene: Some(self.count), want, at: String::new(), words: String::new(), plus: 0.0, fixed: None, volume, place: place.to_string(), from: self.wrote.clone() });
+                    }
+                }
+                Err(_) => self.fail("sound", place, format!("there is no sound called \"{name}\". Use {}, or say what is heard: \"glass bottle on stone\". `postyframes sounds` lists what can be made", EFFECTS.join(", "))),
+            }
             return;
         }
-        self.cues.push(Cue { source: Source::Effect(name.into()), start, end: start + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false });
+        self.cues.push(Cue { source: Source::Effect(name.into()), start, end: start + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], under: None, from: self.wrote.clone() });
+    }
+
+    fn heed(&mut self, place: &str, text: String) {
+        if !self.problems.iter().any(|p| p.text == text && p.place == place) {
+            self.problems.push(Problem { error: false, code: "sound-words", text, place: place.to_string(), time: None });
+        }
     }
 
     fn hear(&mut self, e: ElementRef, start: f64, end: f64) {
@@ -896,16 +1000,39 @@ impl Loader<'_> {
                 d
             }
         };
+        self.wrote = sound::Written { before: "Write: ".into(), text: written(e), gain: gain(self, if e.value().name() == "sound" { 0.5 } else { 0.35 }) };
         if e.value().name() == "sound" {
+            if let Some(w) = e.value().attr("start").filter(|w| seconds(w).is_err() && sound::find(&self.said, w).is_some()) {
+                return self.fail("attribute", &place, format!("start=\"{w}\": spoken words go in at: <sound name=\"{}\" at=\"{w}\"/>", e.value().attr("name").unwrap_or("ding")));
+            }
             let mut at = time(self, "start", 0.0);
-            if let Some(w) = e.value().attr("at") {
-                match sound::find(&self.said, w) {
+            let words = e.value().attr("make").or(e.value().attr("name")).unwrap_or("").trim().to_string();
+            let event = e.value().attr("data-pf-at");
+            if let Some(w) = event {
+                at += time(self, "at", 0.0);
+                if !EFFECTS.contains(&words.as_str()) {
+                    let volume = gain(self, 0.5);
+                    let scene = (e.parent().and_then(ElementRef::wrap).is_some_and(|p| p.value().name() == "scene")).then_some(self.here);
+                    self.waits.push(crate::cues::Later { cue: None, scene, want: vec![], at: w.to_string(), words, plus: 0.0, fixed: Some(start + at), volume, place, from: self.wrote.clone() });
+                    return;
+                }
+            }
+            if let Some(w) = e.value().attr("at").filter(|_| event.is_none()) {
+                match style::timed(w).or_else(|| sound::find(&self.said, w)) {
                     Some(t) => at = t,
                     None => self.fail("timing", &place, format!("at=\"{w}\": the voice in this scene never says that")),
                 }
             }
             let g = gain(self, 0.5);
-            return self.effect(e.value().attr("name").unwrap_or(""), start + at, g, &place);
+            let first = self.cues.len();
+            self.effect(&words, start + at, g, &place);
+            if let Some(c) = self.cues.get_mut(first).filter(|c| matches!(&c.source, Source::Made(r) if crate::matter::bed(r.act) && r.long.is_none())) {
+                if let Source::Made(r) = &mut c.source {
+                    r.long = Some((end - c.start).clamp(0.2, 600.0));
+                }
+                c.end = end.max(c.start + 0.2);
+            }
+            return;
         }
         let src = e.value().attr("src").unwrap_or("");
         let (path, tag, long) = match sound::file(self.dir, src) {
@@ -917,11 +1044,25 @@ impl Loader<'_> {
         let repeat = e.value().attr("loop").is_some();
         let long = long - skip;
         if long <= 0.0 {
-            return self.fail("sound", &place, format!("\"{src}\" has no sound to play"));
+            let why = match sound::measure(&path) {
+                Err(m) if m == sound::no_probe() => format!("can't be read, because {m}; the file itself may be fine"),
+                _ => "has no sound to play".into(),
+            };
+            return self.fail("sound", &place, format!("\"{src}\" {why}"));
         }
         let end = if repeat { end } else { end.min(start + at + long) };
         let volume = gain(self, 0.35);
-        self.cues.push(Cue { source: Source::File(path, tag), start: start + at, end, skip, volume, fade, speech: false, repeat });
+        let under = match e.value().attr("under").map(|v| (v, v.trim().trim_end_matches("dB").trim().parse::<f64>())) {
+            None => Some(sound::UNDER.max(-2.0 - 20.0 * volume.max(1e-6).log10())),
+            Some(("louder", _)) => Some(8.0),
+            Some(("quieter", _)) => Some(20.0),
+            Some((_, Ok(d))) if (0.0..=60.0).contains(&d) => Some(d),
+            Some((v, _)) => {
+                self.fail("attribute", &place, format!("under=\"{v}\": how many dB the music lies under the voice, like under=\"14\", or louder or quieter"));
+                None
+            }
+        }.filter(|_| volume > 0.0);
+        self.cues.push(Cue { source: Source::File(path, tag), start: start + at, end, skip, volume, fade, speech: false, repeat, round: None, cuts: vec![], under, from: self.wrote.clone() });
     }
 
     fn moves(&mut self, s: &Style, place: &str) -> Vec<Move> {
@@ -984,7 +1125,7 @@ impl Loader<'_> {
         }).collect()
     }
 
-    fn arrange(&mut self, holder: taffy::NodeId, held: &std::collections::HashSet<usize>, less: f32) -> Result<(), String> {
+    fn arrange(&mut self, holder: taffy::NodeId, held: &HashMap<usize, bool>, less: f32) -> Result<(), String> {
         let (w, h) = (self.w, self.h);
         let area = taffy::Size { width: AvailableSpace::Definite(w as f32), height: AvailableSpace::Definite(h as f32) };
         let (texts, nodes, fonts) = (&self.texts, &self.nodes, &mut self.fonts);
@@ -1016,7 +1157,11 @@ impl Loader<'_> {
                             AvailableSpace::MinContent => 8.0,
                             AvailableSpace::MaxContent => known.width.map_or(w, |v| v as f64),
                         };
-                        let k = fonts.fit(d, &nodes[i].style, (space, known.height.filter(|_| held.contains(&i)).map(|v| v as f64)), (w, h)) * less;
+                        let tall = match (held.get(&i), known.height, free.height) {
+                            (Some(true), Some(v), _) | (Some(false), _, AvailableSpace::Definite(v)) => Some(v as f64),
+                            _ => None,
+                        };
+                        let k = fonts.fit(d, &nodes[i].style, (space, tall), (w, h)) * less;
                         let mut t = fonts.shape(&d.text, d, &nodes[i].style, k);
                         t.break_all_lines(Some(space as f32 + 0.5));
                         return taffy::Size { width: known.width.unwrap_or(t.width().ceil()), height: known.height.unwrap_or(t.height()) };
@@ -1043,9 +1188,9 @@ impl Loader<'_> {
         Ok((Rect::new(x, y, x + lay.size.width as f64, y + lay.size.height as f64), inner))
     }
 
-    fn set(&mut self, i: usize, d: Draft, inner: Rect, held: bool, less: f32) -> Text {
+    fn set(&mut self, i: usize, d: Draft, inner: Rect, held: Option<&bool>, less: f32) -> Text {
         let style = self.nodes[i].style.clone();
-        let k = self.fonts.fit(&d, &style, (inner.width(), held.then(|| inner.height())), (self.w, self.h)) * if d.fit > 0 { less } else { 1.0 };
+        let k = self.fonts.fit(&d, &style, (inner.width(), held.map(|whole| if *whole { inner.height() } else { inner.height() / less as f64 })), (self.w, self.h)) * if d.fit > 0 { less } else { 1.0 };
         let glyphs = self.fonts.bake(&d.text, &d, &style, inner, k);
         let lines = std::mem::take(&mut self.fonts.rows);
         let count = d.count.clone().map(|(from, to, dur, delay, pre, post, dec, group, pace)| {
@@ -1063,7 +1208,7 @@ impl Loader<'_> {
         Text { words: d.text, lines, glyphs, spans: d.spans, stagger: d.stagger, split: d.split, count, caret: None, fit: d.fit > 0 }
     }
 
-    fn relive(&mut self, holder: taffy::NodeId, held: &std::collections::HashSet<usize>, less: f32) -> Result<(), String> {
+    fn relive(&mut self, holder: taffy::NodeId, held: &HashMap<usize, bool>, less: f32) -> Result<(), String> {
         let mut changes = std::mem::take(&mut self.changes);
         changes.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut left = changes.into_iter().peekable();
@@ -1097,7 +1242,7 @@ impl Loader<'_> {
                 }
                 let same = last[i].is_some_and(|b| [b.0.x0 - now.0.x0, b.0.y0 - now.0.y0, b.0.x1 - now.0.x1, b.0.y1 - now.0.y1].iter().all(|d| d.abs() < 0.01));
                 let draft = fresh.remove(&i).or_else(|| (!same).then(|| self.texts.get(&i).map(Draft::copy)).flatten());
-                let made = draft.map(|d| self.set(i, d, now.1, held.contains(&i), less));
+                let made = draft.map(|d| self.set(i, d, now.1, held.get(&i), less));
                 if same && made.is_none() {
                     continue;
                 }
@@ -1147,7 +1292,7 @@ impl Loader<'_> {
             return x.clone();
         }
         let made = fetch(self.dir, src).map_err(|m| format!("the picture {m}")).and_then(|b| {
-            pixels(&b).ok_or_else(|| format!("the picture \"{src}\" can't be read. Use PNG, JPEG, WebP or SVG, up to 12000 pixels a side"))
+            pixels(&b).ok_or_else(|| format!("the picture {}", unread(&b, src)))
         });
         let made = made.map_err(|m| self.fail("image", place, m)).ok().map(|(p, tag)| (clip::Pic::file(p, tag, self.dir, src), tag));
         self.images.insert(path, made.clone());
@@ -1162,8 +1307,18 @@ impl Loader<'_> {
         let made = fetch(self.dir, src).map_err(|m| format!("the picture {m}")).and_then(|b| crate::artwork::open(&b, style, &mut |text, st| self.line(text, st)).map_err(|m| format!("the picture \"{src}\" {m}")));
         match made {
             Ok(a) => {
-                for f in &a.fonts {
-                    self.family(f, &format!("{place} {src}"));
+                let mut notes: Vec<String> = a.notes.iter().map(|n| format!("the picture \"{src}\", {n}")).collect();
+                for (list, said) in &a.fonts {
+                    let all: Vec<&str> = list.split(',').map(|f| f.trim().trim_matches(['"', '\''])).filter(|f| !f.is_empty()).collect();
+                    let found = all.iter().position(|f| self.has(f));
+                    if let Some(first) = all.first().filter(|_| found != Some(0)) {
+                        notes.push(format!("the picture \"{src}\", {said} is set in the font \"{first}\", which was not found. It is drawn in {}, so it does not look like the original. Put the .ttf or .otf file of {first} in a \"fonts\" folder beside the film, or export the logo with its text as outlines", found.map_or("Inter", |k| all[k])));
+                    }
+                }
+                for text in notes {
+                    if !self.problems.iter().any(|p| p.text == text) {
+                        self.problems.push(Problem { error: false, code: "logo", text, place: place.to_string(), time: None });
+                    }
                 }
                 Some(a.drawing)
             }
@@ -1190,16 +1345,26 @@ impl Loader<'_> {
         for m in &told.notes {
             self.problems.push(Problem { error: false, code: "physics", text: m.clone(), place: place.to_string(), time: None });
         }
-        for (name, at, volume) in &told.sounds {
+        for (name, at, volume, from) in &told.sounds {
+            self.wrote = from.clone();
             self.effect(name, self.scene.0 + at, *volume, place);
         }
+        let (made, said) = crate::cues::build(&told.knocks);
+        for (bad, who, text) in said {
+            if bad { self.fail("sound", &format!("{place} {who}"), text) } else { self.heed(&format!("{place} {who}"), text) }
+        }
+        for m in made {
+            self.cues.push(Cue { from: m.from, ..sound::made(m.recipe, self.scene.0 + m.at, m.volume) });
+        }
         if self.auto.0 && !self.ghost {
-            for (name, at, volume) in &told.quiet {
+            for (name, at, volume, from) in &told.quiet {
+                self.wrote = from.clone();
                 self.effect(name, self.scene.0 + at, *volume, place);
             }
         }
         match self.falls.iter_mut().find(|f| f.0 == scene) {
             Some(f) => {
+                f.1.knocks.extend(told.knocks);
                 f.1.events.extend(told.events);
                 f.1.lines.extend(told.lines);
             }
@@ -1267,15 +1432,17 @@ impl Loader<'_> {
         let frames = ((self.scene.1 * fps).round() as usize).max(1);
         let cache = self.dir.join(".postyframes");
         let html = e.html();
-        let tag = crate::world::tag(&format!("{html}|{:x}", used(self.dir, &html)), w, h, fps, frames);
+        let tag = crate::world::tag(&format!("{}|{:x}", crate::tags::unlined(&html), used(self.dir, &html)), w, h, fps, frames);
         let dir = crate::world::folder(&cache, tag);
-        match crate::world::read(e, self.dir, self.scene.1, w as f32 / h as f32, &texts) {
+        match crate::world::read(e, self.dir, self.scene.1, (w, h, fps), &texts) {
             Ok(mut world) => {
-                let told = std::mem::take(&mut world.told);
+                let mut told = std::mem::take(&mut world.told);
+                told.knocks.extend(world.sounding(self.scene.1));
+                crate::cues::round(&mut told.knocks, &|t| world.eye(t));
                 let listens = world.listens();
                 self.told(self.count, place, told);
                 crate::clear::wait(tag, crate::world::lend(world, tag, &html, self.dir, self.scene.1, texts), listens);
-                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, spots: None })
+                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, spots: None, shot: None, cuts: vec![] })
             }
             Err(m) => {
                 self.fail("world", place, m);
@@ -1284,10 +1451,172 @@ impl Loader<'_> {
         }
     }
 
-    fn clip(&mut self, e: ElementRef, place: &str, moving: bool) -> Option<Clip> {
+    fn songs(&self, up: ElementRef, start: f64, end: f64) -> Vec<crate::pulse::Song> {
+        up.child_elements().filter(|e| e.value().name() == "audio").filter_map(|e| {
+            let src = e.value().attr("src")?;
+            let (file, tag, long) = sound::file(self.dir, src).ok()?;
+            let time = |k: &str| e.value().attr(k).and_then(|v| v.trim().parse().ok().or_else(|| seconds(v).ok())).unwrap_or(0.0);
+            let (at, skip) = (start + time("start"), time("skip"));
+            let long = long - skip;
+            let turn = e.value().attr("loop").map(|_| long);
+            let tempo = e.value().attr("tempo").and_then(|v| v.trim().parse::<f64>().ok()).filter(|t| (30.0..=240.0).contains(t));
+            (long > 0.0).then(|| crate::pulse::Song { src: src.into(), file, tag, start: at, end: if turn.is_some() { end } else { end.min(at + long) }, skip, turn, tempo })
+        }).collect()
+    }
+
+    fn count(&mut self, e: ElementRef, name: &str, root: ElementRef) {
+        crate::pulse::GRID.set(None);
+        let at = self.total;
+        let uses: Vec<(String, String, String)> = e.descendants().filter_map(ElementRef::wrap).flat_map(|x| x.value().attrs().filter(|(k, v)| (x.value().name() != "voice" && ["at", "until", "start", "falls", "lands", "count-duration", "count-delay", "hold", "each", "time", "level-time"].contains(k) || *k == "duration" && x.value().name() == "scene") && crate::pulse::said(v).is_some()).map(|(k, v)| (bare(x), k.to_string(), v.to_string())).collect::<Vec<_>>()).collect();
+        let Some(first) = uses.first() else { return };
+        let own = self.songs(e, at, 36000.0);
+        let song = own.into_iter().chain(self.songs(root, 0.0, 36000.0)).find(|s| s.end > at + 0.5);
+        let what = format!("{}=\"{}\"", first.1, first.2);
+        let made = song.ok_or(format!("{what} needs music that plays here: <audio src=\"music.mp3\"/> in the film or in this scene")).and_then(|s| {
+            let p = sound::pulse(&s).map_err(|m| format!("{what} can't be placed on \"{}\": {m}. Write the time in seconds, or take other music", s.src))?;
+            let times: Vec<f64> = s.beats(&p, at + 600.0).into_iter().filter(|t| *t > at - 0.03).map(|t| (t - at).max(0.0)).collect();
+            Ok((s.src, crate::pulse::Grid { times, period: p.period }))
+        });
+        let grid = match made {
+            Ok((src, g)) => {
+                for (who, k, v) in &uses {
+                    let far = match crate::pulse::said(v) {
+                        Some(crate::pulse::Said::Beat(n)) => n,
+                        Some(crate::pulse::Said::Beats(n)) if k == "duration" => n,
+                        _ => 0.0,
+                    };
+                    if far > g.times.len() as f64 {
+                        self.fail("beat", who, format!("{k}=\"{v}\": \"{src}\" has only {} beats left from the start of scene {name}. Use loop on the <audio>, or a smaller number", g.times.len()));
+                    }
+                }
+                g
+            }
+            Err(m) => {
+                self.fail("beat", &first.0, m);
+                crate::pulse::Grid { times: (0..64).map(|k| k as f64 * 0.5).collect(), period: 0.5 }
+            }
+        };
+        crate::pulse::GRID.set(Some(grid));
+    }
+
+    fn trim(&mut self, e: ElementRef) -> Option<Trim> {
+        let own = |k: &str| e.value().attr(k);
+        let place = bare(e);
+        let src = own("src").unwrap_or("");
+        for k in ["skip", "speed", "loop", "until"] {
+            if own(k).is_some() {
+                self.fail("cut", &place, format!("{k} does not work together with keep, drop or pauses: they already say which parts of \"{src}\" play, one after the other. Take {k} out"));
+                return None;
+            }
+        }
+        let pauses = match own("pauses") {
+            None => None,
+            Some("out") => Some(0.3),
+            Some(v) => match seconds(v) {
+                Ok(t) if (0.05..=5.0).contains(&t) => Some(t),
+                _ => {
+                    self.fail("cut", &place, format!("pauses=\"{v}\": write pauses=\"out\", or the longest pause that may stay, like pauses=\"0.4s\""));
+                    return None;
+                }
+            },
+        };
+        let start = attr_seconds(e, "start").ok().flatten().unwrap_or(0.0);
+        let made = inside(self.dir, src).map_err(|m| format!("the video {m}")).and_then(|file| {
+            let needs = own("keep").is_some() || own("drop").is_some();
+            let words = match own("words") {
+                Some(w) => sound::words(self.dir, w)?.words,
+                None => match sound::heard(self.dir, &self.dir.join(".postyframes"), src) {
+                    Ok(s) => s.words,
+                    Err(m) if needs => return Err(m),
+                    Err(_) => vec![],
+                },
+            };
+            let loud = crate::trim::loud(&file, &words)?;
+            crate::trim::plan(&words, &loud, &crate::trim::Ask { name: src, keep: own("keep"), drop: own("drop"), pauses, fps: self.fps as f64 }).map(|p| (p, loud))
+        });
+        match made {
+            Ok((plan, loud)) => Some(Trim { node: e.id(), src: src.to_string(), start, plan: Arc::new(plan), loud }),
+            Err(m) => {
+                self.fail("cut", &place, m);
+                None
+            }
+        }
+    }
+
+    fn trimmed(&mut self, e: ElementRef, place: &str, x: &Trim) -> Option<Clip> {
+        let file = inside(self.dir, &x.src).ok()?;
+        took(x.src.clone());
+        let punch = match e.value().attr("punch").map(str::parse::<f64>) {
+            None => 1.0,
+            Some(Ok(v)) if (1.0..=2.0).contains(&v) => v,
+            Some(_) => {
+                self.fail("attribute", place, "punch is how much larger the picture is after a cut, from 1 to 2, like punch=\"1.08\"");
+                1.0
+            }
+        };
+        let mut all: Vec<Clip> = vec![];
+        for p in &x.plan.pieces {
+            let wish = Wish { skip: p.from, start: 0.0, length: p.long, speed: 1.0, repeat: false, most: (self.w as u32, self.h as u32), fps: self.fps };
+            match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
+                Ok(c) => all.push(c),
+                Err(m) => {
+                    self.fail("video", place, m);
+                    return None;
+                }
+            }
+        }
+        let tag = hash(all.iter().map(|c| format!("{:x}|", c.tag)).collect::<String>().as_bytes());
+        let mut first = 0;
+        let (mut turned, mut large) = (0.0, false);
+        let cuts: Vec<clip::Cut> = all.iter().zip(&x.plan.pieces).enumerate().map(|(i, (c, p))| {
+            let long = (p.long * self.fps as f64).round() as usize;
+            if i > 0 && p.at - turned >= PUNCH - 1e-6 {
+                (turned, large) = (p.at, !large);
+            }
+            let cut = clip::Cut { first, frames: c.frames.min(long).max(1), dir: c.dir.clone(), tag: c.tag, grown: if large { punch } else { 1.0 } };
+            first += long;
+            cut
+        }).collect();
+        let volume = match e.value().attr("volume").map(str::parse::<f64>) {
+            None => 1.0,
+            Some(Ok(v)) if (0.0..=4.0).contains(&v) => v,
+            Some(_) => {
+                self.fail("attribute", place, "volume must be a number from 0 to 4");
+                1.0
+            }
+        };
+        let end = (x.start + x.plan.long).min(self.scene.1);
+        if x.start + x.plan.long < self.scene.1 - 0.15 {
+            self.fail("video", place, format!("the kept parts of \"{}\" last {:.2} s but the scene lasts {:.2} s. Use duration=\"video\" on the scene, or keep more", x.src, x.start + x.plan.long, self.scene.1));
+        } else if x.start + x.plan.long > self.scene.1 + 0.05 {
+            self.problems.push(Problem { error: false, code: "cut-short", text: format!("{place}: the kept parts of \"{}\" last {:.2} s, but the scene ends at {:.2} s, so the end is lost. Use duration=\"video\" on the scene, or keep less", x.src, x.start + x.plan.long, self.scene.1), place: place.to_string(), time: Some((self.scene.0 + self.scene.1, self.scene.0 + self.scene.1)) });
+        }
+        if volume > 0.0 {
+            let from = self.scene.0 + x.start;
+            self.cues.push(Cue { source: Source::File(file, tag), start: from, end: self.scene.0 + end, skip: 0.0, volume, fade: (0.0, 0.0), speech: true, repeat: false, round: None, cuts: x.plan.pieces.iter().map(|p| [p.at, p.from, p.long]).collect(), under: None, from: sound::Written { before: format!("On {} write: ", named(e)), text: String::new(), gain: volume } });
+        }
+        for (t, text) in &x.plan.notes {
+            let at = x.plan.pieces.iter().find(|p| (p.from - t).abs() < 0.1 || (p.from + p.long - t).abs() < 0.1).map_or(0.0, |p| if (p.from - t).abs() < 0.1 { p.at } else { p.at + p.long }) + self.scene.0 + x.start;
+            self.problems.push(Problem { error: false, code: "loud-cut", text: format!("{place}: {text}"), place: place.to_string(), time: Some((at, at)) });
+        }
+        let mut c = all.into_iter().next()?;
+        (c.tag, c.start, c.frames, c.cuts) = (tag, x.start, first, cuts);
+        if let Some(s) = c.shot.as_mut().map(Arc::make_mut) {
+            (s.name, s.shown, s.volume, s.cut) = (x.src.clone(), (x.start, end), Some(volume), Some((x.plan.clone(), x.loud.clone())));
+        }
+        Some(c)
+    }
+
+    fn clip(&mut self, e: ElementRef, place: &str, moving: bool, style: &Style, at: f64) -> Option<Clip> {
         let src = e.value().attr("src").unwrap_or("");
         if src.is_empty() || src.contains("://") {
             self.fail("video", place, "the <video> needs src with a local file");
+            return None;
+        }
+        if let Some(x) = self.trims.iter().find(|x| x.node == e.id()).cloned() {
+            return self.trimmed(e, place, &x);
+        }
+        if TRIM.iter().any(|k| e.value().attr(k).is_some()) {
             return None;
         }
         let mut time = |n: &str| attr_seconds(e, n).unwrap_or_else(|m| {
@@ -1295,7 +1624,9 @@ impl Loader<'_> {
             None
         });
         let (skip, start) = (time("skip").unwrap_or(0.0), time("start").unwrap_or(0.0));
-        let length = (self.scene.1 - start).max(0.1);
+        let talks = e.ancestors().filter_map(ElementRef::wrap).find(|a| a.value().name() == "scene").is_some_and(|s| s.descendants().filter_map(ElementRef::wrap).any(|c| c.value().name() == "captions" && c.value().attr("src") == Some(src)));
+        let gone = e.value().attr("until").and_then(|_| style.anims.iter().filter(|a| ["leave", "pf-out"].contains(&a.name.as_str())).map(|a| if a.name == "leave" { a.delay + a.dur } else { a.delay }).reduce(f64::min)).map_or(self.scene.1, |t| t.min(self.scene.1));
+        let length = (gone - start).max(0.1);
         let speed = e.value().attr("speed").map_or(Some(1.0), |v| v.parse().ok()).filter(|v: &f64| (0.1..=8.0).contains(v));
         if speed.is_none() {
             self.fail("attribute", place, "speed must be a number from 0.1 to 8");
@@ -1313,19 +1644,38 @@ impl Loader<'_> {
             }
         };
         match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
-            Ok(c) => {
-                if let Some(end) = c.runs_out(self.scene.1) {
-                    self.fail("video", place, format!("the video ends after {end:.1} s but the scene lasts {:.1} s. Add loop, or make the scene shorter", self.scene.1));
+            Ok(mut c) => {
+                let late = at > 0.05 && !repeat && e.value().attr("start").is_none() && self.scene.1 > at;
+                let begin = (at * 100.0).round() / 100.0;
+                let cured = late && c.runs_out(gone).is_some_and(|end| end + at >= gone - 0.15);
+                if let Some(end) = c.runs_out(gone).filter(|_| cured) {
+                    self.fail("video", place, format!("the video ends after {end:.1} s but is shown until {gone:.1} s, because it runs from the start of the scene and not from its at. Add start=\"{begin}s\": then it begins at {skip:.2} s of the file when it appears"));
+                } else if let Some(end) = c.runs_out(gone) {
+                    let (what, less) = if gone < self.scene.1 { ("it is shown until", format!("until=\"{end:.1}s\"")) } else { ("the scene lasts", "make the scene shorter".to_string()) };
+                    self.fail("video", place, format!("the video ends after {end:.1} s but {what} {gone:.1} s. Add loop, or {less}"));
                 }
-                if let Some(v) = e.value().attr("volume") {
-                    match v.parse::<f64>() {
-                        Ok(v) if (0.0..=4.0).contains(&v) && wish.speed == 1.0 => {
-                            let from = self.scene.0 + start;
-                            self.cues.push(Cue { source: Source::File(file, c.tag), start: from, end: self.scene.0 + self.scene.1, skip, volume: v, fade: (0.05, 0.2), speech: false, repeat });
-                        }
-                        Ok(_) if wish.speed != 1.0 => self.fail("video", place, "a video with a changed speed can't keep its sound"),
-                        _ => self.fail("attribute", place, "volume must be a number from 0 to 4"),
+                let volume = match e.value().attr("volume").map(str::parse::<f64>) {
+                    None => None,
+                    Some(Ok(v)) if (0.0..=4.0).contains(&v) => Some(v),
+                    Some(_) => {
+                        self.fail("attribute", place, "volume must be a number from 0 to 4");
+                        None
                     }
+                };
+                let loud = volume.filter(|v| *v > 0.0);
+                if loud.is_some() && wish.speed != 1.0 {
+                    self.fail("video", place, "a video with a changed speed can't keep its sound. Take out speed, or say volume=\"0\"");
+                } else if let Some(v) = loud {
+                    let has = |n: &str| style.anims.iter().any(|a| a.name == n);
+                    let round = repeat.then(|| c.frames as f64 / c.fps);
+                    self.cues.push(Cue { source: Source::File(file, c.tag), start: self.scene.0 + start, end: self.scene.0 + gone, skip, volume: v, fade: (if has("pf-in") { 0.008 } else { 0.05 }, if has("pf-out") { 0.008 } else { 0.2 }), speech: talks, repeat, round, cuts: vec![], under: None, from: sound::Written { before: format!("On {} write: ", named(e)), text: String::new(), gain: v } });
+                }
+                if let Some(s) = c.shot.as_mut().and_then(Arc::get_mut) {
+                    (s.name, s.shown, s.volume) = (src.to_string(), (at.max(0.0), gone), volume);
+                }
+                if late && !cured {
+                    let text = format!("{place} appears at {at:.2} s, but \"{src}\" already runs from the start of the scene: the first picture seen is {:.2} s into the file, not {skip:.2} s. To begin at {skip:.2} s add start=\"{}s\". If it is meant, start=\"0s\" says so", skip + at * wish.speed, begin);
+                    self.problems.push(Problem { error: false, code: "late-start", text, place: place.to_string(), time: Some((self.scene.0 + at, self.scene.0 + at)) });
                 }
                 Some(c)
             }
@@ -1396,9 +1746,6 @@ impl Loader<'_> {
     fn pieces(&mut self, e: ElementRef, up: &Style, above: &Attrs, chain: &[usize], out: &mut Drawing, place: &str) {
         let tag = e.value().name();
         let own: Attrs = e.value().attrs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        if let Some(v) = own.get("animation") {
-            self.fail("svg", place, format!("animation=\"{v}\" as an attribute does nothing. Write it inside style: style=\"animation: {v}\""));
-        }
         let mut a = above.clone();
         for k in ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-dasharray", "fill-opacity", "stroke-opacity"] {
             if let Some(v) = own.get(k) {
@@ -1470,7 +1817,7 @@ impl Loader<'_> {
                 }
                 Some(all)
             });
-            if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() || own_life.is_some() || e.value().attr("data-thing").is_some() || e.value().attr("data-draw").is_some() || crate::alive::carried(e) || crate::physics::WORDS.iter().any(|k| own.contains_key(*k)) {
+            if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() || own_life.is_some() || e.value().attr("join").is_some() || e.value().attr("data-thing").is_some() || e.value().attr("data-draw").is_some() || crate::alive::carried(e) || crate::physics::WORDS.iter().any(|k| own.contains_key(*k)) {
                 group = Some(out.groups.len());
                 self.wish(e, self.nodes.len(), group, &name);
                 chain.push(out.groups.len());
@@ -1480,7 +1827,7 @@ impl Loader<'_> {
                     p.0 = out.groups.len();
                 }
                 let on = own_life.map(|l| (l.born.unwrap_or(f64::NEG_INFINITY), l.gone.unwrap_or(f64::INFINITY)));
-                out.groups.push(Group { style: style.clone(), moves, place: at, area: Rect::ZERO, live, name: bare(e), clip, cuts, on, twin, looks });
+                out.groups.push(Group { style: style.clone(), moves, place: at, area: Rect::ZERO, live, name: bare(e), clip, cuts, on, twin, looks, join: e.value().attr("join").map(str::to_string), mist: None });
             }
         }
         if tag == "use" {
@@ -1498,7 +1845,7 @@ impl Loader<'_> {
             }
         } else if tag == "svg" || tag == "g" {
             let outer = self.names.clone();
-            for c in e.child_elements().filter(|c| !matches!(c.value().name(), "title" | "desc" | "style" | "defs" | "symbol" | "clippath" | "clipPath") && c.value().name() != crate::marks::TAG) {
+            for c in e.child_elements().filter(|c| !matches!(c.value().name(), "title" | "desc" | "style" | "defs" | "symbol" | "clippath" | "clipPath" | "moves") && c.value().name() != crate::marks::TAG) {
                 if c.value().name() == "let" {
                     if c.child_elements().next().is_some() {
                         self.fail("formula", place, "<let> holds only values, so what is inside it would not be drawn. Close it at once, <let a=\"1\"/>, and write the shapes after it");
@@ -1771,11 +2118,24 @@ impl Loader<'_> {
         let (base, zoom, anchor, (x, mut y), drop) = Self::letters(style, own);
         let clean = |s: String| s.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut lines: Vec<(String, f64, f64)> = vec![];
+        let mut path = vello_cpu::kurbo::BezPath::new();
         for c in e.children() {
             let (text, at) = match c.value() {
                 Dom::Text(t) => (clean(t.to_string()), None),
                 Dom::Element(_) => {
                     let Some(k) = ElementRef::wrap(c) else { continue };
+                    if k.value().name().eq_ignore_ascii_case("textpath") {
+                        match self.along(k, &base, (zoom, anchor, num(own, "x").unwrap_or(0.0) + num(own, "dx").unwrap_or(0.0), num(own, "dy").unwrap_or(0.0) + drop / zoom), out) {
+                            Ok((made, note)) => {
+                                path.extend(made);
+                                if let Some(m) = note.filter(|m| !self.ghost && !self.problems.iter().any(|p| p.text == *m)) {
+                                    self.problems.push(Problem { error: false, code: "text-path", text: m, place: bare(e), time: None });
+                                }
+                            }
+                            Err(m) => self.fail("svg", bare(e), format!("<textPath> {m}")),
+                        }
+                        continue;
+                    }
                     let a: Attrs = k.value().attrs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
                     let em = |v: &str| v.strip_suffix("em").and_then(|n| n.parse::<f64>().ok()).map(|n| n * 100.0 / zoom);
                     let down = a.get("dy").and_then(|v| em(v)).or(num(&a, "dy"));
@@ -1795,7 +2155,6 @@ impl Loader<'_> {
                 }
             }
         }
-        let mut path = vello_cpu::kurbo::BezPath::new();
         let whole = e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
         let mut from = 0;
         for (text, x, y) in lines {
@@ -1809,6 +2168,95 @@ impl Loader<'_> {
             }
         }
         path
+    }
+
+    fn along(&mut self, e: ElementRef, base: &Style, (zoom, anchor, x, down): (f64, f64, f64, f64), out: &mut Drawing) -> Result<(vello_cpu::kurbo::BezPath, Option<String>), String> {
+        use vello_cpu::kurbo::{BezPath, ParamCurve, ParamCurveArclen, ParamCurveDeriv, PathSeg, Point};
+        let a: Attrs = e.value().attrs().map(|(k, v)| (k.to_ascii_lowercase(), v.to_string())).collect();
+        let text = e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        let id = a.get("href").or(a.get("xlink:href")).map_or("", |v| v.trim()).trim_start_matches('#');
+        let way = match a.get("path") {
+            Some(d) => BezPath::from_svg(d).map_err(|m| format!("path=\"{d}\" can't be read: {m}"))?,
+            None => {
+                let found = e.tree().nodes().filter_map(ElementRef::wrap).find(|k| !id.is_empty() && k.value().id() == Some(id)).ok_or(format!("needs href=\"#id\" of a <path> in this film. \"{id}\" was not found"))?;
+                let its: Attrs = found.value().attrs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+                if let Some((k, _)) = its.iter().find(|(k, v)| v.contains('{') && SIZES.contains(&k.as_str())) {
+                    return Err(format!("can't follow #{id} while its {k} is a formula. Give the words a path of plain numbers, and move the whole <text> with transform=\"translate({{…}} 0)\""));
+                }
+                let turn = its.get("transform").map_or(Ok(Affine::IDENTITY), |t| vector::transform(t))?;
+                turn * vector::shape(found.value().name(), &its)?
+            }
+        };
+        let way = if a.get("side").is_some_and(|v| v == "right") { way.reverse_subpaths() } else { way };
+        let segs: Vec<(PathSeg, f64)> = way.segments().map(|s| (s, s.arclen(1e-3))).filter(|s| s.1 > 1e-9).collect();
+        let long: f64 = segs.iter().map(|s| s.1).sum();
+        if long <= 0.0 {
+            return Err(format!("#{id} has no length"));
+        }
+        let from = match a.get("startoffset").map(|v| v.trim()) {
+            None | Some("") => 0.0,
+            Some(v) => match v.strip_suffix('%') {
+                Some(p) => p.parse::<f64>().map(|p| p / 100.0 * long),
+                None => v.trim_end_matches("px").parse::<f64>(),
+            }.map_err(|_| format!("startOffset=\"{v}\" is a number or a percentage, like startOffset=\"50%\""))?,
+        };
+        let anchor = match a.get("text-anchor").map(String::as_str) {
+            Some("middle") => 0.5,
+            Some("end") => 1.0,
+            Some(_) => 0.0,
+            None => anchor,
+        };
+        let d = Draft { runs: vec![(0..text.len(), 0, 0)], text: text.clone(), spans: vec![Span { style: base.clone(), moves: vec![], looks: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
+        let made = self.fonts.bake(&text, &d, base, Rect::new(0.0, 0.0, 1e5, 1e3), 1.0);
+        let Some(all) = made.iter().map(|g| g.rect).reduce(|a, b| a.union(b)) else { return Ok((BezPath::new(), None)) };
+        out.labels.push((text.clone(), 100.0 / zoom));
+        let wide = all.width() / zoom;
+        let start = from + x - wide * anchor;
+        let spot = |want: f64| -> Option<(Point, f64)> {
+            let mut left = want;
+            for (i, (s, n)) in segs.iter().enumerate() {
+                if left > *n && i + 1 < segs.len() {
+                    left -= n;
+                    continue;
+                }
+                let u = s.inv_arclen(left.clamp(0.0, *n), 1e-3);
+                let slope = |u: f64| match s {
+                    PathSeg::Line(l) => l.p1 - l.p0,
+                    PathSeg::Quad(q) => q.deriv().eval(u).to_vec2(),
+                    PathSeg::Cubic(c) => c.deriv().eval(u).to_vec2(),
+                };
+                let d = Some(slope(u)).filter(|d| d.hypot() > 1e-6).unwrap_or_else(|| slope(if u < 0.5 { u + 1e-3 } else { u - 1e-3 }));
+                return Some((s.eval(u), d.y.atan2(d.x)));
+            }
+            None
+        };
+        let (mut path, mut lost) = (BezPath::new(), String::new());
+        for g in &made {
+            for i in 0..g.glyphs.len() {
+                let x0 = g.glyphs[i].x as f64;
+                let x1 = g.glyphs.get(i + 1).map_or(g.rect.x1, |n| n.x as f64);
+                let mid = start + ((x0 + x1) / 2.0 - all.x0) / zoom;
+                if !(0.0..=long).contains(&mid) {
+                    lost += text.get(g.at[i].0 as usize..g.at[i].1 as usize).unwrap_or("");
+                    continue;
+                }
+                let Some((p, turn)) = spot(mid) else { continue };
+                let place = Affine::translate(p.to_vec2()) * Affine::rotate(turn) * Affine::translate((0.0, down)) * Affine::scale(1.0 / zoom) * Affine::translate((-(x0 + x1) / 2.0, -all.y0 - 74.0));
+                let one = place * outlines(&Glyphs { glyphs: vec![g.glyphs[i]], ..g.clone() });
+                let area = one.bounding_box();
+                if area.area() > 0.0 {
+                    out.letters.push((out.pieces.len(), g.at[i], area));
+                }
+                path.extend(one.iter());
+            }
+        }
+        let size = 100.0 / zoom;
+        let room = if anchor == 0.5 { 2.0 * (from + x).min(long - from - x) } else if anchor == 1.0 { from + x } else { long - from - x };
+        let note = (!lost.trim().is_empty()).then(|| {
+            let cure = if room > size { format!(". font-size=\"{:.0}\" fits, or make the path longer", (size * room / wide - 0.5).floor().max(1.0)) } else { ". Change startOffset or make the path longer".into() };
+            format!("<textPath> \"{text}\" is {wide:.0} long and its path has room for {:.0}, so \"{lost}\" is not drawn{cure}", room.max(0.0))
+        });
+        Ok((path, note))
     }
 
     fn gather(&mut self, e: ElementRef, span: usize, d: &mut Draft, place: &str, keep: bool) {
@@ -1858,6 +2306,12 @@ impl Loader<'_> {
                     let place = format!("{place} {}", bare(k));
                     let parent = d.spans[span].style.clone();
                     let mut style = self.style(k, &parent, &place).0;
+                    if let Some(n) = ["count-from", "split", "fit", "path", "depth", "join"].into_iter().find(|n| k.value().attr(n).is_some()) {
+                        let text = format!("{n}= does nothing on words inside a line. Give them an element of their own, or put {n} on the element around the line");
+                        if !self.problems.iter().any(|p| p.text == text && p.place == place) {
+                            self.problems.push(Problem { error: false, code: "no-effect", text, place: place.clone(), time: None });
+                        }
+                    }
                     self.timing(k, &mut style, &place);
                     let moves = self.moves(&style, &place);
                     if style.tf.iter().any(|t| matches!(t, Tf::Tilt(..))) {
@@ -1992,12 +2446,22 @@ impl Loader<'_> {
             return None;
         }
         let start = attr_seconds(e, "start").ok().flatten().unwrap_or(0.0);
+        let when = |l: &mut Self, n: &str, d: f64| match e.value().attr(n) {
+            None => d,
+            Some(v) => style::timed(v).or_else(|| sound::find(&l.said, v)).unwrap_or_else(|| {
+                l.fail("timing", place, format!("{n}=\"{v}\" is not a time like {n}=\"2.4s\", and the voice in this scene never says it"));
+                d
+            }),
+        };
+        let (born, gone) = (when(self, "at", 0.0), when(self, "until", self.scene.1).min(self.scene.1));
+        let skip = attr_seconds(e, "skip").ok().flatten().unwrap_or(0.0);
+        let cut = e.value().attr("src").filter(|_| e.value().attr("words").is_none() && skip == 0.0).and_then(|s| self.trims.iter().find(|x| x.src == s)).map(|x| Speech { words: x.plan.words.iter().map(|w| (w.0.clone(), w.1 + x.start - start, w.2 + x.start - start)).collect(), ..Speech::default() });
         let told = match (e.value().attr("words"), e.value().attr("src")) {
+            _ if cut.is_some() => cut.map(Ok),
             (Some(w), _) => Some(sound::words(self.dir, w)),
             (_, Some(s)) => Some(sound::heard(self.dir, &self.dir.join(".postyframes"), s)),
             _ => None,
         };
-        let skip = attr_seconds(e, "skip").ok().flatten().unwrap_or(0.0);
         let words: Vec<(String, f64, f64)> = match told {
             Some(Ok(s)) => s.words.into_iter().filter(|w| w.1 >= skip).map(|w| (w.0, w.1 - skip + start, w.2 - skip + start)).collect(),
             Some(Err(m)) => {
@@ -2006,9 +2470,19 @@ impl Loader<'_> {
             }
             None => self.said.clone(),
         };
+        if born > 0.05 && skip > 0.0 && e.value().attr("start").is_none() && e.value().attr("src").or(e.value().attr("words")).is_some() {
+            let text = format!("{place} appear at {born:.2} s, but their words already run from the start of the scene: the first word shown is said {:.2} s into the recording, not {skip:.2} s. To begin at {skip:.2} s add start=\"{}s\". If it is meant, start=\"0s\" says so", skip + born, (born * 100.0).round() / 100.0);
+            self.problems.push(Problem { error: false, code: "late-start", text, place: place.to_string(), time: Some((self.scene.0 + born, self.scene.0 + born)) });
+        }
         let pairs: Vec<(String, String)> = e.value().attr("fix").unwrap_or("").split('|').filter_map(|p| p.split_once(':')).map(|(a, b)| (a.trim().into(), b.trim().into())).collect();
-        let words: Vec<_> = crate::lang::parted(sound::corrected(words, &pairs)).into_iter().filter(|w| w.1 < self.scene.1).collect();
+        let words: Vec<_> = crate::lang::parted(sound::corrected(words, &pairs)).into_iter().filter(|w| w.1 < gone && w.2 > born).collect();
+        if words.is_empty() && self.problems.iter().any(|p| p.error && p.code == "cut") {
+            return None;
+        }
         if words.is_empty() {
+            if self.problems.iter().any(|p| p.error && p.code == "voice") {
+                return None;
+            }
             self.fail("captions", place, "there are no words to show. Put a <voice> in this scene, or use <captions src=\"clip.mp4\"/> or <captions words=\"me.json\"/>");
             return None;
         }
@@ -2041,11 +2515,15 @@ impl Loader<'_> {
         }
         let safe = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         let style = e.value().attr("style").map_or(String::new(), |s| format!(" style=\"{}\"", s.replace('"', "&quot;")));
-        let mut out = format!("<div class=\"pf-caps\"{style}>");
+        let mut out = match crate::zones::talk(self.w, self.h) {
+            Some(r) => format!("<div class=\"pf-caps pf-tall\"{}>", format!(" style=\"--free-left: {:.1}px; --free-right: {:.1}px; --free-bottom: {:.1}px; {}\"", r.x0, self.w - r.x1, self.h - r.y1, e.value().attr("style").unwrap_or("").replace('"', "&quot;"))),
+            None => format!("<div class=\"pf-caps\"{style}>"),
+        };
         for (i, g) in groups.iter().enumerate() {
-            let from = g[0].1.max(0.0);
+            let from = g[0].1.max(born);
             let last = g[g.len() - 1].2;
-            let until = groups.get(i + 1).map_or((last + 0.5).min(self.scene.1), |n| if n[0].1 - last < 0.6 { n[0].1 } else { last + 0.4 });
+            let until = groups.get(i + 1).map_or((last + 0.5).min(gone), |n| if n[0].1 - last < 0.6 { n[0].1 } else { last + 0.4 });
+            let until = until.min(gone);
             out += &format!("<div class=\"pf-cap pf-{look}\" style=\"animation: pf-in 0.001s {from:.3}s both, pf-out 0.001s {until:.3}s forwards\"><p>");
             for w in g {
                 let t = safe(&w.0);
@@ -2072,7 +2550,7 @@ impl Loader<'_> {
         parents.push(me);
         let kid = self.nodes.len();
         let label = format!("{} \"{}\"", self.nodes[me].label, short(&text));
-        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false });
+        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false, called: false });
         self.texts.insert(kid, Draft { runs: vec![(0..text.len(), 0, 0)], text, spans: vec![Span { style, moves: vec![], looks: vec![] }], stagger: vec![], split: false, count: None, fit: 0 });
         let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
         self.ids.push(leaf);
@@ -2106,8 +2584,8 @@ impl Loader<'_> {
     fn add(&mut self, e: ElementRef, parent: &Style, up: Option<usize>, key: String) -> Option<usize> {
         let tag = e.value().name();
         let label = bare(e);
-        if let Some(v) = e.value().attr("animation") {
-            self.fail("style", &label, format!("animation=\"{v}\" as an attribute does nothing. Write it inside style: style=\"animation: {v}\""));
+        if tag == "moves" {
+            return None;
         }
         if tag == "captions" {
             let made = self.captions(e, &label)?;
@@ -2145,7 +2623,7 @@ impl Loader<'_> {
         }
         let moves = self.moves(&style, &label);
         let flex = lay.display != taffy::Display::Block;
-        let blocky = |c: ElementRef| BLOCK.contains(&c.value().name()) || c.value().attr("style").is_some_and(|s| s.contains("position") || s.contains("display:"));
+        let blocky = |c: ElementRef| self.lifted(c) || BLOCK.contains(&c.value().name()) || c.value().attr("style").is_some_and(|s| s.contains("position") || s.contains("display:"));
         let has_text = e.children().any(|c| c.value().as_text().is_some_and(|t| !t.trim().is_empty()));
         let has_blocks = e.child_elements().any(blocky);
         let is_text = !["img", "svg", "video", "lottie"].contains(&tag) && !has_blocks && (has_text || (!flex && e.child_elements().any(|c| c.value().name() != "br" && !SILENT.contains(&c.value().name()))));
@@ -2166,7 +2644,7 @@ impl Loader<'_> {
             };
         }
         if (tag == "video" || moving) && !self.ghost {
-            kind = Kind::Clip(self.clip(e, &label, moving)?);
+            kind = Kind::Clip(self.clip(e, &label, moving, &style, at)?);
         }
         let ghost = self.ghost.then(|| self.sizes.get(&e.id()).copied()).flatten();
         if let Some(size) = ghost {
@@ -2286,7 +2764,7 @@ impl Loader<'_> {
                 }
             }
         }
-        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, head: matches!(tag, "h1" | "h2"), join: e.value().attr("join").map(str::to_string), depth, flight: None, dom: (!self.strange).then_some((e.id(), 0)), track: None, hand: vec![], since: 0.0, acts, page: e.value().attr("data-pf-id").and_then(|v| v.parse().ok()).unwrap_or(0), board: e.value().attr("data-board").is_some() });
+        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, head: matches!(tag, "h1" | "h2"), join: e.value().attr("join").map(str::to_string), depth, flight: None, dom: (!self.strange).then_some((e.id(), 0)), track: None, hand: vec![], since: 0.0, acts, page: e.value().attr("data-pf-id").and_then(|v| v.parse().ok()).unwrap_or(0), board: e.value().attr("data-board").is_some(), called: e.value().attr("data-called").is_some() });
         if tag != "scene" {
             self.wish(e, me, None, &label);
         }
@@ -2311,7 +2789,7 @@ impl Loader<'_> {
             let d = self.draft(e, &inner, moves.clone(), &label, at);
             let kid = self.nodes.len();
             let label = format!("{label} \"{}\"", short(&d.text));
-            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false });
+            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false, called: false });
             self.nodes[kid].dom = (!self.strange).then_some((e.id(), 1));
             self.texts.insert(kid, d);
             let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
@@ -2400,7 +2878,10 @@ impl Loader<'_> {
         let root_style = taffy::Style { size: taffy::Size { width: taffy::prelude::length(w as f32), height: taffy::prelude::length(h as f32) }, ..Default::default() };
         let holder = l.tree.new_with_children(root_style, &[l.ids[top]]).map_err(|e| e.to_string())?;
         let mut less = 1.0f32;
-        let held: std::collections::HashSet<usize> = l.texts.keys().copied().filter(|i| l.tree.style(l.ids[*i]).is_ok_and(|s| !s.size.height.is_auto())).collect();
+        let held: HashMap<usize, bool> = l.texts.keys().filter_map(|i| {
+            let s = l.tree.style(l.ids[*i]).ok()?;
+            (!s.size.height.is_auto() || !s.max_size.height.is_auto()).then(|| (*i, !s.size.height.is_auto()))
+        }).collect();
         loop {
             l.arrange(holder, &held, less)?;
             let fits: Vec<usize> = l.texts.iter().filter(|x| x.1.fit > 0).map(|x| *x.0).collect();
@@ -2420,7 +2901,7 @@ impl Loader<'_> {
             let (all, inner) = l.spot(i, up)?;
             l.nodes[i].rect = all;
             let Some(d) = (if l.changes.is_empty() { l.texts.remove(&i) } else { l.texts.get(&i).map(Draft::copy) }) else { continue };
-            l.nodes[i].kind = Kind::Text(l.set(i, d, inner, held.contains(&i), less));
+            l.nodes[i].kind = Kind::Text(l.set(i, d, inner, held.get(&i), less));
         }
         if !l.changes.is_empty() {
             l.relive(holder, &held, less)?;
@@ -2643,6 +3124,19 @@ pub fn number(v: f64, dec: usize, group: bool) -> String {
 
 pub const COUNT_RATE: f64 = 60.0;
 
+const PUNCH: f64 = 4.0;
+
+const TRIM: [&str; 3] = ["keep", "drop", "pauses"];
+
+#[derive(Clone)]
+struct Trim {
+    node: ego_tree::NodeId,
+    src: String,
+    start: f64,
+    plan: Arc<crate::trim::Plan>,
+    loud: Arc<crate::trim::Loud>,
+}
+
 type Voice = (ego_tree::NodeId, f64, Speech);
 
 fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, String> {
@@ -2725,7 +3219,7 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
     if !jobs.is_empty() {
         match sound::speak(cache, &jobs) {
             Ok(made) => made.into_iter().zip(slots).zip(&jobs).for_each(|((mut s, i), job)| {
-                crate::spoken::written(&mut s.words, &job.text, &job.lang);
+                crate::spoken::written(&mut s.words, &job.text, job.words());
                 sound::as_written(&mut s.words, &job.text);
                 if let Some((missing, extra)) = &s.doubt {
                     let what = if missing.is_empty() { format!("says \"{extra}\" twice or adds it") } else { format!("leaves out \"{missing}\"") };
@@ -2814,12 +3308,48 @@ fn reshape(src: &str, size: Option<(u32, u32)>) -> String {
     format!("{}{tag} data-shape=\"{shape}\"{}", &src[..a], &src[b..])
 }
 
-pub fn pixels(b: &[u8]) -> Option<(Arc<Pixmap>, u64)> {
+pub fn unread(b: &[u8], src: &str) -> String {
+    let phone = b.get(4..8) == Some(b"ftyp") && b.get(8..32).is_some_and(|k| k.chunks(4).any(|k| matches!(k, b"heic" | b"heix" | b"heim" | b"heis" | b"hevc" | b"mif1" | b"msf1" | b"avif")));
+    if !phone {
+        return format!("\"{src}\" can't be read. Use PNG, JPEG, WebP or SVG, up to 12000 pixels a side");
+    }
+    let able = || {
+        let said = std::process::Command::new("ffmpeg").arg("-version").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        said.split_whitespace().nth(2).and_then(|v| v.trim_start_matches('n').split('.').next()?.parse::<u32>().ok()).is_some_and(|v| v >= 8)
+    };
+    let to = format!("{}.jpg", src.rsplit_once('.').map_or(src, |s| s.0));
+    let how = if cfg!(target_os = "macos") {
+        format!("sips -s format jpeg \"{src}\" --out \"{to}\"")
+    } else if able() {
+        format!("ffmpeg -i \"{src}\" -frames:v 1 -q:v 2 \"{to}\"")
+    } else if cfg!(windows) {
+        format!("magick \"{src}\" \"{to}\" (ImageMagick; if it is missing: winget install ImageMagick.ImageMagick)")
+    } else {
+        format!("heif-convert \"{src}\" \"{to}\" (if it is missing: sudo apt install libheif-examples)")
+    };
+    format!("\"{src}\" is a HEIC or AVIF photo, the kind phones make, and can't be read here. Make a JPEG of it in the film's folder and write src=\"{to}\": {how}")
+}
+
+pub fn upright(b: &[u8]) -> Option<image::DynamicImage> {
+    use image::ImageDecoder;
     let mut open = image::ImageReader::new(std::io::Cursor::new(b)).with_guessed_format().ok()?;
     let mut most = image::Limits::default();
     (most.max_image_width, most.max_image_height) = (Some(12000), Some(12000));
     open.limits(most);
-    let i = open.decode().ok()?.to_rgba8();
+    let mut from = open.into_decoder().ok()?;
+    if from.dimensions().0.max(from.dimensions().1) > 12000 {
+        return None;
+    }
+    let turn = from.orientation().ok();
+    let mut made = image::DynamicImage::from_decoder(from).ok()?;
+    if let Some(t) = turn {
+        made.apply_orientation(t);
+    }
+    Some(made)
+}
+
+pub fn pixels(b: &[u8]) -> Option<(Arc<Pixmap>, u64)> {
+    let i = upright(b)?.to_rgba8();
     let (w, h) = (u16::try_from(i.width()).ok()?, u16::try_from(i.height()).ok()?);
     let px = i.pixels().map(|p| {
         let a = p[3] as u16;
@@ -2874,11 +3404,16 @@ pub fn ours(file: &Path) {
     }
 }
 
+pub fn room_for(out: &Path) -> Result<(), String> {
+    let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty() && !d.is_dir()) else { return Ok(()) };
+    std::fs::create_dir_all(dir).map_err(|e| format!("can't make the folder {}: {e}", dir.display()))
+}
+
 pub fn free(out: impl AsRef<Path>) -> Result<(), String> {
     let out = out.as_ref();
     let taken = out.canonicalize().is_ok_and(|p| p.is_file() && OURS.lock().is_ok_and(|a| a.contains(&p)));
     if !taken {
-        return Ok(());
+        return room_for(out);
     }
     let kind = out.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
     Err(format!("{} is a file this film uses, so nothing was written over it. Give another name with -o, like -o out{kind}", out.display()))
@@ -2900,7 +3435,7 @@ fn filled(src: &str, deep: u8) -> Result<String, String> {
         }
         let known = crate::truth::names();
         let known = if known.is_empty() { String::new() } else { format!(" This film has a <source> for: {known}.") };
-        let value = given.iter().rev().find(|v| v.0.eq_ignore_ascii_case(name)).map(|v| v.1.clone()).filter(|v| !v.trim().is_empty()).or_else(|| crate::truth::value(name)).or(default.map(str::to_string)).ok_or(format!("this film needs a value for {{{{{name}}}}}.{known} Give `--set {name}=value`, or `--data people.csv` with a column called {name}, or write a fallback: {{{{{name} | fallback}}}}"))?;
+        let value = given.iter().rev().find(|v| v.0.eq_ignore_ascii_case(name)).map(|v| v.1.clone()).filter(|v| !v.trim().is_empty()).or_else(|| crate::truth::value(name)).or(default.map(str::to_string)).ok_or(format!("this film needs a value for {{{{{name}}}}}.{known} Give `--set {name}=value`, or `--data people.csv` with a column called {name}, or write its value once at the top: <source name=\"{name}\" value=\"…\"/>, or a fallback here: {{{{{name} | fallback}}}}"))?;
         let safe = value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
         let safe = if crate::lang::NOW.with_borrow(Option::is_some) { safe.replace("&lt;br&gt;", "<br>") } else { safe };
         out += &rest[..i];
@@ -2914,6 +3449,7 @@ thread_local! {
     pub static GIVEN: std::cell::RefCell<Option<HashMap<String, Vec<u8>>>> = const { std::cell::RefCell::new(None) };
     pub static OLD: std::cell::RefCell<std::collections::BTreeMap<String, String>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
     pub static TAKEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static READS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     pub static FACES: std::cell::RefCell<Vec<FontData>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -2965,6 +3501,7 @@ pub fn shaped(src: &str, path: &Path, shape: Option<(u32, u32)>) -> Result<Strin
 
 pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem>), String> {
     TAKEN.with_borrow_mut(|t| t.clear());
+    READS.with_borrow_mut(|t| t.clear());
     read(&source(path, shape)?, path)
 }
 
@@ -3028,6 +3565,12 @@ fn called(src: &str, path: &Path) -> Option<String> {
 }
 
 pub fn joined(src: &str, path: &Path) -> Result<String, String> {
+    pieced(src, path, &|text, _| text.to_string())
+}
+
+fn pieced(src: &str, path: &Path, each: &dyn Fn(&str, &str) -> String) -> Result<String, String> {
+    let whole = each(src, "");
+    let src = whole.as_str();
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mut out = String::new();
     let mut rest = src;
@@ -3046,7 +3589,7 @@ pub fn joined(src: &str, path: &Path) -> Result<String, String> {
             return Err("a film joins at most 60 scene files".to_string());
         }
         out += &rest[..i];
-        out += &text;
+        out += &each(&text, file);
         let tail = &tail[close + 1..];
         rest = tail.trim_start().strip_prefix("</scene>").unwrap_or(tail);
     }
@@ -3124,23 +3667,47 @@ pub fn inner(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     made
 }
 
+const NO_SCENE: &str = "the film has no <scene>";
+
+impl Film {
+    fn none() -> Film {
+        Film { w: 1080, h: 1920, fps: 30, dur: 0.0, scenes: vec![], cues: vec![], songs: vec![], said: vec![], grain: 0.0, clear: false, notes: vec![], moments: vec![], falls: vec![], causes: vec![], pledges: vec![], credits: vec![], lang: String::new(), name: None }
+    }
+}
+
 pub fn read(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
     let raw = src;
     FACES.with_borrow_mut(|f| f.clear());
-    let src = &joined(src, path)?;
+    let src = &pieced(src, path, &crate::tags::lined)?;
     let name = called(src, path);
     let src = &branded(src, path)?;
     let mut bad = vec![];
     let src = &crate::note::strip(src);
+    let had = TAKEN.with_borrow(Vec::len);
     let src = &crate::script::expand(src, path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")), &mut bad);
+    let new: Vec<String> = TAKEN.with_borrow(|t| t.get(had..).map_or(vec![], <[String]>::to_vec));
+    READS.with_borrow_mut(|r| r.extend(new));
     let src = &crate::note::strip(src);
+    bad.retain(|b| b.1 != NO_SCENE);
+    if !bad.is_empty() && !src.contains("<scene") {
+        return Ok((Film::none(), bad.into_iter().map(|(place, text)| Problem { error: true, code: "part", text, place, time: None }).collect()));
+    }
     let wide = src.contains("data-shape=\"wide\"");
     formula::HEARD.set(Some((0.0, Default::default())));
-    crate::cause::solve(src, &mut |text| {
+    let (mut film, mut wrong) = crate::cause::solve(src, &mut |text| {
         let (mut film, wrong) = build(text, raw, path, wide, bad.clone())?;
         film.name.clone_from(&name);
         Ok((film, wrong))
-    })
+    })?;
+    wrong = crate::stray::explain(wrong, raw);
+    let told = crate::silent::read(raw, path);
+    if wrong.iter().chain(&told).any(|p| p.error) {
+        wrong.append(&mut film.notes);
+        wrong.extend(told);
+    } else {
+        film.notes.extend(told);
+    }
+    Ok((film, wrong))
 }
 
 fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, String)>) -> Result<(Film, Vec<Problem>), String> {
@@ -3204,6 +3771,11 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         images: HashMap::new(),
         total: 0.0,
         said: vec![],
+        waits: vec![],
+        sounding: None,
+        wrote: Default::default(),
+        called: String::new(),
+        here: 0,
         names: Names::new(),
         scene: (0.0, 0.0),
         cues: vec![],
@@ -3224,6 +3796,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         sizes: HashMap::new(),
         ghost: false,
         strange: false,
+        trims: vec![],
         raw,
         ol_at: 0,
     };
@@ -3262,6 +3835,28 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             turns.push((from, s));
             mouth = from + s.length;
         }
+        l.count(e, &name, root);
+        l.trims.clear();
+        let mut shown: f64 = 0.0;
+        for v in e.descendants().filter_map(ElementRef::wrap).filter(|v| v.value().name() == "video") {
+            if TRIM.iter().any(|k| v.value().attr(k).is_some()) {
+                if let Some(x) = l.trim(v) {
+                    shown = shown.max(x.start + x.plan.long);
+                    l.said.extend(x.plan.words.iter().map(|w| (w.0.clone(), w.1 + x.start, w.2 + x.start)));
+                    l.trims.push(x);
+                }
+            } else if let Some(long) = v.value().attr("src").filter(|_| v.value().attr("loop").is_none()).and_then(|s| inside(l.dir, s).ok()).filter(|_| e.value().attr("duration") == Some("video")).and_then(|p| sound::seconds(&p)) {
+                let time = |k: &str| attr_seconds(v, k).ok().flatten().unwrap_or(0.0);
+                let speed = v.value().attr("speed").and_then(|s| s.parse::<f64>().ok()).filter(|s| *s > 0.0).unwrap_or(1.0);
+                shown = shown.max(time("start") + (((long - time("skip")) / speed) * l.fps as f64).floor() / l.fps as f64);
+            }
+        }
+        l.said.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let cut_said: Vec<_> = l.trims.iter().flat_map(|x| x.plan.words.iter().map(|w| (w.0.clone(), w.1 + x.start, w.2 + x.start))).collect();
+        let by_video = e.value().attr("duration") == Some("video");
+        if by_video && shown <= 0.0 && !l.problems.iter().any(|p| p.code == "cut") {
+            l.fail("attribute", &name, "duration=\"video\" needs a <video> in this scene");
+        }
         let by_story = e.value().attr("duration") == Some("story");
         let by_voice = e.value().attr("duration") == Some("voice");
         if by_voice && turns.is_empty() {
@@ -3271,7 +3866,11 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         if by_story && !told {
             l.fail("attribute", &name, "duration=\"story\" needs a <story> in this scene");
         }
-        let mut dur = match if by_story { Ok(Some(600.0)) } else if by_voice { Ok(Some(mouth.max(0.5) + 0.6)) } else { attr_seconds(e, "duration") } {
+        let by_beat = match e.value().attr("duration").and_then(crate::pulse::said) {
+            Some(crate::pulse::Said::Beats(n)) => crate::pulse::GRID.with_borrow(|g| g.as_ref().map(|g| g.beat(n))),
+            _ => None,
+        };
+        let mut dur = match if by_beat.is_some() { Ok(by_beat) } else if by_video { Ok(Some(shown.max(0.1))) } else if by_story { Ok(Some(600.0)) } else if by_voice { Ok(Some(mouth.max(0.5) + 0.6)) } else { attr_seconds(e, "duration") } {
             Ok(Some(d)) if d > 0.0 => d,
             Ok(_) => {
                 l.fail("attribute", &name, "the scene needs a duration, like duration=\"4s\"");
@@ -3306,13 +3905,14 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
                 Some("dissolve") => Enter::Dissolve,
                 Some("grow") => Enter::Grow,
                 Some("into") => Enter::Into,
+                Some("cells") => Enter::Cells,
                 Some("cut") => Enter::Cut,
                 _ => {
                     l.fail("attribute", &name, format!("enter=\"{v}\" is not supported. Use {CHANGES}"));
                     Enter::Cut
                 }
             };
-            over = 0.5;
+            over = if enter == Enter::Cells { 0.45 } else { 0.5 };
             let mut place = vec![];
             for x in p {
                 match x {
@@ -3332,8 +3932,8 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             if place.len() == 2 {
                 spot = Some((l.w * place[0] / 100.0, l.h * place[1] / 100.0));
             }
-            if matches!(enter, Enter::Grow | Enter::Into) && from.is_none() {
-                l.fail("attribute", &name, format!("enter=\"{v}\" needs the element it starts from or ends in: enter=\"grow #button\" lets this scene grow out of a button of the scene before, enter=\"into #card\" shrinks the scene before into a card of this one"));
+            if matches!(enter, Enter::Grow | Enter::Into | Enter::Cells) && from.is_none() {
+                l.fail("attribute", &name, format!("enter=\"{v}\" needs the element it starts from or ends in: enter=\"grow #button\" lets this scene grow out of a button of the scene before, enter=\"into #card\" shrinks the scene before into a card of this one, enter=\"cells #ball\" lets this scene eat outwards from a ball of the scene before in blocks"));
             }
             let before = scenes.last().map_or(0.0, |s| s.dur);
             if enter == Enter::Cut || i == 0 {
@@ -3343,7 +3943,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
                 over = dur.min(before) / 2.0;
             }
         }
-        let mut out_of = from.clone().filter(|_| matches!(enter, Enter::Grow | Enter::Into));
+        let mut out_of = from.clone().filter(|_| matches!(enter, Enter::Grow | Enter::Into | Enter::Cells));
         if let Some(i) = scenes.last().and_then(|s: &Scene| s.leaves) {
             if e.value().attr("enter").is_none() {
                 let before = scenes.last_mut().map_or(0.0, |s| s.dur);
@@ -3356,14 +3956,17 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             }
         }
         l.scene = (l.total - over, dur);
+        l.called = name.clone();
         formula::HEARD.set(Some((l.scene.0, heard.clone())));
+        spoken.extend(cut_said.into_iter().map(|w| (w.0, w.1 + l.scene.0, w.2 + l.scene.0)));
         for (from, s) in &turns {
             let start = l.scene.0 + from;
             spoken.extend(s.words.iter().map(|w| (w.0.clone(), w.1 + start, w.2 + start)));
             let tag = std::fs::read(&s.wav).map_or(0, |b| hash(&b));
-            l.cues.push(Cue { source: Source::File(s.wav.clone(), tag), start, end: start + s.length, skip: 0.0, volume: 1.0, fade: (0.0, 0.0), speech: true, repeat: false });
+            l.cues.push(Cue { source: Source::File(s.wav.clone(), tag), start, end: start + s.length, skip: 0.0, volume: 1.0, fade: (0.0, 0.0), speech: true, repeat: false, round: None, cuts: vec![], under: None, from: Default::default() });
         }
         for c in e.child_elements().filter(|c| matches!(c.value().name(), "audio" | "sound")) {
+            l.here = scenes.len();
             l.hear(c, l.scene.0, l.scene.0 + dur);
         }
         if mouth > dur + 0.05 {
@@ -3392,12 +3995,12 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         }
         l.settle(top)?;
         let given = dur;
-        let (mut story, mut leaves, mut goes) = (vec![], None, vec![]);
+        let (mut story, mut leaves, mut goes, mut turns) = (vec![], None, vec![], vec![]);
         l.fly();
         if told {
             let first = if i == 0 { 0.3 } else { over * 0.8 + 0.1 };
             if let Some(p) = l.play(clean, e, &base, first, (!by_story).then_some(dur)) {
-                (story, leaves, goes) = (p.told, p.next, p.looks);
+                (story, leaves, goes, turns) = (p.told, p.next, p.looks, p.turns);
                 if by_story {
                     dur = p.end;
                 }
@@ -3409,7 +4012,8 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         let start = l.total - over;
         l.total = start + dur;
         let wishes = std::mem::take(&mut l.wishes);
-        match crate::physics::flat(&mut l.nodes, wishes, &|k| e.value().attr(k).map(str::to_string), (w as f64, h as f64), dur) {
+        let kinds = crate::kinds::all(e);
+        match kinds.and_then(|k| crate::memo::beside(l.dir, || crate::physics::flat(&mut l.nodes, wishes, &|k| e.value().attr(k).map(str::to_string), (w as f64, h as f64), dur, &k))) {
             Ok(told) => l.told(scenes.len(), &name, told),
             Err(m) => l.fail("physics", &name, m),
         }
@@ -3426,14 +4030,15 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         if let Some(f) = from {
             match l.before.iter().chain(&here).find(|n| n.0 == f) {
                 Some(n) => spot = Some((n.1.center().x, n.1.center().y)),
+                None if out_of.is_some() => {}
                 None => l.fail("attribute", &name, format!("enter: \"{f}\" is not an element of this scene or the one before")),
             }
         }
         l.before = here;
-        scenes.push(Scene { id: name, start, dur, enter, over, nodes: std::mem::take(&mut l.nodes), drift, looks, way, spot, tint, named: std::mem::take(&mut l.named), canvas, story, leaves, out_of, frame: None, marks });
+        scenes.push(Scene { id: name, start, dur, enter, over, nodes: std::mem::take(&mut l.nodes), drift, looks, way, spot, tint, named: std::mem::take(&mut l.named), canvas, story, leaves, out_of, rush: (0.0, 0.0), turns, frame: None, marks });
     }
     if scenes.is_empty() {
-        return Err("the film has no <scene>".into());
+        return Err(NO_SCENE.into());
     }
     for e in root.child_elements() {
         match e.value().name() {
@@ -3449,23 +4054,40 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             Err(m) => l.problems.push(Problem { error: true, code: "sound", text: format!("loud(), bass(), mid() and high() need the sound of the film: {m}"), place: "film".into(), time: None }),
         }
     }
-    let mut film = Film { w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), lang: root.value().attr("lang").unwrap_or("").to_string(), name: None };
+    crate::pulse::GRID.set(None);
+    let mut songs = l.songs(root, 0.0, l.total);
+    let mut opens = 0.0;
+    for (i, e) in root.child_elements().filter(|e| e.value().name() == "scene").enumerate() {
+        if let Some(s) = scenes.get(i) {
+            opens = s.start;
+        }
+        songs.extend(l.songs(e, opens, opens + scenes.get(i).map_or(0.0, |s| s.dur)));
+    }
+    let mut film = Film { songs, w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), lang: root.value().attr("lang").unwrap_or("").to_string(), name: None };
     if !draft {
         film.credits.extend(crate::objects::owed(path.parent().unwrap_or(Path::new("")), &src));
     }
     if alive {
         crate::alive::push(&mut film);
     }
+    for i in 0..film.scenes.len() {
+        for (a, b, at, time) in film.scenes[i].turns.clone() {
+            if let Some((off, speed)) = crate::carry::slip(&film, i, (a, b), at, time) {
+                film.scenes[i].nodes[b].moves.push(story::slipped(at, time, off, speed));
+            }
+        }
+    }
+    let mut later = vec![];
     for i in 1..film.scenes.len() {
         let s = &film.scenes[i];
         let Some(name) = s.out_of.clone() else { continue };
-        let grow = s.enter == Enter::Grow;
+        let grow = s.enter != Enter::Into;
         let (k, t) = if grow { (i - 1, s.start - 0.5 / fps as f64) } else { (i, s.start + s.over + 0.01) };
         let node = name.parse::<usize>().ok().or_else(|| film.scenes[k].named.iter().find(|n| n.0 == name).map(|n| n.1));
         let shot = crate::draw::shot(&film, t);
         let found = node.and_then(|n| shot.facts.iter().find(|f| (f.scene, f.node) == (k, n) && f.opacity > 0.05).map(|f| (n, f)));
         let Some((n, f)) = found else {
-            l.problems.push(Problem { error: true, code: "attribute", text: format!("\"{name}\" is not on screen when this scene begins, so the picture can't grow out of it or shrink into it"), place: s.id.clone(), time: None });
+            later.push(i);
             continue;
         };
         let style = &film.scenes[k].nodes[n].style;
@@ -3475,41 +4097,24 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         let round = style.radius[0].of(f.rect.width() / f.scale.max(0.01)).min(f.rect.width().min(f.rect.height()) / f.scale.max(0.01) / 2.0) * f.scale;
         let round = if color.is_none() && round <= 0.0 { rect.width().min(rect.height()) * 0.16 } else { round };
         film.scenes[i].frame = Some((rect, round, color));
+        film.scenes[i].rush = if grow { crate::carry::speed_of(&film, i, n) } else { (0.0, 0.0) };
     }
     crate::clear::finish(&mut film, &cache, raw);
-    for i in 0..film.scenes.len() {
-        for j in 0..film.scenes[i].nodes.len() {
-            let Some(name) = film.scenes[i].nodes[j].join.clone() else { continue };
-            let Some(before) = i.checked_sub(1).and_then(|b| film.scenes[b].nodes.iter().position(|n| n.join.as_ref() == Some(&name))) else {
-                if let Some(m) = name.starts_with('#').then(|| crate::alive::hand_over(&film, i, j, &name)).flatten() {
-                    film.scenes[i].nodes[j].moves.push(m);
-                    continue;
-                }
-                let later = film.scenes.get(i + 1).is_some_and(|s| s.nodes.iter().any(|n| n.join.as_ref() == Some(&name)));
-                if !later {
-                    l.problems.push(Problem { error: true, code: "attribute", text: if name.starts_with('#') { format!("join=\"{name}\" takes over what has that id in the scene before, and nothing visible there has id=\"{}\" at its end", &name[1..]) } else { format!("join=\"{name}\" needs the same join on an element of the scene before or after this one") }, place: film.scenes[i].id.clone(), time: None });
-                }
-                continue;
-            };
-            let start = film.scenes[i].start;
-            let last = crate::draw::shot(&film, start - 0.5 / fps as f64);
-            let Some(old) = last.facts.iter().find(|f| (f.scene, f.node) == (i - 1, before) && f.opacity > 0.05).map(|f| f.rect) else {
-                l.problems.push(Problem { error: true, code: "attribute", text: format!("join=\"{name}\": it is already gone when the scene before ends, so nothing can be carried over"), place: film.scenes[i].id.clone(), time: Some((start, start)) });
-                continue;
-            };
-            let n = &mut film.scenes[i].nodes[j];
-            let r = n.rect;
-            let (mut kx, mut ky) = (old.width() / r.width().max(0.01), old.height() / r.height().max(0.01));
-            if !matches!(n.kind, Kind::Box) || !n.kids.is_empty() {
-                (kx, ky) = (ky.min(kx), ky.min(kx));
+    crate::carry::join(&mut film, &cache, &mut l.problems);
+    for i in later {
+        let (name, grow) = (film.scenes[i].out_of.clone().unwrap_or_default(), film.scenes[i].enter != Enter::Into);
+        match crate::carry::stage(&film, i, &name, grow) {
+            Some((r, v)) => {
+                film.scenes[i].frame = Some((r, r.width().min(r.height()) * 0.16, None));
+                film.scenes[i].rush = if grow { v } else { (0.0, 0.0) };
             }
-            let (ox, oy) = (r.x0 + n.style.origin.0.of(r.width()), r.y0 + n.style.origin.1.of(r.height()));
-            let (cx, cy) = (old.center().x - ox - kx * (r.center().x - ox), old.center().y - oy - ky * (r.center().y - oy));
-            let from = Frame { at: 0.0, tf: Some(vec![Tf::Move(style::Len::Px(cx), style::Len::Px(cy)), Tf::Scale(kx, ky)]), ..Default::default() };
-            let to = Frame { at: 1.0, tf: Some(vec![Tf::Move(style::Len::Px(0.0), style::Len::Px(0.0)), Tf::Scale(1.0, 1.0)]), ..Default::default() };
-            let anim = Anim { name: "fade".into(), dur: 0.65, delay: 0.0, ease: Ease::Bezier(0.6, 0.0, 0.1, 1.0), count: 1.0, alternate: false, reverse: false, before: true, after: true };
-            n.moves.push(Move { anim, frames: Arc::new(Frames(vec![from, to])) });
+            None if !name.starts_with(char::is_numeric) && !film.scenes[i - grow as usize].named.iter().any(|n| n.0 == name) && crate::carry::stage_name(&film, i - grow as usize, &name).is_none() => l.problems.push(Problem { error: true, code: "attribute", text: format!("enter: \"{name}\" is not an element of this scene or the one before"), place: film.scenes[i].id.clone(), time: None }),
+            None => l.problems.push(Problem { error: true, code: "attribute", text: format!("\"{name}\" is not on screen when this scene begins, so the picture can't grow out of it or shrink into it"), place: film.scenes[i].id.clone(), time: None }),
         }
+    }
+    if !draft {
+        crate::carry::judge(&film, &mut l.problems);
+        crate::midway::judge(&film, &mut l.problems);
     }
     if l.auto.0 && !draft {
         crate::tell::ENTERS.with_borrow_mut(|e| e.clear());
@@ -3527,7 +4132,8 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             };
             if taken.iter().all(|t| (t - at).abs() >= 0.4) {
                 taken.push(at);
-                film.cues.push(Cue { source: Source::Effect(name.into()), start: at, end: at + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false });
+                let k = film.scenes.iter().rposition(|s| s.start <= at + 1e-6).unwrap_or(0);
+                film.cues.push(Cue { source: Source::Effect(name.into()), start: at, end: at + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], under: None, from: sound::Written { before: format!("In scene {} add: ", film.scenes[k].id), text: format!("<sound name=\"{name}\" start=\"{}s\"/>", tidy(at - film.scenes[k].start)), gain: volume } });
             }
         }
     }
@@ -3539,6 +4145,10 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         }
         crate::marks::finish(&mut film, &mut l.problems, &later);
     }
+    for (error, place, text) in crate::cues::finish(&mut film, std::mem::take(&mut l.waits)) {
+        l.problems.push(Problem { error, code: if error { "sound" } else { "sound-words" }, text, place, time: None });
+    }
+    sound::tune(&mut film.cues, &cache);
     if l.problems.iter().all(|p| !p.error) {
         film.notes = std::mem::take(&mut l.problems);
     }

@@ -38,6 +38,9 @@ pub struct Part {
     pub volume: f64,
     pub tone: String,
     pub under: bool,
+    pub made: Option<crate::matter::Recipe>,
+    pub late: Option<(String, String)>,
+    pub written: sound::Written,
     first: usize,
     energy: Vec<f32>,
 }
@@ -66,6 +69,7 @@ pub struct Ears {
     pub sides: f64,
     pub events: Vec<Event>,
     pub scenes: Vec<(f64, String)>,
+    pub last: (String, f64),
     pub ending: Option<f64>,
     pub picture: bool,
     pub mono: bool,
@@ -83,49 +87,6 @@ fn lufs(energy: f64) -> f64 {
 
 fn show(v: f64) -> String {
     if v.is_finite() { format!("{v:.1}") } else { "-inf".into() }
-}
-
-struct Weigher {
-    sides: usize,
-    kept: [[[f64; 2]; 2]; 2],
-    sum: f64,
-    count: usize,
-    out: Vec<f32>,
-}
-
-impl Weigher {
-    fn new(mono: bool) -> Weigher {
-        Weigher { sides: if mono { 1 } else { 2 }, kept: [[[0.0; 2]; 2]; 2], sum: 0.0, count: 0, out: vec![] }
-    }
-
-    fn feed(&mut self, data: &[Pair]) {
-        let shelf = ([1.53512485958697, -2.69169618940638, 1.19839281085285], [-1.69065929318241, 0.73248077421585]);
-        let pass = ([1.0, -2.0, 1.0], [-1.99004745483398, 0.99007225036621]);
-        for s in data {
-            for (side, kept) in self.kept.iter_mut().enumerate().take(self.sides) {
-                let mut x = s[side] as f64;
-                for ((b, a), z) in [&shelf, &pass].into_iter().zip(kept) {
-                    let y = b[0] * x + z[0];
-                    z[0] = b[1] * x - a[0] * y + z[1];
-                    z[1] = b[2] * x - a[1] * y;
-                    x = y;
-                }
-                self.sum += x * x;
-            }
-            self.count += 1;
-            if self.count == BLOCK {
-                self.out.push((self.sum / BLOCK as f64) as f32);
-                (self.sum, self.count) = (0.0, 0);
-            }
-        }
-    }
-
-    fn done(mut self) -> Vec<f32> {
-        if self.count > 0 {
-            self.out.push((self.sum / self.count as f64) as f32);
-        }
-        self.out
-    }
 }
 
 struct Crest {
@@ -370,7 +331,7 @@ struct Mixed {
 
 fn pressed(deck: &mut Deck, gain: f64, seconds: f64) -> Result<Mixed, String> {
     let n = (seconds * RATE).round() as usize;
-    let (mut press, mut weigh, mut peak, mut wave, mut need) = (Press::new(gain, n), Weigher::new(false), Peak::new(), Wave::new(seconds), vec![]);
+    let (mut press, mut weigh, mut peak, mut wave, mut need) = (Press::new(gain, n), crate::sound::Weigher::new(false), Peak::new(), Wave::new(seconds), vec![]);
     let mut give = |data: &[Pair], low: &[f32]| {
         weigh.feed(data);
         peak.feed(data, false);
@@ -386,7 +347,7 @@ fn pressed(deck: &mut Deck, gain: f64, seconds: f64) -> Result<Mixed, String> {
 }
 
 fn finished(deck: &mut Deck, seconds: f64) -> Result<(Mixed, f64), String> {
-    let mut plain = Weigher::new(false);
+    let mut plain = crate::sound::Weigher::new(false);
     deck.mixed(&mut |data| {
         plain.feed(data);
         Ok(())
@@ -481,7 +442,7 @@ struct Meter {
     first: usize,
     pad: usize,
     count: usize,
-    weigh: Weigher,
+    weigh: crate::sound::Weigher,
     fine: Crest,
     tail: Vec<Pair>,
 }
@@ -489,7 +450,7 @@ struct Meter {
 impl Meter {
     fn new(first: usize) -> Meter {
         let pad = first % BLOCK;
-        let mut m = Meter { first, pad, count: 0, weigh: Weigher::new(false), fine: Crest::new(96), tail: vec![] };
+        let mut m = Meter { first, pad, count: 0, weigh: crate::sound::Weigher::new(false), fine: Crest::new(96), tail: vec![] };
         m.take(&vec![[0f32; 2]; pad]);
         m
     }
@@ -508,6 +469,7 @@ fn part(cue: &Cue, name: String, m: Meter, more: usize, flat: f64, seconds: f64)
     let sort = match (&cue.source, cue.speech) {
         (_, true) => Sort::Voice,
         (Source::Effect(_), _) => Sort::Effect,
+        (Source::Made(r), _) if !crate::matter::bed(r.act) => Sort::Effect,
         _ if cue.repeat || cue.end.min(seconds) - cue.start >= (seconds * 0.5).min(5.0) => Sort::Music,
         _ => Sort::File,
     };
@@ -522,7 +484,7 @@ fn part(cue: &Cue, name: String, m: Meter, more: usize, flat: f64, seconds: f64)
     let tail = m.tail.iter().flatten().fold(0f32, |a, b| a.max(b.abs())) as f64;
     let cut = (end >= seconds - 0.02 && more > 2400 && m.count > 0 && cue.fade.1 <= 0.0 && db(tail) > -35.0 && tail > high as f64 * 0.1).then(|| db(tail));
     let from = stretch(((top - start) * RATE) as usize, m.count);
-    let part = Part { sort, name, from: cue.start, to: if sort == Sort::Effect { last } else { end }, onset: onset.max(cue.start), top, peak: db(high as f64), level: lufs(mean(&live)), over: None, cut, flat, volume: cue.volume, tone: String::new(), under: false, first: m.first / BLOCK, energy };
+    let part = Part { sort, name, from: cue.start, to: if sort == Sort::Effect { last } else { end }, onset: onset.max(cue.start), top, peak: db(high as f64), level: lufs(mean(&live)), over: None, cut, flat, volume: cue.volume, tone: String::new(), under: false, made: if let Source::Made(r) = &cue.source { Some((**r).clone()) } else { None }, late: None, written: cue.from.clone(), first: m.first / BLOCK, energy };
     (part, from, m.pad)
 }
 
@@ -539,7 +501,7 @@ fn measured(film: &Film, deck: &mut Deck, gain: f64) -> Result<Vec<Part>, String
     let mut parts = vec![];
     for (c, m) in meters.into_iter().enumerate() {
         let (len, flat) = deck.known[c].unwrap_or((0, 0.0));
-        let more = if cues[c].repeat { usize::MAX } else { len.saturating_sub(deck.long(c).max(0) as usize) };
+        let more = if !cues[c].cuts.is_empty() { 0 } else if cues[c].repeat { usize::MAX } else { len.saturating_sub(deck.long(c).max(0) as usize) };
         let (first, count) = (m.first - m.pad, m.count);
         let (p, from, pad) = part(&cues[c], called(&cues[c], &film.said), m, more, flat, film.dur);
         parts.push(p);
@@ -574,8 +536,18 @@ fn called(cue: &Cue, words: &[(String, f64, f64)]) -> String {
     }
     match &cue.source {
         Source::Effect(e) => e.split(' ').next().unwrap_or(e).to_string(),
+        Source::Made(r) => r.name(),
         Source::File(p, _) => p.file_name().map_or("sound".into(), |n| n.to_string_lossy().to_string()),
     }
+}
+
+fn late(p: &Part, film: &Film) -> Option<(String, String)> {
+    use crate::matter::Act;
+    let r = p.made.as_ref().filter(|r| matches!(r.act, Act::Hit | Act::Break | Act::Click))?;
+    let all = film.falls.iter().flat_map(|(k, told)| told.events.iter().filter(|e| matches!(e.what, "lands" | "meets")).map(move |e| (film.scenes[*k].start + e.at, e)));
+    let (t, e) = all.min_by(|a, b| (a.0 - p.onset).abs().total_cmp(&(b.0 - p.onset).abs()))?;
+    let far = p.onset - t;
+    (r.speed.is_none() && (0.05..0.4).contains(&far.abs())).then(|| (format!("is heard {:.2} s {} {} {} at {t:.2} s", far.abs(), if far > 0.0 { "after" } else { "before" }, e.id, e.what), format!("{} {}{}", e.id, e.what, e.other.as_ref().map_or(String::new(), |o| format!(" {o}")))))
 }
 
 pub fn film(film: &Film, name: &str, events: bool) -> Result<Ears, String> {
@@ -583,6 +555,7 @@ pub fn film(film: &Film, name: &str, events: bool) -> Result<Ears, String> {
     let mut deck = Deck::new(&film.cues, seconds, 6_000_000);
     let (mixed, gain) = finished(&mut deck, seconds)?;
     let mut parts = measured(film, &mut deck, gain)?;
+    parts.iter_mut().for_each(|p| p.late = late(p, film));
     drop(deck);
     let Mixed { energy, need, peak, wave } = mixed;
     let blocks = energy.len();
@@ -638,10 +611,14 @@ pub fn film(film: &Film, name: &str, events: bool) -> Result<Ears, String> {
     }
     let scenes = film.scenes.iter().skip(1).map(|s| (s.start, s.id.clone())).collect();
     let events = if events { tell::events(film) } else { vec![] };
-    let mut ears = Ears { name: name.into(), seconds, film: true, parts, words: film.said.clone(), loud: loudness(&energy), peak, top: highest(&energy), silent: quiet(&energy, seconds), voice, hard, pressed, flat: 0.0, sides: 0.0, events, scenes, ending: None, picture: true, mono: false, energy, wave };
+    let mut ears = Ears { name: name.into(), seconds, film: true, parts, words: film.said.clone(), loud: loudness(&energy), peak, top: highest(&energy), silent: quiet(&energy, seconds), voice, hard, pressed, flat: 0.0, sides: 0.0, events, scenes, last: film.scenes.last().map_or((String::new(), 0.0), |s| (s.id.clone(), s.dur)), ending: None, picture: true, mono: false, energy, wave };
     ears.parts.sort_by(|a, b| a.from.total_cmp(&b.from));
     ears.pressed.sort_by(|a, b| a.0.total_cmp(&b.0));
     Ok(ears)
+}
+
+pub fn silent(path: &Path) -> bool {
+    probe(path, "a:0", "stream=channels").is_none() && probe(path, "v:0", "stream=width").is_some()
 }
 
 fn probe(path: &Path, stream: &str, what: &str) -> Option<String> {
@@ -701,11 +678,25 @@ fn onsets(energy: &[f32]) -> Vec<(usize, f64)> {
     out
 }
 
+fn below(ears: &Ears, music: &Part) -> Option<f64> {
+    let (mut talk, mut song) = (0.0, 0.0);
+    for v in ears.parts.iter().filter(|p| p.sort == Sort::Voice) {
+        let top = v.energy.iter().copied().fold(0.0, f32::max);
+        for (k, e) in v.energy.iter().enumerate().filter(|x| *x.1 > top * 0.03) {
+            if let Some(m) = (k + v.first).checked_sub(music.first).and_then(|i| music.energy.get(i)) {
+                talk += *e as f64;
+                song += *m as f64;
+            }
+        }
+    }
+    (talk > 0.0 && song > 0.0).then(|| 10.0 * (talk / song).log10())
+}
+
 pub fn file(path: &Path, words: Vec<(String, f64, f64)>) -> Result<Ears, String> {
     let sides: usize = probe(path, "a:0", "stream=channels").and_then(|c| c.parse().ok()).ok_or(format!("{} has no sound that can be read", path.display()))?;
     let mono = sides == 1;
     let mut reel = Reel::new(path, mono);
-    let (mut weigh, mut crest, mut peak, mut flat, mut power, mut count) = (Weigher::new(mono), Crest::new(BLOCK), Peak::new(), Flat::new(), [0f64; 2], 0);
+    let (mut weigh, mut crest, mut peak, mut flat, mut power, mut count) = (crate::sound::Weigher::new(mono), Crest::new(BLOCK), Peak::new(), Flat::new(), [0f64; 2], 0);
     reel.play(|data| {
         weigh.feed(data);
         crest.feed(data);
@@ -735,7 +726,7 @@ pub fn file(path: &Path, words: Vec<(String, f64, f64)>) -> Result<Ears, String>
             let at = *k as f64 / 100.0;
             let end = (*k..energy.len()).find(|j| energy[*j] < energy[*k..(*k + 5).min(energy.len())].iter().copied().fold(0.0, f32::max) * 0.01).unwrap_or(energy.len());
             let bit = &crest[(*k).min(crest.len())..(k + 12).min(crest.len())];
-            Part { sort: Sort::Onset, name: "sound begins".into(), from: at, to: end as f64 / 100.0, onset: at, top: at, peak: db(bit.iter().copied().fold(0f32, f32::max) as f64), level: lufs(mean(&energy[*k..end.max(k + 1)])), over: Some(*rise), cut: None, flat: 0.0, volume: 1.0, tone: tone(held), under: false, first: *k, energy: vec![] }
+            Part { sort: Sort::Onset, name: "sound begins".into(), from: at, to: end as f64 / 100.0, onset: at, top: at, peak: db(bit.iter().copied().fold(0f32, f32::max) as f64), level: lufs(mean(&energy[*k..end.max(k + 1)])), over: Some(*rise), cut: None, flat: 0.0, volume: 1.0, tone: tone(held), under: false, made: None, late: None, written: Default::default(), first: *k, energy: vec![] }
         })
         .collect();
     let mut voice = vec![];
@@ -755,7 +746,7 @@ pub fn file(path: &Path, words: Vec<(String, f64, f64)>) -> Result<Ears, String>
     let (tail, before) = (back(9, 6), back(45, 30));
     let ending = (energy.len() > 60 && tail > lufs(most as f64) - 22.0 && tail > -40.0 && tail > before - 7.0).then_some(tail);
     let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
-    Ok(Ears { name, seconds, film: false, parts, words, loud: loudness(&energy), peak: peak.done(), top: highest(&energy), silent: quiet(&energy, seconds), voice, hard: vec![], pressed: vec![], flat: flat.share(), sides: if mono { 0.0 } else { 10.0 * (power(0).max(1e-12) / power(1).max(1e-12)).log10() }, events: if picture { watched(path) } else { vec![] }, scenes: vec![], ending, picture, mono, energy: if mono { energy.iter().map(|e| e * 2.0).collect() } else { energy }, wave: wave.high })
+    Ok(Ears { name, seconds, film: false, last: Default::default(), parts, words, loud: loudness(&energy), peak: peak.done(), top: highest(&energy), silent: quiet(&energy, seconds), voice, hard: vec![], pressed: vec![], flat: flat.share(), sides: if mono { 0.0 } else { 10.0 * (power(0).max(1e-12) / power(1).max(1e-12)).log10() }, events: if picture { watched(path) } else { vec![] }, scenes: vec![], ending, picture, mono, energy: if mono { energy.iter().map(|e| e * 2.0).collect() } else { energy }, wave: wave.high })
 }
 
 fn short(s: &str) -> String {
@@ -791,7 +782,7 @@ fn does(e: &Event, arrives: bool) -> String {
 }
 
 fn instant(p: &Part) -> f64 {
-    if p.name == "swell" { p.top } else { p.onset }
+    if p.name == "swell" || p.made.as_ref().is_some_and(|r| matches!(r.act, crate::matter::Act::Whoosh | crate::matter::Act::Rise)) { p.top } else { p.onset }
 }
 
 fn nearest<'a>(p: &Part, events: &'a [Event], reach: f64, side: f64) -> Option<(f64, &'a Event, bool)> {
@@ -845,12 +836,60 @@ fn meets(p: &Part, events: &[Event]) -> String {
     }
 }
 
+impl Part {
+    fn turned(&self, volume: f64) -> String {
+        let v = (volume / self.volume.max(1e-6) * self.written.gain).clamp(0.01, 4.0);
+        self.written.with(&[("volume", &if v < 0.095 { format!("{v:.3}") } else { format!("{v:.2}") })])
+    }
+}
+
 fn lower(ears: &Ears, a: f64, b: f64, over: f64, aim: f64, but: Option<&Part>) -> String {
     let loud = |p: &&Part| {
         let at = |t: f64| ((t * 100.0) as usize).saturating_sub(p.first).min(p.energy.len());
         mean(&p.energy[at(a)..at(b).max(at(a))])
     };
-    ears.parts.iter().filter(|p| p.sort != Sort::Voice && !p.energy.is_empty() && but.is_none_or(|b| !std::ptr::eq(b, *p))).max_by(|p, q| loud(p).total_cmp(&loud(q))).map_or(String::new(), |p| format!("{}: volume {} to {:.2}", p.name, p.volume, p.volume * 10f64.powf(-(aim - over) / 20.0)))
+    let mut all: Vec<&Part> = ears.parts.iter().filter(|p| p.sort != Sort::Voice && !p.energy.is_empty() && but.is_none_or(|b| !std::ptr::eq(b, *p))).collect();
+    all.sort_by(|p, q| loud(q).total_cmp(&loud(p)));
+    let most = all.first().map_or(0.0, loud);
+    all.iter().filter(|p| loud(p) >= most * 0.15).take(3).map(|p| match below(ears, p).filter(|_| p.sort == Sort::Music && p.written.text.contains(" src=")) {
+        Some(now) => p.written.with(&[("under", &format!("{:.0}", (now + aim - over).ceil().clamp(0.0, 60.0)))]),
+        None => p.turned(p.volume * 10f64.powf(-(aim - over) / 20.0)),
+    }).collect::<Vec<_>>().join(" and ")
+}
+
+fn source(p: &Part) -> &str {
+    p.written.text.split(" src=\"").nth(1).and_then(|v| v.split('"').next()).unwrap_or(&p.name)
+}
+
+fn fixed(p: &Part) -> String {
+    let src = source(p);
+    let (a, b) = src.rsplit_once('.').unwrap_or((src, "wav"));
+    format!("{a}-fixed.{b}")
+}
+
+fn rest(p: &Part) -> f64 {
+    match p.name.as_str() {
+        _ if p.sort != Sort::Effect => 1.0,
+        "ding" => 1.4,
+        "swell" => 1.2,
+        "hit" => 0.9,
+        "whoosh" => 0.6,
+        _ if p.made.is_some() => 1.0,
+        _ => 0.25,
+    }
+}
+
+fn longer(ears: &Ears, by: f64) -> String {
+    format!("On scene {} write: duration=\"{:.1}s\"", ears.last.0, ((ears.last.1 + by) * 10.0).ceil() / 10.0)
+}
+
+fn repair(flat: f64) -> (&'static str, &'static str) {
+    if flat > 0.1 { (" So much is lost that no repair brings it back, only a new export does. Until then this takes the sharpest crackle off.", "volume=-6dB,lowpass=f=5000") } else { ("", "volume=-6dB,adeclip=w=10:o=50:a=1") }
+}
+
+fn mended(name: &str, how: &str) -> String {
+    let (a, b) = name.rsplit_once('.').unwrap_or((name, "wav"));
+    format!("Run: ffmpeg -i \"{name}\" -c:v copy -af \"{how}\" -ar 48000 \"{a}-fixed.{b}\"")
 }
 
 fn unheard(ears: &Ears) -> Vec<(f64, String)> {
@@ -891,10 +930,10 @@ pub fn text(ears: &Ears) -> String {
         }
         return out;
     }
-    let head = if ears.film { format!("{} sound{}, as the finished video will sound (worked out, nothing rendered)", ears.parts.len(), if ears.parts.len() == 1 { "" } else { "s" }) } else { "a finished file".into() };
+    let head = if ears.film { format!("{} sound{}, as the finished video will sound", ears.parts.len(), if ears.parts.len() == 1 { "" } else { "s" }) } else { "a finished file, measured".into() };
     out += &format!("{}  {:.1} s, {head}\n", ears.name, ears.seconds);
-    out += &format!("Loudness {} LUFS, true peak {} dBTP at {:.2} s. Loudest around {:.1} s ({} LUFS).", show(ears.loud), show(ears.peak.0), ears.peak.1, ears.top.1, show(ears.top.0));
-    out += if ears.film { " Render raises or lowers every film to about -14 LUFS (a few short effects alone stay a little below), so volume only changes how loud sounds are against each other.\n" } else { if ears.mono { " It is mono: on two speakers it plays 3 dB louder. Social platforms play at about -14 LUFS.\n" } else { " Social platforms play at about -14 LUFS.\n" } };
+    out += &format!("Loudness {} LUFS, true peak {} dBTP at {:.2} s{}. Loudest around {:.1} s ({} LUFS).", show(ears.loud), show(ears.peak.0), ears.peak.1, if ears.film { " (calculated; the written file is measured at the end of render)" } else { "" }, ears.top.1, show(ears.top.0));
+    out += if ears.film { " Render raises or lowers every film to about -14 LUFS (a few short effects alone stay a little below), so volume only changes how loud sounds are against each other. Render keeps the true peak of the file under -1 dBTP; postyframes hear film.mp4 shows what is in it.\n" } else { if ears.mono { " It is mono: on two speakers it plays 3 dB louder. Social platforms play at about -14 LUFS.\n" } else { " Social platforms play at about -14 LUFS.\n" } };
     let long: f64 = ears.silent.iter().map(|s| s.1 - s.0).sum();
     if long > 0.0 {
         out += &format!("Silent {:.0}% of the time: {}{}.\n", long / ears.seconds * 100.0, ears.silent.iter().take(10).map(|s| format!("{:.1}-{:.1} s", s.0, s.1)).collect::<Vec<_>>().join(", "), if ears.silent.len() > 10 { ", …" } else { "" });
@@ -909,8 +948,8 @@ pub fn text(ears: &Ears) -> String {
                 let need = p.volume * 10f64.powf((6.0 - o) / 20.0);
                 match p.sort {
                     Sort::Voice => String::new(),
-                    _ if need > 1.0 && need > p.volume => format!(", to stand 6 dB over: {}", lower(ears, p.onset, p.to, o, 6.0, Some(p))),
-                    _ => format!(", volume {} to {need:.2} puts it 6 dB over", p.volume),
+                    _ if need > 1.0 && need > p.volume => format!(". To stand 6 dB over: {}", lower(ears, p.onset, p.to, o, 6.0, Some(p))),
+                    _ => format!(". To stand 6 dB over: {}", p.turned(need)),
                 }
             };
             match p.sort {
@@ -927,12 +966,19 @@ pub fn text(ears: &Ears) -> String {
                 said.push(if o >= 40.0 { "alone".into() } else if o < 4.0 && p.under { format!("{:.0} dB {} the voice, so the words stay clear", o.abs(), if o < 0.0 { "under" } else { "over" }) } else if o < 0.0 { format!("{:.0} dB UNDER the rest: covered{}", -o, raise(o)) } else { format!("{o:.0} dB over the rest{}", if o < 4.0 && p.sort != Sort::Voice { format!(": half covered{}", raise(o)) } else { String::new() }) });
             }
             if p.sort == Sort::Music && ears.parts.iter().any(|v| v.sort == Sort::Voice) {
-                said.push("goes down 9 dB by itself while the voice speaks".into());
+                match below(ears, p) {
+                    Some(d) => said.push(format!("{d:.0} dB under the voice while it speaks (under=\"{:.0}\" makes it louder, under=\"{:.0}\" quieter)", (d - 5.0).max(0.0), d + 5.0)),
+                    None => said.push("does not play while the voice speaks".into()),
+                }
             }
             if p.onset - p.from > 0.06 && p.sort != Sort::Voice && p.sort != Sort::Effect {
                 said.push(format!("its first {:.2} s are silent", p.onset - p.from));
             }
-            if p.name == "swell" || p.name == "whoosh" {
+            if let Some(r) = &p.made {
+                let brief = (!crate::matter::bed(r.act)).then(|| crate::heard::brief(&crate::ear::listen(&crate::foley::render(r), crate::ear::FULL)));
+                said.insert(0, format!("made: {}, {}{}", r.title(), crate::heard::facts(r), brief.map_or(String::new(), |b| format!(", {b}"))));
+            }
+            if p.name == "swell" || p.name == "whoosh" || p.made.as_ref().is_some_and(|r| crate::matter::moving(r.act)) {
                 said.push(format!("strongest at {:.2} s", p.top));
             }
             if matches!(p.sort, Sort::Effect | Sort::File) && !p.energy.is_empty() {
@@ -962,10 +1008,10 @@ pub fn text(ears: &Ears) -> String {
         out += &format!("\nVoice over everything else, second by second (10 dB or more is clear, under 4 is hard to hear): {}.\n", ears.voice.iter().take(90).map(|s| format!("{:.0} s {}{}", s.at, if s.over >= 40.0 { "alone".into() } else { format!("{:+.0}", s.over) }, state(s.over))).collect::<Vec<_>>().join(", "));
         if ears.hard.is_empty() {
             let least = ears.voice.iter().min_by(|a, b| a.over.total_cmp(&b.over)).filter(|s| s.over.round() < EFFORT);
-            out += &least.map_or("Every word is clear.\n".to_string(), |s| format!("No word is lost. For 10 dB everywhere: {}.\n", lower(ears, s.at, s.to, s.over, EFFORT + 1.0, None)));
+            out += &least.map_or("Every word is clear.\n".to_string(), |s| format!("No word is lost. For 10 dB everywhere: {}\n", lower(ears, s.at, s.to, s.over, EFFORT + 1.0, None)));
         }
         for h in ears.hard.iter().take(12) {
-            out += &format!("Hard to hear at {:.2}-{:.2} s:{}, {} the rest. Fix: {}.\n", h.at, h.to, spoken(&ears.words, h.at, h.to), stands(h.over), lower(ears, h.at, h.to, h.over, EFFORT + 1.0, None));
+            out += &format!("Hard to hear at {:.2}-{:.2} s:{}, {} the rest. {}\n", h.at, h.to, spoken(&ears.words, h.at, h.to), stands(h.over), lower(ears, h.at, h.to, h.over, EFFORT + 1.0, None));
         }
     }
     if let Some(v) = ears.voice.first().filter(|_| !ears.film) {
@@ -997,13 +1043,13 @@ pub fn mistakes(ears: &Ears) -> Vec<(&'static str, String, Option<(f64, f64)>)> 
     for p in ears.parts.iter().filter(|p| p.flat > 0.005) {
         if !told.contains(&p.name.as_str()) {
             told.push(&p.name);
-            out.push(("sound-clip", format!("{} is clipped in the file itself: {:.1}% of its samples sit flat at the top, which crackles. A lower volume does not repair it. Use another recording or export it again, quieter", p.name, p.flat * 100.0), Some((p.from, p.to))));
+            out.push(("sound-clip", format!("{} is clipped in the file itself: {:.1}% of its samples sit flat at the top, which crackles. A lower volume does not repair it. Best is a new export, quieter.{} {}{}", p.name, p.flat * 100.0, repair(p.flat).0, mended(source(p), repair(p.flat).1), if p.written.text.contains(" src=") { format!(" and {}", p.written.with(&[("src", &fixed(p))])) } else { String::new() }), Some((p.from, p.to))));
         }
     }
     for (t, over, _) in ears.pressed.iter().filter(|p| steady && p.1 > 9.0) {
         let near = |p: &&Part| t + 0.02 >= p.from && *t <= p.to;
         if let Some(p) = ears.parts.iter().filter(near).max_by(|a, b| a.peak.total_cmp(&b.peak)) {
-            out.push(("sound-clip", format!("{} at {t:.2} s goes {over:.0} dB over the top of what a film can carry. Its peak is pressed flat and it drowns the rest. Lower it: volume=\"{:.2}\" instead of {}", p.name, p.volume * 10f64.powf(-(over - 2.0) / 20.0), p.volume), Some((*t, *t))));
+            out.push(("sound-clip", format!("{} at {t:.2} s goes {over:.0} dB over the top of what a film can carry. Its peak is pressed flat and it drowns the rest. {}", p.name, p.turned(p.volume * 10f64.powf(-(over - 2.0) / 20.0))), Some((*t, *t))));
         }
     }
     let bad: Vec<&Spell> = ears.hard.iter().filter(|h| h.over < 3.0).collect();
@@ -1012,54 +1058,107 @@ pub fn mistakes(ears: &Ears) -> Vec<(&'static str, String, Option<(f64, f64)>)> 
         let least = bad.iter().map(|h| h.over).fold(f64::MAX, f64::min);
         let (a, b) = (bad[0].at, bad[bad.len() - 1].to);
         let worst = bad.iter().min_by(|a, b| a.over.total_cmp(&b.over)).map_or(String::new(), |h| lower(ears, h.at, h.to, h.over, EFFORT + 1.0, None));
-        let fix = format!(". Lower {worst}");
+        let fix = format!(". {worst}");
         out.push(("voice-under", format!("the voice can't be heard well for {long:.1} s: {}{}. At its worst it is {} the other sound, and clear speech needs about 10{fix}", bad.iter().take(3).map(|h| format!("{:.1}-{:.1} s{}", h.at, h.to, spoken(&ears.words, h.at, h.to))).collect::<Vec<_>>().join(", "), if bad.len() > 3 { ", …" } else { "" }, stands(least)), Some((a, b))));
     }
     for p in &ears.parts {
         if ears.film && p.energy.is_empty() {
-            out.push(("sound-cut", format!("{} starts at {:.2} s, but the film ends at {:.2} s, so it is never heard", p.name, p.from, ears.seconds), Some((ears.seconds, ears.seconds))));
+            out.push(("sound-cut", format!("{} starts at {:.2} s, but the film ends at {:.2} s, so it is never heard. {}", p.name, p.from, ears.seconds, longer(ears, p.from - ears.seconds + rest(p))), Some((ears.seconds, ears.seconds))));
         } else if let Some(c) = p.cut {
-            let how = if p.sort == Sort::Effect { format!("Start it {:.1} s earlier, or make the film that much longer", (p.from + match p.name.as_str() { "ding" => 1.4, "swell" => 1.2, "hit" => 0.9, "whoosh" => 0.6, _ => 0.25 } - ears.seconds).max(0.1)) } else { "Give it fade-out=\"1s\"".into() };
+            let how = if matches!(p.sort, Sort::Music | Sort::File) && !p.written.text.is_empty() { p.written.with(&[("fade-out", "1s")]) } else { longer(ears, (p.from + rest(p) - ears.seconds).max(0.1)) };
             out.push(("sound-cut", format!("{} is still at {c:.0} dB when the film ends, so it is cut off. {how}", p.name), Some((p.from, ears.seconds))));
         }
     }
     if ears.film {
+        for p in ears.parts.iter().filter(|p| !p.energy.is_empty()) {
+            let Some(r) = &p.made else { continue };
+            let span = Some((p.from, p.to));
+            if let Some(l) = &p.late {
+                let tie = if p.written.text.starts_with("<sound") { p.written.with(&[("start", ""), ("at", &l.1)]) } else { format!("Take sound= away there and add: <sound make=\"{}\" at=\"{}\"/>", r.said, l.1) };
+                out.push(("sound-late", format!("{} {}. {tie}", p.name, l.0), span));
+            }
+            if let Some(o) = p.over.filter(|o| *o < -14.0 && !crate::matter::bed(r.act)) {
+                out.push(("sound-masked", format!("{} at {:.2} s is {:.0} dB under {}, so nobody hears it. Move it to a gap, take it out, or make it louder. {}", p.name, p.from, -o, if p.under { "the voice" } else { "the other sound" }, { let need = p.volume * 10f64.powf((if p.under { -6.0 } else { 3.0 } - o) / 20.0); if need > 4.0 && !p.under { lower(ears, p.onset, p.to, o, 3.0, Some(p)) } else { p.turned(need) } }), span));
+            }
+            if p.under && p.over.is_some_and(|o| o > 3.0) {
+                out.push(("sound-loud", format!("{} at {:.2} s is {:.0} dB over the voice and covers a word. {}", p.name, p.from, p.over.unwrap_or(0.0), p.turned(p.volume * 10f64.powf(-p.over.unwrap_or(0.0) / 20.0))), span));
+            } else if p.level > ears.loud + 12.0 && ears.parts.len() > 1 {
+                out.push(("sound-loud", format!("{} at {:.2} s stands {:.0} dB over the usual level of the film. {}", p.name, p.from, p.level - ears.loud, p.turned(p.volume * 10f64.powf(-(p.level - ears.loud - 9.0) / 20.0))), span));
+            }
+        }
         let faint = if steady { ears.loud < -24.0 } else { ears.peak.0 < -30.0 };
         if faint {
-            out.push(("quiet-film", format!("the whole film is very quiet: {} LUFS, where other videos play at about -14. Render already raises it as far as it can. Give the main sound more volume", show(ears.loud)), None));
+            out.push(("quiet-film", format!("the whole film is very quiet: {} LUFS, where other videos play at about -14. Render already raises it as far as it can. {}", show(ears.loud), ears.parts.iter().filter(|p| !p.written.before.is_empty() && !p.energy.is_empty()).max_by(|a, b| (mean(&a.energy) * a.energy.len() as f64).total_cmp(&(mean(&b.energy) * b.energy.len() as f64))).map_or(String::new(), |p| p.turned(p.volume * 10f64.powf((-16.0 - ears.loud) / 20.0)))), None));
         }
         return out;
     }
     if ears.flat > 0.001 {
-        out.push(("sound-clip", format!("the sound is clipped: {:.1}% of its samples sit flat at the top, which crackles", ears.flat * 100.0), None));
+        out.push(("sound-clip", format!("the sound is clipped: {:.1}% of its samples sit flat at the top, which crackles. A new render with less volume is best.{} {}", ears.flat * 100.0, repair(ears.flat).0, mended(&ears.name, repair(ears.flat).1)), None));
     } else if ears.peak.0 > 0.5 {
-        out.push(("sound-clip", format!("its true peak is {:.1} dBTP, over the top (0). Many players will clip it at {:.2} s", ears.peak.0, ears.peak.1), None));
+        out.push(("sound-clip", format!("its true peak is {:.1} dBTP, over the top (0). Many players will clip it at {:.2} s. {}", ears.peak.0, ears.peak.1, mended(&ears.name, &format!("volume=-{:.1}dB", ears.peak.0 + 1.5))), None));
     }
     if ears.loud < -70.0 || !ears.loud.is_finite() {
-        out.push(("quiet-film", "the sound track is there, but it is silent".into(), None));
+        out.push(("quiet-film", "the sound track is there, but it is silent. Give the film a sound, then look here: postyframes hear film.html".into(), None));
     } else if ears.loud < -24.0 && ears.picture {
-        out.push(("quiet-film", format!("very quiet: {} LUFS, where other videos play at about -14", show(ears.loud)), None));
+        out.push(("quiet-film", format!("very quiet: {} LUFS, where other videos play at about -14. {}", show(ears.loud), mended(&ears.name, "loudnorm=I=-14:TP=-1.5")), None));
     } else if ears.loud > -8.0 {
-        out.push(("loud-film", format!("very loud: {} LUFS. Platforms turn it down to about -14, and only the squashing stays", show(ears.loud)), None));
+        out.push(("loud-film", format!("very loud: {} LUFS. Platforms turn it down to about -14, and only the squashing stays. {}", show(ears.loud), mended(&ears.name, &format!("volume=-{:.1}dB", ears.loud + 14.0))), None));
     }
     if ears.sides.abs() > 20.0 {
-        out.push(("one-side", format!("only the {} side has sound", if ears.sides > 0.0 { "left" } else { "right" }), None));
+        out.push(("one-side", { let (side, c) = if ears.sides > 0.0 { ("left", "c0") } else { ("right", "c1") }; format!("only the {side} side has sound. {}", mended(&ears.name, &format!("pan=stereo|c0={c}|c1={c}"))) }, None));
     }
     if let Some(e) = ears.ending.filter(|_| ears.picture) {
-        out.push(("sound-cut", format!("the sound stops dead at the end, still at {e:.0} LUFS. If it is not meant to loop, let it fade out"), Some((ears.seconds, ears.seconds))));
+        out.push(("sound-cut", format!("the sound stops dead at the end, still at {e:.0} LUFS. If it is not meant to loop, let it fade out. {}", mended(&ears.name, &format!("afade=t=out:st={:.2}:d=0.6", (ears.seconds - 0.6).max(0.0)))), Some((ears.seconds, ears.seconds))));
     }
     out
 }
 
-pub fn problems(film: &Film) -> (Vec<Problem>, String) {
+fn verdict(ears: &Ears, name: &str) -> String {
+    let at = |a: f64, b: f64| format!("{a:.1}-{b:.1} s");
+    let list = |v: &[String], n: usize| format!("{}{}", v[..v.len().min(n)].join(", "), if v.len() > n { format!(" and {} more", v.len() - n) } else { String::new() });
+    let n = ears.parts.len();
+    let mut out = vec![format!("Sound, calculated: {} LUFS, peak {} dBTP, {n} sound{}", show(ears.loud), show(ears.peak.0), if n == 1 { "" } else { "s" })];
+    let long: f64 = ears.silent.iter().map(|s| s.1 - s.0).sum();
+    if long > 0.0 {
+        let most = ears.silent.iter().max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0))).map_or(String::new(), |s| format!(", longest {}", at(s.0, s.1)));
+        out.push(format!("Silent {:.0}% of the film{most}", long / ears.seconds * 100.0));
+    } else {
+        out.push("Never silent".into());
+    }
+    if ears.parts.iter().any(|p| p.sort == Sort::Voice) {
+        let over = |a: f64, b: f64| {
+            let loud = |p: &&Part| { let at = |t: f64| ((t * 100.0) as usize).saturating_sub(p.first).min(p.energy.len()); mean(&p.energy[at(a)..at(b).max(at(a))]) };
+            ears.parts.iter().filter(|p| p.sort != Sort::Voice && !p.energy.is_empty()).max_by(|p, q| loud(p).total_cmp(&loud(q))).map_or("other sound", |p| p.name.as_str())
+        };
+        let bad: Vec<String> = ears.hard.iter().map(|h| format!("{}{} by {}", at(h.at, h.to), spoken(&ears.words, h.at, h.to), over(h.at, h.to))).collect();
+        out.push(if bad.is_empty() { "Every word is clear".into() } else { format!("The voice is covered at {}", list(&bad, 3)) });
+    }
+    let effect = |p: &&Part| matches!(p.sort, Sort::Effect | Sort::File) && !p.energy.is_empty();
+    let hidden: Vec<String> = ears.parts.iter().filter(effect).filter(|p| !p.under && p.over.is_some_and(|o| o < 0.0)).map(|p| format!("{} at {:.1} s", p.name, p.onset)).collect();
+    if !hidden.is_empty() {
+        out.push(format!("Covered by other sound: {}", list(&hidden, 3)));
+    }
+    let mute = unheard(ears);
+    if let Some(first) = mute.first() {
+        let mute: Vec<String> = mute.iter().map(|m| format!("{:.1} s {}", m.0, m.1)).collect();
+        out.push(format!("Moves without a sound: {}. What a good one is like there: postyframes sounds {name} {:.2}", list(&mute, 3), first.0));
+    }
+    let free: Vec<String> = ears.parts.iter().filter(effect).filter(|p| !p.made.as_ref().is_some_and(|r| crate::matter::bed(r.act)) && instant(p) >= 0.05 && nearest(p, &ears.events, 0.5, 0.0).is_none() && !ears.scenes.iter().any(|s| (s.0 - instant(p)).abs() < 0.5)).map(|p| format!("{} at {:.1} s", p.name, instant(p))).collect();
+    if !free.is_empty() {
+        out.push(format!("Sounds with nothing on screen: {}", list(&free, 3)));
+    }
+    format!("{}. All of it: postyframes hear", out.join(". "))
+}
+
+pub fn problems(film: &Film, name: &str) -> (Vec<Problem>, String) {
     if film.cues.is_empty() {
         return (vec![], String::new());
     }
     let place = |t: Option<(f64, f64)>| film.scenes.iter().rfind(|s| s.start <= t.map_or(0.0, |t| t.0) + 1e-6).map_or("film".to_string(), |s| s.id.clone());
-    match self::film(film, "", false) {
+    match self::film(film, "", true) {
         Err(m) => (vec![Problem { error: false, code: "sound", text: format!("the sound could not be checked: {m}"), place: "film".into(), time: None }], String::new()),
         Ok(e) => {
-            let line = format!("Sound: {} LUFS, peak {} dBTP, {} sounds. When each one sounds, and what is on screen then: postyframes hear", show(e.loud), show(e.peak.0), e.parts.len());
+            let line = verdict(&e, name);
             (mistakes(&e).into_iter().map(|(code, text, time)| Problem { error: false, code, text, place: place(time), time }).collect(), line)
         }
     }
@@ -1216,7 +1315,7 @@ mod tests {
             [(t * 0.9).sin() * loud, (t * 0.31).sin() * loud * 0.8]
         }).collect();
         let run = |size: usize| {
-            let (mut press, mut weigh, mut peak, mut low, mut out) = (Press::new(3.0, n), Weigher::new(false), Peak::new(), vec![], vec![]);
+            let (mut press, mut weigh, mut peak, mut low, mut out) = (Press::new(3.0, n), crate::sound::Weigher::new(false), Peak::new(), vec![], vec![]);
             let mut give = |d: &[Pair], need: &[f32]| {
                 weigh.feed(d);
                 peak.feed(d, false);

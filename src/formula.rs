@@ -90,7 +90,7 @@ impl Expr {
                     '*' => a * b,
                     '/' => if b == 0.0 { 0.0 } else { a / b },
                     '%' => if b == 0.0 { 0.0 } else { a.rem_euclid(b) },
-                    '^' => a.powf(b),
+                    '^' => crate::exact::pow(a, b),
                     '<' => yes(a < b),
                     '>' => yes(a > b),
                     'l' => yes(a <= b),
@@ -108,20 +108,20 @@ impl Expr {
                 let v = |i: usize| a.get(i).map_or(0.0, |x| x.at(n));
                 let part = || ((v(0) - v(1)) / (v(2) - v(1)).max(1e-6)).clamp(0.0, 1.0);
                 match *f {
-                    "sin" => v(0).sin(),
-                    "cos" => v(0).cos(),
-                    "tan" => v(0).tan(),
-                    "atan2" => v(0).atan2(v(1)),
+                    "sin" => crate::exact::sin(v(0)),
+                    "cos" => crate::exact::cos(v(0)),
+                    "tan" => crate::exact::tan(v(0)),
+                    "atan2" => crate::exact::atan2(v(0), v(1)),
                     "sqrt" => v(0).max(0.0).sqrt(),
                     "abs" => v(0).abs(),
-                    "exp" => v(0).exp(),
+                    "exp" => crate::exact::exp(v(0)),
                     "floor" => v(0).floor(),
                     "ceil" => v(0).ceil(),
                     "round" => v(0).round(),
                     "sign" => if v(0) > 0.0 { 1.0 } else if v(0) < 0.0 { -1.0 } else { 0.0 },
                     "min" => a.iter().map(|x| x.at(n)).fold(f64::INFINITY, f64::min),
                     "max" => a.iter().map(|x| x.at(n)).fold(f64::NEG_INFINITY, f64::max),
-                    "pow" => v(0).powf(v(1)),
+                    "pow" => crate::exact::pow(v(0), v(1)),
                     "clamp" => v(0).max(v(1)).min(v(2)),
                     "mix" => v(0) + (v(1) - v(0)) * v(2),
                     "ramp" => soft(part()),
@@ -129,7 +129,7 @@ impl Expr {
                     "noise" => {
                         let x = v(0) + v(1) * 57.31;
                         let at = |i: f64| {
-                            let r = (i * 127.1 + 311.7).sin() * 43758.5453;
+                            let r = crate::exact::sin(i * 127.1 + 311.7) * 43758.5453;
                             (r - r.floor()) * 2.0 - 1.0
                         };
                         let (i, f) = (x.floor(), x - x.floor());
@@ -138,10 +138,10 @@ impl Expr {
                     }
                     "hit" => {
                         let p = part();
-                        if p <= 0.0 || p >= 1.0 { p } else { 1.0 - (-6.0 * p).exp() * (p * 14.0).cos() }
+                        if p <= 0.0 || p >= 1.0 { p } else { 1.0 - crate::exact::exp(-6.0 * p) * crate::exact::cos(p * 14.0) }
                     }
                     _ => {
-                        let x = (v(0) * 127.1 + 311.7).sin() * 43758.5453;
+                        let x = crate::exact::sin(v(0) * 127.1 + 311.7) * 43758.5453;
                         x - x.floor()
                     }
                 }

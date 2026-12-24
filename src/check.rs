@@ -20,6 +20,7 @@ pub struct Moment {
     pub heard: crate::clear::Heard,
     pub hidden: Vec<(Id, Id, f64)>,
     pub crops: Vec<Crop>,
+    pub letters: Vec<crate::over::Sample>,
 }
 
 #[derive(Clone)]
@@ -132,7 +133,7 @@ impl std::ops::Deref for One {
 impl Moment {
     fn weight(&self) -> usize {
         let fact = |f: &Fact| size_of::<Fact>() + (f.ink.len() + f.drawn.len()) * size_of::<Rect>() + f.flat.as_ref().map_or(0, |x| x.1.len() * size_of::<Rect>()) + f.props.len() * 72 + f.words.len() * 120 + f.parts.len() * 56;
-        size_of::<Moment>() + self.facts.iter().map(fact).sum::<usize>() * 5 / 4 + self.crops.len() * size_of::<Crop>() + (self.buried.len() + self.hidden.len()) * 40
+        size_of::<Moment>() + self.facts.iter().map(fact).sum::<usize>() * 5 / 4 + self.crops.len() * size_of::<Crop>() + self.letters.len() * 240 + (self.buried.len() + self.hidden.len()) * 40
     }
 }
 
@@ -141,7 +142,7 @@ impl<'a> Moments<'a> {
         if let Some(p) = self.held.borrow().parts.iter().find(|p| p.0 == k) {
             return p.1.clone();
         }
-        let made: Vec<Moment> = (k * CHUNK..((k + 1) * CHUNK).min(self.n)).into_par_iter().map(|f| moment(self.film, f)).collect();
+        let made: Vec<Moment> = (k * CHUNK..((k + 1) * CHUNK).min(self.n)).into_par_iter().map_init(crate::over::Eye::default, |eye, f| moment(self.film, f, eye)).collect();
         let size = made.iter().map(Moment::weight).sum();
         let made = Rc::new(made);
         let mut h = self.held.borrow_mut();
@@ -192,16 +193,17 @@ impl<'a> Moments<'a> {
     }
 }
 
-fn moment(film: &Film, f: usize) -> Moment {
+fn moment(film: &Film, f: usize, eye: &mut crate::over::Eye) -> Moment {
     let t = f as f64 / film.fps as f64;
     let mut s = shot(film, t);
+    let letters = if f.is_multiple_of(crate::over::stride(film)) { eye.look(film, &s, t) } else { vec![] };
     let heard = crate::clear::heard(film, t, &s.facts);
     let crops = crop(film, &mut s.facts);
     let i = film.scenes.iter().rposition(|s| t >= s.start - 1e-9).unwrap_or(0);
     let mixing = t < film.scenes[i].start + film.scenes[i].over;
     let buried = s.facts.iter().filter_map(|f| f.buried.and_then(|b| s.facts.get(b)).map(|g| ((f.scene, f.node), (g.scene, g.node)))).collect();
     let hidden = s.facts.iter().filter_map(|f| f.hidden.and_then(|(b, p)| s.facts.get(b).map(|g| ((f.scene, f.node), (g.scene, g.node), p)))).collect();
-    Moment { t, mixing, lens: s.lens.is_some(), look: crate::draw::fingerprint(&s.ops), heard, buried, hidden, crops, facts: s.facts.into_iter().filter(|f| f.buried.is_none()).collect() }
+    Moment { t, mixing, lens: s.lens.is_some(), look: crate::draw::fingerprint(&s.ops), heard, buried, hidden, crops, letters, facts: s.facts.into_iter().filter(|f| f.buried.is_none()).collect() }
 }
 
 pub fn moments(film: &Film) -> Moments<'_> {
@@ -300,6 +302,45 @@ pub struct Whole {
     pub list: Vec<Problem>,
     pub moments: Vec<Moment>,
     pub reads: Vec<Read>,
+    pub covers: Vec<crate::over::Cover>,
+    pub unread: Option<String>,
+}
+
+struct Pressed {
+    from: f64,
+    to: f64,
+    said: String,
+    wide: f64,
+    high: f64,
+}
+
+fn squeezed(film: &Film, f: &Fact, frame: Rect) -> Option<(String, f64, f64)> {
+    let side = frame.width().min(frame.height());
+    let bad = |l: &(f64, f64)| crate::draw::unreadable(*l, side);
+    let inside = |r: Rect| r.intersect(frame).area() > r.area() * 0.15 && r.x1 > 0.0 && r.y1 > 0.0 && r.x0 < frame.x1 && r.y0 < frame.y1;
+    let mut said = String::new();
+    let mut worst: Option<(f64, f64)> = None;
+    match &film.scenes[f.scene].nodes[f.node].kind {
+        Kind::Text(x) if f.opacity >= 0.5 && !f.ink.is_empty() && inside(f.rect) && bad(&f.letters[0]) => {
+            said = x.words.split_whitespace().collect::<Vec<_>>().join(" ");
+            worst = Some(f.letters[0]);
+        }
+        Kind::Drawing(d) => {
+            let mut last: Option<Rect> = None;
+            for (w, l) in f.words.iter().zip(&f.letters).filter(|(w, l)| w.3 >= 0.5 && inside(w.1) && bad(l)) {
+                let Some(word) = &d.pieces[w.0].word else { continue };
+                if last.is_some_and(|b| w.1.x0 - b.x1 > l.0 * 0.12 || w.1.x0 < b.x0) {
+                    said.push(' ');
+                }
+                said += word.0.trim();
+                last = Some(w.1);
+                worst = Some(worst.map_or(*l, |o| if l.0.min(l.1) / l.0.max(l.1) < o.0.min(o.1) / o.0.max(o.1) { *l } else { o }));
+            }
+        }
+        _ => {}
+    }
+    let (wide, high) = worst.filter(|_| said.chars().filter(|c| c.is_alphanumeric()).count() >= 3)?;
+    Some((crate::film::short(&said).to_string(), wide, high))
 }
 
 pub fn check(film: &Film) -> Vec<Problem> {
@@ -328,6 +369,12 @@ pub fn short(mut out: Vec<Problem>) -> Vec<Problem> {
     out
 }
 
+pub fn pictured(film: &Film, facts: &[crate::draw::Fact]) -> bool {
+    let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
+    let shown = |k: &Kind| matches!(k, Kind::Image(..)) || matches!(k, Kind::Clip(c) if c.spots.is_none()) || matches!(k, Kind::Drawing(d) if d.photo);
+    facts.iter().any(|f| f.opacity > 0.3 && area(f.rect.intersect(frame)) >= frame.area() * 0.8 && shown(&film.scenes[f.scene].nodes[f.node].kind))
+}
+
 pub fn whole(film: &Film, keep: bool) -> Whole {
     let all = Moments { keep, ..moments(film) };
     let step = 1.0 / film.fps as f64;
@@ -345,7 +392,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     };
     let mut faint: BTreeMap<Id, (f64, f64)> = BTreeMap::new();
     let said = |id: Id, piece: usize| match &node(id).kind {
-        Kind::Drawing(d) => d.pieces.get(piece).and_then(|p| p.word.as_ref()).map_or(String::new(), |w| w.0.clone()),
+        Kind::Drawing(d) => d.says(piece, film.scenes[id.0].dur).unwrap_or_default(),
         _ => String::new(),
     };
     let visible = |f: &crate::draw::Fact| f.node > 0 && f.opacity > 0.3 && (!f.ink.is_empty() || matches!(node((f.scene, f.node)).kind, Kind::Image(..) | Kind::Clip(_) | Kind::Lottie(_)) || (matches!(node((f.scene, f.node)).kind, Kind::Drawing(_)) && f.drawn.iter().any(|r| r.area() > 4.0 && r.area() < w * h * 0.8)) || !node((f.scene, f.node)).style.fills.is_empty());
@@ -357,8 +404,11 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         }
     };
     let staged = |m: &Moment| m.facts.iter().any(|f| f.opacity > 0.3 && !f.props.is_empty() && f.drawn.iter().any(|r| area(*r) >= w * h * 0.8));
+    let filmed = |m: &Moment| pictured(film, &m.facts);
+    let staged = |m: &Moment| staged(m) || filmed(m);
     let mut crossed: BTreeMap<(Id, usize, Id, usize), Seen> = BTreeMap::new();
     let mut lettered: BTreeMap<(Id, usize), Word> = BTreeMap::new();
+    let mut pressed: BTreeMap<Id, Vec<Pressed>> = BTreeMap::new();
     let mut close: BTreeMap<(Id, usize, Id, usize), Seen> = BTreeMap::new();
     let frame = Rect::new(0.0, 0.0, w, h);
     let calm = |i: usize, id: Id, piece: usize, r: Rect| all.get(i + 1).is_some_and(|n| n.facts.iter().filter(|f| (f.scene, f.node) == id).flat_map(|f| &f.words).any(|b| b.0 == piece && (b.1.x0 - r.x0).abs() < 1.5 && (b.1.y0 - r.y0).abs() < 1.5));
@@ -378,12 +428,14 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     let mut bests: Vec<(f64, f64, f64)> = vec![(0.0, 0.0, 0.0); film.scenes.len()];
     let mut stills: Vec<(Option<(usize, f64, f64)>, Option<(usize, f64, f64)>)> = vec![(None, None); film.scenes.len()];
     let mut opened: Vec<Option<bool>> = vec![None; film.scenes.len()];
+    let mut letters: Vec<crate::over::Sample> = vec![];
     let full = Rect::new(0.0, 0.0, w, h);
     let spans: Vec<(usize, usize)> = (0..film.scenes.len()).map(|i| all.scene(i)).collect();
     let at_frame = |k: usize| spans.partition_point(|s| s.1 <= k)..spans.partition_point(|s| s.0 <= k);
     for from in (0..all.len()).step_by(CHUNK) {
         let to = (from + CHUNK).min(all.len());
         for m in all.span(from, to) {
+            letters.extend_from_slice(&m.letters);
             for f in m.facts.iter().filter(|f| f.opacity < 0.5 && f.opacity >= 0.01 && f.ink.iter().any(|r| area(r.intersect(Rect::new(0.0, 0.0, w, h))) > 1.0)) {
                 let e = faint.entry((f.scene, f.node)).or_insert((0.0, m.t));
                 if f.opacity > e.0 + 1e-6 {
@@ -398,7 +450,10 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 for (si, s) in film.scenes.iter().enumerate() {
                     let Some(crate::film::Aim::Node(n)) = s.looks.iter().take_while(|k| m.t - s.start >= k.at + k.time).last().and_then(|k| k.aim) else { continue };
                     let Some(f) = m.facts.iter().find(|f| f.scene == si && f.node == n && f.opacity > 0.4) else { continue };
-                    let cut = (-f.rect.x0).max(-f.rect.y0).max(f.rect.x1 - w).max(f.rect.y1 - h);
+                    let own = m.facts.iter().filter(|g| g.scene == si && g.opacity > 0.1 && (g.node == n || s.nodes[g.node].parents.contains(&n)));
+                    let r = own.flat_map(|g| if g.solid { vec![g.rect] } else { g.ink.iter().chain(&g.drawn).copied().collect() }).reduce(|a, b| a.union(b)).unwrap_or(f.rect);
+                    let sides = [(r.x0 < 0.5, -f.rect.x0), (r.y0 < 0.5, -f.rect.y0), (r.x1 > w - 0.5, f.rect.x1 - w), (r.y1 > h - 0.5, f.rect.y1 - h)];
+                    let cut = sides.iter().filter(|s| s.0).fold(0.0, |a: f64, s| a.max(s.1));
                     if cut > 4.0 && f.rect.width() < w && f.rect.height() < h {
                         hit(9, (si, n), (si, n), m.t, cut);
                     }
@@ -437,8 +492,19 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                         continue;
                     }
                     let base = crate::vector::fit(d.view, n.rect);
+                    let slots = d.slots(m.t - s.start - n.since);
+                    let now = crate::formula::Now { t: m.t - s.start, u: 0.0, slots: &slots };
                     let crosses = d.pieces.iter().filter(|p| p.groups.iter().any(|g| !d.groups[*g].moves.is_empty())).any(|p| {
-                        let at = p.groups.iter().fold(base, |a, g| a * d.groups[*g].place * crate::draw::pose(&d.groups[*g].style, &d.groups[*g].moves, m.t - s.start, d.groups[*g].area).at);
+                        let (at, seen) = p.groups.iter().map(|g| &d.groups[*g]).fold((base, p.opacity.0.max(p.opacity.1)), |(a, o), g| {
+                            let live = g.live.as_ref().map(|l| l.at(&now));
+                            let place = live.as_ref().and_then(|l| crate::vector::transform(l.get("transform")?).ok()).unwrap_or(g.place);
+                            let shown = live.as_ref().and_then(|l| l.get("opacity")?.parse::<f64>().ok()).unwrap_or(1.0);
+                            let pose = crate::draw::pose(g.look(now.t), &g.moves, now.t, g.area);
+                            (a * place * pose.at, o * shown * pose.opacity)
+                        });
+                        if seen < 0.2 {
+                            return false;
+                        }
                         let r = at.transform_rect_bbox(vello_cpu::kurbo::Shape::bounding_box(&p.path)).inflate(1.0, 1.0);
                         area(r) < w * h * 0.004 && f.ink.iter().any(|i| i.inflate(0.0, -i.height() * 0.1).contains(r.center()))
                     });
@@ -481,7 +547,8 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                     let half = letter * 0.36;
                     let body = Rect::new(ink.x0, ink.center().y - ink.height() / 2.0 + letter * 0.14, ink.x1, ink.center().y + ink.height() / 2.0 - letter * 0.14);
                     let out = (r.y0 - body.y0).max(body.y1 - r.y1).max(r.x0 - body.x0).max(body.x1 - r.x1);
-                    if area(over) > area(ink) * 0.35 && out > half * 0.25 {
+                    let nearer = |k: &&Fact| k.scene == f.scene && k.solid && k.opacity > 0.9 && k.order > g.order && k.order < f.order && k.ink.is_empty() && k.shown.inflate(1.0, 1.0).contains_rect(body);
+                    if area(over) > area(ink) * 0.35 && out > half * 0.25 && !m.facts.iter().any(|k| nearer(&k)) {
                         hit(7, id, (g.scene, g.node), m.t, out);
                     }
                 }
@@ -522,6 +589,16 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                             hit(4, id, other, m.t, 100.0 * (area(over) / area(ink)).min(1.0));
                         }
                     }
+                }
+            }
+        }
+        for (_, m) in all.numbered(from, to).filter(|(_, m)| !m.mixing) {
+            for f in m.facts.iter().filter(|f| !f.letters.is_empty() && !node((f.scene, f.node)).quiet) {
+                let Some((said, wide, high)) = squeezed(film, f, frame) else { continue };
+                let runs = pressed.entry((f.scene, f.node)).or_default();
+                match runs.last_mut().filter(|r| m.t - r.to < step * 0.5) {
+                    Some(r) => r.to = m.t + step,
+                    None => runs.push(Pressed { from: m.t, to: m.t + step, said, wide, high }),
                 }
             }
         }
@@ -672,7 +749,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             });
             match (m, hangs) {
                 (Some(m), None) if tilt != 0.0 => hangs = Some((m.t, tilt.abs(), tilt > 0.0)),
-                (Some(_), Some((t, g, low))) if tilt != 0.0 && (tilt > 0.0) == low => hangs = Some((t, g.max(tilt.abs()), low)),
+                (Some(_), Some((t, g, low))) if tilt != 0.0 && (tilt > 0.0) == low => hangs = Some((t, g.min(tilt.abs()), low)),
                 (m, Some((t, g, low))) => {
                     hangs = None;
                     let end = m.map_or(film.dur, |m| m.t);
@@ -716,8 +793,12 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             let Some(after) = all.get(k + 1) else { continue };
             for i in at_frame(k).filter(|i| k + 1 < spans[*i].1) {
                 let (still, worst) = &mut stills[i];
-                let big = |f: &&Fact| f.scene == i && f.opacity > 0.5 && match &node((f.scene, f.node)).kind { Kind::Drawing(d) => !d.photo, Kind::Lottie(_) | Kind::Clip(_) => true, _ => false } && !node((f.scene, f.node)).quiet && area(f.rect) > w * h * 0.1;
-                let Some(f) = m.facts.iter().filter(big).max_by(|a, b| area(a.rect).total_cmp(&area(b.rect))) else {
+                let wide = |f: &Fact| match &node((f.scene, f.node)).kind {
+                    Kind::Drawing(_) if !f.drawn.is_empty() => f.drawn.iter().map(|r| r.intersect(full)).filter(|r| area(*r) > 0.0).reduce(|a, b| a.union(b)).map_or(0.0, area),
+                    _ => area(f.rect),
+                };
+                let big = |f: &&Fact| f.scene == i && f.opacity > 0.5 && match &node((f.scene, f.node)).kind { Kind::Drawing(d) => !d.photo, Kind::Lottie(_) | Kind::Clip(_) => true, _ => false } && !node((f.scene, f.node)).quiet && wide(f) > w * h * 0.1;
+                let Some(f) = m.facts.iter().filter(big).max_by(|a, b| wide(a).total_cmp(&wide(b))) else {
                     *still = None;
                     continue;
                 };
@@ -745,6 +826,40 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     }
     let (inside, cuts) = cropped(film, held);
     out.extend(cuts);
+    let brief = |id: Id, piece: usize| lettered.get(&(id, piece)).is_none_or(|w| w.to - w.from < step * 1.5);
+    let mut redrawn: BTreeMap<(Id, Id, String), Vec<(Seen, (Id, usize, Id, usize))>> = BTreeMap::new();
+    for ((a, i, b, j), s) in crossed.iter().filter(|((a, i, b, j), s)| s.frames < 2 && (brief(*a, *i) || brief(*b, *j))) {
+        for word in [said(*a, *i), said(*b, *j)] {
+            redrawn.entry((*a, *b, word)).or_default().push((Seen { from: s.from, to: s.to, frames: 1, size: 0.0 }, (*a, *i, *b, *j)));
+        }
+    }
+    let mut redrawn: Vec<Vec<(Seen, (Id, usize, Id, usize))>> = redrawn.into_values().flat_map(|mut l| {
+        l.sort_by(|a, b| a.0.from.total_cmp(&b.0.from));
+        let mut runs: Vec<Vec<(Seen, (Id, usize, Id, usize))>> = vec![];
+        for x in l {
+            match runs.last_mut() {
+                Some(r) if x.0.from - r[r.len() - 1].0.from < 0.3 => r.push(x),
+                _ => runs.push(vec![x]),
+            }
+        }
+        runs
+    }).collect();
+    redrawn.sort_by_key(|l| std::cmp::Reverse(l.len()));
+    let mut told: std::collections::BTreeSet<(Id, usize, Id, usize)> = Default::default();
+    for list in redrawn {
+        let list: Vec<_> = list.into_iter().filter(|x| !told.contains(&x.1)).collect();
+        let hidden = letters.iter().filter(|s| s.lost > 0.3 && list.iter().any(|(_, (a, i, b, j))| s.word == (a.0, a.1, Some(*i)) || s.word == (b.0, b.1, Some(*j)))).count();
+        if hidden > 0 {
+            continue;
+        }
+        let mut times: Vec<f64> = list.iter().map(|x| x.0.from).collect();
+        times.dedup();
+        if times.len() < 2 {
+            continue;
+        }
+        told.extend(list.iter().map(|x| x.1));
+        crossed.insert(list[list.len() / 2].1, Seen { from: times[0], to: times[times.len() - 1] + step, frames: times.len(), size: 0.0 });
+    }
     for ((a, i, b, j), s) in &crossed {
         let (one, two, long) = (said(*a, *i), said(*b, *j), s.frames as f64 * step);
         let letters = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).count();
@@ -786,7 +901,20 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
         }
     }
+    let mut covers = crate::over::find(film, &letters);
+    covers.retain(|c| !hits.iter().any(|((kind, a, _), s)| *kind == 4 && s.to - s.from >= 0.21 && *a == (c.word.0, c.word.1) && s.from < c.time.1 && s.to > c.time.0));
+    out.extend(covers.iter().map(|c| Problem { error: c.error, code: "covered", text: c.text.clone(), place: c.place.clone(), time: Some(c.time) }));
+    for (id, runs) in &pressed {
+        let Some(r) = runs.iter().max_by(|a, b| (a.to - a.from).total_cmp(&(b.to - b.from))).filter(|r| r.to - r.from >= 0.5) else { continue };
+        let (times, how) = crate::draw::pressed((r.wide, r.high)).unwrap_or((1.0, "narrower"));
+        let cure = if how == "narrower" { "Put fewer words in the line, break it into more lines, or make it less tall" } else { "Make it taller, or less wide" };
+        let text = format!("the letters of \"{}\" are pressed {times:.0} times {how} than their font: about {:.0} px wide and {:.0} px tall, for {:.1} s. Nobody can read them. {cure}", r.said, r.wide * 0.6, r.high * 0.73, r.to - r.from);
+        out.push(Problem { error: false, code: "squeezed", text, place: film.scenes[id.0].id.clone(), time: Some((r.from, r.to)) });
+    }
     for ((kind, a, b), s) in &hits {
+        if *kind == 6 && covers.iter().any(|c| c.words.contains(&(a.0, a.1, None))) {
+            continue;
+        }
         let place = film.scenes[a.0].id.clone();
         let time = Some((s.from, s.to));
         let brief = s.to - s.from < 0.27;
@@ -803,7 +931,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             7 | 8 | 9 if s.to - s.from < 0.4 => continue,
             10 if s.frames as f64 * step < 0.8 => continue,
             10 => (false, "off-screen", format!("{} is cut by the edge of the film for {:.1} s while the camera moves. Give it depth=\"0\" so it stays on the screen, or keep it inside what the camera shows", name(*a), s.frames as f64 * step)),
-            9 => (true, "off-screen", format!("the camera follows {} but the edge of the film cuts it off by {:.0} px, because it is too close to the edge of the scene. Move it and its path further in, or use a smaller zoom", name(*a), s.size)),
+            9 => (true, "off-screen", format!("the camera follows {} but the edge of the film cuts it off by up to {:.0} px, because it is too close to the edge of the scene. Move it and its path further in, or use a smaller zoom", name(*a), s.size)),
             7 => (true, "spills", format!("{} sticks out of the panel {} behind it by {:.0} px. Put the text inside the panel and centre it with flex, or make the panel bigger", name(*a), name(*b), s.size)),
             8 => (false, "crowded", format!("{} and {} almost touch. Leave at least half a line between them", name(*a), name(*b))),
             6 if s.frames as f64 * step < 0.6 => continue,
@@ -817,6 +945,17 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     let music = |c: &&crate::sound::Cue| !c.speech && (c.repeat || c.end - c.start > 4.0) && matches!(c.source, crate::sound::Source::File(..));
     if let Some(c) = film.cues.iter().filter(music).max_by(|a, b| a.end.total_cmp(&b.end)).filter(|c| c.end < film.dur - 1.0) {
         out.push(Problem { error: false, code: "music-short", text: format!("the music ends at {:.1} s and the film goes on to {:.1} s: {:.1} s without it. Add loop, take a skip that is {:.1} s smaller, or choose a longer piece", c.end, film.dur, film.dur - c.end, film.dur - c.end), place: film.scenes.iter().rfind(|s| s.start <= c.end).map_or(String::new(), |s| s.id.clone()), time: Some((c.end, film.dur)) });
+    }
+    for s in &film.scenes {
+        for (n, c) in s.nodes.iter().filter_map(|n| if let Kind::Clip(c) = &n.kind { Some((n, c)) } else { None }) {
+            let Some(shot) = c.shot.as_ref().filter(|x| x.volume.is_none() && x.sounds()) else { continue };
+            if film.cues.iter().any(|q| matches!(&q.source, crate::sound::Source::File(p, _) if *p == shot.file)) {
+                continue;
+            }
+            let hear = if c.speed == 1.0 { "To hear it add volume=\"1\"".to_string() } else { format!("Its sound can't play at speed {}: to hear it take out speed and add volume=\"1\"", c.speed) };
+            let text = format!("{}: \"{}\" has sound (loudest {:.0} dB in the part you use), and the film plays it silent. {hear}. If silence is meant, volume=\"0\" says so", n.label, shot.name, shot.loud.unwrap_or(0.0));
+            out.push(Problem { error: false, code: "silent-video", text, place: s.id.clone(), time: Some((s.start + shot.shown.0.max(c.start), s.start + shot.shown.1)) });
+        }
     }
     for (id, (from, to, size, _, _)) in &shown {
         let place = film.scenes[id.0].id.clone();
@@ -862,7 +1001,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                     let text = format!("{} is visible before its \"{}\" animation starts, then jumps. Add \"both\" to the animation", n.label, a.name);
                     out.push(Problem { error: true, code: "flash", text, place: s.id.clone(), time: Some((s.start, s.start + a.delay)) });
                 }
-                if a.delay >= s.dur {
+                if a.delay >= s.dur && a.name != "pf-out" {
                     let text = format!("{}: \"{}\" starts at {:.1} s but the scene ends at {:.1} s", n.label, a.name, a.delay, s.dur);
                     out.push(Problem { error: true, code: "never-plays", text, place: s.id.clone(), time: None });
                 }
@@ -894,6 +1033,9 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             let sum: f64 = parts(f).iter().map(|r| area(r.intersect(full))).filter(|a| *a < w * h * 0.8).sum();
             let props = f.props.iter().map(|p| area(p.2)).filter(|a| *a < w * h * 0.8).fold(0.0, f64::max);
             if f.ink.is_empty() { picture += sum.max(props) } else { words += sum }
+        }
+        if filmed(&m) {
+            picture = w * h;
         }
         let place = film.scenes[0].id.clone();
         let text = match (words > w * h * 0.004, picture > w * h * 0.02) {
@@ -984,6 +1126,25 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     });
     let (hard, reads) = contrast(film, &shown, &inked);
     out.extend(hard);
+    let poor = |r: &[Read]| r.iter().filter(|r| r.piece.is_none() && r.ratio < r.need - 0.05).map(|r| r.id).collect::<Vec<_>>();
+    let mut bad = poor(&reads);
+    let mut seen: BTreeMap<u64, Vec<Fact>> = BTreeMap::new();
+    for share in [7, 1] {
+        let other: BTreeMap<Id, _> = shown.iter().filter_map(|(id, s)| {
+            let r = rests.get(id).filter(|r| r[r.len() - 1] - r[0] > 1.2 && !bad.contains(id))?;
+            let t = r[r.len() * share / 8];
+            [t, s.3].iter().for_each(|t| {
+                seen.entry((t * 1000.0) as u64).or_insert_with(|| shot(film, *t).facts);
+            });
+            let behind = |t: f64| ground(film, *id, &seen[&((t * 1000.0) as u64)]);
+            (behind(t) != behind(s.3)).then_some((*id, (s.0, s.1, s.2, t, s.4)))
+        }).collect();
+        if !other.is_empty() {
+            let (more, read) = contrast(film, &other, &[]);
+            bad.extend(poor(&read));
+            out.extend(more.into_iter().map(|p| Problem { error: false, ..p }));
+        }
+    }
     for pair in film.scenes.windows(2) {
         let (a, b) = (&pair[0], &pair[1]);
         let ground = |s: &crate::film::Scene| s.nodes.first().map(|n| n.style.fills.clone()).unwrap_or_default();
@@ -992,7 +1153,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             out.push(Problem { error: false, code: "hard-cut", text: format!("scene \"{}\" jumps in on a new background with a plain cut. Let it come out of the picture: enter=\"open #thing 0.6s\" (a circle grows from it), or wipe, push or zoom", b.id), place: b.id.clone(), time: Some((b.start, b.start)) });
         }
     }
-    Whole { list: out, moments: if keep { all.every() } else { vec![] }, reads }
+    Whole { list: out, moments: if keep { all.every() } else { vec![] }, reads, covers, unread: crate::over::unread(film, &letters) }
 }
 
 fn centred(film: &Film, all: &Moments) -> Vec<Problem> {
@@ -1022,6 +1183,15 @@ fn centred(film: &Film, all: &Moments) -> Vec<Problem> {
         }
     }
     out
+}
+
+fn ground(film: &Film, id: Id, facts: &[Fact]) -> Vec<(usize, u64, [i64; 4])> {
+    let Some(own) = facts.iter().find(|f| (f.scene, f.node) == id) else { return vec![] };
+    let ink = own.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(own.rect);
+    let tint = |f: &Fact| std::array::from_fn(|k| (f.color.components[k] * 16.0).round() as i64);
+    let under = facts.iter().filter(|f| f.order < own.order && f.opacity > 0.05 && area(f.rect.intersect(ink)) > area(ink) * 0.2);
+    let flat = |f: &Fact| if matches!(film.scenes[f.scene].nodes[f.node].kind, Kind::Box) { f.look } else { 0 };
+    std::iter::once((0, 0, tint(own))).chain(under.map(|f| (f.node + 1, flat(f), [(f.opacity * 8.0).round() as i64, f.scene as i64, 0, 0]))).collect()
 }
 
 fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inked: &[(Id, usize, f64)]) -> (Vec<Problem>, Vec<Read>) {

@@ -25,28 +25,33 @@ const ALWAYS: [&str; 5] = ["id", "class", "style", "at", "title"];
 const PAGE: [&str; 18] = ["until", "sound", "depth", "decorative", "join", "path", "time", "ease", "arc", "turn", "loop", "motion", "split", "stagger", "volume", "enter", "hidden", "lang"];
 const AIR: [Row; 8] = [("sun", Live), ("sunlight", Colour), ("sky", Colour), ("ground", Colour), ("background", Colour), ("haze", Live), ("spot", Live), ("stars", Live)];
 const WORLD: [Row; 12] = [("wet", Plain), ("focus", Free), ("drift", Number), ("clear", Free), ("light", Free), ("camera", Live), ("look", Live), ("fov", Live), ("orbit", Plain), ("shadows", Off), ("aa", Plain), ("gravity", Plain)];
-const PLACED: [Row; 7] = [("avoid", Free), ("pos", Live), ("turn", Live), ("scale", Live), ("opacity", Live), ("from", Time), ("to", Time)];
+const PLACED: [Row; 8] = [("join", Free), ("avoid", Free), ("pos", Live), ("turn", Live), ("scale", Live), ("opacity", Live), ("from", Time), ("to", Time)];
 const LOOKS: [Row; 17] = [("color", Mixed), ("glass", Free), ("shine", Plain), ("metal", Plain), ("texture", Free), ("surface", Free), ("grain", Plain), ("snow", Plain), ("glow", Flag), ("light", Off), ("shadow", Off), ("flat", Flag), ("soft", Free), ("sway", Live), ("oneside", Flag), ("mirror", Flag), ("wet", Plain)];
-const BODY: [Row; 12] = [("soft", Free), ("tips", Free), ("made", Free), ("falls", Moment), ("lands", Moment), ("push", Free), ("hang", Free), ("solid", Off), ("bounce", Plain), ("mass", Plain), ("grip", Plain), ("sound", Free)];
+const BODY: [Row; 15] = [("volume", Plain), ("moves", Free), ("goal", Free), ("soft", Free), ("tips", Free), ("made", Free), ("falls", Moment), ("lands", Moment), ("push", Free), ("hang", Free), ("solid", Off), ("bounce", Plain), ("mass", Plain), ("grip", Plain), ("sound", Free)];
 const GROUP: [Row; 3] = [("float", Flag), ("shadow", Off), ("scenery", Flag)];
 const LIGHT: [Row; 8] = [("pos", Live), ("color", Colour), ("power", Live), ("reach", Live), ("to", Live), ("cone", Live), ("beam", Live), ("from", Time)];
-const MODEL: [Row; 3] = [("src", Free), ("play", Free), ("speed", Live)];
-const TEXT: [Row; 7] = [("split", Free), ("stagger", Plain), ("size", Plain), ("depth", Plain), ("edge", Colour), ("font", Free), ("weight", Number)];
+const MODEL: [Row; 4] = [("src", Free), ("fit", Free), ("play", Free), ("speed", Live)];
+const TEXT: [Row; 9] = [("round", Plain), ("split", Free), ("stagger", Plain), ("size", Plain), ("fit", Plain), ("depth", Plain), ("edge", Colour), ("font", Free), ("weight", Number)];
 const FLAME: [Row; 2] = [("size", Plain), ("power", Live)];
-const PARTICLES: [Row; 8] = [("rate", Plain), ("life", Plain), ("speed", Three), ("spread", Plain), ("size", Plain), ("grow", Plain), ("gravity", Plain), ("seed", Plain)];
+const PARTICLES: [Row; 8] = [("rate", Live), ("life", Plain), ("speed", Three), ("spread", Live), ("size", Live), ("grow", Plain), ("gravity", Plain), ("seed", Plain)];
 const SHOT: [Row; 13] = [("drift", Number), ("on", Free), ("move", Free), ("by", Plain), ("over", Plain), ("at", Plain), ("time", Plain), ("angle", Live), ("height", Live), ("clear", Free), ("fill", Plain), ("push", Plain), ("still", Flag)];
 const MOOD: [Row; 3] = [("at", Plain), ("over", Plain), ("light", Free)];
+const MORPH: [Row; 4] = [("on", Free), ("to", Free), ("at", Plain), ("over", Plain)];
+const COAT: [Row; 12] = [("on", Free), ("color", Colour), ("surface", Free), ("metal", Plain), ("shine", Plain), ("glow", Flag), ("at", Plain), ("over", Plain), ("way", Free), ("point", Free), ("edge", Colour), ("ragged", Plain)];
 const SKIN: [Row; 2] = [("width", Whole), ("height", Whole)];
-pub const THING: [&str; 23] = ["soft", "tips", "made", "avoid", "name", "id", "colors", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound"];
+pub const THING: [&str; 27] = ["volume", "join", "moves", "goal", "soft", "tips", "made", "avoid", "name", "id", "colors", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound"];
 const READY: [Row; 3] = [("name", Free), ("colors", Free), ("float", Flag)];
-const MESH: [Row; 2] = [("shape", Free), ("size", Size)];
-const SHAPED: [(Row, &str); 34] = [
-    (("round", Plain), "box sweep"),
-    (("tube", Number), "torus pipe"),
+const MESH: [Row; 3] = [("shape", Free), ("size", Size), ("night", Flag)];
+const MOVES: [Row; 2] = [("name", Free), ("values", Free)];
+const SHAPED: [(Row, &str); 36] = [
+    (("round", Plain), "box cut sweep"),
+    (("tube", Number), "torus pipe rope chain"),
     (("arc", Plain), "torus"),
-    (("detail", Whole), "sphere cylinder cone capsule torus lathe pipe mountain"),
+    (("inner", Plain), "disc"),
+    (("air", Plain), "sphere"),
+    (("detail", Whole), "sphere cylinder cone capsule torus disc lathe pipe mountain"),
     (("profile", Free), "lathe"),
-    (("path", Free), "pipe"),
+    (("path", Free), "pipe rope chain"),
     (("sharp", Flag), "pipe"),
     (("bend", Live), "leaf"),
     (("d", Free), "cut pressed"),
@@ -132,15 +137,18 @@ fn rows(tag: &str) -> Vec<Row> {
     let looks = |skip: &[&str]| LOOKS.iter().filter(|r| !skip.contains(&r.0)).copied().collect::<Vec<Row>>();
     match tag {
         "world" => [&WORLD[..], &AIR[..]].concat(),
+        "moves" => MOVES.to_vec(),
         "mood" => [&MOOD[..], &AIR[..]].concat(),
         "group" => [&PLACED[..], &GROUP[..], &BODY[..]].concat(),
         "thing" => [&READY[..], &PLACED[..], &BODY[..]].concat(),
         "light" => LIGHT.to_vec(),
         "shot" => SHOT.to_vec(),
+        "morph" => MORPH.to_vec(),
+        "coat" => COAT.to_vec(),
         "skin" => SKIN.to_vec(),
         "mesh" => [&MESH[..], &PLACED[..], &looks(&["soft"])[..], &BODY[..]].concat(),
-        "model" => [&MODEL[..], &PLACED[..], &looks(&["light", "soft"])[..], &BODY[..]].concat(),
-        "text" => [&TEXT[..], &PLACED[..], &looks(&["light", "soft"])[..], &BODY[..]].concat(),
+        "model" => [&MODEL[..], &PLACED[..], &looks(&["soft"])[..], &BODY[..]].concat(),
+        "text" => [&TEXT[..], &PLACED[..], &looks(&["soft"])[..], &BODY[..]].concat(),
         "flame" => [&FLAME[..], &PLACED[..], &looks(&["shine", "metal", "shadow"])[..]].concat(),
         "particles" => [&PARTICLES[..], &PLACED.iter().filter(|r| r.0 != "turn").copied().collect::<Vec<Row>>()[..], &looks(&["light", "shadow", "flat", "sway"])[..]].concat(),
         _ => vec![],
@@ -202,8 +210,7 @@ fn wrong(tag: &str, name: &str, want: Want, v: &str) -> Option<String> {
         Plain | Number | Whole if live => Some(format!("{name}=\"{v}\": {name} takes a plain number, not a formula{}", instead(tag, name))),
         Number if !number(v) => Some(format!("{name}=\"{v}\" is not a number")),
         Whole if v.trim().trim_end_matches("px").parse::<u32>().is_err() => Some(format!("{name}=\"{v}\" is not a whole number, like {name}=\"{}\"", if name == "detail" { "48" } else { "1024" })),
-        Three if live => Some(format!("{name}=\"{v}\": {name} takes three plain numbers, not a formula")),
-        Three if words(v).len() != 3 || !words(v).iter().all(|w| number(w)) => Some(format!("{name}=\"{v}\" is where the particles fly, three plain numbers in units a second, like speed=\"0 1.5 0\"")),
+        Three if words(v).len() != 3 || !words(v).iter().all(|w| w.starts_with('{') || number(w)) => Some(format!("{name}=\"{v}\" is where the particles fly, three numbers in units a second, like speed=\"0 1.5 0\"")),
         Size => words(v).iter().find(|w| !w.starts_with('{') && !number(w)).map(|w| format!("size=\"{v}\": \"{w}\" is not a number or a {{formula}}")),
         Time if live => Some(format!("{name}=\"{v}\": {name} takes a plain time, like {name}=\"2s\". To show it by a formula use opacity=\"{{t > 2 ? 1 : 0}}\"")),
         Moment if live => Some(format!("{name}=\"{v}\": {name} takes a plain time, like {name}=\"1.8s\"")),
@@ -221,7 +228,7 @@ fn instead(tag: &str, name: &str) -> &'static str {
     match (tag, name) {
         ("world" | "mood", _) => ". For light that changes use <mood at=\"3s\" over=\"2s\" light=\"golden\"/>, or give a <mood> only this attribute",
         ("light", "color") => ". To change it, let the power of one <light> fall while another rises",
-        ("text" | "flame" | "particles", "size") => ". To grow or shrink it use scale=\"{…}\"",
+        ("text" | "flame", "size") => ". To grow or shrink it use scale=\"{…}\"",
         (_, "tube" | "round" | "depth") => ". To grow or shrink the object use scale=\"{…}\"",
         ("shot", "push" | "fill") => ". For a move of the camera use push=\"1.2\", or angle and height, which take formulas",
         _ => "",
@@ -273,7 +280,12 @@ fn look(tag: &str, place: &str, attrs: &[(&str, &str)], out: &mut Vec<Said>) {
         say(true, unknown(place, name, &known));
     }
     match tag {
-        "world" => {}
+        "world" => {
+            let bare = own("background").map_or(own("light").is_none(), |v| ["none", "transparent", ""].contains(&v.trim()));
+            if bare && own("stars").is_some_and(|v| v.trim() != "0") {
+                say(false, "stars does nothing without a background: they are drawn on its colour. Give background=\"#05060c\" for stars all around, or background=\"sky #0d1630 #2b3a66\" for a night sky over the ground".to_string());
+            }
+        }
         "light" => {
             if let Some(v) = own("to").filter(|v| words(v).len() != 3) {
                 say(true, format!("to=\"{v}\": on a <light>, to is the point it shines at, three numbers like to=\"0 0 0\". To switch it off after a time use power=\"{{t < 2 ? 1 : 0}}\""));
@@ -285,7 +297,7 @@ fn look(tag: &str, place: &str, attrs: &[(&str, &str)], out: &mut Vec<Said>) {
                     say(false, format!("{k} does nothing without a surface, like surface=\"stone\""));
                 }
             }
-            if tag == "mesh" && own("light").is_some() && own("glow").is_none() {
+            if matches!(tag, "mesh" | "model" | "text") && own("light").is_some() && own("glow").is_none() {
                 say(false, "light does nothing without glow".to_string());
             }
             if let Some(k) = ["length", "shore"].iter().find(|k| shape == "plane" && own(k).is_some() && own("surface") != Some("water")) {

@@ -186,8 +186,16 @@ impl Object {
     }
 
     pub fn tag(&self) -> String {
+        self.sized(self.long())
+    }
+
+    pub fn whole(&self) -> bool {
+        self.clips.is_empty()
+    }
+
+    pub fn sized(&self, long: f32) -> String {
         let clip = self.rest();
-        format!("<thing name=\"{}\" pos=\"0 0 0\" scale=\"{}\"{}/>", self.name, number(self.long()), clip.map_or(String::new(), |c| format!(" play=\"{}\"", short(c))))
+        format!("<thing name=\"{}\" pos=\"0 0 0\" scale=\"{}\"{}/>", self.name, number(long), clip.map_or(String::new(), |c| format!(" play=\"{}\"", short(c))))
     }
 
     fn about(&self) -> String {
@@ -321,19 +329,29 @@ fn picks(brief: &str) -> Vec<(String, &'static Object)> {
     out
 }
 
-pub fn named(brief: &str) -> Vec<String> {
+pub fn named(brief: &str, film: &str) -> Vec<String> {
+    let place = film.split("<set name=\"").nth(1).and_then(|r| r.split('"').next()).and_then(|n| crate::sets::all().into_iter().find(|s| s.name == n));
+    let built = |w: &str| place.as_ref().is_some_and(|s| s.place.contains(&w) || s.holds(w));
     picks(brief)
         .into_iter()
-        .map(|(w, o)| match o.here() {
-            true => format!("\"{w}\" is not built in; a real one by NVIDIA is on this computer: {}", o.tag()),
-            false => format!("\"{w}\" is not built in. There is a real one by NVIDIA: `postyframes fetch object {}`, then {} in place of what stands for it now", o.name, o.tag()),
+        .filter(|(w, o)| !film.contains(&format!("name=\"{}\"", o.name)) && (film.contains(&format!("id=\"{}\"", w.replace(' ', "-"))) || !built(&w.replace(' ', "-"))))
+        .map(|(w, o)| {
+            let id = w.replace(' ', "-");
+            let now = if film.contains(&format!("id=\"{id}\"")) { format!("in place of #{id}") } else { "set where it belongs: the draft leaves it out".to_string() };
+            match o.here() {
+                true => format!("\"{w}\" is not built in. A real one by NVIDIA is on this computer: {} {now}", o.tag()),
+                false => format!("\"{w}\" is not built in. There is a real one by NVIDIA: `postyframes fetch object {}`, then {} {now}", o.name, o.tag()),
+            }
         })
         .collect()
 }
 
-pub fn offer(word: &str) -> String {
-    let best = picks(&word.replace('-', " ")).into_iter().next();
-    best.map_or(String::new(), |(_, o)| format!(" A real one by NVIDIA can be fetched: `postyframes fetch object {}`, then {} in its place.", o.name, o.tag()))
+pub fn closer(word: &str) -> Option<&'static Object> {
+    picks(&word.replace('-', " ")).into_iter().next().map(|p| p.1)
+}
+
+pub fn ready(word: &str) -> Option<&'static Object> {
+    closer(word).filter(|o| o.here())
 }
 
 pub fn counts() -> String {
@@ -490,9 +508,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pf-measure-{}-{:?}", std::process::id(), std::thread::current().id()));
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         fs::write(dir.join("x.glb"), &made.glb).map_err(|e| e.to_string())?;
-        let loaded = crate::model::load(&dir, "x.glb", None);
+        let loaded = crate::model::load(&dir, "x.glb", None, false);
         let _ = fs::remove_dir_all(&dir);
-        let (m, _) = loaded?;
+        let (m, ..) = loaded?;
         let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
         if lo.iter().chain(&hi).any(|v| !v.is_finite()) {
             return Err("its size is not a number".into());

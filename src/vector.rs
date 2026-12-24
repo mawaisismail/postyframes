@@ -29,6 +29,8 @@ pub struct Group {
     pub on: Option<(f64, f64)>,
     pub twin: Option<usize>,
     pub looks: Vec<(f64, Style)>,
+    pub mist: Option<crate::mist::Mist>,
+    pub join: Option<String>,
 }
 
 impl Group {
@@ -46,6 +48,7 @@ pub enum Alive {
     Curve { x: Expr, y: Expr, from: f64, to: f64, steps: usize, close: bool, thick: Option<Expr> },
     Morph { shapes: Vec<BezPath>, start: f64, each: f64, hold: f64 },
     Text { still: BezPath, words: Option<Words>, at: Option<Live> },
+    Net { spun: std::sync::Arc<crate::rules::Spun>, back: Affine },
 }
 
 pub struct Words {
@@ -193,12 +196,19 @@ impl Drawing {
         self.lives.iter().filter(move |l| t >= l.0.0 - 1e-6 && t < l.0.1 - 1e-6).flat_map(|l| l.1.clone())
     }
 
-    pub fn place(&self, into: Rect, cover: bool) -> Affine {
-        if !(self.photo && cover) {
+    pub fn place(&self, into: Rect, s: &crate::style::Style) -> Affine {
+        if !self.photo {
             return fit(self.view, into);
         }
-        let k = (into.width() / self.view.width().max(0.01)).max(into.height() / self.view.height().max(0.01));
-        Affine::translate(into.center().to_vec2()) * Affine::scale(k) * Affine::translate(-self.view.center().to_vec2())
+        crate::style::seat(into, (self.view.width(), self.view.height()), s) * Affine::translate(-self.view.origin().to_vec2())
+    }
+
+    pub fn says(&self, piece: usize, t: f64) -> Option<String> {
+        let said = &self.pieces.get(piece)?.word.as_ref()?.0;
+        Some(match self.pieces[piece].live.as_deref() {
+            Some(Alive::Text { words: Some(w), .. }) => w.said(said, &crate::formula::Now { t, u: 0.0, slots: &self.slots(t) }),
+            _ => said.clone(),
+        })
     }
 
     pub fn slots(&self, t: f64) -> Vec<f64> {
@@ -209,6 +219,21 @@ impl Drawing {
         }
         out
     }
+}
+
+fn strung(p: &[[f32; 3]]) -> BezPath {
+    let at = |i: usize| Point::new(p[i][0] as f64, p[i][1] as f64);
+    let mut out = BezPath::new();
+    if p.is_empty() {
+        return out;
+    }
+    out.move_to(at(0));
+    let end = p.len() - 1;
+    for i in 0..end {
+        let (a, b, c, d) = (at(i.saturating_sub(1)), at(i), at(i + 1), at((i + 2).min(end)));
+        out.curve_to(b + (c - a) / 6.0, c - (d - b) / 6.0, c);
+    }
+    out
 }
 
 impl Alive {
@@ -232,6 +257,7 @@ impl Alive {
                 left.extend(right.into_iter().rev());
                 Ok(line(&left, true))
             }
+            Alive::Net { spun, back } => Ok(*back * strung(&spun.at(t))),
             Alive::Text { still, words, at } => {
                 let n = Now { t, u: 0.0, slots };
                 let path = words.as_ref().map_or_else(|| still.clone(), |w| w.path(said));
@@ -250,7 +276,7 @@ impl Alive {
     }
 }
 
-fn blend(a: &BezPath, b: &BezPath, p: f64) -> BezPath {
+pub fn blend(a: &BezPath, b: &BezPath, p: f64) -> BezPath {
     if p <= 0.0 {
         return a.clone();
     }

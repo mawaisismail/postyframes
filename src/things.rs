@@ -102,7 +102,7 @@ fn solid(name: &str, attrs: &str, bad: &mut Vec<(String, String)>) -> Result<Str
     } else {
         body = body.replace(" id=\"", " data-part=\"");
     }
-    let kept: String = ["id", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "made", "tips", "soft", "sound", "avoid"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((["float", "falls", "lands"].contains(k) && attrs.split_whitespace().any(|w| w == *k)).then(|| format!(" {k}")))).collect();
+    let kept: String = ["id", "join", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "moves", "goal", "solid", "bounce", "mass", "grip", "made", "tips", "soft", "sound", "avoid"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((["float", "falls", "lands"].contains(k) && attrs.split_whitespace().any(|w| w == *k)).then(|| format!(" {k}")))).collect();
     let body = crate::formula::repeat(&body, &crate::formula::Names::new(), &mut 200_000)?;
     let made = crate::stuff::of_thing(name).map_or(String::new(), |m| format!(" data-made=\"{m}\""));
     Ok(format!("<group{kept}{made}>{body}</group>"))
@@ -176,7 +176,10 @@ pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
         let name = value(attrs, "name").unwrap_or("");
         if out.matches("<world").count() > out.matches("</world").count() {
             match solid(name, attrs, bad) {
-                Ok(x) => out += &x,
+                Ok(x) => match value(attrs, "data-line").zip(x.find(' ').min(x.find('>'))) {
+                    Some((line, cut)) => out += &format!("{} data-line=\"{line}\" data-called=\"{name}\"{}", &x[..cut], &x[cut..]),
+                    None => out += &x,
+                },
                 Err(m) => bad.push(("<thing>".to_string(), m)),
             }
             rest = rest[end + 1..].trim_start_matches("</thing>");
@@ -184,7 +187,7 @@ pub fn expand(src: &str, bad: &mut Vec<(String, String)>) -> String {
         }
         let size = value(attrs, "size").and_then(|v| v.trim_end_matches("px").parse::<f64>().ok()).unwrap_or(300.0);
         let (x, y) = (value(attrs, "x").unwrap_or("0"), value(attrs, "y").unwrap_or("0"));
-        let kept: String = ["id", "class", "style", "at", "until", "opacity", "transform", "motion", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "made", "tips", "soft", "sound"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((["falls", "lands", "solid"].contains(k) && attrs.split_whitespace().any(|w| w == *k)).then(|| format!(" {k}")))).collect();
+        let kept: String = ["id", "join", "class", "style", "at", "until", "opacity", "transform", "motion", "falls", "lands", "push", "hang", "moves", "goal", "solid", "bounce", "mass", "grip", "made", "tips", "soft", "sound"].iter().filter_map(|k| value(attrs, k).map(|v| format!(" {k}=\"{v}\"")).or((["falls", "lands", "solid"].contains(k) && attrs.split_whitespace().any(|w| w == *k)).then(|| format!(" {k}")))).collect();
         match all().into_iter().find(|t| t.0 == name) {
             Some((_, _, body)) => out += &format!("<g data-thing=\"{name}\"{}{kept}><g transform=\"translate({x} {y}) scale({}) translate(-50 -50)\">{}</g></g>", crate::stuff::of_thing(name).map_or(String::new(), |m| format!(" data-made=\"{m}\"")), size / 100.0, coloured(&parted(body, value(attrs, "id")), value(attrs, "colors").unwrap_or(""))),
             None => {

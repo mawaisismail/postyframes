@@ -42,7 +42,7 @@ fn open(file: &str, at: f64) -> Result<RgbaImage, String> {
     if low.ends_with(".svg") {
         return Err("an SVG has names inside: put it into the film as <svg> and mark its parts by id, like on=\"#lid\"".into());
     }
-    let (map, _) = film::pixels(&data).ok_or(format!("{file} is not a PNG, JPEG or WebP picture"))?;
+    let (map, _) = film::pixels(&data).ok_or_else(|| film::unread(&data, file))?;
     let raw: Vec<u8> = map.data().iter().flat_map(|p| [p.r, p.g, p.b, 255]).collect();
     RgbaImage::from_raw(map.width() as u32, map.height() as u32, raw).ok_or("the picture could not be opened".into())
 }

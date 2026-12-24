@@ -1,3 +1,7 @@
+mod english;
+
+pub const ENGLISH: &str = "english";
+
 const LEAD: &[char] = &['(', '[', '{', '«', '»', '"', '“', '”', '„', '‘', '¿', '¡', '‚'];
 const TAIL: &[char] = &['.', ',', ';', ':', '!', '?', '…', ')', ']', '}', '»', '«', '"', '“', '”', '’'];
 const MONEY: [&str; 9] = ["R$", "US$", "€", "$", "£", "EUR", "USD", "GBP", "BRL"];
@@ -635,13 +639,14 @@ fn plain(text: &str) -> String {
 
 pub fn pieces(text: &str, lang: &str) -> Vec<(String, String)> {
     let tokens: Vec<&str> = text.split_whitespace().collect();
-    let Some(t) = tongue(lang) else {
+    let own = lang == ENGLISH;
+    let Some(t) = tongue(lang).or(own.then_some(&FR)) else {
         return tokens.iter().map(|w| (w.to_string(), w.to_string())).collect();
     };
     let mut out: Vec<(String, String)> = vec![];
     let mut i = 0;
     while i < tokens.len() {
-        let found = sign_at(&tokens, i, lang, t).or_else(|| number_at(&tokens, i, lang, t));
+        let found = if own { english::at(&tokens, i) } else { sign_at(&tokens, i, lang, t).or_else(|| number_at(&tokens, i, lang, t)) };
         let (used, said) = found.map_or((1, tokens[i].to_string()), |f| (f.used, format!("{}{}", f.said, f.tail)));
         let said = if matches!(tokens[i], "–" | "—" | "-") { ",".into() } else { plain(&said) };
         let written = tokens[i..(i + used).min(tokens.len())].join(" ");
@@ -778,6 +783,12 @@ pub fn doubt(text: &str, heard: &str, lang: &str) -> Option<Doubt> {
         }
         k = end.max(k + 1);
     }
+    if worst.is_none() {
+        let bare = |w: &[String]| w.iter().map(|w| w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>()).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+        let (wanted, got) = (bare(&a_words), bare(&b_words));
+        let twice = |w: &[String], k: usize| w.len() >= 2 * k && w[w.len() - k..] == w[w.len() - 2 * k..w.len() - k];
+        worst = (1..=4).find(|k| twice(&got, *k) && !twice(&wanted, *k)).map(|k| got[got.len() - k..].join(" ")).filter(|w| w.chars().count() > 3).map(|w| Doubt { missing: String::new(), letters: w.chars().count(), extra: w });
+    }
     worst
 }
 
@@ -794,6 +805,11 @@ mod tests {
         assert!(lost.missing.contains("böse Überraschung"), "{}", lost.missing);
         assert!(doubt(text, "keine schlange keine böse überaschung auf der rechnung bereit für die nechste fahrt", "de").is_none());
         assert!(doubt("Nur neunundvierzig Euro neunzig, ab neun Uhr dreißig", "Nur 49,90 € ab 9:30 Uhr.", "de").is_none());
+        assert_eq!(doubt("¿Listo para volver a rodar?", "¿Listo para volver a rodar? ¿A rodar?", "es").unwrap().extra, "a rodar");
+        for heard in ["only $49.90 a month from 9.30am.", "Only $49.90 a month, from 9:30 a.m.", "Only $49.90 a month from 9.30 AM"] {
+            assert!(doubt("Only $49.90 a month, from 9:30 am.", heard, ENGLISH).is_none(), "{heard}");
+        }
+        assert!(doubt("Bye bye, now now.", "Bye bye, now now.", "english").is_none());
         assert_eq!(doubt("Pas de file d'attente. Prêt à repartir ?", "Pas de file d'attente.", "fr").unwrap().missing, "Prêt à repartir");
     }
 
@@ -817,6 +833,11 @@ mod tests {
             ("nl", "Bespaar 15% op 1.250 bestellingen, 3e verdieping, 22 dagen", "Bespaar vijftien procent op duizend tweehonderdvijftig bestellingen, derde verdieping, tweeëntwintig dagen"),
             ("de", "Mehr auf harbour.com. Müller & Söhne, 9-17 Uhr", "Mehr auf harbour Punkt com. Müller und Söhne, neun bis siebzehn Uhr"),
             ("es", "1 millón de clientes, 2.000.000 clientes", "un millón de clientes, dos millones de clientes"),
+            (ENGLISH, "Only $49.90 a month, from 9:30 am on December 24, 2026.", "Only forty-nine dollars ninety a month, from nine thirty A M on December twenty-fourth, twenty twenty-six."),
+            (ENGLISH, "Save 15% on 1,250 orders, 24/7. Open 9-17, at 7:00.", "Save fifteen percent on one thousand two hundred and fifty orders, twenty-four seven. Open nine to seventeen, at seven o'clock."),
+            (ENGLISH, "The 3rd floor, 3.5 km, 2x faster, £0.99, €1, since 1985", "The third floor, three point five kilometres, two times faster, ninety-nine pence, one euro, since nineteen eighty-five"),
+            (ENGLISH, "$20/month at 5 pm. A 10-minute walk & 21 steps, $2.5M", "twenty dollars a month at five P M. A ten-minute walk and twenty-one steps, two point five million dollars"),
+            (ENGLISH, "I am 5. Is it 100? No. We ship 200 g, 101 dogs", "I am five. Is it one hundred? No. We ship two hundred grams, one hundred and one dogs"),
         ] {
             assert_eq!(spoken(text, lang), said);
         }

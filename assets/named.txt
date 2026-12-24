@@ -1,0 +1,62 @@
+# things: name | words | build, material, longest side m, wall or thickness m
+lid | cover hatch | plate wood 0.35 0.018
+board | shelf tray panel sign clipboard | plate wood 0.6 0.018
+table | desk counter worktop bench tabletop | table wood 1.3 0.028
+roof | canopy | floor tin 2.5 0.0008
+floor | deck stage flooring | floor wood 3 0.022
+wall | | floor concrete 3 0.15
+door | gate shutter | plate wood 1.9 0.03
+crate | cabinet cupboard wardrobe dresser barrel | box wood 0.5 0.012
+box | chest case parcel package | box cardboard 0.4 0.005
+drawer | | box wood 0.45 0.01
+gift | present | box cardboard 0.25 0.003
+suitcase | luggage backpack bag shopping-bag | bag leather 0.55 0.02
+chair | stool armchair deck-chair | frame wood 0.9 0.03
+bed | sofa couch | bag foam 1.9 0.2
+block | cube domino dominoes brick-toy | solid wood 0.06 0.03
+dice | die | solid plastic 0.016 0.016
+chess-pawn | chess-rook chess-bishop chess-queen chess-king chess-knight pawn chessman | solid wood 0.07 0.03
+stick | branch twig pole broom bat | bar wood 0.9 0.025
+pencil | pen paint-brush brush chopstick toothbrush | bar wood 0.18 0.007
+ruler | | bar plastic 0.3 0.003
+spoon | fork knife cutlery scissors | bar steel 0.19 0.003
+key | keys | bar brass 0.06 0.0025
+nail | screw bolt pin needle gear | bar steel 0.06 0.006
+hammer | wrench axe spanner tool | bar steel 0.3 0.022
+sword | knife dagger saber razor | bar steel 0.6 0.004
+chain | chains | links steel 0.4 0.006
+rod | pipe tube rail bar crowbar | bar steel 1.0 0.02
+coin | coins medal | plate brass 0.024 0.0019
+plate | dish saucer | plate ceramic 0.24 0.006
+cup | mug teacup pot-lid | shell ceramic 0.085 0.0045
+bowl | pet-bowl | shell ceramic 0.16 0.005
+vase | jug pot plant succulent jar-clay | shell ceramic 0.24 0.007
+bottle | jar flask pump-bottle dropper-bottle perfume | shell glass 0.24 0.004
+wineglass | goblet drinking-glass tumbler champagne | shell glass 0.075 0.0016
+window | pane windowpane mirror screen | plate glass 0.8 0.004
+marble-ball | marbles pearl | solid glass 0.016 0.016
+bell | gong trophy | shell brass 0.14 0.005
+can | soda-can tin-can bucket bin | shell tin 0.12 0.0006
+pan | frying-pan pan-lid kettle saucepan | shell iron 0.26 0.004
+anvil | dumbbell kettlebell weight safe | solid iron 0.3 0.12
+car | van truck bus scooter bicycle | box tin 3.5 0.001
+stone-block | boulder statue tombstone slab | solid stone 0.6 0.3
+pebble | cobblestone | solid stone 0.05 0.03
+phone | smartphone tablet credit-card card remote | plate plastic 0.15 0.008
+laptop | keyboard-body camera headphones game-controller turntable | box plastic 0.32 0.002
+clock | wristwatch radio loudspeaker blender washing-machine | box plastic 0.3 0.003
+pill-bottle | pills takeaway-cup spray-bottle lipstick toy lego | shell plastic 0.08 0.0015
+helmet | shield | shell plastic 0.28 0.004
+ball | basketball football beach-ball balloon | air-ball rubber 0.24 0.004
+tennis-ball | bouncy | air-ball rubber 0.066 0.004
+book | books magazine notebook album | bag paper 0.24 0.03
+letter | envelope page sheet-of-paper note | sheet paper 0.3 0.0001
+cardboard-box | | box cardboard 0.4 0.005
+apple | orange fruit potato pumpkin melon | solid flesh 0.09 0.09
+burger | croissant donut cupcake birthday-cake pizza | bag bread 0.12 0.05
+teddy-bear | doll puppet dog cat body person man woman robot-dog | bag foam 0.4 0.2
+shoe | sneaker boot boots slipper | bag rubber 0.3 0.05
+curtain | shirt jacket coat blanket flag sail tent dress scarf umbrella | sheet fabric 1.2 0.001
+robot | machine rocket robot-vacuum | box aluminium 0.9 0.002
+guitar | violin piano | box wood 1.0 0.003
+house | shop tower | box wood 6 0.05

@@ -164,7 +164,7 @@ pub fn parse(src: &str, first: usize, sheet: &mut Sheet) -> Result<(), (usize, S
         } else {
             let d = decls(body, body_line)?;
             for sel in split_top(head, ',') {
-                let selector = Selector::parse(&icons(&sel)).map_err(|_| (at, format!("the selector \"{sel}\" is not supported")))?;
+                let selector = Selector::parse(&icons(&sel)).map_err(|_| (at, format!("the selector \"{sel}\" is not supported{}", if sel.contains(":before") || sel.contains(":after") { ". Write what it draws as a <div> of its own" } else { "" })))?;
                 sheet.rules.push(Rule { selector, weight: if sel == "svg[data-icon]" { (0, 0, 0) } else { weight(&sel) }, decls: d.clone() });
             }
         }
@@ -191,12 +191,14 @@ svg[data-icon] { width: 1.2em; flex-shrink: 0 }
 captions { display: none }
 .pf-caps { position: absolute; left: 8vw; right: 8vw; bottom: 20vh; height: 0px; z-index: 50; --say: var(--accent, #ffd60a) }
 [data-shape='wide'] .pf-caps { bottom: 12vh }
+.pf-tall { left: var(--free-left); right: var(--free-right); bottom: var(--free-bottom) }
 .pf-cap { position: absolute; left: 0px; right: 0px; bottom: 0px; display: flex; justify-content: center; text-align: center }
 .pf-cap p { margin: 0px; font-size: 7fu; font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance }
 .pf-box p { background: rgba(12,12,16,0.88); color: #fff; padding: 0.35em 0.6em; border-radius: 0.4em }
 .pf-plain p { filter: drop-shadow(0px 0.04em 0.14em rgba(0,0,0,0.55)) }
 .pf-karaoke p { background: rgba(12,12,16,0.88); color: #85858f; padding: 0.35em 0.6em; border-radius: 0.4em; --say: #fff }
 .pf-word p { font-size: 15fu; line-height: 1; letter-spacing: -0.03em }
+.pf-tall .pf-word p { font-size: 13fu }
 @keyframes pf-in { from { opacity: 0 } to { opacity: 1 } }
 @keyframes pf-out { from { opacity: 1 } to { opacity: 0 } }
 @keyframes pf-say { to { color: var(--say) } }

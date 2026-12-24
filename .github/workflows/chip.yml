@@ -1,0 +1,123 @@
+name: chip
+on:
+  workflow_dispatch:
+  push:
+    branches: ["chip/**"]
+permissions:
+  contents: read
+jobs:
+  correct:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux, Vulkan, same pictures
+            os: ubuntu-latest
+            chip: vulkan software
+            says: Vulkan
+            wait: "300"
+          - name: Windows, Vulkan, same pictures
+            os: windows-latest
+            chip: vulkan software
+            says: Vulkan
+            wait: "300"
+          - name: Windows, DirectX 12 only when asked for, ends with a clear answer (not a proof that it works)
+            os: windows-latest
+            chip: dx12 software
+            says: DirectX 12
+            wait: ""
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      PF_CHIP: ${{ matrix.chip }}
+      PF_CHIP_WAIT: ${{ matrix.wait }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1-dev pkg-config
+      - if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - name: Size of the finished program without and with the shared chip version
+        timeout-minutes: 40
+        run: |
+          size() { ls -l target/release/postyframes* | awk '$NF ~ /postyframes(\.exe)?$/ { print $5 }'; }
+          cargo build --release --locked --bin postyframes --no-default-features
+          echo "without: $(size) bytes" | tee size.txt
+          cargo build --release --locked --bin postyframes
+          echo "with: $(size) bytes" | tee -a size.txt
+          { echo "Program size on ${{ matrix.os }}"; cat size.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Without a driver it starts, says so and draws with the processor
+        if: runner.os == 'Linux'
+        run: |
+          ldd target/release/postyframes | tee libs.txt
+          if grep -iE "vulkan|libGL|libEGL" libs.txt; then exit 1; fi
+          time target/release/postyframes chip | tee none.txt
+          grep "by the processor" none.txt
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y mesa-vulkan-drivers libvulkan1
+      - name: Mesa's software driver for Vulkan, fixed version and checksum
+        if: runner.os == 'Windows' && matrix.says == 'Vulkan'
+        timeout-minutes: 10
+        env:
+          MESA: 26.3.2
+          SUM: c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08
+        run: |
+          mkdir -p "$RUNNER_TEMP/mesa" && cd "$RUNNER_TEMP/mesa"
+          curl -fsSL -o mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/$MESA/mesa3d-$MESA-release-msvc.7z"
+          echo "$SUM  mesa.7z" | sha256sum -c -
+          7z x -y mesa.7z x64 > /dev/null
+          ls x64/vulkan_lvp.dll x64/lvp_icd.x86_64.json /c/Windows/System32/vulkan-1.dll
+          icd="$(cygpath -w "$PWD/x64/lvp_icd.x86_64.json")"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+          MSYS2_ARG_CONV_EXCL="*" reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$icd" /t REG_DWORD /d 0 /f
+      - name: The software driver is never chosen by itself
+        timeout-minutes: 5
+        env:
+          PF_CHIP: ""
+        run: |
+          target/release/postyframes chip | tee own.txt
+          grep "by the processor" own.txt
+      - name: DirectX 12 either draws the same pictures or says why not and the processor draws
+        if: matrix.says == 'DirectX 12'
+        timeout-minutes: 15
+        run: |
+          pf="$PWD/target/release/postyframes"
+          time "$pf" chip | tee chip.txt
+          if grep "The graphics chip stopped: " chip.txt; then
+            mkdir -p asked own
+            cp assets/chip.html asked/f.html
+            cp assets/chip.html own/f.html
+            (cd asked && time "$pf" render f.html -o f.mp4 | tee said.txt)
+            (cd own && PF_DRAW=processor "$pf" render f.html -o f.mp4)
+            grep "3D by the processor" asked/said.txt
+            grep "The graphics chip stopped: " asked/said.txt
+            cmp asked/f.mp4 own/f.mp4
+            echo "DirectX 12 did NOT draw here. It said so and the processor drew the film." | tee -a chip.txt
+          else
+            grep "DirectX 12" chip.txt
+            if grep -E "FAILED|not made" chip.txt; then exit 1; fi
+            test "$(grep -c "differ by more than 8" chip.txt)" = 5
+            awk '/differ by more than 8/ { for (i = 1; i < NF; i++) if ($i == "mean" && $(i + 1) + 0 > 0.1) bad = 1 } END { exit bad }' chip.txt
+          fi
+      - name: The software driver draws the same pictures
+        if: matrix.says == 'Vulkan'
+        timeout-minutes: 20
+        run: |
+          time target/release/postyframes chip | tee chip.txt
+          grep "${{ matrix.says }}" chip.txt
+          if grep -E "FAILED|not made" chip.txt; then exit 1; fi
+      - if: matrix.says == 'Vulkan'
+        timeout-minutes: 60
+        run: cargo test --release --locked --test cli -- chip both_ways skin alike glass mirror same_picture every_answer every_size hangs
+      - name: What this run proves
+        if: always()
+        shell: bash
+        run: |
+          [ -f chip.txt ] && { echo '```'; cat chip.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "Software driver only: this checks that the pictures are right. Not tested here: speed on real NVIDIA, AMD and Intel chips, faults of their drivers, laptops with two chips." >> "$GITHUB_STEP_SUMMARY"

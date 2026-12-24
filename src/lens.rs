@@ -101,8 +101,54 @@ fn show(v: f64) -> String {
     format!("{:.0}%", v * 100.0)
 }
 
+fn lost(film: &Film) -> Vec<Problem> {
+    let (w, h) = (film.w as f64, film.h as f64);
+    let mut out: Vec<Problem> = vec![];
+    for s in &film.scenes {
+        for n in &s.nodes {
+            let Kind::Clip(crate::clip::Clip { spots: Some(x), .. }) = &n.kind else { continue };
+            let held = x.world.get();
+            let Some(world) = held.as_ref().as_ref() else { continue };
+            for (i, (name, _)) in x.names.iter().enumerate() {
+                let Some(own) = world.own(i) else { continue };
+                let mut most = 0.0f64;
+                for b in x.at.iter().filter_map(|f| f.get(i)).filter(|b| b[2] > b[0]).map(|b| b.map(f64::from)) {
+                    most = most.max(((b[2] - b[0]) / w).max((b[3] - b[1]) / h));
+                }
+                let all = world.clouds(i, 0.0).concat();
+                let big = (0..3).map(|k| all.iter().fold((f64::MAX, f64::MIN), |r, p| (r.0.min(p[k]), r.1.max(p[k])))).map(|r| r.1 - r.0).fold(0.0, f64::max);
+                let step = (x.eye.len() / 12).max(1);
+                let inside = x.eye.iter().enumerate().step_by(step).any(|(k, e)| {
+                    let e = e.map(f64::from);
+                    let long = (e[3] * e[3] + e[4] * e[4] + e[5] * e[5]).sqrt().max(1e-9);
+                    let wide = (world.angle(k as f64 / film.fps as f64).to_radians() / 2.0).tan() * (w / h).max(h / w).hypot(1.0);
+                    world.clouds(i, k as f64 / film.fps as f64).iter().flatten().any(|p| {
+                        let d = [0, 1, 2].map(|a| p[a] - e[a]);
+                        let along = (0..3).map(|a| d[a] * e[a + 3]).sum::<f64>() / long;
+                        along > 0.0 && (d.iter().map(|v| v * v).sum::<f64>() - along * along).max(0.0).sqrt() < along * wide
+                    })
+                });
+                let what = if inside && most < 0.01 {
+                    format!("covers {:.1}% of the picture at most, so it can't be seen", most * 100.0)
+                } else if !inside && big > 100.0 {
+                    "is far too large for this camera: none of its corners is ever in the picture".to_string()
+                } else {
+                    continue;
+                };
+                if out.iter().any(|p| p.place == s.id && p.text.contains(&format!("{name} "))) {
+                    continue;
+                }
+                let k = 1.0 / own as f64;
+                let k = if k >= 100.0 { format!("{k:.0}") } else if k >= 0.01 { format!("{k:.3}") } else { format!("{k:.6}") };
+                out.push(Problem { error: true, code: "model-size", text: format!("{name} keeps the size of its file with fit=\"none\", {} units, and {what}. scale=\"{k}\" makes it 1 unit large; without fit it is that by itself", (own as f64 * 1000.0).round() / 1000.0), place: s.id.clone(), time: Some((s.start, s.start + s.dur)) });
+            }
+        }
+    }
+    out
+}
+
 pub fn problems(film: &Film) -> Vec<Problem> {
-    let mut out = vec![];
+    let mut out = lost(film);
     if film.dur <= 3.0 {
         return out;
     }

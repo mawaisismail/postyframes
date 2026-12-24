@@ -52,7 +52,6 @@ pub enum Op {
 }
 
 pub static TELL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub static TIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Clone, Debug)]
 pub struct Fact {
@@ -71,6 +70,7 @@ pub struct Fact {
     pub drawn: Vec<Rect>,
     pub props: Vec<(usize, Rect, Rect)>,
     pub words: Vec<(usize, Rect, f64, f64, [Point; 4])>,
+    pub letters: Vec<(f64, f64)>,
     pub parts: Vec<(usize, Rect, f64, f64)>,
     pub turn: f64,
     pub buried: Option<usize>,
@@ -92,6 +92,59 @@ pub struct Shot {
 
 fn glide(a: Rect, b: Rect, p: f64) -> Rect {
     Rect::new(a.x0 + (b.x0 - a.x0) * p, a.y0 + (b.y0 - a.y0) * p, a.x1 + (b.x1 - a.x1) * p, a.y1 + (b.y1 - a.y1) * p)
+}
+
+fn sides(m: Affine, size: f64) -> (f64, f64) {
+    let c = m.as_coeffs();
+    (c[0].hypot(c[1]) * size, c[2].hypot(c[3]) * size)
+}
+
+pub fn pressed(l: (f64, f64)) -> Option<(f64, &'static str)> {
+    let (small, large) = (l.0.min(l.1), l.0.max(l.1));
+    (large > small * 2.0).then(|| (large / small.max(0.01), if l.0 < l.1 { "narrower" } else { "flatter" }))
+}
+
+pub fn unreadable(l: (f64, f64), side: f64) -> bool {
+    pressed(l).is_some_and(|p| p.0 > 25.0 || l.0.min(l.1) < side * 0.012)
+}
+
+fn cells(s: &Scene, t: f64, (w, h): (f64, f64), ahead: f64) -> BezPath {
+    let u = ((t - s.start) / s.over.max(1e-6)).clamp(0.0, 1.0);
+    let r = s.frame.map_or(Rect::new(w * 0.45, h * 0.45, w * 0.55, h * 0.55), |f| f.0);
+    let side = (w.min(h) / 14.0).round().max(4.0);
+    let c = r.center();
+    let (nx, ny) = ((w / side).ceil() as i64 + 1, (h / side).ceil() as i64 + 1);
+    let (ox, oy) = ((c.x - side / 2.0).rem_euclid(side).round() - side, (c.y - side / 2.0).rem_euclid(side).round() - side);
+    let gap = |p: Point| (p.x - p.x.clamp(r.x0, r.x1)).hypot(p.y - p.y.clamp(r.y0, r.y1));
+    let far = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].iter().map(|q| gap(Point::new(q.0, q.1))).fold(1.0, f64::max);
+    let goes = far * 1.32 * (0.1 * u + 0.9 * u.powf(1.7)) + ahead * side;
+    let open = |x: i64, y: i64| {
+        let mut v = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77);
+        v = (v ^ (v >> 15)).wrapping_mul(0x2C1B_3C6D);
+        let rough = ((v >> 8) & 0xFFFF) as f64 / 65535.0;
+        let d = gap(Point::new(ox + (x as f64 + 0.5) * side, oy + (y as f64 + 0.5) * side));
+        d + (rough * 2.6 - 0.4) * side * (d / side).min(1.0) <= goes
+    };
+    let mut out = BezPath::new();
+    for y in 0..=ny {
+        let mut x = 0;
+        while x <= nx {
+            let from = x;
+            while x <= nx && open(x, y) {
+                x += 1;
+            }
+            if x > from {
+                out.extend(Rect::new(ox + from as f64 * side, oy + y as f64 * side, ox + x as f64 * side, oy + (y + 1) as f64 * side).to_path(0.1));
+            }
+            x += 1;
+        }
+    }
+    out
+}
+
+fn rushed(s: &Scene, t: f64, p: f64) -> Vec2 {
+    let u = ((t - s.start) / s.over.max(1e-6)).clamp(0.0, 1.0);
+    Vec2::new(s.rush.0, s.rush.1) * s.over * crate::carry::late(u) * (1.0 - p)
 }
 
 pub fn area(n: &Node, t: f64) -> Rect {
@@ -355,10 +408,10 @@ fn paint(f: &Fill, r: Rect) -> Paint {
             let from = r.center() - Vec2::new(dx, dy) * l / 2.0;
             Paint::Shade(Gradient::new_linear(from, from + Vec2::new(dx, dy) * *period).with_stops(list(s).as_slice()).with_extend(vello_cpu::peniko::Extend::Repeat), Affine::IDENTITY)
         }
-        Fill::Radial(circle, x, y, s) => {
+        Fill::Radial(circle, (x, y), size, s) => {
             let c = Point::new(r.x0 + x.of(r.width()), r.y0 + y.of(r.height()));
             let (w, h) = ((c.x - r.x0).abs().max((r.x1 - c.x).abs()), (c.y - r.y0).abs().max((r.y1 - c.y).abs()));
-            let (rx, ry) = if *circle { (w.hypot(h), w.hypot(h)) } else { (w * 2f64.sqrt(), h * 2f64.sqrt()) };
+            let (rx, ry) = if let Some((a, b)) = size { (a.of(r.width()).max(0.01), b.of(r.height()).max(0.01)) } else if *circle { (w.hypot(h), w.hypot(h)) } else { (w * 2f64.sqrt(), h * 2f64.sqrt()) };
             let squash = Affine::translate(c.to_vec2()) * Affine::scale_non_uniform(1.0, (ry / rx.max(0.01)).max(0.001)) * Affine::translate(-c.to_vec2());
             Paint::Shade(Gradient::new_radial(c, rx.max(0.01) as f32).with_stops(list(s).as_slice()), squash)
         }
@@ -639,7 +692,10 @@ impl Walk<'_> {
         };
         let whole = self.cuts == 0 && tilt.is_none() && now.cut.is_none() && !now.held && o * seen > 0.98;
         let solid = s.fills.iter().any(|f| matches!(f, Fill::Solid(c) if c.components[3] > 0.9) || matches!(f, Fill::Linear(_, s) if s.iter().all(|x| x.1.components[3] > 0.9)));
-        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(own), |h| h.intersect(m.transform_rect_bbox(own))), ink: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], props: vec![], words: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, ops: (from, from, from), base: vec![], solid: solid && !s.clip_text || matches!(&n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.spots.is_none()), scale });
+        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(own), |h| h.intersect(m.transform_rect_bbox(own))), ink: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], props: vec![], words: vec![], letters: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, ops: (from, from, from), base: vec![], solid: solid && !s.clip_text || matches!(&n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.spots.is_none()), scale });
+        if let Kind::Text(x) = &n.kind {
+            self.shot.facts[order].letters = vec![sides(m, x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max))];
+        }
         let mut shown = self.shot.facts[order].rect.intersect(self.view);
         if let Some(p) = &now.cut {
             shown = shown.intersect(m.transform_rect_bbox(p.bounding_box()));
@@ -674,7 +730,7 @@ impl Walk<'_> {
         match &n.kind {
             Kind::Box => {}
             Kind::Drawing(d) => {
-                let inner = d.place(own, s.cover);
+                let inner = d.place(own, s);
                 let place = m * inner;
                 let mut view = self.view;
                 if d.photo {
@@ -687,6 +743,7 @@ impl Walk<'_> {
                 let said = Now { t: self.held, u: 0.0, slots: &held };
                 let now_at = Now { t: self.t, u: 0.0, slots: &slots };
                 let mut poses: std::collections::HashMap<usize, (Pose, Affine, f64)> = Default::default();
+                let (mut open, mut wraps): (&[usize], usize) = (&[], 0);
                 for i in d.now(self.t) {
                     let x = &d.pieces[i];
                     if x.groups.iter().any(|g| !d.groups[*g].here(self.t)) {
@@ -702,6 +759,24 @@ impl Walk<'_> {
                             (pose(g.look(self.t), &g.moves, self.t, g.area), at, seen)
                         });
                     }
+                    let around = &x.groups[..x.groups.iter().rposition(|g| d.groups[*g].mist.is_some()).map_or(0, |k| k + 1)];
+                    if around != open {
+                        (0..wraps).for_each(|_| self.shot.ops.push(Op::Pop));
+                        (open, wraps) = (around, 0);
+                        for g in around.iter().map(|g| &d.groups[*g]) {
+                            let mut wrap = |op: Op| {
+                                self.shot.ops.push(op);
+                                wraps += 1;
+                            };
+                            g.clip.iter().for_each(|c| wrap(Op::Clip(c.clone(), place)));
+                            let Some(f) = &g.mist else { continue };
+                            f.region.iter().for_each(|c| wrap(Op::Clip(c.clone(), place)));
+                            f.glow.iter().for_each(|(k, c)| wrap(Op::Glow(*k, *c, place)));
+                            if f.blur > 0.0 {
+                                wrap(Op::Blur(f.blur as f32, place));
+                            }
+                        }
+                    }
                     let path = x.live.as_ref().and_then(|l| l.path(self.t, &slots, &said).ok()).map_or(std::borrow::Cow::Borrowed(&x.path), std::borrow::Cow::Owned);
                     let mut part = if d.stagger > 0.0 { pose(s, &n.moves, self.t - i as f64 * d.stagger, own).draw } else { now.draw };
                     let (mut place, mut seen, mut tint) = (place, 1.0, now.color);
@@ -709,7 +784,7 @@ impl Walk<'_> {
                     for &g in &x.groups {
                         let (pose, at, shown) = &poses[&g];
                         place = place * *at * pose.at;
-                        if let Some(c) = &d.groups[g].clip {
+                        if let Some(c) = d.groups[g].clip.as_ref().filter(|_| !around.contains(&g)) {
                             let mut c = c.clone();
                             for (tag, live, turn) in &d.groups[g].cuts {
                                 if let Ok(p) = crate::vector::shape(tag, &live.at(&now_at)) {
@@ -736,17 +811,21 @@ impl Walk<'_> {
                     let pen = x.pen.as_ref().map(|l| l.at(&now_at)).unwrap_or_default();
                     let nib = |k: &str, d: f64| pen.get(k).and_then(|v| v.trim_end_matches("px").parse::<f64>().ok()).map_or(d, |v| v.max(0.0));
                     let (width, over) = (nib("stroke-width", x.width), (nib("fill-opacity", x.opacity.0).min(1.0), nib("stroke-opacity", x.opacity.1).min(1.0)));
-                    if let Some((said, size)) = x.word.as_ref().filter(|_| path.elements().len() > 1 && fill != Ink::None) {
+                    if let Some((said, size)) = x.word.as_ref().filter(|_| path.elements().len() > 1 && fill != Ink::None).filter(|_| {
+                        let r = place.transform_rect_bbox(path.bounding_box());
+                        clips.iter().all(|(c, m)| m.transform_rect_bbox(c.bounding_box()).intersect(r).area() > r.area() * 0.4)
+                    }) {
                         let b = path.bounding_box();
                         let r = place.transform_rect_bbox(b);
                         let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)].map(|p| place * Point::new(p.0, p.1));
                         let high = (corners[3] - corners[0]).hypot();
                         let tall = if said.chars().any(|c| c.is_uppercase() || c.is_ascii_digit() || "bdfhklt".contains(c)) { 0.73 } else { 0.55 };
                         self.shot.facts[order].words.push((i, r, (size * place.determinant().abs().sqrt()).min(high / tall), own as f64 * over.0, corners));
+                        self.shot.facts[order].letters.push(sides(place, *size));
                     }
                     if TELL.load(std::sync::atomic::Ordering::Relaxed) && path.elements().len() > 1 && own > 0.02 {
                         let c = place.as_coeffs();
-                        let area = if TIGHT.load(std::sync::atomic::Ordering::Relaxed) { (place * &*path).bounding_box() } else { place.transform_rect_bbox(path.bounding_box()) };
+                        let area = place.transform_rect_bbox(path.bounding_box());
                         self.shot.facts[order].parts.push((i, area, own as f64, c[1].atan2(c[0]).to_degrees()));
                     }
                     if own > 0.3 && part > 0.1 && path.elements().len() > 1 {
@@ -792,6 +871,7 @@ impl Walk<'_> {
                     clips.iter().for_each(|_| self.shot.ops.push(Op::Pop));
                     self.shot.pieces.push((start, self.shot.ops.len(), i));
                 }
+                (0..wraps).for_each(|_| self.shot.ops.push(Op::Pop));
                 if d.photo {
                     self.shot.ops.push(Op::Pop);
                 }
@@ -806,10 +886,9 @@ impl Walk<'_> {
                     Kind::Clip(c) => (c.size.0 as f64, c.size.1 as f64),
                     _ => return,
                 };
-                let (x, y) = (own.width() / w, own.height() / h);
-                let k = if s.cover { x.max(y) } else { x.min(y) };
-                let c = own.center();
-                let place = Affine::translate((c.x - w * k / 2.0, c.y - h * k / 2.0)) * Affine::scale(k);
+                let grown = if let Kind::Clip(c) = &n.kind { c.pick(self.t).3 } else { 1.0 };
+                let middle = own.center().to_vec2();
+                let place = Affine::translate(middle) * Affine::scale(grown) * Affine::translate(-middle) * crate::style::seat(own, (w, h), s);
                 let shown = place.transform_rect_bbox(Rect::new(0.0, 0.0, w, h)).intersect(own);
                 let path = if s.cover { outline.clone() } else { shown.to_path(0.1) };
                 if let Kind::Clip(c) = &n.kind {
@@ -829,7 +908,10 @@ impl Walk<'_> {
                 }
                 let what = match &n.kind {
                     Kind::Image(p, tag) => Shape2::Image(p.clone(), *tag, path, place),
-                    Kind::Clip(c) => Shape2::Clip(c.dir.clone(), c.tag, c.index(self.t), path, place),
+                    Kind::Clip(c) => {
+                        let (dir, tag, i, _) = c.pick(self.t);
+                        Shape2::Clip(dir.to_path_buf(), tag, i, path, place)
+                    }
                     _ => return,
                 };
                 self.shot.ops.push(Op::Draw(what, Paint::Solid(AlphaColor::WHITE), m, a));
@@ -1099,7 +1181,7 @@ fn shot_at(film: &Film, t: f64, frame: f64) -> Shot {
             }
             Enter::Grow => {
                 let (r, k, _) = s.frame.unwrap_or((full, 0.0, None));
-                let r = glide(r, full, p);
+                let r = glide(r, full, p) + rushed(s, t, p);
                 b.0 = Affine::translate(r.center().to_vec2()) * Affine::scale((r.width() / w).max(r.height() / h)) * Affine::translate(-mid.to_vec2());
                 b.2 = vec![Op::Clip(RoundedRect::from_rect(r, k * (1.0 - p)).to_path(0.1), Affine::IDENTITY)];
             }
@@ -1111,6 +1193,7 @@ fn shot_at(film: &Film, t: f64, frame: f64) -> Shot {
                 let raw = ((t - s.start) / s.over).clamp(0.0, 1.0);
                 a.2 = vec![Op::Layer((1.0 - ((raw - 0.7) / 0.3).clamp(0.0, 1.0)) as f32), Op::Clip(RoundedRect::from_rect(r, k * p).to_path(0.1), Affine::IDENTITY)];
             }
+            Enter::Cells => b.2 = vec![Op::Clip(cells(s, t, (w, h), 0.0), Affine::IDENTITY)],
             Enter::Dissolve => b.2 = vec![Op::Fx(4, p as f32, 0.0, 0.0)],
             Enter::Blur => {
                 let k = w.min(h) * 0.05;
@@ -1123,6 +1206,7 @@ fn shot_at(film: &Film, t: f64, frame: f64) -> Shot {
     if let Some((c, _)) = veil.filter(|v| v.1 < 0.0) {
         out.ops.push(Op::Draw(Shape2::Path(full.to_path(0.1)), Paint::Solid(c), Affine::IDENTITY, 1.0));
     }
+    let lead = s.frame.filter(|_| mixing && s.enter == Enter::Cells).map(|f| (cells(s, t, (w, h), 1.3), f.2.or_else(|| ground(&s.nodes[0].style)).unwrap_or(AlphaColor::WHITE)));
     let scene = |out: &mut Shot, k: usize, set: &mut (Affine, f64, Vec<Op>), main: bool| {
         let x = &film.scenes[k];
         let wraps = set.2.len();
@@ -1141,6 +1225,9 @@ fn shot_at(film: &Film, t: f64, frame: f64) -> Shot {
     if old && !top {
         scene(&mut out, i - 1, &mut a, false);
     }
+    if let Some((path, c)) = lead {
+        out.ops.push(Op::Draw(Shape2::Path(path), Paint::Solid(c), Affine::IDENTITY, 1.0));
+    }
     if new {
         scene(&mut out, i, &mut b, true);
     }
@@ -1148,7 +1235,7 @@ fn shot_at(film: &Film, t: f64, frame: f64) -> Shot {
         let skin = c.or_else(|| ground(&s.nodes[0].style)).unwrap_or(AlphaColor::WHITE);
         let left = 1.0 - ((t - s.start) / s.over / 0.42).clamp(0.0, 1.0);
         if left > 0.0 {
-            out.ops.push(Op::Draw(Shape2::Path(RoundedRect::from_rect(glide(r, full, p), k * (1.0 - p)).to_path(0.1)), Paint::Solid(skin), Affine::IDENTITY, left as f32));
+            out.ops.push(Op::Draw(Shape2::Path(RoundedRect::from_rect(glide(r, full, p) + rushed(s, t, p), k * (1.0 - p)).to_path(0.1)), Paint::Solid(skin), Affine::IDENTITY, left as f32));
         }
     }
     if old && top {
@@ -1254,6 +1341,18 @@ pub struct Canvas {
 impl Canvas {
     pub fn new(film: &Film) -> Canvas {
         Canvas::sized(film.w, film.h)
+    }
+
+    pub fn window(w: u16, h: u16) -> Canvas {
+        Canvas::sized(w, h)
+    }
+
+    pub fn aim(&mut self, r: Rect) {
+        self.lead = -r.origin().to_vec2();
+    }
+
+    pub fn wide(&self) -> usize {
+        self.size.0 as usize
     }
 
     fn sized(w: u16, h: u16) -> Canvas {
@@ -1755,9 +1854,21 @@ impl Canvas {
         self.sum = sum;
     }
 
+    pub fn measured(&mut self, film: &Film, t: f64) -> Vec<u8> {
+        if film.grain > 0.0 {
+            return self.average(film, t, 1, 0.0);
+        }
+        let mut out = vec![];
+        self.average_into(film, t, 1, 0.0, &mut out);
+        out
+    }
+
     pub fn average(&mut self, film: &Film, t: f64, n: usize, open: f64) -> Vec<u8> {
         let mut out = vec![];
         self.average_into(film, t, n, open, &mut out);
+        if film.grain <= 0.0 {
+            crate::even::even(&mut out, film.w as usize);
+        }
         out
     }
 
@@ -1799,6 +1910,7 @@ impl Canvas {
         self.blend(film, t, n, open, out);
         self.done();
         if film.grain > 0.0 {
+            crate::even::even(out, film.w as usize);
             if self.grain.is_empty() {
                 let mut x = 0x2545_f491u32;
                 self.grain = (0..film.w as usize * film.h as usize)

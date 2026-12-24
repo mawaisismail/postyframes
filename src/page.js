@@ -375,10 +375,11 @@ class Document extends Node {
 }
 const first = (n, ok) => { for (const c of n.childNodes) if (c.nodeType === 1) { if (ok(c)) return c; const d = first(c, ok); if (d) return d; } return null; };
 const GEOM = new Set(["circle", "ellipse", "rect", "line", "polyline", "polygon"]);
-const NOT = { video: "Write <video src> in the film's markup", iframe: "Put the content in the film itself", audio: "Write <audio src> in the film's markup", foreignobject: "Put the HTML beside the <svg>, not inside it" };
+const NOT = { video: "Write <video src> in the film's markup, or give it to emit(`<video src=...>`) while the script runs", iframe: "Put the content in the film itself", audio: "Write <audio src> in the film's markup, or give it to emit(`<audio src=...>`) while the script runs", foreignobject: "Put the HTML beside the <svg>, not inside it" };
+let given = false;
 const make = (tag, ns) => {
   const low = tag.toLowerCase();
-  if (NOT[low] && film?.ready) no(`<${tag}> made by a script`, NOT[low]);
+  if (NOT[low] && film?.ready && !(given && (low === "video" || low === "audio"))) no(`<${tag}> made by a script`, NOT[low]);
   if (low === "script" && film?.ready) no("a <script> made by a script", "Save the file next to the film and load it with <script src> in the film");
   if (low === "canvas") return new (HTMLCanvasElement())(tag, HTML);
   if (ns === SVG) return new (low === "path" ? SVGPathElement : GEOM.has(low) ? SVGGeometryElement : low === "svg" ? SVGSVGElement : low === "text" || low === "tspan" ? SVGTextElement : SVGGraphicsElement)(tag, ns);
@@ -1020,7 +1021,11 @@ G.__page = {
   },
   emit(html) {
     if (!current) no("emit() after the script has run", "Make elements with document.createElement, or call emit() directly in the <script>");
-    for (const n of parse(String(html), current.namespaceURI === SVG ? SVG : current.parentNode.namespaceURI, null)) current.parentNode.insertBefore(n, current);
+    given = true;
+    let made;
+    try { made = parse(String(html), current.namespaceURI === SVG ? SVG : current.parentNode.namespaceURI, null); } finally { given = false; }
+    for (const n of made) current.parentNode.insertBefore(n, current);
+    if (owner) for (const n of made) for (const d of n.localName === "draw" ? [n] : n.nodeType === 1 ? items(n).filter((e) => e.localName === "draw") : []) G.__page.draw(jobs.push(d) - 1);
   },
   time(s) { clock = s * 1000; },
   next(until) {

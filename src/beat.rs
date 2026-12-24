@@ -31,7 +31,29 @@ pub fn more(n: usize) {
     DONE.fetch_add(n, Ordering::Relaxed);
 }
 
+static ASIDE: Mutex<Option<&str>> = Mutex::new(None);
+
+pub struct Aside;
+
+pub fn aside(what: &'static str) -> Aside {
+    if let Ok(mut a) = ASIDE.lock() {
+        *a = Some(what);
+    }
+    Aside
+}
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        if let Ok(mut a) = ASIDE.lock() {
+            *a = None;
+        }
+    }
+}
+
 fn line() -> String {
+    if let Some(a) = ASIDE.lock().ok().and_then(|a| *a) {
+        return a.into();
+    }
     let Some((what, since)) = DOING.lock().ok().and_then(|d| d.clone()) else { return "starting".into() };
     let (done, had, all) = (DONE.load(Ordering::Relaxed), HAD.load(Ordering::Relaxed), ALL.load(Ordering::Relaxed));
     if all == 0 {

@@ -28,7 +28,7 @@ pub enum Fill {
     Solid(Color),
     Linear(f64, Vec<(f32, Color)>),
     Stripes(f64, f64, Vec<(f32, Color)>),
-    Radial(bool, Len, Len, Vec<(f32, Color)>),
+    Radial(bool, (Len, Len), Option<(Len, Len)>, Vec<(f32, Color)>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,6 +137,8 @@ pub struct Style {
     pub balance: bool,
     pub tabular: bool,
     pub cover: bool,
+    pub spot: (Len, Len),
+    pub stretch: bool,
     pub tf: Vec<Tf>,
     pub origin: (Len, Len),
     pub anims: Vec<Anim>,
@@ -180,6 +182,8 @@ impl Style {
             balance: false,
             tabular: false,
             cover: true,
+            spot: (Len::Pct(0.5), Len::Pct(0.5)),
+            stretch: false,
             tf: vec![],
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
             anims: vec![],
@@ -210,6 +214,8 @@ impl Style {
             underline: false,
             struck: false,
             cover: true,
+            spot: (Len::Pct(0.5), Len::Pct(0.5)),
+            stretch: false,
             tf: vec![],
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
             anims: vec![],
@@ -277,7 +283,14 @@ impl Units {
     }
 }
 
+pub fn timed(v: &str) -> Option<f64> {
+    (v.trim().ends_with('s') || crate::pulse::said(v).is_some()).then(|| seconds(v).ok()).flatten()
+}
+
 pub fn seconds(s: &str) -> Result<f64, String> {
+    if let Some(t) = crate::pulse::seconds(s) {
+        return t;
+    }
     if let Some(n) = s.strip_suffix("ms") {
         return Ok(number(n)? / 1000.0);
     }
@@ -331,6 +344,16 @@ fn stops(parts: &[String]) -> Result<Vec<(f32, Color)>, String> {
         i = j;
     }
     Ok(out.into_iter().map(|(p, c)| (p.unwrap_or(0.0), c)).collect())
+}
+
+pub fn seat(own: vello_cpu::kurbo::Rect, (w, h): (f64, f64), s: &Style) -> vello_cpu::kurbo::Affine {
+    use vello_cpu::kurbo::Affine;
+    let (x, y) = (own.width() / w.max(0.01), own.height() / h.max(0.01));
+    if s.stretch {
+        return Affine::translate((own.x0, own.y0)) * Affine::scale_non_uniform(x, y);
+    }
+    let k = if s.cover { x.max(y) } else { x.min(y) };
+    Affine::translate((own.x0 + s.spot.0.of(own.width() - w * k), own.y0 + s.spot.1.of(own.height() - h * k))) * Affine::scale(k)
 }
 
 fn place(s: &str, u: &Units) -> Result<Len, String> {
@@ -406,16 +429,21 @@ fn fill(s: &str, u: &Units) -> Result<Fill, String> {
         let mut p = split_top(a, ',');
         let first = p.first().cloned().unwrap_or_default();
         let (mut circle, mut at) = (false, (Len::Pct(0.5), Len::Pct(0.5)));
-        if first.starts_with("circle") || first.starts_with("ellipse") || first.starts_with("at ") {
-            circle = first.starts_with("circle");
+        let mut size = None;
+        if first.starts_with(|c: char| c.is_ascii_digit() || c == '.') || ["circle", "ellipse", "at ", "closest-", "farthest-"].iter().any(|w| first.starts_with(w)) {
             let (shape, pos) = first.split_once("at ").unwrap_or((&first, "center"));
-            if !matches!(shape.trim(), "" | "circle" | "ellipse" | "circle farthest-corner" | "ellipse farthest-corner") {
-                return Err(format!("\"{}\": only circle or ellipse, without a size, is supported", shape.trim()));
-            }
+            let (kind, sizes): (Vec<&str>, Vec<&str>) = shape.split_whitespace().partition(|w| matches!(*w, "circle" | "ellipse"));
+            circle = kind == ["circle"] || kind.is_empty() && sizes.len() == 1 && sizes[0] != "farthest-corner";
+            size = match sizes[..] {
+                [] | ["farthest-corner"] => None,
+                [r] if circle && !r.ends_with('%') && !r.contains("-") => Some((u.len(r)?, u.len(r)?)),
+                [a, b] if !circle => Some((u.len(a)?, u.len(b)?)),
+                _ => return Err(format!("\"{}\" is not a size here. Use circle 300px, or two sizes for an ellipse: 75% 60% at 50% 40%", shape.trim())),
+            };
             at = position(&split_top(pos, ' '), u)?;
             p.remove(0);
         }
-        return Ok(Fill::Radial(circle, at.0, at.1, stops(&p)?));
+        return Ok(Fill::Radial(circle, at, size, stops(&p)?));
     }
     if s.contains("url(") {
         return Err("background images are not supported. Use an <img> with position: absolute".into());
@@ -706,7 +734,13 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
             }
         }
         "z-index" => s.z = v.parse().map_err(|_| format!("\"{v}\" is not a whole number"))?,
-        "opacity" => s.opacity = number(v)?.clamp(0.0, 1.0),
+        "opacity" => {
+            s.opacity = match v.strip_suffix('%') {
+                Some(p) => number(p)? / 100.0,
+                None => number(v).map_err(|m| if v.contains('{') { format!("{m}. A formula works in a drawing: <svg><g opacity=\"{v}\">…</g></svg>. For an element use @keyframes") } else { m })?,
+            }
+            .clamp(0.0, 1.0)
+        }
         "color" => s.color = color(v)?,
         "background" | "background-color" | "background-image" => s.fills = if v == "none" { vec![] } else { split_top(v, ',').iter().map(|x| fill(x, u)).collect::<Result<_, _>>()? },
         "background-clip" | "-webkit-background-clip" => s.clip_text = v == "text",
@@ -822,11 +856,24 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
             s.nowrap = v == "nowrap";
         }
         "object-fit" => {
-            s.cover = match v {
-                "cover" => true,
-                "contain" => false,
-                _ => return Err(format!("object-fit: {v} is not supported. Use cover or contain")),
+            (s.cover, s.stretch) = match v {
+                "cover" => (true, false),
+                "contain" => (false, false),
+                "fill" => (true, true),
+                _ => return Err(format!("{v} is not supported. Use cover, contain or fill")),
             }
+        }
+        "object-position" => {
+            let words = split_top(v, ' ');
+            let wrong = || format!("object-position: {v} is not supported. Use one or two places, like object-position: right, 30% 50% or left 40px: how far across, then how far down");
+            let level = |w: &String| matches!(w.as_str(), "top" | "bottom");
+            let side = |w: &String| matches!(w.as_str(), "left" | "right");
+            if words.is_empty() || words.len() > 2 || words.len() == 2 && (words.iter().all(level) || words.iter().all(side)) {
+                return Err(wrong());
+            }
+            let turned = words.len() == 2 && side(&words[1]);
+            let words = if turned { vec![words[1].clone(), words[0].clone()] } else { words };
+            s.spot = position(&words, u).map_err(|_| wrong())?;
         }
         "transform" => s.tf = transform(v, u)?,
         "transform-origin" => s.origin = position(&split_top(v, ' '), u)?,
@@ -924,4 +971,9 @@ fn tracks(v: &str, u: &Units) -> Result<Vec<GridTemplateComponent<String>>, Stri
         }
     }
     Ok(out)
+}
+
+pub fn hex(c: Color) -> String {
+    let v = |i: usize| (c.components[i] * 255.0).round().clamp(0.0, 255.0) as u8;
+    format!("#{:02x}{:02x}{:02x}", v(0), v(1), v(2))
 }

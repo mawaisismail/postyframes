@@ -22,6 +22,7 @@ pub struct Way {
     pub row: Option<String>,
     pub language: Option<String>,
     pub draft: bool,
+    pub small: bool,
     pub blur: bool,
 }
 
@@ -40,6 +41,31 @@ struct Video {
     film: String,
     way: Way,
     said: Vec<Said>,
+    read: Vec<Script>,
+}
+
+#[derive(Clone, Debug)]
+struct Script {
+    file: String,
+    hash: String,
+    text: Option<String>,
+}
+
+const KEEP: usize = 32 * 1024;
+
+fn kept(dir: &Path, file: &str) -> Result<Script, String> {
+    let data = fs::read(dir.join(file)).map_err(|_| format!("{file} is gone or can't be read"))?;
+    let hash = format!("{:016x}", film::hash(&data));
+    Ok(Script { file: file.to_string(), hash, text: (data.len() <= KEEP).then(|| String::from_utf8(data).ok()).flatten() })
+}
+
+fn line_apart(was: &str, now: &str) -> (usize, String, String) {
+    let (a, b): (Vec<&str>, Vec<&str>) = (was.lines().collect(), now.lines().collect());
+    let i = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let (x, y): (Vec<char>, Vec<char>) = (a.get(i).unwrap_or(&"").trim().chars().collect(), b.get(i).unwrap_or(&"").trim().chars().collect());
+    let start = x.iter().zip(&y).take_while(|(p, q)| p == q).count().saturating_sub(20);
+    let cut = |v: &[char]| format!("{}{}{}", if start > 0 { "…" } else { "" }, v.iter().skip(start).take(56).collect::<String>(), if v.len() > start + 56 { "…" } else { "" });
+    (i + 1, cut(&x), cut(&y))
 }
 
 struct Change {
@@ -51,6 +77,7 @@ struct Change {
     screen: Vec<(f64, f64)>,
     on: String,
     spoken: Vec<f64>,
+    script: bool,
 }
 
 #[derive(Default)]
@@ -125,9 +152,10 @@ fn read(film: &Path) -> Vec<Video> {
         let w = &v["with"];
         let size = text(w, "size").and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))));
         let set = w["set"].as_object().map_or(vec![], |o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect());
-        let way = Way { size, set, file: text(w, "file"), row: text(w, "row"), language: text(w, "language"), draft: w["draft"] == true, blur: w["blur"] != false };
+        let way = Way { size, set, file: text(w, "file"), row: text(w, "row"), language: text(w, "language"), draft: w["draft"] == true, small: w["small"] == true, blur: w["blur"] != false };
         let said = v["values"].as_array()?.iter().filter_map(|x| Some(Said { name: text(x, "name")?, from: text(x, "from")?, at: text(x, "at")?, said: text(x, "said")? })).collect();
-        Some(Video { video: text(v, "video")?, made: text(v, "made")?, film: text(v, "film")?, way, said })
+        let read = v["read"].as_array().map_or(vec![], |a| a.iter().filter_map(|x| Some(Script { file: text(x, "file")?, hash: text(x, "hash")?, text: text(x, "text") })).collect());
+        Some(Video { video: text(v, "video")?, made: text(v, "made")?, film: text(v, "film")?, way, said, read })
     };
     v["videos"].as_array().map_or(vec![], |a| a.iter().filter_map(one).collect())
 }
@@ -145,8 +173,13 @@ fn write(film: &Path, all: &[Video]) -> Result<(), String> {
             put("row", w.row.as_ref().map(|f| json!(f)));
             put("language", w.language.as_ref().map(|f| json!(f)));
             put("draft", w.draft.then(|| json!(true)));
+            put("small", w.small.then(|| json!(true)));
             put("blur", (!w.blur).then(|| json!(false)));
-            json!({"video": v.video, "made": v.made, "film": v.film, "with": with, "values": v.said.iter().map(|s| json!({"name": s.name, "from": s.from, "at": s.at, "said": s.said})).collect::<Vec<_>>()})
+            let mut one = json!({"video": v.video, "made": v.made, "film": v.film, "with": with, "values": v.said.iter().map(|s| json!({"name": s.name, "from": s.from, "at": s.at, "said": s.said})).collect::<Vec<_>>()});
+            if !v.read.is_empty() {
+                one["read"] = v.read.iter().map(|s| json!({"file": s.file, "hash": s.hash, "text": s.text})).collect();
+            }
+            one
         })
         .collect();
     let to = record_file(film);
@@ -185,14 +218,15 @@ pub fn remember(film: &str, out: &str, way: &Way, values: &[(String, String)]) -
     let mut way = way.clone();
     way.file = way.file.map(|f| near(&dir, Path::new(&f)));
     let used = names(&text);
-    let mut said: Vec<Said> = truth::USED.with_borrow(|u| u.iter().map(|f| Said { name: f.name.clone(), from: f.from.clone(), at: f.at.clone(), said: f.said.clone() }).collect());
+    let mut said: Vec<Said> = truth::files().into_iter().map(|f| Said { name: f.name, from: f.from, at: f.at, said: f.said }).collect();
     if let Some(from) = &way.file {
         said.extend(values.iter().filter(|v| used.contains(&v.0.to_lowercase()) && !way.set.iter().any(|s| s.0.eq_ignore_ascii_case(&v.0))).map(|(k, v)| Said { name: k.clone(), from: from.clone(), at: origin(&way), said: v.clone() }));
     }
-    if said.is_empty() {
+    let files: Vec<Script> = film::READS.with_borrow(|r| r.iter().filter_map(|f| kept(&dir, f).ok()).collect());
+    if said.is_empty() && files.is_empty() {
         return Ok(());
     }
-    let made = Video { video: near(&dir, Path::new(out)), made: today(), film: format!("{:016x}", film::hash(text.as_bytes())), way, said };
+    let made = Video { video: near(&dir, Path::new(out)), made: today(), film: format!("{:016x}", film::hash(text.as_bytes())), way, said, read: files };
     let mut all = read(film);
     let same = |a: &Way, b: &Way| (&a.size, &a.set, &a.file, &a.row, &a.language) == (&b.size, &b.set, &b.file, &b.row, &b.language);
     all.retain(|v| !same(&v.way, &made.way));
@@ -228,7 +262,10 @@ pub fn load(film: &Path, way: &Way, values: &[(String, String)], old: &HashMap<S
     let made = film::load(film, way.size);
     truth::OLD.set(HashMap::new());
     crate::lang::NOW.set(None);
-    made
+    match made {
+        Ok((film, bad)) if film.scenes.is_empty() => Err(bad.first().map_or(String::new(), |p| format!("{} {}", p.place, p.text))),
+        made => made,
+    }
 }
 
 pub fn fresh(old: &[Problem], new: Vec<Problem>) -> Vec<Problem> {
@@ -461,7 +498,7 @@ fn pair(was: &str, now: &str) -> (String, String) {
 }
 
 fn settings(way: &Way) -> render::Set {
-    render::Set { blur: way.blur, draft: way.draft, light: false, part: None, only: None, plain: false }
+    render::Set { blur: way.blur, draft: way.draft, small: way.small, light: false, part: None, only: None, plain: false }
 }
 
 fn study(file: &Path, v: &Video) -> Report {
@@ -481,7 +518,7 @@ fn study(file: &Path, v: &Video) -> Report {
     let mut now: Vec<(String, String, String, Result<String, String>)> = vec![];
     for a in asked {
         match a {
-            Ok(a) if set(&a.name) => {}
+            Ok(a) if a.from.is_empty() || set(&a.name) => {}
             Ok(a) => now.push((a.name.clone(), a.from.clone(), a.at.clone(), a.read(&dir))),
             Err(m) => r.broken = Some(m),
         }
@@ -504,8 +541,22 @@ fn study(file: &Path, v: &Video) -> Report {
     for (name, from, at, now) in &now {
         let old = was(name);
         if now.as_ref().ok() != old.as_ref() {
-            r.changes.push(Change { name: name.clone(), was: old, now: now.clone(), from: from.clone(), at: at.clone(), screen: vec![], on: String::new(), spoken: vec![] });
+            r.changes.push(Change { name: name.clone(), was: old, now: now.clone(), from: from.clone(), at: at.clone(), screen: vec![], on: String::new(), spoken: vec![], script: false });
         }
+    }
+    for s in &v.read {
+        let (at, was, now) = match kept(&dir, &s.file) {
+            Ok(n) if n.hash == s.hash => continue,
+            Ok(n) => match (&s.text, &n.text) {
+                (Some(a), Some(b)) => {
+                    let (line, a, b) = line_apart(a, b);
+                    (format!("line {line}"), a, Ok(b))
+                }
+                _ => (String::new(), String::new(), Ok(String::new())),
+            },
+            Err(m) => (String::new(), String::new(), Err(m)),
+        };
+        r.changes.push(Change { name: s.file.clone(), was: Some(was), now, from: s.file.clone(), at, screen: vec![], on: String::new(), spoken: vec![], script: true });
     }
     if r.changes.is_empty() || r.broken.is_some() {
         return r;
@@ -521,12 +572,20 @@ fn study(file: &Path, v: &Video) -> Report {
         row
     };
     sound::DRY.set(Some(0));
+    let before = |but: &str| film::OLD.set(v.read.iter().filter(|s| s.file != but).filter_map(|s| Some((s.file.clone(), s.text.clone()?))).collect());
+    before("");
     let old = load(file, &v.way, &row(&past), &past);
     if let Ok((old, _)) = &old {
         for c in &mut r.changes {
             let mut probe = past.clone();
-            probe.insert(c.name.clone(), c.now.clone().unwrap_or_else(|_| nudged(c.was.as_deref().unwrap_or(""))));
-            if let Ok((other, _)) = load(file, &v.way, &row(&probe), &probe) {
+            if c.script {
+                before(&c.name);
+            } else {
+                probe.insert(c.name.clone(), c.now.clone().unwrap_or_else(|_| nudged(c.was.as_deref().unwrap_or(""))));
+            }
+            let other = load(file, &v.way, &row(&probe), &probe);
+            before("");
+            if let Ok((other, _)) = other {
                 let spots = Some(differs(old, &other)).filter(|s| !s.is_empty()).unwrap_or_else(|| labels(old, &other));
                 c.screen = spans(old, &spots);
                 let mut on: Vec<String> = vec![];
@@ -550,6 +609,7 @@ fn study(file: &Path, v: &Video) -> Report {
             }
         }
     }
+    film::OLD.take();
     if r.changes.iter().any(|c| c.now.is_err()) {
         sound::DRY.set(None);
         return r;
@@ -588,7 +648,7 @@ fn study(file: &Path, v: &Video) -> Report {
         (after.old_length, after.differ) = (new.dur, after.frames);
     }
     let clean = bare(&truth::split(&text).0);
-    for c in &r.changes {
+    for c in r.changes.iter().filter(|c| !c.script) {
         for f in c.was.iter().flat_map(|w| figures(w)).filter(|f| typed(&clean, f)) {
             for (said, spot) in words(&new).into_iter().filter(|w| typed(&w.0, &f)) {
                 if let Some(s) = spans(&new, &[spot]).first() {
@@ -645,9 +705,17 @@ impl Report {
         }
         out.push('\n');
         for c in &self.changes {
+            if c.script {
+                out += &match (&c.now, c.at.is_empty()) {
+                    (Err(m), _) => format!("  {m}. The film's script reads it\n"),
+                    (Ok(_), true) => format!("  {}, which the film's script reads, has changed\n", c.name),
+                    (Ok(n), false) => format!("  {}, which the film's script reads, has changed. The first change is in {}: was \"{}\", now \"{n}\"\n", c.name, c.at, c.was.as_deref().unwrap_or("")),
+                };
+            }
             let (old, new) = pair(c.was.as_deref().unwrap_or(""), c.now.as_deref().unwrap_or(""));
             let was = if c.was.is_none() { "not in the video yet".into() } else if c.now.is_err() { format!("was \"{}\"", clip(c.was.as_deref().unwrap_or(""))) } else { format!("was \"{old}\"") };
             out += &match &c.now {
+                _ if c.script => String::new(),
                 Ok(n) => format!("  {}: {was}, {} at {} says \"{}\"\n", c.name, c.from, c.at, if c.was.is_some() { new } else { clip(n) }),
                 Err(m) => format!("  {}: {was}. {m}\n", c.name),
             };
@@ -658,7 +726,7 @@ impl Report {
             if !c.spoken.is_empty() {
                 when.push(format!("spoken at {}", c.spoken.iter().map(|t| format!("{t:.1} s")).collect::<Vec<_>>().join(", ")));
             }
-            out += &format!("    {}\n", if when.is_empty() { format!("nothing on screen or in the voice changes{}", if self.asks(&c.name) { String::new() } else { format!(": {0} is not used in this film. Write {{{{{0}}}}} where its value belongs", c.name) }) } else { when.join(", ") });
+            out += &format!("    {}\n", if when.is_empty() { format!("nothing on screen or in the voice changes{}", if c.script || self.asks(&c.name) { String::new() } else { format!(": {0} is not used in this film. Write {{{{{0}}}}} where its value belongs", c.name) }) } else { when.join(", ") });
         }
         if let Some(m) = &self.broken {
             out += &format!("  {m}\n");
@@ -671,7 +739,7 @@ impl Report {
             out += &format!("  after the change: {}, {length}, {about}{} of {} frames differ, {} of {} seconds to draw{voice}\n", if errors.is_empty() { "fits, no new errors".to_string() } else { format!("{} new error{}", errors.len(), if errors.len() == 1 { "" } else { "s" }) }, a.differ, a.frames, a.again, a.pieces);
             a.problems.iter().filter(|p| p.error).chain(a.problems.iter().filter(|p| !p.error)).take(4).for_each(|p| out += &format!("    {}\n", crate::show(p)));
             if !a.typed.is_empty() {
-                out += &format!("    still says the old value, typed by hand: {}. Write {{{{{}}}}} there\n", a.typed.join(", "), self.changes[0].name);
+                out += &format!("    still says the old value, typed by hand: {}. Write {{{{{}}}}} there\n", a.typed.join(", "), self.changes.iter().find(|c| !c.script).map_or("", |c| c.name.as_str()));
             }
             if !a.recorded.is_empty() {
                 out += &format!("    the recording still says {}. Record it again\n", a.recorded.join(", "));
@@ -719,7 +787,7 @@ fn sweep(places: &[String]) -> Result<Sweep, String> {
         let name = f.strip_prefix(&out.root).unwrap_or(&f).display().to_string();
         if made.is_empty() {
             match template(&f) {
-                Ok(t) if t.contains("<source") && truth::split(&t).1.iter().any(|a| a.as_ref().is_ok()) => {
+                Ok(t) if t.contains("<source") && truth::split(&t).1.iter().any(|a| a.as_ref().is_ok_and(|a| !a.from.is_empty())) => {
                     let bad: Vec<String> = truth::split(&t).1.into_iter().filter_map(|a| a.and_then(|a| a.read(&home(&f))).err()).collect();
                     if bad.is_empty() { out.fresh.push(name) } else { out.broken.push((name, bad.join("; "))) }
                 }
@@ -846,6 +914,9 @@ pub fn refresh(places: &[String], out: Option<&str>) -> Result<bool, String> {
                     see.insert(r.file.display().to_string());
                 }
                 let what: Vec<String> = r.changes.iter().map(|c| {
+                    if c.script {
+                        return format!("{} changed", c.name);
+                    }
                     let (old, new) = pair(c.was.as_deref().unwrap_or("new"), c.now.as_deref().unwrap_or(""));
                     format!("{} {old} → {new}", c.name)
                 }).collect();

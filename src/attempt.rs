@@ -121,6 +121,9 @@ pub fn subject(p: &Problem) -> String {
 }
 
 fn head(p: &Problem) -> String {
+    if p.code == "sparse" {
+        return format!("sparse {} ", p.place);
+    }
     let s = subject(p);
     let cut = [" is ", " sits ", " sticks ", " almost ", " has ", " in the drawing ", " runs ", " run ", " drifts "].iter().filter_map(|w| s.find(w)).min();
     cut.map_or(s.clone(), |i| s[..i].to_string())
@@ -131,7 +134,7 @@ fn numbers(p: &Problem) -> Vec<f64> {
     let mut out = vec![];
     let text = if p.code == "words-over-3d" { fact(p).rsplit_once(" for ").map_or("", |x| x.1) } else { &p.text };
     for word in text.split(' ') {
-        if !quote && !word.starts_with(['#', '.', '"']) {
+        if !quote && !word.starts_with(['#', '.', '"']) && (p.code != "sparse" || word.contains('%')) {
             let t: String = word.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit() || *c == '.').collect();
             out.extend(t.trim_end_matches('.').parse::<f64>());
         }
@@ -899,7 +902,7 @@ pub fn apply(path: &Path, size: Size, what: &[String], back: bool) -> Result<boo
     } else {
         let src = Source::read(now.clone());
         let (film, _) = build(&now, path, size)?;
-        let base = Base { path: path.into(), size, src, film, found: Found { list: vec![], extra: 0, quiet: vec![], moments: vec![], reads: vec![], fine: true, took: 0.0, sheet: None, line: String::new(), kept: vec![], aside: None }, trace: OnceCell::new() };
+        let base = Base { path: path.into(), size, src, film, found: Found { list: vec![], extra: 0, quiet: vec![], moments: vec![], reads: vec![], covers: vec![], unread: None, fine: true, took: 0.0, sheet: None, line: String::new(), kept: vec![], aside: None }, trace: OnceCell::new() };
         let (files, _) = changed(&base, &spec)?;
         build(&files, path, size).map_err(|m| format!("not written, the film could no longer be read: {m}"))?;
         (spec, files)

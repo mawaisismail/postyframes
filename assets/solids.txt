@@ -3201,11 +3201,22 @@ note: A running shoe in side view, toe towards +x, with a cushioned sole, padded
 </group>
 = loaf | bread bakery food baking sourdough breakfast grocery crust
 colors: #bd7a3c #f0d7a6
-note: A crusty bread loaf with three opened slashes, 0.94 high, 2 long and 1.1 deep. Colours: crust, crumb in the slashes.
+joints: slice=0
+note: A crusty bread loaf with three opened slashes, 0.94 high, 2 long and 1.1 deep. slice 0 to 1 cuts the right end off and lays it down with the crumb up. Colours: crust, crumb.
 <group pos="0 0.455 0" scale="1 0.97 1.1">
-<mesh shape="lathe" turn="0 0 -90" color="$a" profile="0 -1, 0.111 -0.981, 0.216 -0.924, 0.309 -0.831, 0.385 -0.707, 0.442 -0.556, 0.479 -0.383, 0.496 -0.195, 0.5 0, 0.496 0.195, 0.479 0.383, 0.442 0.556, 0.385 0.707, 0.309 0.831, 0.216 0.924, 0.111 0.981, 0 1" surface="crust" grain="1.1" shine="0.2" detail="72" scale="1 1 1"/>
+<mesh shape="lathe" turn="0 0 -90" color="$a" profile="0 -1, 0.111 -0.981, 0.216 -0.924, 0.309 -0.831, 0.385 -0.707, 0.442 -0.556, 0.479 -0.383, 0.496 -0.195, 0.5 0, 0.496 0.195, 0.479 0.383, 0.442 0.556, 0.385 0.707, 0.377 0.72" surface="crust" grain="0.6" shine="0.06" detail="72"/>
 </group>
-<mesh shape="sphere" size="1.74 0.34 0.98" pos="0 0.17 0" color="$a" surface="crust" shine="0.12" detail="48"/>
+<group pos="0 0.17 0" scale="1 0.17 0.49">
+<mesh shape="lathe" turn="0 0 -90" color="$a" profile="0 -0.87, 0.131 -0.863, 0.259 -0.84, 0.383 -0.804, 0.5 -0.753, 0.609 -0.69, 0.707 -0.615, 0.793 -0.53, 0.866 -0.435, 0.924 -0.333, 0.966 -0.225, 0.991 -0.114, 1 -0, 0.991 0.114, 0.966 0.225, 0.924 0.333, 0.866 0.435, 0.793 0.53, 0.707 0.615, 0.609 0.69, 0.561 0.72" surface="crust" grain="0.6" shine="0.06" detail="72"/>
+</group>
+<group opacity="{@slice > 0.001}">
+<group pos="0.72 0.455 0" scale="1 0.97 1.1">
+<mesh shape="cylinder" size="0.742 0.006 0.742" turn="0 0 90" color="$b" surface="stone" grain="0.1" shine="0.02"/>
+</group>
+<group pos="0.72 0.17 0" scale="1 0.17 0.49">
+<mesh shape="cylinder" size="1.093 0.006 1.093" turn="0 0 90" color="$b" surface="stone" grain="0.1" shine="0.02"/>
+</group>
+</group>
 <mesh shape="pipe" color="$b" tube="0.055" path="-0.65 0.647 -0.33, -0.618 0.763 -0.247, -0.585 0.819 -0.165, -0.552 0.849 -0.083, -0.52 0.863 0, -0.488 0.865 0.083, -0.455 0.853 0.165, -0.422 0.819 0.247, -0.39 0.736 0.33" surface="crust" grain="0.6" shine="0.05"/>
 <mesh shape="pipe" color="$b" tube="0.05" path="-0.65 0.649 -0.33, -0.631 0.76 -0.247, -0.607 0.813 -0.165, -0.581 0.843 -0.083, -0.55 0.858 0, -0.516 0.86 0.083, -0.478 0.85 0.165, -0.436 0.819 0.247, -0.39 0.738 0.33" surface="crust" grain="0.6" shine="0.05"/>
 <mesh shape="pipe" color="$b" tube="0.05" path="-0.65 0.649 -0.33, -0.602 0.771 -0.247, -0.559 0.829 -0.165, -0.52 0.859 -0.083, -0.485 0.874 0, -0.455 0.874 0.083, -0.429 0.86 0.165, -0.407 0.824 0.247, -0.39 0.738 0.33" surface="crust" grain="0.6" shine="0.05"/>
@@ -3221,6 +3232,22 @@ note: A crusty bread loaf with three opened slashes, 0.94 high, 2 long and 1.1 d
 <mesh shape="pipe" color="$b" tube="0.05" path="0.39 0.738 -0.33, 0.438 0.818 -0.247, 0.481 0.849 -0.165, 0.52 0.859 -0.083, 0.555 0.856 0, 0.585 0.841 0.083, 0.611 0.812 0.165, 0.633 0.759 0.247, 0.65 0.649 0.33" surface="crust" grain="0.6" shine="0.05"/>
 <mesh shape="pipe" color="#8a4a1e" tube="0.032" path="0.39 0.808 -0.33, 0.385 0.867 -0.247, 0.391 0.899 -0.165, 0.408 0.914 -0.083, 0.435 0.915 0, 0.473 0.902 0.083, 0.521 0.872 0.165, 0.58 0.818 0.247, 0.65 0.719 0.33" surface="crust" shine="0.2"/>
 <mesh shape="pipe" color="#9c5a28" tube="0.022" path="0.39 0.796 -0.33, 0.466 0.839 -0.247, 0.53 0.858 -0.165, 0.581 0.862 -0.083, 0.62 0.856 0, 0.646 0.84 0.083, 0.66 0.813 0.165, 0.661 0.772 0.247, 0.65 0.707 0.33" surface="crust" shine="0.15"/>
+<group id="slice" pos="{0.72 + 0.34*@slice} {0.075 + 0.124*@slice - @slice*(1 - @slice)*(0.206 + 0.132*@slice)} 0" turn="0 {-16*@slice} {-78*@slice}">
+<group pos="-0.72 -0.075 0">
+<group pos="0 0.455 0" scale="1 0.97 1.1">
+<mesh shape="lathe" turn="0 0 -90" color="$a" profile="0.377 0.72, 0.309 0.831, 0.216 0.924, 0.111 0.981, 0 1" surface="crust" grain="0.6" shine="0.06" detail="72"/>
+</group>
+<group pos="0 0.17 0" scale="1 0.17 0.49">
+<mesh shape="lathe" turn="0 0 -90" color="$a" profile="0.561 0.72, 0.5 0.753, 0.383 0.804, 0.259 0.84, 0.131 0.863, 0 0.87" surface="crust" grain="0.6" shine="0.06" detail="72"/>
+</group>
+<group pos="0.72 0.455 0" scale="1 0.97 1.1">
+<mesh shape="cylinder" size="0.742 0.006 0.742" turn="0 0 90" color="$b" surface="stone" grain="0.1" shine="0.02"/>
+</group>
+<group pos="0.72 0.17 0" scale="1 0.17 0.49">
+<mesh shape="cylinder" size="1.093 0.006 1.093" turn="0 0 90" color="$b" surface="stone" grain="0.1" shine="0.02"/>
+</group>
+</group>
+</group>
 = burger | hamburger cheeseburger food fast-food restaurant meal lunch
 colors: #dc923c #5a3322 #6fae3b
 note: A cheeseburger with a sesame bun, lettuce, tomato and melting cheese, 1.2 high and 1.55 wide. Colours: bun, patty, lettuce.
@@ -5639,12 +5666,12 @@ note: A glazed piggy bank facing +x with a coin above it, 1.35 high (2.32 with t
 = watering-can | water can garden gardening plant sprinkle flower tool
 colors: #4e9a86 #d8a64a #9a6a3f
 joints: tilt=0 pour=0
-note: A metal watering can with a brass rose, spout towards +x, 1.12 high and 1.85 wide. tilt 0 to 1 lifts it and leans it to pour, pour 0 to 1 is a stretch of falling drops (use tilt="1" pour="{ramp(t, 1.5, 4)}"; no water at 0 and 1); the drops land about 2 to the right of its middle. Colours: can, brass, handle grip.
+note: A metal watering can with a brass rose, spout towards +x, 1.12 high and 1.85 wide. tilt 0 to 1 lifts it and leans it to pour, pour 0 to 1 is a stretch of water in thin jets, and the can empties (use tilt="1" pour="{ramp(t, 1.5, 4)}"; no water at 0 and 1); the drops land about 2 to the right of its middle. Colours: can, brass, handle grip.
 <group id="can" pos="{0.1 + 0.05*@tilt} {0.6 + 0.75*@tilt} 0" turn="0 0 {-40*@tilt}">
 <group pos="-0.1 -0.6 0">
 <mesh shape="lathe" color="$a" profile="0 0.01, 0.368 0.01, 0.4 0.01, 0.43 0, 0.45 0.015, 0.45 0.04, 0.435 0.055, 0.434 0.076, 0.42 0.4, 0.401 0.662, 0.4 0.68, 0.41 0.695, 0.41 0.72, 0.39 0.725" shine="0.55" metal="0.25" detail="60"/>
 <mesh shape="lathe" color="$a" profile="0.385 0.72, 0.36 0.69, 0.35 0.68" shine="0.5" detail="48"/>
-<mesh shape="cylinder" size="0.76 0.01 0.76" pos="0 0.6 0" color="#4fa9d8" shine="0.8" detail="48"/>
+<mesh shape="cylinder" size="0.76 0.01 0.76" pos="0 {0.6 - 0.34*@pour} 0" color="#4fa9d8" shine="0.8" detail="48"/>
 <mesh shape="lathe" color="$b" profile="0.436 0.2, 0.445 0.21, 0.44 0.24" metal="0.8" shine="0.75" detail="60"/>
 <mesh shape="lathe" color="$b" profile="0.408 0.55, 0.42 0.56, 0.409 0.59" metal="0.8" shine="0.75" detail="60"/>
 <mesh shape="pipe" color="$a" tube="0.066" path="0.36 0.2 0, 0.56 0.3 0, 0.78 0.56 0, 0.98 0.84 0" shine="0.55" metal="0.25" detail="24"/>
@@ -5676,143 +5703,150 @@ note: A metal watering can with a brass rose, spout towards +x, 1.12 high and 1.
 </group>
 </group>
 <group id="water" opacity="{@pour > 0 && @pour < 1}">
-<group pos="{1.167 + 0.489*((3*@pour + 0.236) % 1)} {0.993 - 0.25*((3*@pour + 0.236) % 1) - 0.712*((3*@pour + 0.236) % 1)^2} {0.029 + 0.046*((3*@pour + 0.236) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<mesh shape="pipe" tube="0.012" path="1.140 0.984 0.000, 1.221 0.930 0.000, 1.302 0.845 0.000, 1.383 0.727 0.000, 1.464 0.578 0.000, 1.529 0.435 0.000" color="#9ad8f5" opacity="0.62" shine="0.9" detail="8" shadow="off"/>
+<mesh shape="pipe" tube="0.012" path="1.190 1.000 0.060, 1.274 0.946 0.065, 1.358 0.861 0.069, 1.442 0.743 0.073, 1.526 0.594 0.078, 1.593 0.451 0.082" color="#9ad8f5" opacity="0.62" shine="0.9" detail="8" shadow="off"/>
+<mesh shape="pipe" tube="0.012" path="1.190 1.000 -0.060, 1.272 0.946 -0.065, 1.355 0.861 -0.069, 1.438 0.743 -0.073, 1.520 0.594 -0.078, 1.586 0.451 -0.082" color="#9ad8f5" opacity="0.62" shine="0.9" detail="8" shadow="off"/>
+<mesh shape="pipe" tube="0.012" path="1.080 0.963 0.070, 1.155 0.909 0.075, 1.230 0.824 0.081, 1.305 0.706 0.086, 1.380 0.557 0.091, 1.440 0.414 0.095" color="#9ad8f5" opacity="0.62" shine="0.9" detail="8" shadow="off"/>
+<mesh shape="pipe" tube="0.012" path="1.080 0.963 -0.070, 1.157 0.909 -0.075, 1.233 0.824 -0.081, 1.310 0.706 -0.086, 1.386 0.557 -0.091, 1.447 0.414 -0.095" color="#9ad8f5" opacity="0.62" shine="0.9" detail="8" shadow="off"/>
+<mesh shape="pipe" tube="0.012" path="1.140 0.984 0.110, 1.219 0.930 0.118, 1.299 0.845 0.127, 1.378 0.727 0.135, 1.458 0.578 0.143, 1.522 0.435 0.150" color="#9ad8f5" opacity="0.62" shine="0.9" detail="8" shadow="off"/>
+<mesh shape="pipe" tube="0.012" path="1.140 0.984 -0.110, 1.218 0.930 -0.118, 1.296 0.845 -0.127, 1.374 0.727 -0.135, 1.452 0.578 -0.143, 1.514 0.435 -0.150" color="#9ad8f5" opacity="0.62" shine="0.9" detail="8" shadow="off"/>
+<group pos="{1.167 + 0.489*((9*@pour + 0.236) % 1)} {0.993 - 0.25*((9*@pour + 0.236) % 1) - 0.712*((9*@pour + 0.236) % 1)^2} {0.029 + 0.046*((9*@pour + 0.236) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.104 + 0.604*((3*@pour + 0.02) % 1)} {0.972 - 0.25*((3*@pour + 0.02) % 1) - 0.712*((3*@pour + 0.02) % 1)^2} {-0.011 + -0.017*((3*@pour + 0.02) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.104 + 0.604*((9*@pour + 0.02) % 1)} {0.972 - 0.25*((9*@pour + 0.02) % 1) - 0.712*((9*@pour + 0.02) % 1)^2} {-0.011 + -0.017*((9*@pour + 0.02) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.104 + 0.491*((3*@pour + 0.222) % 1)} {0.972 - 0.25*((3*@pour + 0.222) % 1) - 0.712*((3*@pour + 0.222) % 1)^2} {-0.008 + -0.012*((3*@pour + 0.222) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.104 + 0.491*((9*@pour + 0.222) % 1)} {0.972 - 0.25*((9*@pour + 0.222) % 1) - 0.712*((9*@pour + 0.222) % 1)^2} {-0.008 + -0.012*((9*@pour + 0.222) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.136 + 0.556*((4*@pour + 0.262) % 1)} {0.983 - 0.25*((4*@pour + 0.262) % 1) - 0.712*((4*@pour + 0.262) % 1)^2} {-0.001 + -0.002*((4*@pour + 0.262) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.136 + 0.556*((11*@pour + 0.262) % 1)} {0.983 - 0.25*((11*@pour + 0.262) % 1) - 0.712*((11*@pour + 0.262) % 1)^2} {-0.001 + -0.002*((11*@pour + 0.262) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.145 + 0.554*((4*@pour + 0.8) % 1)} {0.986 - 0.25*((4*@pour + 0.8) % 1) - 0.712*((4*@pour + 0.8) % 1)^2} {0.035 + 0.056*((4*@pour + 0.8) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.145 + 0.554*((11*@pour + 0.8) % 1)} {0.986 - 0.25*((11*@pour + 0.8) % 1) - 0.712*((11*@pour + 0.8) % 1)^2} {0.035 + 0.056*((11*@pour + 0.8) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.076 + 0.537*((3*@pour + 0.087) % 1)} {0.963 - 0.25*((3*@pour + 0.087) % 1) - 0.712*((3*@pour + 0.087) % 1)^2} {-0.05 + -0.079*((3*@pour + 0.087) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.076 + 0.537*((9*@pour + 0.087) % 1)} {0.963 - 0.25*((9*@pour + 0.087) % 1) - 0.712*((9*@pour + 0.087) % 1)^2} {-0.05 + -0.079*((9*@pour + 0.087) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.114 + 0.58*((4*@pour + 0.247) % 1)} {0.975 - 0.25*((4*@pour + 0.247) % 1) - 0.712*((4*@pour + 0.247) % 1)^2} {0.111 + 0.178*((4*@pour + 0.247) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.114 + 0.58*((11*@pour + 0.247) % 1)} {0.975 - 0.25*((11*@pour + 0.247) % 1) - 0.712*((11*@pour + 0.247) % 1)^2} {0.111 + 0.178*((11*@pour + 0.247) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.114 + 0.51*((3*@pour + 0.007) % 1)} {0.975 - 0.25*((3*@pour + 0.007) % 1) - 0.712*((3*@pour + 0.007) % 1)^2} {0.082 + 0.131*((3*@pour + 0.007) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.114 + 0.51*((9*@pour + 0.007) % 1)} {0.975 - 0.25*((9*@pour + 0.007) % 1) - 0.712*((9*@pour + 0.007) % 1)^2} {0.082 + 0.131*((9*@pour + 0.007) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.095 + 0.49*((4*@pour + 0.414) % 1)} {0.969 - 0.25*((4*@pour + 0.414) % 1) - 0.712*((4*@pour + 0.414) % 1)^2} {-0.03 + -0.048*((4*@pour + 0.414) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.095 + 0.49*((11*@pour + 0.414) % 1)} {0.969 - 0.25*((11*@pour + 0.414) % 1) - 0.712*((11*@pour + 0.414) % 1)^2} {-0.03 + -0.048*((11*@pour + 0.414) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.136 + 0.531*((4*@pour + 0.26) % 1)} {0.983 - 0.25*((4*@pour + 0.26) % 1) - 0.712*((4*@pour + 0.26) % 1)^2} {-0.009 + -0.015*((4*@pour + 0.26) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.136 + 0.531*((11*@pour + 0.26) % 1)} {0.983 - 0.25*((11*@pour + 0.26) % 1) - 0.712*((11*@pour + 0.26) % 1)^2} {-0.009 + -0.015*((11*@pour + 0.26) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.088 + 0.487*((3*@pour + 0.519) % 1)} {0.967 - 0.25*((3*@pour + 0.519) % 1) - 0.712*((3*@pour + 0.519) % 1)^2} {-0.067 + -0.108*((3*@pour + 0.519) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.088 + 0.487*((9*@pour + 0.519) % 1)} {0.967 - 0.25*((9*@pour + 0.519) % 1) - 0.712*((9*@pour + 0.519) % 1)^2} {-0.067 + -0.108*((9*@pour + 0.519) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.192 + 0.528*((3*@pour + 0.066) % 1)} {1.001 - 0.25*((3*@pour + 0.066) % 1) - 0.712*((3*@pour + 0.066) % 1)^2} {-0.04 + -0.063*((3*@pour + 0.066) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.192 + 0.528*((9*@pour + 0.066) % 1)} {1.001 - 0.25*((9*@pour + 0.066) % 1) - 0.712*((9*@pour + 0.066) % 1)^2} {-0.04 + -0.063*((9*@pour + 0.066) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.133 + 0.544*((4*@pour + 0.356) % 1)} {0.982 - 0.25*((4*@pour + 0.356) % 1) - 0.712*((4*@pour + 0.356) % 1)^2} {-0.038 + -0.062*((4*@pour + 0.356) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.133 + 0.544*((11*@pour + 0.356) % 1)} {0.982 - 0.25*((11*@pour + 0.356) % 1) - 0.712*((11*@pour + 0.356) % 1)^2} {-0.038 + -0.062*((11*@pour + 0.356) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.156 + 0.573*((3*@pour + 0.101) % 1)} {0.989 - 0.25*((3*@pour + 0.101) % 1) - 0.712*((3*@pour + 0.101) % 1)^2} {0.01 + 0.017*((3*@pour + 0.101) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.156 + 0.573*((9*@pour + 0.101) % 1)} {0.989 - 0.25*((9*@pour + 0.101) % 1) - 0.712*((9*@pour + 0.101) % 1)^2} {0.01 + 0.017*((9*@pour + 0.101) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.162 + 0.471*((4*@pour + 0.122) % 1)} {0.991 - 0.25*((4*@pour + 0.122) % 1) - 0.712*((4*@pour + 0.122) % 1)^2} {-0.014 + -0.022*((4*@pour + 0.122) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.162 + 0.471*((11*@pour + 0.122) % 1)} {0.991 - 0.25*((11*@pour + 0.122) % 1) - 0.712*((11*@pour + 0.122) % 1)^2} {-0.014 + -0.022*((11*@pour + 0.122) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.215 + 0.569*((4*@pour + 0.697) % 1)} {1.009 - 0.25*((4*@pour + 0.697) % 1) - 0.712*((4*@pour + 0.697) % 1)^2} {-0.07 + -0.112*((4*@pour + 0.697) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.215 + 0.569*((11*@pour + 0.697) % 1)} {1.009 - 0.25*((11*@pour + 0.697) % 1) - 0.712*((11*@pour + 0.697) % 1)^2} {-0.07 + -0.112*((11*@pour + 0.697) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.108 + 0.574*((4*@pour + 0.018) % 1)} {0.973 - 0.25*((4*@pour + 0.018) % 1) - 0.712*((4*@pour + 0.018) % 1)^2} {0.112 + 0.18*((4*@pour + 0.018) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.108 + 0.574*((11*@pour + 0.018) % 1)} {0.973 - 0.25*((11*@pour + 0.018) % 1) - 0.712*((11*@pour + 0.018) % 1)^2} {0.112 + 0.18*((11*@pour + 0.018) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.183 + 0.478*((3*@pour + 0.861) % 1)} {0.998 - 0.25*((3*@pour + 0.861) % 1) - 0.712*((3*@pour + 0.861) % 1)^2} {-0.06 + -0.096*((3*@pour + 0.861) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.183 + 0.478*((9*@pour + 0.861) % 1)} {0.998 - 0.25*((9*@pour + 0.861) % 1) - 0.712*((9*@pour + 0.861) % 1)^2} {-0.06 + -0.096*((9*@pour + 0.861) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.126 + 0.55*((3*@pour + 0.894) % 1)} {0.979 - 0.25*((3*@pour + 0.894) % 1) - 0.712*((3*@pour + 0.894) % 1)^2} {0.029 + 0.046*((3*@pour + 0.894) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.126 + 0.55*((9*@pour + 0.894) % 1)} {0.979 - 0.25*((9*@pour + 0.894) % 1) - 0.712*((9*@pour + 0.894) % 1)^2} {0.029 + 0.046*((9*@pour + 0.894) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.138 + 0.491*((4*@pour + 0.331) % 1)} {0.983 - 0.25*((4*@pour + 0.331) % 1) - 0.712*((4*@pour + 0.331) % 1)^2} {0 + 0.001*((4*@pour + 0.331) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.138 + 0.491*((11*@pour + 0.331) % 1)} {0.983 - 0.25*((11*@pour + 0.331) % 1) - 0.712*((11*@pour + 0.331) % 1)^2} {0 + 0.001*((11*@pour + 0.331) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.091 + 0.496*((3*@pour + 0.997) % 1)} {0.967 - 0.25*((3*@pour + 0.997) % 1) - 0.712*((3*@pour + 0.997) % 1)^2} {-0.023 + -0.036*((3*@pour + 0.997) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.091 + 0.496*((9*@pour + 0.997) % 1)} {0.967 - 0.25*((9*@pour + 0.997) % 1) - 0.712*((9*@pour + 0.997) % 1)^2} {-0.023 + -0.036*((9*@pour + 0.997) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.207 + 0.549*((3*@pour + 0.114) % 1)} {1.006 - 0.25*((3*@pour + 0.114) % 1) - 0.712*((3*@pour + 0.114) % 1)^2} {0.034 + 0.054*((3*@pour + 0.114) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.207 + 0.549*((9*@pour + 0.114) % 1)} {1.006 - 0.25*((9*@pour + 0.114) % 1) - 0.712*((9*@pour + 0.114) % 1)^2} {0.034 + 0.054*((9*@pour + 0.114) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.073 + 0.512*((3*@pour + 0.607) % 1)} {0.962 - 0.25*((3*@pour + 0.607) % 1) - 0.712*((3*@pour + 0.607) % 1)^2} {-0.02 + -0.032*((3*@pour + 0.607) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.073 + 0.512*((9*@pour + 0.607) % 1)} {0.962 - 0.25*((9*@pour + 0.607) % 1) - 0.712*((9*@pour + 0.607) % 1)^2} {-0.02 + -0.032*((9*@pour + 0.607) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.051 + 0.524*((3*@pour + 0.122) % 1)} {0.954 - 0.25*((3*@pour + 0.122) % 1) - 0.712*((3*@pour + 0.122) % 1)^2} {-0.017 + -0.027*((3*@pour + 0.122) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.051 + 0.524*((9*@pour + 0.122) % 1)} {0.954 - 0.25*((9*@pour + 0.122) % 1) - 0.712*((9*@pour + 0.122) % 1)^2} {-0.017 + -0.027*((9*@pour + 0.122) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.136 + 0.473*((4*@pour + 0.478) % 1)} {0.983 - 0.25*((4*@pour + 0.478) % 1) - 0.712*((4*@pour + 0.478) % 1)^2} {0.049 + 0.079*((4*@pour + 0.478) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.136 + 0.473*((11*@pour + 0.478) % 1)} {0.983 - 0.25*((11*@pour + 0.478) % 1) - 0.712*((11*@pour + 0.478) % 1)^2} {0.049 + 0.079*((11*@pour + 0.478) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.106 + 0.497*((3*@pour + 0.444) % 1)} {0.972 - 0.25*((3*@pour + 0.444) % 1) - 0.712*((3*@pour + 0.444) % 1)^2} {-0.041 + -0.066*((3*@pour + 0.444) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.106 + 0.497*((9*@pour + 0.444) % 1)} {0.972 - 0.25*((9*@pour + 0.444) % 1) - 0.712*((9*@pour + 0.444) % 1)^2} {-0.041 + -0.066*((9*@pour + 0.444) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.133 + 0.496*((3*@pour + 0.032) % 1)} {0.982 - 0.25*((3*@pour + 0.032) % 1) - 0.712*((3*@pour + 0.032) % 1)^2} {0.029 + 0.047*((3*@pour + 0.032) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.133 + 0.496*((9*@pour + 0.032) % 1)} {0.982 - 0.25*((9*@pour + 0.032) % 1) - 0.712*((9*@pour + 0.032) % 1)^2} {0.029 + 0.047*((9*@pour + 0.032) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.131 + 0.59*((4*@pour + 0.417) % 1)} {0.981 - 0.25*((4*@pour + 0.417) % 1) - 0.712*((4*@pour + 0.417) % 1)^2} {0.039 + 0.062*((4*@pour + 0.417) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.131 + 0.59*((11*@pour + 0.417) % 1)} {0.981 - 0.25*((11*@pour + 0.417) % 1) - 0.712*((11*@pour + 0.417) % 1)^2} {0.039 + 0.062*((11*@pour + 0.417) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.177 + 0.591*((3*@pour + 0.565) % 1)} {0.996 - 0.25*((3*@pour + 0.565) % 1) - 0.712*((3*@pour + 0.565) % 1)^2} {-0.003 + -0.005*((3*@pour + 0.565) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.177 + 0.591*((9*@pour + 0.565) % 1)} {0.996 - 0.25*((9*@pour + 0.565) % 1) - 0.712*((9*@pour + 0.565) % 1)^2} {-0.003 + -0.005*((9*@pour + 0.565) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.152 + 0.588*((3*@pour + 0.494) % 1)} {0.988 - 0.25*((3*@pour + 0.494) % 1) - 0.712*((3*@pour + 0.494) % 1)^2} {0.014 + 0.022*((3*@pour + 0.494) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.152 + 0.588*((9*@pour + 0.494) % 1)} {0.988 - 0.25*((9*@pour + 0.494) % 1) - 0.712*((9*@pour + 0.494) % 1)^2} {0.014 + 0.022*((9*@pour + 0.494) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.086 + 0.556*((4*@pour + 0.337) % 1)} {0.966 - 0.25*((4*@pour + 0.337) % 1) - 0.712*((4*@pour + 0.337) % 1)^2} {-0.08 + -0.128*((4*@pour + 0.337) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.086 + 0.556*((11*@pour + 0.337) % 1)} {0.966 - 0.25*((11*@pour + 0.337) % 1) - 0.712*((11*@pour + 0.337) % 1)^2} {-0.08 + -0.128*((11*@pour + 0.337) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.091 + 0.504*((4*@pour + 0.528) % 1)} {0.968 - 0.25*((4*@pour + 0.528) % 1) - 0.712*((4*@pour + 0.528) % 1)^2} {-0.068 + -0.109*((4*@pour + 0.528) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.091 + 0.504*((11*@pour + 0.528) % 1)} {0.968 - 0.25*((11*@pour + 0.528) % 1) - 0.712*((11*@pour + 0.528) % 1)^2} {-0.068 + -0.109*((11*@pour + 0.528) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.227 + 0.6*((3*@pour + 0.956) % 1)} {1.013 - 0.25*((3*@pour + 0.956) % 1) - 0.712*((3*@pour + 0.956) % 1)^2} {0.052 + 0.084*((3*@pour + 0.956) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.227 + 0.6*((9*@pour + 0.956) % 1)} {1.013 - 0.25*((9*@pour + 0.956) % 1) - 0.712*((9*@pour + 0.956) % 1)^2} {0.052 + 0.084*((9*@pour + 0.956) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.144 + 0.601*((3*@pour + 0.045) % 1)} {0.985 - 0.25*((3*@pour + 0.045) % 1) - 0.712*((3*@pour + 0.045) % 1)^2} {-0.009 + -0.015*((3*@pour + 0.045) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.144 + 0.601*((9*@pour + 0.045) % 1)} {0.985 - 0.25*((9*@pour + 0.045) % 1) - 0.712*((9*@pour + 0.045) % 1)^2} {-0.009 + -0.015*((9*@pour + 0.045) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.114 + 0.532*((4*@pour + 0.87) % 1)} {0.975 - 0.25*((4*@pour + 0.87) % 1) - 0.712*((4*@pour + 0.87) % 1)^2} {-0.052 + -0.082*((4*@pour + 0.87) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.114 + 0.532*((11*@pour + 0.87) % 1)} {0.975 - 0.25*((11*@pour + 0.87) % 1) - 0.712*((11*@pour + 0.87) % 1)^2} {-0.052 + -0.082*((11*@pour + 0.87) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.133 + 0.594*((3*@pour + 0.927) % 1)} {0.982 - 0.25*((3*@pour + 0.927) % 1) - 0.712*((3*@pour + 0.927) % 1)^2} {0 + 0.001*((3*@pour + 0.927) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.133 + 0.594*((9*@pour + 0.927) % 1)} {0.982 - 0.25*((9*@pour + 0.927) % 1) - 0.712*((9*@pour + 0.927) % 1)^2} {0 + 0.001*((9*@pour + 0.927) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.131 + 0.573*((4*@pour + 0.61) % 1)} {0.981 - 0.25*((4*@pour + 0.61) % 1) - 0.712*((4*@pour + 0.61) % 1)^2} {0.047 + 0.076*((4*@pour + 0.61) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.131 + 0.573*((11*@pour + 0.61) % 1)} {0.981 - 0.25*((11*@pour + 0.61) % 1) - 0.712*((11*@pour + 0.61) % 1)^2} {0.047 + 0.076*((11*@pour + 0.61) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.043 + 0.495*((4*@pour + 0.878) % 1)} {0.952 - 0.25*((4*@pour + 0.878) % 1) - 0.712*((4*@pour + 0.878) % 1)^2} {-0.033 + -0.052*((4*@pour + 0.878) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.043 + 0.495*((11*@pour + 0.878) % 1)} {0.952 - 0.25*((11*@pour + 0.878) % 1) - 0.712*((11*@pour + 0.878) % 1)^2} {-0.033 + -0.052*((11*@pour + 0.878) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.055 + 0.593*((4*@pour + 0.818) % 1)} {0.956 - 0.25*((4*@pour + 0.818) % 1) - 0.712*((4*@pour + 0.818) % 1)^2} {-0.036 + -0.057*((4*@pour + 0.818) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.055 + 0.593*((11*@pour + 0.818) % 1)} {0.956 - 0.25*((11*@pour + 0.818) % 1) - 0.712*((11*@pour + 0.818) % 1)^2} {-0.036 + -0.057*((11*@pour + 0.818) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.196 + 0.535*((4*@pour + 0.026) % 1)} {1.003 - 0.25*((4*@pour + 0.026) % 1) - 0.712*((4*@pour + 0.026) % 1)^2} {0.015 + 0.024*((4*@pour + 0.026) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.196 + 0.535*((11*@pour + 0.026) % 1)} {1.003 - 0.25*((11*@pour + 0.026) % 1) - 0.712*((11*@pour + 0.026) % 1)^2} {0.015 + 0.024*((11*@pour + 0.026) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.159 + 0.573*((3*@pour + 0.608) % 1)} {0.99 - 0.25*((3*@pour + 0.608) % 1) - 0.712*((3*@pour + 0.608) % 1)^2} {0.033 + 0.053*((3*@pour + 0.608) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.159 + 0.573*((9*@pour + 0.608) % 1)} {0.99 - 0.25*((9*@pour + 0.608) % 1) - 0.712*((9*@pour + 0.608) % 1)^2} {0.033 + 0.053*((9*@pour + 0.608) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.129 + 0.599*((4*@pour + 0.297) % 1)} {0.98 - 0.25*((4*@pour + 0.297) % 1) - 0.712*((4*@pour + 0.297) % 1)^2} {0.007 + 0.012*((4*@pour + 0.297) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.129 + 0.599*((11*@pour + 0.297) % 1)} {0.98 - 0.25*((11*@pour + 0.297) % 1) - 0.712*((11*@pour + 0.297) % 1)^2} {0.007 + 0.012*((11*@pour + 0.297) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.141 + 0.5*((4*@pour + 0.381) % 1)} {0.984 - 0.25*((4*@pour + 0.381) % 1) - 0.712*((4*@pour + 0.381) % 1)^2} {-0.036 + -0.058*((4*@pour + 0.381) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.141 + 0.5*((11*@pour + 0.381) % 1)} {0.984 - 0.25*((11*@pour + 0.381) % 1) - 0.712*((11*@pour + 0.381) % 1)^2} {-0.036 + -0.058*((11*@pour + 0.381) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.127 + 0.593*((4*@pour + 0.855) % 1)} {0.98 - 0.25*((4*@pour + 0.855) % 1) - 0.712*((4*@pour + 0.855) % 1)^2} {0.005 + 0.009*((4*@pour + 0.855) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.127 + 0.593*((11*@pour + 0.855) % 1)} {0.98 - 0.25*((11*@pour + 0.855) % 1) - 0.712*((11*@pour + 0.855) % 1)^2} {0.005 + 0.009*((11*@pour + 0.855) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.049 + 0.574*((3*@pour + 0.512) % 1)} {0.954 - 0.25*((3*@pour + 0.512) % 1) - 0.712*((3*@pour + 0.512) % 1)^2} {0.042 + 0.067*((3*@pour + 0.512) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.049 + 0.574*((9*@pour + 0.512) % 1)} {0.954 - 0.25*((9*@pour + 0.512) % 1) - 0.712*((9*@pour + 0.512) % 1)^2} {0.042 + 0.067*((9*@pour + 0.512) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
-<group pos="{1.197 + 0.595*((4*@pour + 0.629) % 1)} {1.003 - 0.25*((4*@pour + 0.629) % 1) - 0.712*((4*@pour + 0.629) % 1)^2} {-0.028 + -0.045*((4*@pour + 0.629) % 1)}">
-<mesh shape="sphere" size="0.024 0.06 0.024" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
+<group pos="{1.197 + 0.595*((11*@pour + 0.629) % 1)} {1.003 - 0.25*((11*@pour + 0.629) % 1) - 0.712*((11*@pour + 0.629) % 1)^2} {-0.028 + -0.045*((11*@pour + 0.629) % 1)}">
+<mesh shape="sphere" size="0.034 0.11 0.034" pos="0 0 0" color="#6cc0ea" shine="0.55" detail="8"/>
 </group>
 </group>
 = sunflower | flower sun garden bloom grow nature summer florist plant spring blossom

@@ -4,7 +4,7 @@ using namespace metal;
 typedef packed_float3 P3;
 
 struct Tri { P3 scr[3]; P3 p[3]; P3 n[3]; P3 rest[3]; packed_float2 uv[3]; float area; uint who; uint mat; };
-struct Thing { uint flags; float shine; float fade; float loud; P3 tint; uint keep; uint skin; uint along; float grain; float snow; float top; float amp; float wave; float speed; float deep; uint shore; float wet; };
+struct Thing { uint flags; float shine; float fade; float loud; P3 tint; uint keep; uint skin; uint along; float grain; float snow; float top; float amp; float wave; float speed; float deep; uint shore; float wet; float air; };
 struct Mat { P3 color; float metal; float rough; float alpha; float cut; uint flags; uint tex; uint holes; uint w; uint h; uint ink; };
 struct Air { P3 sun; P3 sky; P3 sunlight; P3 ground; P3 back; P3 zenith; P3 horizon; uint has; };
 struct Lamp { P3 p; float reach; P3 c; uint flags; P3 aim; float out; float full; float beam; P3 right; P3 up; P3 dir; float k; uint size; uint at; };
@@ -21,7 +21,7 @@ struct Scene {
     P3 fill; uint pond_w; uint pond_h;
 };
 
-constant uint LEAFY = 1, GROUND = 2, ENDLESS = 4, EMIT = 8, SOFT = 16, MIRROR = 32, FLAME = 64, SKIN = 128, SEA = 256, TINT = 512, SHINE = 1024, SNOW = 2048, POOL = 4096;
+constant uint LEAFY = 1, GROUND = 2, ENDLESS = 4, EMIT = 8, SOFT = 16, MIRROR = 32, FLAME = 64, SKIN = 128, SEA = 256, TINT = 512, SHINE = 1024, SNOW = 2048, POOL = 4096, BLOCK = 8192, BEVEL = 16384, NIGHT = 32768;
 constant uint BLEND = 1, GLOW = 2, CUT = 4, TEX = 8, HOLES = 16, SMALL = 32;
 constant uint BACK = 1, ZENITH = 2;
 constant uint FLOOR = 1, NOOK = 2, SHADE = 4, HAZE = 8, SPOT = 16, SIDES = 32, GLOWING = 64, BEAMS = 128, LENSES = 256, SHADOWS = 512, NOOK_FLOOR = 1024, CLEAR = 2048, DEEP = 4096;
@@ -285,12 +285,39 @@ static float star(float3 d, float many, float t) {
     float blink = 0.86f + 0.14f * sin(t * (1.2f + 2.0f * big) + phase);
     return smooth(wide * 1.6f, wide * 0.4f, away) * (0.3f + 0.7f * big) * blink * smooth(0.0f, 0.18f, d.y);
 }
+static float3 far_stars(constant Scene &s, float3 d, float2 at) {
+    d = unit(d);
+    float3 m = abs(d), sum = 0.0f;
+    int axis = m.z >= m.x && m.z >= m.y ? 2 : m.y >= m.x ? 1 : 0;
+    float far = max(m[axis], 1e-6f), u = d[(axis + 1) % 3] / far, v = d[(axis + 2) % 3] / far;
+    uint side = uint(axis) * 2 + (d[axis] < 0.0f ? 1 : 0);
+    for (uint layer = 0; layer < 2; layer++) {
+        float size = layer == 0 ? 0.024f : 0.09f, chance = layer == 0 ? 0.085f : 0.05f, i = floor(u / size), j = floor(v / size);
+        uint h = uint(int(i)) * 0x9E3779B1u ^ uint(int(j)) * 0x85EBCA77u ^ (side + layer * 6 + 7) * 0xC2B2AE3Du;
+        float luck = next(h), x = (i + 0.12f + 0.76f * next(h)) * size, y = (j + 0.12f + 0.76f * next(h)) * size, big = next(h), warm = next(h) * 2.0f;
+        float3 p = 0.0f;
+        p[axis] = d[axis] < 0.0f ? -1.0f : 1.0f;
+        p[(axis + 1) % 3] = x;
+        p[(axis + 2) % 3] = y;
+        float crowd = 1.0f + 1.1f * noise(unit(p) * 2.6f), deep = dot(p, float3(s.fwd));
+        if (luck > chance * s.stars * crowd || deep <= 0.0f) continue;
+        float k = s.f / deep, away = length(float2(dot(p, float3(s.right)), dot(p, float3(s.up))) * k - at);
+        float wide = layer == 0 ? 0.0013f + 0.0006f * big : 0.0019f + 0.0021f * big * big, light = layer == 0 ? 0.05f + 0.3f * big * big * big : 0.35f + 0.65f * big;
+        wide = max(wide, 1.6f / float(s.bh));
+        sum += float3(0.72f + 0.28f * min(warm, 1.0f), 0.84f + 0.12f * (1.0f - abs(warm - 1.0f)), 1.0f - 0.34f * max(warm - 1.0f, 0.0f)) * smooth(wide * 1.5f, wide * 0.3f, away) * light;
+    }
+    return sum;
+}
 static float4 back_at(constant Scene &s, float2 g) {
-    if (!(s.air.has & ZENITH)) return float4(unroll3(s.air.back), s.air.has & BACK ? 1.0f : 0.0f);
+    if (!(s.air.has & ZENITH) && s.stars <= 0.0f) return float4(unroll3(s.air.back), s.air.has & BACK ? 1.0f : 0.0f);
     float nx = g.x / float(s.bw) * 2.0f - 1.0f, ny = 1.0f - g.y / float(s.bh) * 2.0f;
     float3 d = float3(s.fwd) + float3(s.right) * (nx * s.aspect / s.f) + float3(s.up) * (ny / s.f);
     float4 sky = back_dir(s, d);
     if (s.stars <= 0.0f || sky.w <= 0.0f) return sky;
+    if (!(s.air.has & ZENITH)) {
+        sky.xyz += max(1.0f - sky.xyz, 0.0f) * min(far_stars(s, d, float2(nx * s.aspect, ny)), 1.0f);
+        return sky;
+    }
     float shown = star(d, max(s.stars, 1.0f), s.t) * min(s.stars, 1.0f);
     sky.xyz += max(1.0f - sky.xyz, 0.0f) * shown;
     return sky;
@@ -615,6 +642,21 @@ static float2 mixed2(const device packed_float2 *v, float3 k) { return float2(v[
 
 struct Shaded { float3 col; float3 gloss; float facing; };
 
+static float seam(const device Tri &fl, float3 k, bool bevel) {
+    if (bevel) return min(dot(float3(fl.n[0]), float3(fl.n[1])), min(dot(float3(fl.n[1]), float3(fl.n[2])), dot(float3(fl.n[2]), float3(fl.n[0])))) < 0.995f ? 0.7f : 0.0f;
+    float2 uv = float2(fl.uv[0]) * k.x + float2(fl.uv[1]) * k.y + float2(fl.uv[2]) * k.z, size = 0.0f, near = min(uv, 1.0f - uv);
+    if (min(near.x, near.y) >= 0.06f) return 0.0f;
+    for (uint i = 0; i < 3; i++) {
+        uint j = (i + 1) % 3;
+        float2 d = abs(float2(fl.uv[j]) - float2(fl.uv[i]));
+        float far = length(float3(fl.p[j]) - float3(fl.p[i]));
+        if (d.x > 0.5f && d.y < 0.5f) size.x = far;
+        if (d.y > 0.5f && d.x < 0.5f) size.y = far;
+    }
+    near *= size;
+    return 1.0f - smooth(0.0f, 0.06f, min(near.x, near.y) / max(min(size.x, size.y), 1e-6f));
+}
+
 static Shaded shade(thread const Kit &kit, uint id, float3 k) {
     constant Scene &s = kit.s;
     const device Tri &fl = kit.tris[id];
@@ -884,6 +926,15 @@ static float3 behind(constant Scene &s, texture2d<float, access::read> solids, u
     return v.xyz;
 }
 
+static float veil(float facing, float deep) {
+    float out = 1.0f + deep, off = max(1.0f - facing * facing, 0.0f) * out * out;
+    if (off >= 1.0f) {
+        float k = (sqrt(off) - 1.0f) / deep;
+        return exp(-3.5f * k) * smooth(1.0f, 0.6f, k);
+    }
+    return power((sqrt(out * out - off) - sqrt(1.0f - off)) / sqrt(out * out - 1.0f), 1.6f);
+}
+
 fragment Layers see_through(Corner c [[stage_in]], ALL_BUFFERS, texture2d<float, access::read> solids [[texture(0)]], Layers had) {
     KIT;
     uint id = c.id;
@@ -896,6 +947,25 @@ fragment Layers see_through(Corner c [[stage_in]], ALL_BUFFERS, texture2d<float,
     float alpha = alpha_at(kit, id, k);
     if (alpha < 0.0f) discard_fragment();
     float fade = th.fade;
+    if ((th.flags & NIGHT) || th.air > 0.0f) {
+        float3 n = unit(mixed(fl.n, k));
+        float day = dot(n, float3(scene.air.sun));
+        if (th.flags & NIGHT) alpha *= smooth(0.1f, -0.15f, day);
+        if (th.air > 0.0f) {
+            bool lit = mat.flags & GLOW;
+            float3 col = (th.flags & TINT) ? float3(th.tint) : float3(mat.color);
+            col = lit ? col * 1.15f : col * float3(scene.air.sunlight);
+            float a = alpha * fade * veil(max(dot(n, unit(float3(scene.eye) - mixed(fl.p, k))), 0.0f), th.air) * (lit ? 1.0f : smooth(-0.35f, 0.45f, day));
+            float4 d = had.px;
+            if (d.w == 0.0f) {
+                float4 b = back_at(scene, g);
+                if (b.w > 0.0f) d = float4(b.xyz, 1.0f);
+            }
+            float oa = a + d.w * (1.0f - a);
+            had.px = float4((col * a + d.xyz * d.w * (1.0f - a)) / max(oa, 1e-6f), oa);
+            return had;
+        }
+    }
     bool solid = !(mat.flags & BLEND);
     if (solid && fade < 1.0f && !(th.flags & EMIT) && dot(mixed(fl.n, k), float3(scene.eye) - mixed(fl.p, k)) < 0.0f) discard_fragment();
     Shaded v = shade(kit, id, k);
@@ -907,9 +977,11 @@ fragment Layers see_through(Corner c [[stage_in]], ALL_BUFFERS, texture2d<float,
         else if (mat.flags & GLOW) d = 0.0f;
     }
     if (mat.flags & GLOW) {
-        float a = alpha * fade * power(v.facing, 0.8f), na = min(d.w + a, 1.0f);
-        had.px = float4((d.xyz * d.w + col * a) / max(na, 1e-6f), na);
-        had.glow.xyz += col * a * th.loud;
+        float full = alpha * fade, cover = (th.flags & (EMIT | FLAME)) ? 0.0f : 1.0f - sq(1.0f - smooth(0.95f, 0.99f, full)), a = full * power(v.facing, 0.8f);
+        a += (full - a) * cover;
+        float under = d.w * (1.0f - cover), na = min(under + a, 1.0f);
+        had.px = float4((d.xyz * under + col * a) / max(na, 1e-6f), na);
+        had.glow += float4(col * a * th.loud, cover);
         return had;
     }
     bool puff = (th.flags & (EMIT | SOFT)) && all(gloss < 0.05f);
@@ -918,13 +990,21 @@ fragment Layers see_through(Corner c [[stage_in]], ALL_BUFFERS, texture2d<float,
         float3 q = mixed(fl.rest, k);
         a = alpha * power(v.facing, 2.6f) * clamp(0.75f + 0.9f * noise(q) + 0.35f * noise(q * 2.3f), 0.0f, 1.4f);
     } else if (puff) a = alpha * power(v.facing, 1.8f);
-    else if (!solid && !(th.flags & MIRROR)) {
+    else if (!solid && !(th.flags & MIRROR) && !(mat.flags & HOLES)) {
         a = alpha + (1.0f - alpha) * edge * 0.85f;
         col *= 1.0f - 0.7f * edge;
     }
     a *= fade;
     if (alpha < 0.45f && !puff && !solid && mat.alpha < 0.8f && !(th.flags & EMIT) && (th.flags & SHINE) && th.shine >= 0.9f && all(float3(mat.color) > 0.6f)) a *= 0.3f;
     bool lens = !puff && !solid && alpha < 0.8f && mat.alpha < 0.8f && !(th.flags & EMIT) && (th.flags & SHINE) && th.shine > 0.6f;
+    if (lens && (th.flags & (BLOCK | BEVEL))) {
+        float line = seam(fl, k, th.flags & BEVEL), body = alpha < 0.45f ? alpha * 0.35f : alpha;
+        float w = body + (1.0f - body) * edge * 0.7f;
+        w += (1.0f - w) * line * 0.6f;
+        float full = w + (1.0f - w) * 0.1f;
+        col = (v.col * (1.0f + 0.6f * line) + 0.12f * line) * w / full;
+        a = full * fade;
+    }
     if ((scene.flags & LENSES) && d.w >= 0.999f) {
         if (had.seen.w < 0.0f) had.seen = float4(behind(scene, solids, at.x, at.y), 1.0f);
         if (lens) {
@@ -937,12 +1017,12 @@ fragment Layers see_through(Corner c [[stage_in]], ALL_BUFFERS, texture2d<float,
         }
         had.seen.w *= 1.0f - a;
     }
-    float oa = a + d.w * (1.0f - a);
-    had.px = float4((col * a + d.xyz * d.w * (1.0f - a)) / max(oa, 1e-6f) + gloss, oa);
+    float oa = a + d.w * (1.0f - a), na = oa + (1.0f - oa) * clamp(max3(gloss.x, gloss.y, gloss.z), 0.0f, 1.0f);
+    had.px = float4((col * a + d.xyz * d.w * (1.0f - a) + gloss) / max(na, 1e-6f), na);
     return had;
 }
 
-kernel void finish(ALL_BUFFERS, texture2d<uint, access::read> vis [[texture(0)]], texture2d<float, access::read> px [[texture(1)]], depth2d<float, access::read> z [[texture(2)]], const device uchar *table [[buffer(15)]], device packed_uchar4 *out [[buffer(16)]], device uchar *kept [[buffer(17)]], device float *deep [[buffer(19)]], uint2 at [[thread_position_in_grid]]) {
+kernel void finish(ALL_BUFFERS, texture2d<uint, access::read> vis [[texture(0)]], texture2d<float, access::read> px [[texture(1)]], depth2d<float, access::read> z [[texture(2)]], texture2d<float, access::read> glow [[texture(3)]], const device uchar *table [[buffer(15)]], device packed_uchar4 *out [[buffer(16)]], device uchar *kept [[buffer(17)]], device float *deep [[buffer(19)]], uint2 at [[thread_position_in_grid]]) {
     uint ss = scene.ss, all = ss * ss;
     uint2 first = at * ss;
     float2 from = float2(first) + float2(0.0f, float(scene.from * ss));
@@ -971,11 +1051,13 @@ kernel void finish(ALL_BUFFERS, texture2d<uint, access::read> vis [[texture(0)]]
         deep[row * scene.w + at.x] = close * 20.0f;
     }
     if (scene.flags & GLOWING) {
-        float own = 0.0f;
+        float own = 0.0f, shut = 0.0f;
         for (uint k = 0; k < all; k++) {
             uint id = vis.read(first + uint2(k % ss, k / ss)).x;
             if (id != NONE) own += (mats[tris[id].mat & 0xFFFFFF].flags & GLOW ? 1.0f : 0.36f) / n;
+            if (scene.flags & CLEAR) shut += glow.read(first + uint2(k % ss, k / ss)).w / n;
         }
+        own = max(own, min(shut, 1.0f));
         kept[row * scene.w + at.x] = uchar(own * 255.0f);
     }
     if (scene.flags & BEAMS) {

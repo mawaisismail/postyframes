@@ -62,6 +62,7 @@ pub fn get() -> Result<String, String> {
     let _ = fs::remove_file(dir.join("try"));
     let packed = file.with_extension("bz2");
     let url = format!("{SOURCE}{}.bz2", name().unwrap_or_default());
+    eprintln!("Downloading Cisco's OpenH264 encoder (about 0.5 MB) into {}", dir.display());
     let fetched = Command::new("curl").args(["-fsSL", "--max-time", "120", "--proto", "=https", "-o"]).arg(&packed).arg(&url).status();
     if !fetched.is_ok_and(|s| s.success()) {
         let _ = fs::remove_file(&packed);
@@ -110,21 +111,27 @@ pub struct Part {
     frames: Vec<u8>,
 }
 
+fn settings(w: usize, h: usize, fps: f32, draft: bool) -> EncoderConfig {
+    let qp = if draft { 26 } else { 18 };
+    EncoderConfig::new()
+        .max_frame_rate(FrameRate::from_hz(fps))
+        .bitrate(BitRate::from_bps((w * h) as u32 / 100 * fps as u32))
+        .rate_control_mode(RateControlMode::Off)
+        .qp(QpRange::new(qp, qp))
+        .usage_type(UsageType::ScreenContentRealTime)
+        .complexity(if draft { Complexity::Low } else { Complexity::Medium })
+        .skip_frames(false)
+        .adaptive_quantization(false)
+        .background_detection(false)
+        .num_threads(1)
+        .intra_frame_period(IntraFramePeriod::from_num_frames(100_000))
+        .vui(VuiConfig::bt709())
+}
+
 impl Part {
     pub fn new(lib: &Path, w: usize, h: usize, fps: f32, draft: bool) -> Result<Self, String> {
         let api = OpenH264API::from_blob_path(lib).map_err(|e| format!("the OpenH264 encoder could not be loaded: {e}. `postyframes codec get` installs it again"))?;
-        let qp = if draft { 26 } else { 18 };
-        let config = EncoderConfig::new()
-            .max_frame_rate(FrameRate::from_hz(fps))
-            .bitrate(BitRate::from_bps((w * h) as u32 / 100 * fps as u32))
-            .rate_control_mode(RateControlMode::Off)
-            .qp(QpRange::new(qp, qp))
-            .usage_type(UsageType::ScreenContentRealTime)
-            .complexity(if draft { Complexity::Low } else { Complexity::Medium })
-            .skip_frames(false)
-            .num_threads(1)
-            .intra_frame_period(IntraFramePeriod::from_num_frames(100_000))
-            .vui(VuiConfig::bt709());
+        let config = settings(w, h, fps, draft);
         let enc = Encoder::with_api_config(api, config).map_err(|e| format!("the OpenH264 encoder did not start: {e}"))?;
         Ok(Self { enc, size: (w, h), head: None, frames: vec![] })
     }
@@ -308,6 +315,14 @@ pub fn mp4(count: usize, part: &dyn Fn(usize) -> Result<Vec<u8>, String>, (w, h,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_encoder_is_not_asked_for_what_it_refuses() {
+        let said = format!("{:?}", super::settings(320, 240, 30.0, false));
+        for part in ["ScreenContentRealTime", "adaptive_quantization: false", "background_detection: false"] {
+            assert!(said.contains(part), "{said}");
+        }
+    }
+
     #[test]
     fn a_film_of_parts_becomes_one_mp4() {
         let part = |frames: &[(bool, &[u8])]| {
