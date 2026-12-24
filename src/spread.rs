@@ -77,6 +77,7 @@ fn text(b: &[u8]) -> String {
 
 pub struct Card {
     pub version: String,
+    pub build: String,
     pub on: String,
     pub cores: f64,
     pub ffmpeg: String,
@@ -95,7 +96,7 @@ pub fn ask(h: &Host) -> Result<Card, (bool, String)> {
     if v["postyframes"].as_str().is_none() {
         return Err((true, "it did not answer like a postyframes server".into()));
     }
-    Ok(Card { version: s("postyframes"), on: s("on"), cores: v["cores"].as_f64().unwrap_or(1.0).clamp(1.0, 1024.0), ffmpeg: s("ffmpeg"), running: v["running"].as_u64().unwrap_or(0), waiting: v["waiting"].as_u64().unwrap_or(0), limits: v["limits"].clone() })
+    Ok(Card { version: s("postyframes"), build: v["build"].as_str().unwrap_or("unknown").to_string(), on: s("on"), cores: v["cores"].as_f64().unwrap_or(1.0).clamp(1.0, 1024.0), ffmpeg: s("ffmpeg"), running: v["running"].as_u64().unwrap_or(0), waiting: v["waiting"].as_u64().unwrap_or(0), limits: v["limits"].clone() })
 }
 
 impl Board {
@@ -380,8 +381,8 @@ impl Run {
                     continue;
                 }
                 match ask(h) {
-                    Ok(c) if c.version != pack::VERSION => {
-                        self.board().drop_out(m, format!("it runs postyframes {} and this is {}. Install the same version on both", c.version, pack::VERSION), true);
+                    Ok(c) if let Some(other) = pack::differs(&c.version, &c.build) => {
+                        self.board().drop_out(m, format!("it runs {other}. Install the same release on both"), true);
                         return;
                     }
                     Ok(c) => {

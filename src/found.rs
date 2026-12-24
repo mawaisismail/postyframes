@@ -98,10 +98,12 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
     }
     let (asked, aside) = crate::past::brief(film, Path::new(file));
     if let Some(src) = src.filter(|_| !asked.is_empty()) {
-        list.extend(brief::problems(film, &crate::note::strip(src), &asked, None));
+        let mine = crate::past::follows(film, Path::new(file), &asked);
+        list.extend(brief::problems(film, &crate::note::strip(src), &asked, None).into_iter().map(|p| Problem { error: p.error && mine, ..p }));
     }
     list.extend(crate::early::problems(film, src.unwrap_or(wishes)));
     list.extend(crate::meant::problems(film, wishes));
+    list.extend(crate::zones::problems(film, if asked.is_empty() { vec![] } else { crate::past::apps(Path::new(file)) }));
     list.extend(crate::wish::problems(film, wishes));
     let took = start.elapsed().as_secs_f64() * 1000.0;
     let fine = !list.iter().any(|p| p.error);
