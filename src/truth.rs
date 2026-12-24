@@ -93,9 +93,28 @@ pub fn names() -> String {
 }
 
 pub fn cells(text: &str) -> Vec<Vec<String>> {
+    let text = text.trim_start_matches('\u{feff}');
+    let first = text.lines().next().unwrap_or("");
+    let (mut q, mut has_comma, mut has_semi, mut has_tab) = (false, false, false, false);
+    for c in first.chars() {
+        match c {
+            '"' => q = !q,
+            ',' if !q => has_comma = true,
+            ';' if !q => has_semi = true,
+            '\t' if !q => has_tab = true,
+            _ => {}
+        }
+    }
+    let sep = if has_semi && !has_comma {
+        ';'
+    } else if has_tab && !has_comma && !has_semi {
+        '\t'
+    } else {
+        ','
+    };
     let mut lines: Vec<Vec<String>> = vec![];
     let (mut cell, mut line, mut quoted) = (String::new(), vec![], false);
-    let mut it = text.trim_start_matches('\u{feff}').chars().peekable();
+    let mut it = text.chars().peekable();
     while let Some(c) = it.next() {
         match c {
             '"' if quoted && it.peek() == Some(&'"') => {
@@ -103,7 +122,7 @@ pub fn cells(text: &str) -> Vec<Vec<String>> {
                 it.next();
             }
             '"' => quoted = !quoted,
-            ',' if !quoted => line.push(std::mem::take(&mut cell)),
+            c if c == sep && !quoted => line.push(std::mem::take(&mut cell)),
             '\r' if !quoted => {}
             '\n' if !quoted => {
                 line.push(std::mem::take(&mut cell));
