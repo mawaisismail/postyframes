@@ -11082,3 +11082,26 @@ fn text_transform_capitalize_works() {
     assert!(err.contains("text-transform: small-caps is not supported") && !err.contains("text-transform: text-transform:"), "{err}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn a_raised_sign_does_not_make_a_line_small_but_raised_words_can_be() {
+    let d = temp("raised");
+    let f = d.join("f.html");
+    let told = |line: &str| {
+        std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\" fps=\"30\"><scene duration=\"4s\" style=\"padding: 90px\">{line}</scene></film>")).unwrap();
+        let text = run(&["check", f.to_str().unwrap()]).1;
+        text.lines().filter(|l| l.contains(" too-small ")).map(str::to_string).collect::<Vec<_>>()
+    };
+    for fine in ["<p style=\"font-size: 44px\">H<sub>2</sub>O and E = mc<sup>2</sup></p>", "<p style=\"font-size: 44px\">The 1<sup>st</sup> of May, 10<sup>-3</sup> m</p>", "<p style=\"font-size: 60px\">Only 9 euro<sup>per month</sup></p>"] {
+        assert!(told(fine).is_empty(), "{fine}: {:?}", told(fine));
+    }
+    for small in ["<p style=\"font-size: 24px\">Water is H<sub>2</sub>O</p>", "<p style=\"font-size: 24px\">Water is wet</p>", "<p style=\"font-size: 60px\">Only 9 euro <small style=\"font-size: 20px\">per month</small></p>"] {
+        let all = told(small);
+        assert!(all.len() == 1 && all[0].contains(if small.contains("small") { "is only 20 px" } else { "is only 24 px" }) && !all[0].contains("raised"), "{small}: {all:?}");
+    }
+    for (line, says) in [("Only 9 euro<sup style=\"font-size: 14px\">per month</sup>", ["the raised \"per month\" in ", " is only 14 px tall", "Give its <sup> at least "]), ("Only 9<sub style=\"font-size: 14px\">19,90</sub> euro", ["the lowered \"19,90\" in ", " is only 14 px tall", "Give its <sub> at least "])] {
+        let all = told(&format!("<p style=\"font-size: 60px\">{line}</p>"));
+        assert!(all.len() == 1 && says.iter().all(|s| all[0].contains(s)), "{line}: {all:?}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
