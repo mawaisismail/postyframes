@@ -1,0 +1,101 @@
+<film width="1920" height="1080" fps="30">
+<audio src="la-citadelle.mp3" volume="0.55" fade-out="1.3s"/>
+<script>
+const FILM = {
+  name:          "Halden",
+  last_line:     "The lamp you can repair",
+
+  words_1:       "Dark again?",
+  words_2:       "Open it",
+  words_3:       "Swap the empty part",
+  words_4:       "Close it",
+
+  main_colour:   "#d9552f",
+  metal_colour:  "#d8b07a",
+  full_colour:   "#58e08c",
+  empty_colour:  "#ff3b3b",
+  light_colour:  "#ffc88a",
+  room_colour:   "#1c2a3a",
+  word_colour:   "#fff4e3",
+};
+
+const PARTS = [
+  { name: "Foot", away: -1.95, middle: 0.13, shape: `
+    <mesh shape="lathe" profile="0 0, 0.6 0, 0.64 0.03, 0.64 0.12, 0.6 0.19, 0.3 0.26, 0 0.27" detail="96" color="${FILM.main_colour}" shine="0.62"/>
+    <mesh shape="torus" size="1.29" tube="0.02" pos="0 0.075 0" detail="96" color="${FILM.metal_colour}" metal="1" shine="0.9"/>` },
+  { name: "Battery", away: -1.1, middle: 0.62, swap: true, shape: `
+    <mesh shape="lathe" profile="0 0.3, 0.13 0.3, 0.15 0.32, 0.15 0.9, 0.13 0.92, 0 0.92" detail="64" color="#23262c" shine="0.6"/>
+    <mesh shape="cylinder" size="0.1 0.05 0.1" pos="0 0.92 0" color="${FILM.metal_colour}" metal="1" shine="0.9"/>
+    <mesh shape="cylinder" size="0.312 0.05 0.312" pos="0 0.36 0" color="${FILM.metal_colour}" metal="1" shine="0.9"/>
+    CHARGE` },
+  { name: "Stem", away: 0, middle: 0.8, shape: `
+    <mesh shape="lathe" profile="0.165 0.27, 0.2 0.27, 0.2 1.3, 0.23 1.33, 0.23 1.38, 0.165 1.38, 0.165 0.27" detail="96" color="${FILM.metal_colour}" metal="1" shine="0.86"/>
+    <mesh shape="torus" size="0.43" tube="0.05" pos="0 0.34 0" detail="64" color="${FILM.main_colour}" shine="0.6"/>
+    <mesh shape="torus" size="0.43" tube="0.05" pos="0 0.42 0" detail="64" color="${FILM.main_colour}" shine="0.6"/>` },
+  { name: "Light", away: 0.88, middle: 1.56, shape: `
+    <mesh shape="cylinder" size="0.36 0.08 0.36" pos="0 1.38 0" color="${FILM.metal_colour}" metal="1" shine="0.9"/>
+    <mesh shape="lathe" profile="0 1.45, 0.17 1.45, 0.19 1.48, 0.19 1.68, 0.15 1.74, 0 1.76" detail="64" color="#efe9df" shine="0.5"/>
+    BULB` },
+  { name: "Shade", away: 1.95, middle: 1.8, shape: `
+    <mesh shape="lathe" profile="1.02 1.5, 0.99 1.68, 0.88 1.88, 0.68 2.03, 0.4 2.12, 0 2.15, 0 2.12, 0.39 2.09, 0.66 2, 0.85 1.86, 0.96 1.67, 0.99 1.5, 1.02 1.5" detail="128" color="${FILM.main_colour}" shine="0.62"/>
+    <mesh shape="torus" size="2.03" tube="0.014" pos="0 1.5 0" detail="128" color="${FILM.metal_colour}" metal="1" shine="0.9"/>
+    <mesh shape="sphere" size="0.13" pos="0 2.17 0" color="${FILM.metal_colour}" metal="1" shine="0.9"/>` },
+];
+</script>
+<script type="module">
+const F = FILM, n = (v) => +v.toFixed(3);
+const up = "(ramp(t, 1.7, 3.0) - ramp(t, 8.5, 9.7))";
+const open = (i) => `(ramp(t, ${n(2.75 + 0.08 * Math.abs(i - 2))}, ${n(3.75 + 0.08 * Math.abs(i - 2))}) - ramp(t, ${n(7.5 + 0.1 * Math.abs(i - 2))}, ${n(8.15 + 0.1 * Math.abs(i - 2))}))`;
+const on = "(t < 1.45 ? (t < 0.3 ? 1 : (sin(t*37)*sin(t*13.7) > -0.05 ? 1 - 0.35*(t - 0.45) : 0.12)) : ramp(t, 9.75, 10.15))";
+const near = "(ramp(t, 5.45, 6.1) - ramp(t, 7.05, 7.8))";
+const mid = 1.08, high = 1.92, yaw = -20, away = 9.4;
+const cam = { x: 0, y: "(1.55 + 0.5*" + up + ")", z: `(6.05 - 0.25*ramp(t, -0.5, 1.6) + 2.3*${up} - 3*${near} + 0.55*ramp(t, 9.35, 10.55) - 0.05*t)` };
+const charge = (c, k) => [0, 1, 2, 3].map((j) => `<mesh shape="cylinder" size="0.316 0.055 0.316" pos="0 ${n(0.48 + j * 0.095)} 0" color="${j < k ? c : "#3a3e46"}"${j < k ? ` glow light="off"` : ""}/>`).join("");
+const body = PARTS.map((p, i) => {
+  const slide = `pos="0 {${p.away}*${open(i)}} 0"`;
+  const shape = p.shape.replace("BULB", `<mesh shape="lathe" profile="0 1.44, 0.18 1.44, 0.2 1.47, 0.2 1.69, 0.16 1.75, 0 1.77" detail="64" color="${F.light_colour}" glow light="off" opacity="{${on}}"/>`);
+  if (!p.swap) return `<group id="part${i + 1}" ${slide}>${shape}</group>`;
+  return `<group id="part${i + 1}" ${slide}><group pos="{2.9*ramp(t, 5.85, 6.7)^1.5} 0 {0.5*ramp(t, 5.85, 6.7)}" turn="{-50*ramp(t, 5.85, 6.7)} 0 0" to="6.75s">${shape.replace("CHARGE", charge(F.empty_colour, 1))}</group><group pos="{-3.1*(1 - ramp(t, 6.4, 7.15))} 0 0" from="6.4s">${shape.replace("CHARGE", charge(F.full_colour, 4))}</group></group>`;
+}).join("\n");
+const place = (p) => { const a = yaw * Math.PI / 180, x = p.middle + p.away - mid, X = x * Math.cos(a), Z = -x * Math.sin(a), f = 540 / Math.tan(17 * Math.PI / 180); return 960 + X * f / (7.85 - Z); };
+const labels = PARTS.map((p, i) => `<div id="name${i + 1}" class="part" at="${n(3.85 + i * 0.2)}s" until="5.5s" style="left: ${n(place(p) - 150)}px"><div class="stick"></div><p class="tag">${p.name}</p></div>`).join("\n");
+const line = (words, from, to, first) => `<h2 class="say" fit="1" ${first ? `style="animation: none"` : `at="${from}s"`} until="${to}s">${words}</h2>`;
+emit(`
+<style>
+  film { background: ${F.room_colour}; color: ${F.word_colour}; font-family: "Bricolage Grotesque" }
+  .say { position: absolute; left: 90px; top: 58px; width: 1740px; height: 150px; margin: 0px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; animation: rise 0.35s soft both }
+  .part { position: absolute; top: 800px; width: 300px; height: 170px; animation: rise 0.3s soft both }
+  .stick { position: absolute; left: 148px; top: 0px; width: 4px; height: 70px; background: ${F.word_colour} }
+  .tag { position: absolute; left: 0px; top: 84px; width: 300px; margin: 0px; text-align: center; font-size: 60px; font-weight: 700; line-height: 1 }
+  .end { position: absolute; left: 90px; margin: 0px; line-height: 1 }
+</style>
+<scene id="main" duration="12.8s" style="padding: 0px">
+  <world sky="#31465e" ground="#141a22" background="${F.room_colour}" sun="-2 2.4 2.2" sunlight="#5f83b5" fov="34" camera="{-1.62*ramp(t, 9.35, 10.55) - 1.25*${near}} {${cam.y}} {${cam.z}}" look="{-1.62*ramp(t, 9.35, 10.55) - 1.25*${near}} {1.36 + 0.6*${up}} 0" style="position: absolute; inset: 0px">
+    <mesh shape="box" size="30 0.3 7" pos="0 -0.15 0" surface="wood" color="#6b4630" shine="0.35" shadow="off"/>
+    <mesh shape="box" size="50 30 0.3" pos="0 0 -3.4" color="${F.room_colour}"/>
+    <group id="lamp" pos="0 {${mid} + ${n(high - mid)}*${up}} 0" turn="0 {${yaw}*${up}} 0"><group turn="0 0 {-90*${up}}"><group pos="0 ${-mid} 0">
+    ${body}
+    </group></group></group>
+    <light pos="0 1.32 0" color="${F.light_colour}" power="{4.2*${on}}" reach="9"/>
+    <light pos="-3 1.3 3.2" color="${F.light_colour}" power="{1.2*${on}}" reach="9"/>
+    <light pos="4.5 4.6 2.8" to="0 2 0" cone="60" beam="0" color="#ffe2c2" power="{4.2*${up}}" reach="13"/>
+    <light pos="-1.5 3.2 6" color="#ffe9d2" power="{2.6*${up}}" reach="12"/>
+    <light pos="-4.5 3 -2.5" to="0 2 0" cone="70" beam="0" color="#7fb2ff" power="{1 + 3*${up}}" reach="12"/>
+  </world>
+  ${labels}
+  ${line(F.words_1, 0, 2.35, true)}
+  ${line(F.words_2, 2.6, 5.35)}
+  ${line(F.words_3, 5.5, 7.3)}
+  ${line(F.words_4, 7.5, 9.5)}
+  <h1 id="name" class="end" fit="1" at="10.4s" style="top: 330px; width: 860px; height: 230px; font-weight: 800; letter-spacing: -0.02em; animation: rise 0.6s soft both">${F.name}</h1>
+  <p id="line" class="end" fit="1" at="10.75s" style="top: 580px; width: 860px; height: 80px; font-weight: 600; animation: rise 0.6s soft both">${F.last_line}</p>
+  <sound name="tick" start="0.3s" volume="0.35"/><sound name="tick" start="1s" volume="0.35"/><sound name="click" start="1.42s" volume="0.5"/>
+  <sound name="whoosh" start="1.9s" volume="0.25"/>
+  <sound name="click" start="2.8s" volume="0.4"/>
+  ${PARTS.map((p, i) => `<sound name="tick" start="${n(3.85 + i * 0.2)}s" volume="0.25"/>`).join("")}
+  <sound name="whoosh" start="5.8s" volume="0.22"/><sound name="pop" start="7.05s" volume="0.35"/>
+  <sound name="click" start="8.1s" volume="0.5"/><sound name="click" start="8.3s" volume="0.45"/>
+  <sound name="ding" start="9.85s" volume="0.35"/>
+</scene>`);
+</script>
+</film>
