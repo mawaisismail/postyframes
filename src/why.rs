@@ -1744,6 +1744,7 @@ fn as_json(a: &Answer, base: &Base, from: usize) -> Value {
 pub fn why(path: &Path, size: Size, what: &[String], t: Option<f64>, json: bool) -> Result<bool, String> {
     let start = Instant::now();
     let base = Base::open(path, size)?;
+    let t = t.map(|t| base.film.at(t));
     let list = {
         let mut l = base.found.list.clone();
         l.sort_by(|a, b| b.error.cmp(&a.error).then(a.time.map_or(0.0, |t| t.0).total_cmp(&b.time.map_or(0.0, |t| t.0))));

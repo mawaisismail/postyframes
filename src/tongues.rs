@@ -462,7 +462,7 @@ pub fn stills(file: &str, words_file: &str, only: Option<&str>, size: Option<(u3
         if let Some(p) = bad.iter().find(|p| p.error && p.code != "voice") {
             return Err(format!("{l}: {}", crate::show(p)));
         }
-        let times = if at.is_empty() { vec![film.dur / 2.0] } else { at.to_vec() };
+        let times = if at.is_empty() { vec![film.dur / 2.0] } else { at.iter().map(|t| film.at(*t)).collect() };
         let mut canvas = crate::draw::Canvas::new(&film);
         let wide = if which.len() * times.len() == 1 { film.w as u32 } else if film.w > film.h { 640 } else { 360 }.min(film.w as u32);
         let mut row = vec![];

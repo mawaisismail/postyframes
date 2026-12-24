@@ -38,6 +38,7 @@ pub struct Frame {
     pub at: f64,
     pub opacity: Option<f64>,
     pub tf: Option<Vec<Tf>>,
+    pub own: [Option<Tf>; 3],
     pub color: Option<Color>,
     pub ground: Option<Color>,
     pub blur: Option<f64>,
@@ -106,13 +107,14 @@ fn between<T>(all: &[(f64, T)], t: f64, beat: f64, far: impl Fn(&T, &T) -> f64) 
 }
 
 fn apart(a: &Style, b: &Style) -> f64 {
-    if a.tf.len() != b.tf.len() {
+    if a.tf.len() != b.tf.len() || a.own != b.own || a.hidden != b.hidden {
         return f64::INFINITY;
     }
     a.tf.iter().zip(&b.tf).map(|(a, b)| match (*a, *b) {
         (Tf::Move(style::Len::Px(a), style::Len::Px(b)), Tf::Move(style::Len::Px(c), style::Len::Px(d))) => (a - c).hypot(b - d),
         (Tf::Scale(a, b), Tf::Scale(c, d)) => 100.0 * (a - c).abs().max((b - d).abs()),
         (Tf::Rotate(a), Tf::Rotate(b)) => (a - b).abs(),
+        (Tf::Skew(a, b), Tf::Skew(c, d)) => (a - c).abs().max((b - d).abs()),
         _ => f64::INFINITY,
     }).fold(100.0 * (a.opacity - b.opacity).abs(), f64::max)
 }
@@ -141,6 +143,7 @@ impl Node {
             (Tf::Move(a, b), Tf::Move(c, d)) => Tf::Move(px(a, c), px(b, d)),
             (Tf::Scale(a, b), Tf::Scale(c, d)) => Tf::Scale(mix(a, c), mix(b, d)),
             (Tf::Rotate(a), Tf::Rotate(b)) => Tf::Rotate(mix(a, b)),
+            (Tf::Skew(a, b), Tf::Skew(c, d)) => Tf::Skew(mix(a, c), mix(b, d)),
             (a, _) => a,
         }).collect();
         Cow::Owned(out)
@@ -356,6 +359,7 @@ pub struct Film {
     pub lang: String,
     pub name: Option<String>,
     pub posts: Vec<&'static str>,
+    pub loud: bool,
 }
 
 pub const PACKED: [&[u8]; 5] = [
@@ -582,6 +586,9 @@ impl Loader<'_> {
         let mut lay = base_layout();
         let mut s = parent.child();
         let tag = e.value().name();
+        if e.value().attr("text-anchor").is_some() {
+            s.anchor = None;
+        }
         let mut hits: Vec<(_, usize, &[Decl])> = vec![];
         for (i, r) in self.sheet.rules.iter().enumerate() {
             if r.selector.matches(&e) {
@@ -609,8 +616,26 @@ impl Loader<'_> {
             v.extend(all.iter().filter(|(d, _)| d.name.starts_with("--")).map(|(d, _)| (d.name.clone(), d.value.clone())));
             s.vars = Arc::new(v);
         }
+        if all.iter().any(|(d, _)| crate::short::known(&d.name)) {
+            let mut wide = vec![];
+            for (d, from) in all {
+                let made = if !crate::short::known(&d.name) || d.value == "inherit" { Ok(vec![d.clone()]) } else { self.vars(&d.value, &s.vars, 0).and_then(|v| crate::short::long(&d, &v, self.fonts.rtl)) };
+                match made {
+                    Ok(l) => wide.extend(l.into_iter().filter(|x| !crate::short::known(&x.name)).map(|x| (x, from))),
+                    Err(m) => self.fail("style", if from == 1 { format!("line {}", d.line) } else { place.to_string() }, format!("{}: {m}", d.name)),
+                }
+            }
+            all = wide;
+        }
         all.sort_by_key(|(d, _)| weight_key(d));
         for (d, from) in all.iter().filter(|(d, _)| !d.name.starts_with("--")) {
+            if d.name.starts_with("transition") {
+                if !matches!(d.value.as_str(), "none" | "0s") {
+                    let place = if *from == 1 { format!("line {}", d.line) } else { place.to_string() };
+                    self.idle(&place, format!("{}: {} does nothing: it waits for a hover or a click, and a film has none, so this movement never comes. Write the movement itself: animation: rise 0.6s soft, or your own @keyframes", d.name, d.value));
+                }
+                continue;
+            }
             let em = if d.name == "font-size" { parent.size } else { s.size };
             let u = Units { em, w: self.w, h: self.h };
             let vars = s.vars.clone();
@@ -619,6 +644,10 @@ impl Loader<'_> {
                 let place = if *from == 1 { format!("line {}", d.line) } else { place.to_string() };
                 self.fail("style", place, format!("{}: {m}", d.name));
             }
+        }
+        self.backs(&mut s, place);
+        if parent.hidden && !s.hidden {
+            self.fail("style", place, "visibility: visible inside a hidden element is not supported. Take it out of the hidden element, or hide the others one by one");
         }
         self.family(&s.family.clone(), place);
         if self.fonts.rtl {
@@ -635,6 +664,19 @@ impl Loader<'_> {
             Some(v) => self.fail("attribute", place, format!("mirror=\"{v}\" must be mirror=\"rtl\": in a right to left language the thing changes sides, and a drawing is flipped")),
         }
         (s, lay)
+    }
+
+    fn backs(&mut self, s: &mut Style, place: &str) {
+        for f in &mut s.fills {
+            let style::Fill::Sheet(x) = f else { continue };
+            if let Err(m) = if s.clip_text { x.ink() } else { x.many() } {
+                self.fail("style", place, m);
+            }
+            if let Some(src) = &x.file {
+                let pic = self.image(src, place).map(|(p, tag)| crate::sheet::Shot(p, tag));
+                *f = style::Fill::Sheet(Arc::new(crate::sheet::Sheet { pic, ..(**x).clone() }));
+            }
+        }
     }
 
     fn has(&mut self, name: &str) -> bool {
@@ -1105,6 +1147,8 @@ impl Loader<'_> {
                     let r = match d.name.as_str() {
                         "opacity" => v.parse().map(|x: f64| f.opacity = Some(x.clamp(0.0, 1.0))).map_err(|_| format!("\"{v}\" is not an opacity")),
                         "transform" => transform(&v, &u).map(|x| f.tf = Some(x)),
+                        "translate" | "rotate" | "scale" => style::own(&d.name, &v, &u).map(|(i, x)| f.own[i] = x.or(Some([Tf::Move(style::Len::Px(0.0), style::Len::Px(0.0)), Tf::Rotate(0.0), Tf::Scale(1.0, 1.0)][i]))),
+                        n if crate::short::quiet(n) => Ok(()),
                         "color" => style::color(&v).map(|x| f.color = Some(x)),
                         "background-color" | "background" => style::color(&v).map(|x| f.ground = Some(x)),
                         "filter" => style::filter(&v, &u).map(|x| f.blur = Some(x.0)),
@@ -1471,7 +1515,7 @@ impl Loader<'_> {
     }
 
     fn songs(&self, up: ElementRef, start: f64, end: f64) -> Vec<crate::pulse::Song> {
-        up.child_elements().filter(|e| e.value().name() == "audio").filter_map(|e| {
+        up.child_elements().filter(|e| e.value().name() == "audio" && e.value().attr("data-heard").is_none()).filter_map(|e| {
             let src = e.value().attr("src")?;
             let (file, tag, long) = sound::file(self.dir, src).ok()?;
             let time = |k: &str| e.value().attr(k).and_then(|v| v.trim().parse().ok().or_else(|| seconds(v).ok())).unwrap_or(0.0);
@@ -1838,7 +1882,7 @@ impl Loader<'_> {
                 }
                 Some(all)
             });
-            if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() || own_life.is_some() || e.value().attr("join").is_some() || e.value().attr("data-thing").is_some() || e.value().attr("data-draw").is_some() || crate::alive::carried(e) || crate::physics::WORDS.iter().any(|k| own.contains_key(*k)) {
+            if clip.is_some() || !moves.is_empty() || !style.tf.is_empty() || style.own.iter().any(Option::is_some) || style.hidden != up.hidden || style.opacity < 1.0 || at != Affine::IDENTITY || tag == "use" || live.is_some() || own_life.is_some() || e.value().attr("join").is_some() || e.value().attr("data-thing").is_some() || e.value().attr("data-draw").is_some() || crate::alive::carried(e) || crate::physics::WORDS.iter().any(|k| own.contains_key(*k)) {
                 group = Some(out.groups.len());
                 self.wish(e, self.nodes.len(), group, &name);
                 chain.push(out.groups.len());
@@ -1958,11 +2002,23 @@ impl Loader<'_> {
             let area = out.pieces[first..].iter().map(|p| p.groups.iter().skip_while(|k| **k != g).skip(1).fold(Affine::IDENTITY, |m, k| m * out.groups[*k].place).transform_rect_bbox(p.path.bounding_box())).reduce(|a, b| a.union(b));
             let area = area.unwrap_or(Rect::ZERO);
             out.groups[g].area = area;
-            let o = &mut out.groups[g].style.origin;
-            if let style::Len::Px(x) = o.0 {
+            let view = out.view;
+            let s = &mut out.groups[g].style;
+            if s.hinge > 0 && !s.hinged {
+                s.origin = (style::Len::Px(0.0), style::Len::Px(0.0));
+            }
+            let o = &mut s.origin;
+            if s.hinge == 2 {
+                *o = (style::Len::Px(view.x0 + o.0.of(view.width())), style::Len::Px(view.y0 + o.1.of(view.height())));
+            }
+            if let style::Len::Px(x) = o.0
+                && s.hinge != 1
+            {
                 o.0 = style::Len::Px(x - area.x0);
             }
-            if let style::Len::Px(y) = o.1 {
+            if let style::Len::Px(y) = o.1
+                && s.hinge != 1
+            {
                 o.1 = style::Len::Px(y - area.y0);
             }
         }
@@ -2122,10 +2178,10 @@ impl Loader<'_> {
             Some(v) => base.weight = v.parse().unwrap_or(base.weight),
             None => {}
         }
-        let anchor = match own.get("text-anchor").map(String::as_str) {
+        let anchor = match own.get("text-anchor").map(String::as_str).filter(|_| style.anchor.is_none()) {
             Some("middle") => 0.5,
             Some("end") => 1.0,
-            _ => 0.0,
+            _ => style.anchor.unwrap_or(0.0),
         };
         let drop = if own.get("dominant-baseline").is_some_and(|v| v == "middle" || v == "central") { 35.0 } else { 0.0 };
         let at = (num(own, "x").unwrap_or(0.0) + num(own, "dx").unwrap_or(0.0), num(own, "y").unwrap_or(0.0) + num(own, "dy").unwrap_or(0.0));
@@ -3114,8 +3170,18 @@ impl Fonts {
                     rect: Rect::new(x, base_y - size * 0.74, x + wide, base_y + size * 0.2),
                     span: span as usize,
                     part: part as usize,
-                    struck: d.spans[span as usize].style.struck.then(|| Rect::new(x - size * 0.04, base_y - size * 0.31, x + wide + size * 0.04, base_y - size * 0.23)),
-                    underline: d.spans[span as usize].style.underline.then(|| Rect::new(x, base_y + size * 0.1, x + wide, base_y + size * 0.16)),
+                    struck: d.spans[span as usize].style.struck.then(|| {
+                        let Some(most) = d.spans[span as usize].style.rule.thick.map(|l| l.of(size)) else {
+                            return Rect::new(x - size * 0.04, base_y - size * 0.31, x + wide + size * 0.04, base_y - size * 0.23);
+                        };
+                        let mid = base_y - run.font_metrics().ascent as f64 / 3.0;
+                        Rect::new(x, mid - most / 2.0, x + wide, mid + most / 2.0)
+                    }),
+                    underline: d.spans[span as usize].style.underline.then(|| {
+                        let rule = d.spans[span as usize].style.rule;
+                        let top = base_y + rule.off.map_or(size * 0.1, |l| l.of(size));
+                        Rect::new(x, top, x + wide, top + rule.thick.map_or(size * 0.06, |l| l.of(size)))
+                    }),
                 };
                 if made.underline.is_some() || made.struck.is_some() || !blank(&made) {
                     made.ink = crate::spot::run_box(&made).unwrap_or(made.rect);
@@ -3699,8 +3765,12 @@ pub fn inner(src: &str, path: &Path) -> Result<(Film, Vec<Problem>), String> {
 const NO_SCENE: &str = "the film has no <scene>";
 
 impl Film {
+    pub fn at(&self, t: f64) -> f64 {
+        if t == f64::INFINITY { (self.dur - 1.0 / self.fps as f64).max(0.0) } else { t }
+    }
+
     fn none() -> Film {
-        Film { w: 1080, h: 1920, fps: 30, dur: 0.0, scenes: vec![], cues: vec![], songs: vec![], said: vec![], grain: 0.0, clear: false, notes: vec![], moments: vec![], falls: vec![], causes: vec![], pledges: vec![], credits: vec![], lang: String::new(), name: None, posts: vec![] }
+        Film { loud: false, w: 1080, h: 1920, fps: 30, dur: 0.0, scenes: vec![], cues: vec![], songs: vec![], said: vec![], grain: 0.0, clear: false, notes: vec![], moments: vec![], falls: vec![], causes: vec![], pledges: vec![], credits: vec![], lang: String::new(), name: None, posts: vec![] }
     }
 }
 
@@ -3768,6 +3838,11 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         }
     }
     let alive = crate::alive::on(root.value().attr("alive"))?;
+    let loud = match root.value().attr("loud") {
+        None | Some("no" | "off") => false,
+        Some("" | "yes" | "on") => true,
+        Some(v) => return Err(format!("<film loud=\"{v}\">: loud is yes or no. With yes a film of effects alone is raised to -14 LUFS even where its hits are pressed flat")),
+    };
     let posts = root.value().attr("for").map_or(Ok(vec![]), crate::zones::named)?;
     let size = |n: &str, d: u32| root.value().attr(n).map_or(Ok(d), |v| v.parse().map_err(|_| format!("<film {n}=\"{v}\"> is not a whole number")));
     let (w, h, fps) = (size("width", 1080)?, size("height", 1920)?, size("fps", 30)?);
@@ -4094,7 +4169,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         }
         songs.extend(l.songs(e, opens, opens + scenes.get(i).map_or(0.0, |s| s.dur)));
     }
-    let mut film = Film { songs, w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), lang: root.value().attr("lang").unwrap_or("").to_string(), name: None, posts };
+    let mut film = Film { loud, songs, w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), lang: root.value().attr("lang").unwrap_or("").to_string(), name: None, posts };
     if !draft {
         film.credits.extend(crate::objects::owed(path.parent().unwrap_or(Path::new("")), &src));
     }

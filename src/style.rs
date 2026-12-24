@@ -1,4 +1,5 @@
 use crate::{
+    sheet::{Reach, Sheet},
     css::{BUILT_IN_NAMES, split_top},
     vector::{Ink, Pen},
 };
@@ -12,6 +13,7 @@ pub type Color = AlphaColor<Srgb>;
 pub enum Len {
     Px(f64),
     Pct(f64),
+    Both(f64, f64),
 }
 
 impl Len {
@@ -19,6 +21,7 @@ impl Len {
         match self {
             Len::Px(v) => v,
             Len::Pct(p) => p * full,
+            Len::Both(p, v) => p * full + v,
         }
     }
 }
@@ -30,6 +33,24 @@ pub enum Fill {
     Stripes(f64, f64, Vec<(f32, Color)>),
     Radial(bool, (Len, Len), Option<(Len, Len)>, Vec<(f32, Color)>),
     Conic(f64, (Len, Len), f64, Vec<(f32, Color)>),
+    Sheet(Arc<crate::sheet::Sheet>),
+}
+
+impl Fill {
+    pub fn tones(&self) -> Vec<Color> {
+        match self {
+            Fill::Solid(c) => vec![*c],
+            Fill::Linear(_, s) | Fill::Stripes(_, _, s) | Fill::Radial(_, _, _, s) | Fill::Conic(_, _, _, s) => s.iter().map(|x| x.1).collect(),
+            Fill::Sheet(x) => x.tones(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rule {
+    pub color: Option<Color>,
+    pub thick: Option<Len>,
+    pub off: Option<Len>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,6 +59,7 @@ pub enum Tf {
     Scale(f64, f64),
     Rotate(f64),
     Tilt(f64, f64),
+    Skew(f64, f64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,6 +132,10 @@ pub struct Style {
     pub fills: Vec<Fill>,
     pub clip_text: bool,
     pub radius: [Len; 4],
+    pub oval: Option<[Len; 4]>,
+    pub back: crate::sheet::Back,
+    pub wells: Vec<([f64; 4], Color)>,
+    pub rule: Rule,
     pub border: (f64, Color),
     pub dashes: u8,
     pub edges: [(f64, Color); 4],
@@ -147,6 +173,11 @@ pub struct Style {
     pub spot: (Len, Len),
     pub stretch: bool,
     pub tf: Vec<Tf>,
+    pub own: [Option<Tf>; 3],
+    pub hidden: bool,
+    pub anchor: Option<f64>,
+    pub hinge: u8,
+    pub hinged: bool,
     pub origin: (Len, Len),
     pub anims: Vec<Anim>,
     pub flip: bool,
@@ -160,6 +191,10 @@ impl Style {
             fills: vec![],
             clip_text: false,
             radius: [Len::Px(0.0); 4],
+            oval: None,
+            back: Default::default(),
+            wells: vec![],
+            rule: Rule::default(),
             border: (0.0, Color::TRANSPARENT),
             dashes: 0,
             edges: [(0.0, Color::TRANSPARENT); 4],
@@ -197,6 +232,11 @@ impl Style {
             spot: (Len::Pct(0.5), Len::Pct(0.5)),
             stretch: false,
             tf: vec![],
+            own: [None; 3],
+            hidden: false,
+            anchor: None,
+            hinge: 0,
+            hinged: false,
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
             anims: vec![],
             flip: false,
@@ -208,6 +248,10 @@ impl Style {
             fills: vec![],
             clip_text: false,
             radius: [Len::Px(0.0); 4],
+            oval: None,
+            back: Default::default(),
+            wells: vec![],
+            rule: Rule::default(),
             border: (0.0, Color::TRANSPARENT),
             dashes: 0,
             edges: [(0.0, Color::TRANSPARENT); 4],
@@ -231,6 +275,9 @@ impl Style {
             spot: (Len::Pct(0.5), Len::Pct(0.5)),
             stretch: false,
             tf: vec![],
+            own: [None; 3],
+            hinge: 0,
+            hinged: false,
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
             anims: vec![],
             flip: false,
@@ -275,7 +322,7 @@ impl Units {
     fn px(&self, s: &str) -> Result<f64, String> {
         match self.len(s)? {
             Len::Px(v) => Ok(v),
-            Len::Pct(_) => Err(format!("\"{s}\" can't be a percentage here")),
+            _ => Err(format!("\"{s}\" can't be a percentage here")),
         }
     }
     fn normal(&self, value: &str) -> String {
@@ -312,7 +359,52 @@ pub fn seconds(s: &str) -> Result<f64, String> {
 }
 
 fn single(s: &str) -> Option<Color> {
-    parse_color(s.trim()).ok().map(|c| c.to_alpha_color::<Srgb>())
+    parse_color(s.trim()).ok().map(|c| c.to_alpha_color::<Srgb>()).or_else(|| mixed(s.trim())?.ok())
+}
+
+fn mixed(s: &str) -> Option<Result<Color, String>> {
+    use vello_cpu::color::{ColorSpaceTag as Tag, DynamicColor, HueDirection};
+    let p = split_top(args(s, "color-mix")?, ',');
+    let way = || format!("\"{s}\" is not understood. Write the space, then two colours with their shares: color-mix(in srgb, #ff6a3d 30%, white)");
+    let part = |x: &str| -> Option<(Color, Option<f32>)> {
+        let b = split_top(x, ' ');
+        let share = |b: &String| b.strip_suffix('%').and_then(|n| n.parse::<f32>().ok()).filter(|n| (0.0..=100.0).contains(n)).map(|n| n / 100.0);
+        match &b[..] {
+            [c] => Some((single(c)?, None)),
+            [c, k] if share(k).is_some() => Some((single(c)?, share(k))),
+            [k, c] => Some((single(c)?, Some(share(k)?))),
+            _ => None,
+        }
+    };
+    Some((|| {
+        let [space, a, b] = &p[..] else { return None };
+        let tag = match space.strip_prefix("in ")?.trim() {
+            "srgb" => Tag::Srgb,
+            "srgb-linear" => Tag::LinearSrgb,
+            "oklab" => Tag::Oklab,
+            "oklch" => Tag::Oklch,
+            "lab" => Tag::Lab,
+            "lch" => Tag::Lch,
+            "hsl" => Tag::Hsl,
+            "hwb" => Tag::Hwb,
+            "xyz" | "xyz-d65" => Tag::XyzD65,
+            "xyz-d50" => Tag::XyzD50,
+            _ => return None,
+        };
+        let ((a, j), (b, k)) = (part(a)?, part(b)?);
+        let (j, k) = match (j, k) {
+            (None, None) => (0.5, 0.5),
+            (Some(j), None) => (j, 1.0 - j),
+            (None, Some(k)) => (1.0 - k, k),
+            (Some(j), Some(k)) => (j, k),
+        };
+        let sum = j + k;
+        if sum <= 0.0 {
+            return None;
+        }
+        let made = DynamicColor::from_alpha_color(a).interpolate(DynamicColor::from_alpha_color(b), tag, HueDirection::Shorter).eval(k / sum).to_alpha_color::<Srgb>();
+        Some(made.multiply_alpha(sum.min(1.0)))
+    })().ok_or_else(way))
 }
 
 fn pair(bits: &[String]) -> Option<(Color, Color, f32)> {
@@ -329,7 +421,7 @@ fn blend((a, b, k): (Color, Color, f32)) -> Color {
     AlphaColor::new(std::array::from_fn(|i| a.components[i] + (b.components[i] - a.components[i]) * k))
 }
 
-fn lead(bits: &[String]) -> Result<(Color, usize), String> {
+pub fn lead(bits: &[String]) -> Result<(Color, usize), String> {
     match bits.get(..3).and_then(pair) {
         Some(m) => Ok((blend(m), 3)),
         None => Ok((color(&bits[0])?, 1)),
@@ -337,10 +429,10 @@ fn lead(bits: &[String]) -> Result<(Color, usize), String> {
 }
 
 pub fn color(s: &str) -> Result<Color, String> {
-    single(s).or_else(|| between(s).map(blend)).ok_or_else(|| format!("\"{s}\" is not a colour"))
+    single(s).or_else(|| between(s).map(blend)).ok_or_else(|| mixed(s.trim()).and_then(Result::err).unwrap_or_else(|| format!("\"{s}\" is not a colour")))
 }
 
-fn args<'a>(s: &'a str, name: &str) -> Option<&'a str> {
+pub fn args<'a>(s: &'a str, name: &str) -> Option<&'a str> {
     s.strip_prefix(name)?.trim_start().strip_prefix('(')?.strip_suffix(')')
 }
 
@@ -358,12 +450,15 @@ fn stops(parts: &[String]) -> Result<Vec<(f32, Color)>, String> {
     let mut out: Vec<(Option<f32>, Color)> = vec![];
     for p in parts {
         let bits = split_top(p, ' ');
+        if bits.len() == 1 && bits[0].strip_suffix('%').is_some_and(|n| number(n).is_ok()) {
+            return Err(crate::sheet::hint(&bits[0]));
+        }
         let (c, own) = lead(&bits)?;
         if bits.len() == own {
             out.push((None, c));
         }
         for b in &bits[own..] {
-            let n = b.strip_suffix('%').ok_or(format!("gradient stop \"{b}\" must be a percentage"))?;
+            let n = if b == "0" { b } else { b.strip_suffix('%').ok_or(format!("gradient stop \"{b}\" must be a percentage"))? };
             out.push((Some(number(n)? as f32 / 100.0), c));
         }
     }
@@ -411,7 +506,7 @@ fn position(words: &[String], u: &Units) -> Result<(Len, Len), String> {
     Ok(if flip { (b, a) } else { (a, b) })
 }
 
-fn fill(s: &str, u: &Units) -> Result<Fill, String> {
+pub fn fill(s: &str, u: &Units) -> Result<Fill, String> {
     if let Some(a) = args(s, "repeating-linear-gradient") {
         let mut p = split_top(a, ',');
         let first = p.first().cloned().unwrap_or_default();
@@ -483,19 +578,31 @@ fn fill(s: &str, u: &Units) -> Result<Fill, String> {
         if angle.is_some() {
             p.remove(0);
         }
-        return Ok(Fill::Linear(angle.unwrap_or(180.0), stops(&p)?));
+        let angle = angle.unwrap_or(180.0);
+        if crate::sheet::exact(&p) {
+            return Ok(Fill::Sheet(Arc::new(Sheet { spots: crate::sheet::spots(&p, u)?, ..Sheet::new(Fill::Linear(angle, vec![])) })));
+        }
+        return Ok(Fill::Linear(angle, stops(&p)?));
     }
     if let Some(a) = args(s, "radial-gradient") {
         let mut p = split_top(a, ',');
         let first = p.first().cloned().unwrap_or_default();
         let (mut circle, mut at) = (false, (Len::Pct(0.5), Len::Pct(0.5)));
-        let mut size = None;
+        let (mut size, mut reach) = (None, Reach::Set);
         if first.starts_with(|c: char| c.is_ascii_digit() || c == '.') || ["circle", "ellipse", "at ", "closest-", "farthest-"].iter().any(|w| first.starts_with(w)) {
             let (shape, pos) = first.split_once("at ").unwrap_or((&first, "center"));
             let (kind, sizes): (Vec<&str>, Vec<&str>) = shape.split_whitespace().partition(|w| matches!(*w, "circle" | "ellipse"));
-            circle = kind == ["circle"] || kind.is_empty() && sizes.len() == 1 && sizes[0] != "farthest-corner";
+            circle = kind == ["circle"] || kind.is_empty() && sizes.len() == 1 && !sizes[0].contains("-");
             size = match sizes[..] {
                 [] | ["farthest-corner"] => None,
+                ["closest-side"] | ["farthest-side"] | ["closest-corner"] => {
+                    reach = match sizes[0] {
+                        "closest-side" => Reach::Side(false),
+                        "farthest-side" => Reach::Side(true),
+                        _ => Reach::Corner,
+                    };
+                    None
+                }
                 [r] if circle && !r.ends_with('%') && !r.contains("-") => Some((u.len(r)?, u.len(r)?)),
                 [a, b] if !circle => Some((u.len(a)?, u.len(b)?)),
                 _ => return Err(format!("\"{}\" is not a size here. Use circle 300px, or two sizes for an ellipse: 75% 60% at 50% 40%", shape.trim())),
@@ -503,12 +610,37 @@ fn fill(s: &str, u: &Units) -> Result<Fill, String> {
             at = position(&split_top(pos, ' '), u)?;
             p.remove(0);
         }
+        let far = crate::sheet::exact(&p);
+        if far || reach != Reach::Set {
+            let spots = crate::sheet::spots(&p, u)?;
+            if spots.iter().any(|x| matches!(x.0, Some(Len::Px(v) | Len::Pct(v)) if v < 0.0)) {
+                return Err("a radial gradient starts at its middle, so no place can be below 0".into());
+            }
+            return Ok(Fill::Sheet(Arc::new(Sheet { spots, reach, ..Sheet::new(Fill::Radial(circle, at, size, vec![])) })));
+        }
         return Ok(Fill::Radial(circle, at, size, stops(&p)?));
     }
     if s.contains("url(") {
-        return Err("background images are not supported. Use an <img> with position: absolute".into());
+        return Err("a picture is not supported here. Write background: url(a.png) center / cover on the element itself, or use an <img>".into());
     }
     Ok(Fill::Solid(color(s)?))
+}
+
+fn slant(v: &str) -> Result<f64, String> {
+    let d = degrees(v)?;
+    if (d.rem_euclid(180.0) - 90.0).abs() < 1.0 { Err(format!("a skew of {v} draws nothing. Slant by less than 89deg")) } else { Ok(d) }
+}
+
+pub fn own(name: &str, v: &str, u: &Units) -> Result<(usize, Option<Tf>), String> {
+    let p = split_top(v, ' ');
+    let ratio = |s: &String| s.strip_suffix('%').map_or_else(|| number(s), |p| Ok(number(p)? / 100.0));
+    let flat = |i: usize, x: Tf| if p.len() > i { Err(format!("{name}: {v} is not supported. Only flat values work here, like {}", match name { "rotate" => "rotate: 45deg", "scale" => "scale: 1.2", _ => "translate: 20px 10%" })) } else { Ok(Some(x)) };
+    let none = v == "none" || p.is_empty();
+    Ok(match name {
+        "translate" => (0, if none { None } else { flat(2, Tf::Move(u.len(&p[0])?, p.get(1).map_or(Ok(Len::Px(0.0)), |s| u.len(s))?))? }),
+        "rotate" => (1, if none { None } else { flat(1, Tf::Rotate(degrees(&p[0]).or_else(|m| flat(1, Tf::Rotate(0.0)).and(Err(m)))?))? }),
+        _ => (2, if none { None } else { flat(2, Tf::Scale(ratio(&p[0])?, p.get(1).map_or_else(|| ratio(&p[0]), ratio)?))? }),
+    })
 }
 
 pub fn transform(v: &str, u: &Units) -> Result<Vec<Tf>, String> {
@@ -537,8 +669,11 @@ pub fn transform(v: &str, u: &Units) -> Result<Vec<Tf>, String> {
                 }
                 if name.trim() == "rotateX" { Tf::Tilt(d, 0.0) } else { Tf::Tilt(0.0, d) }
             }
+            "skewX" => Tf::Skew(slant(first)?, 0.0),
+            "skewY" => Tf::Skew(0.0, slant(first)?),
+            "skew" => Tf::Skew(slant(first)?, a.get(1).map_or(Ok(0.0), |s| slant(s))?),
             "perspective" => continue,
-            n => return Err(format!("{n}() is not supported. Use translate, scale, rotate, rotateX or rotateY")),
+            n => return Err(format!("{n}() is not supported. Use translate, scale, rotate, skewX, skewY, rotateX or rotateY")),
         });
     }
     Ok(out)
@@ -817,10 +952,26 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
             .clamp(0.0, 1.0)
         }
         "color" => s.color = color(v)?,
-        "background" | "background-color" | "background-image" => s.fills = if v == "none" { vec![] } else { split_top(v, ',').iter().map(|x| fill(x, u)).collect::<Result<_, _>>()? },
+        "background" | "background-color" | "background-image" | "background-size" | "background-position" | "background-repeat" => crate::sheet::apply(s, name, v, u)?,
         "background-clip" | "-webkit-background-clip" => s.clip_text = v == "text",
         "-webkit-text-fill-color" => s.color = color(v)?,
-        "border-radius" => s.radius = sides(v, |x| u.len(x))?,
+        "border-radius" => {
+            let p = split_top(v, '/');
+            if p.is_empty() || p.len() > 2 || v.trim().ends_with('/') || v.trim().starts_with('/') {
+                return Err(format!("{v} is not understood. Write one to four corners, and after a / how far down they go: 50% / 60%"));
+            }
+            s.radius = sides(&p[0], |x| u.len(x))?;
+            s.oval = p.get(1).map(|x| sides(x, |x| u.len(x))).transpose()?;
+        }
+        "border-top-left-radius" | "border-top-right-radius" | "border-bottom-right-radius" | "border-bottom-left-radius" => {
+            let i = ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"].iter().position(|n| *n == name).unwrap_or(0);
+            let p = split_top(v, ' ').iter().map(|x| u.len(x)).collect::<Result<Vec<_>, _>>()?;
+            let (Some(a), true) = (p.first(), p.len() <= 2) else { return Err(format!("{v} is not a corner. Write 20px, or 40px 20px: how far across and how far down")) };
+            if p.len() == 2 || s.oval.is_some() {
+                s.oval.get_or_insert(s.radius)[i] = p[p.len() - 1];
+            }
+            s.radius[i] = *a;
+        }
         "border-color" => s.border.1 = if v.eq_ignore_ascii_case("currentcolor") { s.color } else { color(v)? },
         "border-style" => s.dashes = match v {
             "solid" | "none" => 0,
@@ -871,11 +1022,12 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
         }
         "box-shadow" => {
             s.shadows.clear();
+            s.wells.clear();
             for one in split_top(v, ',').iter().filter(|x| *x != "none") {
-                let (mut n, mut c) = (vec![], Color::from_rgba8(0, 0, 0, 80));
+                let (mut n, mut c, mut within) = (vec![], Color::from_rgba8(0, 0, 0, 80), false);
                 for p in split_top(one, ' ') {
                     match p.as_str() {
-                        "inset" => return Err("inset shadows are not supported".into()),
+                        "inset" => within = true,
                         p => match u.px(p) {
                             Ok(x) => n.push(x),
                             Err(_) => c = color(p)?,
@@ -883,7 +1035,7 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
                     }
                 }
                 n.resize(4, 0.0);
-                s.shadows.push(([n[0], n[1], n[2], n[3]], c));
+                if within { &mut s.wells } else { &mut s.shadows }.push(([n[0], n[1], n[2], n[3]], c));
             }
         }
         "font-family" => s.family = v.into(),
@@ -924,7 +1076,24 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
         "text-decoration" | "text-decoration-line" => {
             s.underline = v.contains("underline");
             s.struck = v.contains("line-through");
+            if name == "text-decoration" {
+                (s.rule.color, s.rule.thick) = (None, None);
+                for p in split_top(v, ' ') {
+                    match p.as_str() {
+                        "underline" | "line-through" | "overline" | "blink" | "none" | "solid" => {}
+                        "wavy" | "dotted" | "dashed" | "double" => apply(s, l, "text-decoration-style", &p, u)?,
+                        p if p == "auto" || p == "from-font" || u.len(p).is_ok() => s.rule.thick = crate::sheet::line(p, u)?,
+                        p => s.rule.color = Some(color(p)?),
+                    }
+                }
+            }
         }
+        "text-decoration-color" => s.rule.color = Some(color(v)?),
+        "text-decoration-thickness" => s.rule.thick = crate::sheet::line(v, u)?,
+        "text-underline-offset" => s.rule.off = crate::sheet::line(v, u)?,
+        "text-decoration-style" if v == "solid" => {}
+        "text-decoration-style" => return Err(format!("a {v} line is not supported, only a solid one. Leave the word out, or draw the line with an <svg> under the words")),
+        "text-decoration-skip-ink" | "background-attachment" if matches!(v, "none" | "auto" | "scroll" | "local") => {}
         "white-space" => s.nowrap = v == "nowrap",
         "text-wrap" => {
             s.balance = v == "balance";
@@ -951,7 +1120,27 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
             s.spot = position(&words, u).map_err(|_| wrong())?;
         }
         "transform" => s.tf = transform(v, u)?,
-        "transform-origin" => s.origin = position(&split_top(v, ' '), u)?,
+        "transform-origin" => (s.origin, s.hinged) = (position(&split_top(v, ' '), u)?, true),
+        "transform-box" => s.hinge = match v {
+            "fill-box" | "content-box" => 1,
+            "view-box" => 2,
+            _ => return Err(format!("transform-box: {v} is not supported. Use fill-box, the box of the shape itself, or view-box, the whole drawing")),
+        },
+        "translate" | "rotate" | "scale" => {
+            let (i, x) = own(name, v, u)?;
+            s.own[i] = x;
+        }
+        "visibility" => s.hidden = match v {
+            "visible" => false,
+            "hidden" | "collapse" => true,
+            _ => return Err(format!("visibility: {v} is not a value. Use hidden or visible")),
+        },
+        "text-anchor" => s.anchor = Some(match v {
+            "start" => 0.0,
+            "middle" => 0.5,
+            "end" => 1.0,
+            _ => return Err(format!("text-anchor: {v} is not a value. Use start, middle or end")),
+        }),
         "animation" => s.anims = animation(v)?,
         "animation-delay" => {
             let d = seconds(v)?;
@@ -1056,7 +1245,7 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
         "stroke-width" => s.pen.width = Some(number(v.trim_end_matches("px"))?),
         "stroke-linecap" | "stroke-linejoin" => s.pen.round = Some(v == "round"),
         "draw" => s.draw = number(v)?.clamp(0.0, 1.0),
-        "transition" => return Err("transition does nothing in a film. Use animation".into()),
+        n if crate::short::quiet(n) => {}
         _ => return Err(format!("\"{name}\" is not supported")),
     }
     Ok(())
@@ -1095,6 +1284,7 @@ fn tracks(v: &str, u: &Units) -> Result<Vec<GridTemplateComponent<String>>, Stri
             out.push(match u.len(&p)? {
                 Len::Px(x) => taffy::prelude::length(x),
                 Len::Pct(x) => taffy::prelude::percent(x),
+                Len::Both(..) => return Err(format!("\"{p}\" mixes % and px, which a grid track can't do here")),
             });
         }
     }

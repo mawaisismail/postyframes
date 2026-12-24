@@ -299,7 +299,7 @@ pub fn make(film: &Film, file: &str, size: Option<(u32, u32)>, name: &str, kind:
     let frames = (film.dur * film.fps as f64).round() as usize;
     if !film.cues.is_empty() && own.is_none() {
         fs::create_dir_all(&cache).map_err(|e| format!("can't use {}: {e}", cache.display()))?;
-        let t = sound::track(&film.cues, frames as f64 / film.fps as f64, &cache)?;
+        let t = sound::track(&film.cues, film.loud, frames as f64 / film.fps as f64, &cache)?;
         add(TRACK.into(), fs::read(&t).map_err(|e| format!("can't read the sound: {e}"))?);
     }
     items.sort_by(|a, b| a.name.cmp(&b.name));
@@ -618,7 +618,7 @@ pub fn finish(p: &Open, pieces: &HashMap<usize, &[u8]>, out: &Path) -> Result<re
     }
     let track = p.dir.join(TRACK);
     if track.exists() {
-        fs::copy(&track, sound::place(&film.cues, p.about.frames as f64 / p.about.fps as f64, &cache)).map_err(|e| e.to_string())?;
+        fs::copy(&track, sound::place(&film.cues, film.loud, p.about.frames as f64 / p.about.fps as f64, &cache)).map_err(|e| e.to_string())?;
     }
     render::render(&film, out, &cache, &p.about.set(None))
 }

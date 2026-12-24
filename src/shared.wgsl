@@ -36,12 +36,13 @@ struct Scene {
     fill: vec3f, x4: f32,
     pond_at: u32, pond_w: u32, pond_h: u32, top: u32,
     rows: u32, span: u32, deep_at: u32, live_at: u32,
+    panes: array<vec4f, 6>,
 }
 
 const LEAFY = 1u; const GROUND = 2u; const ENDLESS = 4u; const EMIT = 8u; const SOFT = 16u; const MIRROR = 32u; const FLAME = 64u; const SKIN = 128u; const SEA = 256u; const TINT = 512u; const SHINE = 1024u; const SNOW = 2048u; const POOL = 4096u; const BLOCK = 8192u; const BEVEL = 16384u; const NIGHT = 32768u; const LIQUID = 65536u;
-const BLEND = 1u; const GLOW = 2u; const CUT = 4u; const TEX = 8u; const HOLES = 16u; const SMALL = 32u; const WORN = 64u;
+const BLEND = 1u; const GLOW = 2u; const CUT = 4u; const TEX = 8u; const HOLES = 16u; const SMALL = 32u; const WORN = 64u; const SCREEN = 128u;
 const BACK = 1u; const ZENITH = 2u;
-const FLOOR = 1u; const NOOK = 2u; const SHADE = 4u; const HAZE = 8u; const SPOT = 16u; const SIDES = 32u; const GLOWING = 64u; const BEAMS = 128u; const LENSES = 256u; const SHADOWS = 512u; const NOOK_FLOOR = 1024u; const CLEAR = 2048u; const SOIL = 4096u; const DEEP = 8192u;
+const FLOOR = 1u; const NOOK = 2u; const SHADE = 4u; const HAZE = 8u; const SPOT = 16u; const SIDES = 32u; const GLOWING = 64u; const BEAMS = 128u; const LENSES = 256u; const SHADOWS = 512u; const NOOK_FLOOR = 1024u; const CLEAR = 2048u; const SOIL = 4096u; const DEEP = 8192u; const WINDOW = 16384u;
 const AIMED = 1u; const SHADED = 2u;
 const NONE = 0xFFFFFFFFu;
 const TURN = 6.28318530718;
@@ -833,6 +834,24 @@ fn tex_seen(m: Mat, uv: vec2f, wide: f32) -> vec3f {
     if (part < 0.02) { return a; }
     return a + (tex_level(m, uv, u32(level) + 1u) - a) * part;
 }
+fn tex_sharp(m: Mat, id: u32, uv: vec2f, e1: vec3f, e2: vec3f, n: vec3f, view: vec3f, px: f32) -> vec3f {
+    let g = cross(e1, e2);
+    let area = max(dot(g, g), 1e-20);
+    let facing = max(abs(dot(n, view)), 0.12);
+    let lean = view - n * dot(n, view);
+    let way = lean * (px * (1.0 / facing - 1.0) / max(sqrt(dot(lean, lean)), 1e-6));
+    let a = v2(tris[id].uv[1]) - v2(tris[id].uv[0]);
+    let b = v2(tris[id].uv[2]) - v2(tris[id].uv[0]);
+    let along = a * (dot(cross(way, e2), g) / area) + b * (dot(cross(e1, way), g) / area);
+    let many = clamp(ceil(1.0 / facing - 0.05), 1.0, 8.0);
+    let wide = 0.75 * sqrt(abs(a.x * b.y - a.y * b.x) * f32(m.w * m.h) / max(sqrt(area), 1e-12)) * px;
+    var sum = vec3f(0.0);
+    for (var i = 0u; i < u32(many); i++) {
+        let k = (f32(i) + 0.5) / many - 0.5;
+        sum += tex_seen(m, clamp(uv + along * k, vec2f(0.0), vec2f(0.99999)), wide);
+    }
+    return unroll3(sum / many * 0.995);
+}
 fn un_srgb(c: f32) -> f32 {
     if (c <= 0.04045) { return unroll(c / 12.92); }
     return unroll(pow((c + 0.055) / 1.055, 2.4));
@@ -886,6 +905,23 @@ fn seam(id: u32, k: vec3f, bevel: bool) -> f32 {
 
 struct Shaded { col: vec3f, gloss: vec3f, facing: f32 }
 
+fn past(x: vec2f, every: vec2f, open: vec2f) -> vec2f {
+    let n = floor(x / every);
+    return n * open + min(x - n * every, open);
+}
+
+fn paned(p: vec3f, away: f32, slant: f32) -> f32 {
+    let d = p - s.panes[3].xyz;
+    let t = dot(d, s.panes[2].xyz);
+    if (t <= 0.0) { return 0.0; }
+    let full = s.panes[4].xy;
+    let every = vec2f(s.panes[0].w, s.panes[1].w);
+    let wide = max(max(t * s.panes[5].xy, s.panes[2].w * away / max(slant, 0.2) * s.panes[5].zw), vec2f(1e-5));
+    let x = vec2f(dot(d, s.panes[0].xyz), dot(d, s.panes[1].xyz)) + full * 0.5;
+    let c = (past(clamp(x + wide * 0.5, vec2f(0.0), full), every, s.panes[4].zw) - past(clamp(x - wide * 0.5, vec2f(0.0), full), every, s.panes[4].zw)) / wide;
+    return c.x * c.y;
+}
+
 fn aired(bits: u32, wp: vec3f, lit: vec3f, shiny: vec3f, facing: f32) -> Shaded {
     let air = 0u;
     let eye = s.eye;
@@ -932,7 +968,9 @@ fn shade(id: u32, k: vec3f) -> Shaded {
     if (dot(geo, view) < 0.0 && !has(bits, LEAFY)) { n = -n; }
     var base = m.color;
     if (has(bits, TINT) && (which >> 24u) != things[who].keep) { base = v3(things[who].tint); }
-    if (has(m.flags, TEX)) {
+    if (has(m.flags, SCREEN)) {
+        base = tex_sharp(m, id, uv, e1, e2, n, view, 2.0 * max(dot(wp - eye, s.fwd), 0.05) / (s.f * f32(s.h)));
+    } else if (has(m.flags, TEX)) {
         let a = v2(tris[id].uv[1]) - v2(tris[id].uv[0]);
         let b = v2(tris[id].uv[2]) - v2(tris[id].uv[0]);
         let area = cross(e1, e2);
@@ -994,14 +1032,16 @@ fn shade(id: u32, k: vec3f) -> Shaded {
     }
     let facing = max(dot(n, view), 0.0);
     if (has(m.flags, GLOW)) {
-        var col = base * 1.15;
+        var col = base * select(1.15, 1.0, has(m.flags, SCREEN));
         if (has(bits, FLAME)) {
             let y = 1.0 - uv.y;
             let core = facing * facing * ease(0.95, 0.15, y);
             let blue = ease(0.2, 0.0, y);
             col = (col + (vec3f(1.5, 1.1, 0.55) - col) * core) * (1.0 - blue * 0.6) + vec3f(0.02, 0.06, 0.25) * blue;
         }
-        return aired(bits, wp, col, vec3f(0.0), facing);
+        var glare = vec3f(0.0);
+        if (has(m.flags, SCREEN) && m.metal > 0.0) { glare = studio(n * (2.0 * dot(n, view)) - view, 0.97) * (m.metal * (0.3 + 0.7 * (0.05 + 0.95 * pow(1.0 - facing, 4.0)))); }
+        return aired(bits, wp, col, glare, facing);
     }
     var shine = (1.0 - m.rough) * 0.9;
     if (has(bits, SHINE)) { shine = things[who].shine; }
@@ -1037,13 +1077,15 @@ fn shade(id: u32, k: vec3f) -> Shaded {
         under += (s.soil * 1.25 - under) * c;
     }
     let sunned = max(dot(n, sun), 0.0);
-    let raw = select(sunned, 0.42 + 0.2 * sunned, mist) * lit;
+    var beam = lit;
+    if (has(s.flags, WINDOW) && !mist) { beam *= paned(wp, max(dot(wp - eye, s.fwd), 0.05), abs(dot(smooth_n, view))); }
+    let raw = select(sunned, 0.42 + 0.2 * sunned, mist) * beam;
     let to_fill = select(max(dot(n, s.fill), 0.0), abs(dot(n, s.fill)), has(bits, LEAFY));
     var amb = (under + (sky - under) * hemi) * (open + (1.0 - open) * near_tone * 0.45) + sky * (0.72 * to_fill * (1.0 - 0.75 * raw) * open * (1.0 - 0.5 * s.dim));
     var diff = raw * (0.55 + 0.45 * open);
     let gleam = 8.0 + 120.0 * shine;
     var spec = 0.0;
-    if (lit * shine > 0.0) { spec = power(max(dot(n, unit(sun + view)), 0.0), gleam) * shine * 0.6 * lit; }
+    if (beam * shine > 0.0) { spec = power(max(dot(n, unit(sun + view)), 0.0), gleam) * shine * 0.6 * beam; }
     let away = 1.0 - facing;
     let rim = away * away * away * 0.12;
     var pool = 1.0;
@@ -1474,7 +1516,7 @@ fn pile_on(had: Pile, id: u32, at: vec2u) -> Pile {
                     continue;
                 }
                 own += 1.0 / f32(many);
-                sum += textureLoad(px, p * s.ss, 0).xyz * (things[tris[id].who].loud * select(1.0, 0.3, has(bits, TEX)) * each);
+                sum += textureLoad(px, p * s.ss, 0).xyz * (things[tris[id].who].loud * select(select(1.0, 0.3, has(bits, TEX)), 0.2, has(bits, SCREEN)) * each);
             }
             words[x / 4u] |= u32(max(own, min(shut, 1.0)) * 255.0) << ((x & 3u) * 8u);
         }

@@ -81,13 +81,19 @@ fn blend(a: &Style, b: &Style, p: f64, (ra, rb): (Rect, Rect)) -> Style {
     };
     let short = |r: Rect| r.width().min(r.height()) / 2.0;
     s.radius = std::array::from_fn(|i| Len::Px(mix(a.radius[i].of(ra.width()).min(short(ra)), b.radius[i].of(rb.width()).min(short(rb)), p)));
-    let count = a.shadows.len().max(b.shadows.len());
-    s.shadows = (0..count).map(|i| match (a.shadows.get(i), b.shadows.get(i)) {
+    if a.oval.is_some() || b.oval.is_some() {
+        let down = |s: &Style, r: Rect| s.oval.unwrap_or(s.radius).map(|v| v.of(if s.oval.is_some() { r.height() } else { r.width() }).min(short(r)));
+        let (x, y) = (down(a, ra), down(b, rb));
+        s.oval = Some(std::array::from_fn(|i| Len::Px(mix(x[i], y[i], p))));
+    }
+    type Shades = [([f64; 4], Color)];
+    let cast = |a: &Shades, b: &Shades| (0..a.len().max(b.len())).map(|i| match (a.get(i), b.get(i)) {
         (Some(x), Some(y)) => (std::array::from_fn(|k| mix(x.0[k], y.0[k], p)), tint(x.1, y.1, p)),
         (Some(x), None) => (x.0, tint(x.1, clear(x.1), p)),
         (None, Some(y)) => (y.0, tint(clear(y.1), y.1, p)),
         _ => ([0.0; 4], Color::TRANSPARENT),
     }).collect();
+    (s.shadows, s.wells) = (cast(&a.shadows, &b.shadows), cast(&a.wells, &b.wells));
     let edge = |x: (f64, Color), y: (f64, Color)| (mix(x.0, y.0, p), if x.0 <= 0.0 { y.1 } else if y.0 <= 0.0 { x.1 } else { tint(x.1, y.1, p) });
     s.border = edge(a.border, b.border);
     s.edges = std::array::from_fn(|i| edge(a.edges[i], b.edges[i]));
@@ -335,6 +341,17 @@ fn block<'a>(src: &'a str, from: usize, tag: &str) -> Option<(usize, usize, &'a 
     Some((open, close + tag.len() + 3, &src[body..close]))
 }
 
+fn told(scene: &str) -> Option<(usize, usize, &str)> {
+    let mut at = 0;
+    loop {
+        let own = block(scene, at, "story")?;
+        if scene[..own.0].matches("<skin").count() <= scene[..own.0].matches("</skin>").count() {
+            return Some(own);
+        }
+        at = own.1;
+    }
+}
+
 fn boards(scene: &str) -> String {
     let n = scene.matches("<board").count();
     if n == 0 {
@@ -367,7 +384,7 @@ pub fn expand(src: &str) -> String {
     while let Some((from, to, _)) = block(src, at, "scene") {
         out += &src[at..from];
         let mut scene = boards(&written(&src[from..to], &mut count));
-        if let Some((a, _, said)) = block(&scene, 0, "story") {
+        if let Some((a, _, said)) = told(&scene) {
             let words: Vec<&str> = said.split_whitespace().collect();
             let clicks = words.iter().filter(|w| **w == "click").count();
             let taps = words.iter().filter(|w| **w == "tap").count();

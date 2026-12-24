@@ -771,6 +771,7 @@ fn twin(th: &Thing, mats: Vec<Mat>, shine: Option<f32>, surface: Option<Surface>
     let (a, b) = box_of(th.mesh.pos.iter().copied());
     let pos: Vec<V3> = (0..8).map(|i| std::array::from_fn(|c| if i >> c & 1 == 0 { a[c] } else { b[c] })).collect();
     Thing {
+        shows: None,
         grain: None,
         mesh: Mesh { nor: vec![[0.0, 1.0, 0.0]; 8], uv: vec![[0.0; 2]; 8], pos, tri: vec![], mats, tri_mat: vec![] },
         block: 0,

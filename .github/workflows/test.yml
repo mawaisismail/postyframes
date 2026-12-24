@@ -23,7 +23,7 @@ jobs:
       - if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
       - run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
-      - run: cargo test --release --locked --no-fail-fast
+      - run: cargo test --release --locked --no-fail-fast --config profile.release.lto=false --config profile.release.codegen-units=16
   windows-without-ffmpeg:
     runs-on: windows-latest
     defaults:

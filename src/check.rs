@@ -237,6 +237,18 @@ fn meet(a: &[vello_cpu::kurbo::Point; 4], b: &[vello_cpu::kurbo::Point; 4]) -> (
     (size(&now).abs(), size(a).abs(), size(b).abs())
 }
 
+fn gone(n: &crate::film::Node, end: f64) -> String {
+    let comes = n.moves.iter().map(|m| &m.anim).filter(|a| !["leave", "pf-out"].contains(&a.name.as_str())).map(|a| a.delay).reduce(f64::min);
+    let leaves = n.moves.iter().map(|m| &m.anim).filter(|a| a.name == "leave").min_by(|a, b| a.delay.total_cmp(&b.delay));
+    let (Some(at), Some(l)) = (comes, leaves) else { return String::new() };
+    if at < 0.05 || l.delay + l.dur > at + 0.05 {
+        return String::new();
+    }
+    let (dur, then) = (crate::formula::says(l.dur), at + l.delay);
+    let cure = if l.delay > 0.0 && then + l.dur <= end + 0.01 { format!(": write leave {dur}s {}s", crate::formula::says(then)) } else { String::new() };
+    format!(". It leaves at {} s, before it comes at {} s. The time of leave counts from the start of the scene{cure}", crate::formula::says(l.delay), crate::formula::says(at))
+}
+
 fn area(r: Rect) -> f64 {
     r.width().max(0.0) * r.height().max(0.0)
 }
@@ -386,6 +398,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     let mut hits: BTreeMap<(u8, Id, Id), Seen> = BTreeMap::new();
     let mut shown: BTreeMap<Id, (f64, f64, f64, f64, usize)> = BTreeMap::new();
     let mut rests: BTreeMap<Id, Vec<f64>> = BTreeMap::new();
+    let mut free: BTreeMap<Id, std::collections::BTreeSet<u64>> = BTreeMap::new();
     let mut hit = |kind: u8, a: Id, b: Id, t: f64, size: f64| {
         let e = hits.entry((kind, a, b)).or_insert(Seen { from: t, to: t, frames: 0, size: 0.0 });
         (e.to, e.frames, e.size) = (t + step, e.frames + 1, e.size.max(size));
@@ -468,6 +481,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 let rest = !m.mixing && still(f, next.as_ref().and_then(|n| n.facts.iter().find(|g| (g.scene, g.node) == id)));
                 let e = shown.entry(id).or_insert((m.t, m.t, f64::INFINITY, 0.0, 0));
                 e.1 = m.t + step;
+                free.entry(id).or_default().insert(m.t.to_bits());
                 let parts = x.glyphs.iter().map(|g| (g.span, if x.split { g.part } else { 0 })).collect::<std::collections::HashSet<_>>().len();
                 if f.ink.len() >= x.glyphs.len().min(parts) {
                     let small = x.glyphs.iter().map(|g| g.size as f64).fold(f64::INFINITY, f64::min) * f.scale;
@@ -483,6 +497,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 }
                 if let Some(h) = m.hidden.iter().find(|h| h.0 == id && rest) {
                     hit(4, id, h.1, m.t, h.2);
+                    free.entry(id).or_default().remove(&m.t.to_bits());
                 }
                 let line = f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
                 let s = &film.scenes[f.scene];
@@ -587,6 +602,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                         let over = shared(&f.ink, &[g.shown]);
                         if area(over) > 0.12 * area(ink) {
                             hit(4, id, other, m.t, 100.0 * (area(over) / area(ink)).min(1.0));
+                            free.entry(id).or_default().remove(&m.t.to_bits());
                         }
                     }
                 }
@@ -931,7 +947,14 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             2 if a == b => (true, "overflow", format!("{} is bigger than its own box by {:.0} px. Make the text shorter or smaller, or the box bigger", name(*a), s.size)),
             2 => (true, "overflow", format!("{} sticks out of {} by {:.0} px. Make the text shorter or smaller, or the box bigger", name(*a), name(*b), s.size)),
             3 => (!brief, "overlap", format!("{} and {} are on top of each other by {:.0} px", name(*a), name(*b), s.size)),
-            4 => (!brief, "covered", format!("{} is covered by {} ({:.0}%)", name(*a), name(*b), s.size)),
+            4 => {
+                let need = crate::over::needs(film, (a.0, a.1, None));
+                let life = shown.get(a).map_or((s.from, s.to), |x| (x.0, x.1));
+                let clear = free.get(a).map_or(0.0, |f| f.len() as f64 * step);
+                let long = life.1 - life.0 - clear;
+                let free = format!(". Clear for {clear:.1} of {:.1} s, reading needs {need:.1}", life.1 - life.0);
+                (!brief && !crate::over::spared(need, life, s.from, long), "covered", format!("{} is covered by {} ({:.0}%){free}", name(*a), name(*b), s.size))
+            }
             7 | 8 | 9 if s.to - s.from < 0.4 => continue,
             10 if s.frames as f64 * step < 0.8 => continue,
             10 => (false, "off-screen", format!("{} is cut by the edge of the film for {:.1} s while the camera moves. Give it depth=\"0\" so it stays on the screen, or keep it inside what the camera shows", name(*a), s.frames as f64 * step)),
@@ -1015,6 +1038,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             let (from, to) = all.scene(i);
             let over = all.span(from, to).find_map(|m| m.buried.iter().find(|b| b.0 == (i, n.0)).map(|b| b.1));
             let (code, text) = over.map_or_else(|| ("never-seen", format!("{} is never visible", n.1.label)), |b| ("covered", format!("{} is never visible, because {} covers it", n.1.label, name(b))));
+            let text = if code == "never-seen" { text + &gone(n.1, s.dur) } else { text };
             let dim = faint.get(&(i, n.0));
             let (code, text) = dim.map_or((code, text), |(o, t)| ("too-faint", format!("{} is on screen but too faint to read: its opacity is never above {:.2} (at {t:.1} s), and words need at least 0.50. Raise the opacity in its style or animation, and of what holds it. If it is only decoration, add the word decorative to its tag", n.1.label, (o * 100.0).floor() / 100.0)));
             out.push(Problem { error: true, code, text, place: s.id.clone(), time: dim.map(|d| (d.1, d.1)) });
@@ -1060,13 +1084,37 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     }
     out.extend(crate::clear::problems(film, ears));
     out.extend(crate::lens::problems(film));
+    out.extend(crate::travel::problems(film));
+    let mut strayed: Vec<(Id, String)> = vec![];
+    for (i, scene) in film.scenes.iter().enumerate() {
+        for (j, n) in scene.nodes.iter().enumerate() {
+            let Kind::Clip(crate::clip::Clip { spots: Some(s), .. }) = &n.kind else { continue };
+            let held = s.world.get();
+            for l in held.as_ref().as_ref().map_or(vec![], |x| x.strays(film.w as usize, film.h as usize)) {
+                let id = l.name.trim_start_matches('#');
+                let state = if l.least < 0.02 { "leaves the picture".to_string() } else { format!("is cut off (at worst only {:.0}% of it shows)", l.least * 100.0) };
+                let text = format!("{} {state} for {:.1} s, because it moved and the camera did not: <shot at=\"{}s\" on=\"{id}\"> aims at the place where it was before it fell. move=\"follow\" on that shot keeps it in the picture", l.name, l.long, (l.at * 100.0).round() / 100.0);
+                out.push(Problem { error: false, code: "cut-3d", text, place: scene.id.clone(), time: Some((scene.start + l.from, scene.start + l.to)) });
+                strayed.push(((i, j), l.name));
+            }
+        }
+    }
+    for (i, s) in crate::clear::screens(film) {
+        let (place, from) = (film.scenes[i].id.clone(), film.scenes[i].start);
+        if let Some((t, size, words)) = s.words.filter(|x| x.1 < w.min(h) * 0.024) {
+            out.push(Problem { error: false, code: "screen-small", text: format!("{}: the largest words on the screen (\"{words}\") are only {size:.0} px tall on the frame. Bring it nearer, or show fewer and larger words", s.name), place: place.clone(), time: Some((from + t, from + t)) });
+        }
+        if let Some((a, b, most)) = s.slant {
+            out.push(Problem { error: false, code: "screen-slant", text: format!("{}: the screen is turned {most:.0} degrees from the camera, over 35 for {:.1} s, so it is hard to read. Turn it to the camera while something happens on it", s.name, b - a), place, time: Some((from + a, from + b)) });
+        }
+    }
     let whole: Vec<(Id, usize)> = cut3d.keys().copied().collect();
     for ((id, i), (n, a, b, share, r)) in cut3d {
         let Kind::Clip(crate::clip::Clip { spots: Some(s), .. }) = &node(id).kind else { continue };
         if whole.iter().any(|(o, k)| *o == id && *k != i && s.names[i].0.strip_prefix(s.names[*k].0.as_str()).is_some_and(|r| r.starts_with('-'))) {
             continue;
         }
-        if n as f64 / film.fps as f64 >= 1.0 {
+        if n as f64 / film.fps as f64 >= 1.0 && !strayed.iter().any(|x| x.0 == id && x.1 == s.names[i].0) {
             let sides: Vec<&str> = [(r.x0 < 0.0, "left"), (r.x1 > w, "right"), (r.y0 < 0.0, "top"), (r.y1 > h, "bottom")].iter().filter(|x| x.0).map(|x| x.1).collect();
             if sides.is_empty() {
                 continue;
@@ -1278,7 +1326,7 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                     let Kind::Text(x) = &n.kind else { continue };
                     let fill = n.style.fills.first();
                     let inks: Vec<_> = match fill {
-                        Some(Fill::Linear(_, s) | Fill::Radial(.., s) | Fill::Conic(.., s)) if n.style.clip_text => s.iter().map(|x| x.1).collect(),
+                        Some(f @ (Fill::Linear(..) | Fill::Radial(..) | Fill::Conic(..) | Fill::Sheet(_))) if n.style.clip_text => f.tones(),
                         _ => vec![f.color],
                     };
                     let (sum, k) = mean(2, &f.ink, &mut f.ink.iter().flat_map(|r| (0..6).flat_map(move |gy| (0..24).map(move |gx| (r.x0 + r.width() * (gx as f64 + 0.5) / 24.0, r.y0 + r.height() * (gy as f64 + 0.5) / 6.0)))));

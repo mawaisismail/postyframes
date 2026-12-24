@@ -1,0 +1,30 @@
+<film width="1080" height="1920" fps="30" style="background: #e9e4dc">
+<scene duration="6s" style="padding: 0px">
+<world light="soft" background="#e9e4dc" fov="36" style="position: absolute; inset: 0px">
+  <shot on="#phone" angle="-20" move="approach"/>
+  <thing name="phone" id="phone" turn="0 {-18 + 5*t} 0"><skin>
+    <style>
+      @keyframes scroll { from { transform: translateY(0px) } to { transform: translateY(-330px) } }
+      .card { height: 150px; border-radius: 24px; padding: 22px; background: #ffffff; color: #1d2433; font-size: 30px; font-weight: 700 }
+      .booked { background: #1f7a55; color: #ffffff }
+    </style>
+    <div style="position: absolute; inset: 0px; background: #dfe7f5"></div>
+    <div style="position: absolute; left: 20px; top: 150px; width: 350px; display: flex; flex-direction: column; gap: 16px; animation: scroll 1.2s 3.4s soft both">
+      <div id="oslo" class="card">Oslo, 3 days</div>
+      <div class="card">Lisbon, 5 days</div>
+      <div class="card">Kyoto, 9 days</div>
+      <div class="card">Quito, 7 days</div>
+      <div class="card">Tunis, 4 days</div>
+      <div class="card">Hanoi, 8 days</div>
+      <div class="card">Turin, 2 days</div>
+    </div>
+    <div style="position: absolute; left: 0px; top: 0px; width: 390px; height: 130px; background: #2f5fd0"></div>
+    <div style="position: absolute; left: 24px; top: 62px; font-size: 40px; font-weight: 800; color: #ffffff">Trips</div>
+    <story>
+      at 1.4s: tap #oslo
+      mark #oslo booked
+    </story>
+  </skin></thing>
+</world>
+</scene>
+</film>

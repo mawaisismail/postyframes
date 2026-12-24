@@ -87,7 +87,7 @@ fn answer(state: &State, s: TcpStream, port: u16) -> std::io::Result<()> {
         "/sound" => {
             let l = load(state);
             let home = state.path.parent().unwrap_or(Path::new("")).join(".postyframes");
-            let made = l.film.as_ref().filter(|f| !f.cues.is_empty()).and_then(|f| std::fs::create_dir_all(&home).ok().and_then(|_| sound::track(&f.cues, f.dur, &home).ok())).and_then(|p| std::fs::read(p).ok());
+            let made = l.film.as_ref().filter(|f| !f.cues.is_empty()).and_then(|f| std::fs::create_dir_all(&home).ok().and_then(|_| sound::track(&f.cues, f.loud, f.dur, &home).ok())).and_then(|p| std::fs::read(p).ok());
             match made {
                 Some(b) => send(&s, "200 OK", "audio/mp4", &b),
                 None => send(&s, "404 Not Found", "text/plain", b""),

@@ -206,6 +206,17 @@ fn sized(op: &Op, k: f64) -> Op {
     }
 }
 
+fn ground(film: &Film, o: Word, op: &Op, full: Rect) -> bool {
+    let nodes = &film.scenes[o.0].nodes;
+    let (Kind::Drawing(d), Some(p)) = (&nodes[o.1].kind, o.2) else { return false };
+    let p = &d.pieces[p];
+    let stands = p.live.is_none() && p.pen.is_none() && p.level.is_none() && p.word.is_none()
+        && nodes[o.1].moves.is_empty() && nodes[o.1].parents.iter().all(|n| nodes[*n].moves.is_empty())
+        && p.groups.iter().map(|g| &d.groups[*g]).all(|g| g.moves.is_empty() && g.looks.is_empty() && g.clip.is_none() && g.cuts.is_empty() && g.twin.is_none() && g.live.as_ref().is_none_or(|l| l.only("opacity")));
+    let r = full.inset(-1.0);
+    stands && [(r.x0, r.y0), (r.x1, r.y0), (r.x0, r.y1), (r.x1, r.y1), (r.center().x, r.center().y)].iter().all(|c| holds(op, Point::new(c.0, c.1)))
+}
+
 fn plate(film: &Film, word: Word, o: Word) -> bool {
     let (Kind::Drawing(d), Some(w), Some(p)) = (&film.scenes[o.0].nodes[o.1].kind, word.2, o.2) else { return false };
     (word.0, word.1) == (o.0, o.1) && d.pieces[p].live.is_none() && d.pieces[p].groups == d.pieces[w].groups
@@ -266,7 +277,7 @@ fn look(film: &Film, canvas: &mut BTreeMap<(u16, u16), Canvas>, last: &mut BTree
         let ups = &film.scenes[word.0].nodes[word.1].parents;
         let near = near(&s.ops, &sizes, &own, r);
         let whose: Vec<Owner> = near.ops.iter().map(|(i, _)| if own.contains(i) { None } else { owners[*i] }).collect();
-        let thing = |k: usize| whose[k].filter(|o| o.1 != 0 && !(o.0 == word.0 && (ups.contains(&o.1) || word.2.is_none() && o.1 == word.1)) && !plate(film, word, *o) && !matches!(film.scenes[o.0].nodes[o.1].kind, Kind::Text(_)) && !matches!(*near.ops[k].1, Op::Draw(Shape2::Glyphs(_), ..)) && !(matches!(&film.scenes[o.0].nodes[o.1].kind, Kind::Drawing(d) if o.2.is_some_and(|p| d.pieces[p].word.is_some()))));
+        let thing = |k: usize| whose[k].filter(|o| !(near.ops[k].0 < own.start && ground(film, *o, &near.ops[k].1, full)) && o.1 != 0 && !(o.0 == word.0 && (ups.contains(&o.1) || word.2.is_none() && o.1 == word.1)) && !plate(film, word, *o) && !matches!(film.scenes[o.0].nodes[o.1].kind, Kind::Text(_)) && !matches!(*near.ops[k].1, Op::Draw(Shape2::Glyphs(_), ..)) && !(matches!(&film.scenes[o.0].nodes[o.1].kind, Kind::Drawing(d) if o.2.is_some_and(|p| d.pieces[p].word.is_some()))));
         let clean = Sample { t, word, lost: 0.0, blind: near.unsure, front: 0.0, hidden: 0.0, by: vec![] };
         if near.unsure || !(0..near.ops.len()).any(|k| thing(k).is_some()) {
             out.push(clean);
@@ -451,7 +462,7 @@ fn title(film: &Film, w: Word) -> String {
     if w.2.is_some() { format!("\"{words}\" in the drawing") } else { film.scenes[w.0].nodes[w.1].label.clone() }
 }
 
-fn needs(film: &Film, w: Word) -> f64 {
+pub fn needs(film: &Film, w: Word) -> f64 {
     let words = said(film, w);
     if crate::lang::foreign(&film.lang, &words) { crate::lang::time(&film.lang, &words) } else { 0.35 + words.split_whitespace().count() as f64 * 0.21 }
 }
@@ -471,8 +482,11 @@ pub fn unread(film: &Film, all: &[Sample]) -> Option<String> {
 }
 
 fn read(film: &Film, e: &Event) -> bool {
-    let need = needs(film, e.word);
-    e.life.1 - e.life.0 - e.long > need && (e.from - e.life.0 >= need || e.long < need)
+    spared(needs(film, e.word), e.life, e.from, e.long)
+}
+
+pub fn spared(need: f64, life: (f64, f64), from: f64, long: f64) -> bool {
+    life.1 - life.0 - long > need && (from - life.0 >= need || long < need)
 }
 
 pub fn find(film: &Film, all: &[Sample]) -> Vec<Cover> {

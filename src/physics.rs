@@ -59,6 +59,7 @@ pub struct Ask {
     pub kind: Option<String>,
     pub goal: Option<Goal>,
     pub hollow: Option<bool>,
+    pub odd: Option<String>,
 }
 
 #[allow(dead_code)]
@@ -196,9 +197,7 @@ impl Ask {
         a.gap = get("stagger").and_then(|v| seconds(&v));
         if let Some(v) = get("sound") {
             let (v, bad) = crate::sound::both(&v, get("volume").as_deref());
-            if let Some(m) = bad {
-                return Err(m);
-            }
+            a.odd = bad;
             a.sound = Some(crate::sound::asked(&v));
         }
         if a.lands.is_some() && a.falls.is_some() {
@@ -572,6 +571,7 @@ impl Stage {
     fn work(mut self) -> (Vec<Option<Path>>, Told) {
         let mut told = Told::default();
         let n = self.items.len();
+        told.notes.extend(self.items.iter().filter_map(|i| Some(format!("{}: {}", i.ask.name(), i.ask.odd.as_ref()?))));
         if self.gravity <= 0.0 && self.items.iter().any(|i| i.ask.lands.is_some()) {
             told.notes.push("lands needs gravity: with gravity=\"0\" nothing comes down. Leave gravity out, or use falls and push".into());
             self.items.iter_mut().filter(|i| i.ask.lands.is_some()).for_each(|i| (i.ask.lands, i.ask.falls) = (None, Some(None)));
@@ -1268,6 +1268,10 @@ impl Stage {
             let w = kinds::walk(l, i, &site, &jumps, self.gravity).map_err(|m| format!("{name} {m}"))?;
             bodies[i].drive = Some(w.drive.clone());
             self.items[i].body.drive = Some(w.drive.clone());
+            let made = self.items[i].ask.made.unwrap_or("rubber");
+            if let Some(s) = self.items[i].ask.sound.as_mut().filter(|s| s.0 == "auto") {
+                s.0 = format!("{made} shoe");
+            }
             self.walks.push((i, w));
         }
         if self.flat && !self.walks.is_empty() {
@@ -2269,7 +2273,7 @@ pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Optio
             Target::Letters(i, k, r) => {
                 if let Kind::Text(x) = &mut nodes[*i].kind {
                     let mut style = x.glyphs.iter().find(|g| g.part == *k).map_or(x.spans[0].style.clone(), |g| x.spans[g.span].style.clone());
-                    (style.opacity, style.tf, style.blur, style.cut) = (1.0, vec![], 0.0, None);
+                    (style.opacity, style.tf, style.own, style.blur, style.cut) = (1.0, vec![], [None; 3], 0.0, None);
                     if !style.clip_text {
                         style.fills.clear();
                     }

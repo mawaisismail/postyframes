@@ -213,6 +213,10 @@ pub fn bands(cues: &[Cue], seconds: f64, cache: &Path) -> Result<Vec<[f32; 4]>, 
     )
 }
 
+pub fn moving(file: &str) -> bool {
+    file.rsplit_once('.').is_some_and(|(_, e)| ["mp4", "m4v", "mov", "webm", "mkv", "gif"].contains(&e.trim().to_ascii_lowercase().as_str()))
+}
+
 pub const MEDIA: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,wav,mp3,ogg,flac,aac,aiff";
 
 fn own_now(dir: &Path, src: &str, words: Option<&str>) -> Result<Speech, String> {
@@ -1054,14 +1058,27 @@ fn loudness(format: &[&str], file: &Path, feed: Option<&Feed>) -> Result<(f64, f
     Ok((read("input_i"), read("input_tp")))
 }
 
-pub fn place(cues: &[Cue], seconds: f64, cache: &Path) -> PathBuf {
-    cache.join(format!("sound-{:016x}.m4a", hash(format!("4|{}|{seconds}|{cues:?}", crate::memo::seal()).as_bytes())))
+pub const CEILING: f64 = 0.80;
+pub const LOSS: f64 = 3.0;
+pub const FLOOR: f64 = -20.0;
+
+pub fn spares(cues: &[Cue], loud: bool) -> bool {
+    !loud && !cues.is_empty() && cues.iter().all(|c| !c.speech && !matches!(c.source, Source::File(..)))
+}
+
+pub fn raise(gain: f64, full: f64, loud: f64) -> Option<f64> {
+    (loud < FLOOR - 0.1 && gain < full - 0.01).then(|| (gain + (FLOOR - loud).clamp(0.2, 4.0)).min(full))
+}
+
+pub fn place(cues: &[Cue], loud: bool, seconds: f64, cache: &Path) -> PathBuf {
+    let key = if spares(cues, loud) { "5" } else { "4" };
+    cache.join(format!("sound-{:016x}.m4a", hash(format!("{key}|{}|{seconds}|{cues:?}", crate::memo::seal()).as_bytes())))
 }
 
 const HELD_ON_DISK: f64 = 600.0;
 
-pub fn track(cues: &[Cue], seconds: f64, cache: &Path) -> Result<PathBuf, String> {
-    let out = place(cues, seconds, cache);
+pub fn track(cues: &[Cue], loud: bool, seconds: f64, cache: &Path) -> Result<PathBuf, String> {
+    let out = place(cues, loud, seconds, cache);
     if out.exists() {
         return Ok(out);
     }
@@ -1085,7 +1102,7 @@ pub fn track(cues: &[Cue], seconds: f64, cache: &Path) -> Result<PathBuf, String
     let (raw, pour): (&Path, Option<&Feed>) = if small { (&file, None) } else { (Path::new("-"), Some(&feed)) };
     let part = out.with_extension(format!("{}.part.m4a", std::process::id()));
     crate::guard::file(&part);
-    let done = level_and_write(raw, pour, &part, seconds);
+    let done = level_and_write(raw, pour, &part, seconds, spares(cues, loud));
     let _ = fs::remove_file(&file);
     if done.is_err() {
         let _ = fs::remove_file(&part);
@@ -1095,19 +1112,23 @@ pub fn track(cues: &[Cue], seconds: f64, cache: &Path) -> Result<PathBuf, String
     Ok(out)
 }
 
-fn level_and_write(raw: &Path, pour: Option<&Feed>, part: &Path, seconds: f64) -> Result<(), String> {
-    let mut gain = match loudness(&["-f", "f32le", "-ac", "2", "-ar", "48000"], raw, pour)?.0 {
+fn level_and_write(raw: &Path, pour: Option<&Feed>, part: &Path, seconds: f64, spares: bool) -> Result<(), String> {
+    let (first, high) = loudness(&["-f", "f32le", "-ac", "2", "-ar", "48000"], raw, pour)?;
+    let mut gain = match first {
         l if l.is_finite() => (-14.0 - l).clamp(-30.0, 24.0),
         _ => 0.0,
     };
-    let mut limit = 0.80;
-    for turn in 0..6 {
+    let write = |gain: f64, limit: f64| -> Result<(f64, f64), String> {
         let af = format!("volume={gain:.2}dB,aresample=192000,alimiter=limit={limit:.4}:attack=2:release=60:level=disabled,aresample=48000,afade=t=in:d=0.01,afade=t=out:st={:.3}:d=0.05", (seconds - 0.05).max(0.0));
         let made = fed(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "f32le", "-ac", "2", "-ar", "48000", "-i"]).arg(raw).args(["-af", &af, "-c:a", "aac", "-b:a", "192k"]).arg(part), pour)?;
         if !made.status.success() {
             return Err("the sound could not be written".into());
         }
-        let (loud, peak) = written(part)?;
+        written(part)
+    };
+    let mut limit = CEILING;
+    for turn in 0..6 {
+        let (loud, peak) = write(gain, limit)?;
         let miss = -14.0 - loud;
         let off = turn == 0 && miss.is_finite() && miss.abs() >= 0.3;
         let over = peak > TOP - 0.1;
@@ -1117,6 +1138,23 @@ fn level_and_write(raw: &Path, pour: Option<&Feed>, part: &Path, seconds: f64) -
         if off {
             gain += miss.clamp(-4.0, 4.0);
         }
+        if over {
+            limit = (limit * 10f64.powf(-(peak - TOP + 0.3) / 20.0)).max(0.0625);
+        }
+    }
+    let (full, most) = (gain, 20.0 * CEILING.log10() + LOSS - high);
+    if !spares || !high.is_finite() || full <= most {
+        return Ok(());
+    }
+    (gain, limit) = (most, CEILING);
+    for _ in 0..8 {
+        let (loud, peak) = write(gain, limit)?;
+        let more = raise(gain, full, loud);
+        let over = peak > TOP - 0.1;
+        if more.is_none() && !over {
+            break;
+        }
+        gain = more.unwrap_or(gain);
         if over {
             limit = (limit * 10f64.powf(-(peak - TOP + 0.3) / 20.0)).max(0.0625);
         }

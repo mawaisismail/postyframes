@@ -4,7 +4,7 @@ const STAYS: [&str; 9] = ["shake", "wobble", "pulse", "float", "drift", "swing",
 const APART: [&str; 14] = ["sound", "audio", "voice", "camera", "shot", "captions", "story", "mark", "expect", "clock", "source", "video", "repeat", "draw"];
 fn stays(m: &Move) -> bool {
     let f = &m.frames.0;
-    let same = |a: &crate::film::Frame, b: &crate::film::Frame| format!("{:?}{:?}{:?}{:?}", a.opacity, a.tf, a.cut, a.draw) == format!("{:?}{:?}{:?}{:?}", b.opacity, b.tf, b.cut, b.draw);
+    let same = |a: &crate::film::Frame, b: &crate::film::Frame| format!("{:?}{:?}{:?}{:?}{:?}", a.opacity, a.tf, a.own, a.cut, a.draw) == format!("{:?}{:?}{:?}{:?}{:?}", b.opacity, b.tf, b.own, b.cut, b.draw);
     STAYS.contains(&m.anim.name.as_str()) || m.anim.alternate || m.anim.count > 1.0 || f.first().zip(f.last()).is_none_or(|(a, b)| same(a, b))
 }
 

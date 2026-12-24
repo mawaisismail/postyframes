@@ -75,7 +75,7 @@ pub use crate::style::hex;
 fn paint(fills: &[Fill]) -> Vec<String> {
     match fills.first() {
         Some(Fill::Solid(c)) if c.components[3] > 0.01 => vec![hex(*c)],
-        Some(Fill::Linear(_, s) | Fill::Radial(.., s) | Fill::Conic(.., s)) => s.iter().map(|x| hex(x.1)).collect(),
+        Some(f @ (Fill::Linear(..) | Fill::Radial(..) | Fill::Conic(..) | Fill::Sheet(_))) => f.tones().into_iter().map(hex).collect(),
         _ => vec![],
     }
 }

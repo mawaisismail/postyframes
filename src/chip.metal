@@ -19,12 +19,13 @@ struct Scene {
     P3 s_right; P3 s_up; P3 s_dir; P3 s_centre; float reach; float soft; uint size;
     uint lamps; uint halo;
     P3 fill; uint pond_w; uint pond_h;
+    packed_float4 panes[6];
 };
 
 constant uint LEAFY = 1, GROUND = 2, ENDLESS = 4, EMIT = 8, SOFT = 16, MIRROR = 32, FLAME = 64, SKIN = 128, SEA = 256, TINT = 512, SHINE = 1024, SNOW = 2048, POOL = 4096, BLOCK = 8192, BEVEL = 16384, NIGHT = 32768, LIQUID = 65536;
-constant uint BLEND = 1, GLOW = 2, CUT = 4, TEX = 8, HOLES = 16, SMALL = 32;
+constant uint BLEND = 1, GLOW = 2, CUT = 4, TEX = 8, HOLES = 16, SMALL = 32, SCREEN = 128;
 constant uint BACK = 1, ZENITH = 2;
-constant uint FLOOR = 1, NOOK = 2, SHADE = 4, HAZE = 8, SPOT = 16, SIDES = 32, GLOWING = 64, BEAMS = 128, LENSES = 256, SHADOWS = 512, NOOK_FLOOR = 1024, CLEAR = 2048, DEEP = 4096;
+constant uint FLOOR = 1, NOOK = 2, SHADE = 4, HAZE = 8, SPOT = 16, SIDES = 32, GLOWING = 64, BEAMS = 128, LENSES = 256, SHADOWS = 512, NOOK_FLOOR = 1024, CLEAR = 2048, DEEP = 4096, WINDOW = 16384;
 constant uint AIMED = 1, SHADED = 2;
 constant uint NONE = 0xFFFFFFFF;
 
@@ -617,6 +618,22 @@ static float3 tex_seen(thread const Kit &kit, const device Mat &m, float2 uv, fl
     float3 a = tex_level(kit, m, uv, uint(level));
     return part < 0.02f ? a : a + (tex_level(kit, m, uv, uint(level) + 1) - a) * part;
 }
+static float3 tex_sharp(thread const Kit &kit, const device Mat &m, const device Tri &fl, float2 uv, float3 e1, float3 e2, float3 n, float3 view, float px) {
+    float3 g = cross(e1, e2);
+    float area = max(dot(g, g), 1e-20f), facing = max(abs(dot(n, view)), 0.12f);
+    float3 lean = view - n * dot(n, view), way = lean * (px * (1.0f / facing - 1.0f) / max(sqrt(dot(lean, lean)), 1e-6f));
+    float2 a = float2(fl.uv[1]) - float2(fl.uv[0]), b = float2(fl.uv[2]) - float2(fl.uv[0]);
+    float2 step = a * (dot(cross(way, e2), g) / area) + b * (dot(cross(e1, way), g) / area);
+    float many = clamp(ceil(1.0f / facing - 0.05f), 1.0f, 8.0f);
+    float wide = 0.75f * sqrt(abs(a.x * b.y - a.y * b.x) * float(m.w * m.h) / max(sqrt(area), 1e-12f)) * px;
+    float3 sum = 0.0f;
+    for (uint i = 0; i < uint(many); i++) {
+        float k = (float(i) + 0.5f) / many - 0.5f;
+        sum += tex_seen(kit, m, clamp(uv + step * k, float2(0.0f), float2(0.99999f)), wide);
+    }
+    sum = sum / many * 0.995f;
+    return float3(unroll(sum.x), unroll(sum.y), unroll(sum.z));
+}
 static float un_srgb(float c) { return unroll(c <= 0.04045f ? c / 12.92f : pow((c + 0.055f) / 1.055f, 2.4f)); }
 static float4 pond_at(thread const Kit &kit, float2 uv) {
     float2 size = float2(kit.s.pond_w, kit.s.pond_h), g = clamp(uv * size - 0.5f, float2(0.0f), size - 1.001f);
@@ -657,6 +674,22 @@ static float seam(const device Tri &fl, float3 k, bool bevel) {
     return 1.0f - smooth(0.0f, 0.06f, min(near.x, near.y) / max(min(size.x, size.y), 1e-6f));
 }
 
+static float2 past(float2 x, float2 every, float2 open) {
+    float2 n = floor(x / every);
+    return n * open + min(x - n * every, open);
+}
+
+static float paned(constant Scene &s, float3 p, float away, float slant) {
+    float4 a = s.panes[0], b = s.panes[1], c = s.panes[2], e = s.panes[3], g = s.panes[4], q = s.panes[5];
+    float3 d = p - e.xyz;
+    float t = dot(d, c.xyz);
+    if (t <= 0.0f) return 0.0f;
+    float2 every = float2(a.w, b.w), wide = max(max(t * q.xy, c.w * away / max(slant, 0.2f) * q.zw), 1e-5f);
+    float2 x = float2(dot(d, a.xyz), dot(d, b.xyz)) + g.xy * 0.5f;
+    float2 k = (past(clamp(x + wide * 0.5f, 0.0f, g.xy), every, g.zw) - past(clamp(x - wide * 0.5f, 0.0f, g.xy), every, g.zw)) / wide;
+    return k.x * k.y;
+}
+
 static Shaded aired(constant Scene &s, const device Thing &th, float3 wp, float3 col, float3 gloss, float facing) {
     float3 eye = s.eye, look = s.look, sky = s.air.sky;
     if ((th.flags & GROUND) && (th.flags & ENDLESS) && (!(s.flags & HAZE) || !(s.air.has & ZENITH)) && (s.air.has & BACK)) {
@@ -688,7 +721,9 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
     if (dot(geo, n) < 0.0f) geo = -geo;
     if (dot(geo, view) < 0.0f && !(th.flags & LEAFY)) n = -n;
     float3 base = (th.flags & TINT) && own != th.keep ? float3(th.tint) : float3(mat.color);
-    if (mat.flags & TEX) {
+    if (mat.flags & SCREEN) {
+        base = tex_sharp(kit, mat, fl, uv, e1, e2, n, view, 2.0f * max(dot(wp - eye, float3(s.fwd)), 0.05f) / (s.f * float(s.h)));
+    } else if (mat.flags & TEX) {
         float2 a = float2(fl.uv[1]) - float2(fl.uv[0]), b = float2(fl.uv[2]) - float2(fl.uv[0]);
         float3 area = cross(e1, e2);
         float many = abs(a.x * b.y - a.y * b.x) * float(mat.w * mat.h) / max(sqrt(dot(area, area)), 1e-12f);
@@ -736,12 +771,14 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
     }
     float facing = max(dot(n, view), 0.0f);
     if (mat.flags & GLOW) {
-        float3 col = base * 1.15f;
+        float3 col = mat.flags & SCREEN ? base : base * 1.15f;
         if (th.flags & FLAME) {
             float y = 1.0f - uv.y, core = facing * facing * smooth(0.95f, 0.15f, y), blue = smooth(0.2f, 0.0f, y);
             col = (col + (float3(1.5f, 1.1f, 0.55f) - col) * core) * (1.0f - blue * 0.6f) + float3(0.02f, 0.06f, 0.25f) * blue;
         }
-        return aired(s, th, wp, col, 0.0f, facing);
+        float3 glare = 0.0f;
+        if ((mat.flags & SCREEN) && mat.metal > 0.0f) glare = studio(s, n * (2.0f * dot(n, view)) - view, 0.97f) * (mat.metal * (0.3f + 0.7f * (0.05f + 0.95f * pow(1.0f - facing, 4.0f))));
+        return aired(s, th, wp, col, glare, facing);
     }
     float shine = th.flags & SHINE ? th.shine : (1.0f - mat.rough) * 0.9f, metal = mat.metal;
     shine = max(shine, wet * 0.54f);
@@ -766,12 +803,14 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
         float c = 0.6f * exp(-(wp.y - s.floor) / (s.bands * 0.5f)) * smooth(1.2f, 1.0f, max(off.x, off.y));
         under += (float3(s.soil) * 1.25f - under) * c;
     }
-    float raw = (mist ? 0.42f + 0.2f * max(dot(n, sun), 0.0f) : max(dot(n, sun), 0.0f)) * lit;
+    float beam = lit;
+    if ((s.flags & WINDOW) && !mist) beam *= paned(s, wp, max(dot(wp - eye, float3(s.fwd)), 0.05f), abs(dot(smooth_n, view)));
+    float raw = (mist ? 0.42f + 0.2f * max(dot(n, sun), 0.0f) : max(dot(n, sun), 0.0f)) * beam;
     float to_fill = th.flags & LEAFY ? abs(dot(n, float3(s.fill))) : max(dot(n, float3(s.fill)), 0.0f);
     float3 amb = (under + (sky - under) * hemi) * (open + (1.0f - open) * near_tone * 0.45f) + sky * (0.72f * to_fill * (1.0f - 0.75f * raw) * open * (1.0f - 0.5f * s.dim));
     float diff = raw * (0.55f + 0.45f * open);
     float gleam = 8.0f + 120.0f * shine;
-    float spec = lit * shine > 0.0f ? power(max(dot(n, unit(sun + view)), 0.0f), gleam) * shine * 0.6f * lit : 0.0f;
+    float spec = beam * shine > 0.0f ? power(max(dot(n, unit(sun + view)), 0.0f), gleam) * shine * 0.6f * beam : 0.0f;
     float away = 1.0f - facing, rim = away * away * away * 0.12f, pool = 1.0f;
     float edge5 = sq(sq(away)) * away;
     if (s.flags & SPOT) {
@@ -1128,7 +1167,7 @@ kernel void shine_out(ALL_BUFFERS, texture2d<uint, access::read> vis [[texture(0
             uint id = vis.read(o).x;
             if (id == NONE) continue;
             const device Mat &m = mats[tris[id].mat & 0xFFFFFF];
-            if (m.flags & GLOW) sum += px.read(o / ss * ss).xyz * (things[tris[id].who].loud * (m.flags & TEX ? 0.3f : 1.0f) * each);
+            if (m.flags & GLOW) sum += px.read(o / ss * ss).xyz * (things[tris[id].who].loud * (m.flags & SCREEN ? 0.2f : m.flags & TEX ? 0.3f : 1.0f) * each);
         }
     }
     halo[(at.y + scene.from / 8) * scene.halo + at.x] = sum;
