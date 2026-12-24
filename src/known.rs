@@ -25,9 +25,9 @@ const ALWAYS: [&str; 5] = ["id", "class", "style", "at", "title"];
 const PAGE: [&str; 18] = ["until", "sound", "depth", "decorative", "join", "path", "time", "ease", "arc", "turn", "loop", "motion", "split", "stagger", "volume", "enter", "hidden", "lang"];
 const AIR: [Row; 8] = [("sun", Live), ("sunlight", Colour), ("sky", Colour), ("ground", Colour), ("background", Colour), ("haze", Live), ("spot", Live), ("stars", Live)];
 const WORLD: [Row; 12] = [("wet", Plain), ("focus", Free), ("drift", Number), ("clear", Free), ("light", Free), ("camera", Live), ("look", Live), ("fov", Live), ("orbit", Plain), ("shadows", Off), ("aa", Plain), ("gravity", Plain)];
-const PLACED: [Row; 7] = [("avoid", Free), ("pos", Live), ("turn", Live), ("scale", Live), ("opacity", Live), ("from", Time), ("to", Time)];
+const PLACED: [Row; 8] = [("join", Free), ("avoid", Free), ("pos", Live), ("turn", Live), ("scale", Live), ("opacity", Live), ("from", Time), ("to", Time)];
 const LOOKS: [Row; 17] = [("color", Mixed), ("glass", Free), ("shine", Plain), ("metal", Plain), ("texture", Free), ("surface", Free), ("grain", Plain), ("snow", Plain), ("glow", Flag), ("light", Off), ("shadow", Off), ("flat", Flag), ("soft", Free), ("sway", Live), ("oneside", Flag), ("mirror", Flag), ("wet", Plain)];
-const BODY: [Row; 12] = [("soft", Free), ("tips", Free), ("made", Free), ("falls", Moment), ("lands", Moment), ("push", Free), ("hang", Free), ("solid", Off), ("bounce", Plain), ("mass", Plain), ("grip", Plain), ("sound", Free)];
+const BODY: [Row; 15] = [("volume", Plain), ("moves", Free), ("goal", Free), ("soft", Free), ("tips", Free), ("made", Free), ("falls", Moment), ("lands", Moment), ("push", Free), ("hang", Free), ("solid", Off), ("bounce", Plain), ("mass", Plain), ("grip", Plain), ("sound", Free)];
 const GROUP: [Row; 3] = [("float", Flag), ("shadow", Off), ("scenery", Flag)];
 const LIGHT: [Row; 8] = [("pos", Live), ("color", Colour), ("power", Live), ("reach", Live), ("to", Live), ("cone", Live), ("beam", Live), ("from", Time)];
 const MODEL: [Row; 4] = [("src", Free), ("fit", Free), ("play", Free), ("speed", Live)];
@@ -36,19 +36,22 @@ const FLAME: [Row; 2] = [("size", Plain), ("power", Live)];
 const PARTICLES: [Row; 8] = [("rate", Live), ("life", Plain), ("speed", Three), ("spread", Live), ("size", Live), ("grow", Plain), ("gravity", Plain), ("seed", Plain)];
 const SHOT: [Row; 13] = [("drift", Number), ("on", Free), ("move", Free), ("by", Plain), ("over", Plain), ("at", Plain), ("time", Plain), ("angle", Live), ("height", Live), ("clear", Free), ("fill", Plain), ("push", Plain), ("still", Flag)];
 const MOOD: [Row; 3] = [("at", Plain), ("over", Plain), ("light", Free)];
+const MORPH: [Row; 4] = [("on", Free), ("to", Free), ("at", Plain), ("over", Plain)];
+const COAT: [Row; 12] = [("on", Free), ("color", Colour), ("surface", Free), ("metal", Plain), ("shine", Plain), ("glow", Flag), ("at", Plain), ("over", Plain), ("way", Free), ("point", Free), ("edge", Colour), ("ragged", Plain)];
 const SKIN: [Row; 2] = [("width", Whole), ("height", Whole)];
-pub const THING: [&str; 23] = ["soft", "tips", "made", "avoid", "name", "id", "colors", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound"];
+pub const THING: [&str; 27] = ["volume", "join", "moves", "goal", "soft", "tips", "made", "avoid", "name", "id", "colors", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "sound"];
 const READY: [Row; 3] = [("name", Free), ("colors", Free), ("float", Flag)];
 const MESH: [Row; 3] = [("shape", Free), ("size", Size), ("night", Flag)];
+const MOVES: [Row; 2] = [("name", Free), ("values", Free)];
 const SHAPED: [(Row, &str); 36] = [
     (("round", Plain), "box cut sweep"),
-    (("tube", Number), "torus pipe"),
+    (("tube", Number), "torus pipe rope chain"),
     (("arc", Plain), "torus"),
     (("inner", Plain), "disc"),
     (("air", Plain), "sphere"),
     (("detail", Whole), "sphere cylinder cone capsule torus disc lathe pipe mountain"),
     (("profile", Free), "lathe"),
-    (("path", Free), "pipe"),
+    (("path", Free), "pipe rope chain"),
     (("sharp", Flag), "pipe"),
     (("bend", Live), "leaf"),
     (("d", Free), "cut pressed"),
@@ -134,11 +137,14 @@ fn rows(tag: &str) -> Vec<Row> {
     let looks = |skip: &[&str]| LOOKS.iter().filter(|r| !skip.contains(&r.0)).copied().collect::<Vec<Row>>();
     match tag {
         "world" => [&WORLD[..], &AIR[..]].concat(),
+        "moves" => MOVES.to_vec(),
         "mood" => [&MOOD[..], &AIR[..]].concat(),
         "group" => [&PLACED[..], &GROUP[..], &BODY[..]].concat(),
         "thing" => [&READY[..], &PLACED[..], &BODY[..]].concat(),
         "light" => LIGHT.to_vec(),
         "shot" => SHOT.to_vec(),
+        "morph" => MORPH.to_vec(),
+        "coat" => COAT.to_vec(),
         "skin" => SKIN.to_vec(),
         "mesh" => [&MESH[..], &PLACED[..], &looks(&["soft"])[..], &BODY[..]].concat(),
         "model" => [&MODEL[..], &PLACED[..], &looks(&["soft"])[..], &BODY[..]].concat(),

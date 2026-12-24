@@ -8,6 +8,8 @@ pub struct Found {
     pub quiet: Vec<Problem>,
     pub moments: Vec<Moment>,
     pub reads: Vec<Read>,
+    pub covers: Vec<crate::over::Cover>,
+    pub unread: Option<String>,
     pub fine: bool,
     pub took: f64,
     pub sheet: Option<(image::RgbaImage, f64)>,
@@ -43,7 +45,7 @@ pub fn fills(film: &Film, at: &[f64], old: Option<&Film>) -> Vec<f64> {
             }
             memo::numbers(key, || {
                 let c = c.get_or_insert_with(|| Canvas::new(film));
-                image::RgbaImage::from_raw(film.w as u32, film.h as u32, render::over_grey(c.average(film, *t, 1, 0.0))).map_or(vec![1.0, 0.0, 0.0, 0.0], |i| crate::busy(&i))
+                image::RgbaImage::from_raw(film.w as u32, film.h as u32, render::over_grey(c.measured(film, *t))).map_or(vec![1.0, 0.0, 0.0, 0.0], |i| crate::busy(&i))
             })[0]
         })
         .collect()
@@ -54,7 +56,7 @@ const ENOUGH: f64 = 0.4;
 fn faint(film: &Film, t: f64) -> bool {
     let key = film::hash(format!("faint {}", mark(film, t)).as_bytes());
     memo::numbers(key, || {
-        let px = render::over_grey(Canvas::new(film).average(film, t, 1, 0.0));
+        let px = render::over_grey(Canvas::new(film).measured(film, t));
         let light = |p: &[u8; 4]| (p[0] as u32 * 54 + p[1] as u32 * 183 + p[2] as u32 * 19) >> 8;
         let mut many = [0usize; 256];
         px.as_chunks::<4>().0.iter().for_each(|p| many[light(p) as usize] += 1);
@@ -153,7 +155,7 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
             list.push(Problem { error: false, code: "sparse", text, place: film.scenes.iter().rfind(|s| s.start <= spans[0].0 + 0.01).map_or_else(first, |s| s.id.clone()), time: Some((spans[0].0, spans[spans.len() - 1].1)) });
         }
     }
-    let (sounds, line) = crate::hear::problems(film);
+    let (sounds, line) = crate::hear::problems(film, file);
     list.extend(sounds);
-    Found { list, extra, quiet, moments: whole.moments, reads: whole.reads, fine, took, sheet: made, line, kept, aside }
+    Found { list, extra, quiet, moments: whole.moments, reads: whole.reads, covers: whole.covers, unread: whole.unread, fine, took, sheet: made, line, kept, aside }
 }

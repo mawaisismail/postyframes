@@ -5,6 +5,8 @@ use std::sync::Mutex;
 pub const RATE: f64 = 10.0;
 const MOST: f32 = 0.36;
 const LETTER: f32 = 0.35;
+const BLOCKS: f32 = 0.04;
+const HIDES: f32 = 0.25;
 
 #[derive(Clone)]
 pub struct Said {
@@ -12,6 +14,23 @@ pub struct Said {
     pub who: usize,
     pub size: f32,
     pub boxes: Vec<[f32; 4]>,
+}
+
+#[derive(Clone)]
+pub struct Front {
+    pub piece: usize,
+    pub who: usize,
+    pub share: f32,
+    pub hides: f32,
+}
+
+pub struct Stop {
+    piece: usize,
+    pub who: usize,
+    pub share: f32,
+    pub hides: f32,
+    pub from: f64,
+    pub to: f64,
 }
 
 pub struct Info {
@@ -246,7 +265,9 @@ impl World {
         let (pos, turn, scale) = (of(&th.pos), of(&th.turn), of(&th.scale));
         let size = th.size.as_ref().map_or([1.0; 3], |s| of(s));
         let (mut lo, mut hi) = self.bulk[who];
-        if let Some(e) = &th.emit {
+        if let Some(w) = th.weave.as_ref().filter(|w| w.spun.is_some()) {
+            (lo, hi) = w.at(t).iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
+        } else if let Some(e) = &th.emit {
             let ends: Vec<V3> = [0.0, 0.5, 1.0].map(|k| { let a = e.life * k; [e.vel[0] * a, e.vel[1] * a - 0.5 * e.gravity * a * a, e.vel[2] * a] }).to_vec();
             let wide = e.spread * (0.15 + e.life) + e.size * e.grow.max(1.0) * 1.3;
             lo = [0, 1, 2].map(|c| pos[c] + ends.iter().map(|p| p[c]).fold(f32::MAX, f32::min) - wide);
@@ -536,6 +557,84 @@ impl World {
             Some(p) => format!("{} (its {}{})", p.name, looks(one), line(one)),
             None => format!("the {}{}", looks(one), line(one).replacen(", ", " in ", 1)),
         }
+    }
+
+    pub fn fronts(&self, t: f64, tw: &Twist) -> Vec<Front> {
+        let v = self.view_by(t, 1000, (1000.0 / self.wide).round() as usize, tw);
+        let main: BTreeSet<usize> = match self.shots.iter().rposition(|s| t >= s.at).or((!self.shots.is_empty()).then_some(0)) {
+            Some(k) => self.shots[k].keys.iter().flatten().copied().collect(),
+            None => self.lead().map_or(vec![], |p| self.props[p].who.clone()).into_iter().collect(),
+        };
+        let at = self.at_all(t);
+        let fades = self.fades_by(t, tw);
+        let deep = |k: usize| self.corners(k, t, &at).map(|p| dot(sub(p, v.eye), v.fwd));
+        let (near, far) = main.iter().filter(|k| fades[**k] > 0.12).flat_map(|k| deep(*k)).fold((f32::MAX, f32::MIN), |a, z| (a.0.min(z), a.1.max(z)));
+        if near >= far || far < 0.05 {
+            return vec![];
+        }
+        let near = near.max(0.05);
+        let own: BTreeSet<usize> = main.iter().map(|k| self.kin(*k)).collect();
+        let mut pick = vec![false; self.things.len()];
+        for (k, th) in self.things.iter().enumerate() {
+            pick[k] = fades[k] > 0.5 && th.emit.is_none() && th.flame.is_none() && !th.soft && !deep(k).iter().all(|z| *z < 0.05);
+        }
+        let n = [80usize, (80.0 / self.wide).round().max(8.0) as usize];
+        let blank = || Grid { at: [0.0; 2], cell: [1.0 / n[0] as f32, 1.0 / n[1] as f32], n, inside: vec![], who: vec![0; n[0] * n[1]], near: vec![0.0; n[0] * n[1]], veil: vec![(0.0, 0); n[0] * n[1]] };
+        let (mut g, mut m) = (blank(), blank());
+        for l in self.set_of(t, false, Some(&pick)).iter() {
+            let mat = self.things[l.who].mesh.mats.get(l.mat as usize).or(self.things[l.who].mesh.mats.first());
+            let alpha = mat.map_or(1.0, |m| m.alpha) * fades[l.who];
+            g.lay(&v, l.p, l.who as u32 + 1, alpha);
+            if main.contains(&l.who) {
+                m.lay(&v, l.p, l.who as u32 + 1, alpha);
+            }
+        }
+        let body = m.who.iter().filter(|w| **w > 0).count().max(1) as f32;
+        let all = (n[0] * n[1]) as f32;
+        let mut found: BTreeMap<usize, Front> = BTreeMap::new();
+        for i in 0..g.who.len() {
+            let Some(k) = (g.who[i] as usize).checked_sub(1) else { continue };
+            let z = 1.0 / g.near[i];
+            let th = &self.things[k];
+            if main.contains(&k) || own.contains(&self.kin(k)) || th.ground || th.endless || th.sea.is_some() {
+                continue;
+            }
+            let over = m.who[i] > 0 && m.near[i] < g.near[i] * 0.98;
+            if !over && z > near * 0.75 {
+                continue;
+            }
+            let piece = if th.coarse { self.things.iter().position(|o| o.coarse && o.kind == th.kind).unwrap_or(k) + 1_000_000 } else { self.piece(k) };
+            let e = found.entry(piece).or_insert(Front { piece, who: k, share: 0.0, hides: 0.0 });
+            e.share += 1.0 / all;
+            e.hides += over as u8 as f32 / body;
+        }
+        found.into_values().collect()
+    }
+
+    pub fn stops(&self, from: f64, to: f64, tw: &Twist) -> Vec<Stop> {
+        let step = 0.2;
+        let all: Vec<(f64, Vec<Front>)> = (0..((to - from) / step).ceil() as usize).into_par_iter().map(|k| { let t = from + k as f64 * step; (t, self.fronts(t, tw)) }).collect();
+        let mut out: Vec<Stop> = vec![];
+        for (t, found) in all {
+            for f in found.into_iter().filter(|f| f.share >= BLOCKS || (f.hides >= HIDES && self.things[f.who].coarse)) {
+                match out.iter_mut().find(|s| s.piece == f.piece && t - s.to < step * 3.5) {
+                    Some(s) => {
+                        s.to = t + step;
+                        if f.share > s.share {
+                            (s.who, s.share) = (f.who, f.share);
+                        }
+                        s.hides = s.hides.max(f.hides);
+                    }
+                    None => out.push(Stop { piece: f.piece, who: f.who, share: f.share, hides: f.hides, from: t, to: t + step }),
+                }
+            }
+        }
+        out.retain(|s| s.to - s.from > step * 1.5);
+        out
+    }
+
+    pub fn told_of(&self, stop: &Stop) -> String {
+        self.told(&[stop.who], false)
     }
 
     pub fn faults(&self, said: &[Said], step: f64, tw: &Twist) -> Vec<Fault> {

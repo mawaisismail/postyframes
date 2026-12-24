@@ -29,7 +29,6 @@ pub fn waits(tag: u64) -> bool {
 pub fn finish(film: &mut Film, cache: &Path, raw: &str) {
     crate::world::keep::source(raw);
     let all: Vec<(usize, usize, u64)> = film.scenes.iter().enumerate().flat_map(|(i, s)| s.nodes.iter().enumerate().filter_map(move |(j, n)| if let Kind::Clip(c) = &n.kind { Some((i, j, c.tag)) } else { None })).collect();
-    let (w, h, fps) = (film.w as usize, film.h as usize, film.fps as f64);
     for (i, j, tag) in all {
         let Some((_, mut lent, listens)) = WAITING.with_borrow_mut(|p| p.iter().position(|x| x.0 == tag).map(|k| p.remove(k))) else { continue };
         let mut mark = tag;
@@ -41,33 +40,39 @@ pub fn finish(film: &mut Film, cache: &Path, raw: &str) {
             let Some(settled) = lent.settled(mark, said) else { continue };
             lent = settled;
         }
-        let Kind::Clip(c) = &mut film.scenes[i].nodes[j].kind else { continue };
-        let frames = c.frames;
-        let held = lent.get();
-        let Some(world) = held.as_ref() else { continue };
-        let (stage, walk) = (lent.clone(), lent.clone());
-        let draw: Arc<crate::clip::Draw> = Arc::new(move |i| {
-            let k = crate::clip::small(w, h);
-            let (w, h) = ((w as f64 / k).round() as usize, (h as f64 / k).round() as usize);
-            let held = stage.get();
-            let Some(stage) = held.as_ref() else { return vec![] };
-            if crate::clip::rough() { stage.sketch(i as f64 / fps, w, h) } else { stage.frame(i as f64 / fps, w, h) }
-        });
-        (c.tag, c.dir) = (mark, crate::world::folder(cache, mark));
-        let quick = QUICK.get() || crate::cause::draft();
-        c.spots = Some(Arc::new(crate::clip::Spots {
-            names: world.names(),
-            at: if quick { vec![vec![[0.0; 4]; world.names().len()]; frames] } else { crate::alive::boxes_of(world, frames, fps, w, h) },
-            eye: if quick { vec![[0.0; 7]; frames] } else { (0..frames).into_par_iter().map(|i| world.eye(i as f64 / fps)).collect() },
-            lead: world.lead(),
-            effort: if quick { vec![0.0; world.names().len()] } else { crate::alive::effort_of(world, frames as f64 / fps) },
-            stir: if quick { 0.0 } else { world.stir(0.3, w, h) },
-            draw,
-            steps: Arc::new(move || walk.get().as_ref().as_ref().map_or_else(Default::default, |w| w.steps(frames, fps))),
-            world: lent,
-        }));
-        c.spots.iter().for_each(|s| crate::clip::live(mark, w as u16, h as u16, &s.draw));
+        let quick = lent.get().as_ref().as_ref().is_some_and(|w| !w.joins().is_empty());
+        dress(film, (i, j), lent, mark, cache, quick);
     }
+}
+
+pub fn dress(film: &mut Film, (i, j): (usize, usize), lent: Arc<Lend>, mark: u64, cache: &Path, quick: bool) {
+    let (w, h, fps) = (film.w as usize, film.h as usize, film.fps as f64);
+    let Kind::Clip(c) = &mut film.scenes[i].nodes[j].kind else { return };
+    let frames = c.frames;
+    let held = lent.get();
+    let Some(world) = held.as_ref() else { return };
+    let (stage, walk) = (lent.clone(), lent.clone());
+    let draw: Arc<crate::clip::Draw> = Arc::new(move |i| {
+        let k = crate::clip::small(w, h);
+        let (w, h) = ((w as f64 / k).round() as usize, (h as f64 / k).round() as usize);
+        let held = stage.get();
+        let Some(stage) = held.as_ref() else { return vec![] };
+        if crate::clip::rough() { stage.sketch(i as f64 / fps, w, h) } else { stage.frame(i as f64 / fps, w, h) }
+    });
+    (c.tag, c.dir) = (mark, crate::world::folder(cache, mark));
+    let quick = quick || QUICK.get() || crate::cause::draft();
+    c.spots = Some(Arc::new(crate::clip::Spots {
+        names: world.names(),
+        at: if quick { vec![vec![[0.0; 4]; world.names().len()]; frames] } else { crate::alive::boxes_of(world, frames, fps, w, h) },
+        eye: if quick { vec![[0.0; 7]; frames] } else { (0..frames).into_par_iter().map(|i| world.eye(i as f64 / fps)).collect() },
+        lead: world.lead(),
+        effort: if quick { vec![0.0; world.names().len()] } else { crate::alive::effort_of(world, frames as f64 / fps) },
+        stir: if quick { 0.0 } else { world.stir(0.3, w, h) },
+        draw,
+        steps: Arc::new(move || walk.get().as_ref().as_ref().map_or_else(Default::default, |w| w.steps(frames, fps))),
+        world: lent,
+    }));
+    c.spots.iter().for_each(|s| crate::clip::live(mark, w as u16, h as u16, &s.draw));
 }
 
 fn words(film: &Film, (i, j): (usize, usize), step: f64, all: bool) -> (Vec<Said>, Vec<usize>) {
@@ -161,7 +166,7 @@ pub fn listen(film: &Film, ears: &mut [Ear], until: f64, mut known: std::collect
 
 pub fn problems(film: &Film, ears: Vec<Ear>) -> Vec<Problem> {
     let step = PACE;
-    let mut out = vec![];
+    let mut out: Vec<Problem> = vec![];
     for Ear { at: (i, j), found } in ears {
         let s = &film.scenes[i];
         {
@@ -349,4 +354,22 @@ mod tests {
         assert_eq!(all, walked);
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+const HIDDEN: f32 = 0.05;
+
+pub fn nearer(film: &Film) -> Vec<String> {
+    let mut out = vec![];
+    for s in &film.scenes {
+        for n in &s.nodes {
+            let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
+            let held = spots.world.get();
+            let Some(world) = held.as_ref() else { continue };
+            for f in world.stops(0.0, s.dur, &Default::default()) {
+                let hides = if f.hides >= HIDDEN { format!("hides {:.0}% of the main thing", f.hides * 100.0) } else { "hides under 5% of the main thing".to_string() };
+                out.push(format!("{:.1}–{:.1} s  {}: {:.0}% of the picture, {hides}", s.start + f.from, s.start + f.to.min(s.dur), world.told_of(&f), f.share * 100.0));
+            }
+        }
+    }
+    out
 }

@@ -1,6 +1,10 @@
 use super::{Course, Group, Mesh, Num, Thing, V3, World, turned};
 use crate::bodies::{back, level, Body, Hull, Part, Plane, RATE, V, add as plus, cross, dot, len, mul as by, rot, sin_cos, sub as less, unit};
 use crate::physics::{self, Ask, Item, Path, Stage, WORDS, even};
+use super::{Weave, Woven};
+use crate::kinds::{self, Form, Kind};
+use crate::physics::Strand;
+use crate::rules::{Hold, Spun};
 use std::sync::Arc;
 
 pub fn along(p: &Path, k: usize, t: f64) -> f32 {
@@ -37,7 +41,7 @@ pub fn ask(c: scraper::ElementRef) -> Result<Option<Ask>, String> {
     let ids: Vec<String> = std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).filter_map(|x| x.value().id()).map(|i| format!("#{i}")).collect();
     let label = format!("<{}>", v.name());
     let place = ids.first().filter(|_| v.id().is_some()).cloned().unwrap_or(label.clone());
-    if ["lands", "falls", "push", "hang", "tips"].iter().any(|k| v.attr(k).is_some()) {
+    if ["lands", "falls", "push", "hang", "tips", "moves"].iter().any(|k| v.attr(k).is_some()) {
         if let Some(k) = ["pos", "turn", "scale", "size"].iter().find(|k| v.attr(k).is_some_and(|x| x.contains('{'))) {
             return Err(format!("{place} {k} has a formula, and it also falls: only one can move it. Give {k} plain numbers"));
         }
@@ -93,6 +97,49 @@ impl World {
         };
         let o = go([0.0; 3]);
         ([less(go([1.0, 0.0, 0.0]), o), less(go([0.0, 1.0, 0.0]), o), less(go([0.0, 0.0, 1.0]), o)], o)
+    }
+}
+
+impl World {
+    pub fn sounding(&self, long: f64) -> Vec<crate::cues::Knock> {
+        let mut out = vec![];
+        let mut add = |words: &str, hint: String, label: String, who: &[usize]| {
+            let Some(first) = who.first() else { return };
+            let (words, volume) = crate::sound::asked(words);
+            let reach = |i: &usize| {
+                let s = self.seat(*i, 0.0);
+                self.things[*i].mesh.pos.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), p| { let p = set(&s, *p); ([0, 1, 2].map(|k| l[k].min(p[k])), [0, 1, 2].map(|k| h[k].max(p[k]))) })
+            };
+            let (lo, hi) = who.iter().map(reach).fold(([f64::MAX; 3], [f64::MIN; 3]), |a, b| ([0, 1, 2].map(|k| a.0[k].min(b.0[k])), [0, 1, 2].map(|k| a.1[k].max(b.1[k]))));
+            let s = less(hi, lo);
+            let hint = if crate::matter::guess(&hint).0.is_some() { hint } else { format!("{hint} {}", who.iter().map(|i| crate::cues::heads(&self.things[*i].head)).find(|h| crate::matter::guess(h).0.is_some()).unwrap_or_default()) };
+            let k = crate::cues::Knock { ids: vec![label.clone()], label, words: Some(words), volume, mine: hint, mass: 1.0, size: ((s[0] + s[1] + s[2]) / 3.0).max(1e-3), ..Default::default() };
+            let base = self.seat(*first, 0.0);
+            let mid = by(plus(lo, hi), 0.5);
+            let local = less(mid, base.1);
+            let steps = (long * 40.0).ceil() as usize;
+            let way: Vec<(f64, V, f64)> = (0..=steps).map(|n| {
+                let t = (n as f64 / 40.0).min(long);
+                let s = self.seat(*first, t);
+                let q = turn_of(&s, &base);
+                (t, plus(s.1, rot(q, local)), 2.0 * len([q[0], q[1], q[2]]).min(1.0).asin())
+            }).collect();
+            out.extend(crate::cues::free(&k, &way));
+        };
+        for (g, x) in self.groups.iter().enumerate() {
+            if let Some((words, hint, label)) = &x.loud {
+                let who: Vec<usize> = (0..self.things.len()).filter(|i| self.things[*i].inside.contains(&g)).collect();
+                add(words, hint.clone(), label.clone(), &who);
+            }
+        }
+        for (i, th) in self.things.iter().enumerate().filter(|t| t.1.ask.is_none()) {
+            if let Some(words) = crate::things::value(&th.head, "sound") {
+                let words = &crate::sound::both(words, crate::things::value(&th.head, "volume")).0;
+                let label = crate::things::value(&th.head, "id").map_or("<mesh>".into(), |i| format!("#{i}"));
+                add(words, crate::cues::heads(&th.head), label, &[i]);
+            }
+        }
+        out
     }
 }
 
@@ -225,7 +272,7 @@ fn whole(m: &Mesh, s: &Seat) -> Option<Part> {
     let (lo, hi) = pts.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
     let mid = by(plus(lo, hi), 0.5);
     let r = pts.iter().map(|p| len(less(*p, mid))).fold((f64::MAX, 0.0f64), |a, d| (a.0.min(d), a.1.max(d)));
-    if pts.len() > 60 && r.0 > r.1 * 0.985 {
+    if pts.len() > 60 && r.0 > r.1 * 0.985 && (0..3).all(|i| (hi[i] - lo[i] - 2.0 * r.1).abs() < r.1 * 0.06) {
         return Some(Part::Ball(mid, even(r.1)));
     }
     let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
@@ -286,17 +333,18 @@ fn flat(th: &Thing) -> bool {
     th.ground && th.sea.is_none() && th.mesh.pos.iter().all(|p| (p[1] - th.mesh.pos[0][1]).abs() < 1e-5)
 }
 
-pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), String> {
+pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -> Result<(), String> {
     let falls = |a: &Option<Ask>| a.as_ref().is_some_and(Ask::moves);
     let groups: Vec<usize> = (0..w.groups.len()).filter(|g| falls(&w.groups[*g].ask)).collect();
     let singles: Vec<usize> = (0..w.things.len()).filter(|i| falls(&w.things[*i].ask)).collect();
-    if groups.is_empty() && singles.is_empty() {
+    let woven: Vec<usize> = (0..w.things.len()).filter(|i| w.things[*i].weave.is_some()).collect();
+    if groups.is_empty() && singles.is_empty() && woven.is_empty() {
         return Ok(());
     }
     let gravity = physics::pull(gravity.map(str::to_string))?;
-    let solid = |th: &Thing| th.emit.is_none() && th.flame.is_none() && th.sea.is_none() && !th.leafy && !th.soft && !th.mesh.tri.is_empty();
+    let solid = |th: &Thing| th.emit.is_none() && th.flame.is_none() && th.sea.is_none() && !th.leafy && !th.soft && th.weave.is_none() && !th.mesh.tri.is_empty();
     let mut taken = vec![false; w.things.len()];
-    let mut stage = Stage { items: vec![], planes: vec![], gravity, flat: false, placed: false, long, unit: 1.0 };
+    let mut stage = Stage { items: vec![], planes: vec![], under: vec![], gravity, flat: false, placed: false, long, unit: 1.0, strands: vec![], rules: vec![], apart: vec![], walks: vec![], dips: vec![] };
     let mut owners: Vec<Option<(bool, usize)>> = vec![];
     let list: Vec<(bool, usize)> = groups.iter().map(|g| (true, *g)).chain(singles.iter().map(|i| (false, *i))).collect();
     for (grouped, k) in list {
@@ -306,7 +354,11 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
             return Err(format!("{} falls inside a group that falls too. Give falls or lands to one of them", a.as_ref().map_or(String::new(), |a| a.ids.first().cloned().unwrap_or(a.label.clone()))));
         }
         who.iter().for_each(|i| taken[*i] = true);
-        let Some(ask) = (if grouped { w.groups[k].ask.clone() } else { w.things[k].ask.clone() }) else { continue };
+        let Some(mut ask) = (if grouped { w.groups[k].ask.clone() } else { w.things[k].ask.clone() }) else { continue };
+        if ask.sound.is_some() && crate::matter::guess(&ask.hint).0.is_none() {
+            let made = who.iter().map(|i| crate::cues::heads(&w.things[*i].head)).find(|h| crate::matter::guess(h).0.is_some());
+            ask.hint = format!("{} {}", ask.hint, made.unwrap_or_default());
+        }
         let name = ask.ids.first().cloned().unwrap_or(ask.label.clone());
         let hard: Vec<usize> = who.iter().copied().filter(|i| solid(&w.things[*i]) && w.things[*i].ask.as_ref().is_none_or(|a| a.solid != Some(false))).collect();
         let text = !grouped && w.things[k].kind == "text" && ask.lands.is_some();
@@ -399,6 +451,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
             let up = unit(cross(low.0[2], low.0[0]));
             let large = len(low.0[0]).min(len(low.0[2])) * th.mesh.pos.iter().map(|p| p[0].abs().min(p[2].abs())).fold(f32::MAX, f32::min) as f64 >= 2.5;
             if up[1].abs() > 0.9999 && large && said.as_ref().is_none_or(|s| s.bounce.is_none() && s.grip.is_none()) {
+                stage.under.push(crate::cues::heads(&th.head));
                 stage.planes.push((Plane { n: [0.0, 1.0, 0.0], d: even(low.1[1]), only: None }, name.first().cloned().unwrap_or("the floor".into())));
                 continue;
             }
@@ -452,7 +505,22 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
     if let Some(y) = base {
         stage.planes.push((Plane { n: [0.0, 1.0, 0.0], d: even(y), only: None }, "the floor".into()));
     }
+    stage.tie(kinds)?;
+    let mut seams = vec![];
+    for i in woven {
+        seams.push((i, weave_in(w, i, &mut stage, kinds, long)?));
+    }
+    let dips = std::mem::take(&mut stage.dips);
     let (paths, told) = stage.solve();
+    for (id, dip) in dips {
+        let path = Arc::new(Path { here: 0.0, com: [0.0; 3], steps: dip.iter().map(|d| ([0.0, -d, 0.0], [0.0, 0.0, 0.0, 1.0])).collect(), give: vec![] });
+        let new = w.groups.len();
+        let same = |v: f32| vec![Num::Still(v), Num::Still(v), Num::Still(v)];
+        w.groups.push(Group { loud: None, id: None, pos: (0..3).map(|i| Num::Path(path.clone(), i)).collect(), turn: same(0.0), scale: same(1.0), fade: Num::Still(1.0), show: None, float: false, scenery: false, far: false, ask: None });
+        let who: Vec<usize> = w.props.iter().filter(|p| p.named && p.name == id).flat_map(|p| p.who.clone()).filter(|i| !taken[*i]).collect();
+        who.into_iter().for_each(|i| w.things[i].inside.push(new));
+    }
+    let nets = told.nets.clone();
     w.told = told;
     for (path, owner) in paths.into_iter().zip(owners) {
         let (Some(path), Some((grouped, k))) = (path, owner) else { continue };
@@ -460,16 +528,39 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
         let new = w.groups.len();
         let part = |i: usize| Num::Path(path.clone(), i);
         let one = || Num::Still(1.0);
-        let fall = Group { pos: vec![part(0), part(1), part(2)], turn: vec![part(3), part(4), part(5)], scale: vec![one(), one(), one()], fade: part(6), show: None, float: false, scenery: false, far: false, ask: None };
+        let fall = Group { loud: None, id: None, pos: vec![part(0), part(1), part(2)], turn: vec![part(3), part(4), part(5)], scale: vec![one(), one(), one()], fade: part(6), show: None, float: false, scenery: false, far: false, ask: None };
         w.groups.push(fall);
         if !path.give.is_empty() {
             for k in [7, 13] {
                 let scale = if k == 7 { vec![one(), one(), one()] } else { (13..16).map(part).collect() };
                 let (turn, pos) = if k == 7 { (10, 7) } else { (16, 19) };
-                w.groups.push(Group { pos: (pos..pos + 3).map(part).collect(), turn: (turn..turn + 3).map(part).collect(), scale, fade: one(), show: None, float: false, scenery: false, far: false, ask: None });
+                w.groups.push(Group { loud: None, id: None, pos: (pos..pos + 3).map(part).collect(), turn: (turn..turn + 3).map(part).collect(), scale, fade: one(), show: None, float: false, scenery: false, far: false, ask: None });
             }
         }
+        let joined = if grouped { &w.groups[k].ask } else { &w.things[k].ask }.as_ref().is_some_and(|a| a.kind.is_some());
         let made = w.groups.len();
+        if joined {
+            let who: Vec<usize> = if grouped { (0..w.things.len()).filter(|i| w.things[*i].inside.contains(&k)).collect() } else { vec![k] };
+            let mut stood: Vec<(usize, usize)> = vec![];
+            for i in who {
+                let from = if grouped { w.things[i].inside.iter().position(|g| *g == k).map_or(0, |j| j + 1) } else { 0 };
+                for j in from..w.things[i].inside.len() {
+                    let g = w.things[i].inside[j];
+                    let o = &w.groups[g];
+                    if !o.float && o.pos.iter().chain(&o.turn).chain(&o.scale).all(|n| matches!(n, Num::Still(_))) {
+                        continue;
+                    }
+                    w.things[i].inside[j] = stood.iter().find(|s| s.0 == g).map(|s| s.1).unwrap_or_else(|| {
+                        let [pos, turn, scale] = w.group(g, 0.0).map(|v| v.map(Num::Still).into_iter().collect::<Vec<Num>>());
+                        let o = &w.groups[g];
+                        let new = Group { loud: None, id: None, pos, turn, scale, fade: o.fade.clone(), show: o.show, float: false, scenery: o.scenery, far: o.far, ask: o.ask.clone() };
+                        w.groups.push(new);
+                        stood.push((g, w.groups.len() - 1));
+                        w.groups.len() - 1
+                    });
+                }
+            }
+        }
         let last = |inside: &mut Vec<usize>| inside.extend(new..made);
         if grouped {
             w.things.iter_mut().filter(|t| t.inside.contains(&k)).for_each(|t| last(&mut t.inside));
@@ -480,11 +571,15 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
             w.lamps[a..b].iter_mut().for_each(|l| last(&mut l.inside));
         }
     }
-    if w.shots.iter().any(|s| s.path == Some(Course::Follow)) {
+    for ((i, scale), spun) in seams.into_iter().zip(nets) {
+        wear(w, i, scale, spun);
+    }
+    let strung = w.things.iter().any(|t| t.weave.is_some());
+    if strung || w.shots.iter().any(|s| s.path == Some(Course::Follow)) {
         let first: Vec<_> = w.shots.iter_mut().map(|s| std::mem::take(&mut s.sets)).collect();
         w.plan(None);
         for (s, old) in w.shots.iter_mut().zip(first) {
-            if s.path != Some(Course::Follow) {
+            if !strung && s.path != Some(Course::Follow) {
                 s.sets = old;
             }
         }
@@ -494,7 +589,8 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64) -> Result<(), Str
 
 #[allow(clippy::too_many_arguments)]
 fn add_wall(stage: &mut Stage, owners: &mut Vec<Option<(bool, usize)>>, parts: Vec<Part>, said: Option<Ask>, name: Vec<String>, w: &World, i: usize, long: f64) {
-    let ask = Ask { ids: name, label: "a thing without an id".into(), mass: 1.0, ..said.unwrap_or_default() };
+    let hint = crate::cues::heads(&w.things[i].head);
+    let ask = Ask { hint, ids: name, label: "a thing without an id".into(), mass: 1.0, ..said.unwrap_or_default() };
     let mut body = Body::wall(parts, 0.55, 0.0);
     physics::finish(&mut body, &ask);
     let then = w.seat(i, 0.0);
@@ -517,4 +613,89 @@ fn add_wall(stage: &mut Stage, owners: &mut Vec<Option<(bool, usize)>>, parts: V
     let origin = [0.0; 3];
     stage.items.push(Item { ask, body, origin, drop: 1.0 });
     owners.push(None);
+}
+
+pub fn weave<'a>(kind: &str, size: V3, g: &impl Fn(&str) -> Option<&'a str>) -> Result<Weave, String> {
+    if let Some(k) = ["lands", "push", "hang", "tips", "goal"].iter().find(|k| g(k).is_some()) {
+        return Err(format!("{k} is for stiff things. A {kind} takes falls=\"1s\" (when it is let go) and moves=\"{kind} tied=…\""));
+    }
+    let falls = match g("falls") {
+        None => None,
+        Some(v) if v.trim().is_empty() => Some(0.0),
+        Some(v) => Some(v.trim().trim_end_matches('s').parse::<f64>().map_err(|_| format!("falls=\"{v}\" is when it is let go, like falls=\"1s\""))?),
+    };
+    let number = |k: &str, usual: f64, lo: f64, hi: f64, how: &str| g(k).map_or(Ok(usual), |v| v.trim().parse::<f64>().ok().filter(|x| (lo..=hi).contains(x)).ok_or(format!("{k}=\"{v}\" is a number from {lo} to {hi}: {how}")));
+    let spec = g("moves").map(str::trim).filter(|v| !v.is_empty()).unwrap_or(kind).to_string();
+    let mass = number("mass", 1.0, 0.01, 100.0, "how heavy it is for its size, 1 is usual")?;
+    let form = |kind: Woven, line: Vec<V3>, long: f64| Weave { kind, line, long, spec: spec.clone(), mass, falls, scale: 1.0, spun: None };
+    if kind == "cloth" {
+        let (wide, high) = (size[0].max(0.05), size[1].max(0.05));
+        let part = wide.max(high) / 30.0;
+        let (cols, rows) = ((wide / part).round().max(6.0) as usize + 1, (high / part).round().max(6.0) as usize + 1);
+        let line = (0..rows * cols).map(|i| [((i % cols) as f32 / (cols - 1) as f32 - 0.5) * wide, (0.5 - (i / cols) as f32 / (rows - 1) as f32) * high, 0.0]).collect();
+        return Ok(form(Woven::Sheet(cols), line, 0.0));
+    }
+    let path = g("path").unwrap_or("");
+    let how = || format!("path is the points the {kind} runs through, x y z each, like path=\"-2 3 0, 2 3 0\"");
+    let stops: Vec<V> = path.split(',').map(|p| p.split_whitespace().filter_map(|v| v.parse().ok()).collect::<Vec<f64>>()).map(|p| V::try_from(p).map_err(|_| how())).collect::<Result<_, _>>()?;
+    let far: f64 = stops.windows(2).map(|p| len(less(p[1], p[0]))).sum();
+    if stops.len() < 2 || far < 1e-3 {
+        return Err(how());
+    }
+    let thick = number("tube", 0.05, 0.002, 1.0, "how thick it is, its radius in units")?;
+    let pitch = if kind == "chain" { thick * 4.4 } else { (thick * 1.6).max(far / 50.0) };
+    let count = ((far / pitch).round() as usize).clamp(6, if kind == "chain" { 110 } else { 60 }) + 1;
+    let line = kinds::strung(&stops, count).into_iter().map(|p| p.map(|v| v as f32)).collect();
+    Ok(form(if kind == "chain" { Woven::Chain(thick as f32) } else { Woven::Rope(thick as f32) }, line, far))
+}
+
+fn weave_in(w: &mut World, i: usize, stage: &mut Stage, own: &[Kind], long: f64) -> Result<f64, String> {
+    let first = w.seat(i, 0.0);
+    let Some(ask) = &w.things[i].weave else { return Ok(1.0) };
+    let still = { let s = w.seat(i, long * 0.37); len(less(s.1, first.1)) < 1e-9 && (0..3).all(|k| len(less(s.0[k], first.0[k])) < 1e-9) };
+    let scale = (len(first.0[0]) + len(first.0[1]) + len(first.0[2])) / 3.0;
+    let word = match ask.kind { Woven::Rope(_) => "the rope", Woven::Chain(_) => "the chain", Woven::Sheet(_) => "the cloth" };
+    let ids: Vec<String> = w.props.iter().filter(|p| p.named && p.who.contains(&i)).map(|p| p.name.clone()).collect();
+    let name = w.props.iter().find(|p| p.named && p.who == [i]).map_or(word.to_string(), |p| p.name.clone());
+    let at: Vec<V> = ask.line.iter().map(|p| set(&first, *p)).collect();
+    let bodies: Vec<Body> = stage.items.iter().map(|i| i.body.clone()).collect();
+    let find = |id: &str| stage.items.iter().position(|i| i.ask.ids.first().is_some_and(|x| x == id)).or_else(|| stage.items.iter().position(|i| i.ask.ids.iter().any(|x| x == id)));
+    let site = kinds::Site { flat: false, unit: 1.0, find: &find, bodies: &bodies, long };
+    let (_, lines) = kinds::read(&ask.spec, own).map_err(|m| format!("{name} {m}"))?;
+    let form = match ask.kind {
+        Woven::Sheet(cols) => Form::Grid { at, cols },
+        Woven::Rope(r) => Form::Line { at, thick: r as f64 * scale, long: ask.long * scale },
+        Woven::Chain(r) => Form::Line { at, thick: r as f64 * 1.8 * scale, long: ask.long * scale },
+    };
+    let (mut net, _) = kinds::net(&lines, form, &name, ask.mass, ask.falls, &site)?;
+    if !still {
+        let steps = (long * RATE).ceil() as usize + 3;
+        let points: Vec<V3> = net.ties.iter().map(|t| ask.line[t.point]).collect();
+        let fixed: Vec<bool> = net.ties.iter().map(|t| matches!(t.to, Hold::World(_))).collect();
+        for k in 0..steps {
+            let s = w.seat(i, k as f64 / RATE);
+            for (j, t) in net.ties.iter_mut().enumerate().filter(|t| fixed[t.0]) {
+                t.way.push(set(&s, points[j]));
+            }
+        }
+    }
+    stage.strands.push(Strand { net, name, ids });
+    Ok(scale)
+}
+
+pub fn wear(w: &mut World, i: usize, scale: f64, spun: Arc<Spun>) {
+    let shown = w.things[i].inside.iter().find_map(|g| w.groups[*g].show);
+    let th = &mut w.things[i];
+    let zero = || vec![Num::Still(0.0), Num::Still(0.0), Num::Still(0.0)];
+    (th.pos, th.turn, th.scale, th.inside) = (zero(), zero(), vec![Num::Still(1.0), Num::Still(1.0), Num::Still(1.0)], vec![]);
+    th.show = th.show.or(shown);
+    let Some(mut done) = th.weave.take() else { return };
+    if let Woven::Rope(r) | Woven::Chain(r) = &mut done.kind {
+        *r *= scale as f32;
+    }
+    done.scale = scale;
+    done.spun = Some(spun);
+    th.mesh = Mesh { mats: std::mem::take(&mut th.mesh.mats), ..done.mesh(&done.at(0.0)) };
+    th.weave = Some(done);
+    w.bulk[i] = w.things[i].mesh.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
 }

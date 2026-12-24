@@ -1,0 +1,89 @@
+= rope | cord string cable line
+values: tied=start stiff=0.3 long= drag=0.03
+note: A line of points that keeps its length. shape="rope" path="x y z, …". tied: start, end, both, off, or what its ends hang on, tied=#hook,#lamp. long more than the path: it hangs through. stiff 0 thread, 1 cable.
+points line
+keep it long=@long
+bend it soft={1-@stiff}
+pin @tied
+drag @drag
+= chain | links necklace
+values: tied=start long= drag=0.03
+note: Links that turn freely. shape="chain" path="x y z, …".
+points line
+keep it long=@long
+pin @tied
+drag @drag
+= cloth | tablecloth sheet towel scarf blanket cape
+values: tied=off stiff=0.25 drag=0.1
+note: A sheet that falls and drapes over what is there. shape="cloth" size="wide high". tied: top, ends (its two upper corners), corners (all four), left, right, off, or a thing it hangs on by its top edge, tied=#rail. stiff 0 silk, 1 carpet.
+points grid
+keep it
+bend it soft={1-@stiff}
+pin @tied
+drag @drag
+= flag | banner pennant sail
+values: tied=left wind=7 0 1 stiff=0.1
+note: A cloth in the wind. wind is x y z in units a second: 2 stirs it, 7 lifts it.
+points grid
+keep it
+bend it soft={1-@stiff}
+pin @tied
+wind @wind
+= curtain | drape veil
+values: tied=top wind=0.6 0 0.8 stiff=0.15
+note: Hangs from its top edge and stirs a little.
+points grid
+keep it
+bend it soft={1-@stiff}
+pin @tied
+wind @wind
+= door | gate lid hatch window leaf book
+values: side=-0.5 min=-110 max=110 damp=1 to= by= start=0 force=20
+note: Turns about its upright edge. side: -0.5 its left edge, 0.5 its right. to=90 by=3 start=1 opens it to 90 degrees between 1 and 3 s; without to it swings when something hits it.
+hinge it at=@side 0 0 axis=0 1 0 min=@min max=@max damp=@damp
+motor turn to=@to by=@by start=@start force=@force
+= wheel | gear fan rotor turntable propeller
+values: speed= axis=0 0 1 damp=0.1 force=5 start=0
+note: Turns about its middle. speed is degrees a second; without it the wheel turns when something pushes it.
+hinge it at=0 0 0 axis=@axis damp=@damp
+motor turn speed=@speed force=@force start=@start
+= pendulum | swing pendant chandelier
+values: at=0 0.5 0 from=0 damp=0.03 axis=0 0 1
+note: Swings about the point at (in shares of the thing: 0 0.5 0 is its top edge, 0 2 0 is above it). It needs a push, or draw it aside with turn.
+hinge it at=@at axis=@axis damp=@damp
+= spring | bob bouncer
+values: at=0 2 0 give=0.4 damp=0.4
+note: Hangs on a spring from the point at. give 0.2 is a stiff one, 0.8 a weak one.
+keep it at=@at soft=@give damp=@damp
+= arm | lamp-arm joint limb crane
+values: on= at=0 -0.5 0 to=0 min=-150 max=150 force=6 soft=0 damp=3
+note: A part held by a joint on another, on=#base, that turns to an angle and stays. to may be a formula of t.
+hinge it @on at=@at axis=0 0 1 min=@min max=@max damp=@damp
+motor turn to=@to force=@force soft=@soft
+= loose | ear antenna tail hair ponytail trailer
+values: on= at=0 -0.5 0 swings=2.5 calm=0.9
+note: A part on another, on=#head, that follows late and goes on swinging when that stops. at is where it is held, in shares of the part (0 -0.5 0 is its foot). swings a second, calm: the seconds until it is still. Parts can hang on each other in a row.
+pin it @on at=@at swings=@swings calm=@calm
+= stem | plant reed grass tree
+values: at=0 -0.5 0 soft=0.4 wind=3 damp=1.5 axis=0 0 1
+note: Stands on its foot, bends in the wind and comes back.
+hinge it at=@at axis=@axis damp=@damp
+motor turn to={@wind*(1.5+sin(t*1.7)+0.6*sin(t*3.1+1))} soft=@soft force=50
+= foot | paw hoof shoe
+values: on= side=1 beat= lift=
+note: Steps under what moves, on=#body, and never slides while it is down. The other foot has side=-1. beat is steps a second, lift how high; left out, they fit the speed and the legs. The body must move by a formula of t.
+step it @on side=@side beat=@beat lift=@lift
+= thigh | upper-leg
+values: on=
+note: The upper half of a leg. It hangs by its top from on=#body.
+pin it @on at=0 0.5 0 swings=5 calm=0.2
+= shin | lower-leg calf
+values: on= foot= back=1
+note: The lower half of a leg. It hangs by its top from on=#thigh and ends on foot=#foot. back=-1 bends the knee the other way, like the hind leg of a bird.
+hinge it @on at=0 0.5 0 axis=walk min={0.5-75*(1-@back)} max={75*(1+@back)-0.5}
+pin it @foot at=0 -0.5 0
+= walker | walk robot figure toy
+values: body= side=1 beat=1 swing=26 at=0 0.5 0 force=30
+note: One leg: give each leg moves="walker body=#body side=1" and the other side=-1. beat is steps a second.
+hinge it @body at=@at axis=0 0 1 min=-60 max=60 damp=2
+motor turn to={@side*@swing*sin(t*@beat*3.1416)} force=@force

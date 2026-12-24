@@ -24,7 +24,11 @@ fn every<'a>(all: &'a Html, what: &str) -> Vec<ElementRef<'a>> {
 fn shown(e: &ElementRef) -> bool {
     let hides = |x: &ElementRef| {
         let style = x.value().attr("style").unwrap_or("").replace(' ', "").to_lowercase();
-        matches!(x.value().name(), "script" | "style" | "noscript" | "template" | "nav" | "footer" | "dialog" | "head" | "iframe" | "svg" | "pre" | "code") || x.value().attr("hidden").is_some() || x.value().attr("aria-hidden") == Some("true") || style.contains("display:none") || style.contains("visibility:hidden")
+        let named = [x.value().attr("class"), x.value().attr("id")].into_iter().flatten().collect::<Vec<_>>().join(" ").to_lowercase();
+        let root = matches!(x.value().name(), "html" | "body" | "main" | "article");
+        let bar = named.split_whitespace().any(|w| matches!(w, "menu" | "nav" | "navbar" | "navigation" | "main-menu" | "mobile-menu" | "breadcrumb" | "breadcrumbs" | "skip-link" | "skip-to-content" | "cc-window") || w.contains("cookie") && ["banner", "consent", "notice", "bar", "popup", "modal", "dialog", "overlay", "law"].iter().any(|k| w.contains(k)) || w.contains("onetrust") || w.contains("consent") || w.contains("gdpr"));
+        let role = matches!(x.value().attr("role"), Some("navigation" | "dialog" | "alertdialog" | "menu" | "menubar" | "contentinfo"));
+        !root && (bar || role) || matches!(x.value().name(), "script" | "style" | "noscript" | "template" | "nav" | "footer" | "dialog" | "head" | "iframe" | "svg" | "pre" | "code") || x.value().attr("hidden").is_some() || x.value().attr("aria-hidden") == Some("true") || style.contains("display:none") || style.contains("visibility:hidden")
     };
     !hides(e) && !e.ancestors().filter_map(ElementRef::wrap).any(|x| hides(&x))
 }
@@ -34,6 +38,9 @@ fn words(e: &ElementRef) -> String {
     for n in e.descendants() {
         let quiet = n.ancestors().filter_map(ElementRef::wrap).any(|x| matches!(x.value().name(), "script" | "style" | "noscript" | "template" | "svg"));
         if let Some(t) = n.value().as_text().filter(|_| !quiet) {
+            if out.ends_with(|c: char| c.is_ascii_digit()) && t.starts_with(char::is_alphabetic) && t.trim().chars().count() > 2 {
+                out.push(' ');
+            }
             out += t;
         } else if n.value().as_element().is_some_and(|x| matches!(x.name(), "br" | "p" | "div" | "li")) {
             out.push(' ');
@@ -55,7 +62,8 @@ fn price(text: &str) -> bool {
     let marks = ["$", "€", "£", "₹", "¥", "USD", "EUR", "GBP", "AED", "PKR"];
     let nothing = text.chars().filter(char::is_ascii_digit).all(|c| c == '0');
     let small = text.split_whitespace().count() < 5 || text.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| ["per", "month", "mo", "year", "from", "only", "once", "each"].contains(&w));
-    small && text.chars().count() <= 32 && !nothing && !text.contains(['<', '=', '{']) && text.chars().any(|c| c.is_ascii_digit()) && marks.iter().any(|m| text.match_indices(m).any(|(i, _)| text[i + m.len()..].trim_start().starts_with(|c: char| c.is_ascii_digit()) || text[..i].trim_end().ends_with(|c: char| c.is_ascii_digit())))
+    let many = marks[..5].iter().map(|m| text.matches(m).count()).sum::<usize>() > 1;
+    small && !many && text.chars().count() <= 32 && !nothing && !text.contains(['<', '=', '{']) && text.chars().any(|c| c.is_ascii_digit()) && marks.iter().any(|m| text.match_indices(m).any(|(i, _)| text[i + m.len()..].trim_start().starts_with(|c: char| c.is_ascii_digit()) || text[..i].trim_end().ends_with(|c: char| c.is_ascii_digit())))
 }
 
 fn hexes(css: &str) -> Vec<(String, usize)> {
@@ -119,7 +127,7 @@ pub fn read(file: &str, text: &str) -> Result<Page, String> {
     if first.is_empty() && second.is_empty() {
         paragraphs.iter().filter_map(|p| line(p, 60)).take(2).for_each(|p| add(Some(p)));
     }
-    let cost = every(&all, "body *").iter().filter(|e| shown(e)).map(words).filter(|w| price(w)).min_by_key(|w| usize::from(w.chars().count() < 2));
+    let cost = every(&all, "body *").iter().filter(|e| shown(e) && !e.ancestors().chain([***e]).filter_map(ElementRef::wrap).any(|x| matches!(x.value().name(), "figure" | "del" | "s" | "strike"))).map(words).filter(|w| price(w)).min_by_key(|w| usize::from(w.chars().count() < 2));
     add(cost.clone());
     if texts.is_empty() {
         return Err(format!("{file} is a web page without a heading or a paragraph that fits on screen. {by_hand}"));
@@ -128,7 +136,11 @@ pub fn read(file: &str, text: &str) -> Result<Page, String> {
         let bits: Vec<&str> = [" | ", " – ", " — ", " - ", " · ", ": "].iter().fold(vec![title.as_str()], |b, s| b.into_iter().flat_map(|x| x.split(*s)).collect()).into_iter().map(str::trim).filter(|b| !b.is_empty()).collect();
         bits.iter().filter(|b| b.split_whitespace().count() <= 3 && (bits.len() > 1 || b.split_whitespace().count() <= 2)).min_by_key(|b| b.split_whitespace().count()).map(|b| b.to_string())
     }).map(|n| n.replace('"', "'")).unwrap_or_default();
-    let call = every(&all, "button, a[class*=btn], a[class*=button], a[class*=cta], a[role=button], input[type=submit]").iter().filter(|e| shown(e)).map(|e| e.value().attr("value").map_or_else(|| words(e), str::to_string)).find_map(|w| line(&w, 28));
+    let call = every(&all, "button, a[class*=btn], a[class*=button], a[class*=cta], a[role=button], input[type=submit]").iter().filter(|e| shown(e)).map(|e| e.value().attr("value").map_or_else(|| words(e), str::to_string)).filter(|w| {
+        let low = w.to_lowercase();
+        let first = low.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("");
+        !["copy", "copied", "close", "search", "skip", "next", "previous", "back", "menu", "toggle", "accept", "reject", "login"].contains(&first) && !["log in", "sign in", "show all", "show more", "show less", "load more"].iter().any(|k| low.starts_with(k))
+    }).find_map(|w| line(&w, 28));
     match (&name, &call) {
         (n, Some(c)) if !n.is_empty() => texts.push(format!("{n}. {c}{}", if c.ends_with(['.', '!', '?']) { "" } else { "." })),
         (n, None) if !n.is_empty() => texts.push(n.clone()),

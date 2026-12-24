@@ -63,13 +63,76 @@ pub fn seen(text: &str) -> Option<Set> {
         .map(|f| f.1)
 }
 
+fn piece<'a>(body: &'a str, from: usize) -> (&'a str, usize, Vec<&'a str>) {
+    let end = crate::parts::tag_end(&body[from..]).map_or(body.len(), |e| from + e + 1);
+    let tag = &body[from..end];
+    let kinds = value(tag, "kind").map(|k| k.split(' ').collect()).or_else(|| value(tag, "name").filter(|_| tag.starts_with("<thing ")).map(|n| vec![n])).unwrap_or_default();
+    (tag, end, kinds)
+}
+
+fn bare(body: &str, gone: &[&str]) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut at = 0;
+    while let Some(i) = body[at..].find('<').map(|i| at + i) {
+        out.push_str(&body[at..i]);
+        let (tag, end, kinds) = piece(body, i);
+        at = end;
+        if !kinds.iter().any(|k| gone.contains(k)) {
+            match value(tag, "kind") {
+                Some(k) => out += &tag.replacen(&format!(" kind=\"{k}\""), "", 1),
+                None => out += tag,
+            }
+            continue;
+        }
+        let name = tag[1..].split([' ', '>', '/']).next().unwrap_or("");
+        let mut deep = i32::from(!tag.ends_with("/>"));
+        while deep > 0 {
+            let Some(j) = body[at..].find('<').map(|j| at + j) else { break };
+            let (tag, end, _) = piece(body, j);
+            at = end;
+            if tag.starts_with(&format!("</{name}>")) {
+                deep -= 1;
+            } else if tag[1..].split([' ', '>', '/']).next() == Some(name) && !tag.ends_with("/>") {
+                deep += 1;
+            }
+        }
+    }
+    out + &body[at..]
+}
+
 impl Set {
+    fn kinds(&self) -> Vec<Vec<&'static str>> {
+        self.body.match_indices('<').map(|(i, _)| piece(self.body, i).2).filter(|k| !k.is_empty()).collect()
+    }
+
+    fn pieces(&self) -> Vec<&'static str> {
+        let mut out: Vec<&str> = vec![];
+        for k in self.kinds() {
+            if !out.contains(&k[0]) {
+                out.push(k[0]);
+            }
+        }
+        out
+    }
+
+    pub fn deep(&self) -> Option<f64> {
+        let words: Vec<&str> = self.free.split_whitespace().collect();
+        let at = words.iter().position(|w| w.trim_end_matches(['.', ',']) == "deep")?;
+        words[at.checked_sub(1)?].parse().ok()
+    }
+
+    pub fn holds(&self, word: &str) -> bool {
+        self.kinds().iter().any(|k| k.contains(&word))
+    }
+
     pub fn tag(&self) -> String {
         format!("<set name=\"{}\" colors=\"{}\"{}/>", self.name, self.colors.join(" "), self.joints.iter().map(|j| format!(" {}=\"{}\"", j.0, j.1)).collect::<String>())
     }
 
     pub fn about(&self) -> String {
-        format!("{}\n  {}\n  Free for the product: {}\n  Camera that fits: {}\n  Looks best with light=\"{}\"; every light and <mood> works.", self.tag(), self.note, self.free, self.shot, self.light)
+        let own = self.pieces();
+        let less = if own.is_empty() { String::new() } else { format!("\n  Can be left out, so your own does not stand there twice: without=\"{}\" (also: {})", own[0], own.iter().skip(1).copied().collect::<Vec<_>>().join(", ")) };
+        format!("{}\n  {}\n  Free for the product: {}{less}\n  Camera that fits: {}\n  Looks best with light=\"{}\"; every light and <mood> works.", self.tag(), self.note, self.free, self.shot, self.light)
     }
 }
 
@@ -123,7 +186,7 @@ fn made(attrs: &str, world: &str) -> Result<String, String> {
     let Some(s) = all().into_iter().find(|s| s.name == name) else {
         return Err(format!("\"{name}\" is not a ready place. Use one of: {}. `postyframes sets` tells what each shows", all().iter().map(|s| s.name).collect::<Vec<_>>().join(", ")));
     };
-    let known = ["name", "id", "pos", "turn", "scale", "opacity", "from", "to", "colors", "seed", "avoid"];
+    let known = ["name", "id", "pos", "turn", "scale", "opacity", "from", "to", "colors", "seed", "avoid", "without"];
     let joints: Vec<&str> = s.joints.iter().map(|j| j.0).collect();
     let wrong = crate::known::ready("set", name, &known, &joints, attrs);
     if !wrong.is_empty() {
@@ -132,7 +195,11 @@ fn made(attrs: &str, world: &str) -> Result<String, String> {
     let seed = value(attrs, "seed").unwrap_or("1").trim();
     let seed: u32 = seed.parse().map_err(|_| format!("<set> seed=\"{seed}\" is a whole number, like seed=\"3\": another number lays the place out differently"))?;
     let given: Vec<&str> = value(attrs, "colors").unwrap_or("").split_whitespace().collect();
-    let mut body = s.body.replace("$seed", &seed.to_string());
+    let gone: Vec<&str> = value(attrs, "without").unwrap_or("").split(|c: char| c == ',' || c.is_whitespace()).filter(|w| !w.is_empty()).collect();
+    if let Some(w) = gone.iter().find(|w| !s.holds(w)) {
+        return Err(format!("<set name=\"{name}\"> has no {w} to leave out. without= takes: {}", s.pieces().join(", ")));
+    }
+    let mut body = bare(s.body, &gone).replace("$seed", &seed.to_string());
     for (i, key) in KEYS.iter().enumerate() {
         body = body.replace(key, given.get(i).or(s.colors.get(i)).copied().unwrap_or("#888888"));
     }

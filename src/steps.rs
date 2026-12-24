@@ -1,4 +1,4 @@
-pub const COMMANDS: [&str; 49] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "render", "stale", "refresh", "embed", "serve", "machines", "pack", "part", "join", "mcp", "codec", "chip", "version", "voices", "music", "fetch"];
+pub const COMMANDS: [&str; 50] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "render", "stale", "refresh", "embed", "serve", "machines", "pack", "part", "join", "mcp", "codec", "version", "voices", "music", "sounds", "fetch", "chip"];
 const OPTIONS: [&str; 35] = ["--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell"];
 const MEANT: [(&str, &str); 26] = [
     ("outdated", "stale"),
@@ -185,6 +185,9 @@ fn call(command: &str, args: &[String]) -> Option<String> {
         "style" => library("style", words),
         "icons" => library("icons", words),
         "voices" => Some(Call::new("voices").say()),
+        "sounds" if one(0).ends_with(".html") => Some(rest(Call::new("sounds").with("film", one(0)).with("at", one(1)), &["-o"])),
+        "sounds" if one(0).rsplit_once('.').is_some_and(|x| (3..5).contains(&x.1.len()) && !x.1.contains(' ')) => Some(rest(Call::new("sounds").with("files", format!("[{}]", one(0))), &["-o"])),
+        "sounds" => Some(rest(Call::new("sounds").with("words", words), &["-o"])),
         "music" if one(0) == "get" => Some(rest(Call::new("music").with("get", one(1)), &[])),
         "music" => Some(Call::new("music").with("words", if plain.is_empty() { String::new() } else { format!("[{}]", plain.join(", ")) }).say()),
         "fetch" if one(0) == "music" => Some(Call::new("music").with("fetch", "true").say()),

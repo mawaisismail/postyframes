@@ -1,10 +1,13 @@
 use crate::bodies::{self, dot, cross, Body, Hull, Part, Plane, Q, RATE, Run, V, about, add, back, len, level, mul, over, rot, spun, sub, touching, unit};
+use crate::exact;
+use crate::kinds::{self, Kind as Preset};
+use crate::rules::{self, Rules};
 use crate::film::{Film, Frame, Frames, Kind, Move, Node, Span};
 use crate::style::{Anim, Ease, Len, Tf};
 use std::sync::Arc;
 use vello_cpu::kurbo::{Affine, BezPath, PathEl, Point, Rect, flatten};
 
-pub const WORDS: [&str; 10] = ["tips", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "made"];
+pub const WORDS: [&str; 12] = ["moves", "goal", "tips", "falls", "lands", "push", "hang", "solid", "bounce", "mass", "grip", "made"];
 const PULL: f64 = 9.8;
 const DROP: f64 = 0.85;
 
@@ -12,6 +15,27 @@ const DROP: f64 = 0.85;
 pub enum Push {
     Speed(V),
     At(String, f64),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Goal {
+    pub what: &'static str,
+    pub to: f64,
+    pub at: f64,
+    pub place: Option<Vec<f64>>,
+}
+
+impl Goal {
+    pub fn throws(&self) -> bool {
+        self.what == "stops" || self.what == "stands"
+    }
+}
+
+#[derive(Debug)]
+pub struct Strand {
+    pub net: rules::Net,
+    pub name: String,
+    pub ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -28,9 +52,12 @@ pub struct Ask {
     pub mass: f64,
     pub grip: Option<f64>,
     pub sound: Option<(String, f64)>,
+    pub hint: String,
     pub gap: Option<f64>,
     pub made: Option<&'static str>,
     pub soft: Option<f64>,
+    pub kind: Option<String>,
+    pub goal: Option<Goal>,
 }
 
 #[allow(dead_code)]
@@ -48,8 +75,34 @@ pub struct Told {
     pub events: Vec<Event>,
     pub lines: Vec<String>,
     pub notes: Vec<String>,
-    pub sounds: Vec<(String, f64, f64)>,
-    pub quiet: Vec<(String, f64, f64)>,
+    pub sounds: Vec<(String, f64, f64, crate::sound::Written)>,
+    pub knocks: Vec<crate::cues::Knock>,
+    pub quiet: Vec<(String, f64, f64, crate::sound::Written)>,
+    pub nets: Vec<Arc<rules::Spun>>,
+}
+
+fn worded(name: &str) -> bool {
+    name != "auto" && !crate::sound::EFFECTS.contains(&name) && !crate::sound::struck(name)
+}
+
+fn goal(v: &str) -> Result<Goal, String> {
+    let bad = || format!("goal=\"{v}\" is what must be reached and when: goal=\"turn 90 by 3s\" (degrees), goal=\"move 2 by 3s\" (how far it has gone), goal=\"speed 2 at 1s\". Or where it must end, and the throw is found for you: goal=\"stops at 3 0 1\", goal=\"stands at 3 0 1\" (upright, after one turn in the air), goal=\"stands at 3 0 1 turns 2\"");
+    let p: Vec<&str> = v.split_whitespace().collect();
+    if let Some(what) = ["stops", "stands"].into_iter().find(|w| p.first() == Some(w)) {
+        let (p, turns) = match p[1..] {
+            [ref a @ .., "turns", n] if what == "stands" => (a, n.parse::<f64>().ok().filter(|n| n.fract() == 0.0 && n.abs() <= 6.0).ok_or_else(bad)?),
+            ref a => (a, 1.0),
+        };
+        let ["at", ref at @ ..] = *p else { return Err(bad()) };
+        let place: Vec<f64> = at.iter().map(|x| x.trim_end_matches("px").parse::<f64>().map_err(|_| bad())).collect::<Result<_, _>>()?;
+        if !(1..=3).contains(&place.len()) {
+            return Err(bad());
+        }
+        return Ok(Goal { what, to: turns, at: 0.0, place: Some(place) });
+    }
+    let [what, to, "by" | "at", t] = p[..] else { return Err(bad()) };
+    let what = ["turn", "move", "speed"].into_iter().find(|w| *w == what).ok_or_else(bad)?;
+    Ok(Goal { what, to: to.trim_end_matches("px").parse().map_err(|_| bad())?, at: seconds(t).filter(|t| *t > 0.0).ok_or_else(bad)?, place: None })
 }
 
 fn seconds(v: &str) -> Option<f64> {
@@ -64,7 +117,7 @@ impl Ask {
         if WORDS.iter().all(|k| get(k).is_none()) {
             return Ok(None);
         }
-        let mut a = Ask { ids, label, mass: 1.0, ..Default::default() };
+        let mut a = Ask { ids, label, mass: 1.0, hint: crate::cues::hint(get), ..Default::default() };
         if let Some(v) = get("falls") {
             a.falls = Some(if v.trim().is_empty() { None } else { Some(seconds(&v).ok_or(format!("falls=\"{v}\" is when it is let go, like falls=\"0.5s\". Alone, falls means it is free from the start"))?) });
         }
@@ -115,6 +168,11 @@ impl Ask {
             a.falls = Some(Some(t));
             a.tips = Some((t, way));
         }
+        a.kind = get("moves").map(|v| v.trim().to_string());
+        a.goal = get("goal").map(|v| goal(&v)).transpose()?;
+        if a.goal.as_ref().is_some_and(Goal::throws) && (a.lands.is_some() || a.push.is_some() || a.hang.is_some() || a.tips.is_some() || a.kind.is_some()) {
+            return Err("goal=\"stops at …\" and goal=\"stands at …\" find the whole throw. Leave out lands, push, hang, tips and moves; falls=\"1s\" says when it sets off".into());
+        }
         a.solid = get("solid").map(|v| v.trim() != "off");
         let number = |k: &str, lo: f64, hi: f64, how: &str| get(k).map(|v| v.trim().parse::<f64>().ok().filter(|x| (lo..=hi).contains(x)).ok_or(format!("{k}=\"{v}\" is a number from {lo} to {hi}: {how}"))).transpose();
         a.bounce = number("bounce", 0.0, 0.95, "0 stops dead, 0.8 is a rubber ball")?;
@@ -131,8 +189,11 @@ impl Ask {
         };
         a.gap = get("stagger").and_then(|v| seconds(&v));
         if let Some(v) = get("sound") {
-            let (n, g) = v.split_once(' ').map_or((v.as_str(), 0.5), |(n, g)| (n, g.trim().parse().unwrap_or(0.5)));
-            a.sound = Some((n.to_string(), g));
+            let (v, bad) = crate::sound::both(&v, get("volume").as_deref());
+            if let Some(m) = bad {
+                return Err(m);
+            }
+            a.sound = Some(crate::sound::asked(&v));
         }
         if a.lands.is_some() && a.falls.is_some() {
             return Err("lands and falls can't be on one thing. lands: the place you give is where it comes to rest. falls: the place you give is where it starts".into());
@@ -158,7 +219,7 @@ impl Ask {
     }
 
     pub fn moves(&self) -> bool {
-        self.falls.is_some() || self.lands.is_some() || self.push.is_some() || self.hang.is_some()
+        self.falls.is_some() || self.lands.is_some() || self.push.is_some() || self.hang.is_some() || self.kind.is_some() || self.goal.as_ref().is_some_and(Goal::throws)
     }
 
     fn name(&self) -> String {
@@ -166,6 +227,7 @@ impl Ask {
     }
 }
 
+#[derive(Debug)]
 pub struct Item {
     pub ask: Ask,
     pub body: Body,
@@ -173,14 +235,21 @@ pub struct Item {
     pub drop: f64,
 }
 
+#[derive(Debug)]
 pub struct Stage {
     pub items: Vec<Item>,
     pub planes: Vec<(Plane, String)>,
+    pub under: Vec<String>,
     pub gravity: f64,
     pub flat: bool,
     pub placed: bool,
     pub long: f64,
     pub unit: f64,
+    pub strands: Vec<Strand>,
+    pub rules: Vec<rules::Rule>,
+    pub apart: Vec<(usize, usize)>,
+    pub walks: Vec<(usize, f64, Vec<(f64, f64, V)>, String)>,
+    pub dips: Vec<(String, Vec<f64>)>,
 }
 
 #[derive(Clone, Debug)]
@@ -229,7 +298,7 @@ impl Path {
 
 const TILTS: [(f64, f64); 6] = [(15.0, 130.0), (9.0, 60.0), (5.0, 20.0), (2.0, 0.0), (0.0, 0.0), (0.0, 0.0)];
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Try {
     kind: usize,
     off: V,
@@ -244,9 +313,17 @@ struct Plan<'a> {
     held: Vec<bool>,
     tries: Vec<Try>,
     planes: Vec<Plane>,
+    gain: Vec<f64>,
+    throw: Vec<Option<(V, V)>>,
+    far: Vec<bool>,
+    force: Vec<f64>,
 }
 
 impl Plan<'_> {
+    fn key(&self, i: usize) -> u64 {
+        crate::film::hash(format!("{i} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.s, self.held, self.tries, self.planes, self.gain, self.throw, self.force).as_bytes())
+    }
+
     fn axis(&self, i: usize) -> V {
         if self.s.flat {
             return [0.0, 0.0, if i % 2 == 0 { 1.0 } else { -1.0 }];
@@ -291,15 +368,24 @@ impl Plan<'_> {
         }
         let free = it.ask.falls.flatten();
         b.free = free.unwrap_or(0.0);
-        b.asleep = free.is_none() && it.ask.push.is_none() && self.held[i];
+        b.asleep = free.is_none() && it.ask.push.is_none() && self.held[i] && it.ask.kind.is_none() && self.throw[i].is_none();
         match &it.ask.push {
-            Some(Push::Speed(v)) => b.v = *v,
+            Some(Push::Speed(v)) => b.v = mul(*v, self.gain[i]),
             Some(Push::At(..)) if pushed => b.v = y.aim,
             Some(Push::At(..)) => b.free = f64::MAX,
+            None if it.ask.goal.is_some() => {
+                if let Some((axis, arm)) = self.s.pivot(i).filter(|_| !self.s.driven(i)) {
+                    b.w = mul(axis, self.gain[i]);
+                    b.v = cross(b.w, arm);
+                }
+            }
             None => {}
         }
         if !pushed && !b.asleep && free.is_some_and(|t| t > 0.0) {
             b.free = f64::MAX;
+        }
+        if let Some((v, w)) = self.throw[i] {
+            (b.v, b.w) = (v, w);
         }
         if let Some((_, way)) = it.ask.tips {
             let way = if self.s.flat && way[2] != 0.0 { [1.0, 0.0, 0.0] } else { way };
@@ -311,7 +397,7 @@ impl Plan<'_> {
             let w = mul(cross([0.0, 1.0, 0.0], way), (2.6 * g * rise / far).sqrt().max(0.25));
             (b.w, b.v) = (w, cross(w, arm));
         }
-        if self.held[i] && it.ask.hang.is_none() && it.ask.tips.is_none() {
+        if self.held[i] && it.ask.hang.is_none() && it.ask.tips.is_none() && self.throw[i].is_none_or(|t| t.0[1] == 0.0) {
             if let Some(r) = b.ball() {
                 b.w = [b.v[2] / r, 0.0, -b.v[0] / r];
             }
@@ -320,10 +406,16 @@ impl Plan<'_> {
     }
 
     fn go(&self, long: f64, pushed: bool) -> Run {
+        self.all(long, pushed).0
+    }
+
+    fn all(&self, long: f64, pushed: bool) -> (Run, rules::Told) {
         let all: Vec<Body> = (0..self.s.items.len()).map(|i| self.launch(i, pushed)).collect();
         #[cfg(test)]
         WORK.with_borrow_mut(|w| (w.0, w.1) = (w.0 + 1, w.1 + long));
-        bodies::run(all, &self.planes, self.s.gravity, long, self.s.flat)
+        let some = !self.s.rules.is_empty() || !self.s.strands.is_empty();
+        let rules = some.then(|| Rules { nets: self.s.strands.iter().zip(&self.far).filter(|n| !n.1).map(|n| n.0.net.clone()).collect(), rules: self.s.rules.iter().zip(&self.force).map(|(r, k)| { let mut r = r.clone(); r.motor.iter_mut().for_each(|m| m.force *= k); r }).collect(), apart: self.s.apart.clone() });
+        bodies::ruled(all, &self.planes, self.s.gravity, long, self.s.flat, rules)
     }
 
     fn settled(&self, r: &Run, i: usize, down: f64) -> (V, Q, f64) {
@@ -424,6 +516,7 @@ impl Stage {
         for (p, _) in &self.planes {
             p.n.into_iter().chain([p.d, p.only.map_or(-1.0, |o| o as f64)]).for_each(&mut put);
         }
+        rules::mark(&self.strands.iter().map(|n| &n.net).collect::<Vec<_>>(), &self.rules, &self.apart, &mut put);
         for it in &self.items {
             it.body.mark(&mut put);
             it.origin.into_iter().chain([it.drop]).for_each(&mut put);
@@ -476,7 +569,7 @@ impl Stage {
         let mut planes = self.planes.clone();
         for i in 0..n {
             let it = &self.items[i];
-            if let Some(d) = looked[i].1 {
+            if let Some(d) = looked[i].1.filter(|_| it.ask.kind.is_none()) {
                 told.notes.push(format!("{} is placed inside another thing, {} deep, so it is pushed out. Move it apart", it.ask.name(), self.far(-d)));
             }
             if it.ask.lands.is_some() && !looked[i].0 {
@@ -491,7 +584,7 @@ impl Stage {
             self.items.iter_mut().filter(|i| i.ask.lands.is_some() && !i.ask.springs()).for_each(|i| i.body.bounce = 0.04);
         }
         let tries = (0..n).map(|i| Try { kind: if crowd > 60 { 4 } else if crowd > 24 { 1 } else { 0 }, off: [0.0; 3], turn: [0.0, 0.0, 0.0, 1.0], time: wants[i].unwrap_or(0.0), aim: [0.0; 3], lob: 0.0 }).collect();
-        let mut plan = Plan { s: &self, held: looked.iter().map(|l| l.0).collect(), tries, planes: self.planes.iter().map(|p| p.0).collect() };
+        let mut plan = Plan { s: &self, held: looked.iter().map(|l| l.0).collect(), tries, planes: self.planes.iter().map(|p| p.0).collect(), gain: vec![1.0; n], throw: vec![None; n], far: vec![false; self.strands.len()], force: vec![1.0; self.rules.len()] };
         let landing: Vec<usize> = (0..n).filter(|i| wants[*i].is_some_and(|t| t <= self.long + BEYOND)).collect();
         let mut wrong: Vec<Option<(V, Q)>> = vec![None; n];
         let end = landing.iter().filter_map(|i| wants[*i]).fold(0.0, f64::max) + if landing.iter().any(|i| self.items[*i].ask.springs()) { 3.6 } else { 1.8 };
@@ -628,7 +721,8 @@ impl Stage {
                 },
             });
         }
-        let r = plan.go(self.long, true);
+        self.reach(&mut plan, &mut told);
+        let (r, ruled) = plan.all(self.long, true);
         let mut paths: Vec<Option<Path>> = vec![];
         for (i, steps) in r.paths.iter().enumerate() {
             let it = &self.items[i];
@@ -659,8 +753,51 @@ impl Stage {
             paths.push(Some(Path { here: if it.ask.lands.is_some() && b.here > 1e-6 { b.here } else { 0.0 }, com: it.body.rest, steps, give: vec![] }));
         }
         let (dips, rides) = self.squash(&r, &mut paths);
-        self.report(&plan, &r, &paths, (&dips, &rides), &mut told);
+        self.report(&plan, &r, &paths, (&dips, &rides), &ruled, &mut told);
+        self.strung(&r, &ruled, &mut told);
+        self.gaps(&r, &mut told);
+        told.nets = ruled.nets.into_iter().map(Arc::new).collect();
         (paths, told)
+    }
+
+    fn knocks(&self, i: usize, p: &Path, touched: &[(f64, usize, f64, f64)], told: &mut Told) {
+        let it = &self.items[i];
+        let words = it.ask.sound.as_ref().filter(|s| worded(&s.0));
+        let base = crate::cues::Knock { ids: it.ask.ids.clone(), label: it.ask.name(), words: words.map(|w| w.0.clone()), volume: words.map_or(0.5, |w| w.1), mine: format!("{} {}", it.ask.hint, it.ask.ids.first().map_or("", |i| i.trim_start_matches('#'))), mass: it.ask.mass, size: it.body.size, ..Default::default() };
+        let on = |mut k: crate::cues::Knock, other: usize| {
+            match self.items.get(other) {
+                Some(o) => {
+                    k.on = format!("{} {}", o.ask.hint, o.ask.ids.first().map_or("", |i| i.trim_start_matches('#')));
+                    k.on_ids = o.ask.ids.clone();
+                    k.on_words = o.ask.sound.as_ref().map(|s| s.0.clone());
+                }
+                None => {
+                    k.on = self.under.get(other - self.items.len()).cloned().unwrap_or_default();
+                    k.on_ids = self.planes.get(other - self.items.len()).map(|p| p.1.clone()).into_iter().collect();
+                }
+            }
+            k
+        };
+        let mut last: Vec<(usize, f64)> = vec![];
+        let mut n = 0;
+        for t in touched.iter().filter(|t| t.2 > 0.15) {
+            let twice = t.1 < i && words.is_some() && self.items.get(t.1).is_some_and(|o| o.ask.sound.is_some() && !o.body.fixed);
+            if twice || n > 40 || last.iter().any(|l| l.0 == t.1 && t.0 - l.1 < 0.035) {
+                continue;
+            }
+            last.retain(|l| l.0 != t.1);
+            last.push((t.1, t.0));
+            n += 1;
+            told.knocks.push(on(crate::cues::Knock { at: t.0, speed: t.2, spot: p.at(t.0).0, ..base.clone() }, t.1));
+        }
+        if words.is_none() || self.walks.iter().any(|w| w.0 == i) || it.ask.hang.is_some() || touched.is_empty() && self.planes.is_empty() {
+            return;
+        }
+        let first = touched.first().map_or((0.0, self.items.len()), |t| (t.0, t.1));
+        for (rolls, way) in crate::cues::runs(p, it.body.size, self.gravity, first.0).into_iter().take(6) {
+            let under = touched.iter().rev().find(|t| t.0 <= way[0].0 + 0.05 && t.3 > 0.5).map_or(first.1, |t| t.1);
+            told.knocks.push(on(crate::cues::Knock { at: way[0].0, speed: way.iter().map(|w| w.1).fold(0.0, f64::max), spot: way[0].2, rolls, way, ..base.clone() }, under));
+        }
     }
 
     fn squash(&self, r: &Run, paths: &mut [Option<Path>]) -> (Vec<Dips>, Vec<Ride>) {
@@ -672,7 +809,7 @@ impl Stage {
             return (dips, rides);
         }
         let most = if self.flat { 0.42 } else { 0.55 };
-        let cap = |x: f64| most * (1.0 - (-x / most).exp());
+        let cap = |x: f64| most * (1.0 - exact::exp(-x / most));
         let mut gives: Vec<Vec<Give>> = (0..n).map(|i| if weak(i, 1.0) > 0.0 || paths[i].is_some() && r.touches.iter().any(|t| t.a == i && weak(t.b, 1.0) > 0.0 || t.b == i && weak(t.a, 1.0) > 0.0) { paths[i].as_ref().map_or(vec![], |p| vec![WHOLE; p.steps.len()]) } else { vec![] }).collect();
         let mut moves: Vec<(usize, usize, usize, Give)> = vec![];
         let hits: Vec<&bodies::Touch> = r.touches.iter().filter(|t| t.speed > 0.3).collect();
@@ -697,7 +834,7 @@ impl Stage {
                 let h = far(i, p.steps[k].1, d);
                 let seen = paths.get(j).and_then(|x| x.as_ref()).filter(|_| other > 0.0).map(|x| (far(j, x.steps[k].1, mul(d, -1.0)), far(j, x.steps[k].1, d)));
                 let deep = [cap(own * before) * h, seen.map_or(0.0, |s| cap(other * before) * (s.0 + s.1))];
-                let goal = deep[0].hypot(deep[1]);
+                let goal = exact::hypot(deep[0], deep[1]);
                 if goal < 1e-6 {
                     continue;
                 }
@@ -706,7 +843,7 @@ impl Stage {
                 let start = p.at(t.t).0;
                 let gap = |x: f64| dot(sub(start, p.at(t.t + x).0), d).max(0.0);
                 let hops = after < -0.15 * before;
-                let push = |x: f64, long: f64| if x < long { jump * x * (1.0 - x / long).powi(2) } else { 0.0 };
+                let push = |x: f64, long: f64| if x < long { jump * x * (1.0 - x / long) * (1.0 - x / long) } else { 0.0 };
                 let (mut lo, mut long) = (0.0, (0.9 * (next - t.t)).min(0.7));
                 if hops {
                     let dip = |long: f64| (1..32).map(|m| m as f64 / 32.0 * long).map(|x| push(x, long) - gap(x)).fold(0.0, f64::max);
@@ -727,17 +864,17 @@ impl Stage {
                     if x < 0.0 || m as f64 / RATE > next || x > 6.0 {
                         if x > 0.0 { break } else { continue }
                     }
-                    let fade = 1.0 - (x / (next - t.t)).powi(6);
+                    let fade = 1.0 - exact::pow(x / (next - t.t), 6.0);
                     let (off, pressed) = if hops {
                         let pressed = (push(x, long) - gap(x)).max(0.0);
                         if x < leave { (push(x, long), pressed) } else {
                             let y = x - leave;
-                            let ring = -slope / beat * (-0.22 * beat * y).exp() * bodies::sin_cos(beat * y).0 * (1.0 - (y / (next - t.t - leave).max(0.01)).min(1.0)).powi(2);
+                            let ring = -slope / beat * exact::exp(-0.22 * beat * y) * bodies::sin_cos(beat * y).0 * (1.0 - (y / (next - t.t - leave).max(0.01)).min(1.0)).powi(2);
                             let below = (-ring * h - gap(x) + push(x, long)).max(0.0);
                             (push(x, long) - below, if share > 0.0 { ring * h / share } else { 0.0 })
                         }
                     } else {
-                        let v = jump / (turns * 0.9755) * (-0.22 * turns * x).exp() * bodies::sin_cos(turns * 0.9755 * x).0 * fade;
+                        let v = jump / (turns * 0.9755) * exact::exp(-0.22 * turns * x) * bodies::sin_cos(turns * 0.9755 * x).0 * fade;
                         (v, if v > 0.0 { (v - gap(x)).max(0.0) } else { v })
                     };
                     if pressed > low.1 {
@@ -825,7 +962,7 @@ impl Stage {
         (dips, rides)
     }
 
-    fn report(&self, plan: &Plan, r: &Run, paths: &[Option<Path>], (dips, rides): (&[Dips], &[Ride]), told: &mut Told) {
+    fn report(&self, plan: &Plan, r: &Run, paths: &[Option<Path>], (dips, rides): (&[Dips], &[Ride]), ruled: &rules::Told, told: &mut Told) {
         let n = self.items.len();
         let mut lines: Vec<(usize, String, Option<f64>)> = vec![];
         let mut lost = vec![];
@@ -876,7 +1013,17 @@ impl Stage {
                     o.ask.ids.iter().filter(|x| !it.ask.ids.contains(x)).for_each(|x| put("meets", Some(x.clone()), t.0, t.2));
                 }
             }
-            {
+            match self.walks.iter().find(|w| w.0 == i) {
+                Some((_, _, steps, _)) => {
+                    let far: Vec<f64> = steps.windows(2).map(|s| len(sub(s[1].2, s[0].2))).collect();
+                    let long = far.iter().copied().fold(1e-6, f64::max);
+                    let under = |t: f64| touched.iter().min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs())).map_or(self.items.len(), |x| x.1);
+                    let steps: Vec<(f64, usize, f64, f64)> = steps.iter().skip(1).zip(&far).filter(|s| *s.1 > 0.1 * long).map(|(s, f)| (s.0, under(s.0), 0.9 * (f / long).max(0.3), 1.0)).collect();
+                    self.knocks(i, p, &steps, told);
+                }
+                None => self.knocks(i, p, &touched, told),
+            }
+            if it.ask.sound.as_ref().is_none_or(|s| !worded(&s.0)) {
                 let own = it.ask.sound.clone().filter(|s| s.0 != "auto");
                 let gain = it.ask.sound.as_ref().map_or(0.5, |s| s.1);
                 let list = if it.ask.sound.is_some() { &mut told.sounds } else { &mut told.quiet };
@@ -886,7 +1033,7 @@ impl Stage {
                         last = t.0;
                         let force = (t.2 / 6.0).clamp(0.12, 1.0);
                         let name = own.as_ref().map_or_else(|| format!("{} {:.2} {force:.2}", it.ask.made.unwrap_or("wood"), (0.6 / size.max(0.02)).sqrt().clamp(0.55, 2.2)), |s| s.0.clone());
-                        list.push((name, t.0, gain * force));
+                        list.push((name, t.0, gain * force, crate::sound::Written { before: format!("On {} write: ", it.ask.name()), text: format!("sound=\"{}\"", own.as_ref().map_or("auto", |s| s.0.as_str())), gain }));
                     }
                 }
             }
@@ -895,6 +1042,22 @@ impl Stage {
                 (Some(_), _) => said.push(format!("comes down from {} s", neat(p.here))),
                 (None, Some(t)) => said.push(format!("{} at {} s", if it.ask.tips.is_some() { "tips over" } else if it.ask.push.is_some() { "sets off" } else if it.ask.hang.is_some() { "swings" } else if plan.held[i] { "is moved" } else { "falls" }, neat(t))),
                 (None, None) => said.push("stands still the whole time".into()),
+            }
+            if let Some((_, beat, steps, _)) = self.walks.iter().find(|w| w.0 == i) {
+                let far: Vec<f64> = steps.windows(2).map(|s| len(sub(s[1].2, s[0].2))).collect();
+                let long = far.iter().copied().fold(0.0, f64::max);
+                let slides = steps.iter().flat_map(|s| (0..r.paths[i].len()).filter(|k| (s.0 * RATE - 0.5..s.1 * RATE + 0.5).contains(&(*k as f64))).map(|k| { let d = sub(r.paths[i][k].0, s.2); if d[1] > 1e-6 { 0.0 } else { len([d[0], 0.0, d[2]]) } })).fold(0.0, f64::max);
+                let list = if it.ask.sound.is_some() { &mut told.sounds } else { &mut told.quiet };
+                for (s, f) in steps.iter().skip(1).zip(&far).filter(|s| *s.1 > 0.1 * long) {
+                    if list.len() < 60 && it.ask.sound.as_ref().is_none_or(|s| !worded(&s.0)) {
+                        let (name, gain) = it.ask.sound.clone().filter(|s| s.0 != "auto").unwrap_or((format!("{} {:.2} 0.30", it.ask.made.unwrap_or("rubber"), (0.6 / it.body.size.max(0.02)).sqrt().clamp(0.55, 2.2)), it.ask.sound.as_ref().map_or(0.5, |s| s.1)));
+                        list.push((name, s.0, gain * (0.35 * f / long).max(0.12), crate::sound::Written { before: format!("On {} write: ", it.ask.name()), text: format!("sound=\"{}\"", it.ask.sound.as_ref().map_or("auto", |s| s.0.as_str())), gain }));
+                    }
+                }
+                said = vec![format!("takes {} steps, {} long at most, {} a second with both feet", far.iter().filter(|f| **f > 0.1 * long).count(), self.far(long), neat(*beat)), if slides < 1e-6 { "does not slide while it is down".into() } else { format!("slides {} while it is down", self.far(slides)) }];
+            } else if let Some(way) = self.turned(i, ruled) {
+                said.clear();
+                said.extend(way);
             }
             if let Some(l) = lands.first() {
                 said.push(format!("lands at {} s{}{}", neat(l.0), if self.planes.get(l.1.wrapping_sub(n)).is_some_and(|p| p.0.only.is_some()) { String::new() } else { format!(" on {}", self.who(l.1)) }, if lands.len() > 1 { format!(" (again {})", lands[1..].iter().take(4).map(|l| neat(l.0)).collect::<Vec<_>>().join(", ")) } else { String::new() }));
@@ -940,7 +1103,9 @@ impl Stage {
         let moving: Vec<String> = lines.iter().filter(|l| l.2 == Some(f64::MAX)).map(|l| self.who(l.0)).collect();
         let more = lines.len().saturating_sub(16);
         let quiet = lines.len();
+        let goals = std::mem::take(&mut told.lines);
         told.lines = lines.into_iter().take(16).map(|l| l.1).collect();
+        told.lines.extend(goals);
         if more > 0 {
             told.lines.push(format!("  and {more} more of {quiet}"));
         }
@@ -954,16 +1119,514 @@ impl Stage {
     }
 }
 
+impl Stage {
+    fn legs(&mut self) {
+        let body = |h: &rules::Hold| if let rules::Hold::Body(b, at) = h { Some((*b, *at)) } else { None };
+        let held = |b: usize, but: usize| self.rules.iter().filter(|r| body(&r.b).is_some_and(|x| x.0 == b)).filter_map(|r| body(&r.a)).find(|p| p.0 != but);
+        let mut found: Vec<(usize, [usize; 2], kinds::Leg)> = vec![];
+        for (foot, ..) in &self.walks {
+            for r in &self.rules {
+                let (Some((f, on)), Some((shin, _))) = (body(&r.a), body(&r.b)) else { continue };
+                if f != *foot {
+                    continue;
+                }
+                let Some((thigh, _)) = held(shin, f) else { continue };
+                let Some((hips, hip)) = held(thigh, shin) else { continue };
+                if self.items[hips].body.fixed && self.items[hips].body.drive.is_some() {
+                    found.push((hips, [shin, thigh], kinds::Leg { hip, ankle: add(self.items[f].body.rest, on), foot: f }));
+                }
+            }
+        }
+        let bodies: Vec<Body> = self.items.iter().map(|i| i.body.clone()).collect();
+        let parts: Vec<usize> = found.iter().flat_map(|f| [f.1[0], f.1[1], f.2.foot]).collect();
+        while let Some(hips) = found.first().map(|f| f.0) {
+            let (mine, rest): (Vec<_>, Vec<_>) = found.into_iter().partition(|f| f.0 == hips);
+            found = rest;
+            let legs: Vec<kinds::Leg> = mine.into_iter().map(|f| f.2).collect();
+            let (Some(on), Some(whole)) = (&bodies[hips].drive, self.walks.iter().find(|w| legs.iter().any(|l| l.foot == w.0)).map(|w| w.3.clone())) else { continue };
+            let dip = kinds::dips(on, &legs, &bodies);
+            for (i, it) in self.items.iter_mut().enumerate().filter(|i| i.1.ask.ids.contains(&whole)) {
+                if it.body.fixed {
+                    it.body.drive.iter_mut().flatten().zip(&dip).for_each(|(p, d)| p.0[1] -= d);
+                }
+                self.apart.extend(parts.iter().filter(|p| **p != i).map(|p| (i.min(*p), i.max(*p))));
+            }
+            self.dips.push((whole, dip));
+        }
+        for (k, a) in parts.iter().enumerate() {
+            self.apart.extend(parts[k + 1..].iter().map(|b| (*a.min(b), *a.max(b))));
+            self.apart.extend((0..self.planes.len()).map(|j| (*a, self.items.len() + j)));
+        }
+    }
+
+    fn named(&self, id: &str) -> Option<usize> {
+        let own = |i: &usize| self.items[*i].ask.ids.first().is_some_and(|x| x == id);
+        let all: Vec<usize> = (0..self.items.len()).filter(|i| self.items[*i].ask.ids.iter().any(|x| x == id)).collect();
+        let first = *all.iter().find(|i| own(i)).or(all.first())?;
+        if !self.items[first].body.fixed {
+            return Some(first);
+        }
+        let low = |i: usize| self.items[i].body.parts.iter().map(|p| p.reach().0[1]).fold(f64::MAX, f64::min);
+        all.into_iter().filter(|i| self.items[*i].body.fixed).min_by(|a, b| low(*a).total_cmp(&low(*b)).then(a.cmp(b)))
+    }
+
+    pub fn tie(&mut self, own: &[Preset]) -> Result<(), String> {
+        let mut bodies: Vec<Body> = self.items.iter().map(|i| i.body.clone()).collect();
+        for i in 0..self.items.len() {
+            let Some(spec) = &self.items[i].ask.kind else { continue };
+            let name = self.items[i].ask.name();
+            let (_, lines) = kinds::read(spec, own).map_err(|m| format!("{name} {m}"))?;
+            let Some(l) = lines.iter().find(|l| l.word == "step") else { continue };
+            let find = |id: &str| self.named(id);
+            let site = kinds::Site { flat: self.flat, unit: if self.flat { self.unit } else { 1.0 }, find: &find, bodies: &bodies, long: self.long };
+            let w = kinds::walk(l, i, &site).map_err(|m| format!("{name} {m}"))?;
+            bodies[i].drive = Some(w.drive.clone());
+            self.items[i].body.drive = Some(w.drive);
+            self.walks.push((i, w.beat, w.steps, w.on));
+        }
+        if self.flat && !self.walks.is_empty() {
+            return Err("moves=\"foot\" needs a <world>. In a flat film turn the legs with moves=\"walker\"".into());
+        }
+        let find = |id: &str| self.named(id);
+        let site = kinds::Site { flat: self.flat, unit: if self.flat { self.unit } else { 1.0 }, find: &find, bodies: &bodies, long: self.long };
+        let (mut all, mut apart) = (vec![], vec![]);
+        for (i, it) in self.items.iter().enumerate() {
+            let Some(spec) = &it.ask.kind else { continue };
+            let name = it.ask.name();
+            let (_, lines) = kinds::read(spec, own).map_err(|m| format!("{name} {m}"))?;
+            all.extend(kinds::joints(&lines, i, &site).map_err(|m| format!("{name} {m}"))?);
+            for (j, p) in self.planes.iter().enumerate() {
+                if over(&it.body, &p.0) < it.body.size * 0.02 {
+                    apart.push((i, self.items.len() + j));
+                }
+            }
+            for (j, o) in self.items.iter().enumerate() {
+                if i != j && (o.body.fixed || o.ask.kind.is_some()) && touching(&it.body, &o.body, [0.0; 3], 0.0, self.flat).is_some_and(|d| d < 1e-4) {
+                    apart.push((i.min(j), i.max(j)));
+                }
+            }
+        }
+        self.apart.extend(apart);
+        self.rules = all;
+        self.legs();
+        Ok(())
+    }
+
+    fn joint(&self, i: usize) -> Option<usize> {
+        self.rules.iter().position(|r| matches!(r.b, rules::Hold::Body(b, _) if b == i) && matches!(r.law, rules::Law::Hinge { .. } | rules::Law::Slide { .. }))
+    }
+
+    fn driven(&self, i: usize) -> bool {
+        self.joint(i).is_some_and(|k| self.rules[k].motor.is_some())
+    }
+
+    fn pivot(&self, i: usize) -> Option<(V, V)> {
+        let r = &self.rules[self.joint(i)?];
+        match (&r.law, r.b) {
+            (rules::Law::Hinge { axis, .. }, rules::Hold::Body(_, at)) => Some((*axis, mul(at, -1.0))),
+            _ => None,
+        }
+    }
+
+    fn throw(&self, i: usize, goal: &Goal, plan: &mut Plan, told: &mut Told) {
+        let it = &self.items[i];
+        let (b, g, name) = (&it.body, self.gravity, it.ask.name());
+        let from = it.ask.falls.flatten().unwrap_or(0.0);
+        let place = goal.place.clone().unwrap_or_default();
+        let get = |k: usize| place.get(k).copied();
+        let end: V = if self.flat { [get(0).unwrap_or(0.0) / self.unit, b.rest[1], 0.0] } else { [get(0).unwrap_or(0.0), b.rest[1], get(2).or(get(1)).unwrap_or(0.0)] };
+        let low = b.parts.iter().map(|p| p.reach().0[1]).fold(f64::MAX, f64::min);
+        let ground = if self.flat { b.rest[1] + low } else if place.len() == 3 { place[1] } else { 0.0 };
+        let gap = sub(end, b.rest);
+        let far = len(gap);
+        if far < 1e-3 || g <= 0.0 {
+            told.notes.push(format!("{name}: its goal is {}", if g <= 0.0 { "a place to rest, and without gravity nothing comes to rest" } else { "where it stands already. Give it another place" }));
+            return;
+        }
+        let way = unit(gap);
+        let round = cross([0.0, 1.0, 0.0], way);
+        let fine = (0.01 * far).max(0.03 * b.size);
+        let stands = goal.what == "stands";
+        let key = plan.key(i);
+        let kept = crate::memo::kept(key, 11, || {
+            let run = |plan: &mut Plan, v: V, w: V| -> (V, f64, bool, f64) {
+                plan.throw[i] = Some((v, w));
+                let long = if stands { (from + 4.0).min(self.long) } else { self.long };
+                let r = plan.all(long, true).0;
+                let p = &r.paths[i];
+                let l = p.len() - 1;
+                let last = p[l];
+                let quiet = len(sub(p[l].0, p[l.saturating_sub(12)].0)) < 0.01 * b.size;
+                let up = rot(last.1, if self.flat { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] });
+                let still = p.iter().rposition(|q| len(sub(q.0, last.0)) > 0.01 * b.size).map_or(0.0, |k| (k + 1) as f64 / RATE);
+                (sub(last.0, b.rest), if self.flat { up[0] } else { up[1] }, quiet, still)
+            };
+            let miss = |at: V| { let d = sub(at, gap); [d[0], 0.0, d[2]] };
+            let (lo, hi) = ([0, 1, 2].map(|k| b.rest[k].min(end[k]) - b.size), [0, 1, 2].map(|k| b.rest[k].max(end[k]) + b.size));
+            plan.far = self.strands.iter().map(|n| {
+                let (a, z) = n.net.at.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(a, z), p| ([0, 1, 2].map(|k| a[k].min(p[k])), [0, 1, 2].map(|k| z[k].max(p[k]))));
+                let more = 0.3 * len(sub(z, a));
+                let tied = n.net.ties.iter().any(|t| matches!(t.to, rules::Hold::Body(..)));
+                !tied && !n.net.ties.is_empty() && [0, 2].iter().any(|k| a[*k] - more > hi[*k] || z[*k] + more < lo[*k])
+            }).collect();
+            let mut found: Option<(V, V, V, f64)> = None;
+            let mut near: Option<(f64, V, V, V)> = None;
+            if stands {
+                let rise = ground - low - b.rest[1];
+                'all: for (high, side) in [(1.0, -1.0), (1.0, 1.0), (1.8, -1.0), (1.8, 1.0)] {
+                    let top = rise.max(0.0) + (0.9 * b.size).max(0.25 * far) * high;
+                    let up = (2.0 * g * top).sqrt();
+                    let time = up / g + (2.0 * (top - rise) / g).sqrt();
+                    let spin = side * std::f64::consts::TAU * goal.to / time;
+                    let throw = |k: f64, to: V| (add(mul(to, 1.0 / time), [0.0, up, 0.0]), mul(round, spin * k));
+                    let mut good: Vec<(f64, V)> = vec![];
+                    for j in 0..18 {
+                        let k = 0.76 + 0.02 * j as f64;
+                        let (v, w) = throw(k, gap);
+                        let (at, right, quiet, _) = run(plan, v, w);
+                        if right > 0.995 && quiet {
+                            good.push((k, at));
+                        }
+                        let d = len(miss(at)) + if right > 0.995 { 0.0 } else { 100.0 };
+                        if near.is_none_or(|n| d < n.0) {
+                            near = Some((d, v, w, at));
+                        }
+                    }
+                    let turns: Vec<f64> = good.iter().map(|g| g.0).collect();
+                    good.sort_by(|a, b| {
+                        let room = |k: f64| [-0.02, 0.02].iter().filter(|o| turns.iter().any(|g| (g - k - *o).abs() < 0.005)).count();
+                        room(b.0).cmp(&room(a.0)).then(len(miss(a.1)).total_cmp(&len(miss(b.1))))
+                    });
+                    for (first, at) in good.into_iter().take(3) {
+                        let (mut k, mut to, mut at) = (first, gap, at);
+                        for _ in 0..8 {
+                            if len(miss(at)) < fine {
+                                let (v, w) = throw(k, to);
+                                let (at, _, _, still) = run(plan, v, w);
+                                found = Some((v, w, at, still));
+                                break 'all;
+                            }
+                            to = sub(to, mul(miss(at), 0.8));
+                            let next = [0.0, 0.01, -0.01, 0.02, -0.02, 0.03, -0.03, 0.05, -0.05].into_iter().find_map(|o| {
+                                let (v, w) = throw(k + o, to);
+                                let (now, right, quiet, _) = run(plan, v, w);
+                                (right > 0.995 && quiet).then_some((k + o, now, v, w))
+                            });
+                            let Some((now, end, v, w)) = next else { break };
+                            (k, at) = (now, end);
+                            let d = len(miss(at));
+                            if near.is_none_or(|n| d < n.0) {
+                                near = Some((d, v, w, at));
+                            }
+                        }
+                    }
+                }
+            } else {
+                let most = 1.5 * (2.0 * g * far).sqrt() + 1.0;
+                let mut aim = way;
+                for _ in 0..4 {
+                    let mut value = |plan: &mut Plan, x: f64| {
+                        let (at, _, quiet, still) = run(plan, mul(aim, x), [0.0; 3]);
+                        let d = len(miss(at));
+                        if near.is_none_or(|n| d < n.0) {
+                            near = Some((d, mul(aim, x), [0.0; 3], at));
+                        }
+                        (x, dot(at, way) - far, at, quiet, still)
+                    };
+                    let mut a = (0.0, -far, [0.0; 3], true, 0.0);
+                    let mut hit = None;
+                    for j in 1..=16 {
+                        let x = j as f64 / 16.0;
+                        let m = value(plan, most * x * (0.3 + 0.7 * x));
+                        if m.1 >= 0.0 {
+                            hit = Some(m);
+                            break;
+                        }
+                        a = m;
+                    }
+                    let Some(mut b) = hit else { break };
+                    for _ in 0..14 {
+                        if b.1.abs() < 0.5 * fine {
+                            break;
+                        }
+                        let m = value(plan, (a.0 + b.0) / 2.0);
+                        if m.1.abs() < 0.5 * fine {
+                            b = m;
+                        } else if m.1 < 0.0 { a = m } else { b = m }
+                    }
+                    if len(miss(b.2)) < fine && b.3 {
+                        found = Some((mul(aim, b.0), [0.0; 3], b.2, b.4));
+                        break;
+                    }
+                    let aside = sub(miss(b.2), mul(way, dot(miss(b.2), way)));
+                    if len(aside) < 0.5 * fine {
+                        break;
+                    }
+                    aim = unit(sub(mul(aim, far), aside));
+                }
+            }
+            plan.far.fill(false);
+            let flat = |sure: f64, v: V, w: V, at: V, still: f64| [&[sure], &v[..], &w[..], &at[..], &[still]].concat();
+            match (found, near) {
+                (Some((v, w, at, still)), _) => flat(1.0, v, w, at, still),
+                (None, Some((_, v, w, at))) => flat(0.0, v, w, at, 0.0),
+                _ => vec![],
+            }
+        });
+        let three = |k: usize| [kept[k], kept[k + 1], kept[k + 2]];
+        let said = |v: V| if self.flat { format!("{:.0} px a second to the side and {:.0} up", v[0] * self.unit, v[1] * self.unit) } else { format!("a speed of {} {} {}", neat(v[0]), neat(v[1]), neat(v[2])) };
+        let spot = |at: V| if self.flat { format!("{:.0} px", (b.rest[0] + at[0]) * self.unit) } else { format!("{} {}", neat(b.rest[0] + at[0]), neat(b.rest[2] + at[2])) };
+        if kept.is_empty() {
+            return;
+        }
+        let (v, w, at, still) = (three(1), three(4), three(7), kept[10]);
+        plan.throw[i] = Some((v, w));
+        if kept[0] > 0.5 {
+            told.lines.push(format!("  {name}  reaches its goal: {} at {} ({}) from {} s, thrown with {}{}", if stands { "stands upright" } else { "stops" }, spot(at), if self.flat { "from the left" } else { "x z" }, neat(still), said(v), if stands { format!(" and {:.0}° a second of spin", len(w) * 57.29577951308232) } else { String::new() }));
+        } else {
+            told.notes.push(format!("{name} does not reach its goal: at the nearest it {} at {}, not at {}. {}", if stands { "ends" } else { "comes to rest" }, spot(at), spot(gap), if stands { "Things with a wide foot stand up best: give it a lower bounce, a nearer place, or another number of turns" } else { "Something stops it, or the scene is too short for it to come to rest" }));
+        }
+    }
+
+    fn reach(&self, plan: &mut Plan, told: &mut Told) {
+        for i in 0..self.items.len() {
+            let Some(goal) = self.items[i].ask.goal.clone() else { continue };
+            if goal.throws() {
+                self.throw(i, &goal, plan, told);
+                continue;
+            }
+            let it = &self.items[i];
+            let name = it.ask.name();
+            let joint = self.joint(i);
+            let turning = matches!(joint.map(|k| &self.rules[k].law), Some(rules::Law::Hinge { .. }));
+            if goal.at > self.long {
+                told.notes.push(format!("{name}: the goal is at {} s, after the scene ends ({} s)", neat(goal.at), neat(self.long)));
+                continue;
+            }
+            if goal.what == "turn" && !turning {
+                told.notes.push(format!("{name}: goal=\"turn …\" needs something it turns about, like moves=\"door\""));
+                continue;
+            }
+            let push = matches!(it.ask.push, Some(Push::Speed(_)));
+            let motor = !push && self.driven(i);
+            if !push && !motor && !turning {
+                told.notes.push(format!("{name}: a goal needs one thing the engine may choose. Give it push=\"1 0 0\" for the direction"));
+                continue;
+            }
+            let unit = if goal.what == "turn" { 57.29577951308232 } else if self.flat { self.unit } else { 1.0 };
+            let step = (goal.at * RATE).round() as usize;
+            let value = |plan: &mut Plan, k: f64| -> f64 {
+                if motor { plan.force[joint.unwrap_or(0)] = k } else { plan.gain[i] = k }
+                let (r, said) = plan.all(goal.at + 0.05, true);
+                let p = &r.paths[i];
+                let s = step.min(p.len() - 1);
+                match goal.what {
+                    "turn" => said.angles[joint.unwrap_or(0)].get(s.saturating_sub(1)).map_or(0.0, |a| *a as f64) * unit,
+                    "move" => len(sub(p[s].0, p[0].0)) * unit,
+                    _ => len(sub(p[s].0, p[s.saturating_sub(2)].0)) * RATE / 2.0 * unit,
+                }
+            };
+            let (from, to) = if motor { (0.02, 8.0) } else if push { (0.0, 8.0) } else if goal.to < 0.0 { (0.0, -14.0) } else { (0.0, 14.0) };
+            let many = 16;
+            let at = |j: usize| { let x = j as f64 / many as f64; from + (to - from) * x * (0.3 + 0.7 * x) };
+            let key = plan.key(i);
+            let fine = (goal.to.abs() * 0.01).max(if goal.what == "turn" { 0.5 } else { 0.01 * if self.flat { self.unit } else { 1.0 } });
+            let kept = crate::memo::kept(key, 4, || {
+                let all: Vec<(f64, f64)> = (0..=many).map(|j| (at(j), value(plan, at(j)))).collect();
+                let mut found: Option<(f64, f64)> = all.iter().find(|a| (a.1 - goal.to).abs() < fine).copied();
+                for w in all.windows(2) {
+                    if found.is_some_and(|f| f.0.abs() <= w[0].0.abs()) {
+                        break;
+                    }
+                    if (w[0].1 - goal.to) * (w[1].1 - goal.to) > 0.0 {
+                        continue;
+                    }
+                    let (mut a, mut b) = (w[0], w[1]);
+                    for _ in 0..12 {
+                        let k = (a.0 + b.0) / 2.0;
+                        let m = (k, value(plan, k));
+                        if (m.1 - goal.to).abs() < fine {
+                            found = Some(m);
+                            break;
+                        }
+                        if (m.1 - goal.to) * (a.1 - goal.to) > 0.0 { a = m } else { b = m }
+                    }
+                    if found.is_some() {
+                        break;
+                    }
+                }
+                let best = found.or_else(|| all.iter().min_by(|a, b| (a.1 - goal.to).abs().total_cmp(&(b.1 - goal.to).abs())).copied()).unwrap_or((1.0, 0.0));
+                let more = if found.is_some() { value(plan, best.0 * 1.02) } else { 0.0 };
+                vec![if found.is_some() { 1.0 } else { 0.0 }, best.0, best.1, more]
+            });
+            let (sure, best, more) = (kept[0] > 0.5, (kept[1], kept[2]), kept[3]);
+            let show = |v: f64| if goal.what == "turn" { format!("{v:.0}°") } else if self.flat { format!("{v:.0} px") } else { neat(v) };
+            let with = |k: f64| if motor {
+                format!("{k:.2} times the force of its motor")
+            } else if let Some(Push::Speed(v)) = &it.ask.push {
+                let v = mul(*v, k * if self.flat { self.unit } else { 1.0 });
+                if self.flat { format!("push=\"{:.0} {:.0}\"", v[0], -v[1]) } else { format!("push=\"{} {} {}\"", neat(v[0]), neat(v[1]), neat(v[2])) }
+            } else {
+                format!("a shove of {:.0}° a second", k.abs() * 57.29577951308232)
+            };
+            let word = match goal.what { "turn" => "turns", "move" => "goes", _ => "has a speed of" };
+            if sure {
+                let sharp = if (more - best.1).abs() > fine * 4.0 { format!(". Take care: 2% more gives {}", show(more)) } else { String::new() };
+                told.lines.push(format!("  {name}  reaches its goal: {word} {} at {} s, with {}{sharp}", show(best.1), neat(goal.at), with(best.0)));
+            } else {
+                let end = joint.and_then(|k| match self.rules[k].law { rules::Law::Hinge { min, max, .. } if goal.what == "turn" => Some((min * unit, max * unit)), _ => None }).filter(|e| goal.to < e.0 - 0.5 || goal.to > e.1 + 0.5);
+                told.notes.push(format!("{name} does not reach its goal: {word} {} at {} s at the nearest, not {}{}", show(best.1), neat(goal.at), show(goal.to), match end {
+                    Some((a, b)) => format!(". Its hinge ends at {} and {}: give it another min or max", show(a), show(b)),
+                    None => format!(", with {}. Give it more time, or take away what stops it", with(best.0)),
+                }));
+            }
+            if motor { plan.force[joint.unwrap_or(0)] = best.0 } else { plan.gain[i] = best.0 }
+        }
+    }
+
+    fn turned(&self, i: usize, ruled: &rules::Told) -> Option<Vec<String>> {
+        let mine = |r: &rules::Rule| matches!(r.b, rules::Hold::Body(b, _) if b == i);
+        if let Some(k) = self.rules.iter().position(|r| mine(r) && r.back.is_some()) {
+            return Some(self.trails(k, ruled));
+        }
+        let k = self.rules.iter().position(|r| mine(r) && matches!(r.law, rules::Law::Hinge { .. } | rules::Law::Slide { .. }))?;
+        let turns = matches!(self.rules[k].law, rules::Law::Hinge { .. });
+        let all: Vec<f64> = ruled.angles[k].iter().map(|a| if turns { (*a as f64).to_degrees() } else { *a as f64 }).collect();
+        let (first, last) = (*all.first()?, *all.last()?);
+        let (word, tiny, unit) = if turns { ("turns", 1.0, "°") } else { ("slides", 0.01, "") };
+        let show = |v: f64| if turns { format!("{v:.0}{unit}").replace("-0°", "0°") } else { self.far(v) };
+        let (lo, hi) = all.iter().fold((f64::MAX, f64::MIN), |a, v| (a.0.min(*v), a.1.max(*v)));
+        if hi - lo < tiny {
+            return Some(vec![format!("does not {}", if turns { "turn" } else { "slide" })]);
+        }
+        let time = |k: usize| neat(k as f64 / RATE);
+        let from = all.iter().position(|v| (v - first).abs() > tiny * 0.5).unwrap_or(0);
+        let to = all.iter().rposition(|v| (v - last).abs() > tiny * 0.5).map_or(0, |k| k + 1);
+        let mut peaks: Vec<(usize, f64)> = vec![(0, first)];
+        let mut way = 0.0f64;
+        for (k, v) in all.iter().enumerate() {
+            let l = peaks.len() - 1;
+            if (v - peaks[l].1) * way > 0.0 {
+                peaks[l] = (k, *v);
+            } else if (v - peaks[l].1).abs() > tiny * 3.0 {
+                way = v - peaks[l].1;
+                peaks.push((k, *v));
+            }
+        }
+        let mut said = vec![if peaks.len() > 3 {
+            format!("{} between {} and {}, {} times, from {} s", if turns { "swings" } else { "moves" }, show(lo), show(hi), peaks.len() - 1, time(from))
+        } else {
+            format!("{word} {} to {} from {} to {} s{}", show(first), show(last), time(from), time(to.min(all.len() - 1)), if (hi - last).abs() > tiny * 3.0 && (hi - first).abs() > tiny * 3.0 { format!(", as far as {}", show(hi)) } else if (lo - last).abs() > tiny * 3.0 && (lo - first).abs() > tiny * 3.0 { format!(", as far as {}", show(lo)) } else { String::new() })
+        }];
+        if let rules::Law::Hinge { min, max, .. } | rules::Law::Slide { min, max, .. } = self.rules[k].law {
+            let k = if turns { 57.29577951308232 } else { 1.0 };
+            for (v, end) in [(hi, max * k), (lo, min * k)] {
+                if (v - end).abs() < tiny * 0.5 && end.abs() > tiny {
+                    said.push(format!("stopped by its end at {}", show(end)));
+                }
+            }
+        }
+        for (t, b) in &ruled.broke {
+            if *b == k {
+                said.push(format!("breaks off at {} s", neat(*t)));
+            }
+        }
+        Some(said)
+    }
+
+    fn gaps(&self, r: &Run, told: &mut Told) {
+        for rule in self.rules.iter().filter(|r| matches!(r.law, rules::Law::Pin | rules::Law::Hinge { .. }) && r.soft == 0.0 && r.tears == 0.0) {
+            let (rules::Hold::Body(a, pa), rules::Hold::Body(b, pb)) = (&rule.a, &rule.b) else { continue };
+            let steps = r.paths[*b].len();
+            let at = |i: usize, p: &V, k: usize| -> Option<V> {
+                let (o, q) = match (r.paths[i].get(k), &self.items[i].body.drive) {
+                    (Some(p), _) => *p,
+                    (None, Some(d)) => { let d = d[k.min(d.len() - 1)]; (d.0, d.1) }
+                    _ => ([0.0; 3], [0.0, 0.0, 0.0, 1.0]),
+                };
+                Some(add(o, rot(q, *p)))
+            };
+            let (when, gap) = (0..steps).filter_map(|k| Some((k, len(sub(at(*a, pa, k)?, at(*b, pb, k)?))))).fold((0, 0.0f64), |a, b| if b.1 > a.1 { b } else { a });
+            if gap > 0.05 * self.items[*b].body.size {
+                let legs = self.walks.iter().any(|w| w.0 == *a);
+                told.notes.push(format!("{} comes off {} by {} at {} s: {}", self.who(*b), self.who(*a), self.far(gap), neat(when as f64 / RATE), if legs { "the leg is too short for this step. Let the body stand lower, so the knees bend a little, or give both feet a higher beat" } else { "what holds it is pulled two ways. Look at its min and max, or at what stands in its way" }));
+            }
+        }
+    }
+
+    fn trails(&self, k: usize, ruled: &rules::Told) -> Vec<String> {
+        let all: Vec<f64> = ruled.angles[k].iter().map(|a| (*a as f64).to_degrees().abs()).collect();
+        let on = match (self.rules[k].a, self.rules[k].b) {
+            (rules::Hold::Body(a, _), rules::Hold::Body(b, _)) => self.items[b].ask.kind.as_ref().and_then(|k| k.split([' ', '=', ',']).find(|w| w.starts_with('#'))).map_or(self.who(a), str::to_string),
+            _ => "its place".into(),
+        };
+        let (at, most) = all.iter().enumerate().fold((0, 0.0f64), |a, (i, v)| if *v > a.1 { (i, *v) } else { a });
+        if most < 1.0 {
+            return vec![format!("does not swing on {on}: that moves too slowly, or not at all")];
+        }
+        let time = |k: usize| neat(k as f64 / RATE);
+        vec![format!("follows {on} and swings up to {most:.0}° ({} s)", time(at))]
+    }
+
+    fn strung(&self, r: &Run, ruled: &rules::Told, told: &mut Told) {
+        let _ = r;
+        for (n, s) in self.strands.iter().zip(&ruled.nets) {
+            let loose = n.net.ties.is_empty();
+            let mut said = vec![match n.net.free {
+                Some(t) => format!("is let go at {} s", neat(t)),
+                None if loose => "falls from the start".into(),
+                None if n.net.wind != [0.0; 3] => "moves in the wind".into(),
+                None => "hangs".to_string(),
+            }];
+            let mut met: Vec<(String, f64)> = vec![];
+            for (t, k, _) in &s.met {
+                let who = self.who(*k);
+                if !met.iter().any(|m| m.0 == who) {
+                    met.push((who, *t));
+                }
+            }
+            if !met.is_empty() {
+                said.push(format!("touches {}", met.iter().take(4).map(|m| format!("{} at {} s", m.0, neat(m.1))).collect::<Vec<_>>().join(", ")));
+            }
+            said.push(s.still.map_or("still moving at the end".into(), |t| format!("still from {} s", neat(t))));
+            if s.over > 0.09 {
+                told.notes.push(format!("{} is stretched by {:.0}% at the end: what hangs on it is too heavy, or its ends move too far apart. Make it longer or the load lighter", n.name, s.over * 100.0));
+            }
+            told.lines.push(format!("  {}  {}", n.name, said.join("; ")));
+            for id in &n.ids {
+                let mut put = |what: &'static str, other: Option<String>, at: f64, speed: f64| told.events.push(Event { id: id.clone(), what, other, at, speed });
+                if let Some(t) = n.net.free.or(loose.then_some(0.0)) {
+                    put("starts", None, t, 0.0);
+                }
+                for (t, k, v) in &s.met {
+                    if let Some(o) = self.items.get(*k) {
+                        o.ask.ids.iter().filter(|x| !n.ids.contains(x)).for_each(|x| put("meets", Some(x.clone()), *t, *v));
+                    }
+                }
+                if let Some(m) = s.met.first() {
+                    put("lands", None, m.0, m.2);
+                }
+                if let Some(t) = s.still {
+                    put("ends", None, t, 0.0);
+                }
+            }
+        }
+        if !self.strands.is_empty() {
+            told.events.sort_by(|a, b| a.at.total_cmp(&b.at));
+        }
+    }
+}
+
 fn degrees(q: Q) -> f64 {
-    let a = 2.0 * q[2].atan2(q[3]).to_degrees();
+    let a = 2.0 * exact::atan2(q[2], q[3]).to_degrees();
     a - 360.0 * (a / 360.0).round()
 }
 
 pub fn euler(q: Q) -> [f64; 3] {
     let (x, y, z) = (rot(q, [1.0, 0.0, 0.0]), rot(q, [0.0, 1.0, 0.0]), rot(q, [0.0, 0.0, 1.0]));
     let up = (-z[1]).clamp(-1.0, 1.0);
-    let a = up.asin();
-    let (b, c) = if up.abs() < 0.99999 { (z[0].atan2(z[2]), x[1].atan2(y[1])) } else { ((-x[2]).atan2(x[0]), 0.0) };
+    let a = exact::asin(up);
+    let (b, c) = if up.abs() < 0.99999 { (exact::atan2(z[0], z[2]), exact::atan2(x[1], y[1])) } else { (exact::atan2(-x[2], x[0]), 0.0) };
     [a.to_degrees(), b.to_degrees(), c.to_degrees()]
 }
 
@@ -1078,17 +1741,17 @@ fn frames(p: &Path, c: Point, local: Affine, o: Point, unit: f64, long: f64) -> 
     let inv = local.inverse();
     let flip = if local.determinant() < 0.0 { -1.0 } else { 1.0 };
     let mut last = 0.0;
-    let lean = { let c = local.as_coeffs(); c[1].atan2(c[0]) };
+    let lean = { let c = local.as_coeffs(); exact::atan2(c[1], c[0]) };
     let mut slant = 0.0;
     let all: Vec<[f64; 5]> = p.steps.iter().enumerate().map(|(k, (at, q))| {
         let g = p.give.get(k).copied().unwrap_or(WHOLE);
         if let Some(w) = p.give.get(k).filter(|g| g.tall != 1.0).or(p.give.get(k + 1).filter(|g| g.tall != 1.0)) {
             let w = if w.way[1] < 0.0 { mul(w.way, -1.0) } else { w.way };
-            slant = (-w[1]).atan2(w[0]);
+            slant = exact::atan2(-w[1], w[0]);
         }
         let at = add(*at, g.off);
         let press = if g.tall == 1.0 { Affine::IDENTITY } else { Affine::rotate(slant) * Affine::scale_non_uniform(g.tall, 1.0 / g.tall) * Affine::rotate(-slant) };
-        let raw = -2.0 * q[2].atan2(q[3]);
+        let raw = -2.0 * exact::atan2(q[2], q[3]);
         let turn = last + { let d = raw - last; d - std::f64::consts::TAU * (d / std::f64::consts::TAU).round() };
         last = turn;
         let d = Affine::translate((at[0] * unit, -at[1] * unit)) * press * Affine::rotate(turn) * Affine::translate(-c.to_vec2());
@@ -1159,7 +1822,7 @@ fn vector_fit(view: Rect, into: Rect) -> Affine {
     crate::vector::fit(view, into)
 }
 
-pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Option<String>, size: (f64, f64), long: f64) -> Result<Told, String> {
+pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Option<String>, size: (f64, f64), long: f64, own: &[Preset]) -> Result<Told, String> {
     if !wishes.iter().any(|w| w.ask.moves()) {
         return Ok(Told::default());
     }
@@ -1171,7 +1834,7 @@ pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Optio
     if !["all", "", "floor", "off"].contains(&edges) {
         return Err(format!("solid=\"{edges}\" on a <scene> is which edges of the picture stop things: all (floor and sides, the usual), floor or off"));
     }
-    let mut stage = Stage { items: vec![], planes: vec![], gravity, flat: true, placed: false, long, unit };
+    let mut stage = Stage { items: vec![], planes: vec![], under: vec![], gravity, flat: true, placed: false, long, unit, strands: vec![], rules: vec![], apart: vec![], walks: vec![], dips: vec![] };
     if edges != "off" {
         stage.planes.push((Plane { n: [0.0, 1.0, 0.0], d: -h / unit, only: None }, "the bottom edge".into()));
         if edges != "floor" {
@@ -1180,7 +1843,19 @@ pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Optio
         }
     }
     let mut targets: Vec<Option<Target>> = vec![];
+    let mut lines: Vec<(usize, usize, Ask)> = vec![];
     for Wish { node, group, mut ask } in wishes {
+        if let Some(spec) = &ask.kind {
+            let (kind, rules) = kinds::read(spec, own).map_err(|m| format!("{} {m}", ask.name()))?;
+            if let Some(form) = rules.iter().find(|l| l.word == "points") {
+                match (&nodes[node].kind, group) {
+                    (Kind::Drawing(_), Some(g)) if form.args.first().is_some_and(|a| a == "line") && kind != "chain" => lines.push((node, g, ask)),
+                    (Kind::Drawing(_), _) if form.args.first().is_some_and(|a| a == "line") && kind != "chain" => return Err(format!("{}: moves=\"{kind}\" goes on the <path> or <line> itself, not on the <svg>", ask.name())),
+                    _ => return Err(format!("{}: moves=\"{kind}\" is for {}", ask.name(), if kind == "rope" { "a <path> or <line> in an <svg>, or shape=\"rope\" in a <world>" } else { "a mesh in a <world>" })),
+                }
+                continue;
+            }
+        }
         let n = &nodes[node];
         let mut shapes: Vec<(Vec<Part>, Target, String, f64)> = vec![];
         let mut local = Affine::IDENTITY;
@@ -1316,7 +1991,7 @@ pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Optio
                     body.drive = Some((0..steps).map(|s| {
                         let (m, o) = stood(nodes, node, group, s as f64 / RATE);
                         let c = m.as_coeffs();
-                        let turn = (-c[1].atan2(c[0]) * 1e6).round() / 1e6;
+                        let turn = (-exact::atan2(c[1], c[0]) * 1e6).round() / 1e6;
                         ([even(c[4] / unit), even(-c[5] / unit), 0.0], about([0.0, 0.0, 1.0], turn), o > 0.05)
                     }).collect());
                 }
@@ -1326,7 +2001,37 @@ pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Optio
             targets.push(moves.then_some(target));
         }
     }
+    let mut drawn: Vec<(usize, usize, Affine)> = vec![];
+    for (node, g, ask) in lines {
+        let n = &nodes[node];
+        let Kind::Drawing(d) = &n.kind else { continue };
+        let Some((k, p)) = d.pieces.iter().enumerate().find(|(_, p)| p.groups.contains(&g)) else { continue };
+        let m = p.groups.iter().fold(vector_fit(d.view, n.rect), |m, k| m * d.groups[*k].place);
+        let stops: Vec<V> = dots(&p.path, m).into_iter().next().unwrap_or_default().iter().map(|q| [q[0] / unit, -q[1] / unit, 0.0]).collect();
+        let far: f64 = stops.windows(2).map(|p| len(sub(p[1], p[0]))).sum();
+        if stops.len() < 2 || far < 1e-3 {
+            return Err(format!("{}: a rope needs a path with a length, like <path d=\"M100 100 L100 500\"/>", ask.name()));
+        }
+        let thick = (p.width * m.determinant().abs().sqrt() / 2.0 / unit).max(0.002);
+        let count = ((far / (thick * 1.6).max(far / 50.0)).round() as usize).clamp(6, 60) + 1;
+        let at = kinds::strung(&stops, count);
+        let bodies: Vec<Body> = stage.items.iter().map(|i| i.body.clone()).collect();
+        let find = |id: &str| stage.items.iter().position(|i| i.ask.ids.first().is_some_and(|x| x == id)).or_else(|| stage.items.iter().position(|i| i.ask.ids.iter().any(|x| x == id)));
+        let site = kinds::Site { flat: true, unit, find: &find, bodies: &bodies, long };
+        let name = ask.name();
+        let (_, rules) = kinds::read(ask.kind.as_deref().unwrap_or("rope"), own)?;
+        let (net, _) = kinds::net(&rules, kinds::Form::Line { at, thick, long: far }, &name, ask.mass, ask.falls.map(|f| f.unwrap_or(0.0)), &site)?;
+        drawn.push((node, k, m.inverse() * Affine::scale_non_uniform(unit, -unit)));
+        stage.strands.push(Strand { net, name, ids: ask.ids.clone() });
+    }
+    stage.tie(own)?;
     let (paths, mut told) = stage.solve();
+    crate::cues::flat(&mut told.knocks, w / unit);
+    for ((node, k, back), spun) in drawn.into_iter().zip(&told.nets) {
+        if let Kind::Drawing(d) = &mut nodes[node].kind {
+            d.pieces[k].live = Some(Box::new(crate::vector::Alive::Net { spun: spun.clone(), back }));
+        }
+    }
     for (path, target) in paths.iter().zip(&targets) {
         let (Some(p), Some(t)) = (path, target) else { continue };
         let c = Point::new(p.com[0] * unit, -p.com[1] * unit);

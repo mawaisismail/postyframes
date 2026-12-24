@@ -43,7 +43,6 @@ pub enum Look {
 }
 
 thread_local! {
-    static SLOPES: std::cell::RefCell<Vec<i8>> = const { std::cell::RefCell::new(vec![]) };
     static CANVAS: std::cell::RefCell<Option<Canvas>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -104,41 +103,49 @@ pub fn yuv(px: &[u8], w: usize, h: usize) -> Vec<u8> {
 }
 
 fn yuv_into(px: &[u8], w: usize, h: usize, out: &mut Vec<u8>) {
-    SLOPES.with_borrow_mut(|off| {
-        crate::even::slopes(px, w, off);
-        planes(px, off, w, h, out);
-    });
+    crate::even::slopes(px, w, |off| planes(px, off, w, h, out));
 }
 
-fn planes(px: &[u8], off: &[i8], w: usize, h: usize, out: &mut Vec<u8>) {
+fn planes(px: &[u8], off: &crate::even::Slopes, w: usize, h: usize, out: &mut Vec<u8>) {
     use crate::even::STEPS;
     out.clear();
     out.resize(w * h * 3 / 2, 0);
     let (luma, chroma) = out.split_at_mut(w * h);
-    for (n, ((line, row), off)) in luma.chunks_exact_mut(w).zip(px.chunks_exact(w * 4)).zip(off.chunks_exact(w * 4)).enumerate() {
+    for (n, (line, row)) in luma.chunks_exact_mut(w).zip(px.chunks_exact(w * 4)).enumerate() {
+        let plain = |p: &[u8; 4]| 11966 * p[0] as i32 + 40254 * p[1] as i32 + 4064 * p[2] as i32 + (16 << 16);
+        let Some(off) = off.row(n) else {
+            line.iter_mut().zip(row.as_chunks::<4>().0).for_each(|(y, p)| *y = ((plain(p) + 32768) >> 16) as u8);
+            continue;
+        };
         let step = STEPS[n & 1];
         for (x, ((y, p), d)) in line.iter_mut().zip(row.as_chunks::<4>().0).zip(off.as_chunks::<4>().0).enumerate() {
-            let sum = 11966 * p[0] as i32 + 40254 * p[1] as i32 + 4064 * p[2] as i32 + (16 << 16);
-            *y = if *d == [0; 4] {
-                (sum + 32768) >> 16
-            } else {
-                (sum + ((11966 * d[0] as i32 + 40254 * d[1] as i32 + 4064 * d[2] as i32) >> 8) + step[x & 1] * 256) >> 16
-            } as u8;
+            let more = ((11966 * d[0] as i32 + 40254 * d[1] as i32 + 4064 * d[2] as i32) >> 8) + step[x & 1] * 256;
+            *y = ((plain(p) + if *d == [0; 4] { 32768 } else { more }) >> 16) as u8;
         }
     }
     let (u, v) = chroma.split_at_mut(w * h / 4);
-    for (n, (((pair, off), u), v)) in px.chunks_exact(w * 8).zip(off.chunks_exact(w * 8)).zip(u.chunks_exact_mut(w / 2)).zip(v.chunks_exact_mut(w / 2)).enumerate() {
+    let mut none: Vec<i8> = vec![];
+    for (n, ((pair, u), v)) in px.chunks_exact(w * 8).zip(u.chunks_exact_mut(w / 2)).zip(v.chunks_exact_mut(w / 2)).enumerate() {
+        let (a, b) = pair.split_at(w * 4);
+        let (a, b) = (a.as_chunks::<8>().0, b.as_chunks::<8>().0);
+        let (c, d) = (off.row(n * 2), off.row(n * 2 + 1));
+        if c.is_none() && d.is_none() {
+            for (((a, b), u), v) in a.iter().zip(b).zip(u).zip(v) {
+                let s = |k: usize| a[k] as i32 + a[k + 4] as i32 + b[k] as i32 + b[k + 4] as i32;
+                let (r, g, b) = (s(0), s(1), s(2));
+                *u = ((-6596 * r - 22189 * g + 28785 * b + (128 << 18) + 131072) >> 18) as u8;
+                *v = ((28785 * r - 26145 * g - 2640 * b + (128 << 18) + 131072) >> 18) as u8;
+            }
+            continue;
+        }
+        none.resize(w * 4, 0);
+        let [c, d] = [c, d].map(|x| x.unwrap_or(&none).as_chunks::<8>().0);
         let step = STEPS[n & 1];
-        let ((a, b), (c, d)) = (pair.split_at(w * 4), off.split_at(w * 4));
-        let (a, b, c, d) = (a.as_chunks::<8>().0, b.as_chunks::<8>().0, c.as_chunks::<8>().0, d.as_chunks::<8>().0);
         for (x, ((((a, b), (c, d)), u), v)) in a.iter().zip(b).zip(c.iter().zip(d)).zip(u).zip(v).enumerate() {
             let s = |k: usize| a[k] as i32 + a[k + 4] as i32 + b[k] as i32 + b[k + 4] as i32;
-            let (mut r, mut g, mut l, mut half) = (s(0) * 256, s(1) * 256, s(2) * 256, 128);
-            if *c != [0; 8] || *d != [0; 8] {
-                let s = |k: usize| c[k] as i32 + c[k + 4] as i32 + d[k] as i32 + d[k + 4] as i32;
-                (r, g, l, half) = (r + s(0), g + s(1), l + s(2), step[x & 1]);
-            }
-            let mix = |a: i64, b: i64, c: i64| ((a * r as i64 + b * g as i64 + c * l as i64 + (128 << 26) + ((half as i64) << 18)) >> 26) as u8;
+            let m = |k: usize| c[k] as i32 + c[k + 4] as i32 + d[k] as i32 + d[k + 4] as i32;
+            let half = if u64::from_ne_bytes(c.map(|v| v as u8)) | u64::from_ne_bytes(d.map(|v| v as u8)) == 0 { 128 } else { step[x & 1] };
+            let mix = |i: i32, j: i32, k: i32| ((i * s(0) + j * s(1) + k * s(2) + (128 << 18) + ((i * m(0) + j * m(1) + k * m(2) + (half << 18)) >> 8)) >> 18) as u8;
             *u = mix(-6596, -22189, 28785);
             *v = mix(28785, -26145, -2640);
         }
@@ -167,9 +174,12 @@ pub fn over_grey(mut px: Vec<u8>) -> Vec<u8> {
 }
 
 pub const LOOKS: usize = 12;
+pub const MIDS: usize = 4;
 
 pub fn moments(film: &Film) -> Vec<f64> {
-    (0..LOOKS).map(|i| if i == 0 { 0.0 } else { film.dur * (i as f64 + 0.4) / LOOKS as f64 }).collect()
+    let mut all: Vec<f64> = (0..LOOKS).map(|i| if i == 0 { 0.0 } else { film.dur * (i as f64 + 0.4) / LOOKS as f64 }).collect();
+    crate::midway::into(&mut all, &crate::midway::all(film, MIDS));
+    all
 }
 
 pub fn columns(film: &Film, n: usize) -> usize {
@@ -759,7 +769,22 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     }
     let target = mp4.as_deref().unwrap_or(&fresh);
     let video: &[&str] = if set.small { &["-c:v", "libx264", "-preset", "slow", "-crf", "24", "-pix_fmt", "yuv420p", "-video_track_timescale", "90000"] } else { &["-c:v", "copy"] };
-    let ok = ffmpeg(&join).args(video).args(["-c:a", if kind == "webm" { "libopus" } else { "copy" }]).args(if kind == "webm" { &["-b:a", "160k"][..] } else { &["-movflags", "+faststart"][..] }).arg(target).status().map_err(|e| e.to_string())?.success();
+    let mut ok = false;
+    let mut down = 0.0;
+    for _ in 0..4 {
+        let lower = format!("volume={down:.2}dB");
+        let mut run = ffmpeg(&join);
+        run.args(video).args(["-c:a", if kind == "webm" { "libopus" } else { "copy" }]).args(if kind == "webm" { &["-b:a", "160k"][..] } else { &["-movflags", "+faststart"][..] });
+        if down < 0.0 {
+            run.args(["-af", &lower]);
+        }
+        ok = run.arg(target).status().map_err(|e| e.to_string())?.success();
+        let peak = if ok && kind == "webm" && sound_name.is_some() { crate::sound::written(target)?.1 } else { f64::NEG_INFINITY };
+        if peak <= crate::sound::TOP - 0.1 {
+            break;
+        }
+        down -= peak - crate::sound::TOP + 0.3;
+    }
     let _ = fs::remove_file(&list);
     if !ok {
         return Err(failed("is the disk full?".into()));

@@ -208,7 +208,7 @@ impl Ask<'_> {
         let all: Vec<(f64, Option<Rect>)> = self.frames(a, b).into_par_iter().map(|t| (t, self.screen(t))).collect();
         let mut list = &all[..];
         if self.at.is_none() && self.from.is_none() {
-            let settled = track::life(self.film, self.who).goes.first().map_or(0.0, |g| if g.from < 0.05 || track::arrives(self.film, self.who).is_none_or(|t| t + 0.1 >= g.from) { g.land } else { 0.0 });
+            let settled = track::life(self.film, self.who).goes.first().filter(|g| g.land < self.film.scenes[self.scene].dur * 0.6).map_or(0.0, |g| if g.from < 0.05 || track::arrives(self.film, self.who).is_none_or(|t| t + 0.1 >= g.from) { g.land } else { 0.0 });
             a = self.base() + settled.max(track::arrives(self.film, self.who).unwrap_or(0.0));
             list = &all[all.iter().position(|x| x.0 >= a - 1e-6).unwrap_or(all.len() - 1)..];
         }

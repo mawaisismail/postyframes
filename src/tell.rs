@@ -166,17 +166,40 @@ fn stage(film: &Film, props: &Stage, said: &Said, step: f64) -> String {
         format!("{y}{x}, {:.0}×{:.0}% of the picture", r.width() / w * 100.0, r.height() / h * 100.0)
     };
     let mut out = String::new();
-    let mut named = 0;
+    let mut all: Vec<(usize, bool, String, Vec<(f64, Rect, Rect)>)> = vec![];
     for ((scene, n, i), seen) in props {
         let Kind::Clip(crate::clip::Clip { spots: Some(s), .. }) = &film.scenes[*scene].nodes[*n].kind else { continue };
         let (name, id) = &s.names[*i];
-        if !id {
+        if !id && name.starts_with('#') {
             continue;
         }
-        named += 1;
-        if named > 24 {
-            continue;
+        match all.iter_mut().find(|a| !id && !a.1 && a.0 == *scene && a.2 == *name) {
+            Some(a) => for x in seen {
+                match a.3.iter_mut().find(|y| y.0 == x.0) {
+                    Some(y) => (y.1, y.2) = (y.1.union(x.1), if x.2.area() <= 0.0 { y.2 } else if y.2.area() <= 0.0 { x.2 } else { y.2.union(x.2) }),
+                    None => a.3.push(*x),
+                }
+            },
+            None => all.push((*scene, *id, name.clone(), seen.clone())),
         }
+    }
+    let travels = if all.is_empty() { vec![] } else { travel(film) };
+    let moves = |scene: usize, name: &str| {
+        let s = &film.scenes[scene];
+        let mut out: Vec<(&str, f64, f64)> = vec![];
+        for e in travels.iter().filter(|e| e.who == name && e.to > e.from && e.from >= s.start - 1e-6 && e.from < s.start + s.dur) {
+            match out.iter_mut().find(|o| o.0 == e.what && o.1 <= e.to && e.from <= o.2) {
+                Some(o) => (o.1, o.2) = (o.1.min(e.from), o.2.max(e.to)),
+                None => out.push((&e.what, e.from, e.to)),
+            }
+        }
+        out.iter().take(4).map(|o| format!("{} {:.1}–{:.1} s", o.0, o.1, o.2)).collect::<Vec<_>>()
+    };
+    all.retain(|a| a.1 || !moves(a.0, &a.2).is_empty());
+    let (total, named) = (all.len(), all.iter().filter(|a| a.1).count());
+    all.sort_by_key(|a| !a.1);
+    for (scene, _, name, seen) in all.iter_mut().take(24) {
+        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
         let state = |x: &(f64, Rect, Rect)| {
             let share = share(x.1, x.2, w, h);
             if share > 0.95 { 0u8 } else if share > 0.02 { 1 } else { 2 }
@@ -220,20 +243,41 @@ fn stage(film: &Film, props: &Stage, said: &Said, step: f64) -> String {
             }
         }
         said_of.extend(hits.iter().filter(|e| e.2 - e.1 > 0.15).map(|e| format!("BEHIND THE WORDS {} {:.1}–{:.1} s", e.0, e.1, e.2)));
+        said_of.extend(moves(*scene, name));
         out += &format!("  {name}  {}\n", said_of.join("; "));
     }
-    match (props.is_empty(), named) {
+    if total > 24 {
+        out += &format!("  and {} more\n", total - 24);
+    }
+    match (props.is_empty(), total) {
         (true, _) => String::new(),
         (_, 0) => "\n3D: give the objects the brief names an id, like <group id=\"lamp\">, and this tells where each one is in the picture, when an edge cuts it and which words it touches.\n".into(),
-        _ => format!("\n3D objects in the picture:\n{out}"),
+        _ => format!("\n3D objects in the picture:\n{out}{}", if named == 0 { "Give the ones the brief names an id, like id=\"lamp\": then marks, shots and the check know them too.\n" } else { "" }),
     }
 }
 
 pub fn tell(film: &Film) -> String {
-    told(film, (2.0 / film.fps as f64).max(1.0 / 20.0)).0
+    told(film, (2.0 / film.fps as f64).max(1.0 / 20.0), true).0
 }
 
 fn solid(film: &Film) -> Vec<Event> {
+    let mut packed: Vec<(Event, usize)> = vec![];
+    let slack = 2.5 / film.fps as f64;
+    for e in travel(film) {
+        match packed.iter_mut().find(|(p, _)| p.what == e.what && (p.weight > 0.0 && e.weight > 0.0 || p.who == e.who) && (p.from - e.from).abs() < slack && (p.rest - e.rest).abs() < slack) {
+            Some((p, n)) => *n += usize::from(p.who != e.who),
+            None => packed.push((e, 0)),
+        }
+    }
+    packed.into_iter().map(|(mut e, n)| {
+        if n > 0 {
+            e.who = format!("{} and {n} more with no id", e.who);
+        }
+        e
+    }).collect()
+}
+
+fn travel(film: &Film) -> Vec<Event> {
     let mut out = vec![];
     for scene in &film.scenes {
         for n in &scene.nodes {
@@ -279,24 +323,11 @@ fn solid(film: &Film) -> Vec<Event> {
             }
         }
     }
-    let mut packed: Vec<(Event, usize)> = vec![];
-    let slack = 2.5 / film.fps as f64;
-    for e in out {
-        match packed.iter_mut().find(|(p, _)| p.what == e.what && (p.weight > 0.0 && e.weight > 0.0 || p.who == e.who) && (p.from - e.from).abs() < slack && (p.rest - e.rest).abs() < slack) {
-            Some((p, n)) => *n += usize::from(p.who != e.who),
-            None => packed.push((e, 0)),
-        }
-    }
-    packed.into_iter().map(|(mut e, n)| {
-        if n > 0 {
-            e.who = format!("{} and {n} more with no id", e.who);
-        }
-        e
-    }).collect()
+    out
 }
 
 pub fn events(film: &Film) -> Vec<Event> {
-    let mut out = told(film, 1.0 / film.fps as f64).1;
+    let mut out = told(film, 1.0 / film.fps as f64, false).1;
     out.extend(solid(film));
     out.sort_by(|a, b| a.from.total_cmp(&b.from));
     out
@@ -433,7 +464,7 @@ fn creeps(film: &Film, &(scene, node, _): &Key, who: &str, seen: &[Seen], runs: 
     }).collect()
 }
 
-fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
+fn told(film: &Film, step: f64, words: bool) -> (String, Vec<Event>) {
     let side = (film.w as f64).min(film.h as f64);
     let count = (film.dur / step).ceil() as usize;
     let mut all: BTreeMap<(usize, usize, i64), (String, Vec<Seen>)> = BTreeMap::new();
@@ -694,6 +725,9 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
     }
     if enters >= 3 && (fades + cuts) * 2 > enters {
         out += "More than half of the entrances are fades or cuts. Give the main things a movement: motion=\"fall\", \"stamp\", \"settle\", \"gather\", or animation: rise, pop, from-left.\n";
+    }
+    if !words {
+        return (String::new(), events);
     }
     (out + &crate::bounce::tell(film) + &stage(film, &props, &said, step) + &crate::lens::tell(film) + &crate::physics::tell(film), events)
 }

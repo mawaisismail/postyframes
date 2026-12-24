@@ -45,6 +45,8 @@ pub struct Story<'a> {
     pub tracks: Vec<Track>,
     pub tree: Tree,
     pub step: f64,
+    pub pause: f64,
+    pub bodies: Vec<Vec<(crate::doubt::Body, Rect)>>,
 }
 
 pub struct Change {
@@ -68,10 +70,7 @@ pub fn meet(a: Rect, b: Rect) -> f64 {
     area(Rect::new(a.x0.max(b.x0), a.y0.max(b.y0), a.x1.min(b.x1), a.y1.min(b.y1)))
 }
 
-pub fn hex(c: crate::style::Color) -> String {
-    let v = |i: usize| (c.components[i] * 255.0).round().clamp(0.0, 255.0) as u8;
-    format!("#{:02x}{:02x}{:02x}", v(0), v(1), v(2))
-}
+pub use crate::style::hex;
 
 fn paint(fills: &[Fill]) -> Vec<String> {
     match fills.first() {
@@ -121,11 +120,11 @@ struct Seen {
     tint: Option<String>,
 }
 
-fn at(film: &Film, t: f64) -> Vec<Seen> {
+fn at(film: &Film, facts: Vec<draw::Fact>, t: f64) -> Vec<Seen> {
     let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let mut out: Vec<Seen> = vec![];
     let seen = |r: Rect, o: f64| o > 0.05 && area(r) > 1.0 && meet(r, frame) > area(r) * 0.01;
-    for (k, f) in draw::shot(film, t).facts.into_iter().enumerate() {
+    for (k, f) in facts.into_iter().enumerate() {
         let n = &film.scenes[f.scene].nodes[f.node];
         let base = |key: String, r: Rect, o: f64| Seen { key, node: f.node, scene: f.scene, r, o, turn: f.turn, size: 0.0, look: 0, order: k as f64, tint: None };
         if let Kind::Text(x) = &n.kind {
@@ -178,7 +177,13 @@ impl<'a> Story<'a> {
         let tree = tree::read(src);
         let n = (film.dur / step).round().max(1.0) as usize;
         draw::TELL.store(true, Ordering::Relaxed);
-        let frames: Vec<Vec<Seen>> = (0..n).into_par_iter().map(|k| at(film, k as f64 * step + 1e-9)).collect();
+        let every = (0.2 / step).round().max(1.0) as usize;
+        let (frames, bodies): (Vec<Vec<Seen>>, Vec<Option<_>>) = (0..n).into_par_iter().map(|k| {
+            let t = k as f64 * step + 1e-9;
+            let facts = draw::shot(film, t).facts;
+            let bodies = k.is_multiple_of(every).then(|| crate::doubt::bodies(film, &facts));
+            (at(film, facts, t), bodies)
+        }).unzip();
         draw::TELL.store(false, Ordering::Relaxed);
         let mut tracks: Vec<Track> = vec![];
         let mut index: HashMap<(usize, usize, String), usize> = HashMap::new();
@@ -204,7 +209,7 @@ impl<'a> Story<'a> {
                 t.spots.push(Spot { f, r: s.r, o: s.o, turn: s.turn, size: s.size, look: s.look, order: s.order });
             }
         }
-        Story { film, tracks, tree, step }
+        Story { film, tracks, tree, step, pause: every as f64 * step, bodies: bodies.into_iter().flatten().collect() }
     }
 
     pub fn time(&self, f: usize) -> f64 {
@@ -607,6 +612,7 @@ pub fn whole(a: &Story, b: &Story) -> Vec<String> {
 pub fn sound(c: &crate::sound::Cue) -> String {
     match &c.source {
         crate::sound::Source::File(p, _) => p.file_name().map_or("sound".into(), |n| n.to_string_lossy().to_string()),
+        crate::sound::Source::Made(r) => r.name(),
         _ => "effect".into(),
     }
 }

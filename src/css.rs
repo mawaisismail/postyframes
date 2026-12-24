@@ -164,7 +164,7 @@ pub fn parse(src: &str, first: usize, sheet: &mut Sheet) -> Result<(), (usize, S
         } else {
             let d = decls(body, body_line)?;
             for sel in split_top(head, ',') {
-                let selector = Selector::parse(&icons(&sel)).map_err(|_| (at, format!("the selector \"{sel}\" is not supported")))?;
+                let selector = Selector::parse(&icons(&sel)).map_err(|_| (at, format!("the selector \"{sel}\" is not supported{}", if sel.contains(":before") || sel.contains(":after") { ". Write what it draws as a <div> of its own" } else { "" })))?;
                 sheet.rules.push(Rule { selector, weight: if sel == "svg[data-icon]" { (0, 0, 0) } else { weight(&sel) }, decls: d.clone() });
             }
         }

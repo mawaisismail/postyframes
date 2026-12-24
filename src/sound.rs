@@ -18,6 +18,7 @@ pub const EFFECTS: [&str; 7] = ["pop", "tick", "click", "whoosh", "swell", "hit"
 pub enum Source {
     File(PathBuf, u64),
     Effect(String),
+    Made(Box<crate::matter::Recipe>),
 }
 
 #[derive(Clone, Debug)]
@@ -30,9 +31,54 @@ pub struct Cue {
     pub fade: (f64, f64),
     pub speech: bool,
     pub repeat: bool,
+    pub from: Written,
     pub round: Option<f64>,
     pub cuts: Vec<[f64; 3]>,
     pub under: Option<f64>,
+}
+
+#[derive(Clone)]
+pub struct Written {
+    pub before: String,
+    pub text: String,
+    pub gain: f64,
+}
+
+impl Default for Written {
+    fn default() -> Written {
+        Written { before: String::new(), text: String::new(), gain: 1.0 }
+    }
+}
+
+impl std::fmt::Debug for Written {
+    fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result {
+        Ok(())
+    }
+}
+
+impl Written {
+    pub fn with(&self, all: &[(&str, &str)]) -> String {
+        let mut t = self.text.clone();
+        for (name, value) in all {
+            let key = format!("{name}=\"");
+            let at = t.match_indices(&key).map(|m| m.0).find(|i| *i == 0 || t[..*i].ends_with(' '));
+            if let Some((i, end)) = at.and_then(|i| Some((i, i + key.len() + t[i + key.len()..].find('"')? + 1))) {
+                if !value.is_empty() {
+                    t.replace_range(i..end, &format!("{key}{value}\""));
+                    continue;
+                }
+                t.replace_range(i..end, "");
+                t = t.trim_end().replace("  ", " ").replace(" />", "/>").replace(" >", ">");
+            }
+            if value.is_empty() {
+                continue;
+            }
+            let new = format!("{key}{value}\"");
+            let end = if t.ends_with("/>") { t.len() - 2 } else if t.ends_with('>') { t.len() - 1 } else { t.len() };
+            t.insert_str(end, &if end == 0 { new } else { format!(" {new}") });
+        }
+        format!("{}{t}", self.before)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -181,11 +227,19 @@ pub fn seconds(path: &Path) -> Option<f64> {
     measure(path).ok()
 }
 
+pub fn no_probe() -> &'static str {
+    if Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok() {
+        "ffprobe was not found on this machine, only ffmpeg. It is the part that reads how long a file is. Install the whole ffmpeg, ffprobe comes with it"
+    } else {
+        "ffmpeg was not found on this machine. Install ffmpeg (ffprobe comes with it)"
+    }
+}
+
 pub fn measure(path: &Path) -> Result<f64, String> {
     if !path.exists() {
         return Err(format!("there is no file {}", path.display()));
     }
-    let out = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", MEDIA, "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(path).output().map_err(|_| "ffprobe was not found. It comes with ffmpeg")?;
+    let out = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", MEDIA, "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(path).output().map_err(|_| no_probe())?;
     String::from_utf8_lossy(&out.stdout).trim().parse().map_err(|_| format!("{} is not a sound file", path.display()))
 }
 
@@ -321,6 +375,11 @@ impl Drop for Stream {
 }
 
 
+pub fn some(path: &Path, most: f64) -> Result<Vec<[f32; 2]>, String> {
+    let got = Stream::open(path, 0.0, true)?.next((RATE * most) as usize);
+    if got.is_empty() { Err(format!("{} has no sound that can be read", path.display())) } else { Ok(got) }
+}
+
 pub struct Reel {
     path: PathBuf,
     one: bool,
@@ -376,7 +435,8 @@ impl Flat {
         for s in data {
             if let Some(l) = self.last {
                 for side in 0..2 {
-                    let same = l[side].abs() > 0.97 && (l[side] - s[side]).abs() < 1e-4;
+                    let one = l[0] == l[1] && (l[0].abs() - 0.7071).abs() < 0.003;
+                    let same = (l[side].abs() > 0.97 || one) && (l[side] - s[side]).abs() < 1e-4;
                     self.run[side] = if same { self.run[side] + 1 } else { 1 };
                     self.lost += match self.run[side] {
                         4 => 4,
@@ -462,6 +522,79 @@ impl Data {
     }
 }
 
+pub fn both(v: &str, volume: Option<&str>) -> (String, Option<String>) {
+    let Some(g) = volume else { return (v.into(), None) };
+    match g.trim().parse::<f64>() {
+        Ok(g) if (0.0..=4.0).contains(&g) => {
+            let own = v.trim().rsplit_once(char::is_whitespace).filter(|x| x.1.parse::<f64>().is_ok());
+            match own {
+                Some((words, n)) if n.parse() != Ok(g) => (v.into(), Some(format!("sound=\"{v}\" says {n} and volume=\"{g}\" says something else; {n} is used. Write: sound=\"{words}\" volume=\"{g}\""))),
+                Some(_) => (v.into(), None),
+                None => (format!("{} {g}", v.trim()), None),
+            }
+        }
+        _ => (v.into(), Some(format!("volume=\"{g}\" is not a number from 0 to 4, so 0.5 is used. Write: sound=\"{}\" volume=\"0.5\"", v.trim()))),
+    }
+}
+
+pub fn asked(v: &str) -> (String, f64) {
+    let v = v.trim();
+    let first = v.split_whitespace().next().unwrap_or("");
+    if EFFECTS.contains(&first) || !v.contains(char::is_whitespace) {
+        let rest = v[first.len()..].trim();
+        if rest.is_empty() || rest.parse::<f64>().is_ok() || !EFFECTS.contains(&first) {
+            return (first.into(), rest.parse().unwrap_or(0.5));
+        }
+    }
+    match v.rsplit_once(char::is_whitespace) {
+        Some((words, g)) if g.parse::<f64>().is_ok_and(|g| (0.0..=4.0).contains(&g)) => (words.trim().into(), g.parse().unwrap_or(0.5)),
+        _ => (v.into(), 0.5),
+    }
+}
+
+pub fn made(r: crate::matter::Recipe, start: f64, volume: f64) -> Cue {
+    let long = if crate::matter::bed(r.act) { r.long.unwrap_or(crate::matter::usual(&r)) } else { 60.0 };
+    Cue { source: Source::Made(Box::new(r)), start, end: start + long, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], under: None, from: Written::default() }
+}
+
+pub fn tune(cues: &mut [Cue], cache: &Path) {
+    use crate::matter::Act;
+    let tonal = |c: &Cue| matches!(&c.source, Source::Made(r) if matches!(r.act, Act::Ui | Act::Chime | Act::Rise));
+    let song = cues.iter().filter(|c| !c.speech && (c.repeat || c.end - c.start > 4.0)).find_map(|c| if let Source::File(p, tag) = &c.source { Some((p.clone(), *tag, c.skip)) } else { None });
+    let key = song.filter(|_| cues.iter().any(tonal)).and_then(|(p, tag, skip)| {
+        known(
+            || {
+                let kept = cache.join(format!("key-{tag:016x}-{skip}.txt"));
+                let old = fs::read_to_string(&kept).ok().and_then(|t| Some((t.split(' ').next()?.parse().ok()?, t.ends_with("minor"))));
+                if let Some(k) = old {
+                    return Ok(k);
+                }
+                let found: (f64, bool) = crate::foley::key(&Stream::open(&p, skip, true)?.next(RATE as usize * 60));
+                let _ = fs::create_dir_all(cache).and_then(|_| fs::write(&kept, format!("{} {}", found.0, if found.1 { "minor" } else { "major" })));
+                Ok(found)
+            },
+            |k| json!([k.0, k.1]),
+            |v| Some((v[0].as_f64()?, v[1].as_bool()?)),
+        ).ok()
+    });
+    let voice = cues.iter().find_map(|c| if let Source::Made(r) = &c.source { r.voice.filter(|_| r.act == Act::Ui) } else { None });
+    let mut seen: Vec<String> = vec![];
+    for c in cues.iter_mut() {
+        let start = c.start;
+        let Source::Made(r) = &mut c.source else { continue };
+        let name = r.title();
+        let times = seen.iter().filter(|s| **s == name).count() as u64;
+        r.seed = r.made as u64 ^ hash(name.as_bytes()) ^ (times + 1).wrapping_mul(0x9e37_79b9) ^ ((start * 1000.0) as u64).wrapping_mul(0x1000_0001);
+        seen.push(name);
+        if let Some((root, minor)) = key.filter(|_| r.pitch != 1.0) {
+            (r.root, r.minor) = (root, minor || r.minor);
+        }
+        if r.act == Act::Ui {
+            r.voice = r.voice.or(voice);
+        }
+    }
+}
+
 struct Noise(u32, f64);
 
 impl Noise {
@@ -493,7 +626,9 @@ const STRUCK: [Struck; 12] = [
 ];
 
 pub fn struck(name: &str) -> bool {
-    STRUCK.iter().any(|s| Some(s.0) == name.split(' ').next())
+    let mut p = name.split_whitespace();
+    let first = p.next();
+    STRUCK.iter().any(|s| Some(s.0) == first) && p.all(|w| w.parse::<f64>().is_ok())
 }
 
 fn strike(name: &str) -> Option<Vec<[f32; 2]>> {
@@ -736,7 +871,7 @@ impl<'a> Deck<'a> {
     fn piece(&mut self, n: usize, from: usize, to: usize) -> Result<Option<Piece>, String> {
         let c = &self.cues[n];
         let (first, long) = (self.first(n), self.long(n));
-        let song = matches!(c.source, Source::File(..)) && !c.speech;
+        let song = matches!(c.source, Source::File(..)) && !c.speech || matches!(&c.source, Source::Made(r) if crate::matter::bed(r.act));
         let (a, b) = ((from as i64 - first).max(0), (to as i64 - first).min(long));
         if a >= b {
             return Ok(None);
@@ -745,6 +880,7 @@ impl<'a> Deck<'a> {
             let made = match &c.source {
                 Source::File(p, _) => Data::file(p, c.skip, if c.speech { -18.0 } else { -16.0 })?,
                 Source::Effect(e) => Data::made(effect(e)),
+                Source::Made(r) => Data::made(crate::foley::render(r)),
             };
             self.known[n] = Some((made.len, made.flat));
             self.open[n] = Some(made);
@@ -891,16 +1027,23 @@ fn fed(run: &mut Command, feed: Option<&Feed>) -> Result<std::process::Output, S
     })
 }
 
-fn loudness(format: &[&str], file: &Path, feed: Option<&Feed>) -> Result<f64, String> {
+pub const TOP: f64 = -1.0;
+
+pub fn written(file: &Path) -> Result<(f64, f64), String> {
+    loudness(&[], file, None)
+}
+
+fn loudness(format: &[&str], file: &Path, feed: Option<&Feed>) -> Result<(f64, f64), String> {
     let o = fed(Command::new("ffmpeg").arg("-hide_banner").args(format).arg("-i").arg(file).args(["-af", "loudnorm=print_format=json", "-f", "null", "-"]), feed)?;
     let text = String::from_utf8_lossy(&o.stderr).to_string();
     let part = text.rfind('{').zip(text.rfind('}')).map(|(a, b)| &text[a..=b]).ok_or("the loudness could not be measured")?;
     let v: serde_json::Value = serde_json::from_str(part).map_err(|e| e.to_string())?;
-    Ok(v["input_i"].as_str().and_then(|s| s.parse().ok()).unwrap_or(f64::NEG_INFINITY))
+    let read = |k: &str| v[k].as_str().and_then(|s| s.parse().ok()).unwrap_or(f64::NEG_INFINITY);
+    Ok((read("input_i"), read("input_tp")))
 }
 
 pub fn place(cues: &[Cue], seconds: f64, cache: &Path) -> PathBuf {
-    cache.join(format!("sound-{:016x}.m4a", hash(format!("3|{seconds}|{cues:?}").as_bytes())))
+    cache.join(format!("sound-{:016x}.m4a", hash(format!("4|{seconds}|{cues:?}").as_bytes())))
 }
 
 const HELD_ON_DISK: f64 = 600.0;
@@ -939,24 +1082,30 @@ pub fn track(cues: &[Cue], seconds: f64, cache: &Path) -> Result<PathBuf, String
 }
 
 fn level_and_write(raw: &Path, pour: Option<&Feed>, part: &Path, seconds: f64) -> Result<(), String> {
-    let mut gain = match loudness(&["-f", "f32le", "-ac", "2", "-ar", "48000"], raw, pour)? {
+    let mut gain = match loudness(&["-f", "f32le", "-ac", "2", "-ar", "48000"], raw, pour)?.0 {
         l if l.is_finite() => (-14.0 - l).clamp(-30.0, 24.0),
         _ => 0.0,
     };
-    for last in [false, true] {
-        let af = format!("volume={gain:.2}dB,aresample=192000,alimiter=limit=0.80:attack=2:release=60:level=disabled,aresample=48000,afade=t=in:d=0.01,afade=t=out:st={:.3}:d=0.05", (seconds - 0.05).max(0.0));
+    let mut limit = 0.80;
+    for turn in 0..6 {
+        let af = format!("volume={gain:.2}dB,aresample=192000,alimiter=limit={limit:.4}:attack=2:release=60:level=disabled,aresample=48000,afade=t=in:d=0.01,afade=t=out:st={:.3}:d=0.05", (seconds - 0.05).max(0.0));
         let made = fed(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "f32le", "-ac", "2", "-ar", "48000", "-i"]).arg(raw).args(["-af", &af, "-c:a", "aac", "-b:a", "192k"]).arg(part), pour)?;
         if !made.status.success() {
             return Err("the sound could not be written".into());
         }
-        if last {
+        let (loud, peak) = written(part)?;
+        let miss = -14.0 - loud;
+        let off = turn == 0 && miss.is_finite() && miss.abs() >= 0.3;
+        let over = peak > TOP - 0.1;
+        if !off && !over {
             break;
         }
-        let miss = -14.0 - loudness(&[], part, None)?;
-        if !miss.is_finite() || miss.abs() < 0.3 {
-            break;
+        if off {
+            gain += miss.clamp(-4.0, 4.0);
         }
-        gain += miss.clamp(-4.0, 4.0);
+        if over {
+            limit = (limit * 10f64.powf(-(peak - TOP + 0.3) / 20.0)).max(0.0625);
+        }
     }
     Ok(())
 }
@@ -987,7 +1136,7 @@ mod tests {
         let size = wav.len() as u32 - 8;
         wav[4..8].copy_from_slice(&size.to_le_bytes());
         fs::write(&file, wav).unwrap();
-        let cue = Cue { source: Source::File(file.clone(), 1), start: 1.5, end: 60.0, skip: 0.0, volume: 0.5, fade: (0.0, 0.0), speech: true, repeat: true, round: None, cuts: vec![], under: None };
+        let cue = Cue { source: Source::File(file.clone(), 1), start: 1.5, end: 60.0, skip: 0.0, volume: 0.5, fade: (0.0, 0.0), speech: true, repeat: true, round: None, cuts: vec![], under: None, from: Written::default() };
         let mut out = vec![];
         mix(&[cue], 61.0, |b| {
             out.extend_from_slice(b);

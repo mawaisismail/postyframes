@@ -21,7 +21,7 @@ fn tools() -> Value {
     let row = json!({"type": "integer", "description": "Only this row of data, from 1"});
     let tool = |name: &str, text: &str, props: Value, need: Value, safe: bool| json!({"name": name, "description": text, "inputSchema": {"type": "object", "properties": props, "required": need}, "annotations": {"readOnlyHint": safe, "openWorldHint": false}});
     json!([
-        tool("guide", "How to write a PostyFrames film. Read it without part before the first film: that is enough for a good flat one. For a 3D scene also 3d. The other parts only when the film needs them.", json!({"part": {"type": "string", "enum": crate::guide::names(), "description": "2: scenes, <story>, camera, movement, drawings and formulas in full. work: every question you can ask about a film. 3d: the <world>. falls: things that fall, bounce, stack, push. causes: one thing sets off the next, and <expect> promises. marks: rings, arrows and labels on words and things. sound: voice, music, effects, captions. data: many versions from a list, values from files, many languages. js: scripts, formulas that draw, JavaScript libraries. machines: rendering on several computers. Leave out for the beginning"}}), json!([]), true),
+        tool("guide", "How to write a PostyFrames film. Read it without part before the first film: that is enough for a good flat one. For a 3D scene also 3d. The other parts only when the film needs them.", json!({"part": {"type": "string", "enum": crate::guide::names(), "description": "2: scenes, <story>, camera, movement, drawings and formulas in full. work: every question you can ask about a film. 3d: the <world>. falls: things that fall, bounce, stack, push. causes: one thing sets off the next, and <expect> promises. marks: rings, arrows and labels on words and things. sound: voice, music, effects, captions. sounds: any sound said in words. data: many versions from a list, values from files, many languages. js: scripts, formulas that draw, JavaScript libraries. machines: rendering on several computers. Leave out for the beginning"}}), json!([]), true),
         tool("start", "Write a first film for each film of a written brief, beside the brief: size, colours, every word large and timed, the objects it names. Use it first when there is a brief.", json!({"brief": {"type": "string", "description": "Path of the brief, a .md or .txt file, or of a saved web page, .html. Nothing is fetched"}, "number": {"type": "integer", "description": "Only this film of a brief with several, from 1"}, "out": {"type": "string", "description": "Path of the .html to write, for one film"}}), json!(["brief"]), false),
         tool("palette", "Which of a brief's colours can carry words on which ground: contrast of every pair, in words.", json!({"colours": {"type": "array", "items": {"type": "string"}, "description": "Hex colours, like #ff6a13"}}), json!(["colours"]), true),
         tool("brand", "What a brand file holds: name, line, colours, font, feel and notes to remember. A film that names it starts on-brand.", json!({"file": {"type": "string", "description": "Path of the .brand file"}}), json!(["file"]), true),
@@ -43,6 +43,7 @@ fn tools() -> Value {
         tool("hear", "Hear a film without rendering it: what sounds when, its loudness, pitch and gap in milliseconds to what happens on screen, voice over music in dB, silence, mistakes, and the values that fix them. Also takes a finished video or sound file. With recording and out instead: write down the spoken words with their times, for captions.", json!({"film": {"type": "string", "description": "Path of a film's .html file, or of a finished video or sound file"}, "picture": {"type": "boolean", "description": "Also a picture of the sound. The text says more"}, "size": size, "recording": {"type": "string", "description": "A sound or video file with speech, to get its words"}, "out": {"type": "string", "description": "With recording: path of the .json to write"}}), json!([]), false),
         tool("voices", "The built-in voices by language, their licences and the credit a film owes. With fetch: download what they need, once, so that films can be made later without network.", json!({"fetch": {"type": "array", "items": {"type": "string"}, "description": "Languages, like fr or en. An empty list fetches all"}}), json!([]), false),
         tool("music", "Free music for a film (CC0), described in measured words: tempo, brightness, how full, where it rises, which 10 and 15 seconds to use, licence and author. With words: at most three that fit. With get: put that piece beside the film, with its licence.", json!({"words": {"type": "array", "items": {"type": "string"}, "description": "Feeling, use or instrument, like calm piano"}, "get": {"type": "string", "description": "Name of a piece"}, "out": {"type": "string", "description": "With get: path of the .mp3 to write, in the film's folder"}, "fetch": {"type": "boolean", "description": "Download the whole shelf once, for films made later without network"}}), json!([]), false),
+        tool("sounds", "Know a sound without hearing it. files: any sound or video: how loud, bright, heavy, rough it is for a person, attack, pitch, how it dies away, room, repeats; several are compared. film and at: what a good sound for that moment must be like, before you have one; with files or words, what speaks for and against each, and a change that was tried and helps (out writes it). words alone: the engine makes it (heavy wooden lid on a table, close). Nothing: all it can make.", json!({"words": {"type": "string", "description": "What is heard, like glass bottle on stone"}, "files": {"type": "array", "items": {"type": "string"}, "description": "Paths of sound or video files"}, "film": film, "all": {"type": "boolean", "description": "Every number and line, not only the main ones"}, "at": {"type": "string", "description": "With film: #lid lands, #ball meets #wall, #card stops, or a second like 2.4"}, "out": {"type": "string", "description": "Path of a .wav to write"}}), json!([]), false),
         tool("state", "Where a film stands, under 1,500 characters: scenes, what is large, what moves when, open findings, notes, and what changed but was not looked at. Call it first when you take over a film or lost your memory of it.", json!({"film": film, "size": size}), json!(["film"]), true),
         tool("doubts", "The few places in this film that numbers do not answer, each with its question, in one picture.", json!({"film": film, "size": size}), json!(["film"]), true),
         tool("back", "The versions of a film kept at each check and render. Without version it lists them. With version the film goes back to it, with element only that element does.", json!({"film": film, "version": {"type": "integer"}, "element": {"type": "string", "description": "An id like #lid, or a scene's id"}}), json!(["film"]), false),
@@ -325,6 +326,22 @@ fn call(p: &Value) -> Result<Ask, String> {
             if !s("out").is_empty() {
                 v.extend(["-o".into(), s("out")]);
             }
+            v
+        }
+        "sounds" => {
+            let mut v = vec!["sounds".into()];
+            if !s("film").is_empty() {
+                if s("at").is_empty() {
+                    return Err("give at with film: the moment, like #lid lands, or a second".into());
+                }
+                v.extend([s("film"), s("at")]);
+            }
+            v.extend(list("files"));
+            v.extend(Some(s("words")).filter(|w| !w.is_empty()));
+            if !s("out").is_empty() {
+                v.extend(["-o".into(), s("out")]);
+            }
+            v.extend((a["all"] == true).then(|| "--all".to_string()));
             v
         }
         "music" => std::iter::once("music".to_string()).chain(list("words")).collect(),

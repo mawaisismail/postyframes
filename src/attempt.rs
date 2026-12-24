@@ -902,7 +902,7 @@ pub fn apply(path: &Path, size: Size, what: &[String], back: bool) -> Result<boo
     } else {
         let src = Source::read(now.clone());
         let (film, _) = build(&now, path, size)?;
-        let base = Base { path: path.into(), size, src, film, found: Found { list: vec![], extra: 0, quiet: vec![], moments: vec![], reads: vec![], fine: true, took: 0.0, sheet: None, line: String::new(), kept: vec![], aside: None }, trace: OnceCell::new() };
+        let base = Base { path: path.into(), size, src, film, found: Found { list: vec![], extra: 0, quiet: vec![], moments: vec![], reads: vec![], covers: vec![], unread: None, fine: true, took: 0.0, sheet: None, line: String::new(), kept: vec![], aside: None }, trace: OnceCell::new() };
         let (files, _) = changed(&base, &spec)?;
         build(&files, path, size).map_err(|m| format!("not written, the film could no longer be read: {m}"))?;
         (spec, files)

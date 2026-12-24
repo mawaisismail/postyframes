@@ -972,3 +972,8 @@ fn tracks(v: &str, u: &Units) -> Result<Vec<GridTemplateComponent<String>>, Stri
     }
     Ok(out)
 }
+
+pub fn hex(c: Color) -> String {
+    let v = |i: usize| (c.components[i] * 255.0).round().clamp(0.0, 255.0) as u8;
+    format!("#{:02x}{:02x}{:02x}", v(0), v(1), v(2))
+}

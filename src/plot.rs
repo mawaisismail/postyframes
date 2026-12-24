@@ -178,7 +178,7 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
         cast.insert(0, f.clone());
         boxes.insert(0, (most, e));
     }
-    let mut out = Flat { style: String::new(), things: format!("      <g style=\"animation: float 3s ease-in-out infinite alternate\">\n      <rect id=\"floor\" x=\"-400\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#{dark}\" opacity=\"0.16\"/>\n", floor, w + 800.0, h - floor + 400.0), hero: hero.clone(), stays, plot: Plot { hero: format!("#{hero}"), ..Default::default() } };
+    let mut out = Flat { style: String::new(), things: format!("      <g style=\"animation: float 3s ease-in-out infinite alternate\">\n      <rect id=\"floor\" x=\"-400\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#{dark}\" opacity=\"0.16\"/>\n", floor, w + 800.0, h * 1.2), hero: hero.clone(), stays, plot: Plot { hero: format!("#{hero}"), ..Default::default() } };
     let spread = (long * 0.62 / beats.len() as f64).clamp(0.5, 2.0);
     let mut at: Vec<(String, String)> = vec![];
     for (i, b) in beats.iter().enumerate() {

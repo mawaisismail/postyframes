@@ -271,6 +271,7 @@ fn story(film: &Film, all: &[Tick], leaps: &[(f64, String)], most: usize) -> Vec
         turns.push(if s.enter == Enter::Cut { (s.start + step, format!("cut to scene {} ({})", i + 1, s.id)) } else { (s.start + s.over * 0.5, format!("scene {} ({}) arrives, {how}", i + 1, s.id)) });
     }
     turns.extend(cuts(film).into_iter().map(|t| (t, "the camera cuts".to_string())));
+    turns.extend(crate::midway::all(film, most / 3).into_iter().map(|m| (m.t, m.why)));
     let lines = series(all);
     let mut words: Vec<(f64, f64, String, f64)> = vec![];
     let mut moves: Vec<(f64, String, f64)> = vec![];
@@ -474,6 +475,8 @@ fn jumps(film: &Film, all: &[Tick]) -> Vec<(f64, String)> {
             }
         }
     }
+    let turned = crate::carry::morphs(film);
+    flips.retain(|f| !turned.iter().any(|(from, to, who)| f.0 > from - step * 2.0 && f.0 < to + step * 2.0 && who.iter().any(|w| w == f.1)));
     for (t, name, comes, r) in flips.iter().filter(|f| flips.iter().filter(|g| g.1 == f.1).count() <= 3) {
         out.push((*t, format!("{}{name} {} at once at {t:.2} s, inside the picture at x {:.0} y {:.0}, {:.0}×{:.0}. Let it {}, or {} scale 0", if name.starts_with('#') { "a part of " } else { "" }, if *comes { "appears" } else { "is gone" }, r.x0, r.y0, r.width(), r.height(), if *comes { "come from outside the frame" } else { "leave the frame" }, if *comes { "grow from" } else { "shrink to" })));
     }
@@ -824,7 +827,7 @@ pub fn overlay(page: &mut RgbaImage, body: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn label(x: f64, y: f64, wide: f64, size: f64, ground: &str, text: &str) -> String {
+pub fn label(x: f64, y: f64, wide: f64, size: f64, ground: &str, text: &str) -> String {
     format!("<p style=\"left: {x:.0}px; top: {y:.0}px; width: {wide:.0}px; font-size: {size:.0}px; line-height: 1.25; font-weight: 600; color: #ffffff; {ground}\">{}</p>", safe(text))
 }
 

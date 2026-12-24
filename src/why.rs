@@ -152,8 +152,17 @@ impl<'a> Case<'a> {
                 who.push(Who { id: (g.scene, g.node), piece: None, tag: None, name: base.film.scenes[g.scene].nodes[g.node].label.clone(), solid: None });
             }
         }
-        for w in &mut who {
-            if w.solid.is_none() {
+        let cover = base.found.covers.iter().find(|c| p.code == "covered" && c.text == p.text && Some(c.time) == p.time);
+        if let Some(c) = cover {
+            let name = |w: crate::over::Word| match (&base.film.scenes[w.0].nodes[w.1].kind, w.2) {
+                (Is::Drawing(d), Some(k)) => d.pieces[k].word.as_ref().map(|x| format!("\"{}\"", x.0)),
+                _ => None,
+            };
+            let made = |w: crate::over::Word, piece: Option<usize>| Who { id: (w.0, w.1), piece, tag: None, name: name(w).unwrap_or_else(|| base.film.scenes[w.0].nodes[w.1].label.clone()), solid: None };
+            who = vec![made(c.word, c.word.2), Who { tag: base.trace().of(&base.film, (c.thing.0, c.thing.1), c.thing.2), ..made(c.thing, None) }];
+        }
+        for (k, w) in who.iter_mut().enumerate() {
+            if w.solid.is_none() && !(cover.is_some() && k == 1) {
                 w.tag = base.trace().of(&base.film, w.id, w.piece);
             }
         }
@@ -294,18 +303,27 @@ impl<'a> Case<'a> {
     }
 
     fn free(&self, w: &Who, also: &[Id], gap: f64) -> Vec<(f64, f64)> {
+        self.room(w, also, gap, None)
+    }
+
+    fn room(&self, w: &Who, also: &[Id], gap: f64, thing: Option<Id>) -> Vec<(f64, f64)> {
         let (fw, fh) = (self.base.film.w as f64, self.base.film.h as f64);
         let life = self.life(w);
         let edge = self.side() * 0.05;
         let few = life.at.len().div_ceil(40).max(1);
-        let list: Vec<(Rect, Vec<Rect>)> = life.at.iter().step_by(few).map(|(k, r)| (*r, self.walls(&self.base.found.moments[*k], w, *r, also).into_iter().map(|x| x.0).collect())).collect();
+        let list: Vec<(Rect, Vec<Rect>)> = life.at.iter().step_by(few).map(|(k, r)| {
+            let m = &self.base.found.moments[*k];
+            let mut walls: Vec<Rect> = self.walls(m, w, *r, also).into_iter().map(|x| x.0).collect();
+            walls.extend(thing.and_then(|i| fact(m, i)).iter().flat_map(|f| &f.drawn).filter(|b| area(**b) < fw * fh * 0.3 && meet(**b, *r) < area(*r) * 0.95));
+            (*r, walls)
+        }).collect();
         let calm: Vec<&(Rect, Vec<Rect>)> = list.iter().collect();
         let fits = |dx: f64, dy: f64| calm.iter().all(|(r, walls)| {
             let r = *r + vello_cpu::kurbo::Vec2::new(dx, dy);
             r.x0 >= edge && r.y0 >= edge && r.x1 <= fw - edge && r.y1 <= fh - edge && walls.iter().all(|b| meet(r.inflate(gap, gap), *b) <= 0.0)
         });
         let mut out = vec![];
-        let far = |full: f64| (1..=((full * 0.24 / 6.0) as usize)).map(|k| k as f64 * 6.0);
+        let far = |full: f64| (1..=((full * if thing.is_some() { 0.45 } else { 0.24 } / 6.0) as usize)).map(|k| k as f64 * 6.0);
         for way in [-1.0, 1.0] {
             out.extend(far(fh).find(|d| fits(0.0, d * way)).map(|d| (0.0, d * way)));
             out.extend(far(fw).find(|d| fits(d * way, 0.0)).map(|d| (d * way, 0.0)));
@@ -477,6 +495,46 @@ impl<'a> Case<'a> {
         Some(format!("{h} animation {}", parts.join(", ")))
     }
 
+    fn cover(&self) -> Option<&'a crate::over::Cover> {
+        self.base.found.covers.iter().find(|c| self.p.code == "covered" && c.text == self.p.text && Some(c.time) == self.p.time)
+    }
+
+    fn movers(&self, t: usize) -> Vec<usize> {
+        let src = &self.base.src;
+        std::iter::once(t).chain(src.above(t)).take_while(|i| !matches!(src.tags[*i].name.as_str(), "svg" | "scene" | "film" | "body")).filter(|i| src.attr(*i, "at").is_some() || src.origin(*i, "animation").is_some_and(|o| !o.handed) || src.attr(*i, "transform").is_some_and(|v| v.contains('{'))).collect()
+    }
+
+    fn passing(&self, w: &Who, c: &crate::over::Cover, out: &mut Vec<Offer>) {
+        let src = &self.base.src;
+        let l = self.life(w);
+        let (from, to) = c.time;
+        let words: Vec<usize> = c.words.iter().filter_map(|x| self.base.trace().of(&self.base.film, (x.0, x.1), x.2)).collect();
+        let early = (to - l.from).max(0.0) + 0.06;
+        let late = (l.to - from).max(0.0) + 0.06;
+        let things: Vec<usize> = self.who.get(1).and_then(|b| b.tag).map_or(vec![], |t| self.movers(t));
+        let later = |i: usize, d: f64| self.start(i, d).map(|spec| Offer { spec, kind: "time" });
+        if early < 1.3 {
+            out.extend(words.iter().take(1).filter_map(|i| later(*i, early)));
+        }
+        if late < 1.3 {
+            out.extend(self.leave(w, from - 0.04).map(|spec| Offer { spec, kind: "time" }));
+            for i in &things {
+                out.extend(later(*i, late));
+            }
+        }
+        if early < 1.3 {
+            for i in &things {
+                out.extend(later(*i, -early));
+            }
+        }
+        if let Some(b) = self.who.get(1)
+            && let Some(h) = b.tag.map(|t| std::iter::once(t).chain(src.above(t)).find(|i| src.tags[*i].name == "svg").unwrap_or(t)).map(|i| src.handle(i))
+            && c.text.contains("in front of") {
+            let top = self.value(w, "z-index").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+            out.push(Offer { spec: format!("{h} z-index {}", top - 1), kind: "order" });
+        }
+    }
+
     fn leave(&self, w: &Who, t: f64) -> Option<String> {
         let i = w.tag.filter(|i| !self.base.src.within(*i, "svg"))?;
         let start = self.base.film.scenes[w.id.0].start;
@@ -585,6 +643,17 @@ impl<'a> Case<'a> {
                     let same = (0..3).map(|i| (r.top[i] - r.back[i]).abs()).fold(0.0, f64::max);
                     say("cause", if same < 0.12 { "word and ground have nearly the same colour".into() } else { format!("both are {}: contrast {:.1}, needs {}", if lum(r.top).max(lum(r.back)) < 0.25 { "dark" } else if lum(r.top).min(lum(r.back)) > 0.35 { "light" } else { "of middle brightness" }, r.ratio, r.need) });
                 }
+            }
+            ("covered", Some(w)) if self.cover().is_some() => {
+                let (from, to) = self.p.time.unwrap_or_default();
+                let l = self.life(w);
+                let r = l.at.get(l.at.len() / 2).map_or(Rect::ZERO, |x| x.1);
+                say(&w.name.chars().take(30).collect::<String>(), format!("x {:.0} y {:.0}, {:.0}×{:.0}, on screen {:.2}–{:.2} s", r.x0, r.y0, r.width(), r.height(), l.from, l.to));
+                if let Some(t) = self.who.get(1).and_then(|w| w.tag) {
+                    let times: Vec<String> = self.movers(t).into_iter().take(2).filter_map(|i| Some(format!("{} {}", src.handle(i), src.attr(i, "at").map(|v| format!("at {v}")).or_else(|| src.origin(i, "animation").filter(|o| !o.handed).map(|o| format!("animation {}", src.value(&o)))).or_else(|| src.attr(i, "transform").map(|v| format!("transform {}", v.chars().take(90).collect::<String>())))?))).collect();
+                    say("crossed by", format!("{}, {}{}{}", src.handle(t), src.spot(t), if times.is_empty() { "" } else { ". It moves with " }, times.join(" and ")));
+                }
+                say("cause", format!("they share the place at {from:.2}–{to:.2} s"));
             }
             ("overlap" | "crowded" | "covered", Some(_)) => {
                 for w in self.who.iter().take(2) {
@@ -922,6 +991,16 @@ impl<'a> Case<'a> {
             }
             ("overlap" | "covered" | "crowded", Some(a)) => {
                 let mut list = vec![];
+                if let Some(c) = self.cover() {
+                    self.passing(a, c, &mut list);
+                    let beside = self.who.get(1).map_or(vec![], |b| self.room(a, &[], side * 0.012, Some(b.id)));
+                    for d in beside.into_iter().take(3) {
+                        self.shift(a, d, &mut list);
+                    }
+                    self.sized(a, &[0.9, 0.8], &mut list);
+                    out.extend(list);
+                    return out;
+                }
                 let b = self.who.get(1);
                 if self.p.code == "covered"
                     && let Some(b) = b {
@@ -1566,6 +1645,7 @@ fn decide(p: &Problem) -> &'static str {
         "still-camera" | "still-start" => "what should live here: the camera, or one thing in the scene",
         "hollow" | "empty" | "sparse" | "lopsided" | "small" => "what belongs in the empty part: make the main thing larger, or bring in one thing the brief names. Moving what is there does not fill it",
         "too-small" => "what to give up: this text has no room to grow. Say it in fewer words, take a neighbour away, or give it a scene of its own",
+        "squeezed" => "how the words are set: fewer in the line, more lines, or letters that keep more of their own shape",
         "small-open" | "small-close" => "how the film opens or closes: fewer words, on more lines, with the picture moved or made smaller to make room",
         "contrast" => "the ground under the words: no colour of the film reads on it all the time. Set the words on one calm colour, or move them off the picture",
         "edge" | "off-screen" | "cut-text" => "is it meant to leave the frame? If not, make the whole group smaller or lay it out again: there is no free place to move it to",
@@ -1575,7 +1655,7 @@ fn decide(p: &Problem) -> &'static str {
         "dead-time" | "drawing-still" | "only-fades" => "what happens in this time: a movement that shows the subject at work, or a shorter scene",
         "first-frame" | "frame-zero" | "opens-empty" | "slow-start" | "blank" => "what is seen first: put the main thing of the film there from the first frame",
         "hard-cut" | "full-ending" | "flash" => "how the scenes are joined: what carries over from one to the next",
-        "sound" | "sound-clip" | "sound-cut" | "voice-under" => "how it should sound: check names the volume or the time to write, and postyframes hear tells whether it worked",
+        "sound" | "sound-clip" | "sound-cut" | "sound-late" | "sound-masked" | "sound-loud" | "sound-words" | "voice-under" => "how it should sound: check names the volume or the time to write, and postyframes hear tells whether it worked",
         "voice-words" | "voice-language" | "voice-gone" => "what is said and by whom: the words of the line, its language and its speaker",
         "voice-short" | "music-short" => "how picture and sound end together: the check names the seconds that are missing",
         "brief" | "note" => "what was asked for: read the brief or the note again, and change the film or the note",

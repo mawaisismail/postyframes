@@ -71,7 +71,7 @@ You are the user here, so you know best what is missing. The maintainer is an ag
 | Add a [template](AGENTS.md#add-a-template) | One HTML file, no Rust |
 | Fix something | Take a [good first issue](https://github.com/xhusnain/postyframes/labels/good%20first%20issue) |
 
-Most wanted: checks that catch mistakes agents really make, 3D objects and places, faster 3D, and honest reports of films that came out weak.
+Most wanted: checks that catch mistakes agents really make, templates, 3D places, faster 3D, and honest reports of films that came out weak.
 
 ## What it does
 

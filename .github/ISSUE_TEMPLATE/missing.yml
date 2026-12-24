@@ -1,5 +1,5 @@
 name: Something is missing
-description: A feature, a 3D object, or something the guide did not tell you
+description: A feature, a template, or something the guide did not tell you
 labels: [enhancement]
 body:
   - type: textarea

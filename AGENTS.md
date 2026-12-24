@@ -31,6 +31,8 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/film.rs` | reads a film, lays it out, times it, builds each frame |
 | `src/story.rs` | `<story>`: one line for each event, the engine works out places, times and curves |
 | `src/check.rs` | finds mistakes without rendering |
+| `src/mist.rs` | reads the `<filter>` of an SVG file: shadows and blurs, anything else is named |
+| `src/silent.rs` | names every attribute, element and CSS value that would do nothing: a new attribute goes into its tables |
 | `src/world.rs` | 3D: shapes, light, camera, shading |
 | `src/chip.rs` | chooses how 3D is drawn; `src/metal.rs` with `chip.metal` for Apple chips, `src/shared.rs` with `shared.wgsl` for all others. A change to the shading in `src/world.rs` goes into both shader files; the test `the_graphics_chip_and_the_processor_draw_the_same_picture` compares them |
 | `src/model.rs` | glTF models |
@@ -42,6 +44,13 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/moves.rs` | ready-made movements |
 | `src/tell.rs`, `src/brief.rs` | movement in words; comparing a film with its brief |
 | `src/sound.rs` | sound files, effects, the mix |
+| `src/matter.rs`, `assets/stuff.txt`, `assets/named.txt` | sounds said in words: materials with their real numbers, things with their usual size, how words are read |
+| `src/foley.rs` | makes those sounds: struck, scraped, water, wind, steps, interface |
+| `src/cues.rs` | what the film knows about a sound: contact, speed, distance, side, moment |
+| `src/heard.rs` | the `sounds` command: a sound in numbers and plain words, compared |
+| `src/ear.rs` | how a person hears it, calculated: loudness (ISO 532-1), sharpness (DIN 45692), roughness, wavering, pitch, attack, decay, repeats |
+| `src/wave.rs` | reads WAV files of any rate without ffmpeg |
+| `src/aim.rs` | what a good sound for one moment of a film is like |
 | `src/voice.rs` | built-in voices, their licences, `fetch`, the kept Python workers |
 | `src/spoken.rs` | numbers, prices, dates and times as spoken words in six languages; finds missing or doubled phrases |
 | `assets/voices/` | the invented speakers, one small file each |
@@ -83,7 +92,7 @@ People still watch the films, so the films must look and sound good to people.
 5. An unsupported thing is an error with a reason. Nothing is skipped silently.
 6. No comments in the code. Names and tests explain it.
 7. New dependencies need a good reason. No network access, no telemetry, no code that a film could use to leave its folder.
-8. `schema` stays under 3,400 characters. Agents pay for every one of them.
+8. `schema` stays under 3,400 characters, `schema 3d` under 4,200. Agents pay for every one of them.
 9. Only add work you may give away under Apache-2.0. Do not copy code from projects with other terms.
 10. Be honest in the description: what you tested, what you did not, what is still weak.
 

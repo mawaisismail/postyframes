@@ -1,4 +1,5 @@
 use std::{
+    cell::RefCell,
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
@@ -8,6 +9,10 @@ use std::{
 struct Store {
     known: HashMap<u64, (Vec<f64>, bool)>,
     file: Option<PathBuf>,
+}
+
+thread_local! {
+    static HOME: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
@@ -75,4 +80,41 @@ pub fn numbers(key: u64, make: impl FnOnce() -> Vec<f64>) -> Vec<f64> {
     let v = make();
     put(key, &v);
     v
+}
+
+pub fn beside<T>(dir: &Path, run: impl FnOnce() -> T) -> T {
+    let stays = cfg!(target_arch = "wasm32") || crate::film::GIVEN.with_borrow(|g| g.is_some());
+    let old = HOME.replace((!stays).then(|| dir.join(".postyframes/goals")));
+    let out = run();
+    HOME.set(old);
+    out
+}
+
+pub fn kept(key: u64, long: usize, make: impl FnOnce() -> Vec<f64>) -> Vec<f64> {
+    let Some(home) = HOME.with_borrow(|h| h.clone()) else { return make() };
+    let file = home.join(format!("{key:016x}"));
+    let data = std::fs::read(&file).unwrap_or_default();
+    let all: Vec<u64> = data.as_chunks::<8>().0.iter().map(|b| u64::from_le_bytes(*b)).collect();
+    if data.len() == 8 * (long + 2) && all[0] == seal() && all[1] == key {
+        return all[2..].iter().map(|x| f64::from_bits(*x)).collect();
+    }
+    let v = make();
+    if v.len() == long && v.iter().all(|x| x.is_finite()) && std::fs::create_dir_all(&home).is_ok() {
+        room(&home);
+        let out: Vec<u8> = [seal(), key].into_iter().chain(v.iter().map(|x| x.to_bits())).flat_map(u64::to_le_bytes).collect();
+        let part = home.join(format!("{key:016x}.{}.{:?}.part", std::process::id(), std::thread::current().id()));
+        if std::fs::write(&part, out).is_err() || std::fs::rename(&part, &file).is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+    }
+    v
+}
+
+fn room(home: &Path) {
+    let mut all: Vec<_> = std::fs::read_dir(home).into_iter().flatten().flatten().filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
+    if all.len() < 400 {
+        return;
+    }
+    all.sort();
+    all.iter().take(200).for_each(|f| drop(std::fs::remove_file(&f.1)));
 }

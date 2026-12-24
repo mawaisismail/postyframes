@@ -61,13 +61,15 @@ struct Reader<'a> {
     base: Style,
     line: Line<'a>,
     out: Drawing,
-    fonts: Vec<String>,
+    fonts: Vec<(String, String)>,
+    notes: Vec<(String, String)>,
     count: usize,
 }
 
 pub struct Artwork {
     pub drawing: Drawing,
-    pub fonts: Vec<String>,
+    pub fonts: Vec<(String, String)>,
+    pub notes: Vec<String>,
 }
 
 fn tag<'a>(e: ElementRef<'a>) -> &'a str {
@@ -144,12 +146,15 @@ pub fn open(data: &[u8], base: &Style, line: Line) -> Result<Artwork, String> {
     let page = Rect::new(0.0, 0.0, w, h);
     let mut base = base.child();
     base.pen = Default::default();
-    let mut r = Reader { sheet, ids, view, base, line, out: Drawing { view: page, pieces: vec![], groups: vec![], shades: vec![], stagger: 0.0, labels: vec![], lets: vec![], ids: vec![], named: vec![], parts: vec![], letters: vec![], photo: true, lives: vec![] }, fonts: vec![], count: 0 };
+    let mut r = Reader { sheet, ids, view, base, line, out: Drawing { view: page, pieces: vec![], groups: vec![], shades: vec![], stagger: 0.0, labels: vec![], lets: vec![], ids: vec![], named: vec![], parts: vec![], letters: vec![], photo: true, lives: vec![] }, fonts: vec![], notes: vec![], count: 0 };
     r.walk(root, vector::fit(view, page), &Look::first(), &[], 0, true)?;
     if r.out.pieces.is_empty() {
         return Err("shows nothing: it has no filled or stroked shapes".into());
     }
-    Ok(Artwork { drawing: r.out, fonts: r.fonts })
+    let line = |mark: &str| text.find(mark).map_or(String::new(), |i| format!("line {}: ", text[..i].matches('\n').count() + 1));
+    let notes = r.notes.iter().map(|(mark, m)| line(mark) + m).collect();
+    let fonts = r.fonts.iter().map(|(f, said)| (f.clone(), format!("{}\"{said}\"", line(said)))).collect();
+    Ok(Artwork { drawing: r.out, fonts, notes })
 }
 
 impl<'a> Reader<'a> {
@@ -169,9 +174,7 @@ impl<'a> Reader<'a> {
 
     fn refuse(&self, a: &Attrs) -> Result<(), String> {
         let on = |k: &str| a.get(k).map(|v| v.trim()).filter(|v| !v.is_empty() && *v != "none" && *v != "normal");
-        let what = if on("filter").is_some() {
-            "a filter (a shadow, blur or colour effect)"
-        } else if on("mix-blend-mode").is_some() {
+        let what = if on("mix-blend-mode").is_some() {
             "mix-blend-mode"
         } else if ["marker", "marker-start", "marker-mid", "marker-end"].iter().any(|k| on(k).is_some()) {
             "markers (arrow heads on a line)"
@@ -303,8 +306,15 @@ impl<'a> Reader<'a> {
                 let path = self.window(v, k, at)?;
                 clips.push(self.out.groups.len());
                 let area = path.bounding_box();
-                self.out.groups.push(Group { style: self.base.clone(), moves: vec![], place: Affine::IDENTITY, area, live: None, name: "clip".into(), clip: Some(path), cuts: vec![], on: None, twin: None, looks: vec![] });
+                self.out.groups.push(Group { style: self.base.clone(), moves: vec![], place: Affine::IDENTITY, area, live: None, name: "clip".into(), clip: Some(path), cuts: vec![], on: None, twin: None, looks: vec![], join: None, mist: None });
             }
+        }
+        let first = self.out.pieces.len();
+        let soft = a.get("filter").map(|v| v.trim()).filter(|v| !v.is_empty() && *v != "none").and_then(|v| self.soften(v, at, own.size));
+        let mist = soft.as_ref().map(|_| self.out.groups.len());
+        if let Some(k) = mist {
+            clips.push(k);
+            self.out.groups.push(Group { style: self.base.clone(), moves: vec![], place: Affine::IDENTITY, area: Rect::ZERO, live: None, name: "filter".into(), clip: None, cuts: vec![], on: None, twin: None, looks: vec![], join: None, mist: None });
         }
         let faded = own.opacity * up.opacity;
         let own = Look { opacity: faded, ..own };
@@ -360,7 +370,46 @@ impl<'a> Reader<'a> {
                 }
             }
         }
+        if let (Some(k), Some((read, from, name))) = (mist, soft) {
+            let mut made = crate::mist::placed(&read, at);
+            let own = self.out.pieces[first..].iter().map(|p| (at.inverse() * p.path.clone()).bounding_box()).reduce(|a, b| a.union(b));
+            if let (Some(f), Some(own)) = (from, own) {
+                made.region = crate::mist::region(f, self.view, own).map(|p| at * p);
+            }
+            let clear = self.out.pieces[first..].iter().any(|p| p.opacity.0 < 0.99 || matches!(p.fill, Ink::Own(c) if c.components[3] < 0.99));
+            if made.glow.len() > 1 {
+                self.note(&name, format!("the {} shadows of {name} are drawn one over the other, so they look a little darker than in the original", made.glow.len()));
+            } else if read.under && clear {
+                self.note(&name, format!("the shadow of {name} shows through its clear parts, which it does not in the original"));
+            }
+            self.out.groups[k].mist = Some(made);
+        }
         Ok(())
+    }
+
+    fn note(&mut self, mark: &str, text: String) {
+        if !self.notes.iter().any(|n| n.1 == text) {
+            self.notes.push((mark.to_string(), text));
+        }
+    }
+
+    fn soften(&mut self, v: &str, at: Affine, em: f64) -> Option<(crate::mist::Read, Option<ElementRef<'a>>, String)> {
+        let made = match target(v) {
+            Some(id) => match self.ids.get(&id).copied().filter(|f| tag(*f).eq_ignore_ascii_case("filter")) {
+                Some(f) => crate::mist::read(f).map(|r| (r, Some(f), v.to_string())),
+                None => Err("nothing in the file has that id".to_string()),
+            },
+            None => crate::style::filter(v, &crate::style::Units { em, w: self.view.width(), h: self.view.height() }).map(|(blur, glow)| (crate::mist::Read { blur, glow, under: false }, None, v.to_string())),
+        };
+        let flat = at.determinant().abs() < 1e-12;
+        match made {
+            Ok(m) if !flat && (m.0.blur > 0.0 || !m.0.glow.is_empty()) => Some(m),
+            Ok(_) => None,
+            Err(why) => {
+                self.note(v, format!("filter=\"{v}\" can't be drawn ({why}), so this part is shown without it and does not look like the original. For the exact look use a PNG of it"));
+                None
+            }
+        }
     }
 
     fn shape(&self, name: &str, a: &Attrs, em: f64) -> Result<BezPath, String> {
@@ -654,9 +703,9 @@ impl<'a> Reader<'a> {
                 (st.size, st.weight, st.italic, st.spacing) = (100.0, look.weight, look.italic, (look.spacing / look.size.max(1e-6) * 100.0) as f32);
                 (st.nowrap, st.align, st.case) = (true, crate::style::Align::Start, 0);
                 if let Some(f) = &look.family {
-                    st.family = f.clone();
-                    if !self.fonts.contains(f) {
-                        self.fonts.push(f.clone());
+                    st.family = format!("{f}, Inter");
+                    if !self.fonts.iter().any(|x| x.0 == *f) {
+                        self.fonts.push((f.clone(), words.clone()));
                     }
                 }
                 let k = look.size / 100.0;

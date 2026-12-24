@@ -1,14 +1,15 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use crate::rules::{Mover, Rules, Told};
 
 pub type V = [f64; 3];
 pub type Q = [f64; 4];
-type M = [V; 3];
+pub type M = [V; 3];
 
 pub const RATE: f64 = 120.0;
 const DT: f64 = 1.0 / RATE;
 const PARTS: usize = 4;
-const H: f64 = DT / PARTS as f64;
+pub const H: f64 = DT / PARTS as f64;
 const CORE: f64 = 0.93;
 
 pub fn add(a: V, b: V) -> V {
@@ -53,28 +54,18 @@ pub fn rot(q: Q, v: V) -> V {
     let t = mul(cross(u, v), 2.0);
     add(add(v, mul(t, q[3])), cross(u, t))
 }
-pub fn sin_cos(x: f64) -> (f64, f64) {
-    let turn = std::f64::consts::TAU;
-    let x = x - (x / turn).round() * turn;
-    let y = x / 8.0;
-    let z = y * y;
-    let mut s = y * (1.0 - z / 6.0 * (1.0 - z / 20.0 * (1.0 - z / 42.0 * (1.0 - z / 72.0 * (1.0 - z / 110.0)))));
-    let mut c = 1.0 - z / 2.0 * (1.0 - z / 12.0 * (1.0 - z / 30.0 * (1.0 - z / 56.0 * (1.0 - z / 90.0))));
-    for _ in 0..3 {
-        (s, c) = (2.0 * s * c, c * c - s * s);
-    }
-    (s, c)
-}
+pub use crate::exact::sin_cos;
+
 pub fn about(axis: V, angle: f64) -> Q {
     let (s, c) = sin_cos(angle / 2.0);
     let a = unit(axis);
     [a[0] * s, a[1] * s, a[2] * s, c]
 }
 
-fn times(m: &M, v: V) -> V {
+pub fn times(m: &M, v: V) -> V {
     [dot(m[0], v), dot(m[1], v), dot(m[2], v)]
 }
-fn inverse(m: &M) -> M {
+pub fn inverse(m: &M) -> M {
     let (a, b, c) = (cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
     let d = dot(m[0], a);
     if d.abs() < 1e-30 {
@@ -98,21 +89,21 @@ fn turned(m: &M, q: Q) -> M {
     out
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Face {
     pub n: V,
     pub d: f64,
     pub ring: Vec<usize>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Hull {
     pub pts: Vec<V>,
     pub faces: Vec<Face>,
     pub mid: V,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum Part {
     Ball(V, f64),
     Hull(Arc<Hull>),
@@ -362,7 +353,7 @@ impl Part {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Body {
     pub parts: Vec<Part>,
     pub rest: V,
@@ -447,7 +438,7 @@ impl Body {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Plane {
     pub n: V,
     pub d: f64,
@@ -833,7 +824,12 @@ fn softness(hertz: f64, damp: f64) -> Soft {
     Soft { rate: w / a1, mass: a2 * a3, push: a3 }
 }
 
+#[allow(dead_code)]
 pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: bool) -> Run {
+    ruled(bodies, planes, gravity, long, flat, None).0
+}
+
+pub fn ruled(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: bool, rules: Option<Rules>) -> (Run, Told) {
     let mut all: Vec<Body> = bodies;
     let real = all.len();
     all.extend(planes.iter().map(|_| Body::wall(vec![], 0.55, 0.0)));
@@ -844,6 +840,7 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
     let mut last: BTreeMap<(usize, usize), usize> = BTreeMap::new();
     let mut old: Vec<Contact> = vec![];
     let mut calm = vec![0.0f64; n];
+    let mut mover = rules.map(|r| Mover::new(r, &all, planes, gravity, flat));
     let mut im = vec![0.0f64; n];
     let mut ii: Vec<M> = vec![[[0.0; 3]; 3]; n];
     let mut there = vec![false; n];
@@ -862,6 +859,21 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
         Part::Hull(h) => h.pts.iter().map(|p| len(*p)).fold(0.0, f64::max),
     }).fold(0.0, f64::max)).collect();
     let mut boxes: Vec<(V, V, f64)> = vec![([0.0; 3], [0.0; 3], 0.0); real];
+    if let Some(m) = mover.as_mut() {
+        for b in all.iter_mut() {
+            if let Some((p, q, _)) = b.drive.as_ref().and_then(|d| d.first()).copied() {
+                (b.at, b.q) = (p, q);
+            }
+        }
+        if m.parted(&all) {
+            let on: Vec<bool> = (0..n).map(|i| i < real && m.joined[i] && !all[i].fixed && all[i].drive.is_none()).collect();
+            let im: Vec<f64> = (0..n).map(|i| if on[i] { 1.0 / all[i].mass } else { 0.0 }).collect();
+            for _ in 0..400 {
+                let ii: Vec<M> = (0..n).map(|i| if !on[i] { [[0.0; 3]; 3] } else if flat { all[i].spin } else { turned(&all[i].spin, all[i].q) }).collect();
+                m.join(&mut all, &im, &ii, &on, flat);
+            }
+        }
+    }
     for step in 0..steps {
         let t = step as f64 * DT;
         let mut changed = false;
@@ -901,7 +913,7 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
         }
         let live = |all: &[Body], i: usize| !all[i].asleep && im[i] > 0.0 && there[i];
         let driven = |all: &[Body], i: usize| all[i].drive.is_some() && there[i] && (dot(all[i].v, all[i].v) > 1e-12 || dot(all[i].w, all[i].w) > 1e-12);
-        if !(0..real).any(|i| live(&all, i) || driven(&all, i)) {
+        if mover.is_none() && !(0..real).any(|i| live(&all, i) || driven(&all, i)) {
             continue;
         }
         for i in 0..real {
@@ -949,7 +961,7 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
                 if boxes[j].0[0] > boxes[i].1[0] + boxes[i].2 + widest + slack + 0.2 * all[i].size {
                     break;
                 }
-                if away[i] || away[j] || im[i] == 0.0 && im[j] == 0.0 || all[i].team > 0 && all[i].team == all[j].team {
+                if away[i] || away[j] || im[i] == 0.0 && im[j] == 0.0 || all[i].team > 0 && all[i].team == all[j].team || mover.as_ref().is_some_and(|m| m.apart.contains(&(i.min(j), i.max(j)))) {
                     continue;
                 }
                 let near = boxes[i].2 + boxes[j].2 + slack;
@@ -980,7 +992,7 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
         for i in (0..real).filter(|i| there[*i] && im[*i] > 0.0) {
             for j in real..n {
                 let w = planes_at(j);
-                if w.only.is_some_and(|o| o != i) {
+                if w.only.is_some_and(|o| o != i) || mover.as_ref().is_some_and(|m| m.apart.contains(&(i, j))) {
                     continue;
                 }
                 if !live(&all, i) {
@@ -1049,7 +1061,26 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
                 }
             }
         }
+        if let Some(m) = &mover {
+            for (i, now) in m.joined.iter().enumerate() {
+                if *now && all[i].asleep && im[i] > 0.0 && m.restless(i, t) {
+                    (all[i].asleep, calm[i]) = (false, 0.0);
+                }
+            }
+            for _ in 0..4 {
+                for &(a, b) in &m.pairs {
+                    for (a, b) in [(a, b), (b, a)] {
+                        if (live(&all, a) && calm[a] == 0.0 || driven(&all, a)) && im[b] > 0.0 && all[b].asleep {
+                            (all[b].asleep, calm[b]) = (false, 0.0);
+                        }
+                    }
+                }
+            }
+        }
         let on: Vec<bool> = (0..n).map(|i| live(&all, i)).collect();
+        if let Some(m) = &mut mover {
+            m.begin(step, &all, planes, &there, &on, gravity);
+        }
         let w_of = |i: usize| if on[i] { im[i] } else { 0.0 };
         let mut work: Vec<usize> = (0..fresh.len()).filter(|k| on[fresh[*k].key.0 as usize] || on[fresh[*k].key.2 as usize]).collect();
         work.sort_by(|x, y| {
@@ -1072,13 +1103,13 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
                 (rests[c.key.0 as usize], rests[c.key.2 as usize]) = (true, true);
             }
         }
-        for _ in 0..PARTS {
+        for part in 0..PARTS {
             for i in 0..real {
                 if !on[i] {
                     continue;
                 }
                 all[i].v[1] -= gravity * H;
-                let slow = if hooks[i].is_some() { 0.35 } else if rests[i] { if all[i].ball().is_some() { 0.0 } else { 1.2 } } else { 0.02 };
+                let slow = if hooks[i].is_some() { 0.03 } else if rests[i] { if all[i].ball().is_some() { 0.0 } else { 1.2 } } else { 0.02 };
                 all[i].w = mul(all[i].w, 1.0 / (1.0 + H * slow));
                 if let (true, Some(r)) = (rests[i], all[i].ball()) {
                     let less = all[i].roll * gravity / r * (ii[i][2][2] * r * r / im[i] + 1.0) * H;
@@ -1096,7 +1127,7 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
                     all[i].w = mul(sub(all[i].w, pull), 1.0 / (1.0 + H * 80.0));
                 }
                 if hooks[i].is_some() {
-                    all[i].v = mul(all[i].v, 1.0 / (1.0 + H * 0.35));
+                    all[i].v = mul(all[i].v, 1.0 / (1.0 + H * 0.03));
                 }
             }
             for i in 0..real {
@@ -1176,7 +1207,7 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
                 }
                 if bias {
                     for i in 0..real {
-                        if on[i] {
+                        if on[i] && mover.as_ref().is_none_or(|m| !m.busy[i]) {
                             let b = &mut all[i];
                             b.at = add(b.at, mul(b.v, H));
                             let w = b.w;
@@ -1189,6 +1220,9 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
                             let d = spun([w[0] * H / 2.0, w[1] * H / 2.0, w[2] * H / 2.0, 0.0], b.q);
                             b.q = level([b.q[0] + d[0], b.q[1] + d[1], b.q[2] + d[2], b.q[3] + d[3]]);
                         }
+                    }
+                    if let Some(m) = &mut mover {
+                        m.part(&mut all, &im, &ii, &on, &there, planes, gravity, t, part, flat);
                     }
                 }
             }
@@ -1237,6 +1271,15 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
             }
             i
         }
+        if let Some(m) = &mut mover {
+            m.end(step);
+            for &(a, b) in &m.pairs {
+                if im[a] > 0.0 && im[b] > 0.0 {
+                    let (x, y) = (top(&mut root, a), top(&mut root, b));
+                    root[x.max(y)] = x.min(y);
+                }
+            }
+        }
         let mut stirred = vec![false; n];
         for &k in &work {
             let c = &fresh[k];
@@ -1260,13 +1303,13 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
             }
             let b = &all[i];
             let quick = len(b.v).max(len(b.w) * b.size * 0.6);
-            let still = quick < 0.025 + 0.02 * b.size.min(1.0) && !stirred[i] && (rests[i] || b.hang.is_some() || gravity == 0.0);
+            let still = quick < 0.025 + 0.02 * b.size.min(1.0) && !stirred[i] && (rests[i] || b.hang.is_some() || gravity == 0.0 || mover.as_ref().is_some_and(|m| m.busy[i])) && mover.as_ref().is_none_or(|m| !m.busy[i] || !m.restless(i, t));
             calm[i] = if still { calm[i] + DT } else { 0.0 };
             let r = top(&mut root, i);
             least[r] = least[r].min(calm[i]);
         }
         for i in 0..real {
-            if on[i] && least[top(&mut root, i)] > if all[i].hang.is_some() { 0.6 } else { 0.25 } {
+            if on[i] && least[top(&mut root, i)] > if all[i].hang.is_some() || mover.as_ref().is_some_and(|m| m.busy[i]) { 0.6 } else { 0.25 } {
                 (all[i].asleep, all[i].v, all[i].w) = (true, [0.0; 3], [0.0; 3]);
             }
         }
@@ -1276,5 +1319,5 @@ pub fn run(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat: b
         }
         old = fresh;
     }
-    Run { paths, touches }
+    (Run { paths, touches }, mover.map_or(Told::default(), Mover::done))
 }
