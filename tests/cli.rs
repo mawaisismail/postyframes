@@ -3190,6 +3190,17 @@ fn the_help_lists_every_command_and_a_slip_gets_the_nearest_one() {
     assert!(run(&["a.html"]).1.contains("postyframes check a.html"));
     let (code, text) = run(&["facts", "a.html", "--att", "2"]);
     assert!(code == 2 && text.contains("--att is not an option. Did you mean --at?") && text.len() < 200, "{text}");
+    let (code, text) = run(&["still", "a.html", "--width", "200"]);
+    assert!(code == 2 && text.contains("--width belongs to measure") && !text.contains("Did you mean --width?"), "{text}");
+    let (code, text) = run(&["facts", "a.html", "--big=3"]);
+    assert!(code == 2 && text.contains("--big is a switch and takes no value"), "{text}");
+    let d_eq = temp("opt-eq");
+    let f_eq = d_eq.join("f.html");
+    std::fs::write(&f_eq, r#"<film width="400" height="400" fps="30"><scene duration="2s"><p style="font-size:60px">{{city}}</p></scene></film>"#).unwrap();
+    let (c1, o1) = run(&["facts", f_eq.to_str().unwrap(), "--at=0.5", "--set=city=Oslo"]);
+    let (c2, o2) = run(&["facts", f_eq.to_str().unwrap(), "--at", "0.5", "--set", "city=Oslo"]);
+    assert_eq!((c1, o1.as_str()), (0, o2.as_str()), "c1={c1} c2={c2} o1={o1} o2={o2}");
+    let _ = std::fs::remove_dir_all(d_eq);
     let (code, one) = run(&["render", "--help"]);
     assert!(code == 0 && one.starts_with("  render  film.html -o film.mp4") && one.contains("--on render1") && one.contains("--draft") && !one.contains("stale   films/") && one.len() < 2500 && help.contains(one.lines().next().unwrap()), "{one}");
 }
