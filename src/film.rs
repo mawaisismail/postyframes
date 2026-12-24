@@ -367,7 +367,7 @@ pub const PACKED: [&[u8]; 5] = [
 ];
 
 const SILENT: [&str; 8] = ["moves", "style", "voice", "audio", "sound", "camera", "story", crate::marks::TAG];
-const INLINE: [&str; 13] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small", "code"];
+const INLINE: [&str; 18] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small", "code", "kbd", "q", "time", "cite", "abbr"];
 const BLOCK: [&str; 27] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video", "pre"];
 
 const SIZES: [&str; 15] = ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points"];
@@ -383,11 +383,11 @@ fn defaults(tag: &str) -> &'static str {
         "h2" => "font-size:1.7em; font-weight:700; line-height:1.1; letter-spacing:-0.02em; text-wrap:balance",
         "h3" => "font-size:1.25em; font-weight:700; line-height:1.2; letter-spacing:-0.01em; text-wrap:balance",
         "b" | "strong" => "font-weight:700",
-        "em" | "i" => "font-style:italic",
+        "em" | "i" | "cite" => "font-style:italic",
         "u" => "text-decoration:underline",
         "s" | "del" => "text-decoration:line-through",
         "small" | "figcaption" => "font-size:0.75em",
-        "code" | "pre" => "font-family: monospace",
+        "code" | "pre" | "kbd" => "font-family: monospace",
         _ => "",
     }
 }
@@ -460,6 +460,12 @@ struct Draft {
 }
 
 impl Draft {
+    fn sign(&mut self, sign: char, span: usize) {
+        let at = self.text.len();
+        self.text.push(sign);
+        self.runs.push((at..self.text.len(), span, 0));
+    }
+
     fn copy(&self) -> Draft {
         Draft { text: self.text.clone(), runs: self.runs.clone(), spans: self.spans.iter().map(Span::copy).collect(), stagger: self.stagger.clone(), split: self.split, count: self.count.clone(), fit: self.fit }
     }
@@ -2282,6 +2288,10 @@ impl Loader<'_> {
 
     fn gather(&mut self, e: ElementRef, span: usize, d: &mut Draft, place: &str, keep: bool) {
         let keep = keep || e.value().name() == "pre";
+        let quotes = (e.value().name() == "q").then(|| if e.ancestors().filter_map(ElementRef::wrap).filter(|a| a.value().name() == "q").count() % 2 == 0 { ['\u{201c}', '\u{201d}'] } else { ['\u{2018}', '\u{2019}'] });
+        if let Some([open, _]) = quotes {
+            d.sign(open, span);
+        }
         for c in e.children() {
             match c.value() {
                 Dom::Text(t) => {
@@ -2351,6 +2361,9 @@ impl Loader<'_> {
                 }
                 _ => {}
             }
+        }
+        if let Some([_, close]) = quotes {
+            d.sign(close, span);
         }
     }
 

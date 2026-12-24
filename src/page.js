@@ -1,7 +1,7 @@
 (() => {
 const SVG = "http://www.w3.org/2000/svg", HTML = "http://www.w3.org/1999/xhtml", XLINK = "http://www.w3.org/1999/xlink";
 const VOID = new Set(["img", "br", "hr", "input", "meta", "link", "source", "col", "wbr"]);
-const INLINE = new Set(["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small"]);
+const INLINE = new Set(["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small", "code", "kbd", "q", "time", "cite", "abbr"]);
 const QUIET = new Set(["script", "style", "title", "desc", "defs", "metadata", "head", "meta", "link", "template"]);
 const SHAPE = new Set(["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points", "transform", "opacity", "stroke-width", "fill-opacity", "stroke-opacity", "fill", "stroke", "stroke-dasharray", "stroke-dashoffset"]);
 const PAINT = ["fill", "stroke", "opacity", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-dasharray", "stroke-dashoffset", "fill-rule", "stroke-linecap", "stroke-linejoin"];

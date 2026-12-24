@@ -8478,6 +8478,25 @@ fn ordered_list_warns_when_items_lack_digits_and_is_silent_when_numbered() {
 }
 
 #[test]
+fn kbd_q_time_cite_and_abbr_are_read_inside_a_line() {
+    let d = temp("inline-tags");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film width=\"1080\" height=\"1080\" fps=\"30\"><scene duration=\"1s\" style=\"font-size:40px\"><p id=\"ki\">Press <kbd>iiii</kbd></p><p id=\"km\">Press <kbd>mmmm</kbd></p><p id=\"said\">She said <q>stay <q>here</q></q> twice</p><p id=\"plain\">At nine the USA</p><p id=\"same\">At <time>nine</time> the <abbr>USA</abbr></p><p id=\"book\">From <cite>Walden</cite></p><p id=\"slant\">From <em>Walden</em></p></scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "0.5"]);
+    assert_eq!(code, 0, "{facts}");
+    let width = |id: &str| -> f64 { facts.lines().find(|l| l.contains(id)).unwrap_or_else(|| panic!("{id} missing in\n{facts}")).split("  ").find(|p| p.contains('×')).unwrap().split('×').next().unwrap().parse().unwrap() };
+    assert!((width("#ki") - width("#km")).abs() <= 1.0, "{facts}");
+    assert_eq!(width("#plain"), width("#same"), "{facts}");
+    assert_eq!(width("#book"), width("#slant"), "{facts}");
+    let (code, read) = run(&["read", f.to_str().unwrap()]);
+    assert_eq!(code, 0, "{read}");
+    assert!(read.contains("She said \u{201c}stay \u{2018}here\u{2019}\u{201d} twice"), "{read}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn pre_and_code_draw_monospace_and_pre_keeps_breaks_and_indent() {
     let d = temp("pre-code");
     let f = d.join("f.html");
