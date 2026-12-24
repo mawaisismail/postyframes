@@ -365,7 +365,7 @@ pub const PACKED: [&[u8]; 5] = [
 ];
 
 const SILENT: [&str; 8] = ["moves", "style", "voice", "audio", "sound", "camera", "story", crate::marks::TAG];
-const INLINE: [&str; 13] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small", "code"];
+const INLINE: [&str; 15] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small", "code", "sub", "sup"];
 const BLOCK: [&str; 27] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video", "pre"];
 
 const SIZES: [&str; 15] = ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points"];
@@ -385,6 +385,7 @@ fn defaults(tag: &str) -> &'static str {
         "u" => "text-decoration:underline",
         "s" | "del" => "text-decoration:line-through",
         "small" | "figcaption" => "font-size:0.75em",
+        "sub" | "sup" => "font-size:0.65em",
         "code" | "pre" => "font-family: monospace",
         _ => "",
     }
@@ -474,8 +475,8 @@ impl Text {
     }
 }
 
-fn kin(s: &Style) -> (String, [f64; 4], [bool; 6], u8) {
-    (s.family.clone(), [s.size, s.weight as f64, s.line as f64, s.spacing as f64], [s.italic, s.nowrap, s.balance, s.tabular, s.underline, s.struck], s.case * 4 + s.align as u8)
+fn kin(s: &Style) -> (String, [f64; 5], [bool; 6], u8) {
+    (s.family.clone(), [s.size, s.weight as f64, s.line as f64, s.spacing as f64, s.lift], [s.italic, s.nowrap, s.balance, s.tabular, s.underline, s.struck], s.case * 4 + s.align as u8)
 }
 
 pub fn attr_seconds(e: ElementRef, name: &str) -> Result<Option<f64>, String> {
@@ -2306,6 +2307,11 @@ impl Loader<'_> {
                     let place = format!("{place} {}", bare(k));
                     let parent = d.spans[span].style.clone();
                     let mut style = self.style(k, &parent, &place).0;
+                    style.lift += match name {
+                        "sup" => parent.size * 0.35,
+                        "sub" => parent.size * -0.16,
+                        _ => 0.0,
+                    };
                     if let Some(n) = ["count-from", "split", "fit", "path", "depth", "join"].into_iter().find(|n| k.value().attr(n).is_some()) {
                         let text = format!("{n}= does nothing on words inside a line. Give them an element of their own, or put {n} on the element around the line");
                         if !self.problems.iter().any(|p| p.text == text && p.place == place) {
@@ -3063,9 +3069,10 @@ impl Fonts {
                 });
                 let [span, part] = g.style().brush;
                 let size = run.font_size() as f64;
-                let base_y = dy + g.baseline() as f64;
+                let lift = d.spans[span as usize].style.lift * k as f64;
+                let base_y = dy + g.baseline() as f64 - lift;
                 let x = dx + g.offset() as f64;
-                let glyphs: Vec<_> = g.positioned_glyphs().map(|p| vello_cpu::Glyph { id: p.id, x: p.x + dx as f32, y: p.y + dy as f32 }).collect();
+                let glyphs: Vec<_> = g.positioned_glyphs().map(|p| vello_cpu::Glyph { id: p.id, x: p.x + dx as f32, y: p.y + (dy - lift) as f32 }).collect();
                 let range = line.text_range();
                 let ends = g.positioned_glyphs().last().map_or(0.0, |p| p.advance as f64);
                 let close = line.metrics().offset + line.metrics().advance;
