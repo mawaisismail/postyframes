@@ -1,6 +1,7 @@
 #![allow(dead_code, unused_imports)]
 mod alive;
 mod artwork;
+mod bare;
 mod beat;
 mod bodies;
 mod bounce;

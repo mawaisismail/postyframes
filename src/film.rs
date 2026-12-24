@@ -3778,7 +3778,7 @@ pub fn pixels(b: &[u8]) -> Option<(Arc<Pixmap>, u64)> {
     let mut map = Pixmap::new(w, h);
     map.data_mut().iter_mut().zip(px).for_each(|(a, b)| *a = b);
     map.recompute_may_have_transparency();
-    Some((Arc::new(map), hash(b)))
+    Some((Arc::new(map), crate::bare::tag(b)))
 }
 
 fn used(dir: &Path, text: &str) -> u64 {

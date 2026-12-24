@@ -24,6 +24,7 @@ mod attempt;
 mod bodies;
 mod bounce;
 mod back;
+mod bare;
 mod beat;
 mod brief;
 mod carry;
@@ -1800,14 +1801,27 @@ fn run() -> Result<bool, String> {
                 let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
                 let engine = [exe.join("postyframes.wasm"), exe.join("../wasm32-unknown-unknown/release/postyframes_web.wasm")].into_iter().find(|p| p.is_file()).ok_or("postyframes.wasm was not found beside the postyframes program. It comes in the same download")?;
                 let home = Path::new(file).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-                let mut names = vec![];
+                let (mut names, mut washed) = (vec![], vec![]);
                 for f in &files {
                     if names.contains(f) {
                         continue;
                     }
                     let to = dir.join(f);
                     film::free(&to)?;
-                    std::fs::create_dir_all(to.parent().unwrap_or(&dir)).and_then(|_| std::fs::copy(objects::place(home, f), &to)).map_err(|e| format!("can't copy {f}: {e}"))?;
+                    let from = objects::place(home, f);
+                    let made = bare::copy(&from, f)?;
+                    let failed = |e: std::io::Error| format!("can't copy {f}: {e}");
+                    std::fs::create_dir_all(to.parent().unwrap_or(&dir)).map_err(failed)?;
+                    match &made {
+                        bare::Bare::Same | bare::Bare::Unknown => std::fs::copy(&from, &to).map_err(failed)?,
+                        bare::Bare::New(b) => std::fs::write(&to, b).map(|_| 0).map_err(failed)?,
+                        bare::Bare::Patched(p) => std::io::copy(&mut p.open(&from).map_err(failed)?, &mut std::fs::File::create(&to).map_err(failed)?).map_err(failed)?,
+                    };
+                    match made {
+                        bare::Bare::Unknown => println!("warning: {}", bare::unknown(f)),
+                        bare::Bare::Same => {}
+                        _ => washed.push(f.clone()),
+                    }
                     if f.ends_with(".html") {
                         let text = std::fs::read_to_string(&to).map_err(|e| format!("can't read {f}: {e}"))?;
                         std::fs::write(&to, note::strip(&text)).map_err(|e| format!("can't write {f}: {e}"))?;
@@ -1833,6 +1847,7 @@ fn run() -> Result<bool, String> {
                 let weight: u64 = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter_map(|f| f.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum();
                 println!("{}  the live player: the film is drawn in the browser from film.html, with no video file ({:.1} MB in the folder, the engine is fetched on the first play). Put the folder on your site, then:", dir.join("index.html").display(), weight as f64 / 1e6);
                 println!("{frame}");
+                bare::told(&washed).iter().for_each(|t| println!("{t}"));
                 println!("Add ?autoplay to the address to start it. Space plays and pauses, the arrows step a second. It needs a web server: a page opened as a file can not fetch the film.");
                 return Ok(true);
             }

@@ -149,6 +149,7 @@ fn pack_up(a: &Args, tasks: &[Task]) -> Result<bool, String> {
             println!("{}  {:.1} MB, {} file{}, checksum {}", t.out, size as f64 / 1e6, p.items.len(), if p.items.len() == 1 { "" } else { "s" }, &p.sum[..16]);
             println!("{} piece{} of one second (0-{}), {} different. Work: {} of one processor core, the heaviest piece {:.2} s", p.about.keys.len(), if p.about.keys.len() == 1 { "" } else { "s" }, p.about.keys.len() - 1, once.len(), clock(sum), once.iter().map(|i| costs[*i]).fold(0.0, f64::max));
             p.notes.iter().for_each(|n| println!("warning: {n}"));
+            crate::bare::told(&p.washed).iter().for_each(|t| println!("{t}"));
         }
         names.push(t.out.clone());
     }

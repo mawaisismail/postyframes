@@ -201,7 +201,7 @@ impl Pic {
             Err(f) => f,
         };
         crate::room::keep(self.key(), || {
-            let found = crate::film::inside(dir, src).ok().and_then(|p| fs::read(p).ok()).filter(|b| hash(b) == self.tag).and_then(|b| crate::film::pixels(&b));
+            let found = crate::film::inside(dir, src).ok().and_then(|p| fs::read(p).ok()).filter(|b| crate::bare::tag(b) == self.tag).and_then(|b| crate::film::pixels(&b));
             let map = found.map(|f| f.0).unwrap_or_else(|| {
                 told(&format!("the picture \"{src}\" changed or went away while the film was drawn. Render again"));
                 Arc::new(Pixmap::new(self.size.0, self.size.1))

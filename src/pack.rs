@@ -1,4 +1,5 @@
 use crate::{
+    bare::Bare,
     draw::Canvas,
     film::{self, Film, Kind},
     render::{self, Set},
@@ -29,6 +30,7 @@ const BIG_FONT: usize = 30 << 20;
 pub enum From {
     Path(PathBuf),
     Bytes(Vec<u8>),
+    Patched(PathBuf, crate::bare::Patch),
 }
 
 pub struct Item {
@@ -44,6 +46,7 @@ pub struct Packed {
     pub items: Vec<Item>,
     pub about: About,
     pub notes: Vec<String>,
+    pub washed: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -86,7 +89,12 @@ pub fn digest(b: &[u8]) -> String {
 
 pub fn digest_file(p: &Path) -> Result<(String, u64), String> {
     let say = |e: std::io::Error| format!("can't read {}: {e}", p.display());
-    let (mut f, mut h, mut all, mut n) = (fs::File::open(p).map_err(say)?, Sha256::new(), vec![0; 1 << 16], 0);
+    digest_of(fs::File::open(p).map_err(say)?, p)
+}
+
+fn digest_of(mut f: impl Read, p: &Path) -> Result<(String, u64), String> {
+    let say = |e: std::io::Error| format!("can't read {}: {e}", p.display());
+    let (mut h, mut all, mut n) = (Sha256::new(), vec![0; 1 << 16], 0);
     loop {
         let k = f.read(&mut all).map_err(say)?;
         if k == 0 {
@@ -257,7 +265,7 @@ pub fn make(film: &Film, file: &str, size: Option<(u32, u32)>, name: &str, kind:
     let data: HashSet<String> = crate::truth::files().iter().map(|f| f.from.trim_start_matches("./").replace('\\', "/")).collect();
     let code: String = names.iter().filter(|n| [".js", ".mjs"].iter().any(|e| n.ends_with(e))).filter_map(|n| fs::read_to_string(dir.join(n)).ok()).collect();
     names.retain(|n| !data.contains(n) || text.contains(n.as_str()) || code.contains(n.as_str()));
-    let (mut items, mut notes) = (vec![], vec![]);
+    let (mut items, mut notes, mut washed) = (vec![], vec![], vec![]);
     for n in names {
         if !safe(&n) {
             return Err(format!("\"{n}\" can't be packed. Write its path from the film's folder, in plain names: no \"..\", no name that starts with a dot"));
@@ -266,8 +274,24 @@ pub fn make(film: &Film, file: &str, size: Option<(u32, u32)>, name: &str, kind:
         if path == dir.join(&n) {
             film::inside(dir, &n)?;
         }
-        let (sum, bytes) = digest_file(&path)?;
-        items.push(Item { name: n, sum, bytes, from: From::Path(path) });
+        let from = match crate::bare::copy(&path, &n)? {
+            Bare::Same => From::Path(path),
+            Bare::Unknown => {
+                notes.push(crate::bare::unknown(&n));
+                From::Path(path)
+            }
+            Bare::New(b) => From::Bytes(b),
+            Bare::Patched(p) => From::Patched(path, p),
+        };
+        let (sum, bytes) = match &from {
+            From::Path(p) => digest_file(p)?,
+            From::Bytes(b) => (digest(b), b.len() as u64),
+            From::Patched(f, p) => digest_of(p.open(f).map_err(|e| format!("can't read {}: {e}", f.display()))?, f)?,
+        };
+        if !matches!(from, From::Path(_)) {
+            washed.push(n.clone());
+        }
+        items.push(Item { name: n, sum, bytes, from });
     }
     let mut add = |name: String, b: Vec<u8>| items.push(Item { name, sum: digest(&b), bytes: b.len() as u64, from: From::Bytes(b) });
     let mut known: HashSet<String> = film::PACKED.iter().map(|b| digest(b)).collect();
@@ -320,7 +344,7 @@ pub fn make(film: &Film, file: &str, size: Option<(u32, u32)>, name: &str, kind:
     };
     let list = about.json().to_string();
     About::read(list.as_bytes())?;
-    Ok(Packed { sum: digest(list.as_bytes()), list, items, about, notes })
+    Ok(Packed { sum: digest(list.as_bytes()), list, items, about, notes, washed })
 }
 
 #[cfg(unix)]
@@ -468,6 +492,9 @@ pub fn write(p: &Packed, costs: &[f64], out: &Path) -> Result<u64, String> {
             let text = [".html", ".json", ".svg", ".gltf", ".bin", ".ttf", ".otf"].iter().any(|e| i.name.to_ascii_lowercase().ends_with(e));
             z.start_file(i.name.as_str(), if text { small } else { whole }).map_err(|e| e.to_string())?;
             match &i.from {
+                From::Patched(f, p) => {
+                    std::io::copy(&mut p.open(f).map_err(|e| e.to_string())?, &mut z).map_err(|e| e.to_string())?;
+                }
                 From::Bytes(b) => z.write_all(b).map_err(|e| e.to_string())?,
                 From::Path(f) => {
                     std::io::copy(&mut fs::File::open(f).map_err(|e| e.to_string())?, &mut z).map_err(|e| e.to_string())?;

@@ -802,6 +802,168 @@ fn a_film_becomes_a_page_with_a_player() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+fn told_place() -> Vec<u8> {
+    let rational = |v: [u32; 3]| v.iter().flat_map(|x| [x.to_le_bytes(), 1u32.to_le_bytes()].concat()).collect::<Vec<u8>>();
+    let entry = |tag: u16, kind: u16, n: u32, v: [u8; 4]| [&tag.to_le_bytes()[..], &kind.to_le_bytes(), &n.to_le_bytes(), &v].concat();
+    [
+        &b"II*\0\x08\0\0\0\x03\0"[..],
+        &entry(0x0110, 2, 12, 50u32.to_le_bytes()),
+        &entry(0x0112, 3, 1, [6, 0, 0, 0]),
+        &entry(0x8825, 4, 1, 62u32.to_le_bytes()),
+        &[0; 4],
+        b"SECRETPHONE\0",
+        b"\x02\0",
+        &entry(1, 2, 2, *b"N\0\0\0"),
+        &entry(2, 5, 3, 92u32.to_le_bytes()),
+        &[0; 4],
+        &rational([12, 34, 56]),
+    ]
+    .concat()
+}
+
+fn chunk(kind: &[u8; 4], said: &[u8]) -> Vec<u8> {
+    let body = [&kind[..], said].concat();
+    let sum = !body.iter().fold(!0u32, |c, x| (0..8).fold(c ^ *x as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xedb8_8320 } else { c >> 1 }));
+    [&(said.len() as u32).to_be_bytes()[..], &body, &sum.to_be_bytes()].concat()
+}
+
+fn marked(d: &std::path::Path) {
+    let img = image::RgbImage::from_fn(32, 16, |x, y| image::Rgb([if x < 16 { 250 } else { 10 }, y as u8 * 15, 40]));
+    let (place, xmp) = (told_place(), &b"<x:xmpmeta>SECRETXMP</x:xmpmeta>"[..]);
+    let made = |kind| {
+        let mut b = std::io::Cursor::new(vec![]);
+        img.write_to(&mut b, kind).unwrap();
+        b.into_inner()
+    };
+    let part = |kind: u8, said: &[u8]| [&[0xff, kind][..], &(said.len() as u16 + 2).to_be_bytes(), said].concat();
+    let j = made(image::ImageFormat::Jpeg);
+    let told = [part(0xe1, &[b"Exif\0\0", &place[..]].concat()), part(0xe1, &[b"http://ns.adobe.com/xap/1.0/\0", xmp].concat()), part(0xe2, b"ICC_PROFILE\0\x01\x01COLOURPROFILE"), part(0xed, b"Photoshop 3.0\0SECRETIPTC"), part(0xfe, b"SECRETCOMMENT")].concat();
+    std::fs::write(d.join("a.jpg"), [&j[..2], &told, &j[2..], b"SECRETTRAIL"].concat()).unwrap();
+    let p = made(image::ImageFormat::Png);
+    std::fs::write(d.join("a.png"), [&p[..33], &chunk(b"eXIf", &place), &chunk(b"tEXt", b"Author\0SECRETOWNER"), &p[33..], b"SECRETTRAIL"].concat()).unwrap();
+    let w = made(image::ImageFormat::WebP);
+    let riff = |kind: &[u8; 4], said: &[u8]| [&kind[..], &(said.len() as u32).to_le_bytes(), said, &[0][..said.len() % 2]].concat();
+    let at = w.windows(4).position(|x| x == b"VP8L").unwrap();
+    let body = [&b"WEBP"[..], &riff(b"VP8X", &[0x0c, 0, 0, 0, 31, 0, 0, 15, 0, 0]), &w[at..], &riff(b"EXIF", &place), &riff(b"XMP ", xmp)].concat();
+    std::fs::write(d.join("a.webp"), [&b"RIFF"[..], &(body.len() as u32).to_le_bytes(), &body].concat()).unwrap();
+}
+
+fn tells(b: &[u8]) -> bool {
+    b.windows(6).any(|w| w == b"SECRET") || b.windows(8).any(|w| w == b"+12.3456")
+}
+
+#[test]
+fn a_live_player_carries_no_place_device_or_owner() {
+    let d = temp("bare-live");
+    marked(&d);
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="320" height="180" fps="30"><scene duration="1s"><div style="display: flex"><img src="a.jpg" style="width: 60px"/><img src="a.png" style="width: 60px"/><img src="a.webp" style="width: 60px"/></div></scene></film>"##).unwrap();
+    let to = d.join("web");
+    let (code, text) = run(&["embed", f.to_str().unwrap(), "--live", "-o", to.to_str().unwrap()]);
+    if text.contains("postyframes.wasm was not found") {
+        let _ = std::fs::remove_dir_all(d);
+        return;
+    }
+    assert!(code == 0 && text.contains("Left out of the copies: the notes inside 3 files (a.jpg, a.png, a.webp)"), "{text}");
+    for n in ["a.jpg", "a.png", "a.webp"] {
+        let (own, copy) = (std::fs::read(d.join(n)).unwrap(), std::fs::read(to.join(n)).unwrap());
+        assert!(tells(&own) && !tells(&copy), "{n}");
+        assert_eq!(image::load_from_memory(&own).unwrap(), image::load_from_memory(&copy).unwrap(), "{n}");
+        use image::ImageDecoder;
+        let turn = |b: &[u8]| image::ImageReader::new(std::io::Cursor::new(b)).with_guessed_format().unwrap().into_decoder().unwrap().orientation().unwrap();
+        assert!(turn(&own) == image::metadata::Orientation::Rotate90 && turn(&copy) == turn(&own), "{n}");
+    }
+    assert!(std::fs::read(to.join("a.jpg")).unwrap().windows(13).any(|w| w == b"COLOURPROFILE"));
+    for n in ["index.html", "film.html", "poster.jpg"] {
+        assert!(!tells(&std::fs::read(to.join(n)).unwrap()), "{n}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_pack_carries_no_place_device_or_owner_and_draws_the_same() {
+    let d = temp("bare-pack");
+    marked(&d);
+    let s = |n: &str| d.join(n).to_str().unwrap().to_string();
+    let make = |args: &[&str], to: &str| {
+        let o = Command::new("ffmpeg").args(["-v", "error", "-y"]).args(args).arg(d.join(to)).output().unwrap();
+        assert!(o.status.success(), "{to}: {}", String::from_utf8_lossy(&o.stderr));
+    };
+    std::fs::write(d.join("way.srt"), "1\n00:00:00,000 --> 00:00:00,900\nSECRETWAY +12.3456\n\n").unwrap();
+    let way = s("way.srt");
+    let place = ["-metadata", "location=+12.3456+065.4321/", "-metadata", "model=SECRETPHONE", "-metadata", "artist=SECRETOWNER"];
+    let (see, hear) = (["-f", "lavfi", "-i", "testsrc=s=64x36:r=30:d=1"], ["-f", "lavfi", "-i", "sine=d=1"]);
+    make(&[&see[..], &hear, &["-i", &way, "-pix_fmt", "yuv420p", "-c:s", "mov_text", "-movflags", "+faststart+use_metadata_tags"], &place].concat(), "a.mp4");
+    make(&[&see[..], &["-pix_fmt", "yuv420p"], &place].concat(), "a.mov");
+    make(&[&see[..], &["-c:v", "libvpx-vp9"], &place].concat(), "a.webm");
+    make(&[&hear[..], &place].concat(), "a.m4a");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="320" height="180" fps="30"><scene duration="1s"><audio src="a.m4a"/><div style="display: flex"><img src="a.jpg" style="width: 40px"/><img src="a.png" style="width: 40px"/><img src="a.webp" style="width: 40px"/><video src="a.mp4" volume="0" style="width: 60px"/><video src="a.mov" volume="0" style="width: 60px"/><video src="a.webm" volume="0" style="width: 60px"/></div></scene></film>"##).unwrap();
+    let all = ["a.jpg", "a.png", "a.webp", "a.mp4", "a.mov", "a.webm"];
+    let before: Vec<Vec<u8>> = all.iter().map(|n| std::fs::read(d.join(n)).unwrap()).collect();
+    assert!(before.iter().all(|b| tells(b)), "{:?}", before.iter().map(|b| tells(b)).collect::<Vec<_>>());
+    let (code, text) = run(&["pack", &s("f.html"), "-o", &s("f.pack")]);
+    assert!(code == 0 && text.contains("Left out of the copies: the notes inside 6 files"), "{text}");
+    let mut z = zip::ZipArchive::new(std::fs::File::open(d.join("f.pack")).unwrap()).unwrap();
+    std::fs::create_dir_all(d.join("out")).unwrap();
+    for i in 0..z.len() {
+        let mut b = vec![];
+        let mut e = z.by_index(i).unwrap();
+        std::io::Read::read_to_end(&mut e, &mut b).unwrap();
+        assert!(!tells(&b), "{}", e.name());
+        std::fs::write(d.join("out").join(e.name()), b).unwrap();
+    }
+    let sum = |f: PathBuf| {
+        let o = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&f).args(["-map", "0:v?", "-map", "0:a?", "-f", "md5", "-"]).output().unwrap();
+        assert!(o.status.success() && o.stderr.is_empty(), "{f:?}: {}", String::from_utf8_lossy(&o.stderr));
+        o.stdout
+    };
+    for (n, b) in all.iter().zip(&before) {
+        let own = std::fs::read(d.join(n)).unwrap();
+        assert!(own == *b, "{n} was changed");
+        if n.ends_with("g") || n.ends_with("webp") {
+            assert_eq!(image::load_from_memory(b).unwrap(), image::open(d.join("out").join(n)).unwrap(), "{n}");
+        } else {
+            assert_eq!(sum(d.join(n)), sum(d.join("out").join(n)), "{n}");
+        }
+    }
+    let (code, text) = run(&["part", &s("f.pack"), "--part", "1/1", "-o", &s("a.part")]);
+    assert_eq!(code, 0, "{text}");
+    let (code, text) = run(&["join", &s("f.pack"), &s("a.part"), "-o", &s("far.mp4")]);
+    assert_eq!(code, 0, "{text}");
+    let (code, text) = run(&["render", &s("f.html"), "-o", &s("near.mp4")]);
+    assert_eq!(code, 0, "{text}");
+    let frames = |n: &str| Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(d.join(n)).args(["-map", "0:v", "-f", "md5", "-"]).output().unwrap().stdout;
+    assert_eq!(frames("far.mp4"), frames("near.mp4"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_file_that_cannot_be_cleaned_is_named_and_not_passed_on() {
+    let d = temp("bare-broken");
+    let s = |n: &str| d.join(n).to_str().unwrap().to_string();
+    std::fs::write(d.join("f.html"), r##"<film width="320" height="180" fps="10"><scene duration="1s"><video src="a.gif" style="width: 60px"/><h1>Hello</h1></scene></film>"##).unwrap();
+    let o = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=32x32:r=10:d=1"]).arg(d.join("a.gif")).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let (code, text) = run(&["pack", &s("f.html"), "-o", &s("f.pack")]);
+    assert!(code == 0 && text.contains("warning: \"a.gif\" goes along as it is"), "{text}");
+    marked(&d);
+    let b = std::fs::read(d.join("a.jpg")).unwrap();
+    std::fs::write(d.join("a.jpg"), &b[..b.len() - 13]).unwrap();
+    std::fs::write(d.join("f.html"), r##"<film width="320" height="180" fps="10"><scene duration="1s"><img src="a.jpg" style="width: 60px"/></scene></film>"##).unwrap();
+    let (code, text) = run(&["pack", &s("f.html"), "-o", &s("f.pack")]);
+    assert!(code == 0 && text.contains("the notes inside 1 file (a.jpg)"), "{text}");
+    std::fs::remove_file(d.join("f.pack")).unwrap();
+    let o = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=32x32:r=10:d=1", "-pix_fmt", "yuv420p"]).arg(d.join("a.mp4")).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let b = std::fs::read(d.join("a.mp4")).unwrap();
+    std::fs::write(d.join("a.mp4"), [&b[..], b"\0\0\x10\0moofSECRET"].concat()).unwrap();
+    std::fs::write(d.join("f.html"), r##"<film width="320" height="180" fps="10"><scene duration="1s"><video src="a.mp4" style="width: 60px"/></scene></film>"##).unwrap();
+    let (code, text) = run(&["pack", &s("f.html"), "-o", &s("f.pack")]);
+    assert!(code != 0 && text.contains("\"a.mp4\" may tell where and with what it was made") && !d.join("f.pack").exists(), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
 #[test]
 fn a_film_becomes_a_page_the_browser_draws() {
     let d = temp("live");

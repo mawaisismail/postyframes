@@ -253,6 +253,11 @@ impl Run {
                 let body = || match &i.from {
                     From::Bytes(b) => Ok(b.clone()),
                     From::Path(f) => Err(f.clone()),
+                    From::Patched(f, p) => {
+                        let mut all = vec![];
+                        let read = p.open(f).and_then(|mut r| std::io::Read::read_to_end(&mut r, &mut all));
+                        Ok(read.map(|_| all).unwrap_or_default())
+                    }
                 };
                 let (code, b) = self.call(h, "PUT", &format!("/v1/files/{sum}"), body, 120)?;
                 if code != 200 && code != 404 {
