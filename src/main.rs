@@ -122,6 +122,8 @@ mod wish;
 mod known;
 mod sheet;
 mod short;
+mod calc;
+mod sides;
 mod silent;
 mod why;
 mod world;
@@ -317,25 +319,38 @@ struct Args {
 
 fn args() -> Result<Args, String> {
     let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
-    let mut it = std::env::args().skip(2);
-    while let Some(x) = it.next() {
+    let mut it: std::collections::VecDeque<String> = std::env::args().skip(2).collect();
+    while let Some(raw) = it.pop_front() {
+        let x = if raw.starts_with("--") {
+            if let Some((flag, val)) = raw.split_once('=') {
+                if steps::SWITCHES.contains(&flag) {
+                    return Err(format!("{flag} is a switch and takes no value (got \"{val}\")"));
+                }
+                it.push_front(val.to_string());
+                flag.to_string()
+            } else {
+                raw
+            }
+        } else {
+            raw
+        };
         match x.as_str() {
             "--json" => a.json = true,
             "--big" => a.big = true,
             "--live" => a.live = true,
-            "--answers" => a.answers = Some(it.next().ok_or("--answers needs a file, like --answers a.json")?),
+            "--answers" => a.answers = Some(it.pop_front().ok_or("--answers needs a file, like --answers a.json")?),
             "--fill" => a.fill = true,
-            "--token-file" => a.token_file = Some(it.next().ok_or("--token-file needs a file that holds the token")?),
-            "--pieces" => a.pieces = Some(it.next().ok_or("--pieces needs numbers, like --pieces 3,7-9")?),
-            "--film" => a.film = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--film needs a number, like --film 2")?),
-            "--on" => a.on = Some(it.next().ok_or("--on needs an id or words, like --on '#cup' or --on 'Order by 11'. For render it needs machines, like --on render1,192.168.1.20")?),
-            "--around" => a.around = Some(it.next().and_then(|v| v.trim_end_matches('s').parse().ok()).ok_or("--around needs a time in seconds, like --around 3.2")?),
-            "--over" => a.over = it.next().and_then(|v| v.trim_end_matches('s').parse().ok()).filter(|v| *v > 0.0).ok_or("--over needs a length in seconds, like --over 0.5")?,
+            "--token-file" => a.token_file = Some(it.pop_front().ok_or("--token-file needs a file that holds the token")?),
+            "--pieces" => a.pieces = Some(it.pop_front().ok_or("--pieces needs numbers, like --pieces 3,7-9")?),
+            "--film" => a.film = Some(it.pop_front().and_then(|v| v.parse().ok()).ok_or("--film needs a number, like --film 2")?),
+            "--on" => a.on = Some(it.pop_front().ok_or("--on needs an id or words, like --on '#cup' or --on 'Order by 11'. For render it needs machines, like --on render1,192.168.1.20")?),
+            "--around" => a.around = Some(it.pop_front().and_then(|v| v.trim_end_matches('s').parse().ok()).ok_or("--around needs a time in seconds, like --around 3.2")?),
+            "--over" => a.over = it.pop_front().and_then(|v| v.trim_end_matches('s').parse().ok()).filter(|v| *v > 0.0).ok_or("--over needs a length in seconds, like --over 0.5")?,
             "--marks" => a.marks = true,
             "--all" => a.all = true,
-            "--languages" => a.languages = Some(it.next().ok_or("--languages needs a .csv file with one column for each language, like --languages words.csv")?),
-            "--language" => a.language = Some(it.next().ok_or("--language needs one language of the words file, like --languages words.csv --language de")?),
-            "--keep" => a.keep = Some(it.next().ok_or("--keep needs what must stay as it is, like --keep '#jar, scene proof'")?),
+            "--languages" => a.languages = Some(it.pop_front().ok_or("--languages needs a .csv file with one column for each language, like --languages words.csv")?),
+            "--language" => a.language = Some(it.pop_front().ok_or("--language needs one language of the words file, like --languages words.csv --language de")?),
+            "--keep" => a.keep = Some(it.pop_front().ok_or("--keep needs what must stay as it is, like --keep '#jar, scene proof'")?),
             "--back" => a.back = true,
             "--draft" => a.draft = true,
             "--small" => a.small = true,
@@ -343,31 +358,31 @@ fn args() -> Result<Args, String> {
             "--no-blur" => a.blur = false,
             "--no-music" => a.tune = false,
             "--at" => {
-                let v = it.next().ok_or("--at needs a time in seconds")?;
+                let v = it.pop_front().ok_or("--at needs a time in seconds")?;
                 a.at = v.split(',').map(moment).collect::<Result<_, _>>()?;
             }
             "--size" => {
-                let v = it.next().ok_or("--size needs a size, like --size 1080x1080")?;
+                let v = it.pop_front().ok_or("--size needs a size, like --size 1080x1080")?;
                 a.size = Some(v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).ok_or(format!("\"{v}\" is not a size. Use 1080x1080"))?);
             }
             "--format" => {
-                a.format = it.next().ok_or("--format needs mp4, webm or mov")?;
+                a.format = it.pop_front().ok_or("--format needs mp4, webm or mov")?;
                 if !["mp4", "webm", "mov"].contains(&a.format.as_str()) {
                     return Err(format!("\"{}\" is not a video format here. Use mp4, webm or mov", a.format));
                 }
             }
             "--part" => {
-                let v = it.next().ok_or("--part needs a share of the work, like --part 1/4")?;
+                let v = it.pop_front().ok_or("--part needs a share of the work, like --part 1/4")?;
                 a.part = Some(v.split_once('/').and_then(|(k, n)| Some((k.parse().ok()?, n.parse().ok()?))).filter(|(k, n): &(usize, usize)| *k >= 1 && k <= n).ok_or(format!("\"{v}\" is not a share. Use --part 1/4"))?);
             }
             "--set" => {
-                let v = it.next().ok_or("--set needs name=value, like --set city=Lahore")?;
+                let v = it.pop_front().ok_or("--set needs name=value, like --set city=Lahore")?;
                 let (k, v) = v.split_once('=').ok_or(format!("\"{v}\" has no =. Use --set city=Lahore"))?;
                 a.set.push((k.trim().to_string(), v.to_string()));
             }
-            "--data" => a.data = Some(it.next().ok_or("--data needs a .csv or .json file with one row for each film")?),
-            "--row" => a.row = Some(it.next().and_then(|v| v.parse().ok()).filter(|n| *n >= 1).ok_or("--row needs the number of a row, from 1")?),
-            "-o" | "--out" => a.out = Some(it.next().ok_or("-o needs a file name")?),
+            "--data" => a.data = Some(it.pop_front().ok_or("--data needs a .csv or .json file with one row for each film")?),
+            "--row" => a.row = Some(it.pop_front().and_then(|v| v.parse().ok()).filter(|n| *n >= 1).ok_or("--row needs the number of a row, from 1")?),
+            "-o" | "--out" => a.out = Some(it.pop_front().ok_or("-o needs a file name")?),
             x if x.starts_with('-') => return Err(steps::no_option(x)),
             _ => a.files.push(x),
         }
@@ -870,6 +885,7 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
     if idle.len() > 5 {
         println!("And {} more like this. Run: postyframes check {file}", idle.len() - 5);
     }
+    film.notes.iter().filter(|p| p.code == "no-sign").take(3).for_each(|p| println!("error no-sign [{}] {}", p.place, p.text));
     if errors > 0 {
         println!("This film has {errors} error{}. Run: postyframes check {file}", if errors == 1 { "" } else { "s" });
     }
@@ -1409,12 +1425,26 @@ fn run() -> Result<bool, String> {
         return preview::serve(a.files.first().ok_or("which film? Give the .html file")?, a.size);
     }
     if command == "icons" {
-        let words = a.files.join(" ");
-        if words.is_empty() {
+        if a.files.is_empty() {
             println!("{} icons. Find one: postyframes icons <word> [word ...]\nUse it: <icon name=\"mic\" style=\"width: 20fu; color: #5b4bff\"/>", icons::all().count());
+            return Ok(true);
         }
+        let mut any = false;
+        let mut missing = Vec::new();
         for w in &a.files {
-            println!("{w}: {}", icons::search(w, 14).join(" "));
+            let found = icons::search(w, 14);
+            if found.is_empty() {
+                missing.push(format!("no icon matches \"{w}\". Use another English word for it, or draw it as an <svg>"));
+            } else {
+                any = true;
+                println!("{w}: {}", found.join(" "));
+            }
+        }
+        if !any {
+            return Err(missing.join("\n"));
+        }
+        for line in missing {
+            println!("{line}");
         }
         return Ok(true);
     }
@@ -2068,9 +2098,13 @@ mod tests {
     #[test]
     fn a_draft_with_causes_asks_the_physics_only_a_few_times() {
         let brief = "# Brief\nEach film is a real 3D scene.\n\n## 1. Parcelo (moving boxes)\n- **Shape:** Tall (1080x1920). **Length:** 10 seconds.\n- **On-screen words, in order:** \"Pack less stress\" / \"We carry it all\" / \"Parcelo\"\n- **Mood:** Friendly, cheerful\n- **Colours:** Cardboard (#C99A62), teal (#1F8A8C), cream (#FFF6E6), coral (#F2705B)\n- **What is seen and moves:** An open cardboard box stands on the floor. A lamp, a ball, a stack of books and a small chair hop into it one by one. The flaps fold shut and a strip of tape runs across. More closed boxes stack up around it, and the camera pulls back to show the neat stack for the close.\n";
+        let d = std::env::temp_dir().join(format!("pf-count-{}-{}", std::process::id(), std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()));
+        std::fs::create_dir_all(&d).unwrap();
         crate::physics::WORK.set((0, 0.0));
-        let made = crate::drafted(brief, Some(1), std::path::Path::new("count-test.html")).unwrap_or_else(|m| panic!("{m}"));
+        let made = crate::drafted(brief, Some(1), &d.join("count-test.html"));
         let (runs, seconds) = crate::physics::WORK.with_borrow(|w| *w);
+        let _ = std::fs::remove_dir_all(&d);
+        let made = made.unwrap_or_else(|m| panic!("{m}"));
         assert!(made.film.contains(" ends + "), "{}", made.film);
         assert!(runs > 0 && runs <= 60 && seconds < 600.0, "the physics ran {runs} times over {seconds:.0} s of falling");
     }

@@ -397,6 +397,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     out.extend(crate::judge::check(film));
     let mut hits: BTreeMap<(u8, Id, Id), Seen> = BTreeMap::new();
     let mut shown: BTreeMap<Id, (f64, f64, f64, f64, usize)> = BTreeMap::new();
+    let mut raised: BTreeMap<Id, (f64, String, bool)> = BTreeMap::new();
     let mut rests: BTreeMap<Id, Vec<f64>> = BTreeMap::new();
     let mut free: BTreeMap<Id, std::collections::BTreeSet<u64>> = BTreeMap::new();
     let mut hit = |kind: u8, a: Id, b: Id, t: f64, size: f64| {
@@ -484,9 +485,13 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 free.entry(id).or_default().insert(m.t.to_bits());
                 let parts = x.glyphs.iter().map(|g| (g.span, if x.split { g.part } else { 0 })).collect::<std::collections::HashSet<_>>().len();
                 if f.ink.len() >= x.glyphs.len().min(parts) {
-                    let small = x.glyphs.iter().map(|g| g.size as f64).fold(f64::INFINITY, f64::min) * f.scale;
+                    let (small, note) = heights(x);
+                    let small = small * f.scale;
                     let far = film.scenes[f.scene].canvas.is_some() && crate::draw::lens(&film.scenes[f.scene], m.t - film.scenes[f.scene].start, (w, h)).is_some_and(|l| l.0 < 0.98);
                     (e.2, e.4) = (if far { e.2 } else { e.2.min(small) }, e.4 + 1);
+                    if let Some((size, words, up)) = note.filter(|n| !far && raised.get(&id).is_none_or(|r| n.0 * f.scale < r.0)) {
+                        raised.insert(id, (size * f.scale, words, up));
+                    }
                     if rest {
                         e.3 = m.t;
                         rests.entry(id).or_default().push(m.t);
@@ -1006,6 +1011,9 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         if size.is_finite() && *size < w.min(h) * least {
             let text = format!("{} is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", name(*id), (w.min(h) * (least + 0.004)).ceil());
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
+        } else if let Some((size, said, up)) = raised.get(id).filter(|r| r.0 < w.min(h) * least * 0.65) {
+            let text = format!("the {} \"{said}\" in {} is only {size:.0} px tall on a {w:.0} px wide film. Give its <{}> at least {:.0} px", if *up { "raised" } else { "lowered" }, name(*id), if *up { "sup" } else { "sub" }, (w.min(h) * (least + 0.004) * 0.65).ceil());
+            out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
         }
     }
     out.extend(crate::bounce::check(film));
@@ -1245,6 +1253,22 @@ fn ground(film: &Film, id: Id, facts: &[Fact]) -> Vec<(usize, u64, [i64; 4])> {
     let under = facts.iter().filter(|f| f.order < own.order && f.opacity > 0.05 && area(f.rect.intersect(ink)) > area(ink) * 0.2);
     let flat = |f: &Fact| if matches!(film.scenes[f.scene].nodes[f.node].kind, Kind::Box) { f.look } else { 0 };
     std::iter::once((0, 0, tint(own))).chain(under.map(|f| (f.node + 1, flat(f), [(f.opacity * 8.0).round() as i64, f.scene as i64, 0, 0]))).collect()
+}
+
+fn heights(x: &crate::film::Text) -> (f64, Option<(f64, String, bool)>) {
+    let lift = |g: &crate::film::Glyphs| x.spans.get(g.span).map_or(0.0, |s| s.style.lift);
+    let least = |all: &mut dyn Iterator<Item = &crate::film::Glyphs>| all.map(|g| g.size as f64).fold(f64::INFINITY, f64::min);
+    let line = least(&mut x.glyphs.iter().filter(|g| lift(g) == 0.0));
+    if !line.is_finite() {
+        return (least(&mut x.glyphs.iter()), None);
+    }
+    let mut words: BTreeMap<usize, (f64, String, bool)> = BTreeMap::new();
+    for g in x.glyphs.iter().filter(|g| lift(g) != 0.0) {
+        let w = words.entry(g.span).or_insert((f64::INFINITY, String::new(), lift(g) > 0.0));
+        w.0 = w.0.min(g.size as f64);
+        g.at.iter().for_each(|c| w.1 += x.words.get(c.0 as usize..c.1 as usize).unwrap_or(""));
+    }
+    (line, words.into_values().filter(|w| w.1.chars().filter(|c| !c.is_whitespace()).count() > 2).min_by(|a, b| a.0.total_cmp(&b.0)))
 }
 
 fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inked: &[(Id, usize, f64)]) -> (Vec<Problem>, Vec<Read>) {

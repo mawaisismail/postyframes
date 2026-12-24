@@ -4,7 +4,10 @@ use crate::{
     draw::{Op, Paint, Shape2},
     style::{Color, Fill, Len, Style, Units, args, fill, lead},
 };
-use std::sync::Arc;
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::Arc,
+};
 use vello_cpu::{
     kurbo::{Affine, BezPath, Point, Rect, Shape, Vec2},
     peniko::{ColorStop, Extend, Gradient},
@@ -235,6 +238,11 @@ impl Sheet {
         }
         if one || level {
             out.push(make(step(i0, j0), band.intersect(own).to_path(0.1), level));
+        } else if self.pic.is_none() {
+            let shown = band.intersect(own);
+            if shown.width() > 0.0 && shown.height() > 0.0 {
+                out.push(Op::Draw(Shape2::Path(shown.to_path(0.1)), Paint::Tiles(Arc::new(Tiles::new(self, t, own, [i0, i1, j0, j1]))), m, a));
+            }
         } else {
             for (i, j) in (j0..j1).flat_map(|j| (i0..i1).map(move |i| (i, j))) {
                 let r = step(i, j);
@@ -247,6 +255,32 @@ impl Sheet {
         if round {
             out.push(Op::Pop);
         }
+    }
+}
+
+pub struct Tiles {
+    sheet: Sheet,
+    first: Rect,
+    own: Rect,
+    span: [i64; 4],
+    pub key: u64,
+}
+
+impl Tiles {
+    fn new(sheet: &Sheet, first: Rect, own: Rect, span: [i64; 4]) -> Tiles {
+        let mut h = DefaultHasher::new();
+        format!("{:?}{:?}{first:?}{own:?}{span:?}", sheet.base, sheet.spots).hash(&mut h);
+        format!("{:?}", sheet.reach).hash(&mut h);
+        Tiles { sheet: sheet.clone(), first, own, span, key: h.finish() }
+    }
+
+    pub fn each(&self) -> impl Iterator<Item = (Rect, Paint)> + '_ {
+        let [i0, i1, j0, j1] = self.span;
+        let t = self.first;
+        (j0..j1).flat_map(move |j| (i0..i1).map(move |i| t + Vec2::new(i as f64 * t.width(), j as f64 * t.height()))).filter_map(|r| {
+            let seen = r.intersect(self.own);
+            (seen.width() > 0.0 && seen.height() > 0.0).then(|| (seen, self.sheet.tint(r, false)))
+        })
     }
 }
 
@@ -417,10 +451,6 @@ fn layer(v: &str, u: &Units) -> Result<Layer, String> {
 }
 
 impl Back {
-    fn fresh(&self) -> bool {
-        !self.sizes.is_empty() || !self.ats.is_empty() || !self.tiles.is_empty() || self.images.iter().any(|f| matches!(f, Fill::Sheet(_)))
-    }
-
     fn fills(&self) -> Vec<Fill> {
         let pick = |n: usize, i: usize| if n == 0 { None } else { Some(i % n) };
         let set = !self.sizes.is_empty() || !self.ats.is_empty() || !self.tiles.is_empty();
@@ -454,13 +484,9 @@ pub fn apply(s: &mut Style, name: &str, v: &str, u: &Units) -> Result<(), String
             let color = list.last().and_then(|f| if let Fill::Solid(c) = f { Some(*c) } else { None });
             let images = list[..list.len() - color.is_some() as usize].to_vec();
             match name {
-                "background" => s.back = Back { images, color, ..Back::default() },
-                "background-color" => s.back.color = color,
+                "background-color" if images.is_empty() => s.back.color = color,
+                "background" | "background-color" => s.back = Back { images, color, ..Back::default() },
                 _ => (s.back.images, s.back.color) = (images, color.or(s.back.color)),
-            }
-            if !s.back.fresh() {
-                s.fills = list;
-                return Ok(());
             }
         }
         "background-color" => s.back.color = Some(crate::style::color(v)?),

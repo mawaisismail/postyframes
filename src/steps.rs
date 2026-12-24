@@ -46,7 +46,16 @@ pub fn no_command(name: &str) -> String {
 }
 
 pub fn no_option(name: &str) -> String {
-    let help = nearest(name, &OPTIONS).map_or_else(|| format!("There are: -o, {}", OPTIONS.join(", ")), |k| format!("Did you mean {k}?"));
+    let owner = match name {
+        "--font" | "--font-size" | "--weight" | "--width" => Some("measure"),
+        "--cell" => Some("where"),
+        _ => None,
+    };
+    if let Some(cmd) = owner {
+        return format!("{name} belongs to {cmd}; this command does not have it");
+    }
+    let choices: Vec<&str> = OPTIONS.iter().copied().filter(|k| *k != name).collect();
+    let help = nearest(name, &choices).map_or_else(|| format!("There are: -o, {}", OPTIONS.join(", ")), |k| format!("Did you mean {k}?"));
     format!("{name} is not an option. {help}")
 }
 
@@ -73,6 +82,8 @@ impl Call {
     }
 }
 
+pub const SWITCHES: [&str; 12] = ["--no-music", "--draft", "--small", "--light", "--big", "--live", "--json", "--no-blur", "--marks", "--all", "--back", "--fill"];
+
 fn tokens(text: &str, all: bool) -> (Vec<String>, usize) {
     let mut out = vec![];
     let mut at = 0;
@@ -93,7 +104,7 @@ fn tokens(text: &str, all: bool) -> (Vec<String>, usize) {
                 (word.to_string(), word.len())
             }
         };
-        let value = out.last().is_some_and(|l: &String| l.starts_with('-') && !["--no-music", "--draft", "--small", "--light", "--big", "--live", "--json", "--no-blur", "--marks", "--all", "--back", "--fill"].contains(&l.as_str()));
+        let value = out.last().is_some_and(|l: &String| l.starts_with('-') && !SWITCHES.contains(&l.as_str()));
         let clear = all || value || "\"'<[-#".contains(first) || word.contains(['.', '/', ',', '\u{1}']) || word.starts_with(|c: char| c.is_ascii_digit()) || matches!(word.as_str(), "all" | "sound" | "falls" | "marks" | "mark" | "data" | "js" | "machines" | "sets");
         if word.is_empty() || !clear {
             break;

@@ -1,0 +1,25 @@
+{
+  "title": "App on a phone",
+  "for": "One tap in your app changes something real beside the phone: a thirsty plant stands up, a sunshade opens, a coin falls into the piggy bank.",
+  "shape": "tall 1080x1920",
+  "seconds": "8",
+  "engine": "0.9.31",
+  "change": {
+    "app": "\"Sprout\", best to 8 letters",
+    "before_words, after_words": "two lines each, a / between them, best to 11 letters a line. The first is the problem, the second what the tap did",
+    "close, call": "\"Never forget a plant.\" (to 28 letters) and the words on the last button (to 20 letters)",
+    "button, button_done": "the button in the app before and after the tap, to 13 letters",
+    "number_before, number_after, unit": "0 to 100, up or down: 12 to 92 with %, 41 to 24 with °. The circle fills to the same height",
+    "list": "up to four rows below the button: \"Basil, Tuesday; Fern, Friday\"",
+    "thing, thing_moves, thing_before, thing_after": "what stands beside the phone and which of its joints the tap moves, from where to where: plant droop 1 to 0, parasol open 0 to 1, piggy-bank coin 0 to 1. `postyframes things 3d` lists all with their joints",
+    "thing_scale, thing_colours, thing_bounce": "its size, its colours (empty keeps its own), and 1 for a soft bounce at the end or 0 for none. A joint that goes to 1 at most takes 0",
+    "tap_sound, thing_sound": "what is heard after the tap, in words: \"cloth flap, soft\"",
+    "screen_before, screen_after, tap_at": "your own app instead of the drawn one: two pictures beside the film, 390 wide and 838 high or twice that, and the point that is tapped, counted in 390 x 838",
+    "dark_colour, before_colour, after_colour, fill_colour, screen_colour, wall_colour, table_colour": "words, button before, button after, circle, screen, wall and table"
+  },
+  "credits": [
+    "Music: Pond by Rafael Krux (CC0, no credit needed)",
+    "Hand: drawn after an icon of Lucide (ISC licence)",
+    "Every name is invented"
+  ]
+}

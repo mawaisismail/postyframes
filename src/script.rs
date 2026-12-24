@@ -360,8 +360,10 @@ fn native(op: &str, a: &str, b: &str, dir: &std::path::Path, ruler: &std::cell::
         "layout" => {
             let (src, dir) = (a.to_string(), dir.to_path_buf());
             let old = crate::film::OLD.with_borrow(|o| o.clone());
+            let only = crate::film::ONLY.with_borrow(|o| o.clone());
             std::thread::spawn(move || {
                 crate::film::OLD.set(old);
+                crate::film::ONLY.set(only);
                 crate::clear::QUICK.set(true);
                 crate::film::measure(&src, &dir)
             }).join().map_err(|_| "the page could not be measured".to_string())?

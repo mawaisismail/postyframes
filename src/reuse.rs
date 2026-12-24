@@ -372,7 +372,7 @@ pub fn steady(ops: &[Op], next: &[Op], w: u16, h: u16) -> Option<(usize, u64)> {
                 * match o {
                     Op::Blur(..) | Op::Glow(..) | Op::Tilt(_) => 6.0,
                     Op::Draw(Shape2::Shadow(..) | Shape2::Image(..) | Shape2::Clip(..), ..) => 2.0,
-                    Op::Draw(_, crate::draw::Paint::Shade(..), ..) => 2.0,
+                    Op::Draw(_, crate::draw::Paint::Shade(..) | crate::draw::Paint::Tiles(_), ..) => 2.0,
                     _ => 0.0,
                 }
         })

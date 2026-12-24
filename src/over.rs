@@ -100,7 +100,7 @@ fn holds(op: &Op, p: Point) -> bool {
     let Op::Draw(s, paint, m, a) = op else { return false };
     let clear = match paint {
         Paint::Solid(c) => c.components[3] * a,
-        Paint::Shade(..) => *a,
+        Paint::Shade(..) | Paint::Tiles(_) => *a,
     };
     if clear < 0.12 || m.determinant().abs() < 1e-9 {
         return false;

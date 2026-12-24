@@ -162,6 +162,7 @@ pub struct Style {
     pub italic: bool,
     pub underline: bool,
     pub struck: bool,
+    pub lift: f64,
     pub line: f32,
     pub spacing: f32,
     pub align: Align,
@@ -175,6 +176,8 @@ pub struct Style {
     pub tf: Vec<Tf>,
     pub own: [Option<Tf>; 3],
     pub hidden: bool,
+    pub order: i32,
+    pub room: (f32, f32),
     pub anchor: Option<f64>,
     pub hinge: u8,
     pub hinged: bool,
@@ -221,6 +224,7 @@ impl Style {
             italic: false,
             underline: false,
             struck: false,
+            lift: 0.0,
             line: 1.3,
             spacing: 0.0,
             align: Align::Start,
@@ -233,6 +237,8 @@ impl Style {
             stretch: false,
             tf: vec![],
             own: [None; 3],
+            order: 0,
+            room: (0.0, 0.0),
             hidden: false,
             anchor: None,
             hinge: 0,
@@ -276,6 +282,8 @@ impl Style {
             stretch: false,
             tf: vec![],
             own: [None; 3],
+            order: 0,
+            room: (0.0, 0.0),
             hinge: 0,
             hinged: false,
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
@@ -312,7 +320,12 @@ impl Units {
             return Ok(Len::Pct(number(n)? / 100.0));
         }
         if s.starts_with("calc(") || s.starts_with("clamp(") || s.starts_with("min(") || s.starts_with("max(") {
-            return Err(format!("\"{s}\": calc(), min(), max() and clamp() are not supported. The film size is fixed, so write the final size"));
+            return match crate::calc::read(s, self)? {
+                crate::calc::Sum::Flat(0.0, v) => Ok(Len::Px(v)),
+                crate::calc::Sum::Flat(p, 0.0) => Ok(Len::Pct(p)),
+                crate::calc::Sum::Flat(p, v) => Ok(Len::Both(p, v)),
+                _ => Err(format!("\"{s}\" compares % with px, and that works only in width, height, margin, padding, gap and the places left, top, right, bottom. Write one size here")),
+            };
         }
         match number(s) {
             Ok(0.0) => Ok(Len::Px(0.0)),
@@ -626,6 +639,19 @@ pub fn fill(s: &str, u: &Units) -> Result<Fill, String> {
     Ok(Fill::Solid(color(s)?))
 }
 
+fn calls(v: &str) -> Vec<&str> {
+    let (mut deep, mut from, mut out) = (0, 0, vec![]);
+    for (i, c) in v.char_indices() {
+        deep += (c == '(') as i32 - (c == ')') as i32;
+        if c == ')' && deep <= 0 {
+            out.push(&v[from..=i]);
+            (from, deep) = (i + 1, 0);
+        }
+    }
+    out.push(&v[from..]);
+    out
+}
+
 fn slant(v: &str) -> Result<f64, String> {
     let d = degrees(v)?;
     if (d.rem_euclid(180.0) - 90.0).abs() < 1.0 { Err(format!("a skew of {v} draws nothing. Slant by less than 89deg")) } else { Ok(d) }
@@ -648,7 +674,7 @@ pub fn transform(v: &str, u: &Units) -> Result<Vec<Tf>, String> {
         return Ok(vec![]);
     }
     let mut out = vec![];
-    for f in v.split_inclusive(')').map(str::trim).filter(|f| !f.is_empty()) {
+    for f in calls(v).into_iter().map(str::trim).filter(|f| !f.is_empty()) {
         let (name, inner) = f.strip_suffix(')').and_then(|x| x.split_once('(')).ok_or(format!("\"{f}\" is not a transform"))?;
         let a = split_top(inner, ',');
         let first = a.first().ok_or(format!("{name}() is empty"))?;
@@ -786,8 +812,20 @@ fn sides<T: Clone>(v: &str, f: impl Fn(&str) -> Result<T, String>) -> Result<[T;
     })
 }
 
+fn sized<T: std::str::FromStr + crate::calc::Held>(v: &str, u: &Units) -> Result<T, String> {
+    if crate::calc::has(v) { Ok(crate::calc::keep(crate::calc::read(v, u)?)) } else { layout(v, u) }
+}
+
+fn both<T: std::str::FromStr>(v: &str, u: &Units) -> Result<(T, T), String> {
+    let p = split_top(v, ' ');
+    Ok((layout(p.first().map_or("", |x| x), u)?, layout(p.get(1).or(p.first()).map_or("", |x| x), u)?))
+}
+
 fn layout<T: std::str::FromStr>(v: &str, u: &Units) -> Result<T, String> {
-    u.normal(v).parse().map_err(|_| u.len(v).err().filter(|m| m.contains("calc()")).unwrap_or(format!("\"{v}\" is not a supported value")))
+    u.normal(v).parse().map_err(|_| match v.trim().parse::<f64>() {
+        Ok(n) if n.is_finite() => format!("\"{v}\" has no unit. Write {}px", v.trim()),
+        _ => u.len(v).err().filter(|_| crate::calc::has(v)).unwrap_or(format!("\"{v}\" is not a supported value")),
+    })
 }
 
 pub const ANIMATED: &str = "opacity, transform, color, background-color, filter: blur(), clip-path and draw";
@@ -855,6 +893,13 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
     } else {
         v
     };
+    let solved;
+    let v = if crate::calc::has(v) {
+        solved = crate::calc::solve(v, u)?;
+        solved.as_str()
+    } else {
+        v
+    };
     match name {
         "display" => match v {
             "inline" | "inline-block" => {}
@@ -864,46 +909,47 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
         "position" => match v {
             "static" | "relative" => (l.position, s.still) = (Position::Relative, v == "static"),
             "absolute" => (l.position, s.still) = (Position::Absolute, false),
+            "fixed" => return Err("position: fixed is not supported: a film does not scroll. Use position: absolute".into()),
             _ => return Err(format!("position: {v} is not supported. Use relative or absolute")),
         },
         "box-sizing" => l.box_sizing = layout(v, u)?,
-        "width" => l.size.width = layout(v, u)?,
-        "height" => l.size.height = layout(v, u)?,
-        "min-width" => l.min_size.width = layout(v, u)?,
-        "min-height" => l.min_size.height = layout(v, u)?,
-        "max-width" => l.max_size.width = if v == "none" { taffy::prelude::auto() } else { layout(v, u)? },
-        "max-height" => l.max_size.height = if v == "none" { taffy::prelude::auto() } else { layout(v, u)? },
+        "width" => l.size.width = sized(v, u)?,
+        "height" => l.size.height = sized(v, u)?,
+        "min-width" => l.min_size.width = sized(v, u)?,
+        "min-height" => l.min_size.height = sized(v, u)?,
+        "max-width" => l.max_size.width = if v == "none" { taffy::prelude::auto() } else { sized(v, u)? },
+        "max-height" => l.max_size.height = if v == "none" { taffy::prelude::auto() } else { sized(v, u)? },
         "aspect-ratio" => {
             let p: Vec<f64> = v.split('/').map(|x| number(x.trim())).collect::<Result<_, _>>()?;
             l.aspect_ratio = Some((p[0] / p.get(1).copied().unwrap_or(1.0)) as f32);
         }
-        "top" => l.inset.top = layout(v, u)?,
-        "right" => l.inset.right = layout(v, u)?,
-        "bottom" => l.inset.bottom = layout(v, u)?,
-        "left" => l.inset.left = layout(v, u)?,
-        "inset" => [l.inset.top, l.inset.right, l.inset.bottom, l.inset.left] = sides(v, |x| layout(x, u))?,
-        "margin" => [l.margin.top, l.margin.right, l.margin.bottom, l.margin.left] = sides(v, |x| layout(x, u))?,
-        "margin-top" => l.margin.top = layout(v, u)?,
-        "margin-right" => l.margin.right = layout(v, u)?,
-        "margin-bottom" => l.margin.bottom = layout(v, u)?,
-        "margin-left" => l.margin.left = layout(v, u)?,
-        "padding" => [l.padding.top, l.padding.right, l.padding.bottom, l.padding.left] = sides(v, |x| layout(x, u))?,
-        "padding-top" => l.padding.top = layout(v, u)?,
-        "padding-right" => l.padding.right = layout(v, u)?,
-        "padding-bottom" => l.padding.bottom = layout(v, u)?,
-        "padding-left" => l.padding.left = layout(v, u)?,
+        "top" => l.inset.top = sized(v, u)?,
+        "right" => l.inset.right = sized(v, u)?,
+        "bottom" => l.inset.bottom = sized(v, u)?,
+        "left" => l.inset.left = sized(v, u)?,
+        "inset" => [l.inset.top, l.inset.right, l.inset.bottom, l.inset.left] = sides(v, |x| sized(x, u))?,
+        "margin" => [l.margin.top, l.margin.right, l.margin.bottom, l.margin.left] = sides(v, |x| sized(x, u))?,
+        "margin-top" => l.margin.top = sized(v, u)?,
+        "margin-right" => l.margin.right = sized(v, u)?,
+        "margin-bottom" => l.margin.bottom = sized(v, u)?,
+        "margin-left" => l.margin.left = sized(v, u)?,
+        "padding" => [l.padding.top, l.padding.right, l.padding.bottom, l.padding.left] = sides(v, |x| sized(x, u))?,
+        "padding-top" => l.padding.top = sized(v, u)?,
+        "padding-right" => l.padding.right = sized(v, u)?,
+        "padding-bottom" => l.padding.bottom = sized(v, u)?,
+        "padding-left" => l.padding.left = sized(v, u)?,
         "gap" => {
             let p = split_top(v, ' ');
-            l.gap.height = layout(&p[0], u)?;
-            l.gap.width = layout(p.get(1).unwrap_or(&p[0]), u)?;
+            l.gap.height = sized(&p[0], u)?;
+            l.gap.width = sized(p.get(1).unwrap_or(&p[0]), u)?;
         }
-        "row-gap" => l.gap.height = layout(v, u)?,
-        "column-gap" => l.gap.width = layout(v, u)?,
+        "row-gap" => l.gap.height = sized(v, u)?,
+        "column-gap" => l.gap.width = sized(v, u)?,
         "flex-direction" => l.flex_direction = layout(v, u)?,
         "flex-wrap" => l.flex_wrap = layout(v, u)?,
         "flex-grow" => l.flex_grow = number(v)? as f32,
         "flex-shrink" => l.flex_shrink = number(v)? as f32,
-        "flex-basis" => l.flex_basis = layout(v, u)?,
+        "flex-basis" => l.flex_basis = sized(v, u)?,
         "flex" => {
             let p = split_top(v, ' ');
             if v == "none" {
@@ -911,7 +957,7 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
             } else {
                 l.flex_grow = number(&p[0])? as f32;
                 l.flex_shrink = p.get(1).map_or(Ok(1.0), |x| number(x))? as f32;
-                l.flex_basis = p.get(2).map_or(Ok(taffy::prelude::length(0.0)), |x| layout(x, u))?;
+                l.flex_basis = p.get(2).map_or(Ok(taffy::prelude::length(0.0)), |x| sized(x, u))?;
             }
         }
         "align-items" => l.align_items = layout(v, u)?,
@@ -921,13 +967,33 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
         "justify-items" => l.justify_items = layout(v, u)?,
         "justify-self" => l.justify_self = if v == "auto" { None } else { Some(layout(v, u)?) },
         "place-items" => {
-            l.align_items = layout(v, u)?;
-            l.justify_items = layout(v, u)?;
+            (l.align_items, l.justify_items) = both(v, u)?;
         }
         "place-content" => {
-            l.align_content = layout(v, u)?;
-            l.justify_content = layout(v, u)?;
+            (l.align_content, l.justify_content) = both(v, u)?;
         }
+        "place-self" => {
+            let p = split_top(v, ' ');
+            let one = |i: usize| p.get(i).or(p.first()).filter(|x| *x != "auto").map(|x| layout(x, u)).transpose();
+            (l.align_self, l.justify_self) = (one(0)?, one(1)?);
+        }
+        "order" => s.order = v.parse().map_err(|_| format!("order: {v} is not a whole number. Write order: 2, or order: -1 to come first"))?,
+        "grid-auto-rows" => l.grid_auto_rows = singles(v, u)?,
+        "grid-auto-columns" => l.grid_auto_columns = singles(v, u)?,
+        "grid-auto-flow" => l.grid_auto_flow = layout(v, u)?,
+        "grid-template-areas" => l.grid_template_areas = areas(v)?,
+        "grid-area" => {
+            let p: Vec<&str> = v.split('/').map(str::trim).collect();
+            let name = |i: usize, k: usize| p.get(i).copied().unwrap_or(if p.len() > k && p[k].starts_with(char::is_alphabetic) && !p[k].starts_with("span") { p[k] } else { "auto" });
+            if p.is_empty() || p.len() > 4 {
+                return Err(format!("grid-area: {v} is not understood. Write a name from grid-template-areas, or row / column / last row / last column: 1 / 2 / 3 / 4"));
+            }
+            let (row, column) = (name(0, 0), name(1, 0));
+            let ends = (name(2, 0), if p.len() > 1 { name(3, 1) } else { name(3, 0) });
+            l.grid_row = span(&format!("{row} / {}", ends.0))?;
+            l.grid_column = span(&format!("{column} / {}", ends.1))?;
+        }
+        "zoom" => return Err("zoom is not supported. Use transform: scale(1.2), or a larger font-size".into()),
         "grid-template-columns" => {
             l.grid_template_columns = tracks(v, u)?;
         }
@@ -1062,7 +1128,7 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
                 "left" | "start" => Align::Start,
                 "center" => Align::Center,
                 "right" | "end" => Align::End,
-                _ => return Err(format!("text-align: {v} is not supported")),
+                _ => return Err(format!("{v} is not supported")),
             }
         }
         "text-transform" => {
@@ -1070,7 +1136,8 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
                 "none" => 0,
                 "uppercase" => 1,
                 "lowercase" => 2,
-                _ => return Err(format!("text-transform: {v} is not supported")),
+                "capitalize" => 3,
+                _ => return Err(format!("{v} is not supported")),
             }
         }
         "text-decoration" | "text-decoration-line" => {
@@ -1245,6 +1312,8 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
         "stroke-width" => s.pen.width = Some(number(v.trim_end_matches("px"))?),
         "stroke-linecap" | "stroke-linejoin" => s.pen.round = Some(v == "round"),
         "draw" => s.draw = number(v)?.clamp(0.0, 1.0),
+        "list-style" | "list-style-type" if v == "none" => {}
+        "list-style" | "list-style-type" => return Err(format!("{v} is not supported. Lists have no signs of their own. Write the sign into the item, like <li>• Bread</li>")),
         n if crate::short::quiet(n) => {}
         _ => return Err(format!("\"{name}\" is not supported")),
     }
@@ -1258,18 +1327,25 @@ fn span(v: &str) -> Result<taffy::Line<GridPlacement>, String> {
             "auto" => taffy::prelude::auto(),
             p => match p.strip_prefix("span ") {
                 Some(n) => taffy::prelude::span(n.trim().parse().map_err(bad)?),
+                None if p.starts_with(char::is_alphabetic) && !p.contains(' ') => GridPlacement::NamedLine(p.into(), 0),
                 None => taffy::prelude::line(p.parse().map_err(bad)?),
             },
         })
     };
-    let (a, b) = v.split_once('/').unwrap_or((v, "auto"));
+    let v = v.trim();
+    let (a, b) = v.split_once('/').unwrap_or((v, if v.starts_with(char::is_alphabetic) && !v.starts_with("span") { v } else { "auto" }));
     Ok(taffy::Line { start: one(a)?, end: one(b)? })
 }
 
 fn tracks(v: &str, u: &Units) -> Result<Vec<GridTemplateComponent<String>>, String> {
     let mut out = vec![];
     for p in split_top(v, ' ') {
-        if let Some(a) = args(&p, "repeat") {
+        if p.starts_with("minmax(") || p.starts_with("fit-content(") || matches!(p.as_str(), "min-content" | "max-content") || p.starts_with("repeat(auto") {
+            if crate::calc::has(&p) {
+                return Err(format!("\"{p}\" mixes % and px, which a grid track can't do here"));
+            }
+            out.push(u.normal(&p).parse().map_err(|_| format!("\"{p}\" is not a grid track. Write minmax(100px, 1fr) or repeat(auto-fill, minmax(200px, 1fr))"))?);
+        } else if let Some(a) = args(&p, "repeat") {
             let a = split_top(a, ',');
             let n: usize = a[0].parse().map_err(|_| format!("\"{p}\": repeat needs a number"))?;
             let inner = tracks(a.get(1).ok_or(format!("\"{p}\" is missing a size"))?, u)?;
@@ -1289,6 +1365,36 @@ fn tracks(v: &str, u: &Units) -> Result<Vec<GridTemplateComponent<String>>, Stri
         }
     }
     Ok(out)
+}
+
+fn singles(v: &str, u: &Units) -> Result<Vec<taffy::TrackSizingFunction>, String> {
+    tracks(v, u)?.into_iter().map(|t| if let GridTemplateComponent::Single(x) = t { Ok(x) } else { Err(format!("\"{v}\" is not a size for new rows. Write one or more sizes: 120px or minmax(80px, auto)")) }).collect()
+}
+
+fn areas(v: &str) -> Result<Option<taffy::GridTemplateAreas<String>>, String> {
+    if v == "none" {
+        return Ok(None);
+    }
+    let rows: Vec<Vec<&str>> = v.split(['"', '\'']).skip(1).step_by(2).map(|r| r.split_whitespace().collect()).collect();
+    let wide = rows.first().map_or(0, Vec::len);
+    if wide == 0 || rows.iter().any(|r| r.len() != wide) {
+        return Err(format!("{v} is not a grid of names. Write one quoted row after another, all with equally many names: \"head head\" \"side main\""));
+    }
+    let mut out: Vec<taffy::GridTemplateArea<String>> = vec![];
+    for (y, x) in (0..rows.len()).flat_map(|y| (0..wide).map(move |x| (y, x))) {
+        let name = rows[y][x];
+        if name.chars().all(|c| c == '.') || out.iter().any(|a| a.name == name) {
+            continue;
+        }
+        let right = (x..wide).take_while(|i| rows[y][*i] == name).count();
+        let down = (y..rows.len()).take_while(|i| rows[*i][x] == name).count();
+        let all = rows.iter().flatten().filter(|n| **n == name).count();
+        if all != right * down || rows[y..y + down].iter().any(|r| r[x..x + right].iter().any(|n| *n != name)) {
+            return Err(format!("the area {name} is not one rectangle"));
+        }
+        out.push(taffy::GridTemplateArea { name: name.into(), row_start: y as u16 + 1, row_end: (y + down) as u16 + 1, column_start: x as u16 + 1, column_end: (x + right) as u16 + 1 });
+    }
+    Ok(Some(taffy::GridTemplateAreas { areas: out, row_count: rows.len() as u16, column_count: wide as u16 }))
 }
 
 pub fn hex(c: Color) -> String {

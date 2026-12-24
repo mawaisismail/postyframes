@@ -22,6 +22,7 @@ use vello_cpu::{
 pub enum Paint {
     Solid(AlphaColor<Srgb>),
     Shade(Gradient, Affine),
+    Tiles(Arc<crate::sheet::Tiles>),
 }
 
 #[derive(Clone)]
@@ -603,6 +604,7 @@ impl Op {
                 match p {
                     Paint::Solid(c) => c.components.iter().for_each(|x| x.to_bits().hash(h)),
                     Paint::Shade(g, m) => format!("{g:?}{m:?}").hash(h),
+                    Paint::Tiles(x) => x.key.hash(h),
                 }
             }
         }
@@ -1851,9 +1853,11 @@ impl Canvas {
                 }
                 Op::Tilt(_) | Op::Frost(..) | Op::Mix(_) | Op::Fx(..) => {}
                 Op::Pop => self.cx.pop_layer(),
+                Op::Draw(_, Paint::Tiles(x), t, a) => self.tiles(x, lead * *t, *a),
                 Op::Draw(s, p, t, a) => {
                     self.cx.set_transform(lead * *t);
                     match p {
+                        Paint::Tiles(_) => {}
                         Paint::Solid(c) => self.cx.set_paint(c.multiply_alpha(*a)),
                         Paint::Shade(g, m) => {
                             self.cx.set_paint(g.clone().multiply_alpha(*a));
@@ -1939,6 +1943,18 @@ impl Canvas {
             }
         }
         open
+    }
+
+    fn tiles(&mut self, x: &crate::sheet::Tiles, t: Affine, a: f32) {
+        self.cx.set_transform(t);
+        for (r, p) in x.each() {
+            if let Paint::Shade(g, m) = p {
+                self.cx.set_paint(g.multiply_alpha(a));
+                self.cx.set_paint_transform(m);
+                self.cx.fill_path(&r.to_path(0.1));
+            }
+        }
+        self.cx.reset_paint_transform();
     }
 
     fn known(&self, ops: &[Op], end: usize, mixed: bool) -> Option<Arc<Pixmap>> {
@@ -2378,6 +2394,18 @@ mod quick {
             sum.iter_mut().zip(c.draw(&s.ops, true)).for_each(|(a, b)| *a += *b as u32);
         }
         sum.iter().map(|v| ((*v as usize + n / 2) / n) as u8).collect()
+    }
+
+    #[test]
+    fn a_pattern_of_many_tiles_is_one_drawing_step() {
+        let ops = |css: &str| {
+            let text = format!(r##"<film width="1080" height="1920" fps="30"><scene duration="1s" style="padding: 0px; {css}"></scene></film>"##);
+            shot(&crate::film::read(&text, std::path::Path::new("test.html")).unwrap().0, 0.5).ops
+        };
+        let plain = ops("background: #f4f1ea");
+        let dots = ops("background: radial-gradient(#cc3333 3px, transparent 4px), #f4f1ea; background-size: 24px 24px");
+        let tiles: Vec<usize> = dots.iter().filter_map(|o| if let Op::Draw(_, Paint::Tiles(x), ..) = o { Some(x.each().count()) } else { None }).collect();
+        assert_eq!((tiles, dots.len()), (vec![3600], plain.len() + 1));
     }
 
     #[test]

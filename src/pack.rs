@@ -411,7 +411,10 @@ pub fn draw(dir: &Path, about: &About, only: &[usize], told: impl FnOnce(&[Made]
     if let Some(i) = only.iter().find(|i| **i >= about.keys.len()) {
         return Err(format!("there is no piece {i}. This film has the pieces 0-{}", about.keys.len() - 1));
     }
-    let film = load(dir)?;
+    film::ONLY.set(Some((about.faces.clone(), digest)));
+    let film = load(dir);
+    film::ONLY.set(None);
+    let film = film?;
     if (film.dur * film.fps as f64).round() as usize != about.frames || film.fps as usize != about.fps {
         return Err("the film has another length than its pack says".into());
     }

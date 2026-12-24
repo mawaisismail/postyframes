@@ -1661,6 +1661,8 @@ fn decide(p: &Problem) -> &'static str {
         "brief" | "note" => "what was asked for: read the brief or the note again, and change the film or the note",
         "bounce" => "does something push it at that moment? If so leave it, or show what does. If not, lower the rebound, or let the engine bounce it with lands",
         "physics" => "how it should fall: change where it starts, what it lands on, or its time",
+        "pill" => "which shape is meant: 50% / 50% is an ellipse, 999px is a pill",
+        "no-sign" => "the words: the sign goes, or an <icon> stands in its place. A font that has it, put in fonts/ beside the film, keeps the words as they are",
         "no-effect" => "none about the picture: what is written here does nothing, so it can go",
         _ => "is it meant? If so leave it. If not, change what the cause above names",
     }

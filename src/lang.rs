@@ -6,6 +6,7 @@ use std::{
 
 thread_local! {
     pub static NOW: RefCell<Option<String>> = const { RefCell::new(None) };
+    static LAST: RefCell<std::collections::HashMap<u64, bool>> = RefCell::new(Default::default());
     pub static HEARD: Cell<bool> = const { Cell::new(false) };
     pub static SEEN: RefCell<BTreeMap<String, BTreeSet<char>>> = const { RefCell::new(BTreeMap::new()) };
 }
@@ -35,23 +36,36 @@ fn faces(font: &parley::FontData) -> (String, bool) {
     (name, last)
 }
 
-pub fn note(text: &str, range: std::ops::Range<usize>, font: &parley::FontData, glyphs: &[vello_cpu::Glyph]) {
-    if !HEARD.get() {
-        return;
+pub fn unseen(c: char) -> bool {
+    c.is_whitespace() || c.is_control() || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+pub fn last(font: &parley::FontData) -> bool {
+    LAST.with_borrow_mut(|l| *l.entry(font.data.id()).or_insert_with(|| faces(font).1))
+}
+
+pub fn note(text: &str, range: std::ops::Range<usize>, font: &parley::FontData, glyphs: &[vello_cpu::Glyph]) -> Vec<char> {
+    let last = last(font);
+    if !HEARD.get() && !last && glyphs.iter().all(|g| g.id != 0) {
+        return vec![];
     }
-    let (name, last) = faces(font);
     let said = text.get(range).unwrap_or("");
     let lost: Vec<char> = if last {
-        said.chars().filter(|c| !c.is_whitespace()).collect()
+        said.chars().filter(|c| !unseen(*c)).collect()
     } else if glyphs.iter().any(|g| g.id == 0) {
         let map = skrifa::FontRef::from_index(font.data.data(), font.index).ok();
-        said.chars().filter(|c| !c.is_whitespace() && !c.is_control() && map.as_ref().is_none_or(|m| m.charmap().map(*c).is_none())).collect()
+        said.chars().filter(|c| !unseen(*c) && map.as_ref().is_none_or(|m| m.charmap().map(*c).is_none_or(|g| g.to_u32() == 0))).collect()
     } else {
         vec![]
     };
+    if !HEARD.get() {
+        return lost;
+    }
+    let name = faces(font).0;
     SEEN.with_borrow_mut(|s| {
-        s.entry(if lost.is_empty() { name } else { String::new() }).or_default().extend(if lost.is_empty() { said.chars().filter(|c| c.is_alphabetic()).take(4).collect() } else { lost });
+        s.entry(if lost.is_empty() { name } else { String::new() }).or_default().extend(if lost.is_empty() { said.chars().filter(|c| c.is_alphabetic()).take(4).collect() } else { lost.clone() });
     });
+    lost
 }
 
 pub fn mark(src: &str) -> String {

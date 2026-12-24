@@ -164,7 +164,7 @@ pub fn open(data: &[u8], base: &Style, line: Line) -> Result<Artwork, String> {
 impl<'a> Reader<'a> {
     fn props(&self, e: ElementRef) -> Result<Attrs, String> {
         let mut out: Attrs = e.value().attrs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        let mut hits: Vec<_> = self.sheet.rules.iter().enumerate().filter(|(_, r)| r.selector.matches(&e)).collect();
+        let mut hits: Vec<_> = self.sheet.rules.iter().enumerate().filter(|(_, r)| r.side.is_none() && r.selector.matches(&e)).collect();
         hits.sort_by_key(|(i, r)| (r.weight, *i));
         let inline = css::decls(e.value().attr("style").unwrap_or(""), 0).map_err(|(_, m)| m)?;
         let mut all: Vec<_> = hits.iter().flat_map(|(_, r)| r.decls.iter()).chain(&inline).collect();

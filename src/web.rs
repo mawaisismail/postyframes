@@ -95,6 +95,8 @@ mod rules;
 mod kinds;
 mod exact;
 mod short;
+mod calc;
+mod sides;
 mod sheet;
 
 use std::cell::RefCell;

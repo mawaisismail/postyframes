@@ -18,6 +18,7 @@ See them play, with a list of what you can change: https://postyframes.inposty.c
 | [Kinetic type](kinetic-type) | A sentence that does what it says: heavy falls, shrinks gets small, stretch grows tall, and every word fills the whole width. | 1080x1920, 13.5 s |
 | [Product demo, web app](product-demo) | One task in your web app from problem to solved: the cursor clicks, drags a piece of the screen to its place, and the colour of the film turns when it works. | 1920x1080, 13.8 s |
 | [App launch](app-launch) | Shows a new app on a phone that is really used: three taps, three screens, then the name. | 1080x1920, 10.8 s |
+| [App on a phone](app-on-a-phone) | One tap in your app changes something real beside the phone, in 3D: a thirsty plant stands up. The app, the thing and the colours are yours. | 1080x1920, 8 s |
 | [Product demo, physical product](product-demo-3d) | A thing stops working, comes apart in the air with every part named, gets one new part and works again. | 1920x1080, 12.8 s |
 | [Number of the week](number-of-the-week) | Stat count-up: seven days from a small CSV file pile up as dots, and the same dots become the one number of the week. | 1080x1080, 10 s |
 | [Release notes](release-notes) | Changelog video: the version number turns over, then three changes are shown by what they do, not by a list. | 1920x1080, 12 s |

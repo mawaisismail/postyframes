@@ -897,7 +897,7 @@ pub fn refresh(places: &[String], out: Option<&str>) -> Result<bool, String> {
         crate::clip::anew();
         let row = given(&v.way, &home(&r.file))?;
         let done = load(&r.file, &v.way, &row, &HashMap::new()).and_then(|(film, bad)| {
-            let bad: Vec<Problem> = if bad.iter().any(|p| p.error) { bad } else { fresh(&r.before, check::check(&film)) }.into_iter().filter(|p| p.error).collect();
+            let bad: Vec<Problem> = if bad.iter().any(|p| p.error) { bad } else { fresh(&r.before, check::check(&film)) }.into_iter().filter(|p| p.error && p.code != "no-sign").collect();
             if !bad.is_empty() {
                 return Err(bad.iter().take(4).map(crate::show).collect::<Vec<_>>().join("\n    "));
             }

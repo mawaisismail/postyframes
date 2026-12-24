@@ -601,3 +601,20 @@ fn two_builds_of_one_version_never_mix_their_pieces() {
     assert!(code == 2 && text.contains("it runs another build of postyframes") && !out.exists(), "{code} {text}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn a_sign_from_another_font_is_drawn_from_the_font_in_the_pack() {
+    let d = temp("sign");
+    let f = d.join("f.html");
+    for (sign, before) in [("\u{2605}", ""), ("\u{2714}", ""), ("\u{10FFFD}", ""), ("now", "h1::before { content: \"\u{2714}\" }")] {
+        std::fs::write(&f, format!("<film width=\"320\" height=\"320\" fps=\"10\"><style>film {{ background: #fff; color: #111; font-family: Instrument Serif }} h1 {{ font-size: 60px }} {before}</style><scene id=\"a\" duration=\"1s\"><h1>Done {sign}</h1></scene></film>")).unwrap();
+        let (pack, part) = (d.join("f.pack"), d.join("1.part"));
+        let (code, text) = run(&["pack", s(&f), "-o", s(&pack)]);
+        assert_eq!(code, 0, "{sign} {text}");
+        let (code, text) = run(&["part", s(&pack), "--part", "1/1", "-o", s(&part)]);
+        assert!(code == 0 && part.exists(), "{sign} {text}");
+        std::fs::remove_file(&pack).unwrap();
+        std::fs::remove_file(&part).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
