@@ -326,7 +326,7 @@ fn an_agent_can_use_it_over_mcp() {
     let out = String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap();
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 35);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 36);
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("off-screen") && lines[2]["result"]["isError"] == false);
     assert!(lines[3]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR"));
     assert!(lines[4]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR") && lines[4]["result"]["content"][0]["text"].as_str().unwrap().contains("2 films"));
@@ -1326,7 +1326,7 @@ fn an_object_is_carried_into_the_next_scene() {
     assert!(blue(&end, 210, 210) && blue(&end, 350, 350) && !blue(&end, 30, 30));
     std::fs::write(&f, film("")).unwrap();
     let (code, text) = run(&["check", f.to_str().unwrap()]);
-    assert!(code == 1 && text.contains("needs the same join"), "{text}");
+    assert!(code == 0 && text.contains("warning attribute") && text.contains("needs the same join"), "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -3789,7 +3789,7 @@ fn a_part_of_a_drawing_is_taken_over_by_the_next_scene() {
     assert!(near(before, first) && near(end, [220.0, 220.0, 379.0]), "{before:?} {first:?} {end:?}");
     film("jug");
     let (code, text) = run(&["check", f.to_str().unwrap()]);
-    assert!(code != 0 && text.contains("jug"), "{text}");
+    assert!(code == 0 && text.contains("warning attribute") && text.contains("id=\"jug\""), "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -9756,5 +9756,25 @@ fn words_swallowed_whole_after_they_were_read_are_a_handover() {
     assert!(early.contains(" covered "), "{early}");
     let back = see("{800*ramp(t, 2, 2.4)-800*ramp(t, 2.7, 2.9)}");
     assert!(back.contains(" covered "), "{back}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_joined_drawing_may_pass_the_name_of_an_ending_as_it_arrives() {
+    let d = temp("arrives");
+    let f = d.join("f.html");
+    let see = |join: &str, y: &str| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080" fps="30"><style>film {{ background: #fff; color: #111 }}</style><scene id="a" duration="2s" style="padding: 0px"><svg id="card" viewBox="0 0 100 100" style="position: absolute; left: 290px; top: 560px; width: 500px"><rect x="0" y="0" width="100" height="100" fill="#141414"/></svg></scene><scene id="close" duration="4s"><ending name="Sudsy" style="font-size: 216px"><svg {join} viewBox="0 0 100 100" style="width: 100%; overflow: visible"><rect x="0" y="{y}" width="100" height="100" fill="#141414"/></svg></ending></scene></film>"##)).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    let joined = r##"join="#card""##;
+    let passes = see(joined, "0");
+    assert!(passes.contains("frames checked") && !passes.contains(" covered "), "{passes}");
+    let stays = see(joined, "40");
+    assert!(stays.contains(" covered "), "{stays}");
+    let later = see(joined, "{90*ramp(t, 1.5, 1.7)-90*ramp(t, 2.0, 2.2)}");
+    assert!(later.contains(" covered "), "{later}");
+    let own = see("", "{90-90*ramp(t, 0.2, 0.5)}");
+    assert!(own.contains(" covered "), "{own}");
     let _ = std::fs::remove_dir_all(d);
 }

@@ -239,6 +239,7 @@ pub struct Node {
     pub hand: Vec<story::Leg>,
     pub since: f64,
     pub board: bool,
+    pub called: bool,
     pub acts: Option<Box<Acts>>,
     pub page: u32,
 }
@@ -2549,7 +2550,7 @@ impl Loader<'_> {
         parents.push(me);
         let kid = self.nodes.len();
         let label = format!("{} \"{}\"", self.nodes[me].label, short(&text));
-        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false });
+        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false, called: false });
         self.texts.insert(kid, Draft { runs: vec![(0..text.len(), 0, 0)], text, spans: vec![Span { style, moves: vec![], looks: vec![] }], stagger: vec![], split: false, count: None, fit: 0 });
         let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
         self.ids.push(leaf);
@@ -2763,7 +2764,7 @@ impl Loader<'_> {
                 }
             }
         }
-        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, head: matches!(tag, "h1" | "h2"), join: e.value().attr("join").map(str::to_string), depth, flight: None, dom: (!self.strange).then_some((e.id(), 0)), track: None, hand: vec![], since: 0.0, acts, page: e.value().attr("data-pf-id").and_then(|v| v.parse().ok()).unwrap_or(0), board: e.value().attr("data-board").is_some() });
+        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, head: matches!(tag, "h1" | "h2"), join: e.value().attr("join").map(str::to_string), depth, flight: None, dom: (!self.strange).then_some((e.id(), 0)), track: None, hand: vec![], since: 0.0, acts, page: e.value().attr("data-pf-id").and_then(|v| v.parse().ok()).unwrap_or(0), board: e.value().attr("data-board").is_some(), called: e.value().attr("data-called").is_some() });
         if tag != "scene" {
             self.wish(e, me, None, &label);
         }
@@ -2788,7 +2789,7 @@ impl Loader<'_> {
             let d = self.draft(e, &inner, moves.clone(), &label, at);
             let kid = self.nodes.len();
             let label = format!("{label} \"{}\"", short(&d.text));
-            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false });
+            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false, called: false });
             self.nodes[kid].dom = (!self.strange).then_some((e.id(), 1));
             self.texts.insert(kid, d);
             let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;

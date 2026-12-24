@@ -376,7 +376,16 @@ struct Event {
 
 const LEAST: f64 = 0.02;
 
-fn events(list: &[&Sample], pace: f64, need: f64) -> Vec<Event> {
+fn arrives(film: &Film, list: &[&Sample], r: &[&Sample], pace: f64, need: f64) -> bool {
+    let (w, last) = (r[0].word, r[r.len() - 1].t);
+    let nodes = &film.scenes[w.0].nodes;
+    let name = w.2.is_none() && (nodes[w.1].called || nodes[w.1].parents.iter().any(|p| nodes[*p].called));
+    let clear = list.iter().filter(|s| s.t > last).take_while(|s| s.lost < LEAST).count() as f64 * pace;
+    let by = makers(r);
+    name && last + pace <= list[0].t + 0.5 + 1e-6 && clear >= need && !by.is_empty() && by.iter().all(|b| crate::carry::comes(film, b.0))
+}
+
+fn events(film: &Film, list: &[&Sample], pace: f64) -> Vec<Event> {
     let mut runs: Vec<Vec<&Sample>> = vec![];
     for s in list.iter().filter(|s| s.lost >= LEAST) {
         match runs.last_mut() {
@@ -386,6 +395,7 @@ fn events(list: &[&Sample], pace: f64, need: f64) -> Vec<Event> {
     }
     let (Some(first), Some(last)) = (list.first(), list.last()) else { return vec![] };
     let (born, gone) = (first.t, last.t);
+    let need = needs(film, first.word);
     runs.into_iter().filter_map(|r| {
         let (a, b) = (r[0], r[r.len() - 1]);
         let most = r.iter().map(|s| s.lost).fold(0.0, f64::max);
@@ -400,7 +410,7 @@ fn events(list: &[&Sample], pace: f64, need: f64) -> Vec<Event> {
         let read = list.iter().filter(|s| s.t < a.t && s.lost < LEAST).count() as f64 * pace;
         let swallowed = front && b.t > gone - 0.1 && kept < r.len() && read >= need;
         let little = most < 0.045 && (most < 0.03 || long < 0.4 || whole);
-        if gone - born < 0.3 || r.len() < 2 || little || enters || bared || leaves || struck || swallowed {
+        if gone - born < 0.3 || r.len() < 2 || little || enters || bared || leaves || struck || swallowed || arrives(film, list, &r, pace, need) {
             return None;
         }
         Some(Event { word: list[0].word, from: a.t, to: b.t + pace, most, long, front, by: makers(&r), life: (born, gone + pace), times: 1 })
@@ -464,7 +474,7 @@ pub fn find(film: &Film, all: &[Sample]) -> Vec<Cover> {
         by.entry(word).or_default().push(s);
     }
     let mut groups: Vec<Vec<Event>> = vec![];
-    let mut every: Vec<Event> = by.iter().flat_map(|(w, l)| events(l, pace, needs(film, *w))).collect();
+    let mut every: Vec<Event> = by.values().flat_map(|l| events(film, l, pace)).collect();
     every.sort_by(|a, b| a.from.total_cmp(&b.from));
     for e in every {
         let Some(top) = e.by.first() else { continue };

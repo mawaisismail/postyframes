@@ -327,6 +327,14 @@ impl Hand<'_> {
     }
 }
 
+pub fn comes(film: &Film, (s, n, piece): (usize, usize, Option<usize>)) -> bool {
+    let node = &film.scenes[s].nodes[n];
+    let Kind::Drawing(d) = &node.kind else { return false };
+    let mut names: Vec<&String> = node.parents.iter().filter_map(|p| film.scenes[s].nodes[*p].join.as_ref()).chain(&node.join).collect();
+    names.extend(piece.iter().flat_map(|p| &d.pieces[*p].groups).filter_map(|g| d.groups[*g].join.as_ref()));
+    s > 0 && names.into_iter().any(|name| source(film, s - 1, name).is_some())
+}
+
 pub fn join(film: &mut Film, cache: &Path, problems: &mut Vec<Problem>) {
     for i in 0..film.scenes.len() {
         for new in joins(film, i) {
