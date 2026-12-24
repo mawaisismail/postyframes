@@ -130,13 +130,28 @@ pub fn piece(file: &Path, url: &str, size: u64, sum: &str) -> Result<(), String>
     if fs::metadata(file).is_ok_and(|m| m.len() == size) {
         return Ok(());
     }
+    pull(file, url, size, sum, "=https", "1800")
+}
+
+pub fn summed(file: &Path) -> Result<String, String> {
+    let (mut hash, mut from, mut block) = (Sha256::new(), fs::File::open(file).map_err(|e| e.to_string())?, vec![0; 1 << 20]);
+    loop {
+        match from.read(&mut block).map_err(|e| e.to_string())? {
+            0 => break,
+            n => hash.update(&block[..n]),
+        }
+    }
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+pub fn pull(file: &Path, url: &str, size: u64, sum: &str, kinds: &str, most: &str) -> Result<(), String> {
     let dir = file.parent().ok_or("no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("can't write to {}: {e}", dir.display()))?;
     let part = file.with_extension(format!("part{}", std::process::id()));
     let what = format!("Downloading {} ({}) into {}", file.file_name().unwrap_or_default().to_string_lossy(), if size < 1_000_000 { format!("{} KB", size.div_ceil(1000)) } else { format!("{:.1} MB", size as f64 / 1e6) }, dir.display());
     eprintln!("{what}");
     crate::beat::now(what);
-    let done = Command::new("curl").args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "1800", "--proto", "=https", "-o"]).arg(&part).arg(url).stderr(Stdio::piped()).output();
+    let done = Command::new("curl").args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", most, "--proto", kinds, "-o"]).arg(&part).arg(url).stderr(Stdio::piped()).output();
     let bad = |m: String| {
         let _ = fs::remove_file(&part);
         Err(m)
@@ -146,14 +161,7 @@ pub fn piece(file: &Path, url: &str, size: u64, sum: &str) -> Result<(), String>
         Ok(o) if !o.status.success() => return bad(String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("the download failed").to_string()),
         Ok(_) => {}
     }
-    let (mut hash, mut from, mut block) = (Sha256::new(), fs::File::open(&part).map_err(|e| e.to_string())?, vec![0; 1 << 20]);
-    loop {
-        match from.read(&mut block).map_err(|e| e.to_string())? {
-            0 => break,
-            n => hash.update(&block[..n]),
-        }
-    }
-    let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let got = summed(&part)?;
     if got != sum {
         return bad(format!("{url} is not the file that was tried (checksum {}… instead of {}…), so it was thrown away", &got[..12], &sum[..12]));
     }

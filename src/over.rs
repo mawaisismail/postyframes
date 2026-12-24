@@ -358,6 +358,7 @@ pub struct Cover {
     pub word: Word,
     pub thing: Word,
     pub words: Vec<Word>,
+    pub joined: bool,
     pub text: String,
     pub error: bool,
 }
@@ -372,17 +373,22 @@ struct Event {
     by: Vec<(Word, String, f64)>,
     life: (f64, f64),
     times: usize,
+    joined: bool,
 }
 
 const LEAST: f64 = 0.02;
 
-fn arrives(film: &Film, list: &[&Sample], r: &[&Sample], pace: f64, need: f64) -> bool {
-    let (w, last) = (r[0].word, r[r.len() - 1].t);
+fn name_and_joined(film: &Film, r: &[&Sample]) -> bool {
+    let w = r[0].word;
     let nodes = &film.scenes[w.0].nodes;
-    let name = w.2.is_none() && (nodes[w.1].called || nodes[w.1].parents.iter().any(|p| nodes[*p].called));
-    let clear = list.iter().filter(|s| s.t > last).take_while(|s| s.lost < LEAST).count() as f64 * pace;
     let by = makers(r);
-    name && last + pace <= list[0].t + 0.5 + 1e-6 && clear >= need && !by.is_empty() && by.iter().all(|b| crate::carry::comes(film, b.0))
+    w.2.is_none() && (nodes[w.1].called || nodes[w.1].parents.iter().any(|p| nodes[*p].called)) && !by.is_empty() && by.iter().all(|b| crate::carry::comes(film, b.0))
+}
+
+fn arrives(film: &Film, list: &[&Sample], r: &[&Sample], pace: f64, need: f64) -> bool {
+    let last = r[r.len() - 1].t;
+    let clear = list.iter().filter(|s| s.t > last).take_while(|s| s.lost < LEAST).count() as f64 * pace;
+    last + pace <= list[0].t + 0.5 + 1e-6 && clear >= need && name_and_joined(film, r)
 }
 
 fn events(film: &Film, list: &[&Sample], pace: f64) -> Vec<Event> {
@@ -410,10 +416,12 @@ fn events(film: &Film, list: &[&Sample], pace: f64) -> Vec<Event> {
         let read = list.iter().filter(|s| s.t < a.t && s.lost < LEAST).count() as f64 * pace;
         let swallowed = front && b.t > gone - 0.1 && kept < r.len() && read >= need;
         let little = most < 0.045 && (most < 0.03 || long < 0.4 || whole);
-        if gone - born < 0.3 || r.len() < 2 || little || enters || bared || leaves || struck || swallowed || arrives(film, list, &r, pace, need) {
+        let joined = name_and_joined(film, &r);
+        let settles = joined && b.t > gone - 0.1 && long >= 0.5 && b.lost > most * 0.8 && !swallowed;
+        if gone - born < 0.3 || r.len() < 2 || little || !settles && (enters || bared || leaves || struck) || swallowed || arrives(film, list, &r, pace, need) {
             return None;
         }
-        Some(Event { word: list[0].word, from: a.t, to: b.t + pace, most, long, front, by: makers(&r), life: (born, gone + pace), times: 1 })
+        Some(Event { word: list[0].word, from: a.t, to: b.t + pace, most, long, front, by: makers(&r), life: (born, gone + pace), times: 1, joined })
     }).collect()
 }
 
@@ -460,6 +468,11 @@ pub fn unread(film: &Film, all: &[Sample]) -> Option<String> {
     let more = names.len().saturating_sub(3);
     names.truncate(3);
     (!names.is_empty()).then(|| format!("Not measured: whether a thing covers {}{}. They stand over a blurred or tilted picture, so look at the sheet", names.join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }))
+}
+
+fn read(film: &Film, e: &Event) -> bool {
+    let need = needs(film, e.word);
+    e.life.1 - e.life.0 - e.long > need && (e.from - e.life.0 >= need || e.long < need)
 }
 
 pub fn find(film: &Film, all: &[Sample]) -> Vec<Cover> {
@@ -520,6 +533,6 @@ pub fn find(film: &Film, all: &[Sample]) -> Vec<Cover> {
         let clear = (life - e.long).max(0.0);
         let tail = if stays { "Move the words or the drawing to a free place" } else { "Let it pass before the words come or after they go, or lead it around them" };
         let text = format!("{}{} {} up to {:.0}% of {} letters{}: {thing}, {how} {}{}. Clear for {clear:.1} of {life:.1} s, reading needs {need:.1}. {tail}", words.join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }, if words.len() > 1 { "lose" } else { "loses" }, e.most * 100.0, if words.len() > 1 { "their" } else { "its" }, if e.times > 1 { format!(", {} times", e.times) } else { String::new() }, if words.len() > 1 { "them" } else { "it" }, if e.front { "" } else { " in nearly their colour" });
-        Cover { place: film.scenes[e.word.0].id.clone(), time: (from, to), word: e.word, thing: e.by[0].0, words: g.iter().map(|x| x.word).collect(), text, error: e.most > 0.3 && e.long > 0.3 }
+        Cover { place: film.scenes[e.word.0].id.clone(), time: (from, to), word: e.word, thing: e.by[0].0, words: g.iter().map(|x| x.word).collect(), joined: g.iter().any(|x| x.joined), text, error: e.most > 0.3 && e.long > 0.3 && g.iter().any(|x| x.most > 0.3 && x.long > 0.3 && !read(film, x)) }
     }).collect()
 }

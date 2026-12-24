@@ -15,6 +15,7 @@ mod even;
 mod expect;
 mod film;
 mod formula;
+mod guard;
 #[cfg(not(target_arch = "wasm32"))]
 mod h264;
 #[cfg(target_arch = "wasm32")]

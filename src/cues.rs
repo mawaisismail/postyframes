@@ -5,6 +5,17 @@ use crate::sound::{EFFECTS, Source};
 use crate::spot::Want;
 use crate::matter::{self, Act, Recipe};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Step {
+    pub nth: usize,
+    pub left: bool,
+    pub load: f64,
+    pub down: f64,
+    pub along: f64,
+    pub turn: f64,
+    pub flat: f64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Knock {
     pub ids: Vec<String>,
@@ -22,7 +33,10 @@ pub struct Knock {
     pub spot: V,
     pub way: Vec<(f64, f64, V)>,
     pub sides: Vec<f64>,
+    pub slip: Vec<f64>,
+    pub hollow: Option<bool>,
     pub rolls: bool,
+    pub step: Option<Step>,
     pub free: bool,
     pub far: Option<f64>,
     pub side: f64,
@@ -54,9 +68,12 @@ pub fn runs(p: &Path, size: f64, gravity: f64, from: f64) -> Vec<(bool, Vec<(f64
     let mut out: Vec<(bool, Vec<(f64, f64, V)>)> = vec![];
     let mut now: Vec<(f64, f64, V)> = vec![];
     let (mut spins, mut count) = (0.0, 0.0);
-    for k in (from * RATE) as usize + w..n {
+    let start = if from > 0.0 { (from * RATE) as usize + w } else { 1 };
+    for k in start..n {
         let speed = (v(k, 0).powi(2) + v(k, 1).powi(2) + v(k, 2).powi(2)).sqrt();
-        let pull = (v((k + w).min(n - 1), 1) - v(k - w, 1)) * RATE / (2 * w) as f64;
+        let old = k.saturating_sub(w);
+        let span = (k + w) as f64 - (old + w + old.saturating_sub(w)) as f64 / 2.0;
+        let pull = (v((k + w).min(n - 1), 1) - v(old, 1)) * RATE / span;
         let on = speed > 0.06 && pull.abs() < gravity * 0.55 && v(k, 1).abs() < speed * 0.8;
         if on {
             let turn = spun(p.steps[k].1, back(p.steps[k - 1].1));
@@ -167,7 +184,12 @@ pub fn build(all: &[Knock]) -> (Vec<Made>, Vec<(bool, String, String)>) {
     ready.sort_by(|a, b| a.0.at.total_cmp(&b.0.at));
     for (k, mut r) in ready {
         let drag = !k.way.is_empty();
-        let touching = matches!(r.act, Act::Hit | Act::Slide | Act::Roll);
+        if let Some(s) = k.step.filter(|_| !drag && !k.free && matches!(r.act, Act::Hit | Act::Step)) {
+            let real = size.sqrt();
+            (r.act, r.count, r.long) = (Act::Step, None, None);
+            r.tread = Some(matter::Tread { nth: s.nth, left: s.left, load: s.load, down: s.down * real, along: s.along * real, turn: s.turn, flat: s.flat.clamp(0.0, 0.25), tone: 0 });
+        }
+        let touching = matches!(r.act, Act::Hit | Act::Slide | Act::Roll) || r.tread.is_some();
         if drag && !touching && !k.free || !drag && !k.free && matches!(r.act, Act::Slide | Act::Roll) {
             continue;
         }
@@ -179,17 +201,24 @@ pub fn build(all: &[Knock]) -> (Vec<Made>, Vec<(bool, String, String)>) {
         }
         ground(k, &mut r);
         if drag {
-            if r.act == Act::Hit && !k.free {
+            let by_itself = r.act == Act::Hit && !k.free;
+            if by_itself {
                 r.act = if k.rolls { Act::Roll } else { Act::Slide };
             }
             let from = k.way[0].0;
             r.curve = k.way.iter().zip(&k.sides).map(|(w, s)| [w.0 - from, w.1 * size.sqrt() * r.hard, r.side.unwrap_or(*s)]).collect();
             r.long = None;
+            if by_itself {
+                let slip: Vec<f64> = k.slip.iter().map(|s| ((s - 0.12) / 0.76).clamp(0.0, 1.0)).collect();
+                if slip.len() == r.curve.len() && slip.iter().any(|s| *s > 0.0) && slip.iter().any(|s| *s < 1.0) {
+                    r.slip = slip;
+                }
+            }
         } else if !touching {
             once.push(&k.label);
         }
         place(k, &mut r, size);
-        out.push(Made { from: crate::sound::Written { before: format!("On {} write: ", k.label), text: format!("sound=\"{}\"", k.words.as_deref().unwrap_or("")), gain: k.volume }, recipe: r, at: k.at, volume: k.volume });
+        out.push(Made { from: crate::sound::Written { before: format!("On {} write: ", k.label), text: format!("sound=\"{}\"", k.words.as_deref().unwrap_or("")), gain: k.volume }, at: (k.at - r.tread.map_or(0.0, |t| t.flat)).max(0.0), recipe: r, volume: k.volume });
     }
     (out, said)
 }
@@ -300,6 +329,7 @@ pub fn moving(all: &mut [Later], film: &mut Film) {
                 film.cues[c].start = film.scenes[k].start + seen[a].t - lead;
             }
         }
+        film.cues[c].fade.1 = crate::sound::EASE;
         film.cues[c].source = Source::Made(Box::new(r));
     }
 }
@@ -449,4 +479,138 @@ pub fn free(k: &Knock, all: &[(f64, V, f64)]) -> Option<Knock> {
         }
     }
     Some(k)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::bodies::{Body, Hull, Part, RATE};
+    use crate::physics::{Path, slip};
+    use crate::rules::EARTH;
+
+    #[test]
+    fn a_ball_that_rolls_does_not_slide_and_a_box_does() {
+        let ball = Body::new(vec![Part::Ball([0.0; 3], 0.4)], false, 1.0);
+        let cube = Body::new(vec![Part::from(Hull::new(&(0..8).map(|k| [0, 1, 2].map(|i| if k >> i & 1 == 0 { -0.4 } else { 0.4 })).collect::<Vec<_>>()).unwrap())], false, 1.0);
+        let path = |v: f64, w: f64, down: f64| {
+            let steps = (0..240).map(|k| {
+                let t = k as f64 / RATE;
+                let (s, c) = (-w * t / 2.0).sin_cos();
+                ([v * t, -down * t, 0.0], [0.0, 0.0, s, c])
+            }).collect();
+            Path { here: 0.0, com: [0.0; 3], steps, give: vec![] }
+        };
+        let is = |b: &Body, p: Path, want: f64| { let s = slip(b, &p, 1.0); assert!((s - want).abs() < 0.01, "{s}, not {want}") };
+        is(&ball, path(2.0, 5.0, 0.0), 0.0);
+        is(&ball, path(2.0, 0.0, 0.0), 1.0);
+        is(&ball, path(0.0, 5.0, 0.0), 1.0);
+        is(&ball, path(2.0, 2.5, 0.0), 1.0 / 3.0);
+        is(&ball, path(1.2, 5.0, 1.6), 0.0);
+        is(&cube, path(2.0, 0.0, 0.0), 1.0);
+        is(&ball, path(0.0, 0.0, 0.0), 0.0);
+    }
+    #[test]
+    fn what_slides_first_and_then_rolls_changes_its_sound_without_a_jump() {
+        let run = |slip: &dyn Fn(f64) -> f64, words: &str| {
+            let way: Vec<_> = (0..=60).map(|i| (1.0 + i as f64 * 0.05, 2.0, [0.0; 3])).collect();
+            let k = super::Knock { words: Some(words.into()), volume: 1.0, mine: "rubber ball".into(), on: "wood".into(), at: 1.0, speed: 2.0, mass: 1.0, size: 0.2, slip: way.iter().map(|w| slip((w.0 - 1.0) / 3.0)).collect(), sides: vec![0.0; way.len()], way, rolls: true, ..Default::default() };
+            super::build(&[k]).0.remove(0).recipe
+        };
+        assert!(run(&|_| 0.03, "real").slip.is_empty() && run(&|_| 0.95, "real").slip.is_empty());
+        assert!(run(&|u| 1.0 - u, "rubber ball rolling").slip.is_empty());
+        let mut r = run(&|u| 1.0 - ((u - 0.35) / 0.3).clamp(0.0, 1.0), "real");
+        assert!(r.slip[0] == 1.0 && *r.slip.last().unwrap() == 0.0);
+        let (mut loud, mut turns) = (vec![0.0; 11], vec![0usize; 11]);
+        for seed in 1..=6 {
+            r.seed = seed;
+            let mono: Vec<f32> = crate::foley::render(&r).iter().map(|s| s[0] + s[1]).collect();
+            for (i, c) in mono.chunks_exact(12000).take(11).enumerate() {
+                loud[i] += c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+                turns[i] += c.windows(2).filter(|w| w[0] * w[1] < 0.0).count();
+            }
+        }
+        let jump = loud.windows(2).skip(1).map(|w| (10.0 * (w[1] / w[0]).log10()).abs()).fold(0.0, f64::max);
+        assert!(jump < 4.0, "{jump}: {loud:?}");
+        assert!(turns[1] + turns[2] > (turns[8] + turns[9]) * 5 / 4, "{turns:?}");
+    }
+    #[test]
+    fn a_ball_rolls_down_a_slope_and_slides_down_ice() {
+        let run = |more: &str, shape: &str| {
+            let src = format!(r##"<film width="320" height="180" fps="10"><scene id="a" duration="2.2s"><world light="soft" style="position:absolute; inset:0px"><mesh shape="plane" size="40 1 40" color="#e7d3ad"/><mesh id="slope" shape="box" size="12 0.4 3" pos="0 3 0" turn="0 0 -20" {more}/><mesh id="it" shape="{shape}" size="0.5" pos="-3 4.62 0" turn="0 0 -20" falls="0.1s" sound="rubber ball" mass="2" {more}/></world></scene></film>"##);
+            let (film, _) = crate::film::read(&src, std::path::Path::new("")).unwrap();
+            let k = film.falls[0].1.knocks.iter().find(|k| !k.way.is_empty()).expect("it has a run").clone();
+            assert!(k.mass == 2.0 && k.slip.len() == k.way.len() && k.way.windows(2).all(|w| w[1].2[0] >= w[0].2[0]), "{k:?}");
+            let mid = k.slip[k.slip.len() / 2];
+            (k.rolls, mid)
+        };
+        let (rolls, slip) = run("", "sphere");
+        assert!(rolls && slip < 0.05, "{slip}");
+        let (rolls, slip) = run("grip=\"0.02\"", "sphere");
+        assert!(!rolls && slip > 0.6, "{slip}");
+        let (rolls, slip) = run("grip=\"0.02\"", "box");
+        assert!(!rolls && slip > 0.9, "{slip}");
+    }
+    #[test]
+    fn steps_differ_a_little_from_their_foot_and_number_and_are_the_same_each_time() {
+        let foot = |n: &str, z: f64, side: &str| format!("<mesh id=\"foot{n}\" shape=\"box\" size=\"0.36 0.12 0.2\" pos=\"-3.93 0.06 {z}\" sound=\"leather shoe\" moves=\"foot on=#hero side={side}\"/>");
+        let src = format!("<film width=\"320\" height=\"180\" fps=\"10\"><scene id=\"a\" duration=\"5s\"><world light=\"soft\" style=\"position:absolute; inset:0px\"><mesh shape=\"plane\" size=\"40 1 40\" color=\"#e7d3ad\"/><group id=\"hero\" pos=\"{{-4 + 4*ramp(t,0.1,3)}} 0 0\"><mesh id=\"body\" shape=\"box\" size=\"0.6 1 0.6\" pos=\"0 1.55 0\"/></group>{}{}</world></scene></film>", foot("L", -0.18, "1"), foot("R", 0.18, "-1"));
+        let read = || {
+            let knocks = crate::film::read(&src, std::path::Path::new("")).unwrap().0.falls[0].1.knocks.clone();
+            let made = super::build(&knocks).0;
+            knocks.iter().filter(|k| k.step.is_some()).for_each(|k| assert!(made.iter().any(|m| (m.at - (k.at - k.step.unwrap().flat)).abs() < 1e-9), "{k:?}"));
+            made.into_iter().filter(|m| m.recipe.tread.is_some()).map(|mut m| { let t = m.recipe.tread.as_mut().unwrap(); t.tone = 7; m.recipe.seed = 2 * t.nth as u64 + t.left as u64 + 1; m.recipe }).collect::<Vec<_>>()
+        };
+        let all = read();
+        assert!(all.len() > 4 && all.iter().all(|r| r.act == super::Act::Step), "{}", all.len());
+        let sound = |r: &super::Recipe| crate::foley::render(r);
+        let ears = |r: &super::Recipe| {
+            let (mut held, mut high, mut whole) = (0.0, 0.0, 0.0);
+            for s in sound(r) {
+                held += (s[0] as f64 - held) * 0.0634;
+                (high, whole) = (high + (s[0] as f64 - held).powi(2), whole + (s[0] as f64).powi(2));
+            }
+            (10.0 * (high / whole).log10(), 10.0 * whole.log10())
+        };
+        let spread = |v: Vec<f64>| v.iter().copied().fold(f64::MIN, f64::max) - v.iter().copied().fold(f64::MAX, f64::min);
+        let (tones, loud) = (spread(all.iter().map(|r| ears(r).0).collect()), spread(all.iter().map(|r| ears(r).1).collect()));
+        assert!((3.0..20.0).contains(&tones) && (2.0..20.0).contains(&loud), "tone {tones} dB, level {loud} dB");
+        assert!(sound(&all[0]) != sound(&all[2]) && sound(&all[1]) == sound(&read()[1]));
+        let mut soft = all[2].clone();
+        soft.tread.as_mut().unwrap().down *= 0.3;
+        let power = |r: &super::Recipe| sound(r).iter().map(|s| (s[0] as f64).powi(2)).sum::<f64>();
+        assert!(power(&all[2]) > 2.0 * power(&soft));
+    }
+    #[test]
+    fn a_step_tells_its_foot_its_load_and_how_it_comes_down() {
+        let foot = |n: &str, z: f64, more: &str| format!("<mesh id=\"foot{n}\" shape=\"box\" size=\"0.36 0.12 0.2\" pos=\"-3.93 0.06 {z}\" sound=\"leather shoe\" moves=\"foot on=#hero {more}\"/>");
+        let src = format!("<film width=\"320\" height=\"180\" fps=\"10\"><scene id=\"a\" duration=\"5s\"><world light=\"soft\" style=\"position:absolute; inset:0px\"><mesh shape=\"plane\" size=\"40 1 40\" color=\"#e7d3ad\"/><group id=\"hero\" pos=\"{{-4 + 4*ramp(t,0.1,3)}} 0 0\"><mesh id=\"body\" shape=\"box\" size=\"0.6 1 0.6\" pos=\"0 1.55 0\"/></group>{}{}</world></scene></film>", foot("L", -0.18, "side=1 jump=3.8 0.3"), foot("R", 0.18, "side=-1"));
+        let read = || crate::film::read(&src, std::path::Path::new("")).unwrap().0;
+        let film = read();
+        let of = |id: &str| film.falls[0].1.knocks.iter().filter(|k| k.ids[0] == id && k.way.is_empty()).map(|k| (k.at, k.step.expect("a step"))).collect::<Vec<_>>();
+        let (left, right) = (of("#footL"), of("#footR"));
+        assert!(left.len() > 2 && right.len() > 2);
+        assert!(left.iter().all(|s| s.1.left) && right.iter().all(|s| !s.1.left));
+        for side in [&left, &right] {
+            assert!(side.iter().enumerate().all(|(k, s)| s.1.nth == k && (0.0..=1.0).contains(&s.1.load)), "{side:?}");
+            let (land, walk) = side.split_last().unwrap();
+            let speed = 2.0 * (EARTH * 0.3 / 2.0).sqrt();
+            assert!((land.1.load - 0.5).abs() < 0.05 && land.1.flat < 0.01 && land.1.turn.abs() < 0.1 && (land.1.down - speed).abs() < 0.2, "{land:?}");
+            let s = walk[1].1;
+            assert!(s.turn > 1.0 && s.flat > 0.005 && s.flat < 0.15 && s.down > 0.05 && s.along > 0.05, "{s:?}");
+        }
+        assert_eq!(format!("{:?}", read().falls[0].1.knocks), format!("{:?}", film.falls[0].1.knocks));
+    }
+    #[test]
+    fn what_lies_on_a_slope_is_heard_from_its_first_move() {
+        let run = |falls: &str, high: f64| {
+            let src = format!(r##"<film width="320" height="180" fps="10"><scene id="a" duration="6s"><world light="soft" style="position:absolute; inset:0px"><mesh id="floor" shape="plane" size="40 1 40" surface="wood"/><mesh id="ice" shape="box" size="6 0.4 3" pos="-4 1.6 0" turn="0 0 -12" grip="0.02"/><mesh id="it" shape="box" size="0.6 0.4 0.6" pos="{} {} 0" turn="0 0 -12" grip="0.02" sound="wooden box" {falls}/></world></scene></film>"##, -6.0 + high * 0.2079, 2.4343 + high * 0.9781);
+            let (film, _) = crate::film::read(&src, std::path::Path::new("")).unwrap();
+            film.falls[0].1.knocks.iter().find(|k| !k.way.is_empty()).expect("it slides").clone()
+        };
+        let now = run("falls=\"0s\"", 0.0);
+        assert!(now.at < 0.1 && now.on_ids.iter().any(|i| i == "#ice") && !now.rolls && now.slip[..now.slip.len() / 2].iter().all(|s| *s > 0.9), "{now:?}");
+        let later = run("falls=\"1s\"", 0.0);
+        assert!((1.0..1.12).contains(&later.at) && later.on_ids.iter().any(|i| i == "#ice"), "{later:?}");
+        let dropped = run("falls=\"0s\"", 0.6);
+        assert!(dropped.at > (2.0 * 0.6 / EARTH).sqrt() - 0.05, "it is heard in the air: {dropped:?}");
+    }
 }
