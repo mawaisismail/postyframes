@@ -125,6 +125,7 @@ struct GThing {
     deep: f32,
     shore: u32,
     wet: f32,
+    air: f32,
 }
 
 #[repr(C)]
@@ -570,7 +571,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
     }
     let things: Vec<GThing> = world.things.iter().enumerate().map(|(i, th)| {
         let (sf, sea) = (th.surface.as_ref(), th.sea.as_ref());
-        let flags = [th.leafy, th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i]), th.block == 1, th.block == 2];
+        let flags = [th.leafy, th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i]), th.block == 1, th.block == 2, th.night];
         GThing {
             flags: flags.iter().enumerate().map(|(k, on)| (*on as u32) << k).sum(),
             shine: th.shine.unwrap_or(0.0),
@@ -589,6 +590,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
             deep: sea.map_or(0.0, |s| s.deep),
             shore: sea.is_some_and(|s| s.shore) as u32,
             wet: th.wet,
+            air: th.air,
         }
     }).collect();
     slot.buffers[THINGS].put(chip, &things)?;
@@ -785,7 +787,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
                 run(e, chip.clear.0, solids.len(), clears);
                 send!((), e, c"endEncoding");
             }
-            work(chip.finish.0, &[vis, px, depth], grid, b[OUT].id());
+            work(chip.finish.0, &[vis, px, depth, if clears > 0 { more[2] } else { px }], grid, b[OUT].id());
             if job.glowing {
                 work(chip.shine.0, &[vis, px, if clears > 0 { more[2] } else { px }], Size3(hw, rows.div_ceil(8), 1), b[HALO].id());
             }

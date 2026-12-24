@@ -1,5 +1,5 @@
 pub const COMMANDS: [&str; 49] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "render", "stale", "refresh", "embed", "serve", "machines", "pack", "part", "join", "mcp", "codec", "chip", "version", "voices", "music", "fetch"];
-const OPTIONS: [&str; 34] = ["--on", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell"];
+const OPTIONS: [&str; 35] = ["--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell"];
 const MEANT: [(&str, &str); 26] = [
     ("outdated", "stale"),
     ("update", "refresh"),
@@ -93,7 +93,7 @@ fn tokens(text: &str, all: bool) -> (Vec<String>, usize) {
                 (word.to_string(), word.len())
             }
         };
-        let value = out.last().is_some_and(|l: &String| l.starts_with('-') && !["--draft", "--light", "--big", "--live", "--json", "--no-blur", "--marks", "--all", "--back", "--fill"].contains(&l.as_str()));
+        let value = out.last().is_some_and(|l: &String| l.starts_with('-') && !["--draft", "--small", "--light", "--big", "--live", "--json", "--no-blur", "--marks", "--all", "--back", "--fill"].contains(&l.as_str()));
         let clear = all || value || "\"'<[-#".contains(first) || word.contains(['.', '/', ',', '\u{1}']) || word.starts_with(|c: char| c.is_ascii_digit()) || matches!(word.as_str(), "all" | "sound" | "falls" | "marks" | "mark" | "data" | "js" | "machines" | "sets");
         if word.is_empty() || !clear {
             break;
@@ -120,7 +120,7 @@ fn flags(args: &[String]) -> (Vec<String>, Vec<(String, String)>) {
             "--film" => "number".into(),
             x => x.trim_start_matches('-').replace('-', "_"),
         };
-        let v = it.next_if(|v| !v.starts_with('-') && !["big", "draft", "light", "live", "marks", "all", "back", "fill"].contains(&name.as_str())).cloned().unwrap_or("true".into());
+        let v = it.next_if(|v| !v.starts_with('-') && !["big", "draft", "small", "light", "live", "marks", "all", "back", "fill"].contains(&name.as_str())).cloned().unwrap_or("true".into());
         let v = if name == "set" { format!("{{{}}}", v.replacen('=', ": ", 1)) } else if v.contains(',') && name == "at" { format!("[{v}]") } else { v };
         out.push((name, v));
     }

@@ -19,6 +19,7 @@ pub struct Asked {
     times: f64,
     round: Option<usize>,
     join: Option<String>,
+    value: Option<String>,
 }
 
 thread_local! {
@@ -26,7 +27,11 @@ thread_local! {
     pub static OLD: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
 }
 
-const KNOWN: &str = "name, from, at, as, times, round and join";
+const KNOWN: &str = "name and value, or name, from, at, as, times, round and join";
+
+pub fn files() -> Vec<Fact> {
+    USED.with_borrow(|u| u.iter().filter(|f| !f.from.is_empty()).cloned().collect())
+}
 
 pub fn value(name: &str) -> Option<String> {
     USED.with_borrow_mut(|u| u.iter_mut().find(|f| f.name.eq_ignore_ascii_case(name)).map(|f| {
@@ -324,6 +329,9 @@ impl Asked {
     }
 
     pub fn read(&self, dir: &Path) -> Result<String, String> {
+        if let Some(v) = &self.value {
+            return Ok(v.clone());
+        }
         let (data, head) = open(dir, &self.from)?;
         let walk = Walk { from: &self.from, head: head.as_deref() };
         let mut found = walk.go(&data, &steps(&self.at), "")?;
@@ -366,7 +374,7 @@ fn unsafe_free(s: &str) -> String {
 fn asked(tag: &str) -> Result<Asked, String> {
     let a = crate::parts::attrs(tag);
     let show = format!("<source{}>", tag.trim_end().trim_end_matches('/').trim_end());
-    if let Some(k) = a.keys().find(|k| !["name", "from", "at", "as", "times", "round", "join", "/"].contains(k)) {
+    if let Some(k) = a.keys().find(|k| !["name", "value", "from", "at", "as", "times", "round", "join", "/"].contains(k)) {
         return Err(format!("{show}: \"{k}\" is not known. <source> takes {KNOWN}"));
     }
     let get = |k: &str| a.get(k).map(|v| unsafe_free(v)).filter(|v| !v.is_empty());
@@ -375,9 +383,18 @@ fn asked(tag: &str) -> Result<Asked, String> {
     if name.len() > 40 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') || name.starts_with(|c: char| c.is_ascii_digit()) {
         return Err(format!("{show}: a name has letters, digits, - and _, and starts with a letter"));
     }
+    if let Some(v) = a.get("value") {
+        if let Some(k) = ["from", "at", "as", "times", "round", "join"].iter().find(|k| a.contains_key(**k)) {
+            return Err(format!("{show} has value and {k}. A value stands as it is written; {k} belongs to a value from a file. Take one of them out"));
+        }
+        return Ok(Asked { name, value: Some(unsafe_free(v)), ..Default::default() });
+    }
+    if a.get("from").is_none() && a.get("at").is_none() {
+        return Err(format!("{show} needs a value: <source name=\"{name}\" value=\"…\"/>, or from and at when it stands in a file: <source name=\"{name}\" from=\"prices.json\" at=\"pro.monthly\"/>"));
+    }
     let times = get("times").map_or(Ok(1.0), |v| v.parse::<f64>().map_err(|_| format!("{name}: times=\"{v}\" is not a number")))?;
     let round = get("round").map(|v| v.parse::<usize>().ok().filter(|n| *n <= 6).ok_or(format!("{name}: round=\"{v}\" must be how many digits stay after the point, 0 to 6"))).transpose()?;
-    Ok(Asked { from: need("from")?, at: need("at")?, name, form: get("as"), times, round, join: a.get("join").map(|v| unsafe_free(v)) })
+    Ok(Asked { from: need("from")?, at: need("at")?, name, form: get("as"), times, round, join: a.get("join").map(|v| unsafe_free(v)), value: None })
 }
 
 pub fn split(src: &str) -> (String, Vec<Result<Asked, String>>) {
@@ -405,7 +422,7 @@ pub fn split(src: &str) -> (String, Vec<Result<Asked, String>>) {
             break;
         };
         let tag = &rest[i + 7..end];
-        if tag.contains("src=") && !tag.contains("from=") {
+        if tag.contains("src=") && !tag.contains("from=") && !tag.contains("name=") {
             out += &rest[..end + 1];
             rest = &rest[end + 1..];
             continue;
@@ -442,10 +459,10 @@ pub fn begin(src: &str, path: &Path, given: &[(String, String)]) -> Result<Strin
                 continue;
             }
         };
-        if given.iter().any(|g| g.0.eq_ignore_ascii_case(&a.name)) {
+        if given.iter().any(|g| g.0.eq_ignore_ascii_case(&a.name) && !g.1.trim().is_empty()) {
             continue;
         }
-        let old = OLD.with_borrow(|o| o.get(&a.name).cloned());
+        let old = OLD.with_borrow(|o| o.get(&a.name).cloned()).filter(|_| a.value.is_none());
         match old.map_or_else(|| a.read(dir), Ok) {
             Ok(said) => used.push(Fact { name: a.name, from: a.from, at: a.at, said, used: false }),
             Err(m) => bad.push(format!("source {}: {m}", a.name)),

@@ -20,6 +20,7 @@ use std::{
 pub struct Set {
     pub blur: bool,
     pub draft: bool,
+    pub small: bool,
     pub light: bool,
     pub part: Option<(usize, usize)>,
     pub only: Option<Vec<usize>>,
@@ -42,6 +43,7 @@ pub enum Look {
 }
 
 thread_local! {
+    static SLOPES: std::cell::RefCell<Vec<i8>> = const { std::cell::RefCell::new(vec![]) };
     static CANVAS: std::cell::RefCell<Option<Canvas>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -51,7 +53,7 @@ pub fn passing(line: &str) -> bool {
 }
 
 pub const TRIAL: &str = include_str!("../assets/chip.html");
-const LOOK: u32 = 24;
+const LOOK: u32 = 25;
 const SHUTTER: f64 = 0.3;
 
 pub fn try_chip() {
@@ -102,22 +104,43 @@ pub fn yuv(px: &[u8], w: usize, h: usize) -> Vec<u8> {
 }
 
 fn yuv_into(px: &[u8], w: usize, h: usize, out: &mut Vec<u8>) {
+    SLOPES.with_borrow_mut(|off| {
+        crate::even::slopes(px, w, off);
+        planes(px, off, w, h, out);
+    });
+}
+
+fn planes(px: &[u8], off: &[i8], w: usize, h: usize, out: &mut Vec<u8>) {
+    use crate::even::STEPS;
     out.clear();
     out.resize(w * h * 3 / 2, 0);
     let (luma, chroma) = out.split_at_mut(w * h);
-    for (line, row) in luma.chunks_exact_mut(w).zip(px.chunks_exact(w * 4)) {
-        for (y, p) in line.iter_mut().zip(row.as_chunks::<4>().0) {
-            *y = ((11966 * p[0] as i32 + 40254 * p[1] as i32 + 4064 * p[2] as i32 + (16 << 16) + 32768) >> 16) as u8;
+    for (n, ((line, row), off)) in luma.chunks_exact_mut(w).zip(px.chunks_exact(w * 4)).zip(off.chunks_exact(w * 4)).enumerate() {
+        let step = STEPS[n & 1];
+        for (x, ((y, p), d)) in line.iter_mut().zip(row.as_chunks::<4>().0).zip(off.as_chunks::<4>().0).enumerate() {
+            let sum = 11966 * p[0] as i32 + 40254 * p[1] as i32 + 4064 * p[2] as i32 + (16 << 16);
+            *y = if *d == [0; 4] {
+                (sum + 32768) >> 16
+            } else {
+                (sum + ((11966 * d[0] as i32 + 40254 * d[1] as i32 + 4064 * d[2] as i32) >> 8) + step[x & 1] * 256) >> 16
+            } as u8;
         }
     }
     let (u, v) = chroma.split_at_mut(w * h / 4);
-    for ((pair, u), v) in px.chunks_exact(w * 8).zip(u.chunks_exact_mut(w / 2)).zip(v.chunks_exact_mut(w / 2)) {
-        let (a, b) = pair.split_at(w * 4);
-        for (((a, b), u), v) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0).zip(u).zip(v) {
+    for (n, (((pair, off), u), v)) in px.chunks_exact(w * 8).zip(off.chunks_exact(w * 8)).zip(u.chunks_exact_mut(w / 2)).zip(v.chunks_exact_mut(w / 2)).enumerate() {
+        let step = STEPS[n & 1];
+        let ((a, b), (c, d)) = (pair.split_at(w * 4), off.split_at(w * 4));
+        let (a, b, c, d) = (a.as_chunks::<8>().0, b.as_chunks::<8>().0, c.as_chunks::<8>().0, d.as_chunks::<8>().0);
+        for (x, ((((a, b), (c, d)), u), v)) in a.iter().zip(b).zip(c.iter().zip(d)).zip(u).zip(v).enumerate() {
             let s = |k: usize| a[k] as i32 + a[k + 4] as i32 + b[k] as i32 + b[k + 4] as i32;
-            let (r, g, b) = (s(0), s(1), s(2));
-            *u = ((-6596 * r - 22189 * g + 28785 * b + (128 << 18) + 131072) >> 18) as u8;
-            *v = ((28785 * r - 26145 * g - 2640 * b + (128 << 18) + 131072) >> 18) as u8;
+            let (mut r, mut g, mut l, mut half) = (s(0) * 256, s(1) * 256, s(2) * 256, 128);
+            if *c != [0; 8] || *d != [0; 8] {
+                let s = |k: usize| c[k] as i32 + c[k + 4] as i32 + d[k] as i32 + d[k + 4] as i32;
+                (r, g, l, half) = (r + s(0), g + s(1), l + s(2), step[x & 1]);
+            }
+            let mix = |a: i64, b: i64, c: i64| ((a * r as i64 + b * g as i64 + c * l as i64 + (128 << 26) + ((half as i64) << 18)) >> 26) as u8;
+            *u = mix(-6596, -22189, 28785);
+            *v = mix(28785, -26145, -2640);
         }
     }
 }
@@ -438,6 +461,12 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         return Err("ffmpeg was not found. Making a .gif needs ffmpeg".into());
     }
     let (own, saved) = coder(kind)?;
+    if set.small && out.extension().is_none_or(|e| !e.eq_ignore_ascii_case("mp4")) {
+        return Err("--small is for an .mp4: name the video like -o film.mp4".into());
+    }
+    if set.small && own.is_some() {
+        return Err("--small needs ffmpeg. Install it, or leave --small out".into());
+    }
     let fps = film.fps as usize;
     let total = (film.dur * film.fps as f64).round() as usize;
     let open = SHUTTER / film.fps as f64;
@@ -505,7 +534,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let (input, coding): (&str, Vec<&str>) = match kind {
         "webm" => ("rgba", vec!["-vf", "scale=out_color_matrix=bt709:out_range=tv,setsar=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", "-b:v", "0", "-crf", if set.draft { "34" } else { "20" }, "-deadline", "good", "-cpu-used", if set.draft { "8" } else { "4" }]),
         "mov" => ("rgba", vec!["-vf", "scale=out_color_matrix=bt709:out_range=tv,setsar=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0"]),
-        _ => ("yuv420p", [&["-vf", "setsar=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libx264"], quality, &["-x264-params", "rc-lookahead=3:sync-lookahead=0:sliced-threads=1", "-video_track_timescale", "90000"]].concat()),
+        _ => ("yuv420p", [&["-vf", "setsar=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libx264"], quality, &["-x264-params", "rc-lookahead=3:sync-lookahead=0:sliced-threads=1:chroma-qp-offset=-4", "-video_track_timescale", "90000"]].concat()),
     };
     let size_of_look = sheet(film).1;
     let start = |i: usize, k: usize| plan[i].0[..k].iter().rposition(|x| *x != plan[i].0[k]).map_or(0, |j| j + 1);
@@ -579,6 +608,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                                     if input == "rgba" {
                                         image.clear();
                                         image.extend_from_slice(seen);
+                                        crate::even::even(&mut image, film.w as usize);
                                         unmix(&mut image);
                                     } else {
                                         yuv_into(seen, film.w as usize, film.h as usize, &mut image);
@@ -728,7 +758,8 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         join.extend(["-i", s, "-map", "0:v", "-map", "1:a"]);
     }
     let target = mp4.as_deref().unwrap_or(&fresh);
-    let ok = ffmpeg(&join).args(["-c:v", "copy", "-c:a", if kind == "webm" { "libopus" } else { "copy" }]).args(if kind == "webm" { &["-b:a", "160k"][..] } else { &["-movflags", "+faststart"][..] }).arg(target).status().map_err(|e| e.to_string())?.success();
+    let video: &[&str] = if set.small { &["-c:v", "libx264", "-preset", "slow", "-crf", "24", "-pix_fmt", "yuv420p", "-video_track_timescale", "90000"] } else { &["-c:v", "copy"] };
+    let ok = ffmpeg(&join).args(video).args(["-c:a", if kind == "webm" { "libopus" } else { "copy" }]).args(if kind == "webm" { &["-b:a", "160k"][..] } else { &["-movflags", "+faststart"][..] }).arg(target).status().map_err(|e| e.to_string())?.success();
     let _ = fs::remove_file(&list);
     if !ok {
         return Err(failed("is the disk full?".into()));
@@ -755,7 +786,7 @@ mod tests {
     fn a_piece_made_with_other_encoder_settings_has_another_name() {
         use super::*;
         let film = crate::film::read("<film width=\"64\" height=\"64\" fps=\"30\"><scene duration=\"1s\"><h1>Hi</h1></scene></film>", Path::new("f.html")).unwrap().0;
-        let set = Set { blur: true, draft: false, light: false, part: None, only: None, plain: false };
+        let set = Set { blur: true, draft: false, small: false, light: false, part: None, only: None, plain: false };
         let (_, made, _) = plan(&film, Path::new(""), &set, "mp4");
         let name = |threads: Option<&str>| {
             let mut h = DefaultHasher::new();

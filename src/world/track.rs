@@ -18,6 +18,14 @@ impl World {
         out.into_iter().filter(|c| !c.is_empty()).map(|c| { let step = c.len() / 1500 + 1; c.into_iter().step_by(step).collect() }).collect()
     }
 
+    pub fn angle(&self, t: f64) -> f64 {
+        self.fov.at(t) as f64
+    }
+
+    pub fn own(&self, prop: usize) -> Option<f32> {
+        self.props.get(prop).and_then(|p| p.own)
+    }
+
     pub fn alive(&self, prop: usize) -> bool {
         self.props.get(prop).is_some_and(|p| p.who.iter().all(|k| { let th = &self.things[*k]; th.emit.is_some() || th.flame.is_some() || th.sea.is_some() }))
     }

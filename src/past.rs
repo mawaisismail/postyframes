@@ -49,7 +49,7 @@ pub struct Log {
 fn seal(file: &Path, size: Size) -> String {
     let home = file.parent().unwrap_or(Path::new(""));
     let mut all: Vec<PathBuf> = film::TAKEN.with_borrow(|t| t.iter().map(|f| home.join(f)).collect());
-    all.extend(truth::USED.with_borrow(|u| u.iter().map(|f| home.join(&f.from)).collect::<Vec<_>>()));
+    all.extend(truth::files().iter().map(|f| home.join(&f.from)));
     all.extend([home.join("brief.md"), file.to_path_buf()]);
     all.sort();
     all.dedup();
@@ -70,7 +70,7 @@ pub fn text(file: &Path) -> Result<Text, String> {
     let main = std::fs::read_to_string(file).map_err(|e| format!("can't read {}: {e}", file.display()))?;
     let home = file.parent().unwrap_or(Path::new(""));
     let mut names: std::collections::BTreeSet<String> = film::TAKEN.with_borrow(|t| t.iter().filter(|f| [".html", ".brand", ".js", ".json", ".svg", ".csv"].iter().any(|e| f.to_ascii_lowercase().ends_with(e))).cloned().collect());
-    names.extend(truth::USED.with_borrow(|u| u.iter().map(|f| plain(&f.from)).collect::<Vec<_>>()));
+    names.extend(truth::files().iter().map(|f| plain(&f.from)));
     let parts = names.into_iter().filter_map(|n| std::fs::read_to_string(home.join(&n)).ok().filter(|t| t.len() < 500_000).map(|t| (n, t))).collect();
     Ok(Text { film: main, parts })
 }
@@ -81,7 +81,7 @@ fn plain(name: &str) -> String {
 
 pub fn data(t: &Text) -> std::collections::BTreeSet<String> {
     let html = t.parts.iter().filter(|p| p.0.ends_with(".html")).map(|p| p.1);
-    std::iter::once(&t.film).chain(html).flat_map(|s| truth::split(s).1).filter_map(|a| a.ok().map(|a| plain(&a.from))).collect()
+    std::iter::once(&t.film).chain(html).flat_map(|s| truth::split(s).1).filter_map(|a| a.ok().filter(|a| !a.from.is_empty()).map(|a| plain(&a.from))).collect()
 }
 
 fn home(file: &Path) -> PathBuf {

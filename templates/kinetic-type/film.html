@@ -1,0 +1,94 @@
+<film width="1080" height="1920" fps="30" feel="snappy">
+  <script>
+  const type = {
+    sentence:  "{{sentence | Some days|feel|heavy:heavy / Everything|shrinks:shrink / So|stretch:stretch / Shake:shake|it off / Turn:turn|around / and|grow:grow}}",
+    name:      "{{name | Hollis|Street|Gym}}",
+    last_line: "{{last_line | Open from six}}",
+
+    ground1:   "{{ground1 | #0b3a2c}}",
+    words1:    "{{words1 | #ffc2dc}}",
+    ground2:   "{{ground2 | #ffc2dc}}",
+    words2:    "{{words2 | #0b3a2c}}",
+    ground3:   "{{ground3 | #ffffff}}",
+    words3:    "{{words3 | #0b3a2c}}"
+  };
+  </script>
+  <style>film { font-family: Inter; background: #0b3a2c }</style>
+  <script>
+  const WIDE = { A: 750, B: 660, C: 730, D: 710, E: 600, F: 580, G: 740, H: 746, I: 290, J: 590, K: 720, L: 560, M: 950, N: 766, O: 760, P: 650, Q: 765, R: 670, S: 660, T: 670, U: 716, V: 750, W: 1060, X: 750, Y: 745, Z: 650, " ": 250, ".": 300, ",": 300, "'": 260, "’": 260, "!": 310, "?": 580, "-": 440, "&": 720 };
+  const CAP = 0.727, M = 54, GAP = 46, W = 1080 - 2 * M, H = 1920 - 2 * M, BEAT = 0.5;
+  const cl = p => clamp(p, 0, 1), out = p => 1 - Math.pow(1 - cl(p), 4), ease = p => { p = cl(p); return p * p * (3 - 2 * p); };
+  const spring = (p, f) => p <= 0 ? 0 : 1 - Math.exp(-5.5 * p) * Math.cos((f || 9) * p);
+  const beats = type.sentence.replace(/&amp;/g, "&").split("/").map(b => b.split("|").map(w => { const [word, move] = w.trim().split(":"); return { word: word.trim().toUpperCase(), move: (move || "").trim() }; }));
+  const long = b => b.some(r => /heavy|stretch|grow|fall/.test(r.move)) ? 4 : 3;
+  const starts = []; let END = 0;
+  beats.forEach(b => { starts.push(END); END += long(b) * BEAT; });
+  const LONG = END + 3;
+  const adv = c => (WIDE[c] || (/[0-9]/.test(c) ? 670 : 700)) / 1000;
+  const esc = c => c === "&" ? "&amp;" : c === "<" ? "&lt;" : c;
+  function row(word, x, y, w, h, colour, change) {
+    const sum = [...word].reduce((n, c) => n + adv(c), 0) - 0.03, sx = Math.min(w / (sum * 100), 9), sy = h / (CAP * 100);
+    x += (w - sum * 100 * sx) / 2;
+    let u = -0.015, o = "";
+    [...word].forEach((c, i) => {
+      const a = adv(c), cx = x + (u + a / 2) * 100 * sx; u += a;
+      if (c === " ") return;
+      const g = Object.assign({ x: 0, y: 0, r: 0, sx: 1, sy: 1, o: 1 }, change ? change(i, word.length, c) : {});
+      o += `<g transform="translate(${(cx + g.x).toFixed(1)} ${(y + h / 2 + g.y).toFixed(1)}) rotate(${g.r.toFixed(2)}) scale(${(sx * g.sx).toFixed(4)} ${(sy * g.sy).toFixed(4)})" ${g.o < 1 ? `opacity="${g.o.toFixed(2)}"` : ""}><text x="0" y="${(CAP * 50).toFixed(1)}" text-anchor="middle" font-size="100" font-weight="900" fill="${colour}">${esc(c)}</text></g>`;
+    });
+    return o;
+  }
+  const HIT = 0.5;
+  const shape = {
+    heavy: t => t < HIT ? 2.1 : 2.1 + 1.5 * spring((t - HIT) / 0.6, 10),
+    shrink: t => 3 - 1.5 * ease((t - 0.35) / 0.75),
+    stretch: t => 0.35 + 4.4 * spring((t - 0.35) / 0.9, 7),
+    shake: () => 1.7, turn: () => 1.7, open: () => 1.2, run: () => 1.2, fall: () => 2,
+    grow: t => 0.18 + 3.2 * ease((t - 0.2) / 0.9)
+  };
+  function layout(b, t) {
+    const v = b.map(r => shape[r.move] ? shape[r.move](t) : 1).map((k, i) => k * (1 + 0.06 * Math.sin(t * 4.2 + i * 2.2) * cl(t * 2))), sum = v.reduce((a, c) => a + c, 0), room = H - GAP * (b.length - 1);
+    let y = M; return v.map(k => { const h = room * k / sum, r = { y, h }; y += h + GAP; return r; });
+  }
+  function moved(r, box, t, colour) {
+    const { y, h } = box;
+    if (r.move === "heavy") { const small = h * 0.4, p = cl((t - 0.12) / (HIT - 0.12)), now = t < HIT ? small : Math.min(h, small + (h - small) * spring((t - HIT) / 0.4, 9)); return row(r.word, M, t < HIT ? y + (h - small) * p * p : y + h - now, W, now, colour); }
+    if (r.move === "shrink") { const k = 1 - 0.74 * ease((t - 0.35) / 0.75), w = W * k, now = h * (1 - 0.7 * ease((t - 0.35) / 0.75)); return row(r.word, M + (W - w) / 2, y + (h - now) / 2, w, now, colour); }
+    if (r.move === "shake") { const f = Math.exp(-Math.max(0, t - 0.15) * 1.6) * (t > 0.12 ? 1 : 0); return row(r.word, M, y, W, h, colour, i => ({ x: 34 * f * Math.sin(t * 47 + i * 2.1), y: 60 * f * Math.sin(t * 39 + i * 1.7), r: 13 * f * Math.sin(t * 43 + i * 2.9) })); }
+    if (r.move === "turn") return row(r.word, M, y, W, h, colour, i => { const a = ease((t - 0.2 - i * 0.07) / 0.75) * Math.PI * 2; return { sx: Math.abs(Math.cos(a)) < 0.03 ? 0.03 : Math.cos(a) }; });
+    if (r.move === "fall") return row(r.word, M, y, W, h, colour, (i, n) => { const q = Math.max(0, t - 0.75 - ((i * 5) % n) * 0.09); return { y: 2600 * q * q, r: (i % 2 ? 1 : -1) * 90 * q, x: (i % 2 ? 40 : -40) * q }; });
+    if (r.move === "run") { const p = out(t / 0.5), away = Math.pow(cl((t - 1.05) / 0.4), 3); return `<g transform="translate(${(-1300 * (1 - p) + 1500 * away).toFixed(1)} 0) skewX(${(-16 * (1 - p) - 18 * away).toFixed(2)})">${row(r.word, M, y, W, h, colour)}</g>`; }
+    if (r.move === "open") { const p = spring((t - 0.3) / 0.7, 7), w = W * (0.3 + 0.7 * p); return row(r.word, M + (W - w) / 2, y, w, h, colour); }
+    return row(r.word, M, y, W, h, colour);
+  }
+  function scene(b, t, colour) {
+    const jolt = b.some(r => r.move === "heavy") && t > HIT ? 34 * Math.exp(-(t - HIT) * 9) * Math.cos((t - HIT) * 48) : 0;
+    return `<g transform="translate(0 ${jolt.toFixed(1)})">` + layout(b, t).map((box, i) => moved(b[i], box, t, colour)).join("") + `</g>`;
+  }
+  const paint = i => i % 3 === 0 ? [type.ground1, type.words1] : i % 3 === 1 ? [type.ground2, type.words2] : [type.ground3, type.words3];
+  function film(t) {
+    const i = t >= END ? beats.length : starts.reduce((n, s, k) => t >= s - 0.001 ? k : n, 0), box = c => `<rect width="1080" height="1920" fill="${c}"/>`;
+    if (i < beats.length) {
+      const u = t - starts[i], [g, w] = paint(i), last = long(beats[i]) * BEAT;
+      const grows = beats[i].some(r => r.move === "grow"), z = i === beats.length - 1 && grows ? Math.pow(cl((u - last + 0.55) / 0.55), 3) : 0;
+      const s = 1 + 26 * z;
+      return box(g) + (z ? `<g transform="translate(540 1300) scale(${s.toFixed(3)}) translate(${(-540 - 0 * z).toFixed(1)} -1300)">${scene(beats[i], u, w)}</g>` + (z > 0.16 ? `<rect width="1080" height="1920" fill="${w}" opacity="${cl((z - 0.16) * 4).toFixed(2)}"/>` : "") : scene(beats[i], u, w));
+    }
+    const u = t - END, names = type.name.split("|").map(s => s.trim().toUpperCase()), [g, w] = [paint(beats.length - 1)[1], paint(beats.length - 1)[0]];
+    const v = names.map((n, k) => 1 + 0.42 * Math.sin(u * Math.PI - k * 1.5) * cl(u / 0.4)), sum = v.reduce((a, c) => a + c, 0), room = 1920 - 2 * M - 200 - GAP * names.length;
+    let y = M, o = box(g);
+    names.forEach((n, k) => { const h = room * v[k] / sum, q = out((u + 0.16 - k * 0.08) / 0.35); o += row(n, M, y + (1 - q) * 260, W, h, w, () => ({ o: cl((u + 0.16 - k * 0.08) / 0.12) })); y += h + GAP; });
+    const size = Math.min(150, W / (type.last_line.length * 0.53));
+    return o + `<text x="540" y="1838" text-anchor="middle" font-size="${size.toFixed(1)}" font-weight="700" letter-spacing="${(-0.045 * size).toFixed(1)}" fill="${w}" opacity="${cl((u - 0.35) / 0.2).toFixed(2)}">${type.last_line}</text>`;
+  }
+  </script>
+  <audio src="beat-one-cut.mp3" volume="0.5" fade-out="1s"/>
+  <scene id="sentence" duration="{{seconds | 13.5}}s">
+    <svg viewBox="0 0 1080 1920" style="position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px"><draw js="film"/></svg>
+    <script>
+    const sounds = { heavy: [[HIT, "hit", 0.45]], shrink: [[0.4, "swell", 0.2]], stretch: [[0.35, "whoosh", 0.35]], shake: [0.15, 0.25, 0.35, 0.45, 0.55].map(s => [s, "tick", 0.7]), turn: [[0.25, "whoosh", 0.3]], grow: [[0.2, "swell", 0.3]], fall: [[0.8, "whoosh", 0.3]], run: [[0.02, "whoosh", 0.35], [1.05, "whoosh", 0.3]], open: [[0.3, "pop", 0.4]] };
+    beats.forEach((b, i) => { if (i) emit(`<sound name="click" start="${starts[i]}s" volume="0.3"/>`); b.forEach(r => (sounds[r.move] || []).forEach(([s, n, v]) => emit(`<sound name="${n}" start="${(starts[i] + s).toFixed(2)}s" volume="${v}"/>`))); });
+    emit(`<sound name="hit" start="${END}s" volume="0.35"/>`);
+    </script>
+  </scene>
+</film>

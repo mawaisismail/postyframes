@@ -33,6 +33,9 @@ pub fn mark(film: &Film, t: f64) -> u64 {
 pub fn fills(film: &Film, at: &[f64], old: Option<&Film>) -> Vec<f64> {
     at.par_iter()
         .map_init(|| None, |c: &mut Option<Canvas>, t| {
+            if check::pictured(film, &crate::draw::shot(film, *t).facts) {
+                return 1.0;
+            }
             let key = mark(film, *t);
             if memo::get(key).is_none()
                 && let Some(least) = old.and_then(|o| kept(film, o, *t)).filter(|v| *v >= ENOUGH) {
@@ -47,6 +50,21 @@ pub fn fills(film: &Film, at: &[f64], old: Option<&Film>) -> Vec<f64> {
 }
 
 const ENOUGH: f64 = 0.4;
+
+fn faint(film: &Film, t: f64) -> bool {
+    let key = film::hash(format!("faint {}", mark(film, t)).as_bytes());
+    memo::numbers(key, || {
+        let px = render::over_grey(Canvas::new(film).average(film, t, 1, 0.0));
+        let light = |p: &[u8; 4]| (p[0] as u32 * 54 + p[1] as u32 * 183 + p[2] as u32 * 19) >> 8;
+        let mut many = [0usize; 256];
+        px.as_chunks::<4>().0.iter().for_each(|p| many[light(p) as usize] += 1);
+        let all = px.len() / 4;
+        let mut seen = 0;
+        let mid = many.iter().position(|n| { seen += n; seen * 2 >= all }).unwrap_or(0);
+        let off = |by: usize| many.iter().enumerate().filter(|(v, _)| v.abs_diff(mid) >= by).map(|(_, n)| *n).sum::<usize>();
+        vec![(off(10) * 100 >= all || off(48) * 10_000 >= all) as u8 as f64]
+    })[0] > 0.0
+}
 
 fn kept(film: &Film, old: &Film, t: f64) -> Option<f64> {
     if (film.w, film.h, film.grain.to_string(), film.clear.to_string()) != (old.w, old.h, old.grain.to_string(), old.clear.to_string()) || t > old.dur {
@@ -109,7 +127,7 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
         let bare = fills(film, &seams.iter().map(|s| s.0).collect::<Vec<_>>(), old);
         let mut told: Vec<&str> = vec![];
         for ((t, id), _) in seams.iter().zip(&bare).filter(|x| *x.1 < 0.02) {
-            if !told.contains(id) {
+            if !told.contains(id) && !faint(film, *t) {
                 told.push(id);
                 let text = format!("the frame is completely empty at {t:.1} s, where {id} begins. Have its main thing there from its first frame, or keep the picture before it until the next has arrived");
                 list.push(Problem { error: true, code: "blank", text, place: id.to_string(), time: Some((*t, *t)) });

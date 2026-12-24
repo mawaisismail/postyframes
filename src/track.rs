@@ -385,7 +385,7 @@ fn node_clouds(film: &Film, s: usize, i: usize, t: f64, up: Affine, seen: f64, o
     match &n.kind {
         Kind::Text(x) if !framed => out.extend(turned.as_ref().and_then(|k| k.glyphs.as_ref()).unwrap_or(&x.glyphs).iter().map(|g| corners(Rect::new(g.rect.x0, g.rect.y0, g.rect.x1, g.ink.y1.clamp(g.rect.y1 - g.size as f64 * 0.2, g.rect.y1)), m))),
         Kind::Drawing(d) => {
-            let place = m * d.place(own, style.cover);
+            let place = m * d.place(own, style);
             out.extend((0..d.pieces.len()).filter_map(|p| piece_cloud(d, p, t - n.since, place)));
         }
         Kind::Box | Kind::Text(_) if !framed => {}
@@ -428,7 +428,7 @@ pub fn clouds(film: &Film, who: Who, t: f64) -> Vec<Cloud> {
             let own = draw::area(n, t);
             let q = draw::pose(&n.style, &n.moves, t, own);
             if seen * q.opacity * alpha(n, t) > 0.05 {
-                let place = m * draw::carried(n, t) * q.at * d.place(own, n.style.cover);
+                let place = m * draw::carried(n, t) * q.at * d.place(own, &n.style);
                 out.extend(members(d, who).into_iter().filter_map(|p| piece_cloud(d, p, t - n.since, place)));
             }
         }

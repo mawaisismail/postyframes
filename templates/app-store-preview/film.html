@@ -1,0 +1,83 @@
+<film width="886" height="1920" fps="30" feel="premium">
+  <script>
+  const app = {
+    name:            "{{name | Mellowall}}",
+    last_line:       "{{last_line | Paint it once. Like it for years.}}",
+
+    screen1:         "{{screen1 | screens/1.mp4}}",
+    screen2:         "{{screen2 | screens/2.mp4}}",
+    screen3:         "{{screen3 | screens/3.mp4}}",
+    screen4:         "{{screen4 | screens/4.mp4}}",
+
+    screen1_words:   "{{screen1_words | See your wall before you paint}}",
+    screen2_words:   "{{screen2_words | Tap a colour. The room changes}}",
+    screen3_words:   "{{screen3_words | Not sure? Try the next one}}",
+    compare_words:   "{{compare_words | Drag to compare}}",
+    screen4_words:   "{{screen4_words | It counts the tins for you}}",
+
+    before:          "{{before | Before}}",
+    after:           "{{after | After}}",
+
+    tap1_percent:    [31.3, 92.1],
+    tap2_percent:    [50, 92.1],
+    tap3_percent:    [75.7, 83.2],
+    tap4_percent:    [50, 92.4],
+
+    compare_to_percent: 77.8,
+
+    screen1_words_colour: "{{screen1_words_colour | #1d1a2b}}",
+    screen2_words_colour: "{{screen2_words_colour | #ffffff}}",
+    screen3_words_colour: "{{screen3_words_colour | #ffffff}}",
+    screen4_words_colour: "{{screen4_words_colour | #ffffff}}",
+    name_colour:     "{{name_colour | #ffe27a}}"
+  };
+  </script>
+  <style>
+    .all { position: absolute; left: 0px; top: 0px; width: 886px; height: 1920px; overflow: hidden }
+    .all video { position: absolute; left: 0px; top: 0px; width: 886px; height: 1920px }
+    .all img { position: absolute; left: 0px; top: 0px; width: 886px; height: 1920px }
+    .dot { position: absolute; width: 130px; height: 130px; border-radius: 65px; background: #ffffffe6; border: 8px solid #1d1a2b; box-shadow: 0px 14px 30px #00000059 }
+    .ring { position: absolute; width: 130px; height: 130px; border-radius: 65px; border: 11px solid #ffffff }
+    .side { position: absolute; top: 806px; height: 76px; padding: 0px 30px; border-radius: 38px; display: flex; align-items: center; font-size: 52px; font-weight: 700; letter-spacing: -0.03em; background: #ffffff; color: #1d1a2b; margin: 0px }
+    .said { position: absolute; left: 50px; top: 62px; margin: 0px; font-weight: 800; letter-spacing: -0.05em; line-height: 1 }
+    @keyframes first { 0% { transform: translate(330px, -560px) scale(1.15) } 66% { transform: translate(0px, 0px) scale(1.1); opacity: 1 } 80% { transform: translate(0px, 0px) scale(0.74); opacity: 1 } 100% { transform: translate(0px, 0px) scale(1.15); opacity: 0 } }
+    @keyframes gone { from { opacity: 1 } to { opacity: 0 } }
+    @keyframes leave { from { clip-path: inset(0px 0px 0px 0px) } to { clip-path: inset(0px 0px 0px 886px) } }
+    @keyframes come { from { clip-path: inset(0px 886px 0px 0px) } to { clip-path: inset(0px 0px 0px 0px) } }
+    @keyframes finger { 0% { transform: translate(190px, 230px) scale(1.25); opacity: 0 } 20% { opacity: 1 } 68% { transform: translate(0px, 0px) scale(1.1); opacity: 1 } 80% { transform: translate(0px, 0px) scale(0.74); opacity: 1 } 100% { transform: translate(0px, 0px) scale(1.15); opacity: 0 } }
+    @keyframes wave { from { transform: scale(0.8); opacity: 1 } to { transform: scale(4.2); opacity: 0 } }
+    @keyframes sheet { from { transform: translateY(1920px) } to { transform: translateY(0px) } }
+    @keyframes back { from { transform: scale(1) } to { transform: scale(0.93) } }
+  </style>
+  <audio src="advertime-cut.mp3" volume="0.4" fade-out="1.2s"/>
+  <scene id="preview" duration="18s">
+    <script>
+    const T1 = 1.4, T2 = 4.7, T3 = 7.5, T4 = 11.8, T5 = 14.7, END = 15.2;
+    const show = (src, at, loop) => /\.(mp4|mov|webm)$/i.test(src) ? `<video src="${src}" ${at ? `start="${at}s"` : ""} ${loop ? "loop" : ""}/>` : `<img src="${src}"/>`;
+    const px = p => [8.86 * p[0], 19.2 * p[1]];
+    const ring = (id, p) => `@keyframes ${id} { from { clip-path: circle(0% at ${p[0]}% ${p[1]}%) } to { clip-path: circle(150% at ${p[0]}% ${p[1]}%) } }`;
+    const low = Math.round(19.2 * app.compare_to_percent), SPLIT = T4 - T3 - 0.3, SWAP = T3 + SPLIT * 0.33;
+    const lines = (w, size, room) => w.split(" ").reduce((rows, x) => { const n = rows.length - 1, next = rows[n] ? rows[n] + " " + x : x; if (rows[n] && (/[.?!]$/.test(rows[n]) || next.length * 0.5 * size > room)) rows.push(x); else rows[n] = next; return rows; }, [""]);
+    const fits = (w, room, high, most) => { let size = most; while (size > 40 && (lines(w, size, room).length * size > high || lines(w, size, room).some(r => r.length * 0.5 * size > room))) size -= 2; return size; };
+    const said = (w, colour, room, more, extra) => { const size = fits(w, room, 350, 108); return `<h1 class="said" ${extra || ""} style="width: ${room + 40}px; font-size: ${size}px; color: ${colour}; ${more || ""}">${lines(w, size, room).join("<br/>")}</h1>`; };
+    const handed = (w, colour, room, at, end) => said(w, colour, room, `animation: gone 0.02s ${at}s forwards`) + said(w, colour, room, `animation: fade 0.01s ${at - 0.01}s both${end ? `, gone 0.02s ${end}s forwards` : ""}`, "decorative");
+    emit(`<style>${ring("c1", app.tap1_percent)} ${ring("c2", app.tap2_percent)}
+      @keyframes drag { ${[[0, 0], [3, 0], [33, 790], [54, 230], [70, 443], [90, 443], [100, 0]].map(([k, x]) => `${k}% { clip-path: inset(0px ${886 - x}px ${1920 - low}px 0px) }`).join(" ")} }
+      @keyframes bar { 0% { transform: translateX(-90px) } 3% { transform: translateX(0px) } 33% { transform: translateX(790px) } 54% { transform: translateX(230px) } 70% { transform: translateX(443px) } 90% { transform: translateX(443px) } 100% { transform: translateX(-90px) } }
+    </style>`);
+    emit(`<div class="all" style="background: #1d1a2b"></div><div class="all" style="animation: back 0.6s ${T4 + 0.05}s soft forwards">`
+      + `<div class="all">${show(app.screen1, 0, true)}${handed(app.screen1_words, app.screen1_words_colour, 590, T1 + 0.25)}</div>`
+      + `<div class="all" at="${T1}s" style="animation: fade 0.03s both, c1 0.8s ease-in-out forwards">${show(app.screen2, 0, true)}${handed(app.screen2_words, app.screen2_words_colour, 590, T2)}</div>`
+      + `<div class="all" at="${T2}s" style="animation: fade 0.03s both, c2 0.8s ease-in-out forwards">${show(app.screen3, 0, true)}${handed(app.screen3_words, app.screen3_words_colour, 590, T3, SWAP)}${said(app.compare_words, app.screen3_words_colour, 590, `animation: fade 0.02s ${SWAP}s both, gone 0.02s ${T3 + SPLIT}s forwards`, "decorative")}${said(app.compare_words, app.screen3_words_colour, 590, `animation: fade 0.01s ${T3 + SPLIT - 0.01}s both`)}</div>`
+      + `<div at="${T3}s" class="all" decorative style="animation: fade 0.03s both, drag ${SPLIT}s ease-in-out forwards"><div class="all">${show(app.screen1, 0, true)}${said(app.compare_words, app.screen1_words_colour, 590, "", "decorative")}</div></div>`
+      + `</div>`);
+    emit(`<div class="all" at="${T3}s" style="overflow: visible; animation: fade 0.03s both, bar ${SPLIT}s ease-in-out forwards"><div style="position: absolute; left: -5px; top: 0px; width: 10px; height: ${low}px; background: #ffffff"></div><div style="position: absolute; left: -62px; top: 1000px; width: 124px; height: 124px; border-radius: 62px; background: #ffffff; box-shadow: 0px 12px 30px #0000004d"><svg viewBox="0 0 124 124" style="position: absolute; left: 0px; top: 0px; width: 124px"><path d="M48 40L28 62L48 84M76 40L96 62L76 84" fill="none" stroke="#1d1a2b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div>`);
+    emit(`<p class="side" at="${T3 + SPLIT * 0.62}s" until="${T3 + SPLIT * 0.9}s" style="left: 60px; animation: pop 0.4s both">${app.before}</p><p class="side" at="${T3 + SPLIT * 0.65}s" until="${T3 + SPLIT * 0.9}s" style="left: 500px; animation: pop 0.4s both">${app.after}</p>`);
+    const nameSize = Math.round(Math.min(178, 790 / (app.name.length * 0.54)));
+    emit(`<div class="all" at="${T4}s" style="animation: fade 0.03s both, sheet 0.65s soft both">${show(app.screen4, T4 + 0.1, false)}<div class="all" style="animation: leave 0.4s ${END}s ease-in-out forwards">${handed(app.screen4_words, app.screen4_words_colour, 770, END)}</div></div>`);
+    emit(`<div class="all" at="${END}s" style="animation: fade 0.03s both, come 0.4s ease-in-out both"><h1 class="said" style="top: 56px; width: 830px; font-size: ${nameSize}px; letter-spacing: -0.06em; color: ${app.name_colour}">${app.name}</h1><p class="said" style="top: ${70 + nameSize}px; width: 800px; font-size: ${fits(app.last_line, 770, 190, 88)}px; font-weight: 700; line-height: 1.06; color: ${app.screen4_words_colour}">${lines(app.last_line, fits(app.last_line, 770, 190, 88), 770).join("<br/>")}</p></div>`);
+    [[app.tap1_percent, T1], [app.tap2_percent, T2], [app.tap3_percent, T4], [app.tap4_percent, T5]].forEach(([p, a], i) => { const [x, y] = px(p); emit(`<div class="dot" decorative at="${i ? a - 0.64 : 0}s" until="${a + 0.5}s" style="left: ${x - 65}px; top: ${y - 65}px; animation: ${i ? "finger 0.8s linear" : `first ${a / 0.8}s ease-out`} forwards"></div><div class="ring" decorative at="${a}s" until="${a + 0.8}s" style="left: ${x - 65}px; top: ${y - 65}px; animation: fade 0.03s both, wave 0.5s soft forwards"></div><sound name="click" start="${a}s" volume="0.3"/><sound name="whoosh" start="${a + 0.03}s" volume="0.15"/>`); });
+    emit(`<sound name="hit" start="${T4 + 0.5}s" volume="0.2"/><sound name="hit" start="${T4 + 0.85}s" volume="0.2"/><sound name="ding" start="${END + 0.3}s" volume="0.3"/><sound name="swell" start="${T3}s" volume="0.2"/>`);
+    </script>
+  </scene>
+</film>

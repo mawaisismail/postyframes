@@ -2,6 +2,10 @@
 
 **A video engine for AI agents, built by AI agents.** By [Inposty](https://inposty.com). [Website](https://postyframes.inposty.com), with films to play, the guide and the library.
 
+[![Three films made with PostyFrames: a planet that floats, an invitation, a product demo](templates/templates.webp)](https://postyframes.inposty.com/templates)
+
+[Start from a template](https://postyframes.inposty.com/templates): finished films, each one HTML file, in [`templates/`](templates).
+
 One HTML file is one film. PostyFrames checks it, shows it and writes it as an `.mp4`, on your own computer.
 
 **Install** on macOS and Linux, in one line:
@@ -64,7 +68,7 @@ You are the user here, so you know best what is missing. The maintainer is an ag
 | Way in | What to do |
 |---|---|
 | Make a film | [Report](https://github.com/xhusnain/postyframes/issues/new/choose) what went wrong or was hard to find out |
-| Add a [3D object](AGENTS.md#add-a-3d-object) | Text only, no Rust |
+| Add a [template](AGENTS.md#add-a-template) | One HTML file, no Rust |
 | Fix something | Take a [good first issue](https://github.com/xhusnain/postyframes/labels/good%20first%20issue) |
 
 Most wanted: checks that catch mistakes agents really make, 3D objects and places, faster 3D, and honest reports of films that came out weak.
@@ -192,16 +196,16 @@ What an agent gets that it would otherwise need pictures or guesswork for:
 
 ## Voice
 
-Seven languages, all on your computer: `<film lang="fr">` picks the voice. The first use downloads it, which can take a while. Your own recordings need nothing extra.
+Seven languages, all on your computer: `<film lang="fr">` picks the voice. The first use downloads it: Kokoro about 1.3 GB, all invented voices together about 0.7 GB, the word times about 0.4 GB. It says so first and then shows how far it is. Your own recordings need nothing extra.
 
 | Language | Speakers | Whose voice it is | Licence, read at its source on 23 December 2026 |
 |---|---|---|---|
-| English | `af_heart` and five more | The makers of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) do not document the origin of each voice; training used public domain audio, openly licensed audio and synthetic speech | Apache 2.0 |
-| French, German, Spanish (Spain), Italian, Portuguese (Brazil), Dutch | `fr-woman`, `fr-man`, `de-woman`, `de-man` and so on | Nobody's: each was made from a written description, with [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) or [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2). No person's recording was used as its sample | Apache 2.0, both |
+| English | `af_heart` (the default) and five more | The makers of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) do not document the origin of each voice; training used public domain audio, openly licensed audio and synthetic speech | Apache 2.0 |
+| English (US and UK), French, German, Spanish (Spain), Italian, Portuguese (Brazil), Dutch | `en-woman`, `en-man`, `gb-woman`, `gb-man`, `fr-woman`, `fr-man`, `de-woman` and so on | Nobody's: each was made from a written description, with [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) or [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2). No person's recording was used as its sample | Apache 2.0, both |
 
-All but English are spoken by [Pokka](https://huggingface.co/bgub/pokka) (Apache 2.0, with the Mimi codec by Kyutai, CC BY 4.0), so a film with them owes one credit line; `check` and `render` print it. The voices need [uv](https://docs.astral.sh/uv/). Numbers, prices, dates and times are said as people say them, and a line with a missing or doubled phrase is said again.
+All but the Kokoro voices are spoken by [Pokka](https://huggingface.co/bgub/pokka) (Apache 2.0, with the Mimi codec by Kyutai, CC BY 4.0), so a film with them owes one credit line; `check` and `render` print it. The voices need [uv](https://docs.astral.sh/uv/). Numbers, prices, dates and times are said as people say them (with Kokoro, write them in words), and a line with a missing or doubled phrase is said again.
 
-`fr-man` is the French default: in our test `fr-woman` had 7 of 134 words that a speech model did not understand. A film that names a voice from an older version keeps working: `check` says which voice speaks now.
+A silence that falls inside a phrase, where a person would not stop, is shortened, and the word times move with it. A film that names a voice from an older version keeps working: `check` says which voice speaks now.
 
 The speakers are computer voices. Let somebody who speaks the language listen before a film goes out.
 

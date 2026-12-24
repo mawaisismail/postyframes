@@ -1,0 +1,48 @@
+<film width="886" height="1920" fps="30">
+  <script>
+  const which = "{{which | 0}}", still = which === "list" ? 2 : +which;
+  const paints = [["Chalk", "101", "#ece6dc"], ["Fig", "227", "#8a2f57"], ["Pond", "318", "#1f7f86"], ["Butter", "140", "#f2c94c"], ["Slate", "409", "#4a5a78"]];
+  const ink = "#1d1a2b";
+  function leaf(x, y, l, a, c) { return `<path transform="translate(${x} ${y}) rotate(${a.toFixed(2)})" d="M0 0C${l * 0.2} ${-l * 0.3} ${l * 0.8} ${-l * 0.24} ${l} 0C${l * 0.8} ${l * 0.24} ${l * 0.2} ${l * 0.3} 0 0Z" fill="${c}"/>`; }
+  function room(t) {
+    const p = paints[still], s = Math.sin;
+    let o = `<rect width="886" height="1200" fill="${p[2]}"/>`;
+    o += `<path d="M0 0H886V1200H0Z" fill="url(#fall)"/>`;
+    o += `<rect y="1190" width="886" height="330" fill="#c08a5a"/><path d="M0 1262H886M0 1348H886M0 1446H886" stroke="#a67346" stroke-width="5"/><path d="M210 1190V1262M610 1190V1262M90 1262V1348M470 1262V1348M330 1348V1446M740 1348V1446" stroke="#a67346" stroke-width="5"/><rect y="1162" width="886" height="34" fill="#fbf8f2"/><rect y="1190" width="886" height="8" fill="#000000" opacity="0.18"/>`;
+    o += `<g><rect x="104" y="470" width="236" height="300" rx="6" fill="#000000" opacity="0.14" transform="translate(12 16)"/><rect x="104" y="470" width="236" height="300" rx="6" fill="#fbf8f2"/><rect x="128" y="494" width="188" height="252" fill="#f6b8c4"/><circle cx="222" cy="600" r="58" fill="#e2384d"/><path d="M128 690C180 640 250 730 316 670V746H128Z" fill="#24408e"/></g>`;
+    o += `<g><rect x="376" y="560" width="164" height="210" rx="6" fill="#000000" opacity="0.14" transform="translate(12 16)"/><rect x="376" y="560" width="164" height="210" rx="6" fill="${ink}"/><rect x="394" y="578" width="128" height="174" fill="#f3efe6"/><path d="M458 730V640M458 672C424 664 416 634 422 612C450 620 460 642 458 672M458 654C492 648 502 618 496 596C468 602 456 626 458 654" stroke="#2f7a4b" stroke-width="7" fill="#58b27a" stroke-linejoin="round"/></g>`;
+    const sw = 2.2 * s(t * 1.0472);
+    o += `<g transform="rotate(${sw.toFixed(2)} 690 0)"><path d="M690 0V420" stroke="${ink}" stroke-width="7"/><circle cx="690" cy="560" r="250" fill="url(#glow)"/><path d="M588 540C588 470 632 420 690 420C748 420 792 470 792 540Z" fill="#fbf8f2"/><path d="M588 540H792V552H588Z" fill="#d9d2c5"/><circle cx="690" cy="562" r="26" fill="#fff3bf"/></g>`;
+    o += `<ellipse cx="420" cy="1400" rx="400" ry="74" fill="#f3efe6"/><ellipse cx="420" cy="1400" rx="340" ry="56" fill="none" stroke="#e2384d" stroke-width="10"/>`;
+    o += `<ellipse cx="400" cy="1326" rx="330" ry="26" fill="#000000" opacity="0.2"/><path d="M140 1270V1330M660 1270V1330" stroke="#6b4526" stroke-width="22" stroke-linecap="round"/><path d="M130 940C130 890 164 868 206 868H594C636 868 670 890 670 940V1160H130Z" fill="#f0e2cc"/><path d="M400 880V1130" stroke="#d8c5a7" stroke-width="6"/><rect x="150" y="1100" width="500" height="120" rx="34" fill="#fbf0de"/><path d="M400 1104V1216" stroke="#d8c5a7" stroke-width="6"/><rect x="130" y="1196" width="540" height="86" rx="20" fill="#e3d1b4"/><rect x="82" y="1012" width="112" height="272" rx="50" fill="#f7e9d3"/><rect x="606" y="1012" width="112" height="272" rx="50" fill="#f7e9d3"/><rect x="222" y="974" width="150" height="146" rx="26" fill="#24408e" transform="rotate(-10 297 1047)"/><path d="M246 1020L352 1002M252 1062L360 1042" stroke="#f6b8c4" stroke-width="12"/>`;
+    const br = 1 + 0.018 * s(t * 2.0944), tail = 18 * s(t * 2.0944 + 1);
+    o += `<g transform="translate(520 1106)"><path d="M84 -14C150 -10 160 ${(-60 - tail).toFixed(1)} ${(128 + tail).toFixed(1)} ${(-104 - tail * 0.4).toFixed(1)}" fill="none" stroke="${ink}" stroke-width="22" stroke-linecap="round"/><g transform="scale(1 ${br.toFixed(4)})"><path d="M-92 0C-100 -84 -30 -112 24 -104C88 -96 108 -40 98 0Z" fill="${ink}"/></g><g transform="translate(-72 -88) rotate(${(4 * s(t * 1.0472)).toFixed(2)})"><path d="M-46 -20L-44 -70L-14 -46H14L44 -70L46 -20C48 24 22 42 0 42C-22 42 -48 24 -46 -20Z" fill="${ink}"/>${(t % 3) > 2.85 ? `<path d="M-26 -8H-8M8 -8H26" stroke="#f2c94c" stroke-width="6" stroke-linecap="round"/>` : `<ellipse cx="-17" cy="-8" rx="10" ry="12" fill="#f2c94c"/><ellipse cx="17" cy="-8" rx="10" ry="12" fill="#f2c94c"/><ellipse cx="-17" cy="-8" rx="3.5" ry="10" fill="${ink}"/><ellipse cx="17" cy="-8" rx="3.5" ry="10" fill="${ink}"/>`}<path d="M-5 10H5L0 16Z" fill="#f6b8c4"/></g></g>`;
+    o += `<ellipse cx="800" cy="1330" rx="90" ry="16" fill="#000000" opacity="0.2"/>`;
+    for (let i = 0; i < 13; i++) o += leaf(800, 1150, 190 + 60 * random(i), -90 + (i - 6) * 17 + 3.4 * s(t * 1.0472 + i), i % 2 ? "#2f7a4b" : "#58b27a");
+    o += `<path d="M722 1130H878L860 1320C858 1336 742 1336 740 1320Z" fill="#fbf8f2"/><path d="M722 1130H878L874 1168H726Z" fill="#e6dfd2"/>`;
+    o += `<path d="M0 1550Q0 1494 56 1494H830Q886 1494 886 1550V1920H0Z" fill="#ffffff"/><rect x="393" y="1514" width="100" height="10" rx="5" fill="#d9d6de"/>`;
+    o += `<text x="50" y="1622" font-size="78" font-weight="800" letter-spacing="-3.5" fill="${ink}">${p[0]} ${p[1]}</text>`;
+    o += `<rect x="506" y="1546" width="330" height="104" rx="52" fill="${ink}"/><text x="671" y="1616" text-anchor="middle" font-size="49" font-weight="700" letter-spacing="-1.8" fill="#ffffff">How much?</text>`;
+    paints.forEach((q, i) => { const x = 111 + i * 166, on = i === still; o += (on ? `<circle cx="${x}" cy="1768" r="82" fill="none" stroke="${ink}" stroke-width="9"/>` : "") + `<circle cx="${x}" cy="1768" r="${on ? 66 : 68}" fill="${q[2]}"/>` + (i === 0 ? `<circle cx="${x}" cy="1768" r="67" fill="none" stroke="#cfc7ba" stroke-width="4"/>` : ""); });
+    return o;
+  }
+  function tin(x, y, w, c, h, a) { return `<g transform="translate(${x.toFixed(1)} ${y})"><path transform="translate(0 ${-h + 40}) scale(1 ${a.toFixed(3)}) translate(0 ${h - 40})" d="M${-w / 2 - 6} ${-h + 40}C${-w / 2 - 60} ${-h - 110} ${w / 2 + 60} ${-h - 110} ${w / 2 + 6} ${-h + 40}" fill="none" stroke="#9aa0ad" stroke-width="9"/><path d="M${-w / 2} ${-h}V0C${-w / 2} 34 ${w / 2} 34 ${w / 2} 0V${-h}Z" fill="#e8ebf0"/><path d="M${w * 0.22} ${-h}V26C${w * 0.4} 22 ${w / 2} 12 ${w / 2} 0V${-h}Z" fill="#c9ced8"/><path d="M${-w / 2} ${-h * 0.72}V${-h * 0.2}C${-w / 2} ${-h * 0.2 + 34} ${w / 2} ${-h * 0.2 + 34} ${w / 2} ${-h * 0.2}V${-h * 0.72}C${w / 2} ${-h * 0.72 + 34} ${-w / 2} ${-h * 0.72 + 34} ${-w / 2} ${-h * 0.72}Z" fill="${c}"/><ellipse cx="0" cy="${-h}" rx="${w / 2}" ry="34" fill="#f6f7fa"/><ellipse cx="0" cy="${-h}" rx="${w / 2 - 22}" ry="23" fill="${c}"/></g>`; }
+  function list(t) {
+    const p = paints[2], roll = (a, from) => { const q = clamp((t - a) / 0.6, 0, 1); return from * Math.pow(1 - q, 3); };
+    let o = `<rect width="886" height="1920" fill="#f4f2ee"/><path d="M0 0H886V1020C700 1090 180 1090 0 1020Z" fill="${p[2]}"/>`;
+    o += tin(285 + roll(0.12, -700), 1004, 330, p[2], 340, 0.8 + 0.28 * Math.sin(t * 1.5)).replace(/fill="#1f7f86"/g, `fill="#165e64"`) + tin(606 + roll(0.45, 700), 1034, 330, p[2], 340, 0.8 + 0.28 * Math.sin(t * 1.5 + 1.3)).replace(/fill="#1f7f86"/g, `fill="#165e64"`);
+    const n = t < 0.75 ? "1 tin" : "2 tins";
+    o += `<text x="50" y="1290" font-size="190" font-weight="800" letter-spacing="-11" fill="${ink}">${n}</text>`;
+    [["Wall", "4.2 × 2.6 m"], ["Door, window", "taken off"], ["Two coats", "19 m²"]].forEach(([a, b], i) => { const y = 1408 + i * 96, k = ramp(t, 0.5 + i * 0.12, 0.9 + i * 0.12); o += `<g opacity="${k.toFixed(3)}"><text x="54" y="${y}" font-size="54" font-weight="500" letter-spacing="-1.6" fill="#5c586b">${a}</text><text x="832" y="${y}" text-anchor="end" font-size="54" font-weight="700" letter-spacing="-1.6" fill="${ink}">${b}</text></g>`; });
+    o += `<rect x="50" y="1700" width="786" height="150" rx="75" fill="${t > 3 ? p[2] : ink}"/><text x="443" y="1796" text-anchor="middle" font-size="64" font-weight="700" letter-spacing="-2" fill="#ffffff">${t > 3 ? "On your list" : "Put on my list"}</text>`;
+    return o;
+  }
+  function screen(t) { return which === "list" ? list(t) : room(t); }
+  </script>
+  <scene duration="{{seconds | 6}}s">
+    <svg viewBox="0 0 886 1920" style="position: absolute; left: 0px; top: 0px; width: 886px; height: 1920px">
+      <defs><linearGradient id="fall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.2"/></linearGradient><radialGradient id="glow"><stop offset="0" stop-color="#fff3bf" stop-opacity="0.6"/><stop offset="1" stop-color="#fff3bf" stop-opacity="0"/></radialGradient></defs>
+      <draw js="screen"/>
+    </svg>
+  </scene>
+</film>

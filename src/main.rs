@@ -7,6 +7,10 @@ macro_rules! println {
     ($($said:tt)*) => { crate::fit::say(&(format!($($said)*) + "\n")) };
 }
 
+macro_rules! eprintln {
+    ($($said:tt)*) => { crate::fit::warn(format_args!($($said)*)) };
+}
+
 mod alive;
 mod asked;
 mod area;
@@ -30,6 +34,7 @@ mod css;
 mod doubt;
 mod early;
 mod draw;
+mod even;
 mod expect;
 mod film;
 mod fit;
@@ -84,6 +89,9 @@ mod style;
 mod tell;
 mod things;
 mod track;
+mod pulse;
+mod trim;
+mod zones;
 mod tree;
 mod tongues;
 mod trial;
@@ -199,20 +207,21 @@ Several machines
 Set up
   fetch   voice fr | music | object forklift
                                     download once what voices, music or a 3D object need, for films made later without
-                                    network. fetch voice: all languages. object with -o assets: into the film's folder.
+                                    network. fetch voice en: English; without a name, all. object with -o assets: into the film's folder.
                                     PF_STORE sets the folder
   mcp                               let an AI agent use all of this over MCP
   codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
   chip                              which graphics chip draws the 3D here, how much faster it is, and how close its pictures are
   version                           which version this is
 
-Options: --json for check, facts, diff, why and try. --draft and --no-blur for render. --light renders with about 220 to 350 MB of memory, ffmpeg included, and more slowly. --big for a larger sheet.
+Options: --json for check, facts, diff, why and try. --draft and --no-blur for render. --small makes the .mp4 of render or embed 40 to 70% smaller, for a web page. --light renders with about 220 to 350 MB of memory, ffmpeg included, and more slowly. --big for a larger sheet.
 A film with background: transparent becomes a see-through video with -o film.webm (web) or film.mov (editors).
 --format webm does that for several films. --part 1/4 draws a quarter of a film, to share it between machines.
 --size 1080x1080 makes the same film in another shape.
 look, check and render take several films. Then render's -o is a folder.
 {{name}} in a film is a value: --set name=Ada fills it, --data rows.csv renders one video for each row (-o out/{name}.mp4), --row 2 picks one.
 check film.html --data rows.csv checks every row and names it.
+<source name=\"headline\" value=\"Ready\"/> at the top of a film writes a value once; --set and --data change it.
 <source name=\"price\" from=\"prices.json\" at=\"pro.monthly\" as=\"$0\"/> in a film takes {{price}} from a file, and stale watches it.
 --languages words.csv (key,en,de,ar) with check, still or render: the same film in every language, with the room in letters. --language de: one.
 check exits with 1 when it finds errors. A long answer is shortened, errors first, and names the file that holds all of it; --json is never shortened.
@@ -247,6 +256,7 @@ struct Args {
     json: bool,
     big: bool,
     draft: bool,
+    small: bool,
     light: bool,
     blur: bool,
     at: Vec<f64>,
@@ -275,7 +285,7 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { files: vec![], json: false, big: false, draft: false, light: false, blur: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
+    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, light: false, blur: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
     let mut it = std::env::args().skip(2);
     while let Some(x) = it.next() {
         match x.as_str() {
@@ -297,6 +307,7 @@ fn args() -> Result<Args, String> {
             "--keep" => a.keep = Some(it.next().ok_or("--keep needs what must stay as it is, like --keep '#jar, scene proof'")?),
             "--back" => a.back = true,
             "--draft" => a.draft = true,
+            "--small" => a.small = true,
             "--light" => a.light = true,
             "--no-blur" => a.blur = false,
             "--at" => {
@@ -527,8 +538,10 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
     } else if !lines.is_empty() {
         out += "there are words on screen all the time\n";
     }
-    let last = lines.iter().filter(|l| l.1.chars().filter(|c| c.is_alphabetic()).count() > 1 && l.2 + l.3 >= film.dur - 0.6).max_by(|a, b| a.4.total_cmp(&b.4)).filter(|l| lines.len() > 1 && l.5 < film.w as f64 * film.h as f64 * 0.08).map(|l| (l.1.clone(), l.2, l.4));
-    let open = lines.iter().filter(|l| l.1.chars().filter(|c| c.is_alphabetic()).count() > 1 && l.2 <= 1.0).max_by(|a, b| a.4.total_cmp(&b.4)).map(|l| (l.1.clone(), l.2, l.4));
+    let talks: Vec<bool> = film.scenes.iter().map(|s| s.nodes.iter().any(|n| matches!(&n.kind, Kind::Clip(c) if c.shot.as_ref().is_some_and(|x| x.volume.is_some_and(|v| v > 0.0))) && n.rect.intersect(frame).area() > frame.area() * 0.6)).collect();
+    let under = |k: &(usize, usize, usize)| talks[k.0] && film.scenes[k.0].nodes[k.1].parents.iter().any(|p| film.scenes[k.0].nodes[*p].label == ".pf-caps");
+    let last = lines.iter().filter(|l| !under(&l.0)).filter(|l| l.1.chars().filter(|c| c.is_alphabetic()).count() > 1 && l.2 + l.3 >= film.dur - 0.6).max_by(|a, b| a.4.total_cmp(&b.4)).filter(|l| lines.len() > 1 && l.5 < film.w as f64 * film.h as f64 * 0.08).map(|l| (l.1.clone(), l.2, l.4));
+    let open = lines.iter().filter(|l| !under(&l.0)).filter(|l| l.1.chars().filter(|c| c.is_alphabetic()).count() > 1 && l.2 <= 1.0).max_by(|a, b| a.4.total_cmp(&b.4)).map(|l| (l.1.clone(), l.2, l.4));
     let same = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     let name = film.name.clone().map(|n| (n, "the name")).or(last.as_ref().map(|l| (l.0.clone(), "the closing words")));
     if let Some((name, what)) = name.filter(|n| !same(&n.0).is_empty()) {
@@ -654,7 +667,7 @@ fn page(film: &Film, times: &[f64]) -> Result<(image::RgbaImage, f64), String> {
         let px = render::over_grey(canvas.average(film, t.min(film.dur - 0.01), 1, 0.0));
         let full = image::RgbaImage::from_raw(film.w as u32, film.h as u32, px).ok_or("the picture could not be made")?;
         let cells = busy(&full);
-        let part = cells[0];
+        let part = if check::pictured(film, &draw::shot(film, t.min(film.dur - 0.01)).facts) { 1.0 } else { cells[0] };
         memo::put(found::mark(film, t.min(film.dur - 0.01)), &cells);
         fill += part / times.len().max(1) as f64;
         all.push(image::imageops::resize(&full, wide, high, image::imageops::FilterType::Triangle));
@@ -743,7 +756,7 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
         let _small = clip::Small::on();
         check::check(film).into_iter().filter(|p| p.error).count()
     };
-    let d = render::render(film, Path::new(out), &home, &render::Set { blur: a.blur, draft: a.draft, light: a.light, part: a.part, only: None, plain: false })?;
+    let d = render::render(film, Path::new(out), &home, &render::Set { blur: a.blur, draft: a.draft, small: a.small, light: a.light, part: a.part, only: None, plain: false })?;
     let why = world::chip::why();
     let way = match d.chip {
         Some(true) => ", 3D by the graphics chip".to_string(),
@@ -905,7 +918,7 @@ fn look(a: &Args) -> Result<bool, String> {
 }
 
 fn way(a: &Args) -> stale::Way {
-    stale::Way { size: a.size, set: a.set.clone(), draft: a.draft, blur: a.blur, ..Default::default() }
+    stale::Way { size: a.size, set: a.set.clone(), draft: a.draft, small: a.small, blur: a.blur, ..Default::default() }
 }
 
 fn spoken(command: &str, a: &Args) -> Result<bool, String> {
@@ -1256,7 +1269,8 @@ fn run() -> Result<bool, String> {
         let changes: Vec<&str> = film::CHANGES.split([',', ' ']).filter(|w| !w.is_empty() && *w != "or").collect();
         let schema = json!({
             "film": {"width": "even, 64 to 4096", "height": "same", "fps": "10 to 120 (30)", "feel": style::FEELS, "lang": "voice: en fr de es it pt nl", "sound": "auto: an effect for each entrance", "alive": "yes", "contains": ["style", "scene", "note", "source"]},
-            "scene": {"id": "name", "duration": "2.5s, voice or story", "enter": "<change> <seconds>, like fade 0.5s", "changes": changes, "camera": "1 to 2: push in", "contains": "HTML elements, svg, parts, camera, voice"},
+            "scene": {"id": "name", "duration": "2.5s, voice, video or story", "enter": "<change> <seconds>, like fade 0.5s", "changes": changes, "camera": "1 to 2: push in", "contains": "HTML elements, svg, parts, camera, voice"},
+            "media": {"video": "src start skip until volume; cut by words: keep drop pauses punch", "audio": "src volume loop skip under", "captions": "src look fix", "use": "guide sound"},
             "element": {"at": "when it appears: 1.2s, spoken words, or a cause: #lid starts|lands|ends|leaves + 0.3s, #a meets #b", "until": "when it leaves, same", "motion": ["crumble", "fall", "stamp", "settle", "unfold", "hinge", "roll", "gather", "scatter"], "fit": "largest size in 1 to 8 lines", "split": ["words", "letters", "voice"], "stagger": "seconds between pieces", "count-from": "number", "style": "CSS, with animation: <name> <seconds> <easing> <delay>"},
             "expect": {"use": "<expect what=\"#lid\" touches=\"#jar\"/>: check answers", "kinds": expect::KINDS},
             "story": "one event a line, timed for you: <story>add #a; type #a; click #b; #b becomes #c; mark #c on; remove #a; count #n; look #c; read #c; #c becomes the next scene</story>",
@@ -1333,6 +1347,7 @@ fn run() -> Result<bool, String> {
         for (pick, out) in jobs {
             let Drafted { film, said, lively, more, wishes } = drafted(&text, pick, Path::new(&out))?;
             solid |= film.contains("<world");
+            film::room_for(Path::new(&out))?;
             std::fs::write(&out, film).map_err(|e| format!("can't write {out}: {e}"))?;
             past::start(Path::new(&out), Path::new(file));
             print!("Wrote {out}. {said}{more}{lively}");
@@ -1397,7 +1412,7 @@ fn run() -> Result<bool, String> {
             let _ = std::fs::remove_file(&out);
             match sound::hear(Path::new(src), Path::new(&out), &Path::new(&out).parent().unwrap_or(Path::new("")).join(".postyframes/voice"), a.files.get(1).map(String::as_str)) {
                 Ok(s) => {
-                    println!("{}", s.words.iter().map(|w| w.0.as_str()).collect::<Vec<_>>().join(" "));
+                    print!("{}", trim::talk(&s.words, trim::loud(Path::new(src), &s.words).ok().as_deref()));
                     println!("{out}  {} words in {:.1} s. Use it: <captions words=\"{out}\"/>", s.words.len(), s.length);
                     words = s.words;
                 }

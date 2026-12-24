@@ -2,7 +2,7 @@ alias P3 = array<f32, 3>;
 alias P2 = array<f32, 2>;
 
 struct Tri { scr: array<P3, 3>, p: array<P3, 3>, n: array<P3, 3>, rest: array<P3, 3>, uv: array<P2, 3>, area: f32, who: u32, mat_id: u32 }
-struct Thing { flags: u32, shine: f32, fade: f32, loud: f32, tint: P3, keep: u32, skin: u32, along: u32, grain: f32, snow: f32, top: f32, amp: f32, wave: f32, speed: f32, deep: f32, shore: u32, wet: f32 }
+struct Thing { flags: u32, shine: f32, fade: f32, loud: f32, tint: P3, keep: u32, skin: u32, along: u32, grain: f32, snow: f32, top: f32, amp: f32, wave: f32, speed: f32, deep: f32, shore: u32, wet: f32, air: f32 }
 struct Mat { color: vec3f, metal: f32, rough: f32, alpha: f32, cut: f32, flags: u32, tex: u32, holes: u32, w: u32, h: u32, ink: u32 }
 struct Air { sun: vec3f, has: u32, sky: vec3f, x1: f32, sunlight: vec3f, x2: f32, ground: vec3f, x3: f32, back: vec3f, x4: f32, zenith: vec3f, x5: f32, horizon: vec3f, x6: f32 }
 struct Lamp { p: P3, reach: f32, c: P3, flags: u32, aim: P3, out: f32, full: f32, beam: f32, right: P3, up: P3, dir: P3, k: f32, size: u32, at: u32 }
@@ -38,7 +38,7 @@ struct Scene {
     rows: u32, span: u32, deep_at: u32, live_at: u32,
 }
 
-const LEAFY = 1u; const GROUND = 2u; const ENDLESS = 4u; const EMIT = 8u; const SOFT = 16u; const MIRROR = 32u; const FLAME = 64u; const SKIN = 128u; const SEA = 256u; const TINT = 512u; const SHINE = 1024u; const SNOW = 2048u; const POOL = 4096u; const BLOCK = 8192u; const BEVEL = 16384u;
+const LEAFY = 1u; const GROUND = 2u; const ENDLESS = 4u; const EMIT = 8u; const SOFT = 16u; const MIRROR = 32u; const FLAME = 64u; const SKIN = 128u; const SEA = 256u; const TINT = 512u; const SHINE = 1024u; const SNOW = 2048u; const POOL = 4096u; const BLOCK = 8192u; const BEVEL = 16384u; const NIGHT = 32768u;
 const BLEND = 1u; const GLOW = 2u; const CUT = 4u; const TEX = 8u; const HOLES = 16u; const SMALL = 32u; const WORN = 64u;
 const BACK = 1u; const ZENITH = 2u;
 const FLOOR = 1u; const NOOK = 2u; const SHADE = 4u; const HAZE = 8u; const SPOT = 16u; const SIDES = 32u; const GLOWING = 64u; const BEAMS = 128u; const LENSES = 256u; const SHADOWS = 512u; const NOOK_FLOOR = 1024u; const CLEAR = 2048u; const SOIL = 4096u; const DEEP = 8192u;
@@ -393,13 +393,51 @@ fn star(way: vec3f, many: f32, t: f32) -> f32 {
     let blink = 0.86 + 0.14 * sin(t * (1.2 + 2.0 * big) + phase);
     return ease(broad * 1.6, broad * 0.4, away) * (0.3 + 0.7 * big) * blink * ease(0.0, 0.18, d.y);
 }
+fn far_stars(way: vec3f, at: vec2f) -> vec3f {
+    let d = unit(way);
+    let m = abs(d);
+    var axis = 0u;
+    if (m.z >= m.x && m.z >= m.y) { axis = 2u; } else if (m.y >= m.x) { axis = 1u; }
+    let far = max(m[axis], 1e-6);
+    let u = d[(axis + 1u) % 3u] / far;
+    let v = d[(axis + 2u) % 3u] / far;
+    let side = axis * 2u + select(0u, 1u, d[axis] < 0.0);
+    var sum = vec3f(0.0);
+    for (var layer = 0u; layer < 2u; layer++) {
+        let near = layer == 1u;
+        let size = select(0.024, 0.09, near);
+        let chance = select(0.085, 0.05, near);
+        let i = floor(u / size);
+        let j = floor(v / size);
+        var h = (bitcast<u32>(i32(i)) * 0x9E3779B1u) ^ (bitcast<u32>(i32(j)) * 0x85EBCA77u) ^ ((side + layer * 6u + 7u) * 0xC2B2AE3Du);
+        let luck = next(&h);
+        let x = (i + 0.12 + 0.76 * next(&h)) * size;
+        let y = (j + 0.12 + 0.76 * next(&h)) * size;
+        let big = next(&h);
+        let warm = next(&h) * 2.0;
+        var p = vec3f(0.0);
+        p[axis] = select(1.0, -1.0, d[axis] < 0.0);
+        p[(axis + 1u) % 3u] = x;
+        p[(axis + 2u) % 3u] = y;
+        let crowd = 1.0 + 1.1 * noise(unit(p) * 2.6);
+        let deep = dot(p, s.fwd);
+        if (luck > chance * s.stars * crowd || deep <= 0.0) { continue; }
+        let away = length(vec2f(dot(p, s.right), dot(p, s.up)) * (s.f / deep) - at);
+        let wide = max(select(0.0013 + 0.0006 * big, 0.0019 + 0.0021 * big * big, near), 1.6 / f32(s.bh));
+        let light = select(0.05 + 0.3 * big * big * big, 0.35 + 0.65 * big, near);
+        sum += vec3f(0.72 + 0.28 * min(warm, 1.0), 0.84 + 0.12 * (1.0 - abs(warm - 1.0)), 1.0 - 0.34 * max(warm - 1.0, 0.0)) * ease(wide * 1.5, wide * 0.3, away) * light;
+    }
+    return sum;
+}
 fn back_at(g: vec2f) -> vec4f {
-    if (!has(s.airs[0].has, ZENITH)) { return plain_back(); }
+    let near = has(s.airs[0].has, ZENITH);
+    if (!near && s.stars <= 0.0) { return plain_back(); }
     let nx = g.x / f32(s.bw) * 2.0 - 1.0;
     let ny = 1.0 - g.y / f32(s.bh) * 2.0;
     let d = s.fwd + s.right * (nx * s.aspect / s.f) + s.up * (ny / s.f);
     let sky = back_dir(d);
     if (s.stars <= 0.0 || sky.w <= 0.0) { return sky; }
+    if (!near) { return vec4f(sky.xyz + max(1.0 - sky.xyz, vec3f(0.0)) * min(far_stars(d, vec2f(nx * s.aspect, ny)), vec3f(1.0)), sky.w); }
     let shown = star(d, max(s.stars, 1.0), s.t) * min(s.stars, 1.0);
     return vec4f(sky.xyz + max(1.0 - sky.xyz, vec3f(0.0)) * shown, sky.w);
 }
@@ -1179,7 +1217,17 @@ fn behind(x: u32, y: u32) -> vec3f {
     return v.xyz;
 }
 
-struct Pile { px: vec4f, seen: vec4f, glow: vec3f }
+struct Pile { px: vec4f, seen: vec4f, glow: vec4f }
+
+fn veil(facing: f32, deep: f32) -> f32 {
+    let rim = 1.0 + deep;
+    let off = max(1.0 - facing * facing, 0.0) * rim * rim;
+    if (off >= 1.0) {
+        let k = (sqrt(off) - 1.0) / deep;
+        return exp(-3.5 * k) * ease(1.0, 0.6, k);
+    }
+    return power((sqrt(rim * rim - off) - sqrt(1.0 - off)) / sqrt(rim * rim - 1.0), 1.6);
+}
 
 fn pile_on(had: Pile, id: u32, at: vec2u) -> Pile {
     var to = had;
@@ -1188,8 +1236,27 @@ fn pile_on(had: Pile, id: u32, at: vec2u) -> Pile {
     let bits = things[who].flags;
     let m = mat_of(tris[id].mat_id & 0xFFFFFFu);
     let k = share(id, g);
-    let alpha = alpha_at(id, k);
+    var alpha = alpha_at(id, k);
     let fade = things[who].fade;
+    if (has(bits, NIGHT) || things[who].air > 0.0) {
+        let n = unit(mixed(tris[id].n, k));
+        let day = dot(n, s.airs[0].sun);
+        if (has(bits, NIGHT)) { alpha *= ease(0.1, -0.15, day); }
+        if (things[who].air > 0.0) {
+            let lit = has(m.flags, GLOW);
+            let own = select(m.color, v3(things[who].tint), has(bits, TINT));
+            let col = own * select(s.airs[0].sunlight, vec3f(1.15), lit);
+            let a = alpha * fade * veil(max(dot(n, unit(s.eye - mixed(tris[id].p, k))), 0.0), things[who].air) * select(ease(-0.35, 0.45, day), 1.0, lit);
+            var d = to.px;
+            if (d.w == 0.0) {
+                let b = back_at(g);
+                if (b.w > 0.0) { d = vec4f(b.xyz, 1.0); }
+            }
+            let oa = a + d.w * (1.0 - a);
+            to.px = vec4f((col * a + d.xyz * d.w * (1.0 - a)) / max(oa, 1e-6), oa);
+            return to;
+        }
+    }
     let whole = !has(m.flags, BLEND);
     let v = shade(id, k);
     var col = v.col;
@@ -1200,10 +1267,14 @@ fn pile_on(had: Pile, id: u32, at: vec2u) -> Pile {
         if (b.w > 0.0) { d = vec4f(b.xyz, 1.0); } else if (has(m.flags, GLOW)) { d = vec4f(0.0); }
     }
     if (has(m.flags, GLOW)) {
-        let a = alpha * fade * power(v.facing, 0.8);
-        let na = min(d.w + a, 1.0);
-        to.px = vec4f((d.xyz * d.w + col * a) / max(na, 1e-6), na);
-        to.glow += col * a * things[who].loud;
+        let full = alpha * fade;
+        let cover = select(1.0 - sq(1.0 - ease(0.95, 0.99, full)), 0.0, has(bits, EMIT | FLAME));
+        var a = full * power(v.facing, 0.8);
+        a += (full - a) * cover;
+        let under = d.w * (1.0 - cover);
+        let na = min(under + a, 1.0);
+        to.px = vec4f((d.xyz * under + col * a) / max(na, 1e-6), na);
+        to.glow += vec4f(col * a * things[who].loud, cover);
         return to;
     }
     let puff = has(bits, EMIT | SOFT) && all(gloss < vec3f(0.05));
@@ -1214,7 +1285,7 @@ fn pile_on(had: Pile, id: u32, at: vec2u) -> Pile {
         a = alpha * power(v.facing, 2.6) * clamp(0.75 + 0.9 * noise(q) + 0.35 * noise(q * 2.3), 0.0, 1.4);
     } else if (puff) {
         a = alpha * power(v.facing, 1.8);
-    } else if (!whole && !has(bits, MIRROR)) {
+    } else if (!whole && !has(bits, MIRROR) && !has(m.flags, HOLES)) {
         a = alpha + (1.0 - alpha) * edge * 0.85;
         col *= 1.0 - 0.7 * edge;
     }
@@ -1253,7 +1324,7 @@ fn pile_on(had: Pile, id: u32, at: vec2u) -> Pile {
 @compute @workgroup_size(8, 4) fn stack(@builtin(global_invocation_id) here: vec3u) {
     let at = here.xy;
     if (at.x >= s.bw || at.y >= rows() * s.ss) { return; }
-    var pile = Pile(textureLoad(px, at, 0), vec4f(0.0, 0.0, 0.0, -1.0), vec3f(0.0));
+    var pile = Pile(textureLoad(px, at, 0), vec4f(0.0, 0.0, 0.0, -1.0), vec4f(0.0));
     let head = atomicLoad(&lists[1u + at.y * s.bw + at.x]);
     var after = 0u;
     loop {
@@ -1271,7 +1342,7 @@ fn pile_on(had: Pile, id: u32, at: vec2u) -> Pile {
         after = best + 1u;
     }
     textureStore(px_to, at, pile.px);
-    textureStore(glow_to, at, vec4f(pile.glow, 0.0));
+    textureStore(glow_to, at, pile.glow);
 }
 
 @compute @workgroup_size(8, 4) fn finish(@builtin(global_invocation_id) here: vec3u) {
@@ -1344,9 +1415,14 @@ fn pile_on(had: Pile, id: u32, at: vec2u) -> Pile {
             let p = at * 8u + vec2u(x, y);
             if (any(p >= end)) { continue; }
             var own = 0.0;
+            var shut = 0.0;
             for (var k = 0u; k < many; k++) {
                 let o = p * s.ss + spot(k);
-                if (has(s.flags, CLEAR)) { sum += textureLoad(glow, o, 0).xyz * each; }
+                if (has(s.flags, CLEAR)) {
+                    let g = textureLoad(glow, o, 0);
+                    sum += g.xyz * each;
+                    shut += g.w / f32(many);
+                }
                 let id = textureLoad(vis, o, 0).x;
                 if (id == NONE) { continue; }
                 let bits = mat_flags(id);
@@ -1357,7 +1433,7 @@ fn pile_on(had: Pile, id: u32, at: vec2u) -> Pile {
                 own += 1.0 / f32(many);
                 sum += textureLoad(px, p * s.ss, 0).xyz * (things[tris[id].who].loud * select(1.0, 0.3, has(bits, TEX)) * each);
             }
-            words[x / 4u] |= u32(own * 255.0) << ((x & 3u) * 8u);
+            words[x / 4u] |= u32(max(own, min(shut, 1.0)) * 255.0) << ((x & 3u) * 8u);
         }
         if (at.y * 8u + y < end.y) {
             let o = s.kept_at + ((at.y * 8u + y + s.first) * s.halo + at.x) * 2u;

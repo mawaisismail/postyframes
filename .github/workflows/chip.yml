@@ -11,24 +11,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - name: Linux, Vulkan, same pictures
+            os: ubuntu-latest
             chip: vulkan software
             says: Vulkan
-            may_fail: false
-          - os: windows-latest
+            wait: "300"
+          - name: Windows, Vulkan, same pictures
+            os: windows-latest
             chip: vulkan software
             says: Vulkan
-            may_fail: false
-          - os: windows-latest
+            wait: "300"
+          - name: Windows, DirectX 12 only when asked for, ends with a clear answer (not a proof that it works)
+            os: windows-latest
             chip: dx12 software
             says: DirectX 12
-            may_fail: true
+            wait: ""
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.may_fail }}
     timeout-minutes: 120
     env:
       PF_CHIP: ${{ matrix.chip }}
-      PF_CHIP_WAIT: "300"
+      PF_CHIP_WAIT: ${{ matrix.wait }}
     defaults:
       run:
         shell: bash
@@ -80,13 +83,37 @@ jobs:
         run: |
           target/release/postyframes chip | tee own.txt
           grep "by the processor" own.txt
+      - name: DirectX 12 either draws the same pictures or says why not and the processor draws
+        if: matrix.says == 'DirectX 12'
+        timeout-minutes: 15
+        run: |
+          pf="$PWD/target/release/postyframes"
+          time "$pf" chip | tee chip.txt
+          if grep "The graphics chip stopped: " chip.txt; then
+            mkdir -p asked own
+            cp assets/chip.html asked/f.html
+            cp assets/chip.html own/f.html
+            (cd asked && time "$pf" render f.html -o f.mp4 | tee said.txt)
+            (cd own && PF_DRAW=processor "$pf" render f.html -o f.mp4)
+            grep "3D by the processor" asked/said.txt
+            grep "The graphics chip stopped: " asked/said.txt
+            cmp asked/f.mp4 own/f.mp4
+            echo "DirectX 12 did NOT draw here. It said so and the processor drew the film." | tee -a chip.txt
+          else
+            grep "DirectX 12" chip.txt
+            if grep -E "FAILED|not made" chip.txt; then exit 1; fi
+            test "$(grep -c "differ by more than 8" chip.txt)" = 5
+            awk '/differ by more than 8/ { for (i = 1; i < NF; i++) if ($i == "mean" && $(i + 1) + 0 > 0.1) bad = 1 } END { exit bad }' chip.txt
+          fi
       - name: The software driver draws the same pictures
+        if: matrix.says == 'Vulkan'
         timeout-minutes: 20
         run: |
           time target/release/postyframes chip | tee chip.txt
           grep "${{ matrix.says }}" chip.txt
           if grep -E "FAILED|not made" chip.txt; then exit 1; fi
-      - timeout-minutes: 40
+      - if: matrix.says == 'Vulkan'
+        timeout-minutes: 60
         run: cargo test --release --locked --test cli -- chip both_ways skin alike glass mirror same_picture every_answer every_size hangs
       - name: What this run proves
         if: always()

@@ -1,0 +1,19 @@
+{
+  "title": "Map route",
+  "for": "A line travels over an island from stop to stop, each named where it stands, then the whole trip is seen from above.",
+  "shape": "wide 1920x1080",
+  "seconds": "12.5 with four stops; 2.9 more for each further stop (tested with two to five stops, the music lasts 20 s)",
+  "engine": "0.9.28 (the released version)",
+  "change": {
+    "title, last_line": "\"Three days across Velmar\" (to 40 letters) and \"118 km, one island, no hurry\" (to 54 letters)",
+    "stops": "name (best under 14 letters, to 18), at: [% from the left, % from the top] of the map, day and words for the way to it (to 46 letters). The line finds its own way over land between two stops and goes round the steep parts",
+    "line_colour": "\"#ffd23c\" for yellow",
+    "name_colour, word_colour": "\"#ffffff\"",
+    "sea_colour": "\"#1d5c52\" for a green sea",
+    "sun_colour": "\"#ffc7b0\" for evening light"
+  },
+  "credits": [
+    "Island: invented and computed for this template, no map data. Every name is invented",
+    "Music: Trip Up North by Bryan Teoh (CC0, no credit needed)"
+  ]
+}

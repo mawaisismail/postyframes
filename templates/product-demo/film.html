@@ -1,0 +1,80 @@
+<film width="1920" height="1080" fps="30" feel="premium">
+  <script>
+  const demo = {
+    name:         "{{name | Larkshift}}",
+    last_line:    "{{last_line | Gaps filled before breakfast}}",
+
+    screen1:      "{{screen1 | screens/1.mp4}}",
+    screen2:      "{{screen2 | screens/2.mp4}}",
+    screen3:      "{{screen3 | screens/3.mp4}}",
+    screen4:      "{{screen4 | screens/4.mp4}}",
+
+    words1:       "{{words1 | Sam is ill. Who takes Friday?}}",
+    words2:       "{{words2 | See who is free}}",
+    words3:       "{{words3 | Drag Noor into the gap}}",
+    words4:       "{{words4 | Asked. She said yes.}}",
+    words5:       "{{words5 | Now everybody knows}}",
+
+    first_click:  [45, 66.5],
+    drag_box:     [74.3, 41.1, 23.2, 23],
+    drag_to:      [37.9, 60.2],
+    last_click:   [96, 8.8],
+
+    problem:      "{{problem | #f0304c}}",
+    problem_words:"{{problem_words | #ffffff}}",
+    solved:       "{{solved | #8df2bd}}",
+    solved_words: "{{solved_words | #141b34}}"
+  };
+  </script>
+  <style>
+    .all { position: absolute; left: 0px; top: 0px; width: 1920px; height: 1080px }
+    .cam { position: absolute; left: 0px; top: 0px; width: 1580px; height: 889px; transform-origin: 0px 0px }
+    .cam video, .cam img, .piece video, .piece img { position: absolute; width: 1580px; height: 889px }
+    .band { position: absolute; left: 170px; top: 26px; width: 1700px; height: 156px; overflow: hidden }
+    .band h1 { position: absolute; left: 0px; top: 14px; margin: 0px; width: 1700px; font-weight: 800; letter-spacing: -0.05em; line-height: 1.1 }
+    .piece { position: absolute; overflow: hidden; border-radius: 24px }
+    @keyframes in { from { transform: translateY(150px) } to { transform: translateY(0px) } }
+    @keyframes up { from { transform: translateY(0px) } to { transform: translateY(-160px) } }
+    @keyframes gone { from { opacity: 1 } to { opacity: 0 } }
+    @keyframes wave { from { transform: scale(0.3); opacity: 1 } to { transform: scale(2.4); opacity: 0 } }
+    @keyframes solve { from { clip-path: circle(0% at 40% 8%) } to { clip-path: circle(125% at 40% 8%) } }
+    @keyframes down { from { transform: translateY(0px) } to { transform: translateY(470px) } }
+  </style>
+  <audio src="city-sunshine-cut.mp3" volume="0.4" fade-out="1.2s"/>
+  <scene id="demo" duration="13.8s">
+    <script>
+    const T2 = 2.5, PICK = 4.2, T3 = 5.5, YES = T3 + 1, T4 = 8.7, END = 11.3, LONG = 13.8, W = 1580, H = 889;
+    const show = (src, at) => /\.(mp4|mov|webm)$/i.test(src) ? `<video src="${src}" ${at ? `start="${at}s"` : ""} loop/>` : `<img src="${src}"/>`;
+    const px = p => [W * p[0] / 100, H * p[1] / 100];
+    const path = (id, points, write) => `@keyframes ${id} { ` + points.map(([t, ...v]) => `${(100 * t / LONG).toFixed(3)}% { ${write(...v)} }`).join(" ") + ` }`;
+    const box = [px(demo.drag_box), px([demo.drag_box[2], demo.drag_box[3]])], hold = [box[0][0] + box[1][0] / 2, box[0][1] + box[1][1] / 2];
+    const one = px(demo.first_click), to = px(demo.drag_to), last = px(demo.last_click), dx = to[0] - hold[0], dy = to[1] - hold[1], gx = box[1][0] * 0.36, gy = box[1][1] * 0.27, over = ([x, y]) => [x + gx, y + gy];
+    const look = (x, y, s) => { const a = clamp(W / 2 - x * s, W - W * s, 0), b = clamp(H / 2 - y * s, H - H * s, 0); return `transform: translate(${a.toFixed(1)}px, ${b.toFixed(1)}px) scale(${s})`; };
+    const both = [(hold[0] + to[0]) / 2, (hold[1] + to[1]) / 2], wide = Math.min(1.4, W * 0.98 / (Math.abs(dx) + box[1][0] * 1.1));
+    emit(`<style>
+      ${path("cam", [[0, one[0], one[1], 1.55], [1.5, one[0], one[1], 1.5], [T2, one[0], one[1], 1.5], [T2 + 0.8, both[0], both[1], wide], [T3 + 0.1, both[0], both[1], wide], [YES - 0.1, to[0], to[1], 1.55], [YES + 0.5, to[0], to[1], 1.55], [YES + 1.3, W / 2, H / 2, 1], [LONG, W / 2, H / 2, 1]], look)}
+      ${path("mouse", [[0, one[0] + 330, one[1] + 300], [0.9, one[0] + 260, one[1] + 190], [T2 - 0.4, ...one], [T2 + 0.6, ...one], [PICK - 0.25, ...over(hold)], [PICK, ...over(hold)], [T3 - 0.55, ...over([hold[0] + dx * 0.55, hold[1] + dy * 0.55 - 74])], [T3 - 0.08, ...over(to)], [YES + 0.5, ...over([to[0] + 16, to[1] + 26])], [T4 - 0.35, ...last], [T4 + 0.4, ...last], [T4 + 1.2, last[0] - 160, last[1] + 420], [LONG, last[0] - 160, last[1] + 440]], (x, y) => `transform: translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`)}
+      @keyframes drag { 0% { transform: translate(0px, 0px) scale(1) rotate(0deg) } 14% { transform: translate(0px, -10px) scale(1.09) rotate(-3deg) } ${(100 * (T3 - 0.55 - PICK) / (T3 - PICK)).toFixed(1)}% { transform: translate(${dx * 0.55}px, ${dy * 0.55 - 74}px) scale(1.09) rotate(-5deg) } 94% { transform: translate(${dx}px, ${dy}px) scale(1.05) rotate(0deg) } 100% { transform: translate(${dx}px, ${dy}px) scale(1) rotate(0deg) } }
+    </style>`);
+    const size = w => Math.round(Math.min(126, 1600 / (w.length * 0.5)));
+    const said = (w, colour, from, until) => `<h1 ${from ? `at="${from}s"` : ""} style="font-size: ${size(w)}px; top: ${Math.round((156 - size(w) * 1.1) / 2)}px; color: ${colour}; animation: ${from ? "in 0.38s ease-in-out both" : ""}${from && until ? ", " : ""}${until ? `up 0.38s ${from ? until - from : until}s ease-in-out forwards` : ""}">${w}</h1>`;
+    emit(`<div class="all" style="background: ${demo.problem}"></div><div class="band">${said(demo.words1, demo.problem_words, 0, T2)}${said(demo.words2, demo.problem_words, T2, PICK)}${said(demo.words3, demo.problem_words, PICK, YES - 0.1)}</div>`);
+    emit(`<div class="all" at="${YES}s" style="background: ${demo.solved}; animation: fade 0.03s both, solve 0.8s ease-in-out both"></div>`);
+    emit(`<div class="band" at="${YES}s">${said(demo.words4, demo.solved_words, YES + 0.06, T4)}${said(demo.words5, demo.solved_words, T4, END)}</div>`);
+    const nameSize = Math.round(Math.min(350, 1580 / (demo.name.length * 0.52))), lineSize = Math.round(Math.min(104, 1580 / (demo.last_line.length * 0.5)));
+    emit(`<h1 at="${END + 0.1}s" style="position: absolute; left: 160px; top: ${Math.round(60 + (350 - nameSize) / 2)}px; margin: 0px; width: 1740px; font-size: ${nameSize}px; font-weight: 800; letter-spacing: -0.065em; line-height: 1; color: ${demo.solved_words}; animation: rise 0.55s soft both">${demo.name}</h1><p at="${END + 0.3}s" style="position: absolute; left: 172px; top: 452px; margin: 0px; width: 1700px; font-size: ${lineSize}px; font-weight: 600; letter-spacing: -0.045em; line-height: 1.1; color: ${demo.solved_words}; animation: rise 0.55s soft both">${demo.last_line}</p>`);
+    const click = (p, a) => `<div decorative at="${a}s" until="${a + 0.8}s" style="position: absolute; left: ${p[0] - 60}px; top: ${p[1] - 60}px; width: 120px; height: 120px; border-radius: 60px; border: 9px solid #141b34; animation: fade 0.03s both, wave 0.5s soft forwards"></div>`;
+    emit(`<div class="all" style="animation: down 0.8s ${END}s soft forwards"><div style="position: absolute; left: 170px; top: 196px; width: ${W}px; height: ${H + 500}px; border-radius: 36px; background: #ffffff; box-shadow: 0px 30px 80px #00000040"></div><div style="position: absolute; left: 170px; top: 196px; width: ${W}px; height: ${H}px; border-radius: 36px; overflow: hidden; background: #ffffff"><div class="cam" style="animation: cam ${LONG}s ease-in-out both">`
+      + `<div class="cam">${show(demo.screen1, 0)}</div>`
+      + `<div class="cam" at="${T2 + 0.08}s" style="animation: fade 0.08s both">${show(demo.screen2, T2 + 0.08)}</div>`
+      + `<div decorative at="${PICK}s" until="${T3 + 0.2}s" style="position: absolute; left: ${box[0][0]}px; top: ${box[0][1]}px; width: ${box[1][0]}px; height: ${box[1][1]}px; background: #ffffffc7; animation: fade 0.12s both"></div>`
+      + `<div class="cam" at="${T3}s" style="animation: fade 0.08s both">${show(demo.screen3, T3)}</div>`
+      + `<div class="cam" at="${T4 + 0.08}s" style="animation: fade 0.08s both">${show(demo.screen4, T4 + 0.08)}</div>`
+      + `<div decorative at="${PICK}s" until="${T3 + 0.35}s" style="position: absolute; left: ${box[0][0]}px; top: ${box[0][1]}px; width: ${box[1][0]}px; height: ${box[1][1]}px; border-radius: 24px; box-shadow: 0px 26px 50px #0000004d; animation: fade 0.03s both, drag ${T3 - PICK}s linear forwards, gone 0.08s ${T3 - PICK}s forwards"><div class="piece" style="left: 0px; top: 0px; width: ${box[1][0]}px; height: ${box[1][1]}px"><div style="position: absolute; left: ${-box[0][0]}px; top: ${-box[0][1]}px; width: ${W}px; height: ${H}px">${show(demo.screen2, T2 + 0.08)}</div></div></div>`
+      + click(one, T2) + click(over(to), T3) + click(last, T4)
+      + `<svg decorative viewBox="0 0 60 80" style="position: absolute; left: -7px; top: -5px; width: 72px; height: 96px; animation: mouse ${LONG}s ease-in-out both"><path d="M6 5V58L19 46L28 68L39 63L30 42H48Z" fill="#141b34" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/></svg>`
+      + `</div></div></div>`);
+    [[0.35, "hit", 0.2], [T2, "click", 0.5], [T2 + 0.1, "whoosh", 0.2], [PICK, "tick", 0.8], [T3, "pop", 0.45], [YES, "ding", 0.4], [T4, "click", 0.5], ...[0.2, 0.32, 0.44, 0.56, 0.68].map(a => [T4 + a, "tick", 0.5]), [END, "whoosh", 0.25]].forEach(([s, n, v]) => emit(`<sound name="${n}" start="${s.toFixed(2)}s" volume="${v}"/>`));
+    </script>
+  </scene>
+</film>

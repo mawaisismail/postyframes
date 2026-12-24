@@ -693,7 +693,7 @@ impl Loader<'_> {
             let place = format!("<story> \"{}\"", step.line);
             let start = match &step.at {
                 None => clock,
-                Some(v) if v.ends_with('s') && seconds(v).is_ok() => seconds(v).unwrap_or(clock),
+                Some(v) if crate::style::timed(v).is_some() => crate::style::timed(v).unwrap_or(clock),
                 Some(v) => match sound::find(&self.said, v) {
                     Some(t) => (t - 0.1).max(0.0),
                     None => {

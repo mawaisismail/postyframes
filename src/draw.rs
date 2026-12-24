@@ -355,10 +355,10 @@ fn paint(f: &Fill, r: Rect) -> Paint {
             let from = r.center() - Vec2::new(dx, dy) * l / 2.0;
             Paint::Shade(Gradient::new_linear(from, from + Vec2::new(dx, dy) * *period).with_stops(list(s).as_slice()).with_extend(vello_cpu::peniko::Extend::Repeat), Affine::IDENTITY)
         }
-        Fill::Radial(circle, x, y, s) => {
+        Fill::Radial(circle, (x, y), size, s) => {
             let c = Point::new(r.x0 + x.of(r.width()), r.y0 + y.of(r.height()));
             let (w, h) = ((c.x - r.x0).abs().max((r.x1 - c.x).abs()), (c.y - r.y0).abs().max((r.y1 - c.y).abs()));
-            let (rx, ry) = if *circle { (w.hypot(h), w.hypot(h)) } else { (w * 2f64.sqrt(), h * 2f64.sqrt()) };
+            let (rx, ry) = if let Some((a, b)) = size { (a.of(r.width()).max(0.01), b.of(r.height()).max(0.01)) } else if *circle { (w.hypot(h), w.hypot(h)) } else { (w * 2f64.sqrt(), h * 2f64.sqrt()) };
             let squash = Affine::translate(c.to_vec2()) * Affine::scale_non_uniform(1.0, (ry / rx.max(0.01)).max(0.001)) * Affine::translate(-c.to_vec2());
             Paint::Shade(Gradient::new_radial(c, rx.max(0.01) as f32).with_stops(list(s).as_slice()), squash)
         }
@@ -674,7 +674,7 @@ impl Walk<'_> {
         match &n.kind {
             Kind::Box => {}
             Kind::Drawing(d) => {
-                let inner = d.place(own, s.cover);
+                let inner = d.place(own, s);
                 let place = m * inner;
                 let mut view = self.view;
                 if d.photo {
@@ -806,10 +806,9 @@ impl Walk<'_> {
                     Kind::Clip(c) => (c.size.0 as f64, c.size.1 as f64),
                     _ => return,
                 };
-                let (x, y) = (own.width() / w, own.height() / h);
-                let k = if s.cover { x.max(y) } else { x.min(y) };
-                let c = own.center();
-                let place = Affine::translate((c.x - w * k / 2.0, c.y - h * k / 2.0)) * Affine::scale(k);
+                let grown = if let Kind::Clip(c) = &n.kind { c.pick(self.t).3 } else { 1.0 };
+                let middle = own.center().to_vec2();
+                let place = Affine::translate(middle) * Affine::scale(grown) * Affine::translate(-middle) * crate::style::seat(own, (w, h), s);
                 let shown = place.transform_rect_bbox(Rect::new(0.0, 0.0, w, h)).intersect(own);
                 let path = if s.cover { outline.clone() } else { shown.to_path(0.1) };
                 if let Kind::Clip(c) = &n.kind {
@@ -829,7 +828,10 @@ impl Walk<'_> {
                 }
                 let what = match &n.kind {
                     Kind::Image(p, tag) => Shape2::Image(p.clone(), *tag, path, place),
-                    Kind::Clip(c) => Shape2::Clip(c.dir.clone(), c.tag, c.index(self.t), path, place),
+                    Kind::Clip(c) => {
+                        let (dir, tag, i, _) = c.pick(self.t);
+                        Shape2::Clip(dir.to_path_buf(), tag, i, path, place)
+                    }
                     _ => return,
                 };
                 self.shot.ops.push(Op::Draw(what, Paint::Solid(AlphaColor::WHITE), m, a));
@@ -1758,6 +1760,9 @@ impl Canvas {
     pub fn average(&mut self, film: &Film, t: f64, n: usize, open: f64) -> Vec<u8> {
         let mut out = vec![];
         self.average_into(film, t, n, open, &mut out);
+        if film.grain <= 0.0 {
+            crate::even::even(&mut out, film.w as usize);
+        }
         out
     }
 
@@ -1799,6 +1804,7 @@ impl Canvas {
         self.blend(film, t, n, open, out);
         self.done();
         if film.grain > 0.0 {
+            crate::even::even(out, film.w as usize);
             if self.grain.is_empty() {
                 let mut x = 0x2545_f491u32;
                 self.grain = (0..film.w as usize * film.h as usize)

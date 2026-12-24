@@ -1,7 +1,11 @@
 use std::{
     collections::HashMap,
+    io::Write,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 pub const FAILS: usize = 8_800;
@@ -24,12 +28,17 @@ pub fn begin(most: usize, parts: usize) {
     }
 }
 
+static SHUT: AtomicBool = AtomicBool::new(false);
+
 fn put(text: &str) {
-    use std::io::Write;
     let mut out = std::io::stdout().lock();
-    if out.write_all(text.as_bytes()).and_then(|_| out.flush()).is_err() {
-        std::process::exit(0);
+    if !SHUT.load(Ordering::Relaxed) && out.write_all(text.as_bytes()).and_then(|_| out.flush()).is_err() {
+        SHUT.store(true, Ordering::Relaxed);
     }
+}
+
+pub fn warn(text: std::fmt::Arguments) {
+    let _ = std::io::stderr().lock().write_all(format!("{text}\n").as_bytes());
 }
 
 pub fn say(text: &str) {

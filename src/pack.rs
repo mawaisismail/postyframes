@@ -168,7 +168,7 @@ impl About {
     }
 
     pub fn set(&self, only: Option<Vec<usize>>) -> Set {
-        Set { blur: self.blur, draft: self.draft, light: false, part: None, only, plain: true }
+        Set { blur: self.blur, draft: self.draft, small: false, light: false, part: None, only, plain: true }
     }
 
     pub fn saved(&self) -> &str {
@@ -242,7 +242,7 @@ pub fn make(film: &Film, file: &str, size: Option<(u32, u32)>, name: &str, kind:
     names.sort();
     names.dedup();
     let text = film::source(Path::new(file), size)?;
-    let data: HashSet<String> = crate::truth::USED.with_borrow(|u| u.iter().map(|f| f.from.trim_start_matches("./").replace('\\', "/")).collect());
+    let data: HashSet<String> = crate::truth::files().iter().map(|f| f.from.trim_start_matches("./").replace('\\', "/")).collect();
     let code: String = names.iter().filter(|n| [".js", ".mjs"].iter().any(|e| n.ends_with(e))).filter_map(|n| fs::read_to_string(dir.join(n)).ok()).collect();
     names.retain(|n| !data.contains(n) || text.contains(n.as_str()) || code.contains(n.as_str()));
     let (mut items, mut notes) = (vec![], vec![]);

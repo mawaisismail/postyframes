@@ -24,3 +24,21 @@ jobs:
         run: choco install ffmpeg -y --no-progress
       - run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
       - run: cargo test --release --locked --no-fail-fast
+  windows-without-ffmpeg:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked --bin postyframes --config profile.release.lto=false --config profile.release.codegen-units=16
+      - run: |
+          if command -v ffmpeg; then export PF_ENCODER=openh264; fi
+          ./target/release/postyframes.exe codec get
+          printf '%s' '<film width="640" height="360" fps="30"><scene duration="2s" camera="1.06"><h1>Ready</h1></scene></film>' > ready.html
+          ./target/release/postyframes.exe render ready.html -o ready.mp4 > said.txt 2>&1 || { cat said.txt; exit 1; }
+          cat said.txt
+          test -s ready.mp4
+          if grep -F '[OpenH264]' said.txt; then exit 1; fi

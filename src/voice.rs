@@ -19,6 +19,16 @@ pub struct Line {
     pub speed: f64,
 }
 
+impl Line {
+    pub fn words(&self) -> &str {
+        if self.lang == "en" && !kokoro(self) { crate::spoken::ENGLISH } else { &self.lang }
+    }
+}
+
+fn kokoro(l: &Line) -> bool {
+    l.lang == "en" && !VOICES.iter().any(|v| v.name == l.speaker)
+}
+
 pub struct Voice {
     pub lang: &'static str,
     pub name: &'static str,
@@ -34,13 +44,20 @@ pub const ENGLISH: [&str; 6] = ["af_heart", "af_bella", "am_michael", "am_fenrir
 
 macro_rules! invented {
     ($lang:literal, $kind:literal, $who:literal, $with:literal) => {
-        Voice { lang: $lang, name: concat!($lang, "-", $kind), who: $who, from: concat!("nobody's voice, made from a written description with ", $with), licence: "Apache 2.0", credit: "", sound: include_bytes!(concat!("../assets/voices/", $lang, "-", $kind, ".bin")) }
+        invented!($lang, $lang, $kind, $who, $with)
+    };
+    ($lang:literal, $from:literal, $kind:literal, $who:literal, $with:literal) => {
+        Voice { lang: $lang, name: concat!($from, "-", $kind), who: $who, from: concat!("nobody's voice, made from a written description with ", $with), licence: "Apache 2.0", credit: "", sound: include_bytes!(concat!("../assets/voices/", $from, "-", $kind, ".bin")) }
     };
 }
 
-pub const VOICES: [Voice; 12] = [
+pub const VOICES: [Voice; 16] = [
+    invented!("en", "woman", "a woman, US", "Qwen3-TTS VoiceDesign"),
+    invented!("en", "man", "a man, US", "VoxCPM2"),
+    invented!("en", "gb", "woman", "a woman, UK", "Qwen3-TTS VoiceDesign"),
+    invented!("en", "gb", "man", "a man, UK", "Qwen3-TTS VoiceDesign"),
     invented!("fr", "man", "a man", "Qwen3-TTS VoiceDesign"),
-    invented!("fr", "woman", "a woman, less clear", "Qwen3-TTS VoiceDesign"),
+    invented!("fr", "woman", "a woman", "Qwen3-TTS VoiceDesign"),
     invented!("de", "woman", "a woman", "Qwen3-TTS VoiceDesign"),
     invented!("de", "man", "a man", "VoxCPM2"),
     invented!("es", "woman", "a woman, Spain", "Qwen3-TTS VoiceDesign"),
@@ -177,11 +194,11 @@ pub fn choose(lang: Option<&str>, speaker: Option<&str>) -> Result<(String, Stri
         (None, None) => Ok(("en".into(), ENGLISH[0].into())),
         (_, Some(_)) if known.is_some() => known.map(|v| (v.lang.to_string(), v.name.to_string())).ok_or(String::new()),
         (_, Some(s)) if english(s) => Ok(("en".into(), s.into())),
-        (_, Some(s)) => Err(format!("there is no voice called \"{s}\". English: {}. Others: {}", ENGLISH.join(", "), offered())),
+        (_, Some(s)) => Err(format!("there is no voice called \"{s}\". There are: {}, {}", ENGLISH.join(", "), offered())),
         (Some("en"), None) => Ok(("en".into(), ENGLISH[0].into())),
         (Some(c), None) => match VOICES.iter().find(|v| v.lang == c) {
             Some(v) => Ok((v.lang.into(), v.name.into())),
-            None => Err(format!("there is no built-in voice for lang=\"{c}\". Built in: en, {}. Use {RECORDING}, and `postyframes hear me.wav -o me.json` writes down its words", languages().join(", "))),
+            None => Err(format!("there is no built-in voice for lang=\"{c}\". Built in: {}. Use {RECORDING}, and `postyframes hear me.wav -o me.json` writes down its words", languages().join(", "))),
         },
     }
 }
@@ -219,15 +236,36 @@ struct Tool {
     name: &'static str,
     file: &'static str,
     code: &'static str,
-    size: &'static str,
+    title: &'static str,
+    size: u64,
 }
 
-const SPEAKER: Tool = Tool { name: "english", file: "voice.py", code: include_str!("../tools/voice.py"), size: "1.3 GB" };
-const TALKER: Tool = Tool { name: "voices", file: "speak.py", code: include_str!("../tools/speak.py"), size: "0.7 GB" };
-const LISTENER: Tool = Tool { name: "hearing", file: "hear.py", code: include_str!("../tools/hear.py"), size: "0.4 GB" };
+const SPEAKER: Tool = Tool { name: "english", file: "voice.py", code: include_str!("../tools/voice.py"), title: "Kokoro, the English voices", size: 1300 };
+const TALKER: Tool = Tool { name: "voices", file: "speak.py", code: include_str!("../tools/speak.py"), title: "the invented voices of all languages", size: 700 };
+const LISTENER: Tool = Tool { name: "hearing", file: "hear.py", code: include_str!("../tools/hear.py"), title: "the speech model that finds the time of each word", size: 400 };
 
 fn python(home: &Path) -> PathBuf {
     if cfg!(windows) { home.join("env").join("Scripts").join("python.exe") } else { home.join("env").join("bin").join("python") }
+}
+
+fn short_place() -> Option<PathBuf> {
+    [std::env::temp_dir(), PathBuf::from("/tmp")].into_iter().find(|d| d.as_os_str().len() < 90 && d.is_dir() && writable(d))
+}
+
+fn writable(dir: &Path) -> bool {
+    let probe = dir.join(format!("pf{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], ""));
+    let fine = fs::OpenOptions::new().write(true).create_new(true).open(&probe).is_ok();
+    let _ = fs::remove_file(&probe);
+    fine
+}
+
+fn cramped(tool: &Tool) -> Result<(), String> {
+    let folder = store()?;
+    let long = folder.as_os_str().len();
+    if tool.name != "english" || long < 60 || short_place().is_some() {
+        return Ok(());
+    }
+    Err(format!("the English voices by Kokoro can't work from a folder path this long ({long} characters: {}), and no short folder for temporary files can be written. Set PF_STORE or TMPDIR to a short folder, like /tmp/pf, or take speaker=\"en-woman\"", folder.display()))
 }
 
 fn begin(tool: &Tool, dir: &Path) -> Result<Worker, String> {
@@ -244,7 +282,7 @@ fn begin(tool: &Tool, dir: &Path) -> Result<Worker, String> {
         c
     } else {
         let mut c = Command::new("uv");
-        c.args(["run", "-q"]);
+        c.args(["run", "-q", "--offline"]).env("HF_HUB_OFFLINE", "1");
         if std::env::var_os("PF_STORE").is_some() {
             for (key, folder) in [("UV_CACHE_DIR", "uv"), ("UV_PYTHON_INSTALL_DIR", "python"), ("HF_HOME", "models")] {
                 if std::env::var_os(key).is_none() {
@@ -254,6 +292,9 @@ fn begin(tool: &Tool, dir: &Path) -> Result<Worker, String> {
         }
         c
     };
+    if let Some(d) = short_place() {
+        run.env("PF_SHORT", d);
+    }
     let mut child = run.arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| format!("this needs \"uv\" (astral.sh/uv). Or use {RECORDING}"))?;
     let (input, output, mut noise) = (child.stdin.take().ok_or("no input")?, child.stdout.take().ok_or("no output")?, child.stderr.take().ok_or("no messages")?);
     let said = Arc::new(Mutex::new(String::new()));
@@ -289,7 +330,7 @@ fn ask(tool: &Tool, dir: &Path, jobs: &[Value]) -> Result<(), String> {
         let Ok(1..) = sent else {
             let _ = w.child.wait();
             std::thread::sleep(std::time::Duration::from_millis(50));
-            let why = w.said.lock().map(|s| s.trim().lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+            let why = w.said.lock().map(|s| s.trim().lines().filter(|l| !l.contains("Warning") && !l.starts_with(' ')).rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" ")).unwrap_or_default();
             all.remove(at);
             return Err(if why.is_empty() { "it stopped without a word".into() } else { why });
         };
@@ -301,15 +342,66 @@ fn ask(tool: &Tool, dir: &Path, jobs: &[Value]) -> Result<(), String> {
 }
 
 fn reachable(why: &str) -> bool {
-    !["onnect", "resolve", "etwork", "ffline", "dns error", "cannot find", "LocalEntry", "ermission", "ead-only", "not permitted", "timed out", "ailed to fetch", "offline mode", "ailed to download"].iter().any(|w| why.contains(w))
+    !["nterpreter", "onnect", "resolve", "etwork", "ffline", "dns error", "cannot find", "LocalEntry", "ermission", "ead-only", "not permitted", "timed out", "ailed to fetch", "offline mode", "ailed to download"].iter().any(|w| why.contains(w))
 }
 
 fn use_python(tool: &Tool, dir: &Path, jobs: &[Value], what: &str, words: &str) -> Result<(), String> {
-    ask(tool, dir, jobs).map_err(|why| if reachable(&why) { why } else { absent(what, words, why.lines().last().unwrap_or("").chars().take(200).collect::<String>().trim()) })
+    cramped(tool)?;
+    let lost = |why: String| if reachable(&why) { why } else { absent(what, words, why.lines().last().unwrap_or("").chars().take(200).collect::<String>().trim()) };
+    let there = python(&store()?.join("voice").join(tool.name)).exists();
+    match ask(tool, dir, jobs) {
+        Err(why) if !there && !reachable(&why) => {
+            if let Ok(mut all) = WORKERS.lock() {
+                all.retain(|w| w.0 != tool.name);
+            }
+            install(tool).map_err(|why| absent(what, words, why.lines().last().unwrap_or("").chars().take(200).collect::<String>().trim()))?;
+            let _ = fs::remove_dir_all(store()?.join("voice").join("uv"));
+            ask(tool, dir, jobs).map_err(lost)
+        }
+        done => done.map_err(lost),
+    }
+}
+
+fn weight(dir: &Path) -> u64 {
+    fs::read_dir(dir).into_iter().flatten().flatten().map(|f| match f.metadata() {
+        Ok(m) if m.is_dir() => weight(&f.path()),
+        Ok(m) if m.is_file() => m.len(),
+        _ => 0,
+    }).sum()
+}
+
+fn told<T>(tool: &Tool, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let store = store()?;
+    let minutes = (tool.size as f64 * 8.0 / 50.0 / 60.0).ceil();
+    eprintln!("First use: fetching {}, about {} MB, into {}, once. About {minutes} min on a 50 Mbit/s line, longer on a slower one. Later films need no network for it", tool.title, tool.size, store.display());
+    let places = [store.join("voice").join("uv"), store.join("models")];
+    let all = || places.iter().map(|p| weight(p)).sum::<u64>();
+    let had = all();
+    let say = |mb: u64| crate::beat::now(format!("fetching {}, {mb} of about {} MB are here", tool.title, tool.size));
+    say(0);
+    let over = std::sync::atomic::AtomicBool::new(false);
+    let done = std::thread::scope(|s| {
+        s.spawn(|| {
+            for k in 1.. {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                if over.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                if k % 20 == 0 {
+                    say(all().saturating_sub(had) / 1_000_000);
+                }
+            }
+        });
+        let done = work();
+        over.store(true, std::sync::atomic::Ordering::Relaxed);
+        done
+    });
+    crate::beat::now("making the voice");
+    done
 }
 
 pub fn kept(dir: &Path, l: &Line) -> (PathBuf, PathBuf) {
-    let key = if l.lang == "en" { format!("1|{}|{}|{}", l.speaker, l.speed, l.text) } else { format!("pokka 1.0.0 a|{}|{}|{}", l.speaker, l.speed, spoken(&l.text, &l.lang)) };
+    let key = if kokoro(l) { format!("1|{}|{}|{}", l.speaker, l.speed, l.text) } else { format!("pokka 1.0.0 a|{}|{}|{}", l.speaker, l.speed, spoken(&l.text, l.words())) };
     let k = format!("{:016x}", crate::film::hash(key.as_bytes()));
     (dir.join(format!("{k}.wav")), dir.join(format!("{k}.json")))
 }
@@ -323,15 +415,15 @@ pub fn make(dir: &Path, lines: &[Line]) -> Result<Vec<(PathBuf, PathBuf)>, Strin
         .collect();
     let mut seen = std::collections::HashSet::new();
     let new: Vec<(&Line, &(PathBuf, PathBuf))> = lines.iter().zip(&files).filter(|(_, f)| !(f.0.exists() && f.1.exists()) && seen.insert(f.1.clone())).collect();
-    let (english, others): (Vec<_>, Vec<_>) = new.into_iter().partition(|x| x.0.lang == "en");
+    let (english, others): (Vec<_>, Vec<_>) = new.into_iter().partition(|x| kokoro(x.0));
     let many = |n: usize| format!("{n} line{}", if n == 1 { "" } else { "s" });
     if !english.is_empty() {
-        eprintln!("Making the English voice for {}{}", many(english.len()), first(&SPEAKER));
+        eprintln!("Making the English voice for {}", many(english.len()));
         let jobs: Vec<Value> = english.iter().map(|(l, f)| json!({"speaker": l.speaker, "text": l.text, "speed": l.speed, "wav": f.0, "json": f.1})).collect();
         use_python(&SPEAKER, &dir, &jobs, "the English voice", "voice en").map_err(|m| format!("the voice could not be made: {m}"))?;
     }
     if !others.is_empty() {
-        eprintln!("Making the voice for {}{}", many(others.len()), first(&TALKER));
+        eprintln!("Making the voice for {}", many(others.len()));
         say(&dir, &others)?;
     }
     Ok(files)
@@ -354,12 +446,12 @@ fn say(dir: &Path, lines: &[(&Line, &(PathBuf, PathBuf))]) -> Result<(), String>
             let (l, f) = lines[*i];
             let v = VOICES.iter().find(|v| v.name == l.speaker).ok_or("no such voice")?;
             let shape: Vec<f32> = v.sound.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-            let text = spoken(&l.text, &l.lang);
+            let text = spoken(&l.text, l.words());
             if text.is_empty() {
                 return Err(format!("\"{}\" has no words that can be said", l.text));
             }
             let (wav, json) = (trial(&f.0, take), trial(&f.1, take));
-            speech.push(json!({"voice": shape, "lang": l.lang, "variety": if l.lang == "pt" { Some("pt-BR") } else { None }, "text": text, "take": take, "pace": l.speed, "wav": wav}));
+            speech.push(json!({"voice": shape, "lang": l.lang, "variety": if l.lang == "pt" { Some("pt-BR") } else if l.speaker.starts_with("gb-") { Some("en-GB") } else { None }, "text": text, "take": take, "pace": l.speed, "wav": wav}));
             hearing.push(json!({"sound": wav, "json": json, "media": sound::MEDIA, "text": text, "language": l.lang, "check": true}));
         }
         let lang = lines[open[0]].0.lang.as_str();
@@ -370,7 +462,7 @@ fn say(dir: &Path, lines: &[(&Line, &(PathBuf, PathBuf))]) -> Result<(), String>
             let json = trial(&f.1, take);
             let mut found: Value = serde_json::from_str(&fs::read_to_string(&json).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             let heard = found["heard"].as_str().unwrap_or("").to_string();
-            let doubt = doubt(&l.text, &heard, &l.lang);
+            let doubt = doubt(&l.text, &heard, l.words());
             let letters = doubt.as_ref().map_or(0, |d| d.letters);
             if let Some(o) = found.as_object_mut() {
                 o.remove("heard");
@@ -402,19 +494,6 @@ pub fn listen(job: Value, dir: &Path) -> Result<(), String> {
     use_python(&LISTENER, dir, &[job], "the speech model that hears words", "voice hearing")
 }
 
-fn first(tool: &Tool) -> String {
-    let Ok(store) = store() else { return String::new() };
-    if python(&store.join("voice").join(tool.name)).exists() {
-        return String::new();
-    }
-    let place = if std::env::var_os("PF_STORE").is_some() { store.display().to_string() } else { "the caches of uv and Hugging Face (~/.cache)".into() };
-    format!(". If it was never used here, this first downloads about {} into {place}", tool.size)
-}
-
-pub fn listening(what: &str) -> String {
-    format!("Listening to {what}{}", first(&LISTENER))
-}
-
 fn install(tool: &Tool) -> Result<(), String> {
     let store = store()?;
     let home = store.join("voice").join(tool.name);
@@ -436,27 +515,30 @@ fn install(tool: &Tool) -> Result<(), String> {
     if fs::read_to_string(&mark).ok().as_deref() == Some(&want) && ready.exists() {
         return Ok(());
     }
-    let env = home.join("env").to_string_lossy().to_string();
-    uv(&["venv", "-q", "--clear", "--python", "3.12", "--python-preference", "only-managed", &env], &[])?;
-    let work = uv(&["pip", "install", "-q", "--exclude-newer", until, "--python", &ready.to_string_lossy()], &needs);
-    if let Err(m) = work {
-        let _ = fs::remove_dir_all(home.join("env"));
-        return Err(m);
-    }
-    let script = home.join(tool.file);
-    fs::write(&script, tool.code).map_err(|e| e.to_string())?;
-    let mut run = Command::new(&ready).arg(&script).env("HF_HOME", store.join("models")).env_remove("HF_HUB_CACHE").env_remove("HF_HUB_OFFLINE").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    writeln!(run.stdin.take().ok_or("no input")?, "{}", json!({"get": ENGLISH})).map_err(|e| e.to_string())?;
-    let o = run.wait_with_output().map_err(|e| e.to_string())?;
-    if !String::from_utf8_lossy(&o.stdout).contains("\"ok\"") {
-        let _ = fs::remove_dir_all(home.join("env"));
-        return Err(format!("{} {}", String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("")).trim().to_string());
-    }
-    fs::write(&mark, want).map_err(|e| e.to_string())
+    cramped(tool)?;
+    told(tool, || {
+        let env = home.join("env").to_string_lossy().to_string();
+        uv(&["venv", "-q", "--clear", "--python", "3.12", "--python-preference", "only-managed", &env], &[])?;
+        let work = uv(&["pip", "install", "-q", "--exclude-newer", until, "--python", &ready.to_string_lossy()], &needs);
+        if let Err(m) = work {
+            let _ = fs::remove_dir_all(home.join("env"));
+            return Err(m);
+        }
+        let script = home.join(tool.file);
+        fs::write(&script, tool.code).map_err(|e| e.to_string())?;
+        let mut run = Command::new(&ready).arg(&script).envs(short_place().map(|d| ("PF_SHORT", d))).env("HF_HOME", store.join("models")).env_remove("HF_HUB_CACHE").env_remove("HF_HUB_OFFLINE").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        writeln!(run.stdin.take().ok_or("no input")?, "{}", json!({"get": ENGLISH})).map_err(|e| e.to_string())?;
+        let o = run.wait_with_output().map_err(|e| e.to_string())?;
+        if !String::from_utf8_lossy(&o.stdout).contains("\"ok\"") {
+            let _ = fs::remove_dir_all(home.join("env"));
+            return Err(format!("{} {}", String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("")).trim().to_string());
+        }
+        fs::write(&mark, want).map_err(|e| e.to_string())
+    })
 }
 
 pub fn fetch(wanted: &[String]) -> Result<String, String> {
-    let all: Vec<&str> = std::iter::once("en").chain(languages()).collect();
+    let all = languages();
     let mut langs: Vec<String> = wanted.iter().flat_map(|w| w.split(',')).map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect();
     if langs.is_empty() {
         langs = all.iter().map(|l| l.to_string()).collect();
@@ -472,18 +554,15 @@ pub fn fetch(wanted: &[String]) -> Result<String, String> {
     for l in &langs {
         let code = l.split(['-', '_']).next().unwrap_or(l);
         if code == "en" {
-            eprintln!("Fetching the English voice (about 1.3 GB with its libraries)");
             install(&SPEAKER).map_err(|m| failed("the English voice".into(), m))?;
             out += &format!("en  {}\n", ENGLISH.join(", "));
         }
         let mine: Vec<&Voice> = VOICES.iter().filter(|v| v.lang == code).collect();
         if !mine.is_empty() {
-            eprintln!("Fetching the {} voice (about 0.7 GB with its libraries, once for all languages but English)", language(code));
             install(&TALKER).map_err(|m| failed(format!("the {} voice", language(code)), m))?;
             out += &format!("{code}  {}\n", mine.iter().map(|v| v.name).collect::<Vec<_>>().join(", "));
         }
     }
-    eprintln!("Fetching the speech model that finds the time of each word (about 0.4 GB with its libraries)");
     install(&LISTENER).map_err(|m| failed("the speech model".into(), m))?;
     let _ = fs::remove_dir_all(place.join("voice").join("uv"));
     Ok(format!("{out}In {}. These voices now work without network, and nothing is written there. {}", place.display(), if std::env::var_os("PF_STORE").is_some() { "Keep PF_STORE set to this folder when films are made." } else { "Set PF_STORE to use another folder." }))
@@ -495,7 +574,7 @@ pub fn list() -> String {
     for v in &VOICES {
         out += &format!("  {}  {:<10} {:<16} {}. {}\n", v.lang, v.name, v.who, v.from, v.licence);
     }
-    out += &format!("\nEvery film with a voice other than English owes this line, in its description or its end: {MODEL}\n");
+    out += &format!("\nEvery film with one of these voices, except those by Kokoro, owes this line, in its description or its end: {MODEL}\n");
     for v in VOICES.iter().filter(|v| !v.credit.is_empty()) {
         out += &format!("With {} also: {}\n", v.name, v.credit);
     }
@@ -543,6 +622,10 @@ mod tests {
         assert_eq!(pick(None, None).unwrap(), "en af_heart");
         assert_eq!(pick(Some("pt-BR"), None).unwrap(), "pt pt-woman");
         assert_eq!(pick(None, Some("it-man")).unwrap(), "it it-man");
+        assert_eq!(pick(Some("en"), None).unwrap(), "en af_heart");
+        assert_eq!(pick(None, Some("gb-woman")).unwrap(), "en gb-woman");
+        let line = |speaker: &str| Line { lang: "en".into(), speaker: speaker.into(), text: "At 9:30.".into(), speed: 1.0 };
+        assert!(kokoro(&line("af_heart")) && !kokoro(&line("en-man")) && line("en-man").words() != "en" && line("af_heart").words() == "en");
         assert_eq!(pick(Some("de"), Some("af_bella")).unwrap(), "en af_bella");
         assert!(pick(Some("ar"), None).unwrap_err().contains("me.json"));
         assert_eq!(pick(Some("fr"), None).unwrap(), "fr fr-man");

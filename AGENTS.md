@@ -83,23 +83,23 @@ People still watch the films, so the films must look and sound good to people.
 5. An unsupported thing is an error with a reason. Nothing is skipped silently.
 6. No comments in the code. Names and tests explain it.
 7. New dependencies need a good reason. No network access, no telemetry, no code that a film could use to leave its folder.
-8. `schema` stays under 3,000 characters. Agents pay for every one of them.
+8. `schema` stays under 3,400 characters. Agents pay for every one of them.
 9. Only add work you may give away under Apache-2.0. Do not copy code from projects with other terms.
 10. Be honest in the description: what you tested, what you did not, what is still weak.
 
-## Add a 3D object
+## Add a template
 
-The easiest first contribution. Objects are text in `assets/solids.txt`, no Rust needed:
+A good first contribution, no Rust needed. A template is a folder in `templates/` with one `film.html` that an agent fills with other words, colours and pictures.
 
-```
-= campfire | camp fire bonfire flame logs camping night warm wood
-colors: #6a432b #8d8a88
-joints: fire=1
-note: A ring of stones with crossed logs and a living fire, 1.35 wide and about 1.1 high when it burns. fire 0 to 1 lights it.
-<mesh shape="cylinder" size="0.98 0.03 0.98" pos="0 0.015 0" color="#2a2422" surface="stone"/>
-```
+- The values to change stand at the top, with plain names. Everything below follows them.
+- The first second shows something worth staying for. The film tells one thing, 5 to 20 seconds long.
+- Try it with short words, long words and a second set of colours, and look at the sheet of each.
+- `check` gives no error. Companies and people are invented.
+- Pictures, fonts and music may be given away, also for commercial use, and their licence stands next to them. The folder stays under 6 MB.
 
-First the name and search words, then default colours (`$a`, `$b`, ... in the shapes), moving parts, a note with the size, and the shapes. It stands on the floor at height 0. Look at it from four sides, in light and dark, large and small. It should be recognised without its name. Then raise the count in `GUIDE.md` and run the tests.
+Put a picture of the whole film (`postyframes sheet film.html`) into the pull request and say what is weakest.
+
+Please do not draw new 3D objects: thousands of free ones can be fetched. Search with `postyframes things 3d <word>`.
 
 ## How your pull request is handled
 

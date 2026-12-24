@@ -328,6 +328,12 @@ pub fn short(mut out: Vec<Problem>) -> Vec<Problem> {
     out
 }
 
+pub fn pictured(film: &Film, facts: &[crate::draw::Fact]) -> bool {
+    let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
+    let shown = |k: &Kind| matches!(k, Kind::Image(..)) || matches!(k, Kind::Clip(c) if c.spots.is_none()) || matches!(k, Kind::Drawing(d) if d.photo);
+    facts.iter().any(|f| f.opacity > 0.3 && area(f.rect.intersect(frame)) >= frame.area() * 0.8 && shown(&film.scenes[f.scene].nodes[f.node].kind))
+}
+
 pub fn whole(film: &Film, keep: bool) -> Whole {
     let all = Moments { keep, ..moments(film) };
     let step = 1.0 / film.fps as f64;
@@ -357,6 +363,8 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         }
     };
     let staged = |m: &Moment| m.facts.iter().any(|f| f.opacity > 0.3 && !f.props.is_empty() && f.drawn.iter().any(|r| area(*r) >= w * h * 0.8));
+    let filmed = |m: &Moment| pictured(film, &m.facts);
+    let staged = |m: &Moment| staged(m) || filmed(m);
     let mut crossed: BTreeMap<(Id, usize, Id, usize), Seen> = BTreeMap::new();
     let mut lettered: BTreeMap<(Id, usize), Word> = BTreeMap::new();
     let mut close: BTreeMap<(Id, usize, Id, usize), Seen> = BTreeMap::new();
@@ -716,8 +724,12 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             let Some(after) = all.get(k + 1) else { continue };
             for i in at_frame(k).filter(|i| k + 1 < spans[*i].1) {
                 let (still, worst) = &mut stills[i];
-                let big = |f: &&Fact| f.scene == i && f.opacity > 0.5 && match &node((f.scene, f.node)).kind { Kind::Drawing(d) => !d.photo, Kind::Lottie(_) | Kind::Clip(_) => true, _ => false } && !node((f.scene, f.node)).quiet && area(f.rect) > w * h * 0.1;
-                let Some(f) = m.facts.iter().filter(big).max_by(|a, b| area(a.rect).total_cmp(&area(b.rect))) else {
+                let wide = |f: &Fact| match &node((f.scene, f.node)).kind {
+                    Kind::Drawing(_) if !f.drawn.is_empty() => f.drawn.iter().map(|r| r.intersect(full)).filter(|r| area(*r) > 0.0).reduce(|a, b| a.union(b)).map_or(0.0, area),
+                    _ => area(f.rect),
+                };
+                let big = |f: &&Fact| f.scene == i && f.opacity > 0.5 && match &node((f.scene, f.node)).kind { Kind::Drawing(d) => !d.photo, Kind::Lottie(_) | Kind::Clip(_) => true, _ => false } && !node((f.scene, f.node)).quiet && wide(f) > w * h * 0.1;
+                let Some(f) = m.facts.iter().filter(big).max_by(|a, b| wide(a).total_cmp(&wide(b))) else {
                     *still = None;
                     continue;
                 };
@@ -818,6 +830,17 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     if let Some(c) = film.cues.iter().filter(music).max_by(|a, b| a.end.total_cmp(&b.end)).filter(|c| c.end < film.dur - 1.0) {
         out.push(Problem { error: false, code: "music-short", text: format!("the music ends at {:.1} s and the film goes on to {:.1} s: {:.1} s without it. Add loop, take a skip that is {:.1} s smaller, or choose a longer piece", c.end, film.dur, film.dur - c.end, film.dur - c.end), place: film.scenes.iter().rfind(|s| s.start <= c.end).map_or(String::new(), |s| s.id.clone()), time: Some((c.end, film.dur)) });
     }
+    for s in &film.scenes {
+        for (n, c) in s.nodes.iter().filter_map(|n| if let Kind::Clip(c) = &n.kind { Some((n, c)) } else { None }) {
+            let Some(shot) = c.shot.as_ref().filter(|x| x.volume.is_none() && x.sounds()) else { continue };
+            if film.cues.iter().any(|q| matches!(&q.source, crate::sound::Source::File(p, _) if *p == shot.file)) {
+                continue;
+            }
+            let hear = if c.speed == 1.0 { "To hear it add volume=\"1\"".to_string() } else { format!("Its sound can't play at speed {}: to hear it take out speed and add volume=\"1\"", c.speed) };
+            let text = format!("{}: \"{}\" has sound (loudest {:.0} dB in the part you use), and the film plays it silent. {hear}. If silence is meant, volume=\"0\" says so", n.label, shot.name, shot.loud.unwrap_or(0.0));
+            out.push(Problem { error: false, code: "silent-video", text, place: s.id.clone(), time: Some((s.start + shot.shown.0.max(c.start), s.start + shot.shown.1)) });
+        }
+    }
     for (id, (from, to, size, _, _)) in &shown {
         let place = film.scenes[id.0].id.clone();
         let Kind::Text(x) = &node(*id).kind else { continue };
@@ -862,7 +885,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                     let text = format!("{} is visible before its \"{}\" animation starts, then jumps. Add \"both\" to the animation", n.label, a.name);
                     out.push(Problem { error: true, code: "flash", text, place: s.id.clone(), time: Some((s.start, s.start + a.delay)) });
                 }
-                if a.delay >= s.dur {
+                if a.delay >= s.dur && a.name != "pf-out" {
                     let text = format!("{}: \"{}\" starts at {:.1} s but the scene ends at {:.1} s", n.label, a.name, a.delay, s.dur);
                     out.push(Problem { error: true, code: "never-plays", text, place: s.id.clone(), time: None });
                 }
@@ -894,6 +917,9 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             let sum: f64 = parts(f).iter().map(|r| area(r.intersect(full))).filter(|a| *a < w * h * 0.8).sum();
             let props = f.props.iter().map(|p| area(p.2)).filter(|a| *a < w * h * 0.8).fold(0.0, f64::max);
             if f.ink.is_empty() { picture += sum.max(props) } else { words += sum }
+        }
+        if filmed(&m) {
+            picture = w * h;
         }
         let place = film.scenes[0].id.clone();
         let text = match (words > w * h * 0.004, picture > w * h * 0.02) {

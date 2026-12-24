@@ -85,49 +85,6 @@ fn show(v: f64) -> String {
     if v.is_finite() { format!("{v:.1}") } else { "-inf".into() }
 }
 
-struct Weigher {
-    sides: usize,
-    kept: [[[f64; 2]; 2]; 2],
-    sum: f64,
-    count: usize,
-    out: Vec<f32>,
-}
-
-impl Weigher {
-    fn new(mono: bool) -> Weigher {
-        Weigher { sides: if mono { 1 } else { 2 }, kept: [[[0.0; 2]; 2]; 2], sum: 0.0, count: 0, out: vec![] }
-    }
-
-    fn feed(&mut self, data: &[Pair]) {
-        let shelf = ([1.53512485958697, -2.69169618940638, 1.19839281085285], [-1.69065929318241, 0.73248077421585]);
-        let pass = ([1.0, -2.0, 1.0], [-1.99004745483398, 0.99007225036621]);
-        for s in data {
-            for (side, kept) in self.kept.iter_mut().enumerate().take(self.sides) {
-                let mut x = s[side] as f64;
-                for ((b, a), z) in [&shelf, &pass].into_iter().zip(kept) {
-                    let y = b[0] * x + z[0];
-                    z[0] = b[1] * x - a[0] * y + z[1];
-                    z[1] = b[2] * x - a[1] * y;
-                    x = y;
-                }
-                self.sum += x * x;
-            }
-            self.count += 1;
-            if self.count == BLOCK {
-                self.out.push((self.sum / BLOCK as f64) as f32);
-                (self.sum, self.count) = (0.0, 0);
-            }
-        }
-    }
-
-    fn done(mut self) -> Vec<f32> {
-        if self.count > 0 {
-            self.out.push((self.sum / self.count as f64) as f32);
-        }
-        self.out
-    }
-}
-
 struct Crest {
     step: usize,
     now: f32,
@@ -370,7 +327,7 @@ struct Mixed {
 
 fn pressed(deck: &mut Deck, gain: f64, seconds: f64) -> Result<Mixed, String> {
     let n = (seconds * RATE).round() as usize;
-    let (mut press, mut weigh, mut peak, mut wave, mut need) = (Press::new(gain, n), Weigher::new(false), Peak::new(), Wave::new(seconds), vec![]);
+    let (mut press, mut weigh, mut peak, mut wave, mut need) = (Press::new(gain, n), crate::sound::Weigher::new(false), Peak::new(), Wave::new(seconds), vec![]);
     let mut give = |data: &[Pair], low: &[f32]| {
         weigh.feed(data);
         peak.feed(data, false);
@@ -386,7 +343,7 @@ fn pressed(deck: &mut Deck, gain: f64, seconds: f64) -> Result<Mixed, String> {
 }
 
 fn finished(deck: &mut Deck, seconds: f64) -> Result<(Mixed, f64), String> {
-    let mut plain = Weigher::new(false);
+    let mut plain = crate::sound::Weigher::new(false);
     deck.mixed(&mut |data| {
         plain.feed(data);
         Ok(())
@@ -481,7 +438,7 @@ struct Meter {
     first: usize,
     pad: usize,
     count: usize,
-    weigh: Weigher,
+    weigh: crate::sound::Weigher,
     fine: Crest,
     tail: Vec<Pair>,
 }
@@ -489,7 +446,7 @@ struct Meter {
 impl Meter {
     fn new(first: usize) -> Meter {
         let pad = first % BLOCK;
-        let mut m = Meter { first, pad, count: 0, weigh: Weigher::new(false), fine: Crest::new(96), tail: vec![] };
+        let mut m = Meter { first, pad, count: 0, weigh: crate::sound::Weigher::new(false), fine: Crest::new(96), tail: vec![] };
         m.take(&vec![[0f32; 2]; pad]);
         m
     }
@@ -539,7 +496,7 @@ fn measured(film: &Film, deck: &mut Deck, gain: f64) -> Result<Vec<Part>, String
     let mut parts = vec![];
     for (c, m) in meters.into_iter().enumerate() {
         let (len, flat) = deck.known[c].unwrap_or((0, 0.0));
-        let more = if cues[c].repeat { usize::MAX } else { len.saturating_sub(deck.long(c).max(0) as usize) };
+        let more = if !cues[c].cuts.is_empty() { 0 } else if cues[c].repeat { usize::MAX } else { len.saturating_sub(deck.long(c).max(0) as usize) };
         let (first, count) = (m.first - m.pad, m.count);
         let (p, from, pad) = part(&cues[c], called(&cues[c], &film.said), m, more, flat, film.dur);
         parts.push(p);
@@ -705,11 +662,25 @@ fn onsets(energy: &[f32]) -> Vec<(usize, f64)> {
     out
 }
 
+fn below(ears: &Ears, music: &Part) -> Option<f64> {
+    let (mut talk, mut song) = (0.0, 0.0);
+    for v in ears.parts.iter().filter(|p| p.sort == Sort::Voice) {
+        let top = v.energy.iter().copied().fold(0.0, f32::max);
+        for (k, e) in v.energy.iter().enumerate().filter(|x| *x.1 > top * 0.03) {
+            if let Some(m) = (k + v.first).checked_sub(music.first).and_then(|i| music.energy.get(i)) {
+                talk += *e as f64;
+                song += *m as f64;
+            }
+        }
+    }
+    (talk > 0.0 && song > 0.0).then(|| 10.0 * (talk / song).log10())
+}
+
 pub fn file(path: &Path, words: Vec<(String, f64, f64)>) -> Result<Ears, String> {
     let sides: usize = probe(path, "a:0", "stream=channels").and_then(|c| c.parse().ok()).ok_or(format!("{} has no sound that can be read", path.display()))?;
     let mono = sides == 1;
     let mut reel = Reel::new(path, mono);
-    let (mut weigh, mut crest, mut peak, mut flat, mut power, mut count) = (Weigher::new(mono), Crest::new(BLOCK), Peak::new(), Flat::new(), [0f64; 2], 0);
+    let (mut weigh, mut crest, mut peak, mut flat, mut power, mut count) = (crate::sound::Weigher::new(mono), Crest::new(BLOCK), Peak::new(), Flat::new(), [0f64; 2], 0);
     reel.play(|data| {
         weigh.feed(data);
         crest.feed(data);
@@ -854,7 +825,10 @@ fn lower(ears: &Ears, a: f64, b: f64, over: f64, aim: f64, but: Option<&Part>) -
         let at = |t: f64| ((t * 100.0) as usize).saturating_sub(p.first).min(p.energy.len());
         mean(&p.energy[at(a)..at(b).max(at(a))])
     };
-    ears.parts.iter().filter(|p| p.sort != Sort::Voice && !p.energy.is_empty() && but.is_none_or(|b| !std::ptr::eq(b, *p))).max_by(|p, q| loud(p).total_cmp(&loud(q))).map_or(String::new(), |p| format!("{}: volume {} to {:.2}", p.name, p.volume, p.volume * 10f64.powf(-(aim - over) / 20.0)))
+    ears.parts.iter().filter(|p| p.sort != Sort::Voice && !p.energy.is_empty() && but.is_none_or(|b| !std::ptr::eq(b, *p))).max_by(|p, q| loud(p).total_cmp(&loud(q))).map_or(String::new(), |p| match below(ears, p).filter(|_| p.sort == Sort::Music) {
+        Some(now) => format!("{}: under=\"{:.0}\"", p.name, (now + aim - over).ceil()),
+        None => format!("{}: volume {} to {:.2}", p.name, p.volume, p.volume * 10f64.powf(-(aim - over) / 20.0)),
+    })
 }
 
 fn unheard(ears: &Ears) -> Vec<(f64, String)> {
@@ -931,7 +905,10 @@ pub fn text(ears: &Ears) -> String {
                 said.push(if o >= 40.0 { "alone".into() } else if o < 4.0 && p.under { format!("{:.0} dB {} the voice, so the words stay clear", o.abs(), if o < 0.0 { "under" } else { "over" }) } else if o < 0.0 { format!("{:.0} dB UNDER the rest: covered{}", -o, raise(o)) } else { format!("{o:.0} dB over the rest{}", if o < 4.0 && p.sort != Sort::Voice { format!(": half covered{}", raise(o)) } else { String::new() }) });
             }
             if p.sort == Sort::Music && ears.parts.iter().any(|v| v.sort == Sort::Voice) {
-                said.push("goes down 9 dB by itself while the voice speaks".into());
+                match below(ears, p) {
+                    Some(d) => said.push(format!("{d:.0} dB under the voice while it speaks (under=\"{:.0}\" makes it louder, under=\"{:.0}\" quieter)", (d - 5.0).max(0.0), d + 5.0)),
+                    None => said.push("does not play while the voice speaks".into()),
+                }
             }
             if p.onset - p.from > 0.06 && p.sort != Sort::Voice && p.sort != Sort::Effect {
                 said.push(format!("its first {:.2} s are silent", p.onset - p.from));
@@ -1220,7 +1197,7 @@ mod tests {
             [(t * 0.9).sin() * loud, (t * 0.31).sin() * loud * 0.8]
         }).collect();
         let run = |size: usize| {
-            let (mut press, mut weigh, mut peak, mut low, mut out) = (Press::new(3.0, n), Weigher::new(false), Peak::new(), vec![], vec![]);
+            let (mut press, mut weigh, mut peak, mut low, mut out) = (Press::new(3.0, n), crate::sound::Weigher::new(false), Peak::new(), vec![], vec![]);
             let mut give = |d: &[Pair], need: &[f32]| {
                 weigh.feed(d);
                 peak.feed(d, false);

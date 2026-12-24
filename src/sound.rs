@@ -30,6 +30,9 @@ pub struct Cue {
     pub fade: (f64, f64),
     pub speech: bool,
     pub repeat: bool,
+    pub round: Option<f64>,
+    pub cuts: Vec<[f64; 3]>,
+    pub under: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -133,6 +136,10 @@ pub fn file(dir: &Path, src: &str) -> Result<(PathBuf, u64, f64), String> {
     Ok(found)
 }
 
+pub fn pulse(song: &crate::pulse::Song) -> Result<crate::pulse::Pulse, String> {
+    known(|| song.pulse(), |p| json!([p.period, p.first, p.loose]), |v| Some(crate::pulse::Pulse { period: v[0].as_f64()?, first: v[1].as_f64()?, loose: v[2].as_f64()? }))
+}
+
 pub fn own(dir: &Path, src: &str, words: Option<&str>) -> Result<Speech, String> {
     known(|| own_now(dir, src, words), said, told)
 }
@@ -186,12 +193,31 @@ fn speak_now(cache: &Path, lines: &[voice::Line]) -> Result<Vec<Speech>, String>
     voice::make(cache, lines)?.into_iter().map(|(wav, json)| read(&json, wav)).collect()
 }
 
+fn later(path: &Path) -> Option<f64> {
+    let o = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", MEDIA, "-select_streams", "a:0", "-show_entries", "stream=start_time:format=start_time", "-of", "json"]).arg(path).output().ok()?;
+    let v: Value = serde_json::from_slice(&o.stdout).ok()?;
+    let at = |v: &Value| v["start_time"].as_str()?.parse::<f64>().ok();
+    Some(at(&v["streams"][0])? - at(&v["format"])?).filter(|d| *d > 0.02)
+}
+
 pub fn hear(sound: &Path, json: &Path, tools: &Path, model: Option<&str>) -> Result<Speech, String> {
     if !json.exists() {
-        let what = voice::listening(&sound.display().to_string());
+        let what = format!("Listening to {}", sound.display());
         eprintln!("{what}");
         crate::beat::now(what);
-        voice::listen(json!({"sound": sound, "json": json, "model": model, "media": MEDIA}), tools).map_err(|m| format!("the words in {} could not be heard: {m}", sound.display()))?;
+        let late = later(sound).map(|_| json.with_extension("wav"));
+        if let Some(wav) = &late {
+            let _ = json.parent().map(fs::create_dir_all);
+            let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-nostdin", "-protocol_whitelist", "file", "-format_whitelist", MEDIA, "-ss", "0", "-i"]).arg(sound).args(["-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "16000"]).arg(wav).status().map_err(|_| "ffmpeg was not found")?;
+            if !made.success() {
+                return Err(format!("the sound of {} can't be read", sound.display()));
+            }
+        }
+        let heard = voice::listen(json!({"sound": late.as_deref().unwrap_or(sound), "json": json, "model": model, "media": MEDIA}), tools);
+        if let Some(wav) = &late {
+            let _ = fs::remove_file(wav);
+        }
+        heard.map_err(|m| format!("the words in {} could not be heard: {m}", sound.display()))?;
     }
     read(json, sound.to_path_buf())
 }
@@ -245,7 +271,7 @@ pub fn corrected(words: Vec<(String, f64, f64)>, pairs: &[(String, String)]) -> 
     out
 }
 
-fn plain(s: &str) -> Vec<String> {
+pub fn plain(s: &str) -> Vec<String> {
     s.split_whitespace().map(|w| w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>()).filter(|w| !w.is_empty()).collect()
 }
 
@@ -274,8 +300,8 @@ pub fn span(words: &[(String, f64, f64)], phrase: &str) -> Option<(f64, f64)> {
 struct Stream(std::process::Child, std::process::ChildStdout);
 
 impl Stream {
-    fn open(path: &Path, skip: f64, sides: &[&str]) -> Result<Stream, String> {
-        let mut run = Command::new("ffmpeg").args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA, "-ss", &skip.to_string(), "-i"]).arg(path).arg("-vn").args(sides).args(["-f", "f32le", "-ar", "48000", "-"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| "ffmpeg was not found")?;
+    fn open(path: &Path, skip: f64, sides: bool) -> Result<Stream, String> {
+        let mut run = Command::new("ffmpeg").args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-format_whitelist", MEDIA, "-ss", &skip.to_string(), "-i"]).arg(path).args(["-vn", "-af", &format!("aresample=async=1:first_pts=0{}", if sides { "" } else { ",pan=stereo|c0=c0|c1=c0" })]).args(sides.then_some(["-ac", "2"]).into_iter().flatten()).args(["-f", "f32le", "-ar", "48000", "-"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| "ffmpeg was not found")?;
         let out = run.stdout.take().ok_or("ffmpeg did not start")?;
         Ok(Stream(run, out))
     }
@@ -294,8 +320,6 @@ impl Drop for Stream {
     }
 }
 
-const BOTH: [&str; 2] = ["-ac", "2"];
-const LEFT: [&str; 2] = ["-af", "pan=stereo|c0=c0|c1=c0"];
 
 pub struct Reel {
     path: PathBuf,
@@ -313,7 +337,7 @@ impl Reel {
             w.chunks(TURN).for_each(give);
             return Ok(());
         }
-        let mut run = Stream::open(&self.path, 0.0, if self.one { &LEFT } else { &BOTH })?;
+        let mut run = Stream::open(&self.path, 0.0, !self.one)?;
         let (mut held, mut len) = (vec![], 0);
         loop {
             let got = run.next(TURN);
@@ -396,7 +420,7 @@ impl Data {
     }
 
     fn file(path: &Path, skip: f64, target: f64) -> Result<Data, String> {
-        let mut run = Stream::open(path, skip, &BOTH)?;
+        let mut run = Stream::open(path, skip, true)?;
         let (mut whole, mut parts, mut len, mut flat) = (vec![], vec![], 0, Flat::new());
         loop {
             let got = run.next(TURN);
@@ -425,7 +449,7 @@ impl Data {
         let Some(l) = &mut self.long else { return self.whole.get(k).copied() };
         while k < self.len && !(l.from..l.from + l.held.len()).contains(&k) {
             if l.open.is_none() || k < l.from {
-                (l.open, l.from, l.held) = (Some(Stream::open(&l.path, l.skip, &BOTH).ok()?), 0, vec![]);
+                (l.open, l.from, l.held) = (Some(Stream::open(&l.path, l.skip, true).ok()?), 0, vec![]);
             }
             l.from += l.held.len();
             l.held = l.open.as_mut()?.next(TURN);
@@ -575,6 +599,49 @@ fn gain(parts: Vec<f64>, target: f64) -> Option<f32> {
     (rms > 1e-5).then(|| (10f64.powf(target / 20.0) / rms).min(30.0) as f32)
 }
 
+pub struct Weigher {
+    sides: usize,
+    kept: [[[f64; 2]; 2]; 2],
+    sum: f64,
+    count: usize,
+    out: Vec<f32>,
+}
+
+impl Weigher {
+    pub fn new(mono: bool) -> Weigher {
+        Weigher { sides: if mono { 1 } else { 2 }, kept: [[[0.0; 2]; 2]; 2], sum: 0.0, count: 0, out: vec![] }
+    }
+
+    pub fn feed(&mut self, data: &[[f32; 2]]) {
+        let shelf = ([1.53512485958697, -2.69169618940638, 1.19839281085285], [-1.69065929318241, 0.73248077421585]);
+        let pass = ([1.0, -2.0, 1.0], [-1.99004745483398, 0.99007225036621]);
+        for s in data {
+            for (side, kept) in self.kept.iter_mut().enumerate().take(self.sides) {
+                let mut x = s[side] as f64;
+                for ((b, a), z) in [&shelf, &pass].into_iter().zip(kept) {
+                    let y = b[0] * x + z[0];
+                    z[0] = b[1] * x - a[0] * y + z[1];
+                    z[1] = b[2] * x - a[1] * y;
+                    x = y;
+                }
+                self.sum += x * x;
+            }
+            self.count += 1;
+            if self.count == BLOCK {
+                self.out.push((self.sum / BLOCK as f64) as f32);
+                (self.sum, self.count) = (0.0, 0);
+            }
+        }
+    }
+
+    pub fn done(mut self) -> Vec<f32> {
+        if self.count > 0 {
+            self.out.push((self.sum / self.count as f64) as f32);
+        }
+        self.out
+    }
+}
+
 pub struct Piece {
     pub cue: usize,
     pub at: usize,
@@ -586,17 +653,22 @@ pub struct Deck<'a> {
     seconds: f64,
     talk: Vec<f32>,
     open: Vec<Option<Data>>,
+    voice: Option<f64>,
+    low: Vec<Option<f64>>,
     pub known: Vec<Option<(usize, f64)>>,
     most: usize,
 }
 
 type Give<'a> = dyn FnMut(usize, usize, &[Piece]) -> Result<(), String> + 'a;
 
+const SOFT: f64 = 0.005;
+pub const UNDER: f64 = 14.0;
+const BLOCK: usize = 480;
 pub const TAKE: usize = 480_000;
 
 impl<'a> Deck<'a> {
     pub fn new(cues: &'a [Cue], seconds: f64, most: usize) -> Deck<'a> {
-        Deck { cues, seconds, talk: speech_curve(cues, (seconds * RATE).round() as usize), open: cues.iter().map(|_| None).collect(), known: vec![None; cues.len()], most }
+        Deck { cues, seconds, talk: speech_curve(cues, (seconds * RATE).round() as usize), open: cues.iter().map(|_| None).collect(), known: vec![None; cues.len()], voice: None, low: vec![None; cues.len()], most }
     }
 
     pub fn first(&self, cue: usize) -> i64 {
@@ -605,6 +677,60 @@ impl<'a> Deck<'a> {
 
     pub fn long(&self, cue: usize) -> i64 {
         ((self.cues[cue].end.min(self.seconds) - self.cues[cue].start) * RATE).round() as i64
+    }
+
+    fn weight(&self, n: usize, data: &mut Data, during: bool) -> Vec<f32> {
+        let c = &self.cues[n];
+        let (first, long) = (self.first(n), self.long(n).max(0) as usize);
+        let turn = c.round.map_or(data.len, |r| (r * RATE).round() as usize).max(1);
+        let mut w = Weigher::new(false);
+        let mut held = Vec::with_capacity(TURN);
+        for i in 0..long {
+            let k = match c.cuts.iter().rfind(|x| x[0] <= i as f64 / RATE + 1e-7) {
+                Some([at, from, _]) => ((from + i as f64 / RATE - at).max(0.0) * RATE).round() as usize,
+                None => if c.repeat { i % turn } else { i },
+            };
+            held.push(data.at(k).unwrap_or([0.0; 2]));
+            if held.len() == TURN {
+                w.feed(&held);
+                held.clear();
+            }
+        }
+        w.feed(&held);
+        if let Some(l) = &mut data.long {
+            (l.open, l.from, l.held) = (None, 0, vec![]);
+        }
+        let step = (RATE / 100.0) as usize;
+        w.done().into_iter().enumerate().filter(|(k, _)| !during || self.talk.get(first.max(0) as usize / step + k).is_some_and(|t| *t > 0.5)).map(|x| x.1).collect()
+    }
+
+    fn lowered(&mut self, n: usize, data: &mut Data, under: f64) -> Result<f64, String> {
+        if let Some(l) = self.low[n] {
+            return Ok(l);
+        }
+        let voice = match self.voice {
+            Some(v) => v,
+            None => {
+                let (mut sum, mut count) = (0.0, 0usize);
+                for (i, c) in self.cues.iter().enumerate().filter(|(_, c)| c.speech) {
+                    let Source::File(p, _) = &c.source else { continue };
+                    let all = self.weight(i, &mut Data::file(p, c.skip, -18.0)?, false);
+                    let top = all.iter().copied().fold(0.0, f32::max);
+                    for e in all.into_iter().filter(|e| *e > top * 0.03) {
+                        sum += e as f64 * c.volume * c.volume;
+                        count += 1;
+                    }
+                }
+                let v = sum / count.max(1) as f64;
+                self.voice = Some(v);
+                v
+            }
+        };
+        let song = self.weight(n, data, true);
+        let mean = song.iter().map(|e| *e as f64).sum::<f64>() / song.len().max(1) as f64;
+        let low = if voice > 0.0 && mean > 1e-10 { (10f64.powf(-under / 20.0) * (voice / mean).sqrt() / self.cues[n].volume.max(1e-6)).min(30.0) } else { 1.0 };
+        self.low[n] = Some(low);
+        Ok(low)
     }
 
     fn piece(&mut self, n: usize, from: usize, to: usize) -> Result<Option<Piece>, String> {
@@ -623,14 +749,35 @@ impl<'a> Deck<'a> {
             self.known[n] = Some((made.len, made.flat));
             self.open[n] = Some(made);
         }
+        let low = match c.under.filter(|_| song) {
+            Some(u) => {
+                let Some(mut data) = self.open[n].take() else { return Ok(None) };
+                let low = self.lowered(n, &mut data, u);
+                self.open[n] = Some(data);
+                low?
+            }
+            None => 0.34,
+        };
+        let turn = c.round.map_or(usize::MAX, |r| (r * RATE).round() as usize);
         let mut out = Vec::with_capacity((b - a) as usize);
         let Some(data) = &mut self.open[n] else { return Ok(None) };
+        let turn = if turn == usize::MAX { data.len } else { turn.max(1) };
+        let mut cut = 0;
         for i in a..b {
-            let k = if c.repeat { i as usize % data.len } else { i as usize };
-            let Some(s) = data.at(k) else { break };
+            let k = if c.repeat { i as usize % turn } else { i as usize };
+            let (mut k, mut g) = (k, c.volume);
+            if !c.cuts.is_empty() {
+                let t = i as f64 / RATE;
+                while c.cuts.get(cut + 1).is_some_and(|x| x[0] <= t + 1e-7) {
+                    cut += 1;
+                }
+                let [at, from, size] = c.cuts[cut];
+                k = ((from + t - at).max(0.0) * RATE).round() as usize;
+                g *= ((t - at) / SOFT).min((at + size - t) / SOFT).clamp(0.0, 1.0);
+            }
+            let Some(s) = data.at(k).or_else(|| (c.round.is_some() || !c.cuts.is_empty()).then_some([0.0; 2])) else { break };
             let t = i as f64 / RATE;
             let left = (long - i) as f64 / RATE;
-            let mut g = c.volume;
             if c.fade.0 > 0.0 {
                 g *= (t / c.fade.0).min(1.0);
             }
@@ -638,7 +785,7 @@ impl<'a> Deck<'a> {
                 g *= (left / c.fade.1).min(1.0);
             }
             if song {
-                g *= 1.0 - 0.66 * self.talk[(first + i) as usize / (RATE / 100.0) as usize] as f64;
+                g *= 1.0 + (low - 1.0) * self.talk[(first + i) as usize / (RATE / 100.0) as usize] as f64;
             }
             out.push([s[0] * g as f32, s[1] * g as f32]);
         }
@@ -840,7 +987,7 @@ mod tests {
         let size = wav.len() as u32 - 8;
         wav[4..8].copy_from_slice(&size.to_le_bytes());
         fs::write(&file, wav).unwrap();
-        let cue = Cue { source: Source::File(file.clone(), 1), start: 1.5, end: 60.0, skip: 0.0, volume: 0.5, fade: (0.0, 0.0), speech: true, repeat: true };
+        let cue = Cue { source: Source::File(file.clone(), 1), start: 1.5, end: 60.0, skip: 0.0, volume: 0.5, fade: (0.0, 0.0), speech: true, repeat: true, round: None, cuts: vec![], under: None };
         let mut out = vec![];
         mix(&[cue], 61.0, |b| {
             out.extend_from_slice(b);

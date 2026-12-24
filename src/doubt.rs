@@ -183,13 +183,13 @@ fn photos(s: &Story, out: &mut Vec<Doubt>) {
     for d in s.tracks.iter().filter(|d| d.sort == Sort::Picture && !d.calm) {
         let n = &s.film.scenes[d.scene].nodes[d.node];
         let Kind::Image(p, _) = &n.kind else { continue };
-        if !n.style.cover {
+        if !n.style.cover || n.style.stretch {
             continue;
         }
         let (own, now) = (p.width() as f64 / p.height() as f64, n.rect.width() / n.rect.height().max(1.0));
         let kept = (own / now).min(now / own);
         if let Some(b) = d.best().filter(|_| kept < 0.8) {
-            out.push(Doubt { t: s.time(b.f), who: d.who.clone(), ask: format!("{} shows only {:.0}% of its picture: is the part that matters in it?", d.who, kept * 100.0), r: b.r, more: vec![], kind: "photo", sign: format!("{} {kept:.2}", d.made), weight: 0.7 + (1.0 - kept) * 0.4 });
+            out.push(Doubt { t: s.time(b.f), who: d.who.clone(), ask: format!("{} shows only {:.0}% of its picture: is the part that matters in it? object-position: left, right or 30% 50% chooses the part", d.who, kept * 100.0), r: b.r, more: vec![], kind: "photo", sign: format!("{} {kept:.2}", d.made), weight: 0.7 + (1.0 - kept) * 0.4 });
         }
     }
 }

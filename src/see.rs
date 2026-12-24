@@ -484,6 +484,134 @@ fn picture(film: &Film, canvas: &mut Canvas, t: f64) -> Result<RgbaImage, String
     RgbaImage::from_raw(film.w as u32, film.h as u32, render::over_grey(canvas.average(film, t.clamp(0.0, film.dur - 0.001), 1, 0.0))).ok_or("the picture could not be made".into())
 }
 
+fn apart(a: (&std::path::Path, u64, usize, f64), b: (&std::path::Path, u64, usize, f64)) -> f64 {
+    let small = |p: (&std::path::Path, u64, usize, f64)| -> Vec<f64> {
+        let m = crate::clip::frame(p.0, p.1, p.2);
+        let (w, h) = (m.width() as usize, m.height() as usize);
+        let raw = m.data_as_u8_slice();
+        let (nx, ny) = (64usize.min(w), 64usize.min(h));
+        (0..nx * ny).map(|k| {
+            let (x0, x1) = (k % nx * w / nx, (k % nx + 1) * w / nx);
+            let (y0, y1) = (k / nx * h / ny, (k / nx + 1) * h / ny);
+            let sum: usize = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (y * w + x) * 4)).map(|i| raw[i] as usize * 3 + raw[i + 1] as usize * 6 + raw[i + 2] as usize).sum();
+            sum as f64 / ((x1 - x0) * (y1 - y0) * 10) as f64
+        }).collect()
+    };
+    let (p, q) = (small(a), small(b));
+    p.iter().zip(&q).map(|(a, b)| (a - b).abs()).sum::<f64>() / p.len().max(1) as f64 / 2.55
+}
+
+fn trimmed(n: &crate::film::Node, c: &crate::clip::Clip, x: &crate::clip::Shot, plan: &crate::trim::Plan, loud: &crate::trim::Loud, start: f64) -> String {
+    let mut out = format!("  {} \"{}\"  {:.2} s of its {:.2} s kept in {} piece{}, {:.2} s taken out{}\n", n.label, x.name, plan.long, plan.whole, plan.pieces.len(), if plan.pieces.len() == 1 { "" } else { "s" }, plan.out.iter().map(|o| o.1 - o.0).sum::<f64>(), if x.volume == Some(0.0) { "; SILENT as asked" } else { "" });
+    let mut plain = false;
+    for (i, p) in plan.pieces.iter().enumerate() {
+        if let Some(b) = i.checked_sub(1).map(|b| &plan.pieces[b]) {
+            let (old, new) = (&c.cuts[i - 1], &c.cuts[i]);
+            let jump = apart((&old.dir, old.tag, old.frames - 1, 1.0), (&new.dir, new.tag, 0, 1.0));
+            let usual = if old.frames > 1 { apart((&old.dir, old.tag, old.frames - 2, 1.0), (&old.dir, old.tag, old.frames - 1, 1.0)) } else { 0.0 };
+            plain |= old.grown == new.grown;
+            out += &format!("    cut at {:.2} s: sound {:.0} and {:.0} dB under the speech; the picture changes by {jump:.1}% (from frame to frame before it {usual:.1}%){}\n", start + p.at, loud.under(b.level[1]), loud.under(p.level[0]), if new.grown != old.grown { format!(", shown ×{:.2}", new.grown) } else { String::new() });
+        }
+        out += &format!("    {:.2}–{:.2} s  is {:.2}–{:.2} s of the file  \"{}\"\n", start + p.at, start + p.at + p.long, p.from, p.from + p.long, p.said);
+    }
+    for o in plan.out.iter().take(24) {
+        out += &format!("    out {:.2}–{:.2} s ({:.2} s)  {}\n", o.0, o.1, o.1 - o.0, if o.2.is_empty() { "no words".to_string() } else { format!("\"{}\"", o.2) });
+    }
+    if plan.out.len() > 24 {
+        out += &format!("    and {} more taken out\n", plan.out.len() - 24);
+    }
+    if plain {
+        out += "    A small change of picture at a cut reads as a jump of the same shot: punch=\"1.08\" makes the picture larger or smaller again at a cut, at most every 4 s\n";
+    }
+    if c.cuts.iter().any(|c| c.grown > 1.0) || n.style.cover && (c.size.0 as f64 * n.rect.height() / (c.size.1 as f64 * n.rect.width().max(1.0)) - 1.0).abs() > 0.03 {
+        out += "    The picture is cut to its place or made larger around its middle. Where the face is, no one checks: look at it with postyframes sheet\n";
+    }
+    out
+}
+
+fn captions(film: &Film) -> String {
+    let Some(r) = crate::zones::talk(film.w as f64, film.h as f64) else { return String::new() };
+    let own = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| n.label == ".pf-caps" && (n.rect.x0 - r.x0).abs() < 1.0 && (n.rect.x1 - r.x1).abs() < 1.0 && (n.rect.y1 - r.y1).abs() < 1.0);
+    if own { format!("Captions stand in {}: x {:.0} to {:.0}, y {:.0} to {:.0}\n", crate::zones::told(), r.x0, r.x1, r.y0, r.y1) } else { String::new() }
+}
+
+fn beats(film: &Film, all: &[Tick]) -> String {
+    let mut out = String::new();
+    let mut born: BTreeMap<(usize, usize), (f64, String)> = BTreeMap::new();
+    for k in all {
+        for x in k.all.iter().filter(|x| (x.named || x.sort == Sort::Words) && x.shown > 0.02) {
+            let caption = film.scenes[x.key.0].nodes[x.key.1].parents.iter().any(|p| film.scenes[x.key.0].nodes[*p].label == ".pf-caps");
+            if !caption {
+                born.entry((x.key.0, x.key.1)).or_insert_with(|| (k.t, x.name.clone()));
+            }
+        }
+    }
+    for s in film.songs.iter().filter(|s| s.end - s.start > 2.0) {
+        let p = match s.pulse() {
+            Ok(p) => p,
+            Err(m) => {
+                out += &format!("  \"{}\"  no certain beat: {m}\n", s.src);
+                continue;
+            }
+        };
+        let times = s.beats(&p, film.dur);
+        let list: Vec<String> = times.iter().take(24).map(|t| format!("{t:.2}")).collect();
+        out += &format!("  \"{}\"  {:.1} beats a minute, one every {:.3} s, steady within {:.0} ms. In the film at {}{}\n", s.src, p.tempo(), p.period, (p.loose * 1000.0).max(5.0), list.join(" "), if times.len() > 24 { format!(" … {} beats, the last at {:.2} s", times.len(), times[times.len() - 1]) } else { String::new() });
+        let near = |t: f64| times.iter().enumerate().min_by(|a, b| (a.1 - t).abs().total_cmp(&(b.1 - t).abs())).filter(|b| (b.1 - t).abs() <= p.period * 0.51).map(|(i, b)| format!("{t:.2} s, {:+.0} ms from beat {}", (t - b) * 1000.0, i + 1));
+        let cuts: Vec<String> = film.scenes.iter().skip(1).filter_map(|x| near(x.start).map(|n| format!("{} {n}", x.id))).take(16).collect();
+        if !cuts.is_empty() {
+            out += &format!("    cuts: {}\n", cuts.join("; "));
+        }
+        let mut seen: Vec<&(f64, String)> = born.iter().filter(|b| b.1.0 > film.scenes[b.0.0].start + 0.1).map(|b| b.1).collect();
+        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let come: Vec<String> = seen.into_iter().filter_map(|(t, n)| near(*t).map(|x| format!("{n} {x}"))).take(16).collect();
+        if !come.is_empty() {
+            out += &format!("    first seen: {}\n", come.join("; "));
+        }
+    }
+    if out.is_empty() { out } else { format!("Beat (counted from the start of the music; at=\"beat 3\" counts from the start of its scene):\n{out}") }
+}
+
+fn footage(film: &Film, all: &[Tick]) -> String {
+    let mut out = String::new();
+    let mut talks = false;
+    for s in &film.scenes {
+        for (n, c) in s.nodes.iter().filter_map(|n| if let crate::film::Kind::Clip(c) = &n.kind { Some((n, c)) } else { None }) {
+            let Some(x) = &c.shot else { continue };
+            let from = x.shown.0.max(c.start);
+            talks |= s.start < 3.0 && x.cut.as_ref().is_some_and(|c| !c.0.words.is_empty()) || film.cues.iter().any(|q| q.speech && q.start < 3.0 && matches!(&q.source, crate::sound::Source::File(_, t) if *t == c.tag));
+            if let Some((plan, loud)) = &x.cut {
+                out += &trimmed(n, c, x, plan, loud, s.start + c.start);
+                continue;
+            }
+            let into = |t: f64| x.skip + (t - c.start).max(0.0) * c.speed;
+            let mut say = vec![format!("{:.2}–{:.2} s shows {:.2}–{:.2} s of its {:.2} s{}", s.start + from, s.start + x.shown.1, into(from), if c.repeat { into(x.shown.1).min(x.long) } else { into(x.shown.1) }, x.long, if c.repeat { ", then again from the start" } else { "" })];
+            say.push(match (x.loud, x.volume) {
+                (None, _) => "the file has no sound".into(),
+                (Some(_), _) if !x.sounds() => "its sound is silence".into(),
+                (Some(_), Some(v)) if v > 0.0 => format!("sound at volume {v}"),
+                (Some(l), Some(_)) => format!("SILENT as asked, the file has sound (loudest {l:.0} dB)"),
+                (Some(l), None) => format!("SILENT, but the file has sound (loudest {l:.0} dB): volume=\"1\" plays it, volume=\"0\" says silence is meant"),
+            });
+            if x.turned != 0 {
+                say.push(format!("turned upright from its {}° tag", x.turned));
+            }
+            if x.uneven {
+                say.push("uneven frame rate, each picture placed by its own time".into());
+            }
+            if let Some(l) = &x.light {
+                say.push(format!("HDR ({l}) brought down to normal colours"));
+            }
+            out += &format!("  {} \"{}\"  {}\n", n.label, x.name, say.join("; "));
+        }
+    }
+    let titled = all.iter().filter(|k| k.t <= 3.0).flat_map(|k| &k.all).any(|x| x.sort == Sort::Words && x.shown > 0.5 && !film.scenes[x.key.0].nodes[x.key.1].parents.iter().any(|p| film.scenes[x.key.0].nodes[*p].label == ".pf-caps"));
+    if talks && !titled {
+        out += "  In the first 3 s only captions are written on the picture. A title that says what it is about helps people who see it without sound\n";
+    }
+    if out.is_empty() { out } else { format!("Footage:\n{out}") }
+}
+
 pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     let all = ticks(film);
     let leaps = jumps(film, &all);
@@ -491,7 +619,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     let (w, h) = (film.w as f64, film.h as f64);
     let (side, step) = (w.min(h), 1.0 / film.fps as f64);
     let mut canvas = Canvas::new(film);
-    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h);
+    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h) + &footage(film, &all) + &beats(film, &all) + &captions(film);
     let mut seen = Seen { times: vec![], text: String::new(), notes: vec![], whys: vec![], shots: vec![] };
     let mut fixes: BTreeMap<(String, u8), (f64, f64, f64, usize, String)> = BTreeMap::new();
     let mut fix = |who: &str, kind: u8, t: f64, bad: f64, text: String| {

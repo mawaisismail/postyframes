@@ -23,7 +23,7 @@ pub struct Task {
 }
 
 fn settings(a: &Args) -> Set {
-    Set { blur: a.blur, draft: a.draft, light: false, part: None, only: None, plain: true }
+    Set { blur: a.blur, draft: a.draft, small: a.small, light: false, part: None, only: None, plain: true }
 }
 
 fn ending(out: &str) -> Result<String, String> {

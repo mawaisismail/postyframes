@@ -4,3 +4,4 @@
 /out
 .idea
 fake*
+!templates/*/screens/*.mp4

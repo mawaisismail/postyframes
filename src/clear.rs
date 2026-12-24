@@ -83,12 +83,7 @@ fn near(film: &Film, (i, j): (usize, usize), t: f64, facts: &[Fact], all: bool) 
     let s = &film.scenes[i];
     let (w, h) = (film.w as f64, film.h as f64);
         let Some(stage) = facts.iter().find(|f| (f.scene, f.node) == (i, j)) else { return vec![] };
-        let place = {
-            let (x, y) = (stage.rect.width() / w, stage.rect.height() / h);
-            let k = if s.nodes[j].style.cover { x.max(y) } else { x.min(y) };
-            let c = stage.rect.center();
-            Rect::new(c.x - w * k / 2.0, c.y - h * k / 2.0, c.x + w * k / 2.0, c.y + h * k / 2.0)
-        };
+        let place = crate::style::seat(stage.rect, (w, h), &s.nodes[j].style).transform_rect_bbox(Rect::new(0.0, 0.0, w, h));
         if place.width() < 8.0 || (stage.opacity < 0.3 && !all) {
             return vec![];
         }

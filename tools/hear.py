@@ -4,7 +4,7 @@
 # [tool.uv]
 # exclude-newer = "2026-12-01T00:00:00Z"
 # ///
-import difflib, json, os, re, subprocess, sys
+import difflib, json, os, re, subprocess, sys, wave
 
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 answer = os.fdopen(os.dup(1), "w", encoding="utf-8")
@@ -99,6 +99,50 @@ def onsets(words, sound):
         w[1] = next((k / 100 for k in range(a, b) if loud[k]), w[1])
 
 
+def halts(words, sound):
+    step = RATE // 100
+    n = len(sound) // step
+    power = np.sqrt(np.mean(sound[: n * step].reshape(n, step) ** 2, axis=1))
+    loud = power > np.percentile(power, 95) * 0.04
+    edges = np.flatnonzero(np.diff(loud.astype(int)))
+    pauses = [(int(a) + 1, int(b) + 1) for a, b in zip(edges, edges[1:]) if loud[a] and b - a >= 12]
+    marks = [bool(re.search(r"[.,;:!?…–—][\"'»”’)\]]*$", w[0])) for w in words]
+    marks = [m or not bare(w[0]) for m, w in zip(marks, words[1:] + words[-1:])]
+    seat = lambda a, b: min(range(len(words) - 1), key=lambda i: min(abs(words[i][2] * 100 - (a + b) / 2), abs(words[i + 1][1] * 100 - (a + b) / 2)))
+    seats = [(seat(a, b), a, b) for a, b in pauses] if len(words) > 1 else []
+    taken = [i for i, _, _ in seats]
+    out = []
+    for i, a, b in seats:
+        if marks[i] or words[i + 1][0][0] in "([\"«“„–—" or b - a < 20 or taken.count(i) > 1:
+            continue
+        if any(0 <= k < len(words) - 1 and marks[k] and k not in taken for k in (i - 1, i + 1)):
+            continue
+        before = next((i - k for k in range(i - 1, -1, -1) if marks[k]), i + 1)
+        after = next((k - i for k in range(i + 1, len(words)) if marks[k]), len(words) - 1 - i)
+        want = 8 if min(before, after) < 3 else 35
+        if b - a > want + 2:
+            out.append(((a + b) / 200, (b - a - want) / 100))
+    return out
+
+
+def mended(path, words, cuts):
+    with wave.open(path) as f:
+        kind, rate, size = f.getparams(), f.getframerate(), f.getsampwidth() * f.getnchannels()
+        raw = f.readframes(f.getnframes())
+    parts, at = [], 0
+    for middle, less in cuts:
+        a, b = int((middle - less / 2) * rate) * size, int((middle + less / 2) * rate) * size
+        parts.append(raw[at:a])
+        at = b
+    with wave.open(path, "wb") as f:
+        f.setparams(kind)
+        f.writeframes(b"".join(parts) + raw[at:])
+    gone = lambda t: sum(max(0.0, min(less, t - (middle - less / 2))) for middle, less in cuts)
+    for w in words:
+        w[1], w[2] = w[1] - gone(w[1]), w[2] - gone(w[2])
+    return sum(less for _, less in cuts)
+
+
 def work(job):
     if "get" in job:
         return model_of("base")
@@ -122,6 +166,9 @@ def work(job):
     if job.get("check"):
         parts, _ = model.transcribe(sound, language=language, beam_size=1, temperature=0.0, without_timestamps=True, condition_on_previous_text=False)
         more = {"heard": " ".join(p.text.strip() for p in parts)}
+        cuts = halts(words, sound)
+        if cuts:
+            length -= mended(job["sound"], words, cuts)
     words = [[w, round(a, 3), round(max(a, b), 3)] for w, a, b in words]
     with open(job["json"], "w", encoding="utf-8") as f:
         json.dump({"words": words, "length": length, "language": language, **more}, f, ensure_ascii=False)

@@ -193,12 +193,11 @@ impl Drawing {
         self.lives.iter().filter(move |l| t >= l.0.0 - 1e-6 && t < l.0.1 - 1e-6).flat_map(|l| l.1.clone())
     }
 
-    pub fn place(&self, into: Rect, cover: bool) -> Affine {
-        if !(self.photo && cover) {
+    pub fn place(&self, into: Rect, s: &crate::style::Style) -> Affine {
+        if !self.photo {
             return fit(self.view, into);
         }
-        let k = (into.width() / self.view.width().max(0.01)).max(into.height() / self.view.height().max(0.01));
-        Affine::translate(into.center().to_vec2()) * Affine::scale(k) * Affine::translate(-self.view.center().to_vec2())
+        crate::style::seat(into, (self.view.width(), self.view.height()), s) * Affine::translate(-self.view.origin().to_vec2())
     }
 
     pub fn says(&self, piece: usize, t: f64) -> Option<String> {

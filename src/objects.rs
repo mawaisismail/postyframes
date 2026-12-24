@@ -490,9 +490,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pf-measure-{}-{:?}", std::process::id(), std::thread::current().id()));
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         fs::write(dir.join("x.glb"), &made.glb).map_err(|e| e.to_string())?;
-        let loaded = crate::model::load(&dir, "x.glb", None);
+        let loaded = crate::model::load(&dir, "x.glb", None, false);
         let _ = fs::remove_dir_all(&dir);
-        let (m, _) = loaded?;
+        let (m, ..) = loaded?;
         let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
         if lo.iter().chain(&hi).any(|v| !v.is_finite()) {
             return Err("its size is not a number".into());

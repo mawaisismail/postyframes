@@ -392,6 +392,47 @@ fn hushed(film: &Film, step: f64, count: usize, busy: &mut [bool]) -> Vec<Line> 
     out
 }
 
+fn creeps(film: &Film, &(scene, node, _): &Key, who: &str, seen: &[Seen], runs: &[(usize, usize)], step: f64) -> Vec<Line> {
+    let side = (film.w as f64).min(film.h as f64);
+    let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
+    let s = &film.scenes[scene];
+    if s.nodes[node].parents.iter().chain([&node]).any(|n| crate::alive::pushed(s, *n).is_some()) {
+        return vec![];
+    }
+    let back = (0.5 / step).ceil() as usize;
+    let turn = |a: &Seen, b: &Seen| {
+        let d = b.turn - a.turn;
+        d - 360.0 * (d / 360.0).round()
+    };
+    let mut out: Vec<(usize, usize)> = vec![];
+    for i in back..seen.len() {
+        let (a, b) = (&seen[i - back], &seen[i]);
+        let whole = b.t - a.t < step * (back as f64 + 0.5) && !runs.iter().any(|r| r.0 < i && r.1 > i - back);
+        let edge = [a.r.x0 - b.r.x0, a.r.y0 - b.r.y0, a.r.x1 - b.r.x1, a.r.y1 - b.r.y1].iter().fold(0.0, |m: f64, v| m.max(v.abs()));
+        if !whole || b.o < 0.05 || b.r.intersect(frame).area() <= 0.0 || edge < side * 0.003 && turn(a, b).abs() < 0.5 {
+            continue;
+        }
+        match out.last_mut() {
+            Some(r) if i - back <= r.1 => r.1 = i,
+            _ => out.push((i - back, i)),
+        }
+    }
+    out.into_iter().filter(|r| seen[r.1].t - seen[r.0].t >= 0.99).map(|(a, b)| {
+        let (x, y) = (&seen[a], &seen[b]);
+        let v = y.r.center() - x.r.center();
+        let grow = (y.r.width() * y.r.height()).max(1.0).sqrt() / (x.r.width() * x.r.height()).max(1.0).sqrt();
+        let turned: f64 = (a..b).map(|i| turn(&seen[i], &seen[i + 1])).sum();
+        let mut what: Vec<String> = Some(way(v.x, v.y)).filter(|w| !w.is_empty()).into_iter().collect();
+        if turned.abs() > 1.0 {
+            what.push(format!("turning {turned:.0}°"));
+        } else if (grow - 1.0).abs() > 0.01 {
+            what.push(format!("{} ×{grow:.2}", if grow > 1.0 { "growing" } else { "shrinking" }));
+        }
+        let what = if what.is_empty() { "moves slowly in place".to_string() } else { format!("moves slowly, {}", what.join(", ")) };
+        Line { from: x.t, rest: y.t, to: y.t, who: who.to_string(), what, fade: false, enter: false, sig: String::new() }
+    }).collect()
+}
+
 fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
     let side = (film.w as f64).min(film.h as f64);
     let count = (film.dur / step).ceil() as usize;
@@ -405,6 +446,10 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
         for f in &shot.facts {
             let n = &film.scenes[f.scene].nodes[f.node];
             if let Kind::Clip(c) = &n.kind {
+                let here = t - film.scenes[f.scene].start;
+                if c.shot.is_some() && f.opacity > 0.3 && c.index(here) != c.index(here + step) {
+                    glides.push(k);
+                }
                 if let Some(s) = &c.spots {
                     let i = c.index(t - film.scenes[f.scene].start);
                     if let (Some(a), Some(b)) = (s.eye.get(i), s.eye.get(i + 1)) {
@@ -451,6 +496,7 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
         }
     }
     MOVED.take();
+    let mut slow: Vec<Line> = vec![];
     for (spot @ (scene, node, _), (who, seen)) in &all {
         let had = lines.len();
         let node_at = *node;
@@ -471,6 +517,7 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
                 _ => runs.push((i - 1, i)),
             }
         }
+        slow.extend(creeps(film, spot, who, seen, &runs, step));
         let first = seen[0];
         let last = seen[seen.len() - 1];
         let track = s.nodes.get(node_at).and_then(|n| n.track.as_ref());
@@ -561,6 +608,10 @@ fn told(film: &Film, step: f64) -> (String, Vec<Event>) {
     let fades = lines.iter().filter(|l| l.enter && l.fade).count();
     let cuts = lines.iter().filter(|l| l.what.starts_with("appears at once")).count();
     lines.extend(quiet);
+    for l in slow {
+        busy[(l.from / step).round() as usize..=((l.to / step).round() as usize).min(count)].fill(true);
+        lines.push(l);
+    }
     lines.sort_by(|a, b| a.sig.cmp(&b.sig).then(a.from.total_cmp(&b.from)));
     let mut packed: Vec<Line> = vec![];
     let mut i = 0;

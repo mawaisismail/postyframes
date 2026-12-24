@@ -53,6 +53,9 @@ pub struct Told {
 }
 
 fn seconds(v: &str) -> Option<f64> {
+    if let Some(t) = crate::pulse::seconds(v) {
+        return t.ok();
+    }
     v.trim().trim_end_matches('s').parse::<f64>().ok().filter(|t| t.is_finite() && *t >= 0.0)
 }
 
@@ -65,7 +68,9 @@ impl Ask {
         if let Some(v) = get("falls") {
             a.falls = Some(if v.trim().is_empty() { None } else { Some(seconds(&v).ok_or(format!("falls=\"{v}\" is when it is let go, like falls=\"0.5s\". Alone, falls means it is free from the start"))?) });
         }
-        if let Some(v) = get("lands") {
+        if let Some(t) = get("lands").and_then(|v| crate::pulse::seconds(&v)) {
+            a.lands = Some((Some(t?), None));
+        } else if let Some(v) = get("lands") {
             let bad = || format!("lands=\"{v}\" is when it touches down in the place it is drawn at, like lands=\"1.8s\". A second number is the height it comes from: lands=\"1.8s 6\"");
             let mut p = v.split_whitespace();
             let at = p.next().map(|x| seconds(x).ok_or_else(bad)).transpose()?;

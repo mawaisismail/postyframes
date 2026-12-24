@@ -4,14 +4,29 @@
 # [tool.uv]
 # exclude-newer = "2026-12-01T00:00:00Z"
 # ///
-import json, os, re, sys
+import atexit, json, os, re, shutil, sys, tempfile
 
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 answer = os.fdopen(os.dup(1), "w", encoding="utf-8")
 os.dup2(2, 1)
 import numpy as np
 import soundfile as sf
+import espeakng_loader
 from huggingface_hub import hf_hub_download
+
+
+def near():
+    far = espeakng_loader.get_data_path()
+    if len(os.fsencode(far)) < 110:
+        return
+    place = tempfile.mkdtemp(prefix="pf", dir=os.environ.get("PF_SHORT") or None)
+    atexit.register(shutil.rmtree, place, True)
+    short = os.path.join(place, "d")
+    shutil.copytree(far, short, ignore=lambda _, names: [n for n in names if n.endswith("_dict") and n != "en_dict"])
+    espeakng_loader.get_data_path = lambda: short
+
+
+near()
 from kokoro import KModel, KPipeline
 
 HOME = "hexgrad/Kokoro-82M"

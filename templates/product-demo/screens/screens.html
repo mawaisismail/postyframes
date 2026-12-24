@@ -1,0 +1,44 @@
+<film width="2560" height="1440" fps="30">
+  <script>
+  const which = +"{{which | 1}}";
+  const ink = "#141b34", soft = "#69718a", red = "#ee2f4b", green = "#0f8a5f";
+  const days = ["Thursday", "Friday", "Saturday", "Sunday"], hours = ["7 to 3", "12 to 8", "8 to 4"];
+  const people = { Ida: ["#ffd9e2", "#5a2a1b", "#f0b48e", 0], Ben: ["#d5ecff", "#1c1c28", "#8a5638", 1], Lou: ["#e6ddff", "#c0462c", "#f6cdb0", 2], Sam: ["#fff0b8", "#3a2a20", "#e2a67c", 1], Noor: ["#cdf3df", "#20232f", "#c98a5e", 0], Finn: ["#ffd9e2", "#d9a441", "#f7d3b5", 1], Mae: ["#d5ecff", "#2a1a14", "#6f4229", 2] };
+  const week = [["Ida", "Ben", "Lou"], ["Ida", "Sam", "Lou"], ["Ben", "Ida", "Mae"], ["Ida", "Finn", "Mae"]];
+  const out = p => 1 - Math.pow(1 - clamp(p, 0, 1), 3), pop = p => p <= 0 ? 0 : 1 - Math.exp(-6 * p) * Math.cos(8 * p);
+  const X = c => 40 + c * 465, Y = r => 258 + r * 268;
+  const say = (x, y, s, w, c, words, more) => `<text x="${x}" y="${y}" font-size="${s}" font-weight="${w}" letter-spacing="${(-0.035 * s).toFixed(1)}" fill="${c}" ${more || ""}>${words}</text>`;
+  function face(n, x, y, k) {
+    const [bg, hair, skin, cut] = people[n];
+    return `<g transform="translate(${x} ${y}) scale(${k})"><circle r="62" fill="#ffffff"/><clipPath id="f${n}${Math.round(x)}${Math.round(y)}"><circle r="62"/></clipPath><g clip-path="url(#f${n}${Math.round(x)}${Math.round(y)})">${cut === 0 ? `<path d="M-44 70C-60 -10 -44 -52 0 -52C44 -52 60 -10 44 70Z" fill="${hair}"/>` : ""}<path d="M-50 80C-48 38 -24 34 0 34C24 34 48 38 50 80Z" fill="${ink}"/><rect x="-11" y="12" width="22" height="34" rx="11" fill="${skin}"/><ellipse cy="-4" rx="29" ry="34" fill="${skin}"/>${cut === 0 ? `<path d="M-32 0C-34 -42 -8 -44 6 -36C28 -34 34 -18 31 0C22 -8 12 -18 4 -24C-6 -14 -20 -8 -32 0Z" fill="${hair}"/>` : cut === 1 ? `<path d="M-32 -6C-38 -46 -12 -50 2 -46C28 -48 38 -24 31 -6C26 -16 22 -22 14 -22H-14C-24 -22 -28 -14 -32 -6Z" fill="${hair}"/>` : `<path d="M-32 -8C-34 -40 -14 -46 0 -46C14 -46 34 -40 32 -8C22 -22 -22 -22 -32 -8Z" fill="${hair}"/><circle cy="-52" r="17" fill="${hair}"/>`}<circle cx="-11" cy="0" r="3.6" fill="${ink}"/><circle cx="11" cy="0" r="3.6" fill="${ink}"/><path d="M-10 13C-5 19 5 19 10 13" fill="none" stroke="${ink}" stroke-width="3.6" stroke-linecap="round"/></g></g>`;
+  }
+  const card = (n, x, y, sub, more) => `<g ${more || ""}><rect x="${x}" y="${y}" width="445" height="248" rx="30" fill="${people[n][0]}"/>${face(n, x + 92, y + 124, 1.12)}${say(x + 180, y + 116, 66, 700, ink, n)}${say(x + 180, y + 180, 50, 500, "#4c5470", sub)}</g>`;
+  const tick = (x, y, p) => p <= 0 ? "" : `<g transform="translate(${x} ${y}) scale(${pop(p).toFixed(3)})"><circle r="30" fill="${green}"/><path d="M-13 1L-4 10L14 -9" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  function screen(t) {
+    let o = `<rect width="1920" height="1080" fill="#ffffff"/><path d="M40 84C40 52 66 40 84 40C78 62 92 78 118 74C112 104 84 118 62 108Z" fill="${ink}"/>${say(140, 100, 68, 800, ink, "Larkshift")}`;
+    const yes = which > 3 ? 9 : which === 3 ? t - 1 : -1, full = yes > 0;
+    const bad = which === 1 ? out((t - 0.35) / 0.3) : full ? 0 : 1;
+    if (which >= 3) o += full ? `<rect x="${which === 4 ? 1330 : 1420}" y="28" width="${which === 4 ? 550 : 460}" height="96" rx="48" fill="${which === 4 ? "#d3f5e4" : ink}"/>` + say(which === 4 ? 1605 : 1650, 94, 54, 700, which === 4 ? green : "#ffffff", which === 4 ? "Everybody knows" : "Tell the team", `text-anchor="middle"`) : "";
+    if (!full && bad > 0) o += `<g transform="translate(${which < 3 ? 1755 : 1755} 76) scale(${pop(which === 1 ? (t - 0.5) / 0.5 : 9).toFixed(3)})"><rect x="-125" y="-48" width="250" height="96" rx="48" fill="${red}"/>${say(0, 19, 54, 700, "#ffffff", "1 gap", `text-anchor="middle"`)}</g>`;
+    days.forEach((d, c) => o += say(X(c) + 6, 220, 56, c === 1 ? 800 : 500, c === 1 ? ink : soft, d));
+    week.forEach((col, c) => col.forEach((n, r) => {
+      if (c === 1 && r === 1) return;
+      const k = which === 4 ? (t - 0.1 - (c + r) * 0.09) / 0.5 : -1, h = k > 0 && k < 1 ? -14 * Math.sin(k * Math.PI) : 0;
+      o += card(n, X(c), Y(r) + h, hours[r]) + (which === 4 ? tick(X(c) + 402, Y(r) + 44 + h, k) : "");
+    }));
+    const gx = X(1), gy = Y(1), glow = 0.5 + 0.5 * Math.sin(t * 5);
+    if (which < 3) o += `<rect x="${gx + 5}" y="${gy + 5}" width="435" height="238" rx="26" fill="#ffe3e7" stroke="${red}" stroke-width="${(7 + 5 * glow).toFixed(1)}" stroke-dasharray="30 18" stroke-linecap="round"/>${say(gx + 222, gy + 118, 66, 700, red, "Nobody", `text-anchor="middle"`)}${say(gx + 222, gy + 180, 50, 500, red, hours[1], `text-anchor="middle"`)}`;
+    if (which === 1 && t < 1.3) {
+      const p = clamp((t - 0.62) / 0.6, 0, 1), sh = t > 0.2 && t < 0.62 ? 9 * Math.sin(t * 60) : 0;
+      o += `<g transform="translate(${(sh + 150 * p).toFixed(1)} ${(900 * p * p).toFixed(1)}) rotate(${(24 * p).toFixed(1)} ${gx + 220} ${gy + 120})">` + (bad > 0.5 ? `<rect x="${gx}" y="${gy}" width="445" height="248" rx="30" fill="${red}"/>${face("Sam", gx + 92, gy + 124, 1.12)}${say(gx + 180, gy + 116, 66, 700, "#ffffff", "Sam")}${say(gx + 180, gy + 180, 50, 600, "#ffffff", "is ill")}` : card("Sam", gx, gy, hours[1])) + `</g>`;
+    }
+    if (which >= 3) o += card("Noor", gx, gy, which === 4 ? hours[1] : full ? "said yes" : "asking" + ".".repeat(1 + Math.floor(t * 5) % 3)) + (which === 3 ? tick(gx + 402, gy + 44, yes / 0.5) : tick(gx + 402, gy + 44, 9)) + (which === 3 && !full ? `<rect x="${gx + 5}" y="${gy + 5}" width="435" height="238" rx="26" fill="none" stroke="${green}" stroke-width="10" stroke-dasharray="30 18" stroke-dashoffset="${(-t * 90).toFixed(1)}"/>` : "");
+    if (which === 2) {
+      const p = out(t / 0.4), x = 1920 - 540 * p;
+      o += `<rect x="${x - 40}" width="620" height="1080" fill="${ink}" opacity="${(0.1 * p).toFixed(2)}"/><rect x="${x}" width="560" height="1080" fill="#eef0f8"/>${say(x + 46, 104, 62, 800, ink, "Free on Friday")}` + ["Mae", "Noor", "Finn"].map((n, i) => { const q = pop((t - 0.12 - i * 0.09) / 0.6); return card(n, x + 46, 168 + i * 276 + (1 - q) * 80, ["32 hours", "24 hours", "36 hours"][i]); }).join("");
+    }
+    return o;
+  }
+  </script>
+  <scene duration="{{seconds | 3}}s"><svg viewBox="0 0 1920 1080" style="position: absolute; left: 0px; top: 0px; width: 2560px; height: 1440px"><draw js="screen"/></svg></scene>
+</film>
