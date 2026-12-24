@@ -22,7 +22,7 @@ fn tools() -> Value {
     let tool = |name: &str, text: &str, props: Value, need: Value, safe: bool| json!({"name": name, "description": text, "inputSchema": {"type": "object", "properties": props, "required": need}, "annotations": {"readOnlyHint": safe, "openWorldHint": false}});
     json!([
         tool("guide", "How to write a PostyFrames film. Read it without part before the first film: that is enough for a good flat one. For a 3D scene also 3d. The other parts only when the film needs them.", json!({"part": {"type": "string", "enum": crate::guide::names(), "description": "2: scenes, <story>, camera, movement, drawings and formulas in full. work: every question you can ask about a film. 3d: the <world>. falls: things that fall, bounce, stack, push. causes: one thing sets off the next, and <expect> promises. marks: rings, arrows and labels on words and things. sound: voice, music, effects, captions. sounds: any sound said in words. data: many versions from a list, values from files, many languages. js: scripts, formulas that draw, JavaScript libraries. machines: rendering on several computers. Leave out for the beginning"}}), json!([]), true),
-        tool("start", "Write a first film for each film of a written brief, beside the brief: size, colours, every word large and timed, the objects it names. Use it first when there is a brief.", json!({"brief": {"type": "string", "description": "Path of the brief, a .md or .txt file, or of a saved web page, .html. Nothing is fetched"}, "number": {"type": "integer", "description": "Only this film of a brief with several, from 1"}, "out": {"type": "string", "description": "Path of the .html to write, for one film"}}), json!(["brief"]), false),
+        tool("start", "Write a first film for each film of a written brief, beside the brief: size, colours, every word large and timed, the objects it names. Use it first when there is a brief. Also makes a film of a website from its address.", json!({"brief": {"type": "string", "description": "Path of the brief, a .md or .txt file, or of a saved web page, .html. Or an address, https://example.com: the page, its styles, logo and pictures are fetched once into site/ beside the film, and out is needed. No script of it runs. Only pages that are yours or that you may use"}, "number": {"type": "integer", "description": "Only this film of a brief with several, from 1"}, "out": {"type": "string", "description": "Path of the .html to write, for one film"}, "music": {"type": "boolean", "description": "For an address: false leaves out the free piece of music"}}), json!(["brief"]), false),
         tool("palette", "Which of a brief's colours can carry words on which ground: contrast of every pair, in words.", json!({"colours": {"type": "array", "items": {"type": "string"}, "description": "Hex colours, like #ff6a13"}}), json!(["colours"]), true),
         tool("brand", "What a brand file holds: name, line, colours, font, feel and notes to remember. A film that names it starts on-brand.", json!({"file": {"type": "string", "description": "Path of the .brand file"}}), json!(["file"]), true),
         tool("schema", "The film format as short JSON: every tag, attribute and allowed word. Far shorter than the guide. For a film with a <world>, ask again with part 3d.", json!({"part": {"type": "string", "enum": ["3d", "mark"], "description": "3d: every tag and attribute inside a 3D <world>. mark: rings, arrows and labels on words and things. Leave out for the whole format"}}), json!([]), true),
@@ -33,7 +33,7 @@ fn tools() -> Value {
         tool("why", "Why check says what it says: for each finding the line of the film that causes it, and a change that was already tried and removes it with nothing new. Take it with apply. Use it instead of guessing.", json!({"film": film, "what": {"type": "string", "description": "Only this: a code like contrast, or an element like #note. Leave out for every finding"}, "at": {"type": "number", "description": "Only at this second"}, "size": size}), json!(["film"]), true),
         tool("try", "What changes would do, without writing them: which findings go, which come, what moves by how much, contrast before and after. The best comes first.", json!({"film": film, "changes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "One text per candidate: '#title font-size 180px', '#lid at 2.1s', '#note move 0 -40', '#a at 1s; #b at 2s' for two at once, '#a top 200px..500px' for a range"}, "keep": {"type": "string", "description": "What must stay as it is, like '#jar, #logo'"}, "size": size}), json!(["film", "changes"]), true),
         tool("apply", "Write a tried change into the film, exactly as tried: its number from the last why or try, or the change itself. back takes the last one back.", json!({"film": film, "change": {"type": "string", "description": "A number like 1, or a change like '#title font-size 180px'"}, "back": {"type": "boolean"}, "size": size}), json!(["film"]), false),
-        tool("facts", "The whole film in numbers, without a picture: for each moment that matters what is where, how large, how fast, contrast, what lies on what and what changed, then the values that would fix what is outside the usual range. Read this first. With at: everything on screen at one moment.", json!({"film": film, "at": {"type": "number", "description": "Seconds. Leave out for the whole film"}, "size": size}), json!(["film"]), true),
+        tool("facts", "The whole film in numbers, without a picture: for each moment that matters what is where, how large, how fast, contrast, what lies on what and what changed, then the values that would fix what is outside the usual range. Read this first. With at: everything on screen at one moment. For a screen recording (mp4, mov, webm) as film: when and where its picture changes, how long it stands still, and the words said then.", json!({"film": film, "at": {"type": "number", "description": "Seconds. Leave out for the whole film"}, "size": size}), json!(["film"]), true),
         tool("read", "Every line of words in a film: when it shows, for how long, how large, and whether that is long and large enough to be read on a phone.", json!({"film": film, "size": size}), json!(["film"]), true),
         tool("motion", "What moves, when, how far and how, in words, when nothing moves, and how much of the picture changes in a quarter second.", json!({"film": film, "size": size}), json!(["film"]), true),
         tool("brief", "Compare a film with its written brief: is every word on screen, in order and long enough, and does each thing the brief names move as it says.", json!({"brief": {"type": "string", "description": "Path of the brief, a .md or .txt file"}, "film": film, "number": {"type": "integer", "description": "Which film of a brief with several, from 1"}, "size": size}), json!(["brief", "film"]), true),
@@ -127,13 +127,18 @@ fn told(args: &[String], text: &str) -> String {
 
 fn start(brief: &str, a: &Value) -> Ask {
     let full = |p: &str| std::path::absolute(p).unwrap_or_else(|_| p.into());
-    let file = full(brief);
-    let place = file.parent().unwrap_or(Path::new("/")).to_path_buf();
+    let out = a["out"].as_str().filter(|o| !o.is_empty());
+    let web = crate::page::address(brief);
+    let file = web.map_or_else(|| full(brief), Into::into);
+    let place = if file.to_string_lossy().contains("://") { out.map(full) } else { Some(file.clone()) }.unwrap_or_default();
+    let place = place.parent().unwrap_or(Path::new("/")).to_path_buf();
     let mut v = vec!["start".to_string(), file.to_string_lossy().to_string()];
     if let Some(n) = a["number"].as_u64() {
         v.extend(["--film".into(), n.to_string()]);
     }
-    let out = a["out"].as_str().filter(|o| !o.is_empty());
+    if a["music"] == false {
+        v.push("--no-music".into());
+    }
     if let Some(o) = out {
         v.extend(["-o".into(), full(o).to_string_lossy().to_string()]);
     }
@@ -224,6 +229,7 @@ fn call(p: &Value) -> Result<Ask, String> {
     }
     let args = match name {
         "guide" => ["guide".to_string(), if s("part") == "all" { String::new() } else { s("part") }].into_iter().filter(|x| !x.is_empty()).collect(),
+        "start" if s("brief").contains("://") && s("out").is_empty() => return Err("give out too: the path of the film to write. The page is fetched into site/ beside it".into()),
         "start" => return Ok(start(&s("brief"), a)),
         "library" => {
             let kind = s("kind");

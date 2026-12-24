@@ -373,3 +373,45 @@ pub fn nearer(film: &Film) -> Vec<String> {
     }
     out
 }
+
+const MOST: usize = 8;
+
+pub fn twice(film: &Film) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for n in film.scenes.iter().flat_map(|s| &s.nodes) {
+        let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
+        for l in spots.world.get().as_ref().as_ref().map_or(vec![], |w| w.twice()) {
+            if !out.contains(&l) && out.len() < MOST {
+                out.push(l);
+            }
+        }
+    }
+    out
+}
+
+pub fn resting(film: &Film) -> (Vec<String>, Vec<String>) {
+    let (mut loose, mut inside) = (vec![], vec![]);
+    for s in &film.scenes {
+        for n in &s.nodes {
+            let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
+            let held = spots.world.get();
+            let Some(world) = held.as_ref() else { continue };
+            let (a, b) = world.resting(s.dur);
+            for l in a {
+                let gap = l.gap.map_or(", with nothing below it".to_string(), |(g, on)| format!(": {g:.2} above {on}, {g:.2} less in pos y sets it down"));
+                loose.push(format!("{:.1}–{:.1} s  {}{gap}", s.start + l.from, s.start + l.to, l.who));
+            }
+            for x in b {
+                inside.push(format!("{:.1}–{:.1} s  {} and {}: {:.0}% of {} is inside the other, \"{}\" more in its pos parts them", s.start + x.from, s.start + x.to, x.a, x.b, x.part * 100.0, x.a, x.way.map(|v| format!("{v:.2}").replace("-0.00", "0").replace("0.00", "0")).join(" ")));
+            }
+        }
+    }
+    for all in [&mut loose, &mut inside] {
+        let more = all.len().saturating_sub(MOST);
+        all.truncate(MOST);
+        if more > 0 {
+            all.push(format!("and {more} more"));
+        }
+    }
+    (loose, inside)
+}

@@ -38,7 +38,7 @@ struct Scene {
     rows: u32, span: u32, deep_at: u32, live_at: u32,
 }
 
-const LEAFY = 1u; const GROUND = 2u; const ENDLESS = 4u; const EMIT = 8u; const SOFT = 16u; const MIRROR = 32u; const FLAME = 64u; const SKIN = 128u; const SEA = 256u; const TINT = 512u; const SHINE = 1024u; const SNOW = 2048u; const POOL = 4096u; const BLOCK = 8192u; const BEVEL = 16384u; const NIGHT = 32768u;
+const LEAFY = 1u; const GROUND = 2u; const ENDLESS = 4u; const EMIT = 8u; const SOFT = 16u; const MIRROR = 32u; const FLAME = 64u; const SKIN = 128u; const SEA = 256u; const TINT = 512u; const SHINE = 1024u; const SNOW = 2048u; const POOL = 4096u; const BLOCK = 8192u; const BEVEL = 16384u; const NIGHT = 32768u; const LIQUID = 65536u;
 const BLEND = 1u; const GLOW = 2u; const CUT = 4u; const TEX = 8u; const HOLES = 16u; const SMALL = 32u; const WORN = 64u;
 const BACK = 1u; const ZENITH = 2u;
 const FLOOR = 1u; const NOOK = 2u; const SHADE = 4u; const HAZE = 8u; const SPOT = 16u; const SIDES = 32u; const GLOWING = 64u; const BEAMS = 128u; const LENSES = 256u; const SHADOWS = 512u; const NOOK_FLOOR = 1024u; const CLEAR = 2048u; const SOIL = 4096u; const DEEP = 8192u;
@@ -886,6 +886,32 @@ fn seam(id: u32, k: vec3f, bevel: bool) -> f32 {
 
 struct Shaded { col: vec3f, gloss: vec3f, facing: f32 }
 
+fn aired(bits: u32, wp: vec3f, lit: vec3f, shiny: vec3f, facing: f32) -> Shaded {
+    let air = 0u;
+    let eye = s.eye;
+    let look = s.look;
+    let sky = s.airs[air].sky;
+    var col = lit;
+    var gloss = shiny;
+    if (has(bits, GROUND) && has(bits, ENDLESS) && (!has(s.flags, HAZE) || !has(s.airs[air].has, ZENITH)) && has(s.airs[air].has, BACK)) {
+        let span = max(length(eye - look), 0.5);
+        let c = ease(0.7, 2.6, length(wp.xz - look.xz) / span);
+        let to = back_dir(wp - eye);
+        if (to.w > 0.0) { col += (to.xyz - col) * c; }
+        gloss *= 1.0 - c;
+    }
+    if (has(s.flags, HAZE)) {
+        let d = wp - eye;
+        let c = 1.0 - exp(-dot(d, d) / (s.haze * s.haze));
+        let fog = back_dir(d);
+        var tone = sky;
+        if (fog.w > 0.0) { tone = fog.xyz; }
+        col += (tone - col) * c;
+        gloss *= 1.0 - c;
+    }
+    return Shaded(col, gloss, facing);
+}
+
 fn shade(id: u32, k: vec3f) -> Shaded {
     let who = tris[id].who;
     let bits = things[who].flags;
@@ -966,6 +992,17 @@ fn shade(id: u32, k: vec3f) -> Shaded {
         foam = c.w;
         n = unit(n - vec3f(g.x, 0.0, g.y) * (1.0 - 0.5 * foam));
     }
+    let facing = max(dot(n, view), 0.0);
+    if (has(m.flags, GLOW)) {
+        var col = base * 1.15;
+        if (has(bits, FLAME)) {
+            let y = 1.0 - uv.y;
+            let core = facing * facing * ease(0.95, 0.15, y);
+            let blue = ease(0.2, 0.0, y);
+            col = (col + (vec3f(1.5, 1.1, 0.55) - col) * core) * (1.0 - blue * 0.6) + vec3f(0.02, 0.06, 0.25) * blue;
+        }
+        return aired(bits, wp, col, vec3f(0.0), facing);
+    }
     var shine = (1.0 - m.rough) * 0.9;
     if (has(bits, SHINE)) { shine = things[who].shine; }
     let metal = m.metal;
@@ -1007,7 +1044,6 @@ fn shade(id: u32, k: vec3f) -> Shaded {
     let gleam = 8.0 + 120.0 * shine;
     var spec = 0.0;
     if (lit * shine > 0.0) { spec = power(max(dot(n, unit(sun + view)), 0.0), gleam) * shine * 0.6 * lit; }
-    let facing = max(dot(n, view), 0.0);
     let away = 1.0 - facing;
     let rim = away * away * away * 0.12;
     var pool = 1.0;
@@ -1039,7 +1075,9 @@ fn shade(id: u32, k: vec3f) -> Shaded {
         let plain = base * (amb * 0.42 + diff * 0.95 * sl);
         let tone = base + (1.0 - base) * (edge5 * 0.7);
         let shiny = tone * (env * 1.1 * (0.35 + 0.65 * pool) + diff * 0.1);
-        col = plain + (shiny - plain) * metal + env * coat + rim * amb;
+        var own = vec3f(1.0);
+        if (has(bits, LIQUID)) { own += ((0.1 + 0.9 * base / max(max(base.x, max(base.y, base.z)), 1e-4)) * 0.7 - 1.0) * ease(0.9, 0.99, smooth_n.y); }
+        col = plain + (shiny - plain) * metal + (env * coat + rim * amb) * own;
     } else {
         col = base * (amb * 0.42 + diff * 0.95 * sl) + rim * amb;
     }
@@ -1089,35 +1127,8 @@ fn shade(id: u32, k: vec3f) -> Shaded {
         let env = studio(bounce, 0.97);
         gloss += (max(env - 0.95, vec3f(0.0)) * 1.6 + env * 0.09) * (0.35 + 0.65 * (0.05 + 0.95 * sq(sq(away))));
     }
-    if (has(m.flags, GLOW)) {
-        col = base * 1.15;
-        gloss = vec3f(0.0);
-        if (has(bits, FLAME)) {
-            let y = 1.0 - uv.y;
-            let core = facing * facing * ease(0.95, 0.15, y);
-            let blue = ease(0.2, 0.0, y);
-            col = (col + (vec3f(1.5, 1.1, 0.55) - col) * core) * (1.0 - blue * 0.6) + vec3f(0.02, 0.06, 0.25) * blue;
-        }
-    } else if (!has(bits, EMIT)) {
-        col = rich(col);
-    }
-    if (has(bits, GROUND) && has(bits, ENDLESS) && (!has(s.flags, HAZE) || !has(s.airs[air].has, ZENITH)) && has(s.airs[air].has, BACK)) {
-        let span = max(length(eye - look), 0.5);
-        let c = ease(0.7, 2.6, length(wp.xz - look.xz) / span);
-        let to = back_dir(wp - eye);
-        if (to.w > 0.0) { col += (to.xyz - col) * c; }
-        gloss *= 1.0 - c;
-    }
-    if (has(s.flags, HAZE)) {
-        let d = wp - eye;
-        let c = 1.0 - exp(-dot(d, d) / (s.haze * s.haze));
-        let fog = back_dir(d);
-        var tone = sky;
-        if (fog.w > 0.0) { tone = fog.xyz; }
-        col += (tone - col) * c;
-        gloss *= 1.0 - c;
-    }
-    return Shaded(col, gloss, facing);
+    if (!has(bits, EMIT)) { col = rich(col); }
+    return aired(bits, wp, col, gloss, facing);
 }
 
 fn alpha_at(id: u32, k: vec3f) -> f32 {
@@ -1176,36 +1187,68 @@ struct Corner { @builtin(position) at: vec4f, @location(0) @interpolate(flat, fi
 fn spot(a: u32) -> vec2u { return vec2u(a % s.ss, a / s.ss); }
 fn rows() -> u32 { return s.rows; }
 
+var<private> ids: array<u32, 16>;
+
+fn look_up(at: vec2u) {
+    for (var a = 0u; a < s.ss * s.ss; a++) { ids[a] = textureLoad(vis, at * s.ss + spot(a), 0).x; }
+}
+
+fn taken(a: u32) -> u32 {
+    var them = 0u;
+    for (var b = a; b < s.ss * s.ss; b++) { if (ids[b] == ids[a]) { them |= 1u << b; } }
+    return them;
+}
+
+fn coat(a: u32, at: vec2u) {
+    let many = s.ss * s.ss;
+    let id = ids[a];
+    let them = taken(a);
+    let corner_at = vec2f(at * s.ss) + vec2f(0.5, 0.5 + f32(s.first * s.ss));
+    var sum = vec2f(0.0);
+    var n = 0.0;
+    for (var b = a; b < many; b++) {
+        if (((them >> b) & 1u) != 0u) {
+            sum += corner_at + vec2f(spot(b));
+            n += 1.0;
+        }
+    }
+    let v = shade(id, share(id, sum / n));
+    let c = vec4f(v.col + v.gloss, 1.0);
+    for (var b = a; b < many; b++) {
+        if (((them >> b) & 1u) != 0u) { textureStore(px_to, at * s.ss + spot(b), c); }
+    }
+}
+
 @compute @workgroup_size(8, 4) fn paint(@builtin(global_invocation_id) here: vec3u) {
     let at = here.xy;
     if (at.x >= s.w || at.y >= rows()) { return; }
-    let many = s.ss * s.ss;
-    var ids: array<u32, 16>;
     var done = 0u;
-    for (var a = 0u; a < many; a++) { ids[a] = textureLoad(vis, at * s.ss + spot(a), 0).x; }
-    let corner_at = vec2f(at * s.ss) + vec2f(0.5, 0.5 + f32(s.first * s.ss));
-    for (var a = 0u; a < many; a++) {
+    var first = NONE;
+    look_up(at);
+    for (var a = 0u; a < s.ss * s.ss; a++) {
         if (((done >> a) & 1u) != 0u) { continue; }
-        let id = ids[a];
-        if (id == NONE) {
+        if (ids[a] == NONE) {
             textureStore(px_to, at * s.ss + spot(a), vec4f(0.0));
             continue;
         }
-        var sum = vec2f(0.0);
-        var n = 0.0;
-        for (var b = a; b < many; b++) {
-            if (ids[b] == id) {
-                done |= 1u << b;
-                sum += corner_at + vec2f(spot(b));
-                n += 1.0;
-            }
+        done |= taken(a);
+        if (first == NONE) {
+            first = a;
+            continue;
         }
-        let v = shade(id, share(id, sum / n));
-        let c = vec4f(v.col + v.gloss, 1.0);
-        for (var b = a; b < many; b++) {
-            if (ids[b] == id) { textureStore(px_to, at * s.ss + spot(b), c); }
-        }
+        let k = atomicAdd(&lists[1], 1u);
+        if (k % 32u == 0u) { atomicAdd(&lists[0], 1u); }
+        atomicStore(&lists[2u + k], at.x | (at.y << 14u) | (a << 28u));
     }
+    if (first != NONE) { coat(first, at); }
+}
+
+@compute @workgroup_size(32) fn rest(@builtin(global_invocation_id) here: vec3u) {
+    if (here.x >= atomicLoad(&lists[1])) { return; }
+    let one = atomicLoad(&lists[2u + here.x]);
+    let at = vec2u(one & 16383u, (one >> 14u) & 16383u);
+    look_up(at);
+    coat(one >> 28u, at);
 }
 
 fn behind(x: u32, y: u32) -> vec3f {

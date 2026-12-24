@@ -544,7 +544,7 @@ fn ground(film: &Film, k: usize, shot: &Shot, s: &Spot) -> (Option<Color>, bool)
         }
         match n.style.fills.first() {
             Some(Fill::Solid(c)) if c.components[3] > 0.7 && !n.style.clip_text => out = (Some(*c), false),
-            Some(Fill::Linear(_, s) | Fill::Radial(_, _, _, s)) if !n.style.clip_text && s.first().is_some_and(|x| x.1.components[3] > 0.7) => out = (s.first().map(|x| x.1), false),
+            Some(Fill::Linear(_, s) | Fill::Radial(_, _, _, s) | Fill::Conic(_, _, _, s)) if !n.style.clip_text && s.first().is_some_and(|x| x.1.components[3] > 0.7) => out = (s.first().map(|x| x.1), false),
             _ => {}
         }
         let _ = i;

@@ -70,9 +70,9 @@ note: Stands on its foot, bends in the wind and comes back.
 hinge it at=@at axis=@axis damp=@damp
 motor turn to={@wind*(1.5+sin(t*1.7)+0.6*sin(t*3.1+1))} soft=@soft force=50
 = foot | paw hoof shoe
-values: on= side=1 beat= lift=
-note: Steps under what moves, on=#body, and never slides while it is down. The other foot has side=-1. beat is steps a second, lift how high; left out, they fit the speed and the legs. The body must move by a formula of t.
-step it @on side=@side beat=@beat lift=@lift
+values: on= side=1 beat= lift= weight= jump=
+note: Steps under what moves, on=#body, and never slides while it is down. The other foot has side=-1. beat is steps a second, lift how high; left out, they fit the speed and the legs. The body must move by a formula of t. weight=1: the body goes over the foot it stands on. jump=5.7 0.4: both feet leave the ground at 5.7 s, 0.4 high; the knees bend before and after.
+step it @on side=@side beat=@beat lift=@lift weight=@weight jump=@jump
 = thigh | upper-leg
 values: on=
 note: The upper half of a leg. It hangs by its top from on=#body.
@@ -82,6 +82,14 @@ values: on= foot= back=1
 note: The lower half of a leg. It hangs by its top from on=#thigh and ends on foot=#foot. back=-1 bends the knee the other way, like the hind leg of a bird.
 hinge it @on at=0 0.5 0 axis=walk min={0.5-75*(1-@back)} max={75*(1+@back)-0.5}
 pin it @foot at=0 -0.5 0
+= upper-arm |
+values: on= foot= size=1
+note: Swings with the walk, against the leg on its side. It finds the body and the foot by itself; on=#body foot=#footL when they are not clear. size 1 is like a person, 2 a cartoon.
+swing it @on foot=@foot size=@size
+= forearm | lower-arm
+values: on= foot= size=1
+note: The lower half of an arm. The elbow bends with the walk, a little late. It finds the upper arm by itself.
+swing it @on foot=@foot size=@size elbow=1
 = walker | walk robot figure toy
 values: body= side=1 beat=1 swing=26 at=0 0.5 0 force=30
 note: One leg: give each leg moves="walker body=#body side=1" and the other side=-1. beat is steps a second.
