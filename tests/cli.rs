@@ -444,6 +444,12 @@ fn icons_are_built_in() {
     assert!(facts.contains("200×200"), "{facts}");
     assert!(film(r#"<icon name="heart-thing"/>"#).1.contains("Close ones: heart"));
     assert!(run(&["icons", "mic", "clock"]).1.contains("mic-off"));
+    let (miss_code, miss_out) = run(&["icons", "warenkorb"]);
+    assert_eq!(miss_code, 2, "{miss_out}");
+    assert!(miss_out.contains("no icon matches \"warenkorb\""), "{miss_out}");
+    let (mix_code, mix_out) = run(&["icons", "mic", "warenkorb"]);
+    assert_eq!(mix_code, 0, "{mix_out}");
+    assert!(mix_out.contains("mic-off") && mix_out.contains("no icon matches \"warenkorb\""), "{mix_out}");
     let _ = std::fs::remove_dir_all(d);
 }
 
