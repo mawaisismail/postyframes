@@ -16,7 +16,7 @@ function before(t) {
   let s = rect(0, TOP, 1080, FLOOR - TOP, wall);
   s += shape(`M0 ${TOP}H1080V560Q1010 640 960 580Q900 540 860 610Q800 700 720 590Q600 520 520 600Q440 680 400 570Q300 530 210 610Q120 690 80 600Q30 560 0 640Z`, tone(wall, ink, 0.1));
   for (const [x, y, k] of [[470, 1010, 1], [900, 1130, 0.8]]) {
-    s += `<g transform="translate(${x} ${y}) scale(${k})">${shape("M-90 -70L-20 -92L60 -64L104 -10L76 66L6 88L-70 60L-108 0Z", tone(look.new_wall, ink, 0.42))}${line("M-86 -26H88M-104 20H96M-60 62H70M-30 -88V-26M50 -64V-26M-60 -26V20M20 -26V20M-20 20V62M56 20V62", wall, 7)}</g>`;
+    s += `<g transform="translate(${x} ${y}) scale(${k})">${shape("M-90 -70L-20 -92L60 -64L104 -10L76 66L6 88L-70 60L-108 0Z", look.old_brick)}${line("M-86 -26H88M-104 20H96M-60 62H70M-30 -88V-26M50 -64V-26M-60 -26V20M20 -26V20M-20 20V62M56 20V62", wall, 7)}</g>`;
   }
   s += line("M640 760L600 830L626 880L590 960M120 1190L170 1130L160 1070", dark, 7);
   windows.forEach((x, i) => {
@@ -30,8 +30,8 @@ function before(t) {
   s += `<ellipse cx="540" cy="1762" rx="430" ry="30" fill="${street}"/><g transform="translate(0 ${f(1.2 * Math.sin(t * 9))})">`
     + shape("M150 1600Q150 1520 226 1508L300 1500L372 1386Q386 1364 416 1364H690Q722 1364 740 1386L818 1500L894 1514Q936 1524 936 1580V1700H150Z", car)
     + shape("M334 1500L396 1404Q402 1394 416 1394H540V1500ZM566 1394H684Q700 1394 708 1404L776 1500H566Z", tone(ink, wall, 0.3)) + shape("M430 1394H480L420 1500H370Z", tone(ink, wall, 0.55))
-    + line("M552 1394V1690M334 1512H820", shade, 8) + rect(590, 1540, 60, 14, shade, 7) + rect(150, 1626, 786, 26, shade) + shape("M150 1700V1652H220L250 1700ZM820 1652H936V1700H800Z", tone(car, look.new_wall, 0.45))
-    + rect(888, 1540, 48, 40, pale, 8) + rect(150, 1548, 34, 46, tone(look.new_wall, ink, 0.3), 6) + shape("M640 1420L706 1412L712 1462L646 1470Z", "#ffffff") + rect(654, 1428, 40, 8, look.new_wall) + `</g>`;
+    + line("M552 1394V1690M334 1512H820", shade, 8) + rect(590, 1540, 60, 14, shade, 7) + rect(150, 1626, 786, 26, shade) + shape("M150 1700V1652H220L250 1700ZM820 1652H936V1700H800Z", tone(car, look.old_brick, 0.45))
+    + rect(888, 1540, 48, 40, pale, 8) + rect(150, 1548, 34, 46, look.old_brick, 6) + shape("M640 1420L706 1412L712 1462L646 1470Z", "#ffffff") + rect(654, 1428, 40, 8, look.old_brick) + `</g>`;
   s += [[320, 1700, 72], [772, 1716, 60]].map(([x, y, r]) => `<ellipse cx="${x}" cy="${y}" rx="72" ry="${r}" fill="${ink}"/>` + ball(x, y - 4, 32, pale) + ball(x, y - 4, 12, shade)).join("");
   s += shape("M30 1800Q20 1690 88 1662L76 1636H128L116 1662Q186 1690 176 1800Z", tone(ink, look.old_ground, 0.3)) + shape("M62 1780Q58 1710 92 1690", tone(ink, look.old_ground, 0.5));
   let rain = "";

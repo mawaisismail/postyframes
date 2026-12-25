@@ -12,7 +12,7 @@
     "close, name": "the last line (to 50 letters) and who did it (to 40 letters)",
     "from, to, unit": "what the line counts: 0 to 9 and \"day\". Also weeks, hours or euros; best to 3 digits, unit to 4 letters",
     "paper, old_paper, words, line": "ground of the words after and before, the words, the line. words must be readable on both grounds",
-    "old_wall, old_ground, old_car, new_wall, new_ground, leaf, wood, pot, bloom, bloom2, sun": "colours of the drawn street, as #rrggbb"
+    "old_wall, old_brick, old_ground, old_car, new_wall, new_ground, leaf, wood, pot, bloom, bloom2, sun": "colours of the drawn street, as #rrggbb"
   },
   "credits": [
     "Drawing: made in code for this template",
