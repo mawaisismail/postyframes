@@ -59,6 +59,13 @@ pub struct Move {
     pub frames: Arc<Frames>,
 }
 
+pub const WITHIN: usize = usize::MAX;
+
+fn tints(moves: &[Move], from: usize) -> Vec<(usize, Move)> {
+    let only = |m: &Move| (from, Move { anim: m.anim.clone(), frames: Arc::new(Frames(m.frames.0.iter().map(|f| Frame { at: f.at, color: f.color, ..Default::default() }).collect())) });
+    moves.iter().filter(|m| m.frames.0.iter().any(|f| f.color.is_some())).map(only).collect()
+}
+
 #[derive(Clone)]
 pub struct Glyphs {
     pub fade: f32,
@@ -2328,6 +2335,7 @@ impl Loader<'_> {
             }
             self.timing(e, &mut style, &name);
             let moves = self.moves(&style, &name);
+            style.tints = tints(&moves, WITHIN);
             let own_life = life(e);
             let looks: Vec<(f64, Style)> = self.looks(e, up, &name).into_iter().map(|l| (l.0, l.1)).collect();
             let leans = |t: &[Tf]| t.iter().any(|t| matches!(t, Tf::Tilt(..)));
@@ -2919,6 +2927,7 @@ impl Loader<'_> {
                     }
                     self.timing(k, &mut style, &place);
                     let moves = self.moves(&style, &place);
+                    style.tints = tints(&moves, WITHIN);
                     if style.tf.iter().any(|t| matches!(t, Tf::Tilt(..))) {
                         self.fail("style", &place, "rotateX and rotateY work on a whole block, not on words inside a line");
                     }
@@ -3286,6 +3295,7 @@ impl Loader<'_> {
             return None;
         }
         let moves = self.moved(&style, &label, tag != "scene");
+        style.tints = tints(&moves, self.nodes.len());
         let card = up.is_some_and(|u| self.nodes[u].style.solid);
         if !card && !style.solid && steep(&style, &moves) > 80.0 {
             self.fail("style", &label, "rotateX and rotateY go up to 80deg on a box of its own. For a card that turns over write transform-style: preserve-3d on the card, backface-visibility: hidden on its two faces, and rotateY(180deg) on the back");

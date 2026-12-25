@@ -66,6 +66,7 @@ pub struct Fact {
     pub solid: bool,
     pub scale: f64,
     pub color: Tint,
+    pub lent: bool,
     pub flat: Option<(usize, Vec<Rect>)>,
     pub shown: Rect,
     pub drawn: Vec<Rect>,
@@ -369,6 +370,12 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
     let mut cut = s.cut.clone();
     let mut own = true;
     let mut lead = s.own.map(|x| x.map(|x| matrix(&[x], size)));
+    let hue = |mv: &Move, base: Tint| {
+        let p = phase(&mv.anim, t)?;
+        around(&mv.frames, p, |f| f.color, base).map(|(x, y, k)| x.lerp_rect(y, eased(&mv.anim, t, p, k).clamp(0.0, 1.0) as f32))
+    };
+    out.color = s.hues.iter().fold(s.color, |c, (_, mv)| hue(mv, c).unwrap_or(c));
+    let base = out.color;
     for mv in moves {
         let a = &mv.anim;
         let Some(p) = phase(a, t) else { continue };
@@ -391,8 +398,8 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
                 *l = Some(between(&[x], &[y], eased(k), size));
             }
         }
-        if let Some((x, y, k)) = around(&mv.frames, p, |f| f.color, s.color) {
-            out.color = x.lerp_rect(y, eased(k).clamp(0.0, 1.0) as f32);
+        if let Some(c) = hue(mv, base) {
+            out.color = c;
         }
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.ground, ground(s).unwrap_or(AlphaColor::TRANSPARENT)) {
             out.ground = Some(x.lerp_rect(y, eased(k).clamp(0.0, 1.0) as f32));
@@ -892,7 +899,7 @@ impl Walk<'_> {
         };
         let whole = self.cuts == 0 && tilt.is_none() && now.cut.is_none() && s.mask.is_empty() && !now.held && o * seen > 0.98;
         let solid = s.fills.iter().any(|f| matches!(f, Fill::Solid(c) if c.components[3] > 0.9) || matches!(f, Fill::Linear(_, s) if s.iter().all(|x| x.1.components[3] > 0.9)) || matches!(f, Fill::Sheet(x) if x.solid()));
-        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(own), |h| h.intersect(m.transform_rect_bbox(own))), ink: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], props: vec![], words: vec![], letters: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, ops: (from, from, from), base: vec![], solid: solid && !s.clip_text || matches!(&n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.spots.is_none()), scale });
+        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(own), |h| h.intersect(m.transform_rect_bbox(own))), ink: vec![], opacity: o * seen, look: 0, order, color: now.color, lent: !s.hues.is_empty(), flat: None, shown: Rect::ZERO, drawn: vec![], props: vec![], words: vec![], letters: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, ops: (from, from, from), base: vec![], solid: solid && !s.clip_text || matches!(&n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.spots.is_none()), scale });
         if let Kind::Text(x) = &n.kind {
             self.shot.facts[order].letters = vec![sides(m, x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max))];
         }
@@ -1172,6 +1179,7 @@ impl Walk<'_> {
                     }
                 }
                 let (mut ink, mut base): (Vec<Rect>, Vec<f64>) = (vec![], vec![]);
+                let mut inks: Vec<(usize, Tint, f64)> = vec![];
                 for (key, zone) in parts {
                     let root = &x.spans[0];
                     let span = &x.spans[key.0];
@@ -1186,7 +1194,9 @@ impl Walk<'_> {
                         let mut neutral = root.style.clone();
                         (neutral.opacity, neutral.tf, neutral.own, neutral.blur, neutral.cut) = (1.0, vec![], [None; 3], 0.0, None);
                         steps.push((pose(&neutral, &root.moves, t, zone), root.style.size));
-                        tint[0] = steps[0].0.color;
+                        if s.hues.is_empty() || !root.style.tints.is_empty() {
+                            tint[0] = steps[0].0.color;
+                        }
                     }
                     if key.0 > 0 {
                         steps.push((pose(crate::formula::step(&span.looks, self.t).unwrap_or(&span.style), &span.moves, self.t, zone), span.style.size));
@@ -1304,6 +1314,8 @@ impl Walk<'_> {
                             let r = held.map_or(r, |h| r.intersect(h));
                             if r.width() > 1.0 && r.height() > 1.0 {
                                 ink.push(r);
+                                let plain = key.0 > 0 && !hollow && !span.style.clip_text;
+                                inks.push((if plain { key.0 } else { 0 }, tint[1], r.area()));
                                 base.push((m2 * Point::new(g.glyphs[0].x as f64, g.glyphs[0].y as f64)).y);
                             }
                         }
@@ -1321,6 +1333,11 @@ impl Walk<'_> {
                         let bar = Rect::new(left, g.rect.y0 - size * 0.12, left + size * 0.075, g.rect.y1 - size * 0.02);
                         self.shot.ops.push(Op::Draw(Shape2::Path(RoundedRect::from_rect(bar, size * 0.035).to_path(0.1)), Paint::Solid(now.color), m, a));
                     }
+                }
+                if inks.iter().all(|k| k.0 > 0) && let Some(k) = inks.iter().max_by(|a, b| a.2.total_cmp(&b.2)) {
+                    let f = &mut self.shot.facts[order];
+                    f.lent |= k.1 != f.color;
+                    f.color = k.1;
                 }
                 self.shot.facts[order].ink = ink;
                 self.shot.facts[order].base = base;

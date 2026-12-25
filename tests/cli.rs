@@ -15858,3 +15858,90 @@ fn the_first_draft_of_a_web_page_never_fails_check() {
     page("plain", "en", "Lumen", "<h1>We fix it</h1><section><p>We do it for you and you do it with us as it is.</p></section>");
     let _ = std::fs::remove_dir_all(d);
 }
+
+const TURNS: &str = "<film width=\"600\" height=\"200\" fps=\"10\"><style>film { background: #ffffff; color: #111111; font-size: 80px; font-weight: 800 } @keyframes on { from { background-color: #ffffff; color: #111111 } to { background-color: #0b5a3f; color: #ffffff } } @keyframes warm { from { color: #111111 } to { color: #ffd000 } } #row { position: absolute; left: 0px; top: 0px; width: 600px; height: 200px; padding: 40px; animation: on 0.4s 0.5s both }</style><scene duration=\"3s\" style=\"padding: 0px\">BODY</scene></film>";
+
+#[test]
+fn what_stands_inside_follows_an_animated_color() {
+    let d = temp("color-inside");
+    let has = |body: &str, at: &str, want: [u8; 3]| {
+        let (f, o) = (d.join("f.html"), d.join("o.png"));
+        std::fs::write(&f, TURNS.replace("BODY", body)).unwrap();
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "--big", "-o", o.to_str().unwrap()]);
+        assert_eq!(code, 0, "{body}: {text}");
+        image::open(&o).unwrap().to_rgb8().pixels().filter(|p| (0..3).all(|k| p.0[k].abs_diff(want[k]) < 6)).count() > 150
+    };
+    let (white, dark, yellow, orange) = ([255, 255, 255], [17, 17, 17], [255, 208, 0], [255, 136, 0]);
+    for body in [
+        "<div id=\"row\"><span>Salad</span></div>",
+        "<div id=\"row\"><p>Salad</p></div>",
+        "<div id=\"row\" style=\"display: flex\">Salad</div>",
+        "<div id=\"row\"><div><p><b>Salad</b></p></div></div>",
+        "<div id=\"row\"><p split=\"words\">Salad</p></div>",
+        "<div id=\"row\"><svg viewBox=\"0 0 100 100\" style=\"width: 100px\"><g><rect width=\"100\" height=\"100\" fill=\"currentColor\"/></g></svg></div>",
+    ] {
+        assert!(has(body, "0.3", dark), "{body} before");
+        assert!(has(body, "1.5", white) && !has(body, "1.5", dark), "{body} after");
+    }
+    let own = "<div id=\"row\"><p style=\"color: #ff8800\">Sal <b>ad</b></p></div>";
+    assert!(has(own, "1.5", orange) && !has(own, "1.5", white));
+    let two = "<div id=\"row\"><p style=\"animation: warm 0.4s 0.5s both\"><b>Salad</b></p></div>";
+    assert!(has(two, "1.5", yellow) && !has(two, "1.5", white) && !has(two, "1.5", dark));
+}
+
+#[test]
+fn contrast_is_measured_with_the_color_that_is_drawn() {
+    let d = temp("color-read");
+    let said = |body: &str| {
+        let f = d.join("f.html");
+        std::fs::write(&f, TURNS.replace("BODY", body)).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    for tag in ["span", "p"] {
+        let text = said(&format!("<div id=\"row\"><{tag}>Salad</{tag}></div>"));
+        assert!(!text.contains("contrast"), "{tag}: {text}");
+        let text = said(&format!("<div id=\"row\"><{tag} style=\"color: #111111\">Salad</{tag}></div>"));
+        assert!(text.contains(" contrast ") && text.contains("hard to read"), "{tag}: {text}");
+    }
+    let text = said("<div style=\"color: #111111\"><span style=\"color: #f4f4f4\">Salad</span></div>");
+    assert!(text.contains("warning contrast") && !text.contains("error   contrast"), "{text}");
+    let text = said("<div style=\"color: #111111\"><span style=\"color: #ffffff; background: #111111\">Salad</span></div>");
+    assert!(!text.contains("contrast"), "{text}");
+    let text = said("<div style=\"color: #111111\"><span style=\"color: transparent; background: linear-gradient(#1f6b4f, #0b5a3f); background-clip: text\">Salad</span></div>");
+    assert!(!text.contains("contrast"), "{text}");
+}
+
+#[test]
+fn a_color_that_comes_from_outside_makes_contrast_a_warning() {
+    let d = temp("color-lent");
+    let f = d.join("f.html");
+    for inside in ["<p>Salad</p>", "<svg viewBox=\"0 0 500 120\" style=\"width: 500px\"><text x=\"10\" y=\"90\" font-size=\"90\" fill=\"currentColor\">Salad</text></svg>", "<svg viewBox=\"0 0 500 120\" style=\"width: 500px\"><g opacity=\"0.99\"><text x=\"10\" y=\"90\" font-size=\"90\" fill=\"currentColor\">Salad</text></g></svg>"] {
+        std::fs::write(&f, format!("<film width=\"600\" height=\"300\" fps=\"10\"><style>film {{ background: #ffffff; color: #111111; font-size: 90px }} @keyframes pale {{ from {{ color: #f0f0f0 }} to {{ color: #f4f4f4 }} }} #row {{ animation: pale 0.1s both }}</style><scene duration=\"3s\"><div id=\"row\">{inside}</div></scene></film>")).unwrap();
+        let text = run(&["check", f.to_str().unwrap()]).1;
+        assert!(text.contains("warning contrast") && !text.contains("error   contrast"), "{inside}: {text}");
+    }
+}
+
+#[test]
+fn a_color_inside_waits_for_the_box_that_arrives_in_a_story() {
+    let d = temp("color-story");
+    let seen = |body: &str, story: &str, at: &str| {
+        let (f, o) = (d.join("f.html"), d.join("o.png"));
+        std::fs::write(&f, format!("<film width=\"600\" height=\"600\" fps=\"10\"><style>film {{ background: #ffffff; color: #111111; font-size: 60px }} @keyframes on {{ from {{ color: #0000ff }} to {{ color: #ff0000 }} }} .on {{ animation: on 0.5s 1s linear both }}</style><scene duration=\"6s\">{body}<story>{story}</story></scene></film>")).unwrap();
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "--big", "-o", o.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let all = image::open(&o).unwrap().to_rgb8();
+        let many = |want: [u8; 3]| all.pixels().filter(|p| (0..3).all(|k| p.0[k].abs_diff(want[k]) < 12)).count() > 60;
+        (many([0, 0, 255]), many([255, 0, 0]), many([17, 17, 17]))
+    };
+    let (blue, red) = ((true, false, false), (false, true, false));
+    let drawing = "<svg viewBox=\"0 0 100 100\" style=\"width: 100px\"><g opacity=\"0.999\"><rect width=\"100\" height=\"100\" fill=\"currentColor\"/></g></svg>";
+    for inside in ["<span>Salad</span>", "<p>Salad</p>", drawing] {
+        let body = format!("<div id=\"late\" class=\"on\">{inside}</div>");
+        assert_eq!(seen(&body, "at 2s: add #late", "2.8"), blue, "{inside}");
+        assert_eq!(seen(&body, "at 2s: add #late", "5"), red, "{inside}");
+    }
+    let body = "<div id=\"box\" class=\"on\"><p>Salad</p><p id=\"late\">Bread</p></div>";
+    assert_eq!(seen(body, "at 2s: add #late", "2.9"), red);
+    assert_eq!(seen(body, "at 1s: add #box; at 1.2s: add #late", "1.9"), blue);
+}

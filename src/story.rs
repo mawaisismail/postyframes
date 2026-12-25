@@ -1201,8 +1201,10 @@ impl Loader<'_> {
             clock = next;
             last = last.max(stop);
         }
-        for (key, track) in tracks {
+        for (key, mut track) in tracks {
             let i = index[&key];
+            let hues = &self.nodes[i].style.hues;
+            std::iter::once(&mut track.first).chain(track.then.iter_mut().map(|s| &mut s.to)).filter(|s| !s.style.hues.is_empty()).for_each(|s| s.style.hues.clone_from(hues));
             let quiet = track.then.is_empty() && track.seen.is_empty() && track.start == 1.0;
             let n = &mut self.nodes[i];
             n.rect = track.first.rect;
@@ -1244,6 +1246,22 @@ impl Loader<'_> {
         Some(played)
     }
 
+    fn tinged(&mut self, mine: &HashSet<usize>, at: f64) {
+        for (i, n) in self.nodes.iter_mut().enumerate() {
+            let shift = |s: &mut Style| {
+                for (_, m) in s.hues.iter_mut().filter(|h| mine.contains(if h.0 == crate::film::WITHIN { &i } else { &h.0 })) {
+                    (m.anim.delay, m.anim.before) = (m.anim.delay + at, true);
+                }
+            };
+            shift(&mut n.style);
+            match &mut n.kind {
+                Kind::Text(x) => x.spans.iter_mut().flat_map(|s| std::iter::once(&mut s.style).chain(s.looks.iter_mut().map(|l| &mut l.1))).for_each(shift),
+                Kind::Drawing(d) => d.groups.iter_mut().flat_map(|g| std::iter::once(&mut g.style).chain(g.looks.iter_mut().map(|l| &mut l.1))).for_each(shift),
+                _ => {}
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn arrive(&mut self, key: Key, at: f64, pace: f64, index: &HashMap<Key, usize>, tracks: &mut HashMap<Key, Track>, fresh: &mut HashSet<Key>, now: &HashMap<Key, Snap>, enters: bool) {
         let Some(&top) = index.get(&key) else { return };
@@ -1252,6 +1270,7 @@ impl Loader<'_> {
             i == top || self.nodes[i].parents.contains(&top) && !self.nodes[i].parents.iter().chain([&i]).any(|p| *p != top && self.nodes[*p].parents.contains(&top) && self.nodes[*p].dom.is_some_and(|d| d.1 == 0 && self.gone.contains(&d.0)))
         }).collect();
         let again = !fresh.contains(&key);
+        self.tinged(&mine.iter().map(|k| index[k]).collect(), at);
         for k in &mine {
             let i = index[k];
             if let (Some(t), Some(s)) = (tracks.get_mut(k), now.get(k)) {

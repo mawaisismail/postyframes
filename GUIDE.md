@@ -222,7 +222,7 @@ Fix every error. Think about a warning. The check also reads the words inside an
 
 ## Movement
 
-`animation: name duration [easing] [delay]`. Animated: `opacity`, `transform`, `color`, `background-color`, `filter: blur()`, `clip-path`, `draw`.
+`animation: name duration [easing] [delay]`. Animated: `opacity`, `transform`, `color` (words and icons inside follow it, unless they have a colour of their own), `background-color`, `filter: blur()`, `clip-path`, `draw`.
 
 - `<film feel="calm">` sets how the whole film moves: one of `calm`, `premium`, `snappy`, `playful`, `urgent`. It chooses the easing for every movement that names none, and under `calm` and `premium` a `spring`, `bounce`, `elastic` or `overshoot` comes to rest without the wobble. Take it from the mood of the brief.
 - Built in: `fade`, `rise`, `drop`, `pop`, `from-left`, `from-right`, `grow` (scaleY), `stretch` (scaleX), `zoom` (slow), `reveal` (from behind a line), `focus`, `wipe`, `wipe-up`, `open` (a growing circle), `draw` (svg lines), `float`, `pulse`, `leave`, `slam` (lands large and hard), `shake`, `wobble` (rocks and settles), `swing`, `spin`, `drift` (wanders slowly), `type`. Easings: `soft`, `snap`, `spring`, `bounce`, `elastic`, `overshoot`, `anticipate` and the CSS ones, also `steps(4)` (jumps, like a clock hand).

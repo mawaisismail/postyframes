@@ -1,4 +1,5 @@
 use crate::{
+    film::Move,
     sheet::{Reach, Sheet},
     css::{BUILT_IN_NAMES, split_top},
     vector::{Ink, Pen},
@@ -135,6 +136,8 @@ pub enum Cut {
 #[derive(Clone, Debug)]
 pub struct Style {
     pub color: Color,
+    pub hues: Vec<(usize, Move)>,
+    pub tints: Vec<(usize, Move)>,
     pub fills: Vec<Fill>,
     pub clip_text: bool,
     pub radius: [Len; 4],
@@ -207,6 +210,8 @@ impl Style {
     pub fn root(w: f64) -> Style {
         Style {
             color: Color::from_rgb8(17, 20, 24),
+            hues: vec![],
+            tints: vec![],
             fills: vec![],
             clip_text: false,
             radius: [Len::Px(0.0); 4],
@@ -277,6 +282,8 @@ impl Style {
     }
     pub fn child(&self) -> Style {
         Style {
+            hues: self.hues.iter().chain(&self.tints).cloned().collect(),
+            tints: vec![],
             fills: vec![],
             clip_text: false,
             radius: [Len::Px(0.0); 4],
@@ -1196,10 +1203,12 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
             }
             .clamp(0.0, 1.0)
         }
-        "color" => s.color = color(v)?,
+        "color" | "-webkit-text-fill-color" => {
+            s.color = color(v)?;
+            s.hues.clear();
+        }
         "background" | "background-color" | "background-image" | "background-size" | "background-position" | "background-repeat" => crate::sheet::apply(s, name, v, u)?,
         "background-clip" | "-webkit-background-clip" => s.clip_text = v == "text",
-        "-webkit-text-fill-color" => s.color = color(v)?,
         "border-radius" => {
             let p = split_top(v, '/');
             if p.is_empty() || p.len() > 2 || v.trim().ends_with('/') || v.trim().starts_with('/') {
