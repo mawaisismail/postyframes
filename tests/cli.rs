@@ -9354,6 +9354,26 @@ fn a_folder_that_is_missing_is_made() {
 }
 
 #[test]
+fn a_picture_with_a_wrong_ending_is_refused() {
+    let d = temp("badend");
+    let f = d.join("f.html");
+    std::fs::write(&f, FILM).unwrap();
+    for (cmd, bad) in [("still", "x.svg"), ("still", "picture"), ("sheet", "x.gif"), ("look", "x.bmp")] {
+        let to = d.join(bad);
+        let (code, text) = run(&[cmd, f.to_str().unwrap(), "-o", to.to_str().unwrap()]);
+        assert!(
+            code == 2 && text.contains("must end in .png, .jpg, .jpeg or .webp") && !to.exists(),
+            "{cmd} {bad}: code={code} exists={} text={text}",
+            to.exists()
+        );
+    }
+    let ok = d.join("UPPER.PNG");
+    let (code, text) = run(&["still", f.to_str().unwrap(), "-o", ok.to_str().unwrap()]);
+    assert!(code == 0 && ok.is_file(), "UPPER.PNG: {text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_draft_lets_nothing_fall_through_its_words() {
     let d = temp("falls");
     let start = |more: &str| {

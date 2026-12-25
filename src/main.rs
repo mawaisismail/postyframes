@@ -960,6 +960,8 @@ fn look(a: &Args) -> Result<bool, String> {
     if a.files.is_empty() {
         return Err("which films? Give one or more .html files".into());
     }
+    let base = a.out.clone().unwrap_or("look.png".into());
+    film::picture(&base)?;
     let (mut strips, mut fine, mut broken) = (vec![], true, vec![]);
     for f in &a.files {
         let Some((film, good, list)) = check_one(f, false, a.size, true, false)? else {
@@ -1019,7 +1021,6 @@ fn look(a: &Args) -> Result<bool, String> {
         let last = pages.len() - 1;
         pages[last].push(s);
     }
-    let base = a.out.clone().unwrap_or("look.png".into());
     let many = pages.len();
     for (i, list) in pages.iter().enumerate() {
         let mut page = image::RgbaImage::from_pixel(list.iter().map(|s| s.width()).max().unwrap_or(1520), list.iter().map(|s| s.height() + gap).sum::<u32>(), image::Rgba([44, 46, 50, 255]));
@@ -2015,6 +2016,7 @@ fn run() -> Result<bool, String> {
         "still" => {
             let times = if a.at.is_empty() { vec![film.dur / 2.0] } else { a.at.clone() };
             let name = a.out.unwrap_or("still.png".into());
+            film::picture(&name)?;
             if a.on.is_some() || a.marks {
                 let list = if a.marks { check_one(file, false, a.size, false, true)?.map_or(vec![], |x| x.2) } else { vec![] };
                 let marks = if !a.marks { vec![] } else if a.at.is_empty() { see::marked(&film, &list, 4, |_| true) } else { a.at.iter().map(|t| see::marks_at(&film, &list, *t)).collect() };
@@ -2069,8 +2071,9 @@ fn run() -> Result<bool, String> {
             Ok(true)
         }
         "sheet" => {
-            let seen = see::facts(&film, 12, &a.at)?;
             let file = a.out.unwrap_or("sheet.png".into());
+            film::picture(&file)?;
+            let seen = see::facts(&film, 12, &a.at)?;
             film::free(&file)?;
             image::DynamicImage::ImageRgba8(see::sheet(&film, &seen, a.big, false)?).to_rgb8().save(&file).map_err(|e| format!("can't write {file}: {e}"))?;
             past::looked(&film, Path::new(a.files.first().map_or("", String::as_str)), &seen.times, a.at.is_empty());
