@@ -513,21 +513,35 @@ pub fn tidy(cache: &Path, used: &HashSet<PathBuf>, most: u64, calm: Duration) {
     let mut old: Vec<(Duration, u64, PathBuf)> = vec![];
     for p in list(cache) {
         let n = name(&p);
-        if half(&n) && age(&p) > calm && !held.makes(&n) {
+        if half(&n) && age(&p) > calm && !held.unsure && !held.makes(&n) {
             let _ = fs::remove_file(&p);
         } else if (piece(&n) || n.starts_with("sound-") && n.ends_with(".m4a")) && !used.contains(&p) && !held.has(&n) {
             old.push((age(&p), weight(&p), p));
         }
     }
-    for p in list(&cache.join("clips")).into_iter().filter(|p| p.is_dir() && name(p).len() == 16 && name(p).bytes().all(|c| c.is_ascii_hexdigit()) && !held.has(&name(p))) {
+    let clips = list(&cache.join("clips"));
+    if !held.unsure {
+        clips.iter().filter(|p| name(p).ends_with(".gone")).for_each(|p| drop(fs::remove_dir_all(p)));
+    }
+    for p in clips.into_iter().filter(|p| p.is_dir() && name(p).len() == 16 && name(p).bytes().all(|c| c.is_ascii_hexdigit()) && !held.has(&name(p))) {
         old.push((age(&p), weight(&p), p));
     }
     old.sort();
     let mut sum = 0;
     for (age, size, path) in old {
         sum += size;
-        if sum > most && age > calm {
-            let _ = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+        if sum <= most || age <= calm {
+            continue;
+        }
+        if held.unsure {
+            eprintln!("Nothing old was deleted in {}: it can't be seen here whether another render still uses it (a network drive?). The folder may grow. Delete it when nothing renders", cache.display());
+            return;
+        }
+        if path.is_dir() {
+            let gone = path.with_extension("gone");
+            let _ = fs::rename(&path, &gone).and_then(|_| fs::remove_dir_all(&gone));
+        } else {
+            let _ = fs::remove_file(&path);
         }
     }
 }
@@ -608,6 +622,10 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
 }
 
 pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, String> {
+    again(film, out, cache, set, 3)
+}
+
+fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Result<Done, String> {
     fs::create_dir_all(cache).map_err(|e| format!("can't use {}: {e}. The finished seconds are kept beside the film: copy the film's folder to a place you can write to and render there", cache.display()))?;
     let title = out.display().to_string();
     crate::beat::now(format!("finding what has to be drawn for {title}"));
@@ -878,7 +896,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     if able && !chip::able() {
         CANVAS.take();
         drop(hands);
-        return render(film, out, cache, set);
+        return again(film, out, cache, set, left);
     }
     if let Some(e) = failed.into_inner().ok().flatten() {
         return Err(e);
@@ -925,7 +943,11 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         }
         Ok(())
     };
+    let lost = |sound: Option<&PathBuf>| left > 0 && plan.iter().map(|p| &p.1).chain(sound).any(|p| !there(p));
     if own.is_some() {
+        if lost(None) {
+            return again(film, out, cache, set, left - 1);
+        }
         let target = mp4.as_deref().unwrap_or(&fresh);
         let mut file = std::io::BufWriter::new(fs::File::create(target).map_err(|e| failed(e.to_string()))?);
         crate::h264::mp4(plan.len(), &|i| fs::read(&plan[i].1).map_err(|e| e.to_string()), (film.w as u32, film.h as u32, film.fps), &mut file).map_err(&failed)?;
@@ -945,7 +967,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     fs::write(&list, names).map_err(|e| e.to_string())?;
     let sound = if gif || film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, film.loud, total as f64 / film.fps as f64, cache)?) };
     used.extend(sound.clone());
-    let (list_name, sound_name) = (list.to_string_lossy().to_string(), sound.map(|s| s.to_string_lossy().to_string()));
+    let (list_name, sound_name) = (list.to_string_lossy().to_string(), sound.as_ref().map(|s| s.to_string_lossy().to_string()));
     let mut join = vec!["-f", "concat", "-safe", "0", "-i", &list_name];
     if let Some(s) = &sound_name {
         join.extend(["-i", s, "-map", "0:v", "-map", "1:a"]);
@@ -969,6 +991,10 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         down -= peak - crate::sound::TOP + 0.3;
     }
     let _ = fs::remove_file(&list);
+    if lost(sound.as_ref()) {
+        let _ = fs::remove_file(target);
+        return again(film, out, cache, set, left - 1);
+    }
     if !ok {
         return Err(failed("is the disk full?".into()));
     }

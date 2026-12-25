@@ -6,10 +6,23 @@ use std::{
     time::Duration,
 };
 
-const DAY: Duration = Duration::from_secs(86_400);
+const WEEK: Duration = Duration::from_secs(7 * 86_400);
 
 fn open(p: &Path) -> Option<File> {
     File::options().create(true).truncate(false).write(true).open(p).ok()
+}
+
+#[cfg(unix)]
+fn machine() -> String {
+    let mut name = [0u8; 256];
+    let good = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len() - 1) } == 0;
+    let end = name.iter().position(|b| *b == 0).unwrap_or(0);
+    format!("{:016x}", crate::film::hash(if good { &name[..end] } else { b"" }))
+}
+
+#[cfg(not(unix))]
+fn machine() -> String {
+    format!("{:016x}", crate::film::hash(std::env::var("COMPUTERNAME").unwrap_or_default().as_bytes()))
 }
 
 pub struct Door(#[allow(dead_code)] Option<File>);
@@ -28,8 +41,8 @@ pub fn mark(cache: &Path, names: impl IntoIterator<Item = String>) -> Using {
     let _ = fs::create_dir_all(cache);
     let _door = door(cache);
     let list = cache.join(format!("using-{}-{}.txt", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+    let _ = fs::write(&list, [machine()].into_iter().chain(names).collect::<Vec<_>>().join("\n") + "\n");
     let held = open(&list.with_extension("lock")).inspect(|f| drop(f.try_lock()));
-    let _ = fs::write(&list, names.into_iter().collect::<Vec<_>>().join("\n"));
     Using { list, held }
 }
 
@@ -41,16 +54,27 @@ impl Drop for Using {
     }
 }
 
-fn lives(lock: &Path) -> bool {
+enum Mark {
+    Gone,
+    Lives,
+    Unsure,
+}
+
+fn state(lock: &Path, near: bool) -> Mark {
+    let old = || fs::metadata(lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > WEEK);
     match open(lock).map(|f| f.try_lock()) {
-        Some(Ok(())) => false,
-        Some(Err(TryLockError::WouldBlock)) => true,
-        _ => fs::metadata(lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_none_or(|a| a < DAY),
+        Some(Ok(())) if near => Mark::Gone,
+        Some(Err(TryLockError::WouldBlock)) => Mark::Lives,
+        Some(Ok(())) if !old() => Mark::Lives,
+        Some(Ok(())) => Mark::Gone,
+        _ if old() => Mark::Gone,
+        _ => Mark::Unsure,
     }
 }
 
 #[derive(Default)]
 pub struct Held {
+    pub unsure: bool,
     names: HashSet<String>,
     who: HashSet<String>,
 }
@@ -66,18 +90,22 @@ impl Held {
 }
 
 pub fn held(cache: &Path) -> Held {
-    let mut out = Held::default();
+    let (mut out, own) = (Held::default(), machine());
     for lock in fs::read_dir(cache).into_iter().flatten().flatten().map(|f| f.path()) {
         let name = lock.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
         let Some((who, _)) = name.strip_prefix("using-").and_then(|n| n.strip_suffix(".lock")).and_then(|n| n.split_once('-')) else { continue };
         let list = lock.with_extension("txt");
-        if lives(&lock) {
-            out.who.insert(who.to_string());
-            out.names.extend(fs::read_to_string(&list).unwrap_or_default().lines().map(str::to_string));
-        } else {
+        let text = fs::read_to_string(&list).ok().filter(|t| t.ends_with('\n'));
+        let near = text.as_ref().is_none_or(|t| t.lines().next() == Some(own.as_str()));
+        let state = state(&lock, near);
+        if let Mark::Gone = state {
             let _ = fs::remove_file(&list);
             let _ = fs::remove_file(&lock);
+            continue;
         }
+        out.unsure |= matches!(state, Mark::Unsure) || text.is_none();
+        out.who.insert(who.to_string());
+        out.names.extend(text.unwrap_or_default().lines().skip(1).map(str::to_string));
     }
     out
 }
@@ -90,7 +118,7 @@ mod tests {
     fn what_a_living_render_uses_is_known_and_a_dead_one_leaves_nothing() {
         let d = std::env::temp_dir().join(format!("postyframes-using-{}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
-        fs::write(d.join("using-1-0.txt"), "gone.mp4").unwrap();
+        fs::write(d.join("using-1-0.txt"), machine() + "\ngone.mp4\n").unwrap();
         fs::write(d.join("using-1-0.lock"), "").unwrap();
         let (a, b) = (mark(&d, ["a.mp4".to_string(), "both.mp4".to_string()]), mark(&d, ["both.mp4".to_string()]));
         let h = held(&d);
@@ -98,6 +126,16 @@ mod tests {
         let own = std::process::id();
         assert!(h.makes(&format!("0123456789abcdef.{own}-3.part.mp4")) && h.makes(&format!("list-{own}.txt")) && !h.makes("0123456789abcdef.1-3.part.mp4"));
         assert!(!d.join("using-1-0.txt").exists() && !d.join("using-1-0.lock").exists());
+        assert!(!h.unsure);
+        let far = d.join("using-2-0.lock");
+        fs::write(&far, "").unwrap();
+        fs::write(far.with_extension("txt"), "another machine\nfar.mp4\n").unwrap();
+        assert!(held(&d).has("far.mp4"), "a lock on another machine is not seen here, so its mark counts");
+        fs::File::options().append(true).open(&far).unwrap().set_modified(std::time::SystemTime::now() - 2 * WEEK).unwrap();
+        assert!(!held(&d).has("far.mp4") && !far.exists() && !far.with_extension("txt").exists());
+        fs::create_dir(d.join("using-3-0.lock")).unwrap();
+        assert!(held(&d).unsure);
+        fs::remove_dir(d.join("using-3-0.lock")).unwrap();
         drop(a);
         assert!(!held(&d).has("a.mp4") && held(&d).has("both.mp4"));
         drop(b);

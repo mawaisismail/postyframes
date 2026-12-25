@@ -5372,15 +5372,38 @@ fn old_pieces_make_room_and_other_files_stay() {
 
 #[test]
 fn a_render_never_loses_a_second_to_another_one_in_the_same_folder() {
-    beside(false);
+    beside(false, false);
 }
 
 #[test]
 fn a_render_never_loses_its_clip_to_another_one_in_the_same_folder() {
-    beside(true);
+    beside(true, false);
 }
 
-fn beside(clip: bool) {
+#[test]
+fn seconds_and_clips_that_go_away_while_a_film_is_drawn_are_made_again() {
+    beside(true, true);
+}
+
+#[test]
+fn where_nobody_can_see_what_is_in_use_nothing_is_deleted_and_the_film_is_made() {
+    let d = temp("unsure");
+    let store = d.join(".postyframes");
+    std::fs::create_dir_all(store.join("using-9-0.lock")).unwrap();
+    std::fs::write(d.join("f.html"), timed_film(1)).unwrap();
+    let old = store.join("0123456789abcdef.mp4");
+    std::fs::write(&old, vec![0u8; 700_000]).unwrap();
+    std::fs::File::options().append(true).open(&old).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(90_000)).unwrap();
+    let go = || with(&["render", d.join("f.html").to_str().unwrap(), "-o", d.join("o.mp4").to_str().unwrap(), "--draft"], &[("PF_DISK", "0")]);
+    let (code, text) = go();
+    assert!(code == 0 && old.exists() && text.matches("The folder may grow").count() == 1, "{text}");
+    std::fs::remove_dir(store.join("using-9-0.lock")).unwrap();
+    let (code, text) = go();
+    assert!(code == 0 && !old.exists() && !text.contains("may grow"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+fn beside(clip: bool, gone: bool) {
     let d = temp("side-by-side");
     let films = |home: &std::path::Path| {
         std::fs::create_dir_all(home).unwrap();
@@ -5418,12 +5441,16 @@ fn beside(clip: bool) {
     }
     done().iter().for_each(|p| age(p).unwrap());
     std::fs::read_dir(store.join("clips")).into_iter().flatten().flatten().for_each(|c| drop(age(&c.path())));
+    if gone {
+        done().iter().for_each(|p| std::fs::remove_file(p).unwrap());
+        std::fs::remove_dir_all(store.join("clips")).unwrap();
+    }
     end("the other one beside", start(&both, "other", "0"));
     assert!(long.try_wait().unwrap().is_none(), "the long render was too short for this test");
     let left = done().len();
     let told = end("the long one beside", long);
-    assert!(left >= 7, "{left} finished seconds were left beside a render that needs them");
-    assert!(told.contains("of 26 pieces"), "{told}");
+    assert!(gone || left >= 7, "{left} finished seconds were left beside a render that needs them");
+    assert!(gone || told.contains("of 26 pieces"), "{told}");
     for film in ["long.mp4", "other.mp4"] {
         assert!(std::fs::read(alone.join(film)).unwrap() == std::fs::read(both.join(film)).unwrap(), "{film} is not the same as when it is rendered alone");
     }

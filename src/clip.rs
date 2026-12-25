@@ -460,7 +460,11 @@ fn picture(dir: &Path, i: usize) -> Option<image::DynamicImage> {
         let own = c.remove(at);
         c.push(own);
     }
-    for _ in 0..3 {
+    for turn in 0..3 {
+        if turn > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let _ = fs::remove_dir_all(&to);
+        }
         if let Ok(p) = image::open(to.join(format!("{n:06}.{}", if r.clear { "png" } else { "jpg" }))) {
             return Some(p);
         }
