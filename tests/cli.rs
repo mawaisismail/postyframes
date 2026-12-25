@@ -4235,6 +4235,21 @@ fn brief_names_every_movement_it_does_not_understand() {
 }
 
 #[test]
+fn read_gives_no_all_clear_for_a_film_without_words() {
+    let d = temp("read-no-words");
+    let f = d.join("f.html");
+    let said = |inside: &str| {
+        std::fs::write(&f, format!(r##"<film width="400" height="400"><scene duration="3s">{inside}</scene></film>"##)).unwrap();
+        run(&["read", f.to_str().unwrap()]).1
+    };
+    let text = said(r##"<div style="width: 90px; height: 90px; background: #333"></div>"##);
+    assert!(text.contains("This film has no words to read.") && !text.contains("Every line can be read"), "{text}");
+    let text = said("<h1>Hello</h1>");
+    assert!(text.contains("Every line can be read") && !text.contains("no words to read"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn the_guide_comes_in_chapters_and_loses_nothing() {
     let whole = |name: &str| {
         let (mut text, mut next) = (String::new(), name.to_string());
