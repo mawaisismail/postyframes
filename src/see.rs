@@ -651,10 +651,11 @@ pub fn facts(film: &Film, most: usize, own: &[f64], buttons: usize) -> Result<Se
     };
     let mut before: Vec<Thing> = vec![];
     let mut last: BTreeMap<Key, Vec<String>> = BTreeMap::new();
+    let mut left_out = false;
     for m in &list {
         let now = shot(film, m.t);
         let mixing = film.scenes.get(scene(film, m.t)).is_some_and(|s| m.t < s.start + s.over);
-        let mut fix = |who: &str, kind: u8, t: f64, bad: f64, text: String| if !mixing { fix(who, kind, t, bad, text) };
+        let mut fix = |who: &str, kind: u8, t: f64, bad: f64, text: String| if mixing { left_out = true } else { fix(who, kind, t, bad, text) };
         let things = sorted(film, &now, m.t);
         let bare = render::over_grey(canvas.draw(&now.unlettered(film), false).to_vec());
         let full = picture(film, &mut canvas, m.t)?;
@@ -829,7 +830,12 @@ pub fn facts(film: &Film, most: usize, own: &[f64], buttons: usize) -> Result<Se
     if more > 0 {
         end.push(format!("and {more} more jumps like these"));
     }
-    out += &if end.is_empty() { "\nNo number is outside the usual range.\n".to_string() } else { format!("\nOutside the usual range, with the value that changes it:\n{}\n", end.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n")) };
+    let aside = if left_out { "Moments in the middle of a scene change are shown, not judged." } else { "" };
+    out += &match (end.is_empty(), left_out) {
+        (true, false) => "\nNo number is outside the usual range.\n".to_string(),
+        (true, true) => format!("\n{aside} No other number is outside the usual range.\n"),
+        (false, _) => format!("\nOutside the usual range, with the value that changes it:\n{}\n{}", end.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n"), if left_out { format!("{aside}\n") } else { String::new() }),
+    };
     seen.text = out;
     Ok(seen)
 }
