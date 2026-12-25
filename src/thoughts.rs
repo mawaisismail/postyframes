@@ -588,6 +588,9 @@ fn walk<'a>(e: ElementRef<'a>, out: &mut Vec<(ElementRef<'a>, String, usize)>) {
             let (t, n) = std::mem::take(&mut run);
             out.push((e, t, n));
         }
+        if run.0.ends_with(char::is_alphanumeric) && date(t.trim_start()).is_some_and(|d| d.1.start == 0) {
+            run.0.push(' ');
+        }
         run.0.push_str(&t);
         run.1 += n;
         joined = span;
@@ -675,7 +678,7 @@ fn dated(text: &str) -> (String, String, Option<i64>) {
     let mut from = at.start;
     while let Some((i, w)) = text[..from].trim_end().rsplit_once([' ', '(']).map(|(a, w)| (a.len(), w)).or_else(|| (from > 0).then(|| (0, text[..from].trim())))
         && !w.is_empty()
-        && w.trim_end_matches([',', '.']).chars().all(|c| c.is_ascii_digit() || matches!(c, '&' | '-' | '–')) | (month(&w.to_lowercase()).is_some() && text[from..at.start].contains(|c: char| c.is_ascii_digit()))
+        && w.split([',', '.', '&', '-', '–']).all(|d| { let n = d.trim_start_matches(|c: char| c.is_ascii_digit()); n.is_empty() || n != d && matches!(n, "st" | "nd" | "rd" | "th") }) | (month(&w.to_lowercase()).is_some() && text[from..at.start].contains(|c: char| c.is_ascii_digit()))
     {
         from = i;
     }
@@ -698,6 +701,58 @@ fn akin(a: &ElementRef, b: &ElementRef) -> bool {
     let up = |e: &ElementRef| e.ancestors().filter_map(ElementRef::wrap).filter(|x| !matches!(x.value().name(), "body" | "main" | "html")).take(3).map(|x| x.id()).collect::<Vec<_>>();
     let (x, y) = (up(a), up(b));
     a.id() == b.id() || x.iter().any(|i| y.contains(i) || *i == b.id()) || y.contains(&a.id())
+}
+
+fn around(e: &ElementRef) -> Vec<ego_tree::NodeId> {
+    std::iter::once(*e).chain(e.ancestors().filter_map(ElementRef::wrap)).filter(|x| !matches!(x.value().name(), "body" | "main" | "html")).map(|x| x.id()).collect()
+}
+
+fn labels(found: &[Block], parts: &[(String, String, Option<i64>)]) -> (Vec<Option<usize>>, Vec<bool>) {
+    let day = |i: usize| parts[i].2.is_some() && (parts[i].0.is_empty() || parts[i].1.is_empty() && date(&found[i].text).is_some_and(|d| d.1.start == 0));
+    let word = |i: usize| parts[i].2.is_none() && !parts[i].0.is_empty();
+    let up: Vec<Vec<ego_tree::NodeId>> = found.iter().map(|b| around(&b.on)).collect();
+    let tag = |i: usize| found[i].on.value().name();
+    let (mut to, mut listed) = (vec![None; found.len()], vec![false; found.len()]);
+    for i in (0..found.len()).filter(|i| day(*i)) {
+        let near: Vec<(usize, usize)> = [i.checked_sub(1), Some(i + 1)].into_iter().flatten().filter(|k| *k < found.len() && word(*k)).filter_map(|k| up[i].iter().take(4).position(|x| up[k].contains(x)).map(|d| (d, k))).collect();
+        let Some(close) = near.iter().map(|n| n.0).min() else { continue };
+        let near: Vec<usize> = near.iter().filter(|n| n.0 == close).map(|n| n.1).collect();
+        let mut group: Vec<usize> = (0..found.len()).filter(|k| up[*k].contains(&up[i][close]) && (day(*k) || word(*k))).collect();
+        let days = group.iter().filter(|k| day(**k)).count();
+        let first = group[0];
+        if days > 1 && !day(first) && found[first].level > 0 && group[1..].iter().all(|k| day(*k) || found[*k].level == 0 || found[*k].level > found[first].level) {
+            group.remove(0);
+        }
+        listed[i] = days > 1;
+        let has = |k: usize| near.contains(&k) && group.contains(&k);
+        let (before, after) = (i.checked_sub(1).filter(|k| has(*k)), Some(i + 1).filter(|k| has(*k)));
+        let (first, last) = (group[0], group[group.len() - 1]);
+        to[i] = match tag(i) {
+            "dd" => before.filter(|k| tag(*k) == "dt"),
+            "dt" => after.filter(|k| tag(*k) == "dd"),
+            _ if days > 1 && group.windows(2).any(|w| day(w[0]) && day(w[1])) => None,
+            _ if days > 1 => match (day(first), day(last)) {
+                (false, true) => before,
+                (true, false) => after,
+                _ => None,
+            },
+            "td" | "th" if last == i => Some(first),
+            _ => match (before, after) {
+                (Some(a), Some(b)) => {
+                    let title = |k: usize| found[k].level > 0 && size(&found[k].text) >= 2.2;
+                    match (title(a), title(b)) {
+                        (true, false) => Some(a),
+                        (false, true) => Some(b),
+                        (false, false) if found[a].level > 0 => Some(b),
+                        _ => None,
+                    }
+                }
+                (a, b) => a.or(b),
+            },
+        };
+    }
+    let once: Vec<Option<usize>> = to.iter().map(|k| k.filter(|k| to.iter().flatten().filter(|x| *x == k).count() == 1)).collect();
+    (once, listed)
 }
 
 fn occasion(s: &str) -> bool {
@@ -725,11 +780,13 @@ pub fn page(all: &Html) -> Page {
         if !ok { loose.push(found[i].text.clone()) }
         ok
     };
+    let (label, listed) = labels(&found, &parts);
+    let single = parts.iter().filter(|p| p.0.is_empty() && p.2.is_some()).count() == 1;
     for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.0.is_empty() && p.2.is_some()) {
-        let near = [i + 1, i.wrapping_sub(1)].into_iter().find(|k| parts.get(*k).is_some_and(|q| q.2.is_none() && !q.0.is_empty()) && akin(&found[i].on, &found[*k].on));
+        let near = label[i];
         if let Some(k) = near.filter(|k| found[*k].level > 1 || found[*k].level == 0 && (found[*k].linked || i >= 12 || found[*k].text.ends_with(ends))) {
             days[k] = (p.1.clone(), p.2);
-        } else if when.is_none() && i < 12 && !old(p.2) && held(i, true) {
+        } else if when.is_none() && i < 12 && !old(p.2) && !listed[i] && (single || near.is_none_or(|k| found[k].level > 0)) && held(i, true) {
             when = Some(p.1.clone());
         }
     }
@@ -742,7 +799,7 @@ pub fn page(all: &Html) -> Page {
             asks = if open { Some(asks.map_or(b.level, |l| l.min(b.level))) } else { asks.filter(|l| *l < b.level) };
         }
         let (text, (told, day)) = (&parts[i].0, &days[i]);
-        if text.is_empty() || old(*day) {
+        if text.is_empty() || old(*day) || listed[i] && date(&b.text).is_some_and(|d| d.1.start == 0) {
             continue;
         }
         let numbers = text.split(' ').filter(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).chars().all(|c| c.is_ascii_digit()) && w.chars().any(|c| c.is_ascii_digit())).count();
@@ -789,7 +846,7 @@ pub fn page(all: &Html) -> Page {
     let phrase = found.iter().take(4).find(|b| b.level == 0 && !b.linked && b.on.value().name() == "p" && (4.0..=OPENING).contains(&size(&b.text)) && !b.text.ends_with(ends) && whole(&b.text) && date(&b.text).is_none() && !b.text.contains([':', '|']) && (b.text.starts_with(char::is_lowercase) || ["A ", "An ", "Ein ", "Eine ", "Un ", "Une ", "Una ", "Een "].iter().any(|a| b.text.starts_with(a)))).map(|b| b.text.clone());
     let mut fresh: Vec<(usize, ego_tree::NodeId, String, String)> = vec![];
     for (i, b) in found.iter().enumerate() {
-        let next = found.get(i + 1).filter(|n| b.level > 0 && n.level == 0 && (akin(&b.on, &n.on) || b.on.parent().is_some_and(|p| p.id() == n.on.id()))).map(|n| format!("{} {}", b.text, n.text));
+        let next = found.get(i + 1).filter(|n| b.level > 0 && n.level == 0 && !(parts[i + 1].2.is_some() && parts[i + 1].0.is_empty() && label[i + 1] != Some(i)) && (akin(&b.on, &n.on) || b.on.parent().is_some_and(|p| p.id() == n.on.id()))).map(|n| format!("{} {}", b.text, n.text));
         if let Some((line, day)) = release(&b.text).or_else(|| next.and_then(|t| release(&t))) && !fresh.iter().any(|f| f.2 == line) {
             fresh.push((i, b.on.id(), line, day));
         }
@@ -1022,6 +1079,77 @@ mod tests {
         assert_eq!(all("<div>Small. Fast. Reliable.<br>Choose any three.</div>"), ["Small. Fast. Reliable. Choose any three."]);
         assert_eq!(all("<div>SQLite is <a href=\"/m\">the most used</a> database engine <b>in the world</b>.</div>"), ["SQLite is the most used database engine in the world."]);
         assert_eq!(all("<h6>Descubra como Python está presente em seu dia-a-dia.</h6>"), ["Descubra como Python está presente em seu dia-a-dia."]);
+    }
+
+    #[test]
+    fn a_date_goes_only_with_its_own_label() {
+        let rows = [("Last day to hand in a lamp", "March 3, 2098"), ("Cheap tickets end", "March 9, 2098"), ("Last day to sign up", "May 2, 2098")];
+        let all = |f: &dyn Fn(&str, &str) -> String| rows.iter().map(|r| f(r.0, r.1)).collect::<String>();
+        let talk: String = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"].iter().map(|n| format!("<p>We build number {n} of the small lamps together.</p>")).collect();
+        let cases: Vec<(&str, String, bool)> = vec![
+            ("spans, label first", format!("<div>{}</div>", all(&|l, v| format!("<div><strong>{l}</strong><span>{v}</span></div>"))), true),
+            ("spans, date first", format!("<div>{}</div>", all(&|l, v| format!("<div><span>{v}</span><strong>{l}</strong></div>"))), true),
+            ("divs, label first", format!("<div>{}</div>", all(&|l, v| format!("<div><div>{l}</div><div>{v}</div></div>"))), true),
+            ("divs, date first", format!("<div>{}</div>", all(&|l, v| format!("<div><div>{v}</div><div>{l}</div></div>"))), true),
+            ("flat, label first", format!("<div>{}</div>", all(&|l, v| format!("<p>{l}</p><p>{v}</p>"))), true),
+            ("flat, date first", format!("<div>{}</div>", all(&|l, v| format!("<p>{v}</p><p>{l}</p>"))), true),
+            ("dl, label first", format!("<dl>{}</dl>", all(&|l, v| format!("<dt>{l}</dt><dd>{v}</dd>"))), true),
+            ("dl, date first", format!("<dl>{}</dl>", all(&|l, v| format!("<dt>{v}</dt><dd>{l}</dd>"))), true),
+            ("table, label first", format!("<table>{}</table>", all(&|l, v| format!("<tr><td>{l}</td><td>{v}</td></tr>"))), true),
+            ("table, date first", format!("<table>{}</table>", all(&|l, v| format!("<tr><td>{v}</td><td>{l}</td></tr>"))), true),
+            ("table, date last of three", format!("<table>{}</table>", all(&|l, v| format!("<tr><td>{l}</td><td>Hall of lamps</td><td>{v}</td></tr>"))), true),
+            ("headings, date below", format!("<section>{}</section>", all(&|l, v| format!("<h3>{l}</h3><p>{v}</p>"))), true),
+            ("headings, date above", format!("<section>{}</section>", all(&|l, v| format!("<p>{v}</p><h3>{l}</h3>"))), true),
+            ("no gap between label and date", format!("<div>{}</div>", all(&|l, v| format!("<div><b>{l}</b>{v}</div>"))), false),
+            ("labels in the row above", format!("<table><tr>{}</tr><tr>{}</tr></table>", all(&|l, _| format!("<th>{l}</th>")), all(&|_, v| format!("<td>{v}</td>"))), false),
+            ("a date too many", format!("<div><p>January 2, 2098</p>{}</div>", all(&|l, v| format!("<p>{l}</p><p>{v}</p>"))), false),
+        ];
+        for (name, part, sure) in cases {
+            for before in [talk.as_str(), ""] {
+                let page = read(&format!("<h1>Lumen workshop</h1>{before}<h2>Important dates</h2>{part}"));
+                let got: Vec<(&str, &str)> = page.list.iter().filter(|s| !s.date.is_empty()).map(|s| (s.text.as_str(), s.date.as_str())).collect();
+                assert!(got.iter().all(|g| rows.contains(g)), "{name}: {got:?}");
+                assert!(before.is_empty() || got.is_empty() != sure, "{name}: {got:?}");
+                assert_eq!(page.when, None, "{name}");
+            }
+        }
+        let one = read(&format!("<h1>Lumen workshop</h1>{talk}<dl><dt>Last day to hand in a lamp</dt><dd>March 3, 2098</dd><dt>Cheap tickets end</dt><dd>Harbour hall</dd></dl>"));
+        assert!(one.list.iter().filter(|s| !s.date.is_empty()).all(|s| s.text == "Last day to hand in a lamp"));
+    }
+
+    #[test]
+    fn a_line_with_its_own_date_and_title_leaves_other_dates_alone() {
+        let (one, two) = ("07 Feb 2098 » Why we joined the lamp team", "Why we left the old harbour | 9 March 2098");
+        let news = [("The big lamp is out now", "1 June 2098"), ("The small lamp is out now", "3 July 2098")];
+        let below = |k: usize| format!("<h3>{}</h3><p>{}</p>", news[k].0, news[k].1);
+        let above = |k: usize| format!("<p>{}</p><h3>{}</h3>", news[k].1, news[k].0);
+        let cases = [
+            ("lines, then news with the date below", format!("<div><p>{one}</p><p>{two}</p>{}{}</div>", below(0), below(1))),
+            ("lines, then news with the date above", format!("<div><p>{one}</p><p>{two}</p>{}{}</div>", above(0), above(1))),
+            ("lines after the news", format!("<div>{}{}<p>{one}</p><p>{two}</p></div>", below(0), below(1))),
+            ("line, news, line, news, date below", format!("<div><p>{one}</p>{}<p>{two}</p>{}</div>", below(0), below(1))),
+            ("line, news, line, news, date above", format!("<div><p>{one}</p>{}<p>{two}</p>{}</div>", above(0), above(1))),
+            ("every news in its own box", format!("<div><p>{one}</p><div>{}</div><p>{two}</p><div>{}</div></div>", below(0), below(1))),
+            ("a list, then news", format!("<ul><li>{one}</li><li>{two}</li></ul><div>{}{}</div>", below(0), below(1))),
+        ];
+        for (name, part) in cases {
+            let page = read(&format!("<h1>Lumen workshop</h1><h2>News</h2>{part}"));
+            let mut got: Vec<(&str, &str)> = page.list.iter().filter(|s| !s.date.is_empty()).map(|s| (s.text.as_str(), s.date.as_str())).collect();
+            let mut want = vec![("Why we joined the lamp team", "07 Feb 2098"), ("Why we left the old harbour", "9 March 2098"), news[0], news[1]];
+            got.sort();
+            want.sort();
+            assert_eq!(got, want, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_range_of_days_stays_whole() {
+        for text in ["Lamps by the sea: 12th-15th May 2027", "Lamps by the sea: 12th – 15th May 2027", "Lamps by the sea: 12-15 May 2027"] {
+            let (says, told, day) = dated(text);
+            assert!(says == text && told.is_empty() && day.is_some(), "{says} | {told}");
+        }
+        assert_eq!(dated("Lamps by the sea | 12th-15th May 2027").1, "12th-15th May 2027");
+        assert_eq!(dated("12th - 15th May 2027 | Lamps by the sea"), ("Lamps by the sea".into(), "12th - 15th May 2027".into(), dated("15 May 2027").2));
     }
 
     #[test]
