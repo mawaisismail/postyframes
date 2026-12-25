@@ -9728,6 +9728,27 @@ fn a_folder_that_is_missing_is_made() {
 }
 
 #[test]
+fn on_is_refused_by_commands_that_cannot_use_it() {
+    let d = temp("onref");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film width=\"640\" height=\"360\" fps=\"30\"><scene duration=\"2s\"><h1 id=\"t\">Hello there</h1></scene></film>").unwrap();
+    let p = f.to_str().unwrap();
+    for args in [vec!["facts", p, "--at", "1", "--on", "#nope"], vec!["motion", p, "--on", "#nope"], vec!["read", p, "--on", "#nope"], vec!["glance", p, "--on", "#nope"], vec!["sheet", p, "--on", "#nope"], vec!["look", p, "--on", "#nope"], vec!["check", p, "--on", "#nope"], vec!["why", p, "--on", "#nope"]] {
+        let (code, text) = run(&args);
+        assert!(code == 2 && text.contains("--on") && text.contains("still"), "{args:?}: {code} {text}");
+    }
+    let still = d.join("s.png");
+    let (code, text) = run(&["still", p, "--around", "1", "--on", "#nope", "-o", still.to_str().unwrap()]);
+    assert!(code == 2 && text.contains("nothing called #nope"), "{code} {text}");
+    let (code, text) = run(&["still", p, "--at", "1", "--on", "#t", "-o", still.to_str().unwrap()]);
+    assert!(code == 0 && still.is_file(), "{code} {text}");
+    let sheet = d.join("m.png");
+    let (code, text) = run(&["sheet", p, "--around", "1", "--on", "#t", "-o", sheet.to_str().unwrap()]);
+    assert!(code == 0 && sheet.is_file(), "{code} {text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_draft_lets_nothing_fall_through_its_words() {
     let d = temp("falls");
     let start = |more: &str| {
