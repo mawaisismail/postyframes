@@ -4101,6 +4101,7 @@ pub fn room_for(out: &Path) -> Result<(), String> {
 
 pub fn picture(out: impl AsRef<Path>) -> Result<(), String> {
     let out = out.as_ref();
+    taken(out)?;
     let end = out.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
     if matches!(end.as_deref(), Some("png" | "jpg" | "jpeg" | "webp")) {
         return Ok(());
@@ -4109,10 +4110,13 @@ pub fn picture(out: impl AsRef<Path>) -> Result<(), String> {
 }
 
 pub fn free(out: impl AsRef<Path>) -> Result<(), String> {
-    let out = out.as_ref();
-    let taken = out.canonicalize().is_ok_and(|p| p.is_file() && OURS.lock().is_ok_and(|a| a.contains(&p)));
-    if !taken {
-        return room_for(out);
+    taken(out.as_ref())?;
+    room_for(out.as_ref())
+}
+
+fn taken(out: &Path) -> Result<(), String> {
+    if !out.canonicalize().is_ok_and(|p| p.is_file() && OURS.lock().is_ok_and(|a| a.contains(&p))) {
+        return Ok(());
     }
     let kind = out.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
     Err(format!("{} is a file this film uses, so nothing was written over it. Give another name with -o, like -o out{kind}", out.display()))

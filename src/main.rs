@@ -983,6 +983,7 @@ fn look(a: &Args) -> Result<bool, String> {
         return Err("which films? Give one or more .html files".into());
     }
     let base = a.out.clone().unwrap_or("look.png".into());
+    a.files.iter().for_each(|f| film::ours(Path::new(f)));
     film::picture(&base)?;
     let (mut strips, mut fine, mut broken) = (vec![], true, vec![]);
     for f in &a.files {
@@ -1788,8 +1789,9 @@ fn run() -> Result<bool, String> {
         if !(0.0..=film.dur).contains(&t) {
             return Err(format!("the film ends at {:.2}s, so there is nothing at {t}s", film.dur));
         }
-        let (page, text) = see::around(&film, t, a.over, a.on.as_deref())?;
         let out = a.out.unwrap_or("move.png".into());
+        film::picture(&out)?;
+        let (page, text) = see::around(&film, t, a.over, a.on.as_deref())?;
         film::free(&out)?;
         image::DynamicImage::ImageRgba8(page).to_rgb8().save(&out).map_err(|e| format!("can't write {out}: {e}"))?;
         past::looked(&film, Path::new(file), &(0..8).map(|i| t + a.over * (i as f64 / 7.0 - 0.5)).collect::<Vec<_>>(), false);

@@ -7056,7 +7056,7 @@ fn no_command_writes_over_a_file_of_the_film() {
     std::fs::write(&f, film).unwrap();
     let before = std::fs::read(&p).unwrap();
     let (file, cup) = (f.to_str().unwrap(), p.to_str().unwrap());
-    for args in [vec!["still", file, "-o", cup], vec!["still", file, "--on", "h1", "-o", cup], vec!["sheet", file, "-o", cup], vec!["sheet", file, "--around", "0.5", "-o", cup], vec!["look", file, "-o", cup], vec!["still", file, "-o", file], vec!["where", cup, "-o", cup]] {
+    for args in [vec!["still", file, "-o", cup], vec!["still", file, "--on", "h1", "-o", cup], vec!["sheet", file, "-o", cup], vec!["sheet", file, "--around", "0.5", "-o", cup], vec!["look", file, "-o", cup], vec!["still", file, "-o", file], vec!["sheet", file, "-o", file], vec!["sheet", file, "--around", "0.5", "-o", file], vec!["look", file, "-o", file], vec!["where", cup, "-o", cup]] {
         let (code, text) = run(&args);
         assert!(code != 0 && text.contains("is a file this film uses"), "{args:?}: {text}");
         assert_eq!(std::fs::read(&p).unwrap(), before, "{args:?}");
@@ -9802,6 +9802,11 @@ fn a_picture_with_a_wrong_ending_is_refused() {
             "{cmd} {bad}: code={code} exists={} text={text}",
             to.exists()
         );
+    }
+    for cmd in ["still", "sheet"] {
+        let to = d.join("new").join("x.gif");
+        let (code, text) = run(&[cmd, f.to_str().unwrap(), "--around", "1", "-o", to.to_str().unwrap()]);
+        assert!(code == 2 && text.contains("must end in .png, .jpg, .jpeg or .webp") && !d.join("new").exists(), "{cmd}: {code} {text}");
     }
     let ok = d.join("UPPER.PNG");
     let (code, text) = run(&["still", f.to_str().unwrap(), "-o", ok.to_str().unwrap()]);
