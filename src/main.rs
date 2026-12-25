@@ -174,7 +174,8 @@ Start with `postyframes guide`. With a written brief: `postyframes start brief.m
 Begin
   guide                             how to write a film, in parts: each ends with the name of the next. A chapter more, when the film needs it:
                                     guide 3d, guide falls, guide causes, guide marks, guide js, guide sound, guide data, guide machines
-  start   brief.md                  a first film for each film of a written brief (film1.html, film2.html …): size,
+  start   brief.md                  a first film for each film of a written brief (film.html, or film1.html,
+                                    film2.html … when it has several): size,
                                     colours, every word large and timed. One film: --film 2 -o name.html
           https://example.com       a first film of a web page: its words, colours, logo and pictures, fetched once into
                                     site/ beside the film. No script of it runs. With a free piece of music that

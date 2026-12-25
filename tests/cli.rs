@@ -13027,6 +13027,17 @@ fn backgrounds_shadows_corners_and_lines_are_painted_as_in_a_browser() {
 }
 
 #[test]
+fn start_repeats_an_amount_whole_and_help_names_the_file_it_writes() {
+    let d = temp("start-amount");
+    std::fs::write(d.join("b.md"), "# Tally\nVertical 1080x1920, 8 seconds. Colours: cream #fff4e2, ink #1d2b24\nWords in order: \"You owe\" \"$25.00\" \"Tally\"\nMovement: the receipt unfolds; the number counts up from $0 to $25.00.\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_postyframes")).current_dir(&d).args(["start", "b.md"]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("counts up from $0 to $25.00.\"") && d.join("film.html").exists(), "{text}");
+    assert!(run(&["help", "start"]).1.contains("(film.html, or film1.html,"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn sums_order_grids_and_boxes_before_and_after_are_laid_out_as_in_a_browser() {
     let d = temp("css-c");
     let (f, g) = (d.join("f.html"), d.join("g.html"));
