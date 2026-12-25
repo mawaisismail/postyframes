@@ -13786,3 +13786,21 @@ fn motion_counts_the_picture_where_a_script_draws_a_new_picture_each_frame() {
     assert!(share(&text) >= 97.0 && !text.contains("\"Friday\"  appears at once"), "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn start_never_puts_a_date_beside_the_label_of_its_neighbour() {
+    let d = temp("neighbour");
+    let talk: String = (1..13).map(|n| format!("<p>We build small lamp number {n} together.</p>")).collect();
+    let rows = [("Last day to hand in a lamp", "March 3, 2098"), ("Cheap tickets end", "March 9, 2098"), ("Last day to sign up", "May 2, 2098")];
+    for turned in [false, true] {
+        let part: String = rows.iter().map(|(l, v)| if turned { format!("<div><span>{v}</span><strong>{l}</strong></div>") } else { format!("<div><strong>{l}</strong><span>{v}</span></div>") }).collect();
+        std::fs::write(d.join("page.html"), format!("<html lang=\"en\"><head><title>Lumen Workshop</title><meta name=\"description\" content=\"Lumen Workshop is a meeting for people who build small lamps.\"></head><body><main><h1>Lumen Workshop</h1>{talk}<h2>Important dates</h2><div>{part}</div></main></body></html>")).unwrap();
+        let _ = std::fs::remove_file(d.join("film.html"));
+        let (code, said) = run(&["start", d.join("page.html").to_str().unwrap(), "-o", d.join("film.html").to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        let film = std::fs::read_to_string(d.join("film.html")).unwrap().replace('\u{a0}', " ");
+        let pairs: Vec<&str> = film.lines().filter(|l| l.contains("\"date\":\"")).collect();
+        assert!(!pairs.is_empty() && pairs.iter().all(|p| rows.iter().any(|(l, v)| p.contains(&format!("\"date\":\"{v}\"")) && p.contains(&format!("\"words\":\"{l}\"")))), "{pairs:?}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
