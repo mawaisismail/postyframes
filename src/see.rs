@@ -653,6 +653,8 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     let mut last: BTreeMap<Key, Vec<String>> = BTreeMap::new();
     for m in &list {
         let now = shot(film, m.t);
+        let mixing = film.scenes.get(scene(film, m.t)).is_some_and(|s| m.t < s.start + s.over);
+        let mut fix = |who: &str, kind: u8, t: f64, bad: f64, text: String| if !mixing { fix(who, kind, t, bad, text) };
         let things = sorted(film, &now, m.t);
         let bare = render::over_grey(canvas.draw(&now.plain(), false).to_vec());
         let full = picture(film, &mut canvas, m.t)?;
@@ -706,7 +708,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
             if area(x.seen) >= 1.0 && !cut.is_empty() {
                 let which = cut.iter().map(|p| format!("{} by {:.0} px", p.1, p.0)).collect::<Vec<_>>().join(", ");
                 say.push(format!("cut {which}, {:.0}% shows", x.share() * 100.0));
-                if x.named && note.is_empty() {
+                if x.named && note.is_empty() && !mixing {
                     note = format!("{} cut {}, {:.0}% shows", x.name, cut.iter().map(|p| p.1).collect::<Vec<_>>().join(" "), x.share() * 100.0);
                 }
                 let fits = (w / c.width()).min(h / c.height()) * 0.94;
@@ -727,7 +729,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
                 if low < need && x.shown > 0.9 {
                     let to = repaint(x.tint.unwrap_or_default(), &under, need).map_or("no single colour works on all of it: move the words or calm what is behind them".into(), |(c, r)| format!("color {} gives {r:.1}, or move the words", hex(c)));
                     fix(&x.name, 3, m.t, need - low, format!("contrast falls to {low:.1} on a part of the letters (needs {need}): {to}"));
-                    if note.is_empty() {
+                    if note.is_empty() && !mixing {
                         note = format!("words {low:.1} contrast at the weakest");
                     }
                 }
