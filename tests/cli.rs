@@ -9174,6 +9174,9 @@ fn a_draft_acts_from_the_first_second_and_light_that_falls_is_not_a_fall() {
         std::fs::read_to_string(&f).unwrap()
     };
     let film = write("A loaf of bread lies on a wooden board in a kitchen and steam rises from it. A knife cuts a slice. The camera comes closer and holds for the close.");
+    let first = film.split("<shot ").nth(1).unwrap_or_default().split("/>").next().unwrap();
+    assert!(!film.contains("put_down") && first.contains("move=\"approach\"") && first.contains("over=\"2.4s\""), "it stands from the first picture and the camera comes closer: {film}");
+    let film = write("A loaf of bread is put down on a wooden board in a kitchen. The camera comes closer and holds for the close.");
     assert!(film.contains("put_down=\"ramp(t, -0.4, 0.85)\"") && film.contains("*(1 - put_down)"), "{film}");
     let film = write("A teapot and a mug stand on a cafe table. The teapot tilts and pours. The camera pulls back for the close.");
     let lift: f64 = film.split("lift=\"ramp(t, ").nth(1).and_then(|v| v.split(',').next()?.parse().ok()).unwrap_or_else(|| panic!("{film}"));
@@ -15807,8 +15810,10 @@ fn a_thin_thing_that_turns_never_shows_only_its_edge() {
         let film = std::fs::read_to_string(d.join("a.html")).unwrap();
         let turn = film.split(&format!("id=\"{id}\"")).nth(1).and_then(|t| t.split(" turn=\"0 {").nth(1)).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).expect(&film);
         assert!(turn > -50.0, "{turn} {film}");
+        assert!(!film.contains("data-stand-in"), "a part of the thing is no thing of its own: {film}");
         let first = film.lines().find(|l| l.trim_start().starts_with("<shot")).unwrap();
-        assert_eq!(first.contains(" move=\"orbit\"") && first.contains(" fill=\"0.82\""), ["surfboard", "phone"].contains(&id), "{first}");
+        assert_eq!(first.contains(" move=\"orbit\"") && first.contains(" fill=\"0.86\"") && first.contains(" clear=\"top\""), ["surfboard", "phone"].contains(&id), "{first}");
+        assert!(id != "wristwatch" || first.contains(" move=\"approach\"") && first.contains(" over=\"2.4s\"") && first.contains(" clear=\"top\""), "{first}");
     }
     let _ = std::fs::remove_dir_all(d);
 }
@@ -16193,5 +16198,28 @@ fn a_chip_that_did_not_get_ready_is_left_alone_by_the_next_render() {
         let (text, second) = render();
         assert!(second < first - 10.0 && text.contains("its driver was not ready after 20 s"), "{first} s, then {second} s: {text}");
     }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn glass_that_moves_or_turns_under_focus_is_drawn_alike_by_the_chip_and_the_processor() {
+    let d = temp("glassfocus");
+    let f = d.join("film.html");
+    let stripes: String = (0..12).map(|k| format!(r##"<mesh shape="box" size="0.18 5 0.1" pos="{} 2.5 -5" color="#{}"/>"##, k as f64 * 0.45 - 2.5, if k % 2 == 0 { "1f2530" } else { "e2533f" })).collect();
+    std::fs::write(&f, format!(r##"<film width="480" height="480" fps="30"><scene id="s" duration="2s" style="padding:0px"><world light="soft" background="#f3ead9" focus="soft" fov="34" style="position:absolute;inset:0px"><mesh shape="plane" size="60 1 60" color="#e9dcc6"/>{stripes}<mesh id="turns" shape="box" size="0.8 1.2 0.4" pos="-0.6 0.6 0" turn="0 {{30*t}} 0" round="0.08" opacity="0.3" color="#e8a0a8" shine="0.6"/><mesh id="moves" shape="sphere" size="0.8" pos="{{0.4 + 0.3*t}} 0.5 0" opacity="0.3" color="#8ac0d8" shine="0.6"/><mesh id="flat" shape="cone" size="0.5 0.7 0.5" pos="0.1 {{0.1*t}} 0.6" flat opacity="0.3" color="#8ad8a0" shine="0.6"/><shot on="turns moves" angle="-14" height="8" fill="0.8"/></world></scene></film>"##)).unwrap();
+    let draw = |way: Option<&str>, name: &str| {
+        let o = d.join(name);
+        let mut c = Command::new(env!("CARGO_BIN_EXE_postyframes"));
+        c.env_remove("PF_DRAW").env("PF_CHIP_WAIT", "300").args(["still", f.to_str().unwrap(), "--at", "1", "-o", o.to_str().unwrap()]);
+        if let Some(w) = way {
+            c.env("PF_DRAW", w);
+        }
+        let out = c.output().unwrap();
+        assert!(out.status.success(), "{way:?}: {}", String::from_utf8_lossy(&out.stderr));
+        image::open(&o).unwrap().to_rgb8()
+    };
+    let (own, plain) = (draw(None, "own.png"), draw(Some("processor"), "plain.png"));
+    let far = own.as_raw().iter().zip(plain.as_raw()).filter(|(a, b)| a.abs_diff(**b) > 24).count() as f64 / own.as_raw().len() as f64;
+    assert!(far < 0.005, "{far}");
     let _ = std::fs::remove_dir_all(d);
 }

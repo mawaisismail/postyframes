@@ -27,6 +27,30 @@ impl World {
     }
 }
 
+pub fn rims(deep: &[f32], clear: &[[f32; 2]], w: usize, f: &Focus) -> Vec<f32> {
+    let room = f.wide * 1.6;
+    let mut away: Vec<f32> = deep.iter().zip(clear).map(|(d, c)| if c[1] <= 0.0 && f.far * d < 0.9 { 0.0 } else { room }).collect();
+    let near = |away: &mut [f32], i: usize, from: [(bool, usize, f32); 4]| {
+        if away[i] > 0.0 {
+            away[i] = from.iter().filter(|n| n.0).fold(away[i], |a, n| a.min(away[n.1] + n.2));
+        }
+    };
+    let all = deep.len();
+    for i in 0..all {
+        let (x, up) = (i % w, i >= w);
+        near(&mut away, i, [(x > 0, i.wrapping_sub(1), 1.0), (up, i.wrapping_sub(w), 1.0), (up && x > 0, i.wrapping_sub(w + 1), 1.414), (up && x + 1 < w, i.wrapping_sub(w - 1), 1.414)]);
+    }
+    for i in (0..all).rev() {
+        let (x, low) = (i % w, i + w < all);
+        near(&mut away, i, [(x + 1 < w, i + 1, 1.0), (low, i + w, 1.0), (low && x + 1 < w, i + w + 1, 1.414), (low && x > 0, i + w - 1, 1.414)]);
+    }
+    let smooth = super::smooth;
+    deep.iter().zip(clear).zip(&away).map(|((d, c), away)| {
+        let rim = smooth(0.08, 0.3, c[1]) * (1.0 - smooth(0.4, 1.0, away / room));
+        d + (c[0] - d).max(0.0) * rim.max(smooth(0.3, 0.6, c[1]))
+    }).collect()
+}
+
 fn boxes(px: &mut Vec<[f32; 4]>, w: usize, h: usize, r: usize) {
     let mut to = vec![[0.0f32; 4]; w * h];
     let k = 1.0 / (2 * r + 1) as f32;
@@ -106,5 +130,23 @@ pub fn soften(out: &mut [u8], near: &[f32], w: usize, h: usize, f: &Focus) {
             let share = (k / 0.3).min(1.0);
             (0..3).for_each(|c| out[o + c] = (out[o + c] as f32 + (mix[c] / mix[3] - out[o + c] as f32) * share + 0.5) as u8);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rim_of_clear_glass_is_sharp_and_what_lies_behind_its_middle_stays_soft() {
+        let (w, h) = (200, 100);
+        let deep = vec![0.1f32; w * h];
+        let clear: Vec<[f32; 2]> = (0..w * h).map(|i| if (40..160).contains(&(i % w)) { [0.5, 0.25] } else { [0.0; 2] }).collect();
+        let f = Focus { far: 2.2, wide: 12.0 };
+        let out = rims(&deep, &clear, w, &f);
+        let row = 50 * w;
+        assert!(f.far * out[row + 40] > 0.9 && f.far * out[row + 159] > 0.9, "{} {}", out[row + 40], out[row + 159]);
+        assert_eq!((out[row + 39], out[row + 100], out[row + 160]), (0.1, 0.1, 0.1));
+        assert_eq!(rims(&deep, &vec![[0.0; 2]; w * h], w, &f), deep);
     }
 }

@@ -733,12 +733,12 @@ fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, Strin
 #[allow(clippy::too_many_arguments)]
 fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64, hues: &[String], mood: &str, seen: &str, title: &str, tag: Option<&str>, body: &[String], free: Option<(vello_cpu::kurbo::Rect, &str)>, light: impl Fn(&str) -> f64) -> (String, String, crate::plot::Plot) {
     let seen_l = seen.to_lowercase();
-    let has = |t: &str, k: &[&str]| k.iter().any(|x| t.contains(x));
+    let has = |t: &str, k: &[&str]| says(t, k);
     let seen_words: Vec<&str> = seen_l.split(|c: char| !c.is_alphanumeric()).collect();
     let sees = |k: &[&str]| k.iter().any(|x| seen_words.iter().any(|w| w == x || w.strip_suffix('s') == Some(x) || w.strip_suffix("es") == Some(x)));
     let outdoor = sees(&["road", "street", "forest", "trail", "park", "field", "garden", "beach", "house", "trees", "woods", "grass", "mountain", "valley", "sunrise"]);
     let night = sees(&["night", "tonight"]) && !has(mood, &["bright", "fresh"]);
-    let dark_mood = sees(&["candle", "flame", "lantern"]) || has(mood, &["premium", "luxur", "elegant", "refined", "cool", "tech", "bold"]) && !has(mood, &["bright", "fresh", "playful", "friendly"]);
+    let dark_mood = sees(&["candle", "flame", "lantern"]) || has(mood, &["premium", "luxur", "elegant", "refined", "cool", "tech", "technical", "technology", "bold"]) && !has(mood, &["bright", "fresh", "playful", "friendly"]);
     let place = crate::sets::seen(seen).filter(|p| p.name != "lake" || sees(&["lake"]));
     let mood_word = if let Some(p) = &place {
         if night { "night" } else if sees(&["evening", "sunset", "dusk"]) { "golden" } else if p.light == "night" && sees(&["sunny", "sun", "morning", "daylight", "noon"]) { "day" } else if p.name == "stage" && dark_mood { "studio" } else { p.light }

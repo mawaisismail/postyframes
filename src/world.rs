@@ -3840,6 +3840,19 @@ impl Lits<'_> {
         }
     }
 
+    fn normals(&self, s: &Sub, extra: &[Lit], moved: &[usize]) -> [V3; 3] {
+        let k = s.full as usize;
+        match s.from {
+            Place::Fixed => self.fixed[k].n,
+            Place::Extra => extra[k].n,
+            Place::Loose => self.loose[k].n,
+            Place::Moved => {
+                let v = &self.moved[moved[s.who as usize]];
+                if v.flat { [v.n[k]; 3] } else { self.mesh(v).tri[k].map(|k| v.n[k as usize]) }
+            }
+        }
+    }
+
     fn places(&self) -> Vec<usize> {
         let mut all = vec![0; self.world.things.len()];
         self.moved.iter().enumerate().for_each(|(i, m)| all[m.who] = i);
@@ -5008,6 +5021,46 @@ impl World {
             chip::Bent { sides, boxes, kinds, tiny, small, busy }
         };
         let far = near_out.or(under.as_ref().and_then(|u| u.far));
+        let outlined = |deep: &[f32], l: &lens::Focus| -> Vec<f32> {
+            let mut clear: Vec<[f32; 2]> = vec![];
+            let moved = tris.places();
+            for sb in subs.iter().filter(|q| q.clear) {
+                let th = &self.things[sb.who as usize];
+                let mat = mat_of(sb.who as usize, sb.mat);
+                let fade = fades[sb.who as usize];
+                if mat.glow || th.emit.is_some() || th.flame.is_some() || th.soft || th.air > 0.0 || fade <= 0.0 {
+                    continue;
+                }
+                let scr = sb.scr.map(|v| [v[0] / ss as f32, v[1] / ss as f32, v[2]]);
+                let inv = (ss * ss) as f32 / sb.area;
+                let (left, right) = scr.iter().fold((f32::MAX, f32::MIN), |a, s| (a.0.min(s[0]), a.1.max(s[0])));
+                let (top, low) = scr.iter().fold((f32::MAX, f32::MIN), |a, s| (a.0.min(s[1]), a.1.max(s[1])));
+                if right < 0.0 || low < 0.0 || left >= w as f32 || top >= h as f32 {
+                    continue;
+                }
+                clear.resize(w * h, [0.0; 2]);
+                let (corners, normals) = (tris.corners(sb, &extra, &moved), tris.normals(sb, &extra, &moved));
+                let rows = Rows::new(&scr, inv);
+                for y in top.floor().max(0.0) as usize..=(low.ceil() as usize).min(h - 1) {
+                    let Some((xa, xb)) = rows.at(&scr, inv, y as f32 + 0.5, left.floor().max(0.0) as usize, (right.ceil() as usize).min(w - 1)) else { continue };
+                    for x in xa..=xb {
+                        let i = y * w + x;
+                        let part = weights(&scr, inv, x as f32 + 0.5, y as f32 + 0.5);
+                        let iz = [0, 1, 2].map(|c| part[c] / scr[c][2]);
+                        let close = iz[0] + iz[1] + iz[2];
+                        if close <= deep[i] || l.far * deep[i] >= 1.0 {
+                            continue;
+                        }
+                        let k = iz.map(|v| v / close);
+                        let mix = |v: &[V3; 3]| [0, 1, 2].map(|c| v[0][c] * k[0] + v[1][c] * k[1] + v[2][c] * k[2]);
+                        let facing = dot(norm(mix(&normals)), norm(sub(eye, mix(&corners)))).abs();
+                        let a = (mat.alpha + (1.0 - mat.alpha) * power(1.0 - facing, 1.6) * 0.85) * fade;
+                        clear[i] = [clear[i][0].max(close), clear[i][1].max(a)];
+                    }
+                }
+            }
+            if clear.is_empty() { deep.to_vec() } else { lens::rims(deep, &clear, w, l) }
+        };
         let job = chip::Job { pane, deep: lens.is_some() || far.is_some(), ss, pond: pond.as_ref(), fill, t, w, h, view: &view, lits: tris, extra: &extra, subs: &subs, fades, tints: &tints, loud: &loud, air: &air, sides: sides.as_ref(), rig: &rig, bright, faint, bands, floor: floor.as_ref(), soil, shadow: shadow.as_ref(), nook: nook.as_ref(), lamps: &lamps, glowing, beams, lenses: subs.iter().any(|s| s.clear && is_lens(s)), worn: skins, glass: (lean && subs.iter().any(|s| s.clear && glassy(s.who as usize))).then(bent) };
         if lean {
             match chip::draw(self, &job) {
@@ -5016,7 +5069,7 @@ impl World {
                         bloom(&mut d.out, &d.kept, d.halo, [w, h, w.div_ceil(8), h.div_ceil(8)], 1.0 - 0.6 * bright.min(1.0));
                     }
                     if let Some(l) = &lens {
-                        lens::soften(&mut d.out, &d.deep, w, h, l);
+                        lens::soften(&mut d.out, &outlined(&d.deep, l), w, h, l);
                     }
                     if let Some(f) = far {
                         *f.lock().unwrap() = d.deep;
@@ -5883,7 +5936,7 @@ impl World {
             bloom(&mut out, &kept, halo, [w, h, hw, hh], 1.0 - 0.6 * bright.min(1.0));
         }
         if let Some(l) = &lens {
-            lens::soften(&mut out, &deep, w, h, l);
+            lens::soften(&mut out, &outlined(&deep, l), w, h, l);
         }
         if let Some(f) = far {
             *f.lock().unwrap() = deep;
