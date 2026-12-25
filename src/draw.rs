@@ -1649,6 +1649,12 @@ impl Shot {
         std::borrow::Cow::Owned(self.ops.iter().enumerate().filter(|(i, _)| !self.over.iter().any(|o| (o.0..o.1).contains(i))).map(|o| o.1.clone()).collect())
     }
 
+    pub fn unlettered(&self, film: &Film) -> Vec<Op> {
+        let word = |f: &Fact, p: &(usize, usize, usize)| p.0 >= f.ops.0 && p.1 <= f.ops.2 && matches!(&film.scenes[f.scene].nodes[f.node].kind, Kind::Drawing(d) if d.pieces.get(p.2).is_some_and(|x| x.word.is_some()));
+        let gone: std::collections::HashSet<usize> = self.facts.iter().flat_map(|f| self.pieces.iter().filter(move |p| word(f, p)).flat_map(|p| p.0..p.1)).filter(|i| matches!(self.ops.get(*i), Some(Op::Draw(Shape2::Path(_) | Shape2::Even(_), ..)))).chain(self.over.iter().flat_map(|o| o.0..o.1)).collect();
+        self.ops.iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|o| o.1.clone()).collect()
+    }
+
     fn bury(&mut self) {
         for f in &mut self.facts {
             let all = f.ink.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(f.shown);

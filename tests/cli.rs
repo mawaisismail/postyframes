@@ -2102,6 +2102,22 @@ fn a_shot_and_a_mood_start_on_spoken_words() {
 }
 
 #[test]
+fn look_measures_words_in_a_drawing_on_their_ground_not_on_themselves() {
+    let d = temp("drawn-contrast");
+    let f = d.join("f.html");
+    let film = |ink: &str, more: &str| format!(r##"<film width="1920" height="1080" fps="10"><scene id="s" duration="1s" style="background: #f4efe4"><svg viewBox="0 0 1920 1080" style="position: absolute; inset: 0px"><text x="300" y="890" font-size="80" font-weight="600" fill="{ink}" {more}>Jun</text></svg></scene></film>"##);
+    let facts = |ink: &str, more: &str| {
+        std::fs::write(&f, film(ink, more)).unwrap();
+        run(&["facts", f.to_str().unwrap()]).1
+    };
+    let good = facts("#1d2b2a", "");
+    assert!(!good.contains("contrast falls") && good.contains("contrast 12."), "{good}");
+    assert!(facts("#e0d8c8", "").contains("contrast falls"));
+    assert!(!facts("#ffffff", "stroke=\"#111111\" stroke-width=\"60\" paint-order=\"stroke\"").contains("contrast falls"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_formula_and_the_life_of_a_thing_follow_spoken_words() {
     let d = temp("spoken-moment");
     let f = d.join("f.html");
