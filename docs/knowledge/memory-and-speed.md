@@ -57,6 +57,8 @@ Not redoing unchanged shadows (about 3% of drawing time); keeping still triangle
 - **Memory, largest process** misses ffmpeg beside the program, but the system keeps it and nothing is missed.
 - Checked with a program of known size (one process with 100 MB, two more with 200 MB each): 515 to 529 MB on the three systems, the rest is Python itself.
 
+**The goal:** two measurements in a row on a quiet computer differ by less than 5 % in memory, disk and processor seconds, on every system. For time, one quiet system is enough, and Linux has it. On Windows time varies more: never judge by it alone. A quiet Mac has not shown the first point yet.
+
 Two measurements in a row, 25 numbers each (five films, five numbers), 26 December 2026:
 
 | Computer | Under 5 % apart | Over |
@@ -68,6 +70,8 @@ Two measurements in a row, 25 numbers each (five films, five numbers), 26 Decemb
 - Memory and disk stayed under 4 % everywhere, also on the busy Mac. Disk was the same to the last digit shown.
 - Processor seconds are not steady on a busy Mac. A likely reason, not checked: its fast and slow cores need a different time for the same work.
 - Single runs vary more than medians: memory of the words and of the long film by up to 14 % on the Mac, because it depends on how many frames wait for the encoder at one moment (a guess). Do not judge by one run.
+- The output says for each program whether the graphics chip or the processor drew the 3D film, and warns when that was not the same everywhere: such numbers cannot be compared. Each program remembers a stopped chip in a folder of its own, so one cannot slow the other.
+- `--against` refuses other films, cores or processors. Another ffmpeg or system version gives a warning.
 - "Charging" is not enough power. An 8 W charger let a laptop's battery fall under load. The command names the watts of the charger on macOS and warns when the battery falls while it measures.
 
 ## Not proven

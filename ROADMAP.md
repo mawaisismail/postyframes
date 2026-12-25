@@ -64,7 +64,7 @@ PostyFrames should run beside other work, also on a small computer. Ideas and me
 
 | | Step | Good when |
 |---|---|---|
-| 🔨 | **Measure first:** one command that writes memory, processor seconds, disk use and time for five fixed films: `python3 tools/measure.py`, by mawaisismail | two runs differ by less than 5 %. Reached on a quiet Linux machine, on Windows for 23 of 25 numbers, not yet shown on a quiet Mac |
+| 🔨 | **Measure first:** one command that writes memory, processor seconds, disk use and time for five fixed films: `python3 tools/measure.py`, by mawaisismail | on a quiet computer, two runs differ by less than 5 % in memory, disk and processor seconds on every system, and in time on one. Reached on Linux and Windows, not yet shown on a quiet Mac |
 | ✅ | **Building somewhere else:** GitHub builds a branch and runs only the near tests, so nobody needs a strong computer to help | one command, see [AGENTS.md](AGENTS.md) |
 | 🙋 | **Building:** smaller build folders, less memory in the last step, faster near tests | half the disk, and a small change tested in under 5 minutes on 8 GB of memory |
 | ⏳ | **3D films:** worlds, textures and light maps that are not needed now are let go, and shared by scenes when they are the same | a film with 16 worlds in 500 MB, in the normal way |

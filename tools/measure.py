@@ -5,6 +5,7 @@ MB = 1e6
 TICK = 0.01
 GOAL = 5.0
 WEAK = 30
+STEADY = ["together", "largest", "processor", "disk"]
 WHAT = [("together", "Memory, all together", "MB"), ("largest", "Memory, largest process", "MB"), ("processor", "Processor", "s"), ("time", "Time", "s"), ("disk", "Disk", "MB")]
 MEANING = {
     "darwin": f"Memory, all together: the highest sum over the program and everything it started, ffmpeg too, at one moment. Looked at every {TICK * 1000:.0f} ms, so a shorter peak can be missed. It is the 'phys_footprint' of macOS: memory for graphics and compressed memory count, program files do not. Largest process: the highest resident memory any single process had, kept by the system, nothing missed.",
@@ -207,13 +208,13 @@ def size(folder):
     return sum(f.stat().st_size for f in folder.rglob("*") if f.is_file() and not f.is_symlink())
 
 
-def once(program, film, work, cores, limit):
+def once(program, label, film, work, cores, limit):
     folder = work / "run"
     shutil.copytree(film, folder)
     before = size(folder)
     (folder / "tmp").mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("PF_")}
-    env.update(PF_CORES=str(cores), PF_STORE=str(work / "store"), PF_CHIP_DIR=str(work / "chip"), TMPDIR=str(folder / "tmp"), TEMP=str(folder / "tmp"), TMP=str(folder / "tmp"))
+    env.update(PF_CORES=str(cores), PF_STORE=str(work / "store"), PF_CHIP_DIR=str(work / f"chip-{label}"), TMPDIR=str(folder / "tmp"), TEMP=str(folder / "tmp"), TMP=str(folder / "tmp"))
     try:
         with open(work / "said.txt", "wb") as said:
             code, got = (run_windows if sys.platform == "win32" else run_unix)([str(program), "render", "film.html", "-o", "film.mp4"], folder, env, said, limit)
@@ -323,6 +324,11 @@ def number(value, unit):
     return f"{value:.1f} {unit}" if value < 100 else f"{value:.0f} {unit}"
 
 
+def drawn(runs):
+    way = lambda said: "the graphics chip" if "3D by the graphics chip" in said else "the processor" if "3D by the processor" in said else "a way it does not name"
+    return sorted({way(r["frames"]) for r in runs})
+
+
 def table(rows):
     wide = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     line = lambda r: "| " + " | ".join(c.ljust(n) if i < 2 else c.rjust(n) for i, (c, n) in enumerate(zip(r, wide))) + " |"
@@ -385,12 +391,16 @@ def main():
         mark = hashlib.sha256(b"".join((made[n] / "film.html").read_bytes() for n in made)).hexdigest()[:12]
         if earlier and (earlier["films"], earlier["cores"], earlier["computer"]["processor"]) != (mark, a.cores, here["processor"]):
             sys.exit(f"--against: that file was measured with other films, another --cores or on another processor. It says films {earlier['films']}, cores {earlier['cores']}, {earlier['computer']['processor']}. Here: {mark}, {a.cores}, {here['processor']}.")
+        for what, then, now in [("ffmpeg", earlier.get("ffmpeg"), coder[0] if coder else None), ("system", earlier["computer"]["system"], here["system"])] if earlier else []:
+            if then != now:
+                warnings.append(f"--against: that file was measured with another {what} ({then}, now {now}). Memory and time can differ for that reason alone.")
+                print(f"warning: {warnings[-1]}")
         print(f"Films: {mark}. {coder[0] if coder else 'ffmpeg'}. PF_CORES={a.cores}, {a.runs} runs and one before them that does not count.\n", flush=True)
         for turn in range(a.runs + 1):
             for name in names:
                 order = list(zip(labels, programs))
                 for label, path in order[::-1] if turn % 2 else order:
-                    got = once(path, made[name], work, a.cores, a.limit)
+                    got = once(path, label, made[name], work, a.cores, a.limit)
                     print(f"{'warm-up' if turn == 0 else f'run {turn}'}  {name} {label}  {got['time']:.1f} s", file=sys.stderr, flush=True)
                     if turn:
                         runs.setdefault((name, label), []).append(got)
@@ -408,7 +418,18 @@ def main():
         warnings.append(f"The battery fell from {here['battery_percent']} to {after['battery_percent']} % during the measurement" + (", although the computer is on mains: the charger is too weak for this load." if after["power"] == "mains" else "."))
         print(f"\nwarning: {warnings[-1]}")
     if "world" in names:
-        print("\nThe 3D film was drawn by " + " and by ".join(sorted({"the graphics chip" if "3D by the graphics chip" in r["frames"] else "the processor" for l in labels for r in runs["world", l]})) + ".")
+        ways = {l: drawn(runs["world", l]) for l in labels}
+        print()
+        for l in labels:
+            print(f"The 3D film{f' of {l}' if len(labels) > 1 else ''} was drawn by {' and by '.join(ways[l])}.")
+        apart = [f"The runs of {l} were not all drawn the same way: its numbers for the 3D film cannot be compared." for l in labels if len(ways[l]) > 1]
+        if len(labels) == 2 and ways["A"] != ways["B"]:
+            apart.append("A and B did not draw the 3D film the same way: their numbers for it cannot be compared.")
+        before = {x["program"]: drawn(x["runs"]) for x in earlier["results"] if x["film"] == "world"} if earlier else {}
+        apart += [f"{l} drew the 3D film by {' and by '.join(before[l])} in the earlier measurement: the numbers for it cannot be compared." for l in labels if l in before and before[l] != ways[l]]
+        for w in apart:
+            print(f"warning: {w}")
+        warnings += apart
     if a.runs > 1:
         print(f"\nEach number is the median of {a.runs} runs, in brackets how far the highest run is from the lowest. Under {GOAL:.0f} %:")
         for key, title, _ in WHAT:
@@ -420,8 +441,9 @@ def main():
         change = lambda k, key: (done[k][key]["median"] / then[k][key]["median"] - 1) * 100
         print("\nFrom the earlier measurement to this one:\n")
         print(table([rows[0], *([*k, *(f"{change(k, key):+.1f} %" for key, _, _ in WHAT)] for k in both)]))
-        close = sum(abs(change(k, key)) < GOAL for k in both for key, _, _ in WHAT)
-        print(f"\n{close} of {len(both) * len(WHAT)} numbers differ by less than {GOAL:.0f} %.")
+        close = lambda keys: f"{sum(abs(change(k, key)) < GOAL for k in both for key in keys)} of {len(both) * len(keys)}"
+        print(f"\nUnder {GOAL:.0f} %: memory, processor and disk {close(STEADY)}, time {close(['time'])}.")
+    print(f"\nThe goal: on a quiet computer, two measurements in a row (--against) differ by less than {GOAL:.0f} % in memory, disk and processor seconds, on every system. Time varies more, most of all on Windows: do not judge by time alone.")
     gaps = sorted(r["longest_gap_ms"] for v in runs.values() for r in v if "longest_gap_ms" in r)
     print(f"\n{MEANING[sys.platform]}" + (f" The longest pause between two looks was {gaps[-1]:.0f} ms, usually {statistics.median(gaps):.0f} ms in a film." if gaps else ""))
     print("Processor: seconds of all processes together, ffmpeg too. Disk: what the render leaves behind, .postyframes and the video. 1 MB is 1,000,000 bytes.")
