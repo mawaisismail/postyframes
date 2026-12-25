@@ -2,7 +2,8 @@ use crate::sound::plain;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    process::Command,
+    io::Read,
+    process::{Command, Stdio},
     sync::{Arc, Mutex},
 };
 
@@ -45,6 +46,7 @@ pub struct Loud {
 }
 
 const HOP: f64 = 0.005;
+const TURN: u64 = 1 << 18;
 
 static KNOWN: Mutex<Option<HashMap<PathBuf, (u128, Arc<Loud>)>>> = Mutex::new(None);
 
@@ -54,25 +56,72 @@ pub fn loud(file: &Path, words: &[Word]) -> Result<Arc<Loud>, String> {
     if let Some(l) = KNOWN.lock().ok().and_then(|k| k.as_ref()?.get(file).filter(|x| x.0 == age).map(|x| x.1.clone())) {
         return Ok(l);
     }
-    let o = Command::new("ffmpeg").args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-format_whitelist", crate::sound::MEDIA, "-ss", "0", "-i"]).arg(file).args(["-vn", "-af", "aresample=async=1:first_pts=0,highpass=f=90", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"]).output().map_err(|_| "ffmpeg was not found")?;
-    let raw: Vec<f32> = o.stdout.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-    if raw.is_empty() {
+    let mut run = Command::new("ffmpeg").args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-format_whitelist", crate::sound::MEDIA, "-ss", "0", "-i"]).arg(file).args(["-vn", "-af", "aresample=async=1:first_pts=0,highpass=f=90", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| "ffmpeg was not found")?;
+    let mut from = run.stdout.take().ok_or("ffmpeg did not start")?;
+    let mut steps = Steps::new(16000.0);
+    loop {
+        let mut raw = vec![];
+        let _ = (&mut from).take(TURN).read_to_end(&mut raw);
+        if raw.is_empty() {
+            break;
+        }
+        steps.feed(raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
+    }
+    let _ = run.wait();
+    if steps.count == 0 {
         return Err(format!("\"{}\" has no sound, so there are no words to cut by", file.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string())));
     }
-    let made = Arc::new(measured(&raw, 16000.0, words));
+    let made = Arc::new(measured(steps, words));
     if let Ok(mut k) = KNOWN.lock() {
         k.get_or_insert_default().insert(file.to_path_buf(), (age, made.clone()));
     }
     Ok(made)
 }
 
-fn measured(raw: &[f32], rate: f64, words: &[Word]) -> Loud {
-    let (hop, half) = ((HOP * rate) as usize, (0.01 * rate) as usize);
-    let level: Vec<f64> = (0..=raw.len() / hop).map(|i| {
-        let part = &raw[(i * hop).saturating_sub(half).min(raw.len())..(i * hop + half).min(raw.len())];
+struct Steps {
+    rate: f64,
+    hop: usize,
+    half: usize,
+    held: Vec<f32>,
+    from: usize,
+    count: usize,
+    level: Vec<f64>,
+}
+
+impl Steps {
+    fn new(rate: f64) -> Steps {
+        Steps { rate, hop: (HOP * rate) as usize, half: (0.01 * rate) as usize, held: vec![], from: 0, count: 0, level: vec![] }
+    }
+
+    fn step(&mut self) {
+        let at = self.level.len() * self.hop;
+        let from = at.saturating_sub(self.half);
+        let part = &self.held[from - self.from..(at + self.half).min(self.count) - self.from];
         let e = part.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / part.len().max(1) as f64;
-        (10.0 * e.max(1e-9).log10()).max(-80.0)
-    }).collect();
+        self.level.push((10.0 * e.max(1e-9).log10()).max(-80.0));
+    }
+
+    fn feed(&mut self, more: impl Iterator<Item = f32>) {
+        self.held.extend(more);
+        self.count = self.from + self.held.len();
+        while self.level.len() * self.hop + self.half <= self.count {
+            self.step();
+        }
+        let keep = (self.level.len() * self.hop).saturating_sub(self.half).clamp(self.from, self.count);
+        self.held.drain(..keep - self.from);
+        self.from = keep;
+    }
+
+    fn done(mut self) -> (Vec<f64>, f64) {
+        while self.level.len() <= self.count / self.hop {
+            self.step();
+        }
+        (self.level, self.count as f64 / self.rate)
+    }
+}
+
+fn measured(steps: Steps, words: &[Word]) -> Loud {
+    let (level, long) = steps.done();
     let share = |mut v: Vec<f64>, k: f64| {
         v.sort_by(f64::total_cmp);
         v.get(((v.len() as f64 - 1.0) * k).max(0.0) as usize).copied().unwrap_or(-80.0)
@@ -83,7 +132,7 @@ fn measured(raw: &[f32], rate: f64, words: &[Word]) -> Loud {
     let speech = share(if said.is_empty() { level.clone() } else { said }, 0.75).max(floor);
     let range = speech - floor;
     let calm = if range < 6.0 { f64::MIN } else { floor + (range * 0.3).max(4.0).min(range * 0.5) };
-    Loud { floor, speech, calm, long: raw.len() as f64 / rate, level }
+    Loud { floor, speech, calm, long, level }
 }
 
 impl Loud {
@@ -554,6 +603,31 @@ impl Loud {
 mod tests {
     use super::*;
 
+    fn fed(raw: &[f32], turn: usize) -> Steps {
+        let mut s = Steps::new(16000.0);
+        raw.chunks(turn).for_each(|c| s.feed(c.iter().copied()));
+        s
+    }
+
+    #[test]
+    fn the_loudness_is_the_same_in_blocks_of_any_size() {
+        for n in [0, 1, 79, 80, 159, 160, 161, 16_000, 33_333] {
+            let raw: Vec<f32> = (0..n).map(|i| (i as f32 * 0.21).sin() * (i as f32 * 0.0007).cos()).collect();
+            let want: Vec<u64> = (0..=n / 80).map(|i| {
+                let part = &raw[(i * 80).saturating_sub(160).min(n)..(i * 80 + 160).min(n)];
+                let e = part.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / part.len().max(1) as f64;
+                (10.0 * e.max(1e-9).log10()).max(-80.0).to_bits()
+            }).collect();
+            for turn in [1, 37, 160, 4000, 1 << 16] {
+                let mut s = fed(&raw, turn);
+                assert!(s.held.len() <= 400, "{} samples are held", s.held.len());
+                s.held.shrink_to_fit();
+                let (level, long) = s.done();
+                assert!(level.iter().map(|v| v.to_bits()).eq(want.iter().copied()) && long == n as f64 / 16000.0, "{n} samples in blocks of {turn}");
+            }
+        }
+    }
+
     fn talk(all: &[(&str, f64, f64)]) -> (Vec<Word>, Loud) {
         let long = all.last().unwrap().2 + 0.6;
         let mut raw = vec![0f32; (long * 16000.0) as usize];
@@ -563,7 +637,7 @@ mod tests {
             }
         }
         let words: Vec<Word> = all.iter().map(|w| (w.0.to_string(), w.1, w.2)).collect();
-        let l = measured(&raw, 16000.0, &words);
+        let l = measured(fed(&raw, 777), &words);
         (words, l)
     }
 
@@ -606,7 +680,7 @@ mod tests {
     fn a_sound_without_quiet_never_counts_as_quiet() {
         let raw: Vec<f32> = (0..96000).map(|i| 0.4 * (i as f32 * 0.3).sin()).collect();
         let w: Vec<Word> = [("one", 0.5, 1.0), ("two", 1.0, 1.517), ("three", 1.517, 2.5)].iter().map(|w| (w.0.to_string(), w.1, w.2)).collect();
-        let l = measured(&raw, 16000.0, &w);
+        let l = measured(fed(&raw, 4000), &w);
         let p = plan(&w, &l, &ask(Some("two"), None, None)).unwrap();
         assert!(p.notes.len() == 2 && (p.pieces[0].from - 1.0).abs() < 0.05 && (p.long - 0.517).abs() < 0.06, "{p:?}");
         let p = plan(&w, &l, &ask(None, None, Some(0.3))).unwrap();
