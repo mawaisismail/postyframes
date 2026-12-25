@@ -5010,6 +5010,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             };
             over = if enter == Enter::Cells { 0.45 } else { 0.5 };
             let mut place = vec![];
+            let percent = |x: &str| x.trim_matches(['"', '\'']).strip_suffix('%').and_then(|n| n.parse::<f64>().ok());
             for x in p {
                 match x {
                     "left" => way = (-1.0, 0.0),
@@ -5017,11 +5018,11 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
                     "up" => way = (0.0, -1.0),
                     "down" => way = (0.0, 1.0),
                     x if x.ends_with('s') && seconds(x).is_ok() => over = seconds(x).unwrap_or(0.5),
-                    x if x.strip_suffix('%').is_some_and(|n| n.parse::<f64>().is_ok()) => place.push(x.trim_end_matches('%').parse::<f64>().unwrap_or(50.0)),
+                    x if percent(x).is_some() => place.extend(percent(x)),
                     x if enter != Enter::Flash && (x.starts_with('#') || x.starts_with('.')) => from = Some(x.to_string()),
                     x => match style::color(x) {
                         Ok(c) if enter == Enter::Flash => tint = Some(c),
-                        _ => l.fail("attribute", &name, format!("enter=\"{v}\": \"{x}\" is not understood. After the name come a time like 0.5s, a direction (left, right, up, down), a place (#id or \"50% 30%\") for open, close and zoom, or a colour for flash")),
+                        _ => l.fail("attribute", &name, format!("enter=\"{v}\": \"{x}\" is not understood. After the name come a time like 0.5s, a direction (left, right, up, down), a place (#id, or 50% 30% as in open 50% 30% 0.5s) for open, close and zoom, or a colour for flash")),
                     },
                 }
             }

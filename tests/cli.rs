@@ -9521,6 +9521,32 @@ fn a_second_material_spreads_over_a_body() {
 }
 
 #[test]
+fn a_scene_opens_from_a_place_with_or_without_quotes() {
+    let d = temp("enterplace");
+    let f = d.join("f.html");
+    let film = |enter: &str| std::fs::write(&f, format!("<film width=\"320\" height=\"180\" fps=\"30\"><scene duration=\"1s\" style=\"background: #ffffff\"><h1>A</h1></scene><scene duration=\"1.5s\" enter=\"{enter}\" style=\"background: #0000ff\"></scene></film>")).unwrap();
+    let blue = |c: &[u8; 3]| c[2] > 200 && c[0] < 60;
+    let seen = |enter: &str| {
+        film(enter);
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert!(!text.contains("not understood"), "{enter}: {code} {text}");
+        painted(&f, 0.55, blue)
+    };
+    let middle = seen("open 0.6s");
+    let plain = seen("open 25% 50% 0.6s");
+    assert!(plain.0 > 50.0 && plain.1 < middle.1 - 30.0, "{plain:?} {middle:?}");
+    for enter in ["open &quot;25% 50%&quot; 0.6s", "open '25% 50%' 0.6s", "open 0.6s '25%' '50%'"] {
+        assert_eq!(seen(enter), plain, "{enter}");
+    }
+    film("open 25% 50% sideways");
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(text.contains("50% 30% as in open 50% 30% 0.5s") && !text.contains("\"50% 30%\""), "{text}");
+    let guide = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/GUIDE.md")).unwrap();
+    assert!(guide.contains("enter=\"open 50% 30%\""));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_scene_eats_outwards_from_a_thing_in_blocks() {
     let d = temp("cells");
     let f = d.join("f.html");
