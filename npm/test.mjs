@@ -239,8 +239,26 @@ async function refuses(pattern) {
   passed(`the refusal is clear: ${said.text.trim()}`);
 }
 
+async function bare() {
+  const { folder } = await project("bare");
+  const { render } = createRequire(path.join(folder, "x.js"))("postyframes");
+  const said = await run("npx", ["postyframes", "--version"], folder);
+  assert.equal(said.code, 127, said.text);
+  const command = /libfontconfig\.so\.1, and it is missing here\. Install it with: (.+)\n/.exec(said.text)?.[1];
+  assert.ok(command, said.text);
+  fs.writeFileSync(path.join(folder, "film.html"), film(1));
+  await assert.rejects(render("film.html", { output: "film.mp4", cwd: folder }), (error) => error.exitCode === 127 && error.message.includes(command));
+  passed(`the missing library is named, with its cure: ${command}`);
+  const cured = await run("sh", ["-c", command], folder);
+  assert.equal(cured.code, 0, cured.text);
+  const again = await run("npx", ["postyframes", "--version"], folder);
+  assert.ok(again.code === 0 && again.text.includes(version), again.text);
+  passed("after that command the program starts");
+}
+
 try {
   if (expected === "works") await works();
+  else if (expected === "bare") await bare();
   else if (expected === "musl") await refuses(/no ready program for Linux with musl/);
   else if (expected === "arm") await refuses(/no ready program for linux-arm64/);
   else throw new Error(`Unknown: ${expected}`);

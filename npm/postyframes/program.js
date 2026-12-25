@@ -1,5 +1,7 @@
 "use strict";
 
+const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
 const path = require("node:path");
 
 const site = "https://github.com/xhusnain/postyframes";
@@ -33,4 +35,20 @@ function program() {
   );
 }
 
-module.exports = { program };
+function missing(file) {
+  if (process.platform !== "linux") return "";
+  const { stderr } = spawnSync(file, ["version"], { encoding: "utf8" });
+  const found = /error while loading shared libraries: ([^:]*): cannot open shared object file/.exec(stderr ?? "");
+  if (!found) return "";
+  const admin = process.getuid() === 0 ? "" : "sudo ";
+  const commands = [
+    ["apt-get", `${admin}apt-get update && ${admin}apt-get install -y libfontconfig1`],
+    ["dnf", `${admin}dnf install -y fontconfig`],
+    ["pacman", `${admin}pacman -Syu --noconfirm fontconfig`],
+  ];
+  const [, command] = (found[1] === "libfontconfig.so.1" && commands.find(([name]) => fs.existsSync(`/usr/bin/${name}`))) || [];
+  const cure = command ? `Install it with: ${command}\nThen run the same command again.` : "Install the package of your system that holds it, then run the same command again.";
+  return `PostyFrames needs the system library ${found[1]}, and it is missing here. ${cure}`;
+}
+
+module.exports = { program, missing };

@@ -3,7 +3,7 @@
 
 const { spawn } = require("node:child_process");
 const os = require("node:os");
-const { program } = require("../program.js");
+const { program, missing } = require("../program.js");
 
 const windows = process.platform === "win32";
 const signals = windows ? ["SIGINT", "SIGBREAK", "SIGHUP"] : ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"];
@@ -22,9 +22,8 @@ function start(file) {
   child.on("error", fail);
   child.on("exit", (code, signal) => {
     for (const name of signals) process.removeListener(name, pass);
-    if (code === 127 && process.platform === "linux") {
-      process.stderr.write("On Linux the program also needs fontconfig (libfontconfig1 on Debian and Ubuntu).\n");
-    }
+    const cure = code === 127 ? missing(file) : "";
+    if (cure) process.stderr.write(`${cure}\n`);
     if (signals.includes(signal)) process.kill(process.pid, signal);
     else process.exitCode = signal ? 128 + os.constants.signals[signal] : code;
   });
