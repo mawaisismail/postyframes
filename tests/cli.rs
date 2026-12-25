@@ -8039,6 +8039,7 @@ fn water_wet_ground_steam_and_a_soft_background_look_alike_in_every_form() {
         ("wet", world("camera=\"0 1.6 6\" look=\"0 0.5 0\"", &(floor(r#"wet="0.9" surface="stone""#) + post))),
         ("dry", world("camera=\"0 1.6 6\" look=\"0 0.5 0\"", &(floor(r#"surface="stone""#) + post))),
         ("steam", world("camera=\"0 1.6 6\" look=\"0 0.9 0\"", &(floor("") + r##"<particles pos="0 0.2 0" rate="12" life="2.2" speed="0 0.7 0" spread="0.16" size="0.12" grow="3.4" color="#ffffff" opacity="0.34"/>"##))),
+        ("plume", world("camera=\"0 1.6 6\" look=\"0 0.9 0\"", &(floor("") + r##"<thing name="cup" id="cup"/><mesh shape="box" size="0.3 2 0.1" pos="0.2 1 0.8" color="#c8553d" glass/><steam on="#cup"/>"##))),
         ("sharp", world("focus=\"off\"", &(floor("") + post + far + shot))),
         ("soft", world("focus=\"soft\"", &(floor("") + post + far + shot))),
         ("pressed", world("camera=\"0 3 3\" look=\"0 0 0\"", &(floor("") + r##"<mesh shape="pressed" size="2 0.2 1.4" deep="0.12" color="#f4efe4" ink="#1b2240" d="M0 0 H100 V70 H0 Z M30 20 H70 V50 H30 Z"/>"##))),
@@ -15093,4 +15094,76 @@ fn a_word_for_a_retired_object_finds_what_there_is() {
     for page in ["guide", "schema"] {
         assert!(!run(&[page]).1.contains("Quaternius"));
     }
+}
+
+#[test]
+fn steam_rises_from_the_thing_begins_ends_and_hides_behind_what_is_nearer() {
+    let d = temp("plume");
+    let f = d.join("a.html");
+    let film = |ground: &str, more: &str, steam: &str| format!(r##"<film width="400" height="400" fps="30"><scene duration="4s" style="padding:0px"><world light="studio" background="{ground}" fov="30" camera="0 1.35 4.6" look="0 0.82 0" style="position:absolute; inset:0px"><thing name="cup" id="cup"/>{more}{steam}</world></scene></film>"##);
+    let draw = |text: &str, at: &str| {
+        std::fs::write(&f, text).unwrap();
+        let p = d.join("a.png");
+        let (code, said) = run(&["still", f.to_str().unwrap(), "--at", at, "--big", "-o", p.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        image::open(&p).unwrap().to_rgb8()
+    };
+    let changed = |a: &image::RgbImage, b: &image::RgbImage| -> Vec<(u32, u32)> { a.enumerate_pixels().filter(|(x, y, p)| p.0.iter().zip(b.get_pixel(*x, *y).0).any(|(a, b)| a.abs_diff(b) > 6)).map(|(x, y, _)| (x, y)).collect() };
+    for ground in ["#1c1410", "#cdbda4"] {
+        let bare = draw(&film(ground, "", ""), "2");
+        let steam = draw(&film(ground, "", r##"<steam on="#cup"/>"##), "2");
+        let all = changed(&bare, &steam);
+        assert!(all.len() > 1500, "{ground}: {}", all.len());
+        let mid = all.iter().map(|p| p.0 as f64).sum::<f64>() / all.len() as f64;
+        let light = |i: &image::RgbImage| all.iter().map(|p| i.get_pixel(p.0, p.1).0.iter().map(|v| *v as u64).sum::<u64>()).sum::<u64>();
+        assert!(light(&steam) > light(&bare), "{ground}: steam is lighter than what is behind it");
+        assert!((mid - 200.0).abs() < 40.0 && all.iter().all(|p| p.1 < 260), "{ground}: {mid}");
+        assert!(changed(&steam, &draw(&film(ground, "", r##"<steam on="#cup"/>"##), "2.5")).len() > 500, "{ground}: it moves while all else is still");
+    }
+    let bare = draw(&film("#1c1410", "", ""), "2");
+    let timed = film("#1c1410", "", r##"<steam on="#cup" from="1s" to="2s"/>"##);
+    assert!(changed(&bare, &draw(&timed, "0.9")).is_empty() && changed(&bare, &draw(&timed, "1.8")).len() > 200);
+    let wall = r##"<mesh shape="box" size="3 4 0.1" pos="0 1 1.2" color="#334455"/>"##;
+    let hidden = (draw(&film("#1c1410", wall, ""), "2"), draw(&film("#1c1410", wall, r##"<steam on="#cup"/>"##), "2"));
+    assert!(changed(&hidden.0, &hidden.1).is_empty());
+    std::fs::write(&f, film("#1c1410", "", r##"<steam on="#mug"/>"##)).unwrap();
+    let said = run(&["check", f.to_str().unwrap()]).1;
+    assert!(said.contains("on=\"#mug\" is not in this world") && said.contains("#cup"), "{said}");
+    std::fs::write(&f, film("#1c1410", r##"<particles id="steam" pos="0 0.7 0" rate="10" color="#ffffff" opacity="0.2"/>"##, "")).unwrap();
+    let said = run(&["check", f.to_str().unwrap()]).1;
+    assert!(said.contains("speaks of steam") && !said.contains("warning steam"), "{said}");
+    let words = r##"<p id="line" style="position:absolute; left:110px; top:120px; width:180px; font-size:40px; color:#ffffff">Fresh cup</p></scene>"##;
+    std::fs::write(&f, film("#1c1410", "", r##"<steam on="#cup"/>"##).replace("</scene>", words)).unwrap();
+    let said = run(&["check", f.to_str().unwrap()]).1;
+    assert!(said.contains("the steam on #cup and the words"), "{said}");
+    let told = run(&["facts", f.to_str().unwrap()]).1;
+    assert!(told.contains("the steam on #cup starts at its opening and differs from its ground by"), "{told}");
+    assert!(!told.contains("hardly") && !run(&["check", f.to_str().unwrap()]).1.contains("hardly shows"), "{told}");
+    std::fs::write(&f, film("#ffffff", "", r##"<steam on="#cup"/>"##)).unwrap();
+    let said = run(&["check", f.to_str().unwrap()]).1;
+    assert!(said.contains("the steam on #cup hardly shows on this ground"), "{said}");
+    std::fs::write(&f, film("#1c1410", r##"<thing name="kettle" id="kettle" pos="0 0 -1"/>"##, r##"<steam on="#kettle"/>"##)).unwrap();
+    let told = run(&["facts", f.to_str().unwrap()]).1;
+    assert!(told.contains("the steam on #kettle starts at the place its own data names"), "{told}");
+    std::fs::write(d.join("brief.md"), "# Brief\nEach film is a real 3D scene.\n\n## 1. Leaf (tea house)\n- **Shape:** Tall (1080x1920). **Length:** 9 seconds.\n- **On-screen words, in order:** \"First flush\" / \"Slow mornings\" / \"Leaf\"\n- **Story:** A cup of tea stands on a table. Steam rises from the cup. The camera comes closer and holds for the close.\n").unwrap();
+    let draft = d.join("draft.html");
+    let (code, said) = run(&["start", d.join("brief.md").to_str().unwrap(), "--film", "1", "-o", draft.to_str().unwrap()]);
+    assert_eq!(code, 0, "{said}");
+    let said = run(&["check", draft.to_str().unwrap()]).1;
+    assert!(std::fs::read_to_string(&draft).unwrap().contains("<steam on=\"#cup\"") && !said.contains("share a place"), "{said}");
+    std::fs::write(d.join("brief.md"), "# Brief\nEach film is a real 3D scene.\n\n## 1. Crumb (bakery)\n- **Shape:** Tall (1080x1920). **Length:** 10 seconds.\n- **On-screen words, in order:** \"Baked at five\" / \"Still warm\" / \"Crumb\"\n- **Story:** A loaf of bread lies on a wooden board in a kitchen and steam rises from it. The camera comes closer and holds for the close.\n").unwrap();
+    let draft = d.join("loaf.html");
+    let (code, said) = run(&["start", d.join("brief.md").to_str().unwrap(), "--film", "1", "-o", draft.to_str().unwrap()]);
+    let told = run(&["check", draft.to_str().unwrap()]).1;
+    assert!(code == 0 && said.contains("the steam on #loaf hardly shows on this ground") && told.contains("the steam on #loaf hardly shows on this ground"), "{said}{told}");
+    let machine = |steam: &str| draw(&film("#1c1410", r##"<thing name="espresso-machine" id="bar" pos="0 0 -2"/>"##, steam), "2");
+    assert!(changed(&machine(""), &machine(r##"<steam on="#bar"/>"##)).len() > 200, "parts that are still of no width do not hold the steam");
+    let candle = |lit: &str, smoke: &str| draw(&film("#1c1410", &format!(r##"<thing name="candle" id="wax" pos="-0.8 0 0" lit="{lit}"/>"##), smoke), "2");
+    let smoke = r##"<steam on="#wax" kind="smoke"/>"##;
+    assert!(changed(&candle("1", ""), &candle("1", smoke)).is_empty(), "a candle does not smoke while it burns");
+    assert!(changed(&candle("0", ""), &candle("0", smoke)).len() > 200, "a candle that was blown out smokes");
+    let flat = |steam: &str| format!(r##"<film width="400" height="400" fps="30"><style>film {{ background: #22303c }}</style><scene duration="4s" style="padding:0px"><div id="cup" style="position:absolute; left:140px; top:260px; width:120px; height:100px; background:#f0e6d8"></div>{steam}</scene></film>"##);
+    let all = changed(&draw(&flat(""), "2"), &draw(&flat(r##"<steam on="#cup"/>"##), "2"));
+    assert!(all.len() > 1500 && all.iter().all(|p| p.1 < 285 && p.0 > 40 && p.0 < 360), "{}", all.len());
+    std::fs::remove_dir_all(d).unwrap();
 }

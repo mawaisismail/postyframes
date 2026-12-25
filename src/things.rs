@@ -11,7 +11,7 @@ pub fn solids() -> Vec<Solid> {
     list(SOLID)
         .into_iter()
         .map(|(name, also, body)| {
-            let mut s = Solid { name, also, colors: vec![], joints: vec![], front: "+x", nose: false, rolls: None, screen: None, note: "", body: "" };
+            let mut s = Solid { name, also, colors: vec![], joints: vec![], front: "+x", nose: false, rolls: None, steam: None, screen: None, note: "", body: "" };
             let mut rest = body;
             while let Some(line) = rest.lines().next() {
                 if let Some(v) = line.strip_prefix("colors: ") {
@@ -22,6 +22,8 @@ pub fn solids() -> Vec<Solid> {
                     (s.front, s.nose) = (v.trim(), v.trim() == "+x");
                 } else if let Some((j, r)) = line.strip_prefix("rolls: ").and_then(|v| v.split_once(' ')) {
                     s.rolls = r.trim().parse().ok().map(|r| (j, r));
+                } else if let Some(v) = line.strip_prefix("steam: ") {
+                    s.steam = Some(v.trim());
                 } else if let Some(v) = line.strip_prefix("screen: ") {
                     s.screen = Screen::read(v);
                 } else if let Some(v) = line.strip_prefix("note: ") {
@@ -45,6 +47,7 @@ pub struct Solid {
     pub front: &'static str,
     pub nose: bool,
     pub rolls: Option<(&'static str, f64)>,
+    pub steam: Option<&'static str>,
     pub screen: Option<Screen>,
     pub note: &'static str,
     pub body: &'static str,
@@ -209,6 +212,7 @@ fn solid(name: &str, attrs: &str, skin: Option<&str>, bad: &mut Vec<(String, Str
     for (i, key) in ["$a", "$b", "$c", "$d"].iter().enumerate() {
         body = body.replace(key, given.get(i).or(s.colors.get(i)).copied().unwrap_or("#888888"));
     }
+    let mut steam = s.steam.map_or(String::new(), |p| format!(" data-steam=\"{p}\""));
     let mut joints = s.joints.clone();
     joints.sort_by_key(|j| std::cmp::Reverse(j.0.len()));
     let rolled = s.rolls.filter(|_| value(attrs, "path").is_some()).map(|(j, r)| {
@@ -219,6 +223,7 @@ fn solid(name: &str, attrs: &str, skin: Option<&str>, bad: &mut Vec<(String, Str
         let usual = rolled.as_ref().filter(|r| r.0 == joint).map_or(usual, |r| r.1.as_str());
         let v = value(attrs, joint).unwrap_or(usual).trim().trim_start_matches('{').trim_end_matches('}');
         body = body.replace(&format!("@{joint}"), &format!("({v})"));
+        steam = steam.replace(&format!("@{joint}"), &format!("({v})"));
     }
     let far: String = s.joints.iter().filter(|j| zero_to_one(name, j.0)).filter_map(|j| Some((j.0, value(attrs, j.0).or(OPENS.contains(&j.0).then_some(j.1))?))).filter(|j| OPENS.contains(&j.0) || !j.1.trim().parse::<f64>().is_ok_and(|v| (-0.25..=1.25).contains(&v))).map(|j| format!(" data-joint-{}=\"{}\"", j.0, j.1)).collect();
     if let Some(id) = value(attrs, "id") {
@@ -232,7 +237,7 @@ fn solid(name: &str, attrs: &str, skin: Option<&str>, bad: &mut Vec<(String, Str
     let body = screen.map_or(body.clone(), |m| body.replacen("<screen>", &m, 1));
     let made = crate::stuff::of_thing(name).map_or(String::new(), |m| format!(" data-made=\"{m}\""));
     let front = if value(attrs, "path").is_some() && s.front != "+x" { format!(" data-front=\"{}\"", s.front) } else { String::new() };
-    Ok(format!("<group data-ready=\"{name}\"{kept}{made}{front}{shows}{far}>{body}</group>"))
+    Ok(format!("<group data-ready=\"{name}\"{kept}{made}{front}{shows}{steam}{far}>{body}</group>"))
 }
 
 pub const OPENS: [&str; 3] = ["door", "open", "lid"];

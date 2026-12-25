@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 #[path = "chip.rs"]
 pub mod chip;
 
-type V3 = [f32; 3];
+pub(crate) type V3 = [f32; 3];
 
 #[path = "fall.rs"]
 mod fall;
@@ -1940,6 +1940,7 @@ pub struct World {
     heirs: Vec<(usize, usize)>,
     rides: Vec<std::sync::Arc<Ride>>,
     written: usize,
+    steam: Vec<plume::Steam>,
 }
 
 pub mod keep;
@@ -1948,6 +1949,7 @@ pub mod rest;
 pub mod lamps;
 pub mod brink;
 mod lens;
+mod plume;
 mod liquid;
 pub(crate) mod window;
 pub(crate) mod screen;
@@ -3017,6 +3019,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
     let mut aims = vec![];
     let mut turns = vec![];
     let mut skins = vec![];
+    let mut steams = vec![];
     let mut props: Vec<Prop> = vec![];
     let mut joins: Vec<carry::Join> = vec![];
     let mut floor: Option<f32> = None;
@@ -3051,6 +3054,10 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         }
         if matches!(c.value().name(), "morph" | "coat") {
             skins.push(c);
+            continue;
+        }
+        if c.value().name() == "steam" {
+            steams.push((plume::Steam::read(c, &inside, steams.len())?, c.value().attr("on").map(str::to_string)));
             continue;
         }
         if c.value().name() == "mood" {
@@ -3174,7 +3181,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
                 m
             }
             "sound" | "audio" | "voice" | "captions" | "camera" => return Err(format!("<{tag}> can't be inside <world>: put it after </world>, in the same scene")),
-            other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/>, <model src=\"chair.glb\"/>, <text>Halo</text>, <particles/>, <flame/>, <light pos=\"0 1 0\"/>, <shot/> or a <group> of them")),
+            other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/>, <model src=\"chair.glb\"/>, <text>Halo</text>, <particles/>, <flame/>, <steam on=\"#cup\"/>, <light pos=\"0 1 0\"/>, <shot/> or a <group> of them")),
         };
         let mut tint = None;
         let grown = tag == "mesh" && g("shape").is_some_and(|k| crate::scenery::SHAPES.contains(&k));
@@ -3562,6 +3569,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         heirs: vec![],
         rides: trips,
         written: 0,
+        steam: vec![],
     };
     made.bulk = made.things.iter().map(|th| th.mesh.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))))).collect();
     made.drift = slow.filter(|d| *d != 0.0 && made.camera.iter().chain(&made.look).all(|n| matches!(n, Num::Still(_)))).map(|d| (d, long));
@@ -3570,6 +3578,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         made.windowed(&w, long)?;
     }
     made.dressed(&skins)?;
+    made.steams(steams)?;
     Ok(made)
 }
 
@@ -4316,11 +4325,11 @@ impl World {
     }
 
     pub fn frame(&self, t: f64, w: usize, h: usize) -> Vec<u8> {
-        self.paint(t, w, h, false, None)
+        self.steamed(t, w, h, false)
     }
 
     pub fn sketch(&self, t: f64, w: usize, h: usize) -> Vec<u8> {
-        self.paint(t, w, h, true, None)
+        self.steamed(t, w, h, true)
     }
 
     fn pond(&self, t: f64, w: usize, h: usize, rough: bool, eye: V3, shadow: &Option<std::sync::Arc<ShadowMap>>, nook: &Option<std::sync::Arc<Nook>>, tris: &Lits, fades: &[f32], skins: &[Option<Mat>], lamps: &[Bulb]) -> Option<Pond> {
@@ -4348,7 +4357,7 @@ impl World {
         let part = if floor { 4 } else { 2 };
         let (pw, ph) = ((w / part).max(8), (h / part).max(8));
         let far = std::sync::Mutex::new(vec![]);
-        let mut px = self.paint(t, pw, ph, rough, Some(Under { y, tris, fades, skins, shadow, nook, lamps, far: floor.then_some(&far) }));
+        let mut px = self.paint(t, pw, ph, rough, Some(Under { y, tris, fades, skins, shadow, nook, lamps, far: floor.then_some(&far) }), None);
         if floor {
             let shine = self.things[best].shine.unwrap_or(0.0).max(self.things[best].wet * 0.8);
             let sigma = 0.6 + (1.0 - shine) * ph as f32 * 0.035;
@@ -4377,7 +4386,7 @@ impl World {
         Some(Pond { w: pw, h: ph, px, lit, on })
     }
 
-    fn paint(&self, t: f64, w: usize, h: usize, rough: bool, under: Option<Under>) -> Vec<u8> {
+    fn paint(&self, t: f64, w: usize, h: usize, rough: bool, under: Option<Under>, near_out: Option<&std::sync::Mutex<Vec<f32>>>) -> Vec<u8> {
         #[cfg(test)]
         chip::BY.set(if rough { "the processor, as a sketch" } else { "the processor" });
         let ss = if rough || under.is_some() { 1 } else { self.aa };
@@ -4997,7 +5006,7 @@ impl World {
             }).collect();
             chip::Bent { sides, boxes, kinds, tiny, small, busy }
         };
-        let far = under.as_ref().and_then(|u| u.far);
+        let far = near_out.or(under.as_ref().and_then(|u| u.far));
         let job = chip::Job { pane, deep: lens.is_some() || far.is_some(), ss, pond: pond.as_ref(), fill, t, w, h, view: &view, lits: tris, extra: &extra, subs: &subs, fades, tints: &tints, loud: &loud, air: &air, sides: sides.as_ref(), rig: &rig, bright, faint, bands, floor: floor.as_ref(), soil, shadow: shadow.as_ref(), nook: nook.as_ref(), lamps: &lamps, glowing, beams, lenses: subs.iter().any(|s| s.clear && is_lens(s)), worn: skins, glass: (lean && subs.iter().any(|s| s.clear && glassy(s.who as usize))).then(bent) };
         if lean {
             match chip::draw(self, &job) {
@@ -5015,7 +5024,7 @@ impl World {
                 }
                 None => {
                     chip::off();
-                    return self.paint(t, w, h, rough, under);
+                    return self.paint(t, w, h, rough, under, near_out);
                 }
             }
         }
@@ -6931,6 +6940,7 @@ pub fn schema() -> serde_json::Value {
         "group": "<group id pos turn scale opacity from to> moves as one; float: rides the sea; join=\"#cup\": goes on from the last scene",
         "light": "<light pos color power reach/> a lamp; to cone=\"50\" beam=\"0.3\": a spotlight",
         "flame": "<flame pos size power light=\"off\"/>",
+        "steam": "<steam on=\"#cup\" from to kind=\"smoke\"/>",
         "particles": "<particles pos rate life speed spread size grow gravity color opacity shine glow seed from to/>",
         "falling": "lands=\"1.8s\" falls tips push hang made=\"wood\" soft bounce mass grip solid: guide falls",
         "let": "<let open=\"ramp(t, 1, 2)\"/> names a formula; touch=\"#ball meets #cup\" or \"said now it\" a moment"

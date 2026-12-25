@@ -104,6 +104,8 @@ mod spoken;
 mod stage;
 mod state;
 mod stale;
+mod steam;
+mod vapor;
 mod steps;
 mod stray;
 mod style;
@@ -833,6 +835,7 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, qui
     after.notes.extend(aside);
     after.notes.extend(film.retired.clone());
     after.notes.extend(seam::line(&film));
+    after.notes.extend(vapor::notes(&film, src.as_deref()));
     let cuts = film.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| if let film::Kind::Clip(c) = &n.kind { c.shot.as_ref()?.cut.as_ref()?.0.spared.clone() } else { None });
     for line in cuts {
         if !after.notes.contains(&line) {
@@ -1250,6 +1253,8 @@ fn drafted(text: &str, pick: Option<usize>, out: &Path) -> Result<Drafted, Strin
     let film = clear::firm(film, out);
     let (film, more) = plot::renew(film, out);
     let more = lost + &more;
+    let (film, faint) = vapor::clear(film, out);
+    let lively = lively + &faint;
     world::trying(false);
     cause::keep(false);
     Ok(Drafted { film, said, lively, more, wishes })
@@ -2005,11 +2010,11 @@ fn run() -> Result<bool, String> {
                 let seen = see::facts(&film, if a.big { 24 } else { 12 }, &a.at)?;
                 if a.json {
                     let (floats, inside) = clear::resting(&film);
-                    println!("{}", json!({"moments": seen.times, "facts": seen.text, "nearer": clear::nearer(&film), "floats": floats, "inside": inside, "twice": clear::twice(&film), "turns": turn::told(&film), "lights": clear::lights(&film), "brinks": clear::brinks(&film), "screens": clear::screens(&film).into_iter().map(|s| s.1.text).collect::<Vec<_>>(), "causes": cause::tell(&film)}));
+                    println!("{}", json!({"moments": seen.times, "facts": seen.text, "nearer": clear::nearer(&film), "floats": floats, "inside": inside, "twice": clear::twice(&film), "turns": turn::told(&film), "lights": clear::lights(&film), "steam": vapor::shades(&film), "brinks": clear::brinks(&film), "screens": clear::screens(&film).into_iter().map(|s| s.1.text).collect::<Vec<_>>(), "causes": cause::tell(&film)}));
                 } else {
                     let (floats, inside) = clear::resting(&film);
                     let list = |title: &str, all: Vec<String>| if all.is_empty() { String::new() } else { format!("\n{title}:\n{}\n", all.join("\n")) };
-                    let near = list("Cards that turn over", turn::told(&film)) + &list("Nearer the camera than what the shot is about", clear::nearer(&film)) + &list("Stands still and touches nothing", floats) + &list("One inside the other", inside) + &list("Sized twice", clear::twice(&film)) + &list("A light goes on", clear::lights(&film)) + &list("The ground ends", clear::brinks(&film)) + &list("On a screen", clear::screens(&film).into_iter().map(|s| s.1.text).collect());
+                    let near = list("Cards that turn over", turn::told(&film)) + &list("Nearer the camera than what the shot is about", clear::nearer(&film)) + &list("Stands still and touches nothing", floats) + &list("One inside the other", inside) + &list("Sized twice", clear::twice(&film)) + &list("A light goes on", clear::lights(&film)) + &list("The ground ends", clear::brinks(&film)) + &list("On a screen", clear::screens(&film).into_iter().map(|s| s.1.text).collect()) + &list("Steam", vapor::shades(&film));
                     print!("{}{near}{}", seen.text, cause::tell(&film));
                 }
                 return Ok(true);

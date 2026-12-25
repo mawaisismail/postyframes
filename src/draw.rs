@@ -1600,6 +1600,9 @@ fn plain_at(film: &Film, t: f64, frame: f64) -> Shot {
             out.lens = lens;
         }
         Walk { open: own, span, asked: film.shutter.is_some(), scene: x, index: k, t: t - x.start, held: frame - x.start, far: w.max(h) * 1.1, shot: out, view: full, cuts: 0, lens, base: set.0, size: (w, h), space: None }.node(0, set.0 * through(lens, 1.0, (w, h)), set.1);
+        if !x.steam.is_empty() {
+            crate::vapor::draw(film, k, t - x.start, out, first, start);
+        }
         if !x.marks.is_empty() {
             crate::marks::draw(film, k, t - x.start, out, first, start);
         }
