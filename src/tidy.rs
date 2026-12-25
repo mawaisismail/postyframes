@@ -521,6 +521,11 @@ mod tests {
         s.put(A, 1000, 300);
         using::opened(&s.0, &s.0.join(sound));
         s.limit(0);
+        assert!(!s.has(sound) && !s.has(A), "a program that makes many films does not keep what it opened for the first ones");
+        s.put(sound, 1000, 300);
+        s.put(A, 1000, 300);
+        let _other = using::mark(&s.0, ["*".to_string(), format!("~{sound}")]);
+        s.limit(0);
         assert!(s.has(sound) && !s.has(A));
         s.put(sound, 1000, 4000);
         s.limit(0);
