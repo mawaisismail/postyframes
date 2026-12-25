@@ -1,0 +1,103 @@
+name: cutout
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Put the files into a draft release with this name, like cutout-v1. Empty: only build and try them"
+        default: ""
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            file: postyframes-cutout-linux-x64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            file: postyframes-cutout-macos-apple
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            file: postyframes-cutout-macos-intel
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            file: postyframes-cutout-windows-x64.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: |
+          python3 tools/licences.py cutout --check
+          mkdir -p cutout/target
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src/cutout rust:1-bookworm cargo build --release --locked --target ${{ matrix.target }}
+      - if: runner.os != 'Linux'
+        run: rustup target add ${{ matrix.target }} && cd cutout && cargo build --release --locked --target ${{ matrix.target }}
+      - name: It starts, says its version and names the works of others
+        env:
+          TARGET: ${{ matrix.target }}
+          FILE: ${{ matrix.file }}
+        run: |
+          mkdir pack
+          from="cutout/target/$TARGET/release/postyframes-cutout"
+          [ -f "$from" ] || from="$from.exe"
+          cp "$from" "pack/$FILE"
+          "pack/$FILE" licences | grep -q "Works of others in postyframes-cutout"
+          "pack/$FILE" no-model.onnx 1280 768 1 > said.txt 2> why.txt && exit 1
+          head -n 1 said.txt | tr -d '\r' | grep -qx "postyframes-cutout 1"
+          grep -q "the model can't be read" why.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: pack/${{ matrix.file }}
+          if-no-files-found: error
+  sums:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: pack
+          merge-multiple: true
+      - name: Name, size and checksum for PROGRAMS in src/cutout.rs
+        run: |
+          cd pack
+          [ "$(find . -type f | wc -l)" = 4 ]
+          sha256sum postyframes-cutout-* > cutout-sums.txt
+          for f in postyframes-cutout-*; do
+            echo "$f: size $(stat -c %s "$f"), sum $(sha256sum "$f" | cut -d ' ' -f 1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: all
+          path: pack
+  draft:
+    if: inputs.tag != '' && github.ref == 'refs/heads/main'
+    needs: sums
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: all
+          path: pack
+      - name: A new draft. The maintainer publishes it, which makes the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          echo "$TAG" | grep -Eqx 'cutout-v[0-9]+'
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$TAG is there already" >&2; exit 1; fi
+          printf '%s\n' "The small program that runs the model for \`postyframes cutout\`. \`postyframes fetch cutout\` brings it. There is nothing to install by hand." "" "The model is not in it. The works of others in it: \`postyframes-cutout licences\`." > notes.md
+          gh release create "$TAG" pack/* -R "$GITHUB_REPOSITORY" --draft --latest=false --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md

@@ -399,14 +399,18 @@ fn middle(own: u8, a: Option<u8>, b: Option<u8>) -> u8 {
 
 fn unrest(now: &[u8], before: &[Option<u8>], w: usize) -> f64 {
     let edge = |v: u8| (13..=242).contains(&v);
-    let rows: Vec<(f64, usize)> = now.par_chunks(w).zip(before.par_chunks(w)).map(|(a, b)| {
+    let h = now.len() / w;
+    let rows: Vec<(f64, usize)> = (0..h).into_par_iter().map(|y| {
+        let (a, b) = (&now[y * w..][..w], &before[y * w..][..w]);
         let mut sum = (0.0, 0);
-        for (x, (v, o)) in a.iter().zip(b).enumerate() {
-            let Some(o) = o else { continue };
-            let near = edge(*v) || edge(*o) || v.abs_diff(*o) > 64 || a[x.saturating_sub(6)..(x + 7).min(w)].iter().any(|n| edge(*n));
-            if near {
-                sum = (sum.0 + v.abs_diff(*o) as f64 / 2.55, sum.1 + 1);
+        for x in 0..w {
+            let Some(o) = b[x] else { continue };
+            let far = a[x].abs_diff(o);
+            if far <= 64 && !edge(o) && !a[x.saturating_sub(6)..(x + 7).min(w)].iter().any(|n| edge(*n)) {
+                continue;
             }
+            let near = (y.saturating_sub(1)..(y + 2).min(h)).flat_map(|j| &before[j * w + x.saturating_sub(1)..j * w + (x + 2).min(w)]).flatten().map(|o| a[x].abs_diff(*o)).min().unwrap_or(far);
+            sum = (sum.0 + near as f64 / 2.55, sum.1 + 1);
         }
         sum
     }).collect();
@@ -615,7 +619,8 @@ fn told(seen: &[Seen], (w, h): (usize, usize), rate: f64) -> Option<String> {
     }
     let jumps: Vec<usize> = (1..seen.len()).filter(|i| seen[*i].unrest > ROUGH || (seen[*i].share - seen[*i - 1].share).abs() > STEP).collect();
     let calm = there.iter().map(|s| s.unrest).sum::<f64>() / there.len() as f64;
-    out += &format!("\nedge     changes by {calm:.1}% from picture to picture, movement taken out");
+    let worst = (0..seen.len()).max_by(|a, b| seen[*a].unrest.total_cmp(&seen[*b].unrest)).unwrap_or(0);
+    out += &format!("\nedge     changes by {calm:.1}% from picture to picture with movement taken out, at most {:.1}% at {:.2} s", seen[worst].unrest, worst as f64 / rate);
     out += &if jumps.is_empty() { ". No jumps".into() } else { format!("\njumps    at {}: the outline takes in or loses a piece there. Look at these moments, or cut them away with skip and until", times(&jumps, rate)) };
     let several = seen.iter().filter(|s| s.shapes > 1).count();
     if several * 10 > seen.len() {
