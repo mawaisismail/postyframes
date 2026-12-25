@@ -97,6 +97,8 @@ pub fn section(brief: &str, pick: Option<usize>) -> Result<String, String> {
     crate::asked::one(brief, pick).map(|a| a.text)
 }
 
+const HIDES: &str = "a box with overflow: hidden hides it";
+
 #[derive(Default)]
 pub struct Passing {
     pub text: String,
@@ -149,24 +151,31 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     let mut seen: Vec<(Option<f64>, f64)> = vec![(None, 0.0); words.len()];
     let keys: Vec<String> = words.iter().map(|w| plain(w)).collect();
     let mut passing: std::collections::BTreeMap<(usize, usize), Passing> = Default::default();
+    let mut behind = vec![false; words.len()];
     let mut t = 0.0;
     while t < film.dur {
         let shot = draw::shot(film, t);
-        let mut all: Vec<(f64, f64, String, String)> = vec![];
+        let mut all: Vec<(f64, f64, String, String, bool)> = vec![];
         for (i, f) in shot.facts.iter().enumerate() {
             let n = &film.scenes[f.scene].nodes[f.node];
             match &n.kind {
-                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && crate::spot::stands(film, &shot, i) => {
+                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() => {
                     let x = n.text(t - film.scenes[f.scene].start).unwrap_or(x);
+                    if f.rect.intersect(frame).area() > f.rect.area() * 0.5 {
+                        all.push((f.rect.y0, f.rect.x0, plain(&x.words), plain(&x.words), false));
+                    }
+                    if !crate::spot::stands(film, &shot, i) {
+                        continue;
+                    }
                     let part = crate::spot::shares(film, &shot, i, x);
                     if let Some(part) = &part {
                         passing.entry((f.scene, f.node)).or_default().add(&x.words, t, part);
                     }
                     let said = plain(&part.map_or(x.words.clone(), |p| crate::spot::kept(&x.words, p.into_iter().map(|w| (w.0, w.1, w.2 > 0.5)))));
-                    all.push((f.rect.y0, f.rect.x0, said.clone(), said));
+                    all.push((f.rect.y0, f.rect.x0, said.clone(), said, true));
                 }
                 Kind::Drawing(d) => {
-                    for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5 && crate::spot::open(film, &shot, i, w.1) > 0.5) {
+                    for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5) {
                         if let Some(said) = &d.pieces[w.0].word {
                             let (shown, ends) = match d.pieces[w.0].live.as_deref() {
                                 Some(crate::vector::Alive::Text { words: Some(live), .. }) => {
@@ -178,7 +187,10 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                                 }
                                 _ => (said.0.clone(), said.0.clone()),
                             };
-                            all.push((w.1.y0, w.1.x0, plain(&shown), plain(&ends)));
+                            all.push((w.1.y0, w.1.x0, plain(&shown), plain(&ends), false));
+                            if crate::spot::open(film, &shot, i, w.1) > 0.5 {
+                                all.push((w.1.y0, w.1.x0, plain(&shown), plain(&ends), true));
+                            }
                         }
                     }
                 }
@@ -186,16 +198,21 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
             }
         }
         all.sort_by(|a, b| (a.0 / 20.0).round().total_cmp(&(b.0 / 20.0).round()).then(a.1.total_cmp(&b.1)));
-        let both: Vec<String> = [all.iter().map(|a| a.2.as_str()).collect::<Vec<_>>(), all.iter().map(|a| a.3.as_str()).collect()].iter().map(|w| format!(" {} ", w.join(" "))).collect();
+        let both = |seen: bool| {
+            let own = || all.iter().filter(move |a| a.4 == seen);
+            [own().map(|a| a.2.as_str()).collect::<Vec<_>>(), own().map(|a| a.3.as_str()).collect()].map(|w| format!(" {} ", w.join(" ")))
+        };
+        let (open, whole) = (both(true), both(false));
         for (i, k) in keys.iter().enumerate() {
-            let found = both.iter().any(|joined| {
+            let holds = |lines: &[String]| lines.iter().any(|joined| {
                 let mut joined = joined.clone();
                 for o in keys.iter().filter(|o| o.len() > k.len() && format!(" {o} ").contains(&format!(" {k} "))) {
                     joined = joined.replace(&format!(" {o} "), "  ");
                 }
                 joined.contains(&format!(" {k} ")) || (k.len() >= 3 && joined.replace(' ', "").contains(&k.replace(' ', "")))
             });
-            if found {
+            behind[i] |= holds(&whole);
+            if holds(&open) {
                 seen[i].0.get_or_insert(t);
                 seen[i].1 += step;
             }
@@ -209,9 +226,14 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         }
         found.is_some()
     }).collect();
+    let mut hidden = false;
     let kept = in_order(&seen.iter().map(|s| s.0).collect::<Vec<_>>());
     for (i, w) in words.iter().enumerate() {
         match seen[i].0 {
+            None if behind[i] => {
+                hidden = true;
+                out += &format!("warning  \"{w}\" is never on screen: {HIDES}. The brief asks for these exact words\n");
+            }
             None => {
                 fine = false;
                 out += &format!("error  \"{w}\" is never on screen. The brief asks for these exact words\n");
@@ -391,7 +413,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         out += &format!("not checked  \"{}\"\n", short(&body));
     }
     let more = [(missing, "of the brief not found"), (unnamed, "not counted, because nothing in the film has that name"), (open, "of the camera to look at yourself"), (unknown, "not checked, because this program does not understand the words: look yourself")].iter().filter(|m| m.0 > 0).map(|(n, w)| format!(", {n} movement{} {w}", if *n == 1 { "" } else { "s" })).collect::<String>();
-    let clear = fine && missing == 0;
+    let clear = fine && missing == 0 && !hidden;
     let end = if !clear {
         "Fix these before rendering."
     } else if words.is_empty() {
@@ -418,6 +440,8 @@ pub fn problems(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Vec<
     for l in said.lines().take_while(|l| !l.starts_with("Movements")) {
         let (error, text) = if let Some(t) = l.strip_prefix("error  ") {
             (true, t.to_string())
+        } else if let Some(t) = l.strip_prefix("warning  ").filter(|t| t.contains(HIDES)) {
+            (false, t.to_string())
         } else if let Some((word, t)) = l.strip_prefix("ok     ").and_then(|l| l.split_once("  warning: ")) {
             (false, format!("{}: {t}", word.split(" from ").next().unwrap_or(word)))
         } else {

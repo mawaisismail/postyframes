@@ -1572,11 +1572,11 @@ fn words_that_a_box_hides_do_not_count_as_seen() {
     };
     let hidden = r#"<p style="top: 300px">Secret offer</p>"#;
     let [brief, read, facts] = film(hidden, "");
-    assert!(brief.contains("ok     \"Big sale\" from 0.0 s") && brief.contains("error  \"Secret offer\" is never on screen"), "{brief}");
+    assert!(brief.contains("ok     \"Big sale\" from 0.0 s") && brief.contains("warning  \"Secret offer\" is never on screen: a box with overflow: hidden hides it"), "{brief}");
     assert!(read.contains("\"Big sale\" from 0.0 s") && !read.contains("Secret offer"), "{read}");
     assert!(facts.contains("\"Big sale\" fully on") && !facts.contains("\"Secret offer\" fully on") && facts.contains("hidden whole by a box"), "{facts}");
     let [brief, read, _] = film(r#"<p style="top: 20px; left: 10px; width: 480px"><br><br><br><br>Secret offer</p>"#, "");
-    assert!(brief.contains("error  \"Secret offer\"") && !read.contains("Secret offer"), "{brief}{read}");
+    assert!(brief.contains("warning  \"Secret offer\"") && !read.contains("Secret offer"), "{brief}{read}");
     let [brief, read, facts] = film(r#"<p style="top: 100px">Secret offer</p>"#, "");
     assert!(brief.contains("ok     \"Secret offer\" from 0.0 s") && read.contains("\"Secret offer\" from 0.0 s") && facts.contains("Secret offer\" fully on"), "{brief}{read}{facts}");
     let [brief, read, _] = film(hidden, "animation: grow 0.2s linear 2s both");
@@ -1596,9 +1596,30 @@ fn words_that_a_box_hides_do_not_count_as_seen() {
         assert!(line.starts_with("ok     ") && line.contains("shown word by word in a moving box, never whole"), "{text}");
     }
     let [brief, _] = ticker("reverse both");
-    assert!(brief.contains("error  \"Free delivery on every order today\" is never on screen"), "the words come in the wrong order: {brief}");
+    assert!(brief.contains("warning  \"Free delivery on every order today\" is never on screen"), "the words come in the wrong order: {brief}");
     let [brief, read] = ticker("20s both");
-    assert!(brief.contains("error  \"Free delivery") && !read.contains("today"), "{brief}{read}");
+    assert!(brief.contains("warning  \"Free delivery") && !read.contains("today"), "{brief}{read}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_brief_word_behind_a_box_warns_and_never_fails_an_old_film() {
+    let d = temp("hidden-warns");
+    let (f, b) = (d.join("f.html"), d.join("brief.md"));
+    std::fs::write(&b, "# Film 1: T\nSquare, 4 seconds.\nWords in order: \"Big sale\", \"Secret offer\"\n").unwrap();
+    let film = |second: &str| std::fs::write(&f, format!(r##"<film width="600" height="600"><style>film {{ background: #fff; color: #111 }} p {{ position: absolute; left: 10px; margin: 0px; font-size: 50px }}</style><scene duration="4s" style="padding: 0px"><div style="position: absolute; left: 40px; top: 40px; width: 500px; height: 200px; overflow: hidden"><p style="top: 20px">Big sale</p>{second}</div></scene></film>"##)).unwrap();
+    let said = |second: &str| {
+        film(second);
+        (run(&["check", f.to_str().unwrap()]), run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]))
+    };
+    for hidden in [r#"<p style="top: 300px">Secret offer</p>"#, r##"<svg style="position: absolute; left: 0px; top: 300px" width="400" height="80" viewBox="0 0 400 80"><text x="10" y="50" font-size="40" fill="#111">Secret offer</text></svg>"##] {
+        let (check, brief) = said(hidden);
+        let line = check.1.lines().find(|l| l.contains("\"Secret offer\" is never on screen: a box with overflow: hidden hides it")).unwrap_or_else(|| panic!("{}", check.1));
+        assert!(line.starts_with("warning brief") && check.0 == 0, "{}", check.1);
+        assert!(brief.0 == 0 && brief.1.contains("warning  \"Secret offer\"") && brief.1.contains("Fix these before rendering.") && !brief.1.contains("The film does what"), "{}", brief.1);
+    }
+    let (check, brief) = said("");
+    assert!(check.0 == 1 && check.1.contains("error   brief") && brief.1.contains("error  \"Secret offer\" is never on screen. The brief"), "{}{}", check.1, brief.1);
     let _ = std::fs::remove_dir_all(d);
 }
 
