@@ -112,13 +112,36 @@ We laid the results over plain yellow and looked at single moments: Longpipe at 
 | [tract](https://github.com/sonos/tract) 0.23 (MIT or Apache 2.0), pure Rust | 14.8 MB | 0.09 to 0.12 s, one thread, 208 MB | yes, to 0.000004 |
 | Python worker through `uv`, as the voices do | nearly nothing | 0.09 to 0.19 s | it is ONNX Runtime |
 
-**In the real program** (0.9.35, whole release build, Apple chip): 36,597,600 bytes before, 38,493,536 after, so **1.9 MB more, over the limit of 1 MB**. That is rten with only the operations of this model, and it gave the same mask to the last bit. The version partly built for size is being measured.
+The rows with few operations read a copy of the model file whose fixed parts were worked out beforehand. The published file, as it is fetched, needs about 0.1 MB more.
+
+### Two ways, side by side
+
+The limit is 1 MB more for the main program. Measured on the Apple chip only, with whole release builds of 0.9.35. **Estimates are marked.** The small program was a trial outside this repository.
+
+| | Way 1: inside the main program | Way 2: a small program of its own |
+|---|---|---|
+| Main program grows by | **1.90 MB** (36,597,600 to 38,493,536 bytes); **1.60 MB** partly built for size. Over the limit both times | estimate: under 0.1 MB, for starting the other one and talking with it. Fetching and checksums are there already |
+| Size of the small program | none | 1.6 MB, packed 0.8 MB. Estimate for Linux and Windows: 2 to 3.5 MB, because x64 carries code for more kinds of processor |
+| Files in a release | no more | one more for each system, and its checksum known to the main program |
+| To fetch at first use | the model, 29 MB | the model and about 1 MB |
+| Start, with the model loaded | not measured apart | 11 ms; 0.5 s the very first time |
+| Handing over a picture and taking the mask back | nothing | **1.1 ms** through pipes: 2.9 MB of colours at 1280 x 768 there, 1 MB of mask back |
+| A picture in all, 2 threads | 0.11 to 0.33 s; 0.19 to 0.39 s built for size (busy computer) | 0.084 s (quieter computer, so not a win over way 1) |
+| The mask | the same to the last bit in both builds | the same calculation; masks not compared again |
+| When the versions do not fit | cannot happen | must be handled, see below |
+| If the network part crashes or needs too much memory | takes the main program with it | the main program goes on and can say what happened |
+
+**How way 2 would work.** The main program reads the clip, makes each picture 1280 x 768 and writes it to the small program, which answers with one byte for each pixel. Steadying, enlarging and writing the clip stay in the main program. The first line that the small program says holds the number of the way they talk. If it is not the expected one: `The part that cuts people out is from another version. Run: postyframes fetch cutout`. That number changes only when the way of talking changes, so most updates need no new download. The main program carries the checksum, so the small program must be built first in the same release run, which makes the release a little longer and gives it an order. Not built: all of this paragraph is a plan.
+
+**A third thing to know:** the program we ship still holds its table of names (`strip` is not set). Without it, 0.9.35 has 33.0 MB instead of 36.6 MB, and with rten inside 34.2 to 34.6 MB: smaller than today, although rten itself still adds 1.2 to 1.5 MB. The price: reports of a crash name no functions.
+
+**Our advice: way 2.** It keeps to the limit, costs about 1 ms a picture, and lets the model be changed without touching the main program. Its price is one more file per system in each release. Not measured: Linux and Windows.
 
 BEN2 and BiRefNet were not tried in Rust.
 
 ## Recommendation
 
-**Longpipe `xl`, run by rten, steadied by the middle of three.** It has a clear MIT licence for the weights, the most open list of training data, the smallest download, a speed people will wait for, and it needs no Python.
+**Longpipe `xl`, run by rten in a small program of its own, steadied by the middle of three.** It has a clear MIT licence for the weights, the most open list of training data, the smallest download, a speed people will wait for, and it needs no Python.
 
 Weak spots, plainly:
 
