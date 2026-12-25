@@ -1658,6 +1658,7 @@ fn decide(p: &Problem) -> &'static str {
         "first-frame" | "frame-zero" | "opens-empty" | "slow-start" | "blank" => "what is seen first: put the main thing of the film there from the first frame",
         "hard-cut" | "full-ending" | "flash" => "how the scenes are joined: what carries over from one to the next",
         "sound" | "sound-clip" | "sound-cut" | "sound-late" | "sound-masked" | "sound-loud" | "sound-words" | "voice-under" | "over-music" | "loop-sound" => "how it should sound: check names the volume or the time to write, and postyframes hear tells whether it worked",
+        "voice-away" => "none about the picture: fetch the voice, then check again",
         "voice-words" | "voice-language" | "voice-gone" => "what is said and by whom: the words of the line, its language and its speaker",
         "loop-short" | "loop-close" => "how long the close stands before the film goes back to its first picture: a longer last scene, or a shorter loop",
         "voice-short" | "music-short" => "how picture and sound end together: the check names the seconds that are missing",

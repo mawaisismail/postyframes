@@ -45,6 +45,16 @@ pub struct Written {
     pub gain: f64,
 }
 
+impl Cue {
+    pub fn absent(&self) -> bool {
+        matches!(&self.source, Source::File(p, _) if p.as_os_str().is_empty())
+    }
+}
+
+fn present(cues: &[Cue]) -> Vec<Cue> {
+    cues.iter().filter(|c| !c.absent()).cloned().collect()
+}
+
 impl Default for Written {
     fn default() -> Written {
         Written { before: String::new(), text: String::new(), gain: 1.0 }
@@ -226,6 +236,14 @@ pub fn speak(cache: &Path, lines: &[voice::Line]) -> Result<Vec<Speech>, String>
     known(|| speak_now(cache, lines), |x| json!(x.iter().map(said).collect::<Vec<_>>()), |v| v.as_array()?.iter().map(told).collect())
 }
 
+pub fn lacking(cache: &Path, lines: &[voice::Line]) -> Option<String> {
+    if DRY.get().is_some() || TOLD.with_borrow(Option::is_some) { None } else { voice::lacking(cache, lines) }
+}
+
+pub fn unheard(dir: &Path, cache: &Path, src: &str) -> Option<String> {
+    if TOLD.with_borrow(Option::is_some) || heard_at(cache, &inside(dir, src).ok()?).ok()?.exists() { None } else { voice::deaf() }
+}
+
 pub fn heard(dir: &Path, cache: &Path, src: &str) -> Result<Speech, String> {
     known(|| heard_now(dir, cache, src), said, told)
 }
@@ -236,7 +254,7 @@ pub fn words(dir: &Path, file: &str) -> Result<Speech, String> {
 
 pub fn bands(cues: &[Cue], seconds: f64, cache: &Path) -> Result<Vec<[f32; 4]>, String> {
     known(
-        || bands_now(cues, seconds, cache),
+        || bands_now(&present(cues), seconds, cache),
         |x| json!(x),
         |v| v.as_array()?.iter().map(|b| Some(std::array::from_fn(|i| b[i].as_f64().unwrap_or(0.0) as f32))).collect(),
     )
@@ -327,6 +345,9 @@ fn later(path: &Path) -> Option<f64> {
 
 pub fn hear(sound: &Path, json: &Path, tools: &Path, model: Option<&str>) -> Result<Speech, String> {
     if !json.exists() {
+        if let Some(m) = voice::deaf() {
+            return Err(format!("the words in {} could not be heard: {m}", sound.display()));
+        }
         let what = format!("Listening to {}", sound.display());
         eprintln!("{what}");
         crate::beat::now(what);
@@ -347,12 +368,14 @@ pub fn hear(sound: &Path, json: &Path, tools: &Path, model: Option<&str>) -> Res
     read(json, sound.to_path_buf())
 }
 
+fn heard_at(cache: &Path, file: &Path) -> Result<PathBuf, String> {
+    Ok(cache.join("voice").join(format!("heard-{:016x}.json", hash(&fs::read(file).map_err(|e| e.to_string())?))))
+}
+
 fn heard_now(dir: &Path, cache: &Path, src: &str) -> Result<Speech, String> {
     let file = inside(dir, src).map_err(|m| format!("the recording {m}"))?;
     measure(&file)?;
-    let tag = hash(&fs::read(&file).map_err(|e| e.to_string())?);
-    let home = cache.join("voice");
-    hear(&file, &home.join(format!("heard-{tag:016x}.json")), &home, None)
+    hear(&file, &heard_at(cache, &file)?, &cache.join("voice"), None)
 }
 
 fn words_now(dir: &Path, file: &str) -> Result<Speech, String> {
@@ -1236,6 +1259,7 @@ impl Seam {
 }
 
 pub fn seam(cues: &[Cue], seconds: f64) -> Option<Seam> {
+    let cues = &present(cues)[..];
     let key = hash(format!("seam|{}|{seconds}|{cues:?}", crate::memo::seal()).as_bytes());
     let found = crate::memo::numbers(key, || {
         let n = (seconds * RATE).round() as usize;
@@ -1367,6 +1391,11 @@ pub fn place(cues: &[Cue], loud: bool, seconds: f64, circle: bool, cache: &Path)
 const HELD_ON_DISK: f64 = 600.0;
 
 pub fn track(cues: &[Cue], loud: bool, seconds: f64, circle: bool, cache: &Path) -> Result<PathBuf, String> {
+    let here = present(cues);
+    if here.len() < cues.len() && voice::fetches() {
+        return Err("a voice of this film has no sound, so the film would be silent there".into());
+    }
+    let cues = &here[..];
     let out = place(cues, loud, seconds, circle, cache);
     crate::using::opened(cache, &out);
     if fs::File::options().append(true).open(&out).and_then(|f| f.set_modified(std::time::SystemTime::now())).is_ok() || out.exists() {
@@ -1592,6 +1621,19 @@ mod tests {
         let _ = fs::remove_file(&file);
         assert!(first.0 == 59 * 48000 + 24000 && first == again, "{first:?} {again:?}");
         assert!(most < 10_000_000, "{most} bytes for a sound of {} bytes", first.0 * 8);
+    }
+
+    #[test]
+    fn a_voice_that_is_not_here_leaves_the_seam_of_a_loop_known() {
+        let tone: Vec<[i16; 2]> = (0..4 * 48000).map(|i| [((i as f64 * 0.05).sin() * 9000.0) as i16; 2]).collect();
+        let file = wav("away", &tone);
+        let song = Cue { source: Source::File(file.clone(), 1), end: 4.0, ..super::made(crate::matter::read("wood tap").unwrap().0, 0.0, 0.5) };
+        let away = Cue { source: Source::File(PathBuf::new(), 0), start: 1.0, end: 2.0, speech: true, ..song.clone() };
+        let alone = super::seam(&[song.clone()], 4.0);
+        let both = super::seam(&[song, away], 4.0);
+        std::fs::remove_file(&file).ok();
+        assert!(alone.is_some());
+        assert_eq!(format!("{both:?}"), format!("{alone:?}"));
     }
 
     #[test]

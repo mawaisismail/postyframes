@@ -109,6 +109,10 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
     list.extend(crate::meant::problems(film, wishes));
     list.extend(crate::zones::problems(film, if asked.is_empty() { vec![] } else { crate::past::apps(Path::new(file)) }));
     list.extend(crate::wish::problems(film, wishes));
+    let away = film.notes.iter().any(|p| p.code == "voice-away");
+    if away {
+        film::guessed(&mut list);
+    }
     let took = start.elapsed().as_secs_f64() * 1000.0;
     let fine = !list.iter().any(|p| p.error);
     let mut made = None;
@@ -138,7 +142,7 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
             if !told.contains(id) && !faint(film, *t) {
                 told.push(id);
                 let text = format!("the frame is completely empty at {t:.1} s, where {id} begins. Have its main thing there from its first frame, or keep the picture before it until the next has arrived");
-                list.push(Problem { error: true, code: "blank", text, place: id.to_string(), time: Some((*t, *t)) });
+                list.push(Problem { error: !away, code: "blank", text, place: id.to_string(), time: Some((*t, *t)) });
             }
         }
         let mut spans: Vec<(f64, f64, f64)> = vec![];

@@ -5568,8 +5568,9 @@ fn without_network_a_voice_names_the_command_that_fetches_it() {
     let f = d.join("f.html");
     for (lang, name) in [("fr", "French"), ("de", "German"), ("nl", "Dutch")] {
         std::fs::write(&f, spoken_film(&format!("lang=\"{lang}\""), "<voice>Radio</voice>", "Radio")).unwrap();
-        let (code, text) = at_home(&["check", f.to_str().unwrap()], &d.join("store"), None);
+        let (code, text) = at_home(&["render", f.to_str().unwrap(), "-o", d.join("f.mp4").to_str().unwrap()], &d.join("store"), None);
         assert_eq!(code, 1, "{text}");
+        assert!(!text.contains("never says"), "{text}");
         if !has_uv() {
             assert!(text.contains(NEEDS_UV), "{text}");
             continue;
@@ -5581,6 +5582,111 @@ fn without_network_a_voice_names_the_command_that_fetches_it() {
     let (code, text) = at_home(&["music", "get", "arpent", "-o", d.join("a.mp3").to_str().unwrap()], &d.join("store"), None);
     assert!(code != 0 && text.contains("postyframes fetch music arpent"), "{text}");
     let _ = std::fs::remove_dir_all(d);
+}
+
+#[cfg(unix)]
+#[test]
+fn reading_a_film_downloads_nothing_and_says_what_is_missing() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = temp("noload");
+    let tools = d.join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    for name in ["uv", "curl", "pip"] {
+        std::fs::write(tools.join(name), format!("#!/bin/sh\necho \"{name} $*\" >> '{}'\n[ \"$1\" = --version ] || {{ echo 'dns error' >&2; exit 1; }}\n", d.join("log").display())).unwrap();
+        std::fs::set_permissions(tools.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", tools.display(), std::env::var("PATH").unwrap());
+    let started = || std::fs::read_to_string(d.join("log")).unwrap_or_default().lines().filter(|l| !l.ends_with(" --version")).map(String::from).collect::<Vec<_>>();
+    let f = d.join("f.html");
+    let p = f.to_str().unwrap();
+    let see = |args: &[&str]| at_home(args, &d.join("store"), Some(&path));
+    for (head, fetch, size) in [("", "postyframes fetch voice en`", "2400 MB"), ("lang=\"fr\"", "postyframes fetch voice fr`", "1100 MB")] {
+        std::fs::write(&f, spoken_film(head, "<voice>Say the word Radio and wait.</voice><captions/>", "Radio")).unwrap();
+        let (code, text) = see(&["check", p]);
+        assert!(code == 0 && text.contains(" 0 errors") && text.matches("voice-away").count() == 1, "{text}");
+        assert!([fetch, size, "1 of 1 spoken lines was not heard", "estimated"].iter().all(|c| text.contains(c)) && !text.contains("never says"), "{text}");
+        let png = d.join("a.png");
+        std::fs::write(d.join("brief.md"), "Words: \"Radio\"\n").unwrap();
+        for args in [vec!["facts", p], vec!["read", p], vec!["motion", p], vec!["hear", p], vec!["glance", p], vec!["state", p], vec!["look", p, "-o", png.to_str().unwrap()], vec!["still", p, "-o", png.to_str().unwrap()], vec!["brief", d.join("brief.md").to_str().unwrap(), p]] {
+            let (_, text) = see(&args);
+            assert!(text.contains("voice-away") && text.contains(fetch) && !text.contains("can't be read"), "{args:?} {text}");
+        }
+        assert!(started().is_empty(), "{:?}", started());
+    }
+    std::fs::write(&f, spoken_film("", "<voice>Say the word Radio and wait for the evening news.</voice>", "Radio").replace("duration=\"voice\"", "duration=\"1s\"")).unwrap();
+    let (code, text) = see(&["check", p]);
+    assert!(code == 0 && text.contains("warning voice ") && text.contains("but the scene only 1.0 s"), "{text}");
+    std::fs::write(&f, spoken_film("", "<voice>Say the word Radio.</voice>", "Television")).unwrap();
+    let (code, text) = see(&["check", p]);
+    assert!(code == 1 && text.contains("at=\"Television\": the voice in this scene never says that"), "{text}");
+    let (code, text) = see(&["render", p, "-o", d.join("f.mp4").to_str().unwrap()]);
+    assert!(code == 1 && text.contains("postyframes fetch voice en") && !text.contains("never says"), "{text}");
+    assert!(started().iter().any(|l| l.starts_with("uv ")), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_recording_nobody_has_heard_is_named_and_nothing_is_downloaded() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = temp("unheard");
+    let tools = d.join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    std::fs::write(tools.join("uv"), format!("#!/bin/sh\n[ \"$1\" = --version ] || {{ echo x >> '{}'; exit 1; }}\n", d.join("log").display())).unwrap();
+    std::fs::set_permissions(tools.join("uv"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", tools.display(), std::env::var("PATH").unwrap());
+    tones(&d, &[("me.wav", "sine=f=500:d=3:r=48000")]);
+    let f = d.join("f.html");
+    let see = |args: &[&str]| at_home(args, &d.join("store"), Some(&path));
+    std::fs::write(&f, spoken_film("", "<voice src=\"me.wav\"/><captions/>", "Radio")).unwrap();
+    let (code, text) = see(&["check", f.to_str().unwrap()]);
+    assert!(code == 0 && text.contains("voice-away") && text.contains("postyframes fetch voice hearing`") && text.contains("400 MB"), "{text}");
+    assert!(!text.contains("never says") && !text.contains("no words to show") && !text.contains("needs a <voice>"), "{text}");
+    assert!(text.contains("warning dead-time") && text.contains("This time is estimated"), "{text}");
+    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x240:r=30:d=3", "-f", "lavfi", "-i", "sine=f=500:d=3:r=48000", "-pix_fmt", "yuv420p"]).arg(d.join("me.mp4")).status().unwrap();
+    assert!(made.success());
+    std::fs::write(&f, r##"<film width="640" height="480" fps="30"><scene duration="video"><video src="me.mp4" keep="Radio" style="position: absolute; inset: 0px"/><captions src="me.mp4"/></scene></film>"##).unwrap();
+    let (_, text) = see(&["check", f.to_str().unwrap()]);
+    assert!(text.contains("film length 3.00 s") && text.matches("voice-away").count() == 1 && !text.contains("error cut") && !text.contains("error captions"), "{text}");
+    let list = d.join("me.json");
+    std::fs::write(&list, "old").unwrap();
+    let (code, text) = see(&["hear", d.join("me.wav").to_str().unwrap(), "-o", list.to_str().unwrap()]);
+    assert!(code != 0 && text.contains("postyframes fetch voice hearing`"), "{text}");
+    assert!(std::fs::read_to_string(&list).unwrap() == "old" && !d.join("log").exists());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn the_english_voice_gets_its_language_model_only_while_it_is_fetched() {
+    let d = temp("voicemodel");
+    for (name, text) in [
+        ("numpy.py", ""),
+        ("soundfile.py", ""),
+        ("espeakng_loader.py", "def get_data_path():\n    return '/short'\n"),
+        ("huggingface_hub.py", "def hf_hub_download(*a, **k):\n    return a[1]\n"),
+        ("spacy/__init__.py", ""),
+        ("spacy/cli.py", "def download(name):\n    open('loaded', 'w').write(name)\n"),
+        ("kokoro.py", "import spacy.cli\nclass KModel:\n    def __init__(self, **k): pass\n    def eval(self): return self\nclass KPipeline:\n    def __init__(self, **k): spacy.cli.download('en_core_web_sm')\n"),
+    ] {
+        std::fs::create_dir_all(d.join(name).parent().unwrap()).unwrap();
+        std::fs::write(d.join(name), text).unwrap();
+    }
+    std::fs::write(d.join("job"), "{\"get\": [\"af_heart\"]}\n").unwrap();
+    let ask = |offline: bool| {
+        let mut c = Command::new("python3");
+        c.arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tools/voice.py")).current_dir(&d).env("PYTHONPATH", &d).env("PYTHONDONTWRITEBYTECODE", "1").env_remove("HF_HUB_OFFLINE").stdin(std::fs::File::open(d.join("job")).unwrap());
+        if offline {
+            c.env("HF_HUB_OFFLINE", "1");
+        }
+        let o = c.output().unwrap();
+        String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)
+    };
+    let said = ask(true);
+    assert!(said.contains("offline mode fetches nothing") && !d.join("loaded").exists(), "{said}");
+    let said = ask(false);
+    assert!(said.contains("\"ok\"") && std::fs::read_to_string(d.join("loaded")).unwrap() == "en_core_web_sm", "{said}");
+    std::fs::remove_dir_all(d).unwrap();
 }
 
 #[test]
@@ -9701,7 +9807,7 @@ fn the_first_use_of_a_voice_says_what_comes_how_large_and_where_before_it_loads(
     let d = temp("firstuse");
     let f = d.join("f.html");
     std::fs::write(&f, spoken_film("lang=\"fr\"", "<voice>Radio</voice><captions/>", "Radio")).unwrap();
-    let (code, text) = at_home(&["check", f.to_str().unwrap()], &d.join("store"), None);
+    let (code, text) = at_home(&["render", f.to_str().unwrap(), "-o", d.join("f.mp4").to_str().unwrap()], &d.join("store"), None);
     let line = text.lines().find(|l| l.starts_with("First use: ")).unwrap_or_else(|| panic!("{text}"));
     for c in ["about 700 MB", "once", "min on a 50 Mbit/s line", d.join("store").to_str().unwrap()] {
         assert!(line.contains(c), "{c} missing in {line}");
@@ -9724,9 +9830,9 @@ fn a_voice_that_is_being_fetched_tells_how_far_it_is_over_mcp() {
     let path = format!("{}:{}", tools.display(), std::env::var("PATH").unwrap());
     let store = d.join("store");
     let mut host = Host::start(env!("CARGO_BIN_EXE_postyframes"), &["mcp"], &d, &[("PF_ANSWER", "10"), ("PF_BEAT", "1"), ("PATH", &path), ("PF_STORE", store.to_str().unwrap())]);
-    let first = said(&host.call("check", serde_json::json!({"film": f})));
+    let first = said(&host.call("render", serde_json::json!({"film": f, "out": d.join("f.mp4")})));
     assert!(first.starts_with("Not finished yet: ") && first.contains("7 of about 700 MB are here") && first.contains("again with exactly the same values"), "{first}");
-    let (done, _) = host.through("check", serde_json::json!({"film": f}));
+    let done = (0..300).map(|_| host.call("render", serde_json::json!({"film": f, "out": d.join("f.mp4")}))).find(|got| !said(got).starts_with("Not finished yet")).unwrap();
     assert!(said(&done).contains("voices(fetch: [fr])") && said(&done).contains("dns error"), "{done}");
     std::fs::remove_dir_all(d).unwrap();
 }

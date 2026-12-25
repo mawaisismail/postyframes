@@ -9,7 +9,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
 };
 
 pub struct Line {
@@ -288,6 +288,66 @@ struct Worker {
     said: Arc<Mutex<String>>,
 }
 
+static BRINGS: AtomicBool = AtomicBool::new(false);
+
+pub fn may_fetch() {
+    BRINGS.store(true, Ordering::Relaxed);
+}
+
+pub fn fetches() -> bool {
+    BRINGS.load(Ordering::Relaxed)
+}
+
+fn stands(tool: &Tool) -> bool {
+    store().is_ok_and(|s| {
+        let home = s.join("voice").join(tool.name);
+        home.join("tried").exists() && python(&home).exists()
+    })
+}
+
+fn command(words: &[&str]) -> String {
+    let tools: &[&Tool] = if words.contains(&"en") { &[&SPEAKER, &TALKER, &LISTENER] } else if *words == ["hearing"] { &[&LISTENER] } else { &[&TALKER, &LISTENER] };
+    let size: u64 = tools.iter().filter(|t| !stands(t)).map(|t| t.size).sum();
+    let uv = if Command::new("uv").arg("--version").output().is_ok() { "" } else { ". It needs \"uv\" first (astral.sh/uv)" };
+    format!("`postyframes fetch voice {}` brings it, once, about {size} MB{uv}", words.join(" "))
+}
+
+pub fn lacking(cache: &Path, lines: &[Line]) -> Option<String> {
+    if fetches() {
+        return None;
+    }
+    let dir = cache.join("voice");
+    let open: Vec<&Line> = lines.iter().filter(|l| {
+        let f = kept(&dir, l);
+        let here = if kokoro(l) { stands(&SPEAKER) } else { stands(&TALKER) && stands(&LISTENER) };
+        !here && !(f.0.exists() && f.1.exists())
+    }).collect();
+    let mut langs: Vec<&str> = vec![];
+    open.iter().for_each(|l| if !langs.contains(&l.lang.as_str()) { langs.push(&l.lang) });
+    if langs.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = langs.iter().map(|l| language(l)).collect();
+    Some(format!("the {} voice is not on this computer yet, and only commands that make the film download it. So {} of {} spoken lines {} not heard: word times and scene lengths are estimated from the text and can shift, and the sound was not measured. {}", names.join(" and "), open.len(), lines.len(), if open.len() == 1 { "was" } else { "were" }, command(&langs)))
+}
+
+pub fn note(text: &str) {
+    static TOLD: Mutex<Vec<String>> = Mutex::new(vec![]);
+    if std::env::args().nth(1).as_deref() == Some("check") {
+        return;
+    }
+    if let Ok(mut told) = TOLD.lock()
+        && !told.iter().any(|t| t == text)
+    {
+        eprintln!("warning voice-away: {text}");
+        told.push(text.into());
+    }
+}
+
+pub fn deaf() -> Option<String> {
+    (!fetches() && !stands(&LISTENER)).then(|| format!("the speech model that hears words is not on this computer yet. {}", command(&["hearing"])))
+}
+
 static WORKERS: Mutex<Vec<(&'static str, Worker)>> = Mutex::new(vec![]);
 
 struct Tool {
@@ -408,7 +468,7 @@ fn use_python(tool: &Tool, dir: &Path, jobs: &[Value], what: &str, words: &str) 
     let lost = |why: String| if reachable(&why) { why } else { absent(what, words, why.lines().last().unwrap_or("").chars().take(200).collect::<String>().trim()) };
     let there = python(&store()?.join("voice").join(tool.name)).exists();
     match ask(tool, dir, jobs) {
-        Err(why) if !there && !reachable(&why) => {
+        Err(why) if fetches() && !there && !reachable(&why) => {
             if let Ok(mut all) = WORKERS.lock() {
                 all.retain(|w| w.0 != tool.name);
             }

@@ -460,6 +460,7 @@ pub struct Loader<'a> {
     called: String,
     here: usize,
     pub said: Vec<(String, f64, f64)>,
+    deaf: bool,
     captioned: Vec<(String, f64, f64)>,
     names: Names,
     scene: (f64, f64),
@@ -665,6 +666,9 @@ impl Loader<'_> {
 
     pub fn fail(&mut self, code: &'static str, place: impl Into<String>, text: impl Into<String>) {
         let mut text: String = text.into();
+        if self.deaf && ["voice in this scene", "<voice> in this scene"].iter().any(|w| text.contains(w)) {
+            return;
+        }
         if let Some(line) = text.split_once("the formula \"").and_then(|(_, r)| r.split_once('"')).and_then(|(f, _)| {
             let mut at = self.raw.match_indices(f).map(|m| m.0);
             at.next().filter(|_| !f.is_empty() && at.next().is_none())
@@ -841,6 +845,17 @@ impl Loader<'_> {
 
     fn has(&mut self, name: &str) -> bool {
         ["system-ui", "sans-serif", "serif", "monospace", "ui-monospace", "-apple-system", "inherit"].contains(&name) || *self.fonts.known.entry(name.to_string()).or_insert_with(|| self.fonts.cx.collection.family_id(name).is_some())
+    }
+
+    fn unheard(&mut self, src: &str, cache: &Path) -> bool {
+        let Some(m) = sound::unheard(self.dir, cache, src) else { return false };
+        self.deaf = true;
+        let text = format!("the words in {src} are not known: {m}. Until then captions from it are left out, and what waits for a spoken word or a cut in it was not checked");
+        if !self.problems.iter().any(|p| p.text == text) {
+            voice::note(&text);
+            self.problems.push(Problem { error: false, code: "voice-away", text, place: "voice".into(), time: None });
+        }
+        true
     }
 
     fn family(&mut self, list: &str, place: &str) {
@@ -2031,8 +2046,10 @@ impl Loader<'_> {
         let pauses = own("pauses").and_then(longest_pause);
         let start = attr_seconds(e, "start").ok().flatten().unwrap_or(0.0);
         let made = inside(self.dir, src).map_err(|m| format!("the video {m}")).and_then(|file| {
-            let needs = own("keep").is_some() || own("drop").is_some();
+            let away = own("words").is_none() && self.unheard(src, &self.dir.join(".postyframes"));
+            let needs = !away && (own("keep").is_some() || own("drop").is_some());
             let words = match own("words") {
+                None if away => vec![],
                 Some(w) => sound::words(self.dir, w)?.words,
                 None => match sound::heard(self.dir, &self.dir.join(".postyframes"), src) {
                     Ok(s) => s.words,
@@ -2041,7 +2058,7 @@ impl Loader<'_> {
                 },
             };
             let loud = crate::trim::loud(&file, &words)?;
-            crate::trim::plan(&words, &loud, &crate::trim::Ask { name: src, keep: own("keep"), drop: own("drop"), pauses, fps: self.fps as f64 }).map(|p| (p, loud))
+            crate::trim::plan(&words, &loud, &crate::trim::Ask { name: src, keep: own("keep").filter(|_| !away), drop: own("drop").filter(|_| !away), pauses, fps: self.fps as f64 }).map(|p| (p, loud))
         });
         match made {
             Ok((plan, loud)) => Some(Trim { node: e.id(), src: src.to_string(), start, plan: Arc::new(plan), loud }),
@@ -2103,7 +2120,7 @@ impl Loader<'_> {
         let end = (x.start + x.plan.long).min(self.scene.1);
         if x.start + x.plan.long < self.scene.1 - 0.15 {
             self.fail("video", place, format!("the kept parts of \"{}\" last {:.2} s but the scene lasts {:.2} s. Use duration=\"video\" on the scene, or keep more", x.src, x.start + x.plan.long, self.scene.1));
-        } else if x.start + x.plan.long > self.scene.1 + 0.05 {
+        } else if x.start + x.plan.long > self.scene.1 + 0.05 && !self.deaf {
             self.problems.push(Problem { error: false, code: "cut-short", text: format!("{place}: the kept parts of \"{}\" last {:.2} s, but the scene ends at {:.2} s, so the end is lost. Use duration=\"video\" on the scene, or keep less", x.src, x.start + x.plan.long, self.scene.1), place: place.to_string(), time: Some((self.scene.0 + self.scene.1, self.scene.0 + self.scene.1)) });
         }
         if volume > 0.0 {
@@ -3069,6 +3086,7 @@ impl Loader<'_> {
         let told = match (e.value().attr("words"), e.value().attr("src")) {
             _ if cut.is_some() => cut.map(Ok),
             (Some(w), _) => Some(sound::words(self.dir, w)),
+            (_, Some(s)) if self.unheard(s, &self.dir.join(".postyframes")) => return None,
             (_, Some(s)) => Some(sound::heard(self.dir, &self.dir.join(".postyframes"), s)),
             _ => None,
         };
@@ -4029,10 +4047,13 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
         let mut speech = Speech::default();
         if let Some(src) = e.value().attr("src").filter(|s| !s.trim().is_empty()) {
             let told = e.value().attr("words");
-            let made = if told.is_none() && listen { sound::heard(l.dir, cache, src) } else { sound::own(l.dir, src, told) };
+            let made = if told.is_none() && listen && !l.unheard(src, cache) { sound::heard(l.dir, cache, src) } else { sound::own(l.dir, src, told) };
             match made {
                 Ok(s) => speech = s,
-                Err(m) => l.fail("voice", "voice", m),
+                Err(m) => {
+                    l.fail("voice", "voice", m);
+                    l.deaf = true;
+                }
             }
             if let (Some(file), Some(w), Some(long)) = (told, speech.words.last(), told.and_then(|_| sound::length(&speech.wav).ok())) {
                 let gap = long - w.2;
@@ -4090,7 +4111,16 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
         out.push((e.id(), wait, speech));
     }
     if !jobs.is_empty() {
-        match sound::speak(cache, &jobs) {
+        let away = sound::lacking(cache, &jobs);
+        let made = match away {
+            Some(text) => {
+                voice::note(&text);
+                l.problems.push(Problem { error: false, code: "voice-away", text, place: "voice".into(), time: None });
+                Ok(jobs.iter().map(|j| sound::guess(cache, j)).map(|s| if s.wav.exists() { s } else { Speech { wav: PathBuf::new(), ..s } }).collect())
+            }
+            None => sound::speak(cache, &jobs),
+        };
+        match made {
             Ok(made) => made.into_iter().zip(slots).zip(&jobs).for_each(|((mut s, i), job)| {
                 crate::spoken::written(&mut s.words, &job.text, job.words());
                 sound::as_written(&mut s.words, &job.text);
@@ -4100,7 +4130,10 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
                 }
                 out[i].2 = s;
             }),
-            Err(m) => l.fail("voice", "voice", m),
+            Err(m) => {
+                l.fail("voice", "voice", m);
+                l.deaf = true;
+            }
         }
     }
     Ok(out)
@@ -4406,6 +4439,16 @@ pub fn load(path: &Path, shape: Option<(u32, u32)>) -> Result<(Film, Vec<Problem
     TAKEN.with_borrow_mut(|t| t.clear());
     READS.with_borrow_mut(|t| t.clear());
     read(&source(path, shape)?, path)
+}
+
+const WHEN: [&str; 9] = ["dead-time", "never-seen", "drawing-still", "flash", "never-plays", "blank", "overlap", "covered", "broken"];
+
+pub fn guessed(list: &mut [Problem]) {
+    let late = |p: &Problem| ["scene ends at", "but the scene only", "is never on screen"].iter().any(|w| p.text.contains(w));
+    for p in list.iter_mut().filter(|p| p.error && (WHEN.contains(&p.code) || late(p))) {
+        p.error = false;
+        p.text += ". This time is estimated, because the words of the voice are not here";
+    }
 }
 
 pub fn brand(text: &str) -> Result<Vec<(String, String)>, String> {
@@ -4813,6 +4856,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         images: HashMap::new(),
         total: 0.0,
         said: vec![],
+        deaf: false,
         captioned: vec![],
         waits: vec![],
         sounding: None,
@@ -5216,6 +5260,9 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
     }
     sound::tune(&mut film.cues, &cache);
     film.back = if back > 0.0 { back.max(2.0 / fps as f64).min(film.dur / 2.0) } else { 0.0 };
+    if l.problems.iter().any(|p| p.code == "voice-away") {
+        guessed(&mut l.problems);
+    }
     if l.problems.iter().all(|p| !p.error) {
         film.notes = std::mem::take(&mut l.problems);
         film.notes.extend(boxed(l.boxes));

@@ -714,7 +714,7 @@ What the page does not have stops with an error that names it, the line in the l
 
 **Music.** `postyframes music calm piano` gives at most three free pieces in words: tempo, brightness, how full, where it rises, which 10 and 15 seconds to use. `postyframes music get <name>` puts one beside the film with its licence (CC0 or a credit; a download that breaks off is carried on by the same command) and prints the line to paste, like `<audio src="arpent.mp3" skip="33.5s" volume="0.35" fade-out="1.5s"/>`. `hear` tells how far the voice stands above it.
 
-**No network later?** Run `postyframes fetch voice fr` (or `fetch voice` for all) and `postyframes fetch music` during setup, and `postyframes fetch object NAME` for each fetched 3D object. `PF_STORE` sets the folder, then and when films are made.
+**No network later?** Run `postyframes fetch voice fr` (or `fetch voice` for all) and `postyframes fetch music` during setup, and `postyframes fetch object NAME` for each fetched 3D object. `PF_STORE` sets the folder, then and when films are made. `check` and all that only reads never downloads: without the voice it estimates the times (`voice-away`).
 
 `<film sound="auto">` places the effects itself, from the movement it finds in the film: a soft whoosh where something travels in, a pop where it grows or opens, a tick where it appears, a hit where it slams, stamps or drops. Never two within 0.4 s; an element with its own `sound` keeps it.
 

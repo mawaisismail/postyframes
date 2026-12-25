@@ -1874,7 +1874,7 @@ fn verdict(ears: &Ears, name: &str) -> String {
 }
 
 pub fn problems(film: &Film, name: &str) -> (Vec<Problem>, String) {
-    if film.cues.is_empty() {
+    if film.cues.is_empty() || film.cues.iter().any(crate::sound::Cue::absent) {
         return (vec![], String::new());
     }
     let place = |t: Option<(f64, f64)>| film.scenes.iter().rfind(|s| s.start <= t.map_or(0.0, |t| t.0) + 1e-6).map_or("film".to_string(), |s| s.id.clone());

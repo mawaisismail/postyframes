@@ -29,6 +29,14 @@ def near():
 near()
 from kokoro import KModel, KPipeline
 
+if os.environ.get("HF_HUB_OFFLINE"):
+    import spacy.cli
+
+    def closed(name, *_, **__):
+        raise RuntimeError(f"the language model {name} is not here, and offline mode fetches nothing")
+
+    spacy.cli.download = closed
+
 HOME = "hexgrad/Kokoro-82M"
 KNOWN = "f3ff3571791e39611d31c381e3a41a3af07b4987"
 kept = {}

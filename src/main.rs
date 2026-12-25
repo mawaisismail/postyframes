@@ -1319,6 +1319,9 @@ fn run() -> Result<bool, String> {
     if command == "render" && has("--json") && !has("--on") {
         eprintln!("render has no answer in JSON without --on, so --json does nothing here");
     }
+    if ["render", "refresh", "embed", "pack", "part", "part-here", "join", "captions", "fetch"].contains(&command.as_str()) {
+        voice::may_fetch();
+    }
     let whole = ["guide", "schema", "render", "embed", "codec", "mcp", "preview", "style", "scene", "serve", "part-here"];
     if !whole.contains(&command.as_str()) && !std::env::args().any(|a| a == "--json") {
         fit::begin(fit::FINE, 1);
@@ -1690,9 +1693,12 @@ fn run() -> Result<bool, String> {
             }
         } else {
             let out = a.out.clone().unwrap_or(own);
-            film::free(&out)?;
-            let _ = std::fs::remove_file(&out);
-            match sound::hear(Path::new(src), Path::new(&out), &Path::new(&out).parent().unwrap_or(Path::new("")).join(".postyframes/voice"), a.files.get(1).map(String::as_str)) {
+            let away = voice::deaf().map(|m| format!("the words in {src} could not be heard: {m}"));
+            if away.is_none() {
+                film::free(&out)?;
+                let _ = std::fs::remove_file(&out);
+            }
+            match away.map_or_else(|| sound::hear(Path::new(src), Path::new(&out), &Path::new(&out).parent().unwrap_or(Path::new("")).join(".postyframes/voice"), a.files.get(1).map(String::as_str)), Err) {
                 Ok(s) => {
                     print!("{}", trim::talk(&s.words, trim::loud(Path::new(src), &s.words).ok().as_deref()));
                     println!("{out}  {} words in {:.1} s. Use it: <captions words=\"{out}\"/>", s.words.len(), s.length);
@@ -1920,6 +1926,8 @@ fn run() -> Result<bool, String> {
             if a.out.as_ref().is_some_and(|o| !o.to_ascii_lowercase().ends_with(".png")) {
                 return Err("for a film, hear writes a picture of its sound: -o sound.png. The words themselves are printed".into());
             }
+            let mut film = film;
+            film.cues.retain(|c| !c.absent());
             tell_sound(&hear::film(&film, file, hear::Ask::All)?, a.out.as_deref())
         }
         "motion" => {
