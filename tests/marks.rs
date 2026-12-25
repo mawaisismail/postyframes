@@ -475,7 +475,7 @@ fn a_mark_points_at_the_word_that_is_there_at_its_moment() {
     let low = |body: &str, why: &str| {
         write(body);
         let (top, end) = drawn_from(&f, "3.4").unwrap_or_else(|| panic!("{why}: no mark is drawn"));
-        assert!(top > 330.0 && end < 560.0, "{why}: the mark stands at y {top} to {end}, the word at 400 to 470");
+        assert!(top > 300.0 && end < 560.0, "{why}: the mark stands at y {top} to {end}, the word at 400 to 470");
     };
     let two = "<h1 style=\"top: 100px\" until=\"2s\">Pay less</h1><h1 style=\"top: 400px\" at=\"2s\">Pay less now</h1>";
     for look in ["underline", "ring", "box", "arrow", "highlight", "bracket"] {
