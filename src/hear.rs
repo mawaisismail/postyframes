@@ -3,6 +3,7 @@ use crate::{
     sound::{self, Cue, Deck, Flat, RATE, Reel, Source},
     tell::{self, Event},
 };
+use crate::gauge::{AFTER, BEFORE, Crest, Pair, Peak, db, loudness, lufs, mean, probe, show, tall};
 use std::{f64::consts::PI, io::Read, path::Path, process::{Command, Stdio}};
 
 const BLOCK: usize = 480;
@@ -10,8 +11,6 @@ use crate::sound::{CEILING, LOSS, raise, spares};
 const TARGET: f64 = -14.0;
 const HARD: f64 = 4.0;
 const EFFORT: f64 = 10.0;
-
-type Pair = [f32; 2];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sort {
@@ -98,6 +97,7 @@ pub struct Ears {
     pub scenes: Vec<(f64, String)>,
     pub last: (String, f64),
     pub ending: Option<f64>,
+    pub seam: Option<(sound::Seam, f64)>,
     pub picture: bool,
     pub mono: bool,
     pub held: Option<Held>,
@@ -117,141 +117,8 @@ pub struct Held {
     pub cure: String,
 }
 
-fn db(x: f64) -> f64 {
-    20.0 * x.max(1e-9).log10()
-}
-
-fn lufs(energy: f64) -> f64 {
-    if energy <= 1e-12 { f64::NEG_INFINITY } else { -0.691 + 10.0 * energy.log10() }
-}
-
-fn show(v: f64) -> String {
-    if v.is_finite() { format!("{v:.1}") } else { "-inf".into() }
-}
-
-struct Crest {
-    step: usize,
-    now: f32,
-    count: usize,
-    out: Vec<f32>,
-}
-
-impl Crest {
-    fn new(step: usize) -> Crest {
-        Crest { step, now: 0.0, count: 0, out: vec![] }
-    }
-
-    fn feed(&mut self, data: &[Pair]) {
-        for s in data {
-            self.now = self.now.max(s[0].abs()).max(s[1].abs());
-            self.count += 1;
-            if self.count == self.step {
-                self.out.push(self.now);
-                (self.now, self.count) = (0.0, 0);
-            }
-        }
-    }
-
-    fn done(mut self) -> Vec<f32> {
-        if self.count > 0 {
-            self.out.push(self.now);
-        }
-        self.out
-    }
-}
-
-fn mean(e: &[f32]) -> f64 {
-    e.iter().map(|v| *v as f64).sum::<f64>() / e.len().max(1) as f64
-}
-
-pub fn loudness(energy: &[f32]) -> f64 {
-    let blocks: Vec<f64> = if energy.len() < 40 { vec![mean(energy)] } else { (0..=energy.len() - 40).step_by(10).map(|i| mean(&energy[i..i + 40])).collect() };
-    let gated = |over: f64| {
-        let live: Vec<f64> = blocks.iter().copied().filter(|b| lufs(*b) > over).collect();
-        live.iter().sum::<f64>() / live.len().max(1) as f64
-    };
-    let first = gated(-70.0);
-    lufs(gated((lufs(first) - 10.0).max(-70.0)))
-}
-
-fn between() -> &'static [[f32; 24]; 3] {
-    static TAPS: std::sync::OnceLock<[[f32; 24]; 3]> = std::sync::OnceLock::new();
-    TAPS.get_or_init(|| {
-        std::array::from_fn(|p| {
-            let shift = (p + 1) as f64 / 4.0;
-            let raw: [f64; 24] = std::array::from_fn(|i| {
-                let x = i as f64 - 11.0 - shift;
-                (PI * x).sin() / (PI * x) * (0.5 + 0.5 * (PI * x / 12.5).cos())
-            });
-            let sum: f64 = raw.iter().sum();
-            raw.map(|v| (v / sum) as f32)
-        })
-    })
-}
-
-fn tall(data: &[Pair], i: usize, side: usize, floor: f32) -> f32 {
-    let own = data[i][side].abs();
-    let next = data.get(i + 1).map_or(0.0, |s| s[side].abs());
-    if own.max(next) < floor {
-        return own;
-    }
-    between().iter().fold(own, |best, taps| {
-        let v: f32 = taps.iter().enumerate().map(|(k, t)| (i + k).checked_sub(11).and_then(|j| data.get(j)).map_or(0.0, |s| s[side] * t)).sum();
-        best.max(v.abs())
-    })
-}
-
-struct Peak {
-    held: Vec<Pair>,
-    from: usize,
-    next: usize,
-    plain: f32,
-    best: Vec<(f32, f32, usize)>,
-}
-
-const BEFORE: usize = 11;
-const AFTER: usize = 12;
-
-impl Peak {
-    fn new() -> Peak {
-        Peak { held: vec![], from: 0, next: 0, plain: 0.0, best: vec![] }
-    }
-
-    fn feed(&mut self, data: &[Pair], last: bool) {
-        self.held.extend(data);
-        self.plain = data.iter().flatten().fold(self.plain, |a, b| a.max(b.abs()));
-        let end = self.from + self.held.len();
-        let to = if last { end } else { end.saturating_sub(AFTER) };
-        for i in self.next..to {
-            for side in 0..2 {
-                let k = i - self.from;
-                let near = self.held[k][side].abs().max(self.held.get(k + 1).map_or(0.0, |s| s[side].abs()));
-                if near < self.plain * 0.6 {
-                    continue;
-                }
-                let v = tall(&self.held, k, side, 0.0);
-                if self.best.iter().any(|b| b.0 >= near && b.1 >= v) {
-                    continue;
-                }
-                self.best.retain(|b| b.0 > near || b.1 >= v);
-                self.best.push((near, v, i));
-            }
-        }
-        self.next = self.next.max(to);
-        let keep = self.next.saturating_sub(BEFORE).max(self.from);
-        self.held.drain(..keep - self.from);
-        self.from = keep;
-    }
-
-    fn done(mut self) -> (f64, f64) {
-        self.feed(&[], true);
-        let live = self.best.iter().filter(|b| b.0 >= self.plain * 0.6);
-        let best = live.fold((self.plain, usize::MAX), |a, b| if b.1 > a.0 || b.1 == a.0 && b.2 < a.1 { (b.1, b.2) } else { a });
-        (db(best.0 as f64), if best.1 == usize::MAX { 0.0 } else { best.1 as f64 / RATE })
-    }
-}
-
 struct Press {
+    ends: (f64, f64),
     gain: f32,
     long: usize,
     held: Vec<Pair>,
@@ -277,8 +144,8 @@ fn turned(turn: &mut dyn Iterator<Item = &mut f32>, (mut held, mut slope): (f32,
 }
 
 impl Press {
-    fn new(gain: f64, long: usize) -> Press {
-        Press { gain: 10f64.powf(gain / 20.0) as f32, long, held: vec![], from: 0, need: vec![], next: 0, now: (1.0, 0.0) }
+    fn new(gain: f64, long: usize, ends: (f64, f64)) -> Press {
+        Press { ends, gain: 10f64.powf(gain / 20.0) as f32, long, held: vec![], from: 0, need: vec![], next: 0, now: (1.0, 0.0) }
     }
 
     fn feed(&mut self, data: &[Pair], last: bool, give: &mut dyn FnMut(&[Pair], &[f32])) {
@@ -302,7 +169,7 @@ impl Press {
         let long = self.long as f64 / RATE;
         let out: Vec<Pair> = self.held[self.next - self.from..to - self.from].iter().zip(&turn).enumerate().map(|(i, (s, t))| {
             let at = (self.next + i) as f64 / RATE;
-            let k = g * t * (at / 0.01).min(((long - at) / 0.05).min(1.0)) as f32;
+            let k = g * t * (at / self.ends.0).min(((long - at) / self.ends.1).min(1.0)) as f32;
             [s[0] * k, s[1] * k]
         }).collect();
         give(&out, &self.need[..count]);
@@ -378,7 +245,7 @@ struct Mixed {
 
 fn pressed(deck: &mut Deck, gain: f64, seconds: f64) -> Result<Mixed, String> {
     let n = (seconds * RATE).round() as usize;
-    let (mut press, mut weigh, mut peak, mut wave, mut need) = (Press::new(gain, n), crate::sound::Weigher::new(false), Peak::new(), Wave::new(seconds), vec![]);
+    let (mut press, mut weigh, mut peak, mut wave, mut need) = (Press::new(gain, n, deck.ends), crate::sound::Weigher::new(false), Peak::new(), Wave::new(seconds), vec![]);
     let mut give = |data: &[Pair], low: &[f32]| {
         weigh.feed(data);
         peak.feed(data, false);
@@ -609,7 +476,7 @@ fn measured(film: &Film, cues: &[Cue], deck: &mut Deck, gain: f64) -> Result<Vec
     let mut parts = vec![];
     for (c, m) in meters.into_iter().enumerate() {
         let (len, flat) = deck.known[c].unwrap_or((0, 0.0));
-        let more = if !cues[c].cuts.is_empty() { 0 } else if cues[c].repeat { usize::MAX } else { len.saturating_sub(deck.long(c).max(0) as usize) };
+        let more = if !cues[c].cuts.is_empty() || cues[c].pace.is_some() { 0 } else if cues[c].repeat { usize::MAX } else { len.saturating_sub(deck.long(c).max(0) as usize) };
         let (first, count) = (m.first - m.pad, m.count);
         let (p, from, pad) = part(&cues[c], called(&cues[c], &film.said), m, more, flat, film.dur);
         parts.push(p);
@@ -659,6 +526,7 @@ fn late(p: &Part, film: &Film) -> Option<(String, String)> {
 }
 
 struct Core {
+    seam: Option<(sound::Seam, f64)>,
     mixed: Mixed,
     held: Option<Held>,
     parts: Vec<Part>,
@@ -670,8 +538,16 @@ struct Core {
 fn weighed(film: &Film, cues: &[Cue]) -> Result<Core, String> {
     let seconds = film.dur;
     let mut deck = Deck::new(cues, seconds, 6_000_000);
+    let seam = (film.back > 0.0).then(|| sound::seam(cues, seconds)).flatten();
+    if let Some(s) = &seam {
+        deck.ends = (s.ramp().max(1e-9), s.ramp().max(1e-9));
+    }
     let (mixed, gain, held) = finished(&mut deck, seconds, spares(cues, film.loud))?;
     let mut parts = measured(film, cues, &mut deck, gain)?;
+    if film.back > 0.0 {
+        parts.iter_mut().filter(|p| matches!(p.sort, Sort::Music | Sort::File)).for_each(|p| p.cut = None);
+    }
+    let seam = seam.map(|s| (s, gain));
     let dips = deck.dips()?;
     dips.iter().flat_map(|d| &d.asks).for_each(|(n, need)| parts[*n].needs = Some(*need));
     let falls = if dips.is_empty() { vec![] } else { fallen(&parts, &deck, &dips) };
@@ -711,7 +587,7 @@ fn weighed(film: &Film, cues: &[Cue]) -> Result<Core, String> {
         }
     }
     lead(&mut parts);
-    Ok(Core { mixed, held, parts, dips, falls, pressed })
+    Ok(Core { seam, mixed, held, parts, dips, falls, pressed })
 }
 
 pub fn film(film: &Film, name: &str, ask: Ask) -> Result<Ears, String> {
@@ -721,13 +597,13 @@ pub fn film(film: &Film, name: &str, ask: Ask) -> Result<Ears, String> {
         blamed(film, &core.parts, h)?;
     }
     let (offer, voiced) = if ask == Ask::Nothing { (None, None) } else { advised(film, &mut core, ask)? };
-    let Core { mixed: Mixed { energy, peak, wave, .. }, held, mut parts, dips, falls, pressed } = core;
+    let Core { mixed: Mixed { energy, peak, wave, .. }, held, mut parts, dips, falls, pressed, seam } = core;
     parts.iter_mut().for_each(|p| p.late = late(p, film));
     let blocks = energy.len();
     let (voice, hard) = clear(&parts, &film.said, seconds, blocks, &|_| 1.0);
     let scenes = film.scenes.iter().skip(1).map(|s| (s.start, s.id.clone())).collect();
     let events = if ask != Ask::Nothing { tell::events(film) } else { vec![] };
-    let mut ears = Ears { name: name.into(), seconds, film: true, parts, words: film.said.clone(), loud: loudness(&energy), peak, top: highest(&energy), silent: quiet(&energy, seconds), voice, hard, pressed, flat: 0.0, sides: 0.0, events, scenes, last: film.scenes.last().map_or((String::new(), 0.0), |s| (s.id.clone(), s.dur)), ending: None, picture: true, mono: false, held, dips, falls, offer, voiced, energy, wave };
+    let mut ears = Ears { seam, name: name.into(), seconds, film: true, parts, words: film.said.clone(), loud: loudness(&energy), peak, top: highest(&energy), silent: quiet(&energy, seconds), voice, hard, pressed, flat: 0.0, sides: 0.0, events, scenes, last: film.scenes.last().map_or((String::new(), 0.0), |s| (s.id.clone(), s.dur)), ending: None, picture: true, mono: false, held, dips, falls, offer, voiced, energy, wave };
     ears.parts.sort_by(|a, b| a.from.total_cmp(&b.from));
     ears.pressed.sort_by(|a, b| a.0.total_cmp(&b.0));
     Ok(ears)
@@ -737,10 +613,6 @@ pub fn silent(path: &Path) -> bool {
     probe(path, "a:0", "stream=channels").is_none() && probe(path, "v:0", "stream=width").is_some()
 }
 
-fn probe(path: &Path, stream: &str, what: &str) -> Option<String> {
-    let o = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", sound::MEDIA, "-select_streams", stream, "-show_entries", what, "-of", "csv=p=0"]).arg(path).output().ok()?;
-    String::from_utf8_lossy(&o.stdout).lines().next().map(|l| l.trim().trim_end_matches(',').to_string()).filter(|l| !l.is_empty())
-}
 
 #[derive(Default)]
 struct Sink {
@@ -964,7 +836,7 @@ pub fn file(path: &Path, words: Vec<(String, f64, f64)>) -> Result<Ears, String>
     let (tail, before) = (back(9, 6), back(45, 30));
     let ending = (energy.len() > 60 && tail > lufs(most as f64) - 22.0 && tail > -40.0 && tail > before - 7.0).then_some(tail);
     let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
-    Ok(Ears { name, seconds, film: false, last: Default::default(), parts, words, loud: loudness(&energy), peak: peak.done(), top: highest(&energy), silent: quiet(&energy, seconds), voice, hard: vec![], pressed: vec![], flat: flat.share(), sides: if mono { 0.0 } else { 10.0 * (power(0).max(1e-12) / power(1).max(1e-12)).log10() }, events: if picture { watched(path) } else { vec![] }, scenes: vec![], ending, picture, mono, held: None, dips: vec![], falls: vec![], offer: None, voiced: None, energy: if mono { energy.iter().map(|e| e * 2.0).collect() } else { energy }, wave: wave.high })
+    Ok(Ears { seam: None, name, seconds, film: false, last: Default::default(), parts, words, loud: loudness(&energy), peak: peak.done(), top: highest(&energy), silent: quiet(&energy, seconds), voice, hard: vec![], pressed: vec![], flat: flat.share(), sides: if mono { 0.0 } else { 10.0 * (power(0).max(1e-12) / power(1).max(1e-12)).log10() }, events: if picture { watched(path) } else { vec![] }, scenes: vec![], ending, picture, mono, held: None, dips: vec![], falls: vec![], offer: None, voiced: None, energy: if mono { energy.iter().map(|e| e * 2.0).collect() } else { energy }, wave: wave.high })
 }
 
 fn short(s: &str) -> String {
@@ -1607,6 +1479,10 @@ pub fn text(ears: &Ears) -> String {
     } else {
         out += "Never silent for 0.3 s or more.\n";
     }
+    if let Some((s, gain)) = &ears.seam {
+        let ramp = if s.ramp() > 0.0 { format!("so a ramp of {:.0} ms on both sides takes the click away", s.ramp() * 1000.0) } else { "so it goes over without a click".into() };
+        out += &format!("Where the film starts again: {} dB in its last 0.5 s, {} dB in its first 0.5 s. From the last sample to the first is a step of {:.3}, the largest step elsewhere is {:.3}, {ramp}.\n", show(s.close + gain), show(s.open + gain), s.jump, s.most);
+    }
     if ears.film {
         out += "\nWhat sounds when (peak or loudness in the finished film; \"over the rest\" is how far it stands above everything else at that moment):\n";
         for p in ears.parts.iter().take(60) {
@@ -1859,7 +1735,7 @@ fn verdict(ears: &Ears, name: &str) -> String {
 }
 
 pub fn problems(film: &Film, name: &str) -> (Vec<Problem>, String) {
-    if film.cues.is_empty() {
+    if film.cues.is_empty() || film.cues.iter().any(crate::sound::Cue::absent) {
         return (vec![], String::new());
     }
     let place = |t: Option<(f64, f64)>| film.scenes.iter().rfind(|s| s.start <= t.map_or(0.0, |t| t.0) + 1e-6).map_or("film".to_string(), |s| s.id.clone());
@@ -2023,7 +1899,7 @@ mod tests {
             [(t * 0.9).sin() * loud, (t * 0.31).sin() * loud * 0.8]
         }).collect();
         let run = |size: usize| {
-            let (mut press, mut weigh, mut peak, mut low, mut out) = (Press::new(3.0, n), crate::sound::Weigher::new(false), Peak::new(), vec![], vec![]);
+            let (mut press, mut weigh, mut peak, mut low, mut out) = (Press::new(3.0, n, (0.01, 0.05)), crate::sound::Weigher::new(false), Peak::new(), vec![], vec![]);
             let mut give = |d: &[Pair], need: &[f32]| {
                 weigh.feed(d);
                 peak.feed(d, false);

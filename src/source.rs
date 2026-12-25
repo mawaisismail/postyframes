@@ -39,7 +39,7 @@ pub struct Patch {
 }
 
 const HANDED: [&str; 11] = ["color", "font-size", "font-family", "font-weight", "font-style", "line-height", "letter-spacing", "text-align", "text-transform", "white-space", "text-wrap"];
-const INSIDE: [&str; 11] = ["mesh", "thing", "group", "model", "light", "shot", "mood", "morph", "coat", "particles", "text"];
+const INSIDE: [&str; 12] = ["steam", "mesh", "thing", "group", "model", "light", "shot", "mood", "morph", "coat", "particles", "text"];
 
 pub fn gather(path: &Path) -> Result<Files, String> {
     let main = crate::film::film_text(path)?;
@@ -394,7 +394,7 @@ impl Source {
 
 pub struct Trace(HashMap<(usize, usize, usize), usize>);
 
-const PLAIN: [&str; 28] = ["scene", "svg", "g", "text", "rect", "circle", "ellipse", "line", "path", "polyline", "polygon", "image", "h1", "h2", "h3", "h4", "p", "span", "div", "b", "strong", "em", "i", "li", "ul", "img", "small", "world"];
+const PLAIN: [&str; 32] = ["scene", "svg", "g", "text", "rect", "circle", "ellipse", "line", "path", "polyline", "polygon", "image", "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "div", "nav", "address", "b", "strong", "em", "i", "li", "ul", "img", "small", "world"];
 
 impl Trace {
     pub fn of(&self, film: &Film, (s, n): (usize, usize), piece: Option<usize>) -> Option<usize> {

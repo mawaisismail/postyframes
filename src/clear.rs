@@ -60,7 +60,7 @@ pub fn dress(film: &mut Film, (i, j): (usize, usize), lent: Arc<Lend>, mark: u64
         let own = stage.own.load(std::sync::atomic::Ordering::Relaxed);
         let Some(stage) = held.as_ref() else { return vec![] };
         crate::world::OWN.set(own);
-        let made = if crate::clip::rough() { stage.sketch(i as f64 / fps, w, h) } else { stage.frame(i as f64 / fps, w, h) };
+        let made = if crate::clip::rough() { stage.sketch(crate::clip::moment(i) / fps, w, h) } else { stage.frame(crate::clip::moment(i) / fps, w, h) };
         crate::world::OWN.set(false);
         made
     });
@@ -82,10 +82,10 @@ pub fn dress(film: &mut Film, (i, j): (usize, usize), lent: Arc<Lend>, mark: u64
 
 fn words(film: &Film, (i, j): (usize, usize), step: f64, all: bool) -> (Vec<Said>, Vec<usize>) {
     let s = &film.scenes[i];
-    let n = (s.dur / step).ceil() as usize;
+    let n = (film.reads(s) / step).ceil() as usize;
     named((0..n).into_par_iter().map(|k| {
         let t = k as f64 * step;
-        near(film, (i, j), t, &shot(film, (s.start + t).min(film.dur - 1e-3)).facts, all)
+        near(film, (i, j), t, &shot(film, (s.start + t).min(film.end() - 1e-3)).facts, all)
     }).collect())
 }
 
@@ -145,7 +145,7 @@ pub fn ears(film: &Film) -> Vec<Ear> {
 pub type Heard = Vec<((usize, usize, usize), Vec<(usize, Said)>)>;
 
 fn moment(film: &Film, i: usize, k: usize) -> f64 {
-    (film.scenes[i].start + k as f64 * PACE).min(film.dur - 1e-3)
+    (film.scenes[i].start + k as f64 * PACE).min(film.end() - 1e-3)
 }
 
 pub fn heard(film: &Film, t: f64, facts: &[Fact]) -> Heard {
@@ -429,6 +429,7 @@ pub fn mend(src: String, path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::chip;
 
     const FILM: &str = r##"<film width="320" height="320" fps="30"><scene id="a" duration="2.1s" style="padding:0px"><world light="soft" clear="words" camera="0 1.2 6" look="0 1.2 0" style="position:absolute; inset:0px"><mesh shape="plane" size="30 1 30"/><mesh id="low" shape="box" size="1.2 0.7 1" pos="0 0.35 0" color="#c98f55" lands="0.7s"/><mesh shape="sphere" size="0.3" pos="{-1 + t} 2.4 0" color="#e4572e" avoid="words"/></world><h1 style="position:absolute; left:30px; top:20px; width:260px; margin:0px; font-size:40px">Lift it</h1></scene>
 <scene id="b" duration="1.3s" style="padding:0px"><world light="soft" camera="0 1.2 6" look="0 1.2 0" style="position:absolute; inset:0px"><mesh id="pole" shape="cylinder" size="0.3 3 0.3" pos="{-1 + 2*t} 1.5 0" color="#20262b"/></world><h1 style="position:absolute; left:30px; top:20px; width:260px; margin:0px; font-size:40px">Lift it</h1></scene></film>"##;
@@ -441,16 +442,29 @@ mod tests {
         };
         let world = |more: &str, inside: &str| format!(r##"<world light="soft" camera="{{0.4*t}} 1.6 5" look="0 0.8 0" style="position:absolute; inset:0px" {more}><mesh shape="plane" size="20 1 20" color="#b9b2a4"/><mesh shape="box" size="1 1 1" pos="0 0.5 0" color="#c98f55"/>{inside}</world>"##);
         let spots = |f: &Film| f.scenes[0].nodes.iter().find_map(|n| if let Kind::Clip(c) = &n.kind { c.spots.clone() } else { None }).unwrap();
+        let _look = crate::clip::LOOK.read().unwrap_or_else(|e| e.into_inner());
+        let own_way = chip::on() && chip::tag() == "chip" && chip::told().0 == "chip";
         let usual = ["", r##"<mesh shape="sphere" size="0.8" pos="1 0.6 0.8" color="#4aa3e8" opacity="0.4" shine="0.9"/>"##, r##"<light pos="1 2 1" color="#ffd08a" power="2"/>"##, r##"<particles pos="-1 0.4 0.5" rate="20" life="1" speed="0 1 0" size="0.3" color="#ffffff" opacity="0.3"/>"##, r##"<mesh shape="box" size="1 1 1" pos="-1.4 0.5 0" surface="wood"/>"##];
+        if !own_way {
+            use std::io::Write;
+            assert!(chip::tag() != "chip" || chip::fault().is_none(), "the chip stopped before this test: {}", chip::why());
+            let _ = writeln!(std::io::stderr(), "the small shader was not compared with the usual one, Apple's own way is not in use here: {:?}", chip::told());
+        }
         for inside in usual {
             let f = film(&world("", inside));
             let s = spots(&f);
             assert!(s.world.everyday, "{inside}");
             let draw = |own: bool| {
                 s.world.own.store(own, std::sync::atomic::Ordering::Relaxed);
-                [3, 24].map(|i| (s.draw)(i))
+                [3, 24].map(|i| ((s.draw)(i), chip::BY.get()))
             };
-            assert!(draw(true) == draw(false), "the two shaders differ: {inside}");
+            for ((small, a), (usual, b)) in draw(true).into_iter().zip(draw(false)) {
+                let who = if own_way { ("the small shader", "the usual shader") } else { (b, b) };
+                assert_eq!((a, b), who, "not drawn as asked, {}: {inside}", chip::why());
+                assert_eq!(small.len(), usual.len(), "{inside}");
+                let far: Vec<u8> = small.chunks_exact(4).zip(usual.chunks_exact(4)).map(|(p, q)| (0..4).map(|k| p[k].abs_diff(q[k])).max().unwrap_or(0)).filter(|d| *d > 0).collect();
+                assert!(far.is_empty(), "{a} and {b} differ in {} of {} pixels, by {} at most: {inside}", far.len(), small.len() / 4, far.iter().max().unwrap_or(&0));
+            }
         }
         let rare = [
             ("", r##"<light pos="0 2 0" to="0 0 0" cone="50" color="#ffd08a" power="3"/>"##),
@@ -471,6 +485,7 @@ mod tests {
 
     #[test]
     fn a_world_that_was_dropped_comes_back_the_same_and_the_one_walk_hears_every_word() {
+        let _alone = crate::room::ALONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("pf-lend-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let film = crate::film::read(FILM, &dir.join("f.html")).unwrap().0;
@@ -506,9 +521,9 @@ pub fn nearer(film: &Film) -> Vec<String> {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
             let held = spots.world.get();
             let Some(world) = held.as_ref() else { continue };
-            for f in world.stops(0.0, s.dur, &Default::default()) {
+            for f in world.stops(0.0, film.reads(s), &Default::default()) {
                 let hides = if f.hides >= HIDDEN { format!("hides {:.0}% of the main thing", f.hides * 100.0) } else { "hides under 5% of the main thing".to_string() };
-                out.push(format!("{:.1}–{:.1} s  {}: {:.0}% of the picture, {hides}", s.start + f.from, s.start + f.to.min(s.dur), world.told_of(&f), f.share * 100.0));
+                out.push(format!("{:.1}–{:.1} s  {}: {:.0}% of the picture, {hides}", s.start + f.from, s.start + f.to.min(film.reads(s)), world.told_of(&f), f.share * 100.0));
             }
         }
     }
@@ -522,7 +537,7 @@ pub fn screens(film: &Film) -> Vec<(usize, crate::world::screen::Seen)> {
     for (i, s) in film.scenes.iter().enumerate() {
         for n in &s.nodes {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
-            out.extend(spots.world.get().as_ref().as_ref().map_or(vec![], |w| w.screens(s.dur, n.rect.width(), n.rect.height())).into_iter().map(|x| (i, x)));
+            out.extend(spots.world.get().as_ref().as_ref().map_or(vec![], |w| w.screens(film.reads(s), n.rect.width(), n.rect.height())).into_iter().map(|x| (i, x)));
         }
     }
     out
@@ -546,7 +561,7 @@ pub fn lamps(film: &Film) -> Vec<(usize, crate::world::lamps::Lit)> {
     for (i, s) in film.scenes.iter().enumerate() {
         for n in &s.nodes {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
-            out.extend(spots.world.get().as_ref().as_ref().map_or(vec![], |w| w.lit(s.dur, n.rect.width(), n.rect.height())).into_iter().map(|x| (i, x)));
+            out.extend(spots.world.get().as_ref().as_ref().map_or(vec![], |w| w.lit(film.reads(s), n.rect.width(), n.rect.height())).into_iter().map(|x| (i, x)));
         }
     }
     out
@@ -554,6 +569,109 @@ pub fn lamps(film: &Film) -> Vec<(usize, crate::world::lamps::Lit)> {
 
 pub fn lights(film: &Film) -> Vec<String> {
     lamps(film).into_iter().map(|(i, l)| l.tell(film.scenes[i].start)).collect()
+}
+
+const FACING: f32 = 45.0;
+const KEPT: f32 = 28.0;
+const AS_BROAD: f32 = 0.98;
+const SLIM: f32 = 1.7;
+const TALL: f32 = 0.7;
+const WIDE: f32 = 0.5;
+const THIN: f32 = 0.6;
+const FIRST: f32 = 0.85;
+const LAST: f32 = 0.75;
+const ASIDE: i32 = 18;
+const PACES: [f64; 7] = [1.0, 0.89, 0.78, 0.67, 0.5, 0.33, 0.2];
+
+fn faces(line: &str) -> bool {
+    let Some(name) = crate::things::value(line, "name").filter(|_| line.trim_start().starts_with("<thing")) else { return false };
+    crate::things::solids().into_iter().find(|s| s.name == name).is_some_and(|s| {
+        let parts = s.note.split("Colours: ").nth(1).unwrap_or("");
+        !s.note.contains("side view") && parts.split(|c: char| !c.is_alphabetic()).any(|w| ["face", "dial", "screen", "label", "display", "emblem"].contains(&w))
+    })
+}
+
+fn turning(line: &str) -> Option<(f64, f64)> {
+    let (from, rest) = crate::things::value(line, "turn")?.strip_prefix("0 {")?.strip_suffix("*t} 0")?.split_once(" + ")?;
+    Some((from.parse().ok()?, rest.parse().ok()?))
+}
+
+pub fn broad(src: String, path: &Path) -> String {
+    let led: Vec<&str> = src.lines().filter(|l| l.trim_start().starts_with("<shot")).filter_map(|l| crate::things::value(l, "on")).flat_map(str::split_whitespace).collect();
+    let Some((line, id, (from, pace))) = src.lines().find_map(|l| Some((l, crate::things::value(l, "id").filter(|id| led.contains(id))?, turning(l)?))) else { return src };
+    QUICK.set(true);
+    let film = crate::film::read(&src, path);
+    QUICK.set(false);
+    let Ok((film, _)) = film else { return src };
+    let ways: Vec<(f64, f64)> = PACES.iter().flat_map(|p| (-ASIDE..=ASIDE).map(move |k| (*p, k as f64 * 5.0))).collect();
+    let face = faces(line);
+    let seen = film.scenes.iter().flat_map(|s| s.nodes.iter().map(move |n| (s, n))).find_map(|(s, n)| {
+        let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { return None };
+        let times: Vec<f64> = [0.0, 0.25, 0.5, 0.75].into_iter().chain((2..(s.dur * 2.0) as usize).map(|i| i as f64 / 2.0)).chain([s.dur - 0.05]).collect();
+        let held = spots.world.get();
+        let world = held.as_ref().as_ref()?;
+        let by = |k: usize, t: f64| ways[k].1 + (ways[k].0 - 1.0) * pace * t;
+        let part: Vec<Vec<f32>> = if face {
+            world.seen_from(id, &times)?.into_iter().zip(&times).map(|(eye, t)| (0..ways.len()).map(|k| {
+                let off = ((from + pace * t + by(k, *t)) as f32 - eye).rem_euclid(360.0);
+                FACING / off.min(360.0 - off).max(1.0)
+            }).collect()).collect()
+        } else {
+            let seen = world.sides(id, &times, ways.len(), |k, t| by(k, t) as f32)?;
+            let (least, most) = seen.iter().flatten().fold((f32::MAX, 0.0f32), |m, a| (m.0.min(*a), m.1.max(*a)));
+            if most <= 0.0 || least > THIN * most {
+                return None;
+            }
+            seen.into_iter().map(|row| row.into_iter().map(|a| a / most).collect()).collect()
+        };
+        Some((times, part, s.dur - 2.0))
+    });
+    let Some((times, seen, close)) = seen else { return src };
+    let part = |k: usize, from: f64, to: f64| times.iter().zip(&seen).filter(|(t, _)| (from..=to).contains(*t)).map(|(_, row)| row[k]).fold(f32::MAX, f32::min);
+    let (first, last, least) = if face { (1.0, 1.0, FACING / 80.0) } else { (FIRST, LAST, THIN) };
+    let now = ASIDE as usize;
+    let end = |k: usize| seen.last().map_or(0.0, |row| row[k]);
+    let kept = if face { FACING / KEPT } else { AS_BROAD * end(now) };
+    let holds = |k: usize| (part(k, 0.0, 1.0) / first).min(part(k, close, f64::MAX) / last).min(part(k, 0.0, f64::MAX) / least).min(end(k) / kept.max(1e-3));
+    if holds(now) >= 1.0 {
+        return src;
+    }
+    let side = 2 * ASIDE as usize + 1;
+    let top = |a: &usize, b: &usize| holds(*a).total_cmp(&holds(*b)).then(ways[*b].1.abs().total_cmp(&ways[*a].1.abs()));
+    let Some(best) = (0..PACES.len()).filter_map(|p| (p * side..(p + 1) * side).max_by(top).filter(|k| holds(*k) >= 1.0)).next().or_else(|| (0..ways.len()).max_by(top)) else { return src };
+    if holds(best) <= holds(now) {
+        return src;
+    }
+    let short = |v: f64| format!("{}", (v * 100.0).round() / 100.0);
+    let put = line.replacen(&format!("{{{}}}", crate::things::value(line, "turn").and_then(|v| v.strip_prefix("0 {")?.strip_suffix("} 0")).unwrap_or("")), &format!("{{{} + {}*t}}", short(from + ways[best].1), short(pace * ways[best].0)), 1);
+    src.replacen(line, &put, 1)
+}
+
+pub fn close_up(src: String, path: &Path) -> String {
+    let Some(line) = src.lines().find(|l| l.trim_start().starts_with("<shot")) else { return src };
+    let get = |key: &str| crate::things::value(line, key);
+    let (Some("approach"), Some(id), Some(clear)) = (get("move"), get("on").filter(|v| !v.contains(' ')), get("clear")) else { return src };
+    let taken = clear.strip_prefix("top ").or(clear.strip_prefix("bottom ")).and_then(|v| v.trim_end_matches('%').parse::<f32>().ok()).unwrap_or(0.0) / 100.0;
+    QUICK.set(true);
+    let film = crate::film::read(&src, path);
+    QUICK.set(false);
+    let Ok((film, _)) = film else { return src };
+    let small = film.scenes.iter().flat_map(|s| &s.nodes).find_map(|n| {
+        let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { return None };
+        let b = spots.world.get().as_ref().as_ref()?.shown(id, 0.0, film.w as usize, film.h as usize)?;
+        let (wide, tall) = (b[2] - b[0], b[3] - b[1]);
+        let high = tall / ((1.0 - taken) * film.h as f32);
+        let slim = tall > SLIM * wide;
+        (high < TALL && (slim || wide < WIDE * film.w as f32)).then_some(slim)
+    });
+    let Some(slim) = small else { return src };
+    let near = match get("over") {
+        Some(_) => src.clone(),
+        None if slim => src.replacen(line, &with(&with(line, "move", "orbit"), "fill", "0.86"), 1),
+        None => src.replacen(line, &line.replacen(" fill=", " over=\"2.4s\" fill=", 1), 1),
+    };
+    let side = clear.split(' ').next().filter(|s| ["top", "bottom"].contains(s)).unwrap_or(clear);
+    near.lines().map(|l| if l.trim_start().starts_with("<shot") && crate::things::value(l, "clear") == Some(clear) { with(l, "clear", side) + "\n" } else { format!("{l}\n") }).collect()
 }
 
 const FRONTS: [(&str, &str, &str); 3] = [
@@ -613,7 +731,7 @@ fn ends(film: &Film) -> Vec<(f64, f64, f32)> {
     for s in &film.scenes {
         for n in &s.nodes {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
-            out.extend(spots.world.get().as_ref().as_ref().map_or(vec![], |w| w.brinks(s.dur, n.rect.width(), n.rect.height())).into_iter().map(|(a, b, part)| (s.start + a, s.start + b, part)));
+            out.extend(spots.world.get().as_ref().as_ref().map_or(vec![], |w| w.brinks(film.reads(s), n.rect.width(), n.rect.height())).into_iter().map(|(a, b, part)| (s.start + a, s.start + b, part)));
         }
     }
     out
@@ -634,8 +752,8 @@ pub fn hanging(film: &Film) -> Vec<Problem> {
         for n in &s.nodes {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
             let held = spots.world.get();
-            let Some(world) = held.as_ref().as_ref().filter(|w| w.holds(&STANDS)) else { continue };
-            for l in world.resting(s.dur).0.into_iter().filter(|l| l.to - l.from.max(l.free) > HANGS && l.seen >= LARGE && STANDS.contains(&l.kind.as_str())) {
+            let Some(world) = held.as_ref().as_ref().filter(|w| w.holds(&STANDS) && w.has_floor()) else { continue };
+            for l in world.resting(film.reads(s)).0.into_iter().filter(|l| l.to - l.from.max(l.free) > HANGS && l.seen >= LARGE && STANDS.contains(&l.kind.as_str())) {
                 let Some((gap, on)) = l.gap.filter(|g| g.0 >= GAP) else { continue };
                 let text = format!("{} hangs in the air for {:.1} s: it stands still {gap:.2} above {on} and touches nothing. Set it down with {gap:.2} less in pos y. If it is meant to float, let it move a little: pos y {{{gap:.2} + 0.04*sin(t*2)}}", l.who, l.to - l.from);
                 out.push(Problem { error: false, code: "hangs-3d", text, place: s.id.clone(), time: Some((s.start + l.from, s.start + l.to)) });
@@ -645,29 +763,32 @@ pub fn hanging(film: &Film) -> Vec<Problem> {
     out
 }
 
-pub fn resting(film: &Film) -> (Vec<String>, Vec<String>) {
-    let (mut loose, mut inside) = (vec![], vec![]);
+pub fn resting(film: &Film) -> [Vec<String>; 3] {
+    let (mut loose, mut inside, mut edges) = (vec![], vec![], vec![]);
     for s in &film.scenes {
         for n in &s.nodes {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
             let held = spots.world.get();
             let Some(world) = held.as_ref() else { continue };
-            let (a, b) = world.resting(s.dur);
+            let (a, b, c) = world.resting(film.reads(s));
             for l in a {
                 let gap = l.gap.map_or(", with nothing below it".to_string(), |(g, on)| format!(": {g:.2} above {on}, {g:.2} less in pos y sets it down"));
                 loose.push(format!("{:.1}–{:.1} s  {}{gap}", s.start + l.from, s.start + l.to, l.who));
+            }
+            for x in c {
+                edges.push(format!("{:.1}–{:.1} s  {}: {:.0}% of its foot is on {}, the rest is over the edge. Move it in, or make what carries it larger", s.start + x.from, s.start + x.to, x.who, x.part * 100.0, x.on));
             }
             for x in b {
                 inside.push(format!("{:.1}–{:.1} s  {} and {}: {:.0}% of {} is inside the other, \"{}\" more in its pos parts them", s.start + x.from, s.start + x.to, x.a, x.b, x.part * 100.0, x.a, x.way.map(|v| format!("{v:.2}").replace("-0.00", "0").replace("0.00", "0")).join(" ")));
             }
         }
     }
-    for all in [&mut loose, &mut inside] {
+    for all in [&mut loose, &mut inside, &mut edges] {
         let more = all.len().saturating_sub(MOST);
         all.truncate(MOST);
         if more > 0 {
             all.push(format!("and {more} more"));
         }
     }
-    (loose, inside)
+    [loose, inside, edges]
 }

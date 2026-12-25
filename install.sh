@@ -53,6 +53,31 @@ checksum() {
   fi
 }
 
+hint() {
+  library=$(printf '%s\n' "$1" | sed -n 's/.*error while loading shared libraries: \([^:]*\): cannot open shared object file.*/\1/p')
+  if [ -z "$library" ]; then
+    printf 'the program does not start on this machine: %s. To build it yourself, see %s' "$1" "$repo#build"
+    return
+  fi
+  admin="sudo "
+  if [ "$(id -u)" = 0 ]; then admin=""; fi
+  command=""
+  if [ "$library" = libfontconfig.so.1 ]; then
+    if command -v apt-get >/dev/null 2>&1; then
+      command="${admin}apt-get update && ${admin}apt-get install -y libfontconfig1"
+    elif command -v dnf >/dev/null 2>&1; then
+      command="${admin}dnf install -y fontconfig"
+    elif command -v pacman >/dev/null 2>&1; then
+      command="${admin}pacman -Syu fontconfig"
+    fi
+  fi
+  if [ -n "$command" ]; then
+    printf 'the program needs the system library %s, and it is missing here. Install it with: %s\nThen run this script again.' "$library" "$command"
+  else
+    printf 'the program needs the system library %s, and it is missing here. Install the package of your system that holds it, then run this script again.' "$library"
+  fi
+}
+
 main() {
   name=$(platform)
   command -v curl >/dev/null 2>&1 || fail "curl is needed for the download"
@@ -107,13 +132,17 @@ main() {
     [ -f "$work/new/$part" ] || fail "$file holds no $part"
   done
   chmod 755 "$work/new/postyframes"
-  shown=$("$work/new/postyframes" version 2>&1) || fail "the program does not start on this machine: $shown. To build it yourself, see $repo#build"
+  shown=$("$work/new/postyframes" version 2>&1) || fail "$(hint "$shown")"
 
   mkdir -p "$folder" || fail "the folder $folder could not be made"
   folder=$(cd "$folder" && pwd)
   fresh=$(mktemp -d "$folder/.new.XXXXXX") || fail "the folder $folder cannot be written to"
   cp "$work/new/postyframes" "$work/new/postyframes.wasm" "$fresh/"
   mv -f "$fresh/postyframes.wasm" "$folder/postyframes.wasm"
+  if [ -f "$work/new/THIRD-PARTY.txt" ]; then
+    cp "$work/new/THIRD-PARTY.txt" "$fresh/postyframes-licenses.txt"
+    mv -f "$fresh/postyframes-licenses.txt" "$folder/postyframes-licenses.txt"
+  fi
   mv -f "$fresh/postyframes" "$folder/postyframes"
   say "Installed: $folder/postyframes ($shown)"
 

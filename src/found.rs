@@ -104,10 +104,15 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
         let mine = crate::past::follows(film, Path::new(file), &asked);
         list.extend(brief::problems(film, &crate::note::strip(src), &asked, None).into_iter().map(|p| Problem { error: p.error && mine, ..p }));
     }
+    list.extend(crate::seam::problems(film));
     list.extend(crate::early::problems(film, src.unwrap_or(wishes)));
     list.extend(crate::meant::problems(film, wishes));
     list.extend(crate::zones::problems(film, if asked.is_empty() { vec![] } else { crate::past::apps(Path::new(file)) }));
     list.extend(crate::wish::problems(film, wishes));
+    let away = film.notes.iter().any(|p| p.code == "voice-away");
+    if away {
+        film::guessed(&mut list);
+    }
     let took = start.elapsed().as_secs_f64() * 1000.0;
     let fine = !list.iter().any(|p| p.error);
     let mut made = None;
@@ -128,16 +133,16 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
                 if fine { list.push(p) } else { quiet.push(p) }
             }
         }
-        let at: Vec<f64> = (2..).map(|i| i as f64 * 0.25).take_while(|t| *t < film.dur - 0.2).collect();
+        let at: Vec<f64> = (2..).map(|i| i as f64 * 0.25).take_while(|t| *t < film.end() - 0.2).collect();
         let fill = fills(film, &at, old);
-        let seams: Vec<(f64, &str)> = film.scenes.iter().skip(1).flat_map(|s| [-0.1, 0.0, 0.1, 0.2, 0.3].map(|d| (s.start + d, s.id.as_str()))).filter(|x| x.0 > 0.3 && x.0 < film.dur - 0.2).collect();
+        let seams: Vec<(f64, &str)> = film.scenes.iter().skip(1).flat_map(|s| [-0.1, 0.0, 0.1, 0.2, 0.3].map(|d| (s.start + d, s.id.as_str()))).filter(|x| x.0 > 0.3 && x.0 < film.end() - 0.2).collect();
         let bare = fills(film, &seams.iter().map(|s| s.0).collect::<Vec<_>>(), old);
         let mut told: Vec<&str> = vec![];
         for ((t, id), _) in seams.iter().zip(&bare).filter(|x| *x.1 < 0.02) {
             if !told.contains(id) && !faint(film, *t) {
                 told.push(id);
                 let text = format!("the frame is completely empty at {t:.1} s, where {id} begins. Have its main thing there from its first frame, or keep the picture before it until the next has arrived");
-                list.push(Problem { error: true, code: "blank", text, place: id.to_string(), time: Some((*t, *t)) });
+                list.push(Problem { error: !away, code: "blank", text, place: id.to_string(), time: Some((*t, *t)) });
             }
         }
         let mut spans: Vec<(f64, f64, f64)> = vec![];

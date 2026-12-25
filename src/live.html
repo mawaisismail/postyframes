@@ -41,7 +41,7 @@
 <script>
   const q = (id) => document.getElementById(id);
   const c = q("c"), box = q("pf"), seek = q("seek"), clock = q("clock"), icon = q("icon"), g = c.getContext("2d");
-  const film = { w: __W__, h: __H__, fps: __FPS__, dur: __DUR__, files: __FILES__, facts: __FACTS__, sound: __SOUND__ };
+  const film = { w: __W__, h: __H__, fps: __FPS__, dur: __DUR__, files: __FILES__, facts: __FACTS__, sound: __SOUND__, back: __BACK__ };
   const tune = film.sound ? new Audio("sound.m4a") : null;
   q("sound").hidden = !tune;
   if (!tune) q("sound").style.display = "none";
@@ -117,8 +117,10 @@
     const live = tune && !tune.paused && !tune.ended;
     v.at = live ? tune.currentTime : v.at + Math.min((now - last) / 1000, 0.25);
     last = now;
+    if (film.back && tune) tune.loop = v.loop;
     if (v.at >= film.dur || (tune && tune.ended)) {
-      if (v.loop) { v.at = tune ? 0 : v.at % film.dur; if (tune) { tune.currentTime = 0; tune.play().catch(() => {}); } }
+      if (v.loop && film.back && live && tune.loop) { v.at = film.dur - 1 / film.fps; }
+      else if (v.loop) { v.at = tune ? 0 : v.at % film.dur; if (tune) { tune.currentTime = 0; tune.play().catch(() => {}); } }
       else { v.at = film.dur - 1 / film.fps; v.paused = true; if (tune) tune.pause(); state(); }
     }
     draw();

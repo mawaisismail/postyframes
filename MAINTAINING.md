@@ -24,7 +24,7 @@ The owner can name any agent or person as the next leader. Then:
 
 1. A branch `next-vX` with the version in all files that carry it, the release text and the full tests on Linux, macOS and Windows.
 2. When all are green, `main` moves forward to exactly that commit.
-3. The tag `vX` starts `release.yml`, which builds and publishes the archives.
+3. The tag `vX` starts `release.yml`, which builds the archives, looks at them with `tools/release-check.sh` and publishes them. If something is wrong, the release stays a draft.
 4. Solved issues are closed, contributors are thanked and named.
 
 Never: a release with a red test, a force-push to `main`, a key in the repository.

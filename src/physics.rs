@@ -608,7 +608,7 @@ impl Stage {
         let landing: Vec<usize> = (0..n).filter(|i| wants[*i].is_some_and(|t| t <= self.long + BEYOND)).collect();
         let mut wrong: Vec<Option<(V, Q)>> = vec![None; n];
         let end = landing.iter().filter_map(|i| wants[*i]).fold(0.0, f64::max) + if landing.iter().any(|i| self.items[*i].ask.springs()) { 3.6 } else { 1.8 };
-        let mut best: Option<(f64, Vec<Try>)> = None;
+        let mut best: Option<(f64, Vec<Try>, Run)> = None;
         let (mut stuck, mut was) = (0, f64::MAX);
         for round in 0..match landing.len() { 0 => 0, 1..=24 => 16, 25..=60 => 9, 61..=150 => 6, _ => 4 } {
             let r = plan.go(end, false);
@@ -649,7 +649,7 @@ impl Stage {
                 worst += bad;
             }
             if best.as_ref().is_none_or(|b| worst < b.0) {
-                best = Some((worst, plan.tries.clone()));
+                best = Some((worst, plan.tries.clone(), r));
             }
             stuck = if best.as_ref().is_some_and(|b| b.0 < worst * 0.98) || round > 0 && worst > was * 0.98 { stuck + 1 } else { 0 };
             was = worst;
@@ -658,9 +658,8 @@ impl Stage {
             }
             plan.tries = next;
         }
-        if let Some((_, t)) = best {
+        if let Some((_, t, r)) = best {
             plan.tries = t;
-            let r = plan.go(end, false);
             for &i in &landing {
                 let down = plan.first(&r, i, 0.0).unwrap_or(0.0);
                 let (at, q, _) = plan.settled(&r, i, down);
@@ -2349,7 +2348,7 @@ pub fn tell(film: &Film) -> String {
         for n in s.nodes.iter().filter(|_| !t.limbs.is_empty()) {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
             if let Some(w) = spots.world.get().as_ref() {
-                w.fronted(&t.limbs, s.dur).into_iter().for_each(|l| out += &format!("{l}\n"));
+                w.fronted(&t.limbs, film.reads(s)).into_iter().for_each(|l| out += &format!("{l}\n"));
             }
         }
     }

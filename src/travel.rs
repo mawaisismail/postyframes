@@ -266,7 +266,7 @@ impl Run {
     fn far(&self, t: f64) -> f64 {
         let t = t - self.from;
         if let Some(e) = self.ease {
-            return e.at((t / self.long).clamp(0.0, 1.0)).clamp(0.0, 1.0) * self.line.long;
+            return e.at((t / self.long).min(1.0)).clamp(0.0, 1.0) * self.line.long;
         }
         if !self.round && t <= 0.0 {
             return 0.0;
@@ -550,7 +550,7 @@ impl Ride {
 
 pub fn problems(film: &Film) -> Vec<crate::film::Problem> {
     use crate::world::Cure;
-    let mut out = vec![];
+    let (mut out, mut sudden) = (vec![], vec![]);
     for s in &film.scenes {
         for n in &s.nodes {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
@@ -575,6 +575,22 @@ pub fn problems(film: &Film) -> Vec<crate::film::Problem> {
                 let when = if p.to - p.from < 0.05 { format!("at {} s", neat(p.from)) } else { format!("between {} and {} s", neat(p.from), neat(p.to)) };
                 say(format!("the camera goes through {} {when}. Lead it past, or stop before it. To show the other side, cut there: a <shot> with time=\"0\"", p.name), p.from, p.to);
             }
+            for (name, t, wall) in w.sudden(&spots.at, &spots.eye, film.fps as f64, (film.w as f32, film.h as f32)) {
+                if let Some(wall) = wall {
+                    sudden.push(crate::film::Problem { error: false, code: "sudden-3d", text: format!("{name} is suddenly there at {} s: it starts hidden and comes out through a closed surface of {wall}. Let it start in the opening, in front of that surface, and earlier, so that one sees it come", neat(t)), place: s.id.clone(), time: Some((s.start + t, s.start + t)) });
+                    continue;
+                }
+                let id = name.trim_start_matches('#');
+                if let Some((at, high)) = w.enough(&name, t, film.w as usize, film.h as usize) {
+                    sudden.push(crate::film::Problem { error: false, code: "sudden-3d", text: format!("{name} is suddenly there at {} s, in full view: it falls from too low. From {high:.1} up it comes from outside the picture and lands at the same time: a second number in lands, like lands=\"{}s {high:.1}\"", neat(t), neat(at)), place: s.id.clone(), time: Some((s.start + t, s.start + t)) });
+                    continue;
+                }
+                if let Some((now, high)) = w.too_low(&name, t, film.w as usize, film.h as usize) {
+                    sudden.push(crate::film::Problem { error: false, code: "sudden-3d", text: format!("{name} is suddenly there at {} s, in full view: it falls from only {now:.1} above its place, and that is inside the picture. Start it {high:.1} above its place, then it comes from outside: write {high:.1} where its pos has {now:.1}", neat(t)), place: s.id.clone(), time: Some((s.start + t, s.start + t)) });
+                    continue;
+                }
+                sudden.push(crate::film::Problem { error: false, code: "sudden-3d", text: format!("{name} is suddenly there at {} s, in full view. Let it come from outside the picture or from behind something, let it grow with scale=\"{{ramp(t, {0}, {})}}\", or cut at that moment: <shot at=\"{0}s\" time=\"0\" on=\"{id}\">", neat(t), neat(t + 0.3)), place: s.id.clone(), time: Some((s.start + t, s.start + t)) });
+            }
             for c in w.crashes() {
                 let cure = match c.cure {
                     Cure::Move { said, was, new } => format!("Move point {said} of its path from {} to {}", spot(was), spot(new)),
@@ -586,6 +602,7 @@ pub fn problems(film: &Film) -> Vec<crate::film::Problem> {
             }
         }
     }
+    out.extend(sudden);
     out
 }
 

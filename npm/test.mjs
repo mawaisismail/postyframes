@@ -116,6 +116,8 @@ async function works() {
   assert.equal(bad.code, direct.status, bad.text);
   passed(`exit codes pass through: 0 and ${bad.code}`);
 
+  await everywhere(films, direct.status);
+
   if (spawnSync("ffmpeg", ["-version"], { env }).error) {
     const got = await run("npx", ["postyframes", "codec", "get"], folder);
     assert.equal(got.code, 0, got.text);
@@ -178,6 +180,26 @@ async function works() {
   passed("npm chooses the right package for each system");
 }
 
+async function everywhere(films, broken) {
+  const prefix = path.join(base, "global folder");
+  fs.mkdirSync(prefix);
+  const bin = windows ? prefix : path.join(prefix, "bin");
+  const key = Object.keys(env).find((name) => name.toUpperCase() === "PATH");
+  const more = { npm_config_prefix: prefix, [key]: `${bin}${path.delimiter}${env[key]}` };
+  const made = await run("npm", ["install", "-g", "postyframes"], base, more);
+  assert.equal(made.code, 0, made.text);
+  assert.ok(fs.existsSync(path.join(bin, windows ? "postyframes.cmd" : "postyframes")), fs.readdirSync(prefix).join(" "));
+  for (const word of ["--version", "version"]) {
+    const said = await run("postyframes", [word], base, more);
+    assert.ok(said.code === 0 && said.text.includes(version), said.text);
+  }
+  const good = await run("postyframes", ["check", "my film.html"], films, more);
+  assert.equal(good.code, 0, good.text);
+  const bad = await run("postyframes", ["check", "broken.html"], films, more);
+  assert.equal(bad.code, broken, bad.text);
+  passed("npm install -g postyframes: the program starts by its name, version and check work");
+}
+
 function members(group) {
   const list = spawnSync("ps", ["-A", "-o", "pid=,pgid=,stat=,command="], { encoding: "utf8" }).stdout;
   return list.split("\n").map((line) => line.trim()).filter((line) => {
@@ -217,8 +239,26 @@ async function refuses(pattern) {
   passed(`the refusal is clear: ${said.text.trim()}`);
 }
 
+async function bare() {
+  const { folder } = await project("bare");
+  const { render } = createRequire(path.join(folder, "x.js"))("postyframes");
+  const said = await run("npx", ["postyframes", "--version"], folder);
+  assert.equal(said.code, 127, said.text);
+  const command = /libfontconfig\.so\.1, and it is missing here\. Install it with: (.+)\n/.exec(said.text)?.[1];
+  assert.ok(command, said.text);
+  fs.writeFileSync(path.join(folder, "film.html"), film(1));
+  await assert.rejects(render("film.html", { output: "film.mp4", cwd: folder }), (error) => error.exitCode === 127 && error.message.includes(command));
+  passed(`the missing library is named, with its cure: ${command}`);
+  const cured = await run("sh", ["-c", command], folder);
+  assert.equal(cured.code, 0, cured.text);
+  const again = await run("npx", ["postyframes", "--version"], folder);
+  assert.ok(again.code === 0 && again.text.includes(version), again.text);
+  passed("after that command the program starts");
+}
+
 try {
   if (expected === "works") await works();
+  else if (expected === "bare") await bare();
   else if (expected === "musl") await refuses(/no ready program for Linux with musl/);
   else if (expected === "arm") await refuses(/no ready program for linux-arm64/);
   else throw new Error(`Unknown: ${expected}`);

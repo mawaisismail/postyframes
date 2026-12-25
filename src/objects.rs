@@ -20,6 +20,23 @@ const SAME: &[&[&str]] = &[
     &["toaster", "appliance"], &["pan", "skillet", "frying"], &["pot", "saucepan"], &["bed", "mattress"], &["seat", "chair"], &["stool", "seat"], &["loaf", "bread"],
 ];
 
+const OTHER: &[(&str, &[&str])] = &[
+    ("dog", &["hot", "corn", "bone", "bowl"]), ("pug", &["hot", "corn", "bone"]), ("puppy", &["hot", "corn", "bone", "bowl"]), ("husky", &["hot", "corn", "bone"]), ("cat", &["bowl"]), ("kitten", &["bowl"]),
+    ("horse", &["chess", "statue"]), ("fish", &["sushi", "bone"]), ("sheep", &["building"]), ("chicken", &["egg"]), ("dragon", &["fruit"]), ("butterfly", &["marble"]), ("wizard", &["building"]), ("farmer", &["bread"]),
+    ("tree", &["decorated", "snow"]), ("sailing", &["cargo", "ocean", "liner", "unit", "wreck", "ghost", "ferry"]),
+    ("person", NOBODY), ("people", NOBODY), ("human", NOBODY), ("man", NOBODY), ("men", NOBODY), ("woman", NOBODY), ("women", NOBODY),
+];
+const NOBODY: &[&str] = &["gingerbread", "vampire", "zombie", "ghost", "skeleton", "orc", "alien", "robot", "oobi", "oodi", "ooli", "oopi", "oozi"];
+const CALLED: &[(&str, &str)] = &[("woman", "female"), ("women", "female"), ("man", "male"), ("men", "male"), ("sailing", "sail"), ("christmas", "decorated"), ("xmas", "decorated")];
+const NEAR: &[(&str, &str)] = &[("barn", "house"), ("stable", "house"), ("chicken", "animal-chick"), ("hen", "animal-chick"), ("farmer", "character-worker"), ("pug", "dog"), ("husky", "dog"), ("spaceship", "rocket"), ("bonfire", "campfire"), ("streetlight", "street-lamp")];
+
+const COARSE: &[&str] = &["animal-horse", "animal-dog-prototype", "animal-bison"];
+const LABELLED: &[&str] = &["terminal-pos-c01", "chips-d01", "ketchup-a01", "ketchup-a02", "ketchup-a03", "tequila-bottle-a01", "can-g01", "abrasive-powder-a01", "cutting-tool-d01", "threadlocker-blue-small-a01", "threadlocker-blue-stick-a01", "chips-o01", "chips-n01", "can-k01", "canned-food-i01", "dish-soap-a01", "gloves-cloth-a01", "needle-surgical-a01", "robot-surgical-c01", "grease-tub", "lubricant-oil-multi-purpose-a01", "lubricant-silicone-spray", "transmission-fluid-a01"];
+const SEEN: &[(&str, &str)] = &[("ketchup-c01", "ketchup")];
+const BEASTS: &[&str] = &["horse", "pony", "bison", "buffalo", "sheep", "goat", "shark", "whale", "dolphin", "snake", "spider", "frog", "dinosaur", "dragon", "duck", "wolf", "camel", "donkey", "mouse", "rat", "zebra", "llama", "octopus", "turtle"];
+const FOLK: &[&str] = &["farmer", "chef", "doctor", "nurse", "teacher", "waiter", "dancer", "runner", "child", "baby", "wizard", "warrior"];
+const UNLIKE: &[&str] = &["tree-holiday", "tunnel-marble", "flag-pirate", "bar-a01", "fish-food", "fish-survival", "supports-minigolf"];
+
 pub struct Object {
     pub name: &'static str,
     pub title: String,
@@ -79,7 +96,7 @@ fn open() -> Option<Shelf> {
                 colors,
                 clips,
                 turn: turn.parse().ok(),
-                seen,
+                seen: SEEN.iter().find(|s| s.0 == name).map_or(seen, |s| s.1),
                 kilos: b.next().flatten(),
                 mass: b.next().flatten(),
                 grip: b.next().flatten(),
@@ -119,6 +136,19 @@ fn number(v: f32) -> String {
 }
 
 impl Object {
+    fn offered(&self) -> bool {
+        self.from != 'q' && !COARSE.contains(&self.name) && !LABELLED.contains(&self.name)
+    }
+
+    fn toy(&self) -> Option<&'static str> {
+        let kit = self.key.split('/').next().unwrap_or("");
+        match (kit, self.name.split('-').next()) {
+            ("cube-pets", _) => Some("a toy animal with a body like a cube"),
+            (_, Some("character")) if self.from == 'k' => Some("a small toy figure from a game kit"),
+            _ => None,
+        }
+    }
+
     pub fn real(&self) -> bool {
         self.from == 'n'
     }
@@ -239,7 +269,7 @@ fn one(w: &str) -> &str {
 fn fit(o: &Object, asked: &[String]) -> usize {
     let told = terms(&o.title);
     let name: Vec<&str> = if o.renamed() { told.iter().map(|w| one(w)).collect() } else { o.name.split('-').map(one).collect() };
-    let more: Vec<String> = terms(&o.title).into_iter().chain(terms(if o.renamed() { "" } else { o.key })).chain(terms(o.colors)).chain(terms(if o.real() { "real nvidia" } else if o.from == 'k' { "low poly kenney" } else { "low poly quaternius" })).chain((!o.clips.is_empty()).then(|| "animated".to_string())).map(|w| one(&w).to_string()).collect();
+    let more: Vec<String> = terms(&o.title).into_iter().chain(terms(if o.renamed() { "" } else { o.key })).chain(terms(o.colors)).chain(terms(if o.real() { "real nvidia" } else { "low poly kenney" })).chain((!o.clips.is_empty()).then(|| "animated".to_string())).map(|w| one(&w).to_string()).collect();
     let mut sum = 0;
     for w in asked {
         let w = one(w);
@@ -258,6 +288,33 @@ fn fit(o: &Object, asked: &[String]) -> usize {
     if sum == 0 { 0 } else { sum * 20 + if shown { 60 } else { 0 } + o.grade as usize * 2 + 10usize.saturating_sub(name.len()) }
 }
 
+fn offered() -> impl Iterator<Item = &'static Object> {
+    SHELF.all.iter().filter(|o| o.offered())
+}
+
+pub fn other(words: &str, name: &str) -> bool {
+    let asked = terms(words);
+    let has = |n: &str| asked.iter().any(|a| one(a) == n || CALLED.iter().any(|c| c.0 == a && c.1 == n));
+    asked.iter().any(|a| OTHER.iter().filter(|o| o.0 == one(a)).any(|o| name.split('-').any(|n| o.1.contains(&one(n)) && !has(one(n)))))
+}
+
+fn near(words: &str) -> Option<&'static str> {
+    let asked = terms(words);
+    NEAR.iter().find(|n| asked.iter().any(|a| one(a) == n.0)).map(|n| n.1)
+}
+
+fn rather(person: bool) -> String {
+    let (who, things) = if person { ("person", "the coat, the chair, the cup") } else { ("animal", "the bowl, the saddle, the collar") };
+    format!("What works better: the thing without the {who} ({things}), or a drawing or a photo of your own.")
+}
+
+pub fn missing(words: &str) -> String {
+    let asked = terms(words);
+    let any = |l: &[&str]| asked.iter().any(|a| l.contains(&one(a)));
+    let closest = near(words).map_or(String::new(), |n| format!("Nearest: `postyframes things 3d {n}`. "));
+    if any(FOLK) { format!("{closest}{} ", rather(true)) } else if any(BEASTS) { format!("{closest}{} ", rather(false)) } else { closest }
+}
+
 pub fn find(words: &str) -> Vec<&'static Object> {
     let low = words.to_lowercase().replace("low-poly", "lowpoly").replace("low poly", "lowpoly");
     let (mut real, mut drawn) = (true, true);
@@ -274,9 +331,10 @@ pub fn find(words: &str) -> Vec<&'static Object> {
             }
             _ => true,
         })
+        .map(|w| CALLED.iter().find(|c| c.0 == w).map_or(w, |c| c.1.to_string()))
         .collect();
     let need = asked.len().div_ceil(2);
-    let mut found: Vec<(usize, &Object)> = SHELF.all.iter().filter(|o| if o.real() { real || !drawn } else { drawn || !real }).map(|o| (fit(o, &asked), o)).filter(|f| f.0 > need.saturating_sub(1) * 80).collect();
+    let mut found: Vec<(usize, &Object)> = offered().filter(|o| if o.real() { real || !drawn } else { drawn || !real }).filter(|o| !other(words, o.name)).map(|o| (fit(o, &asked), o)).filter(|f| f.0 > need.saturating_sub(1) * 80).collect();
     if found.iter().any(|f| f.0 >= 120) {
         found.retain(|f| f.0 >= 120);
     }
@@ -289,7 +347,7 @@ pub fn exact(name: &str) -> Option<&'static Object> {
 }
 
 pub fn list(words: &str) -> Option<String> {
-    let found = exact(words.trim()).map_or_else(|| find(words), |o| vec![o]);
+    let found = exact(words.trim()).filter(|o| o.offered()).map_or_else(|| find(words), |o| vec![o]);
     if found.is_empty() {
         return None;
     }
@@ -297,6 +355,9 @@ pub fn list(words: &str) -> Option<String> {
     let first = found[0];
     let shown: Vec<&Object> = real.iter().take(4).chain(low.iter().take(4)).copied().collect();
     let mut out = String::from("Can be fetched, once, one at a time:\n");
+    if let Some(what) = first.toy().filter(|_| first.name != words.trim() && shown.iter().all(|o| o.toy().is_some()) && !crate::things::find_solids(words).iter().any(|s| s.name == words.trim())) {
+        out = format!("There is no natural \"{}\". The nearest is {}, {what}. {}\n", words.trim(), first.name, rather(first.name.starts_with("character-")));
+    }
     shown.iter().for_each(|o| out += &o.about());
     let more = found.len() - shown.len();
     if more > 0 {
@@ -316,7 +377,7 @@ fn picks(brief: &str) -> Vec<(String, &'static Object)> {
     while at < told.len() && out.len() < 3 {
         let hit = (1..=3).rev().filter(|n| at + n <= told.len()).find_map(|n| {
             let words = told[at..at + n].join(" ");
-            SHELF.all.iter().find(|o| o.seen.split(',').any(|w| w == words)).map(|o| (n, words, o))
+            offered().find(|o| o.seen.split(',').any(|w| w == words)).map(|o| (n, words, o))
         });
         let Some((n, words, o)) = hit else {
             at += 1;
@@ -353,7 +414,7 @@ fn special(word: &str) -> Option<(&'static str, &'static Object)> {
     let solids = crate::things::solids();
     let mut ours = solids.iter().filter(|s| s.also.split_whitespace().any(|a| a == word) || s.name.split('-').any(|n| n == word));
     let own = ours.next().filter(|s| ours.next().is_none() && !s.name.split('-').any(|n| n == word))?;
-    let real = SHELF.all.iter().find(|o| o.real() && o.name.split('-').any(|n| n == word))?;
+    let real = offered().find(|o| o.real() && o.name.split('-').any(|n| n == word))?;
     Some((own.name, real))
 }
 
@@ -392,8 +453,8 @@ pub fn ready(word: &str) -> Option<&'static Object> {
 }
 
 pub fn counts() -> String {
-    let n = |c| SHELF.all.iter().filter(|o| o.from == c).count();
-    format!("{} more objects can be fetched, one at a time: {} real ones by NVIDIA, {} low-poly by Kenney, {} low-poly by Quaternius, {} of them animated. Ask by words: `postyframes things 3d forklift`, `postyframes things 3d low-poly tree`.", SHELF.all.len(), n('n'), n('k'), n('q'), SHELF.all.iter().filter(|o| !o.clips.is_empty()).count())
+    let n = |c| offered().filter(|o| o.from == c).count();
+    format!("{} more objects can be fetched, one at a time: {} real ones by NVIDIA, {} low-poly by Kenney, {} of them animated. Ask by words: `postyframes things 3d forklift`, `postyframes things 3d low-poly tree`.", offered().count(), n('n'), n('k'), offered().filter(|o| !o.clips.is_empty()).count())
 }
 
 fn bring(o: &Object) -> Result<(PathBuf, usize), String> {
@@ -422,14 +483,14 @@ pub fn fetch(asked: &[String], out: Option<&str>) -> Result<String, String> {
     } else {
         let words = asked.join(" ");
         let found = find(&words);
-        let o = *found.first().ok_or(format!("no object matches \"{words}\". `postyframes things 3d` tells what there is; try one plain word, like forklift"))?;
+        let o = *found.first().ok_or(format!("no object matches \"{words}\". {}`postyframes things 3d` tells what there is; try one plain word, like forklift", missing(&words)))?;
         let others: Vec<&str> = found.iter().skip(1).take(6).map(|o| o.name).collect();
         if !others.is_empty() {
             said += &format!("\"{words}\" fits {} best. Others: {}\n", o.name, others.join(", "));
         }
         vec![o]
     };
-    for o in all {
+    for o in &all {
         let (file, _) = bring(o)?;
         let mut place = file.clone();
         if let Some(dir) = out {
@@ -439,7 +500,42 @@ pub fn fetch(asked: &[String], out: Option<&str>) -> Result<String, String> {
         }
         said += &format!("{}Credit it owes (check and render print it too): {}\nIt is in {} ({} KB)\n", o.about(), o.credit(), place.display(), fs::metadata(&place).map_or(0, |m| m.len() / 1000));
     }
+    if let Some(l) = left(&all) {
+        said += &format!("{l}\n");
+    }
     Ok(said + if out.is_some() { "Films find it by its name in their own folder or in its assets folder, so film and folder can go anywhere." } else { "Films on this computer find it by its name, without network. To send a film elsewhere, add `-o assets`: it puts the object into the film's assets folder." })
+}
+
+fn instead(o: &Object) -> Option<&'static Object> {
+    let stem = spoken(o.key.rsplit('/').next()?).replace(|c: char| c.is_ascii_digit(), " ");
+    let asked = terms(&stem);
+    let whole = |n: &&&Object| {
+        let kit = n.key.split_once('/').map_or("", |k| k.0);
+        let code = |w: &str| w.len() == 1 || w.chars().any(|c| c.is_ascii_digit());
+        asked.iter().all(|a| n.name.split('-').any(|w| one(w) == one(a))) && n.name.split('-').all(|w| asked.iter().any(|a| one(w) == one(a)) || code(w) || kit.split('-').any(|k| k == w))
+    };
+    if asked.is_empty() { None } else { find(&asked.join(" ")).iter().filter(|n| n.toy().is_none() && !UNLIKE.contains(&n.name)).find(whole).copied() }
+}
+
+fn left(all: &[&Object]) -> Option<String> {
+    let gone: Vec<&&Object> = all.iter().filter(|o| !o.offered()).collect();
+    let names = |l: Vec<String>| l.join(", ");
+    if gone.is_empty() {
+        return None;
+    }
+    let new: Vec<String> = gone.iter().filter_map(|o| Some(format!("{} for {}", instead(o)?.name, o.name))).collect();
+    let one = gone.len() == 1;
+    Some(format!("Note: {} {} no longer offered for new films. Films that have {} keep working as they are.{}", names(gone.iter().map(|o| format!("\"{}\"", o.name)).collect()), if one { "is" } else { "are" }, if one { "it" } else { "them" }, if new.is_empty() { String::new() } else { format!(" In a new film: {}", names(new)) }))
+}
+
+pub fn kept_on(src: &str) -> Option<String> {
+    let mut all: Vec<&Object> = vec![];
+    for o in src.split("<model ").skip(1).filter_map(|t| exact(value(t.split('>').next()?, "src")?.strip_prefix("object:")?)) {
+        if all.iter().all(|a| a.name != o.name) {
+            all.push(o);
+        }
+    }
+    left(&all)
 }
 
 pub fn thing(name: &str, attrs: &str) -> Option<String> {
@@ -619,6 +715,61 @@ mod tests {
         for (words, start) in [("forklift", "forklift-blue-c01"), ("pallet stacker", "forklift-blue-a01"), ("a red apple", "apple"), ("burgers", "burger"), ("couch", "sofa")] {
             assert!(find(words)[0].name.contains(start), "{words}: {}", find(words)[0].name);
         }
+    }
+
+    #[test]
+    fn retired_objects_are_never_offered_and_still_known_by_name() {
+        let gone: Vec<&Object> = SHELF.all.iter().filter(|o| !o.offered()).collect();
+        assert_eq!((gone.len(), offered().count()), (821, 6811));
+        assert!(counts().starts_with("6811 more objects") && counts().contains("2363 real ones by NVIDIA, 4448 low-poly by Kenney, 155 of them animated"), "{}", counts());
+        assert!(LABELLED.iter().all(|n| gone.iter().any(|o| o.name == *n)));
+        assert_eq!(picks("a bottle of ketchup").iter().map(|p| p.1.name).collect::<Vec<_>>(), ["ketchup-c01"]);
+        for (i, o) in gone.iter().enumerate() {
+            assert!(exact(o.name).is_some() && thing(o.name, "").is_some_and(|t| t.contains(&format!("object:{}", o.name))) && o.credit().contains(match o.from { 'q' => "by Quaternius", 'n' => "NVIDIA", _ => "Kenney" }), "{}", o.name);
+            let words = o.name.replace('-', " ");
+            assert!(find(&words).iter().all(|n| n.offered()) && picks(&words).iter().all(|p| p.1.offered()) && closer(&words).is_none_or(|n| n.offered()), "{words}");
+            assert!(i % 20 > 0 || list(o.name).is_none_or(|l| !l.contains("Quaternius") && !l.contains(&format!("fetch object {}`", o.name))), "{}", o.name);
+            assert!(!LABELLED.contains(&o.name) || instead(o).is_none_or(|n| !LABELLED.contains(&n.name)), "{}", o.name);
+            if let Some(n) = instead(o) {
+                assert!(!["grease", "paddle", "clamp", "cutter", "boat-house", "holiday", "fish"].iter().any(|w| n.name.contains(w)), "{} -> {}", o.name, n.name);
+                println!("instead {} -> {}", o.name, n.name);
+                assert!(n.offered() && n.toy().is_none());
+            }
+        }
+        let film = r#"<model src="object:horse" id="a"></model><model src="object:horse"></model><model src="object:croissant-a01"></model>"#;
+        assert_eq!(kept_on(film).unwrap().matches("horse").count(), 1);
+        assert!(kept_on(r#"<model src="object:croissant-a01"></model><model src="horse.glb"></model>"#).is_none());
+    }
+
+    #[test]
+    fn a_plain_word_leads_to_the_thing_itself_or_says_there_is_none() {
+        let names = |w: &str| find(w).iter().map(|o| o.name).collect::<Vec<_>>();
+        for (word, first) in [("cow", "animal-cow"), ("dog", "animal-dog"), ("cat", "animal-cat"), ("fish", "fish-rainbow-trout-a01"), ("woman", "character-female-"), ("man", "character-male-"), ("person", "character-"), ("sailing ship", "boat-sail-"), ("tree", "tree-"), ("hot dog", "hot-dog-"), ("gingerbread man", "gingerbread-man"), ("farmer bread", "bread-farmer-"), ("christmas tree", "tree-decorated")] {
+            assert!(names(word).first().is_some_and(|n| n.starts_with(first)), "{word}: {:?}", names(word));
+        }
+        for word in ["horse", "pony", "bison", "bird", "barn", "shark", "sheep", "dragon", "farmer"] {
+            assert!(names(word).is_empty(), "{word}: {:?}", names(word));
+        }
+        for word in ["person", "people", "woman", "man", "cow", "cat"] {
+            assert!(list(word).unwrap().starts_with(&format!("There is no natural \"{word}\"")), "{word}");
+        }
+        for word in ["dog", "tree", "fish", "boat"] {
+            assert!(!list(word).unwrap().contains("There is no natural"), "{word}");
+        }
+        for (word, wrong) in [("dog", "hot-"), ("person", "vampire"), ("man", "gingerbread"), ("fish", "bones"), ("tree", "decorated"), ("sailing ship", "cargo")] {
+            assert!(names(word).iter().all(|n| !n.contains(wrong)), "{word}: {:?}", names(word));
+        }
+        for (word, what) in [("cow", "body like a cube"), ("woman", "small toy figure")] {
+            let said = list(word).unwrap();
+            assert!(said.starts_with(&format!("There is no natural \"{word}\". The nearest is ")) && said.contains(what) && said.contains("What works better: the thing without the "), "{said}");
+        }
+        assert!(["dog", "tree", "fish"].iter().all(|w| !list(w).unwrap().contains("There is no")));
+        assert_eq!((near("a red barn"), near("bird")), (Some("house"), None));
+        assert!(["sheep", "horse"].iter().all(|w| missing(w).contains("without the animal")) && missing("farmer").contains("character-worker") && missing("farmer").contains("without the person") && missing("barn") == "Nearest: `postyframes things 3d house`. " && missing("zzqqx").is_empty());
+        for n in NEAR {
+            assert!(exact(n.1).is_some_and(|o| o.offered()) || crate::things::solids().iter().any(|s| s.name == n.1), "{}", n.1);
+        }
+        assert!(other("horse", "chess-knight") && !other("chess horse", "chess-knight") && !other("knight", "chess-knight"));
     }
 
     #[test]

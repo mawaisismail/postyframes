@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use super::way::reach;
 use super::{V3, World, add, dot, mul, sub};
 
+const DROP: f64 = 0.3;
 const SOON: f64 = 0.1;
 const FAST: f64 = 3.5;
 const PULL: f64 = 9.81;
@@ -51,6 +52,19 @@ impl World {
     fn beyond(&self, b: &Bulk, t: f64, w: usize, h: usize) -> bool {
         let all = self.corners_seen(b, t, w, h);
         all.iter().any(|p| p[2] > 0.05) && (all.iter().all(|p| p[1] > p[2]) || all.iter().all(|p| p[0] > p[2]) || all.iter().all(|p| -p[0] > p[2]))
+    }
+
+    fn pull(&self, who: &[usize], here: f64, at: f64) -> f64 {
+        if here < 0.05 {
+            return PULL;
+        }
+        let y = |t: f64| self.bulk(who, t).map_or(0.0, |b| b.mid()[1] as f64);
+        let g = 2.0 * (y(here) - y(at)) / (at - here).powi(2).max(1e-6);
+        if (0.5..60.0).contains(&g) { g } else { PULL }
+    }
+
+    pub fn high_enough(&self, who: &[usize], here: f64, at: f64, w: usize, h: usize) -> Option<f64> {
+        self.fits(&self.bulk(who, at)?, self.pull(who, here, at), at, self.own_lands(who).and_then(|l| l.1).map_or(0.0, |high| high * 1.15), w, h)
     }
 
     fn fits(&self, rest: &Bulk, g: f64, at: f64, least: f64, w: usize, h: usize) -> Option<f64> {
@@ -113,6 +127,52 @@ impl World {
         let long = (2.0 * drop / PULL).sqrt();
         let start = rest.by([(-push[0] * long) as f32, drop as f32, (-push[2] * long) as f32]);
         Some(Falling { hidden: least == 0.0 && at - long >= SOON * 0.5 && self.beyond(&start, at - long, w, h), high: self.fits(&rest, PULL, at, least, w, h), late: self.later(&rest, at, least, bare, w, h), side: self.from_side(&rest, at, w, h) })
+    }
+
+    pub fn enough(&self, name: &str, here: f64, w: usize, h: usize) -> Option<(f64, f64)> {
+        let who = &self.props.iter().find(|p| p.named && p.name == name)?.who;
+        let at = self.landing(who).filter(|at| *at > here)?;
+        self.high_enough(who, here, at, w, h).map(|high| (at, high))
+    }
+
+    pub fn too_low(&self, name: &str, here: f64, w: usize, h: usize) -> Option<(f64, f64)> {
+        let who = &self.props.iter().find(|p| p.named && p.name == name)?.who;
+        let first = self.bulk(who, here)?;
+        let high = |t: f64| self.bulk(who, t).map(|b| b.mid()[1] as f64);
+        let top = high(here)?;
+        let mut low = top;
+        let mut down = None;
+        for k in 1..=100 {
+            let y = high(here + k as f64 * 0.02)?;
+            if y > low - 1e-4 && (top - low > DROP || k > 5) {
+                down = Some(top - low);
+                break;
+            }
+            if y > top + 1e-3 {
+                return None;
+            }
+            low = low.min(y);
+        }
+        let down = down.filter(|d| *d > DROP)?;
+        let more = (1..=120).map(|k| k as f64 * 0.2).find(|d| self.beyond(&first.by([0.0, *d as f32, 0.0]), here, w, h))?;
+        Some((down, ((down + more) * 10.0).ceil() / 10.0))
+    }
+
+    pub fn upholds(&self) -> Vec<(usize, f64, f64)> {
+        let mut out = vec![];
+        for (k, s) in self.shots.iter().enumerate() {
+            let t = s.at + s.time + 0.01;
+            let to = self.shots.get(k + 1).map_or(f64::MAX, |n| n.at);
+            let on: Vec<Bulk> = s.keys.iter().filter_map(|who| self.bulk(who, t)).collect();
+            for (i, p) in self.props.iter().enumerate().filter(|(_, p)| p.named && !s.keys.iter().flatten().any(|w| p.who.contains(w))) {
+                let Some(b) = self.bulk(&p.who, t) else { continue };
+                let bears = |a: &Bulk| { let m = a.mid(); (a.lo[1] - b.hi[1]).abs() < 0.05 && (0..3).step_by(2).all(|x| m[x] > b.lo[x] && m[x] < b.hi[x]) };
+                if on.iter().any(bears) {
+                    out.push((i, s.at, to));
+                }
+            }
+        }
+        out
     }
 
     pub fn empty_first(&self, falling: &[String], w: usize, h: usize) -> bool {

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 #[path = "chip.rs"]
 pub mod chip;
 
-type V3 = [f32; 3];
+pub(crate) type V3 = [f32; 3];
 
 #[path = "fall.rs"]
 mod fall;
@@ -1940,6 +1940,7 @@ pub struct World {
     heirs: Vec<(usize, usize)>,
     rides: Vec<std::sync::Arc<Ride>>,
     written: usize,
+    steam: Vec<plume::Steam>,
 }
 
 pub mod keep;
@@ -1947,7 +1948,9 @@ pub mod carry;
 pub mod rest;
 pub mod lamps;
 pub mod brink;
+pub mod broad;
 mod lens;
+mod plume;
 mod liquid;
 pub(crate) mod window;
 pub(crate) mod screen;
@@ -3017,6 +3020,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
     let mut aims = vec![];
     let mut turns = vec![];
     let mut skins = vec![];
+    let mut steams = vec![];
     let mut props: Vec<Prop> = vec![];
     let mut joins: Vec<carry::Join> = vec![];
     let mut floor: Option<f32> = None;
@@ -3051,6 +3055,10 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         }
         if matches!(c.value().name(), "morph" | "coat") {
             skins.push(c);
+            continue;
+        }
+        if c.value().name() == "steam" {
+            steams.push((plume::Steam::read(c, &inside, steams.len())?, c.value().attr("on").map(str::to_string)));
             continue;
         }
         if c.value().name() == "mood" {
@@ -3174,7 +3182,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
                 m
             }
             "sound" | "audio" | "voice" | "captions" | "camera" => return Err(format!("<{tag}> can't be inside <world>: put it after </world>, in the same scene")),
-            other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/>, <model src=\"chair.glb\"/>, <text>Halo</text>, <particles/>, <flame/>, <light pos=\"0 1 0\"/>, <shot/> or a <group> of them")),
+            other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/>, <model src=\"chair.glb\"/>, <text>Halo</text>, <particles/>, <flame/>, <steam on=\"#cup\"/>, <light pos=\"0 1 0\"/>, <shot/> or a <group> of them")),
         };
         let mut tint = None;
         let grown = tag == "mesh" && g("shape").is_some_and(|k| crate::scenery::SHAPES.contains(&k));
@@ -3562,6 +3570,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         heirs: vec![],
         rides: trips,
         written: 0,
+        steam: vec![],
     };
     made.bulk = made.things.iter().map(|th| th.mesh.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))))).collect();
     made.drift = slow.filter(|d| *d != 0.0 && made.camera.iter().chain(&made.look).all(|n| matches!(n, Num::Still(_)))).map(|d| (d, long));
@@ -3570,6 +3579,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         made.windowed(&w, long)?;
     }
     made.dressed(&skins)?;
+    made.steams(steams)?;
     Ok(made)
 }
 
@@ -3826,6 +3836,19 @@ impl Lits<'_> {
             Place::Moved => {
                 let v = &self.moved[moved[s.who as usize]];
                 self.mesh(v).tri[k].map(|k| v.p[k as usize])
+            }
+        }
+    }
+
+    fn normals(&self, s: &Sub, extra: &[Lit], moved: &[usize]) -> [V3; 3] {
+        let k = s.full as usize;
+        match s.from {
+            Place::Fixed => self.fixed[k].n,
+            Place::Extra => extra[k].n,
+            Place::Loose => self.loose[k].n,
+            Place::Moved => {
+                let v = &self.moved[moved[s.who as usize]];
+                if v.flat { [v.n[k]; 3] } else { self.mesh(v).tri[k].map(|k| v.n[k as usize]) }
             }
         }
     }
@@ -4316,11 +4339,11 @@ impl World {
     }
 
     pub fn frame(&self, t: f64, w: usize, h: usize) -> Vec<u8> {
-        self.paint(t, w, h, false, None)
+        self.steamed(t, w, h, false)
     }
 
     pub fn sketch(&self, t: f64, w: usize, h: usize) -> Vec<u8> {
-        self.paint(t, w, h, true, None)
+        self.steamed(t, w, h, true)
     }
 
     fn pond(&self, t: f64, w: usize, h: usize, rough: bool, eye: V3, shadow: &Option<std::sync::Arc<ShadowMap>>, nook: &Option<std::sync::Arc<Nook>>, tris: &Lits, fades: &[f32], skins: &[Option<Mat>], lamps: &[Bulb]) -> Option<Pond> {
@@ -4348,7 +4371,7 @@ impl World {
         let part = if floor { 4 } else { 2 };
         let (pw, ph) = ((w / part).max(8), (h / part).max(8));
         let far = std::sync::Mutex::new(vec![]);
-        let mut px = self.paint(t, pw, ph, rough, Some(Under { y, tris, fades, skins, shadow, nook, lamps, far: floor.then_some(&far) }));
+        let mut px = self.paint(t, pw, ph, rough, Some(Under { y, tris, fades, skins, shadow, nook, lamps, far: floor.then_some(&far) }), None);
         if floor {
             let shine = self.things[best].shine.unwrap_or(0.0).max(self.things[best].wet * 0.8);
             let sigma = 0.6 + (1.0 - shine) * ph as f32 * 0.035;
@@ -4377,7 +4400,9 @@ impl World {
         Some(Pond { w: pw, h: ph, px, lit, on })
     }
 
-    fn paint(&self, t: f64, w: usize, h: usize, rough: bool, under: Option<Under>) -> Vec<u8> {
+    fn paint(&self, t: f64, w: usize, h: usize, rough: bool, under: Option<Under>, near_out: Option<&std::sync::Mutex<Vec<f32>>>) -> Vec<u8> {
+        #[cfg(test)]
+        chip::BY.set(if rough { "the processor, as a sketch" } else { "the processor" });
         let ss = if rough || under.is_some() { 1 } else { self.aa };
         let (bw, bh) = (w * ss, h * ss);
         let _turn = (!rough && chip::on()).then(chip::Turn::take);
@@ -4995,7 +5020,47 @@ impl World {
             }).collect();
             chip::Bent { sides, boxes, kinds, tiny, small, busy }
         };
-        let far = under.as_ref().and_then(|u| u.far);
+        let far = near_out.or(under.as_ref().and_then(|u| u.far));
+        let outlined = |deep: &[f32], l: &lens::Focus| -> Vec<f32> {
+            let mut clear: Vec<[f32; 2]> = vec![];
+            let moved = tris.places();
+            for sb in subs.iter().filter(|q| q.clear) {
+                let th = &self.things[sb.who as usize];
+                let mat = mat_of(sb.who as usize, sb.mat);
+                let fade = fades[sb.who as usize];
+                if mat.glow || th.emit.is_some() || th.flame.is_some() || th.soft || th.air > 0.0 || fade <= 0.0 {
+                    continue;
+                }
+                let scr = sb.scr.map(|v| [v[0] / ss as f32, v[1] / ss as f32, v[2]]);
+                let inv = (ss * ss) as f32 / sb.area;
+                let (left, right) = scr.iter().fold((f32::MAX, f32::MIN), |a, s| (a.0.min(s[0]), a.1.max(s[0])));
+                let (top, low) = scr.iter().fold((f32::MAX, f32::MIN), |a, s| (a.0.min(s[1]), a.1.max(s[1])));
+                if right < 0.0 || low < 0.0 || left >= w as f32 || top >= h as f32 {
+                    continue;
+                }
+                clear.resize(w * h, [0.0; 2]);
+                let (corners, normals) = (tris.corners(sb, &extra, &moved), tris.normals(sb, &extra, &moved));
+                let rows = Rows::new(&scr, inv);
+                for y in top.floor().max(0.0) as usize..=(low.ceil() as usize).min(h - 1) {
+                    let Some((xa, xb)) = rows.at(&scr, inv, y as f32 + 0.5, left.floor().max(0.0) as usize, (right.ceil() as usize).min(w - 1)) else { continue };
+                    for x in xa..=xb {
+                        let i = y * w + x;
+                        let part = weights(&scr, inv, x as f32 + 0.5, y as f32 + 0.5);
+                        let iz = [0, 1, 2].map(|c| part[c] / scr[c][2]);
+                        let close = iz[0] + iz[1] + iz[2];
+                        if close <= deep[i] || l.far * deep[i] >= 1.0 {
+                            continue;
+                        }
+                        let k = iz.map(|v| v / close);
+                        let mix = |v: &[V3; 3]| [0, 1, 2].map(|c| v[0][c] * k[0] + v[1][c] * k[1] + v[2][c] * k[2]);
+                        let facing = dot(norm(mix(&normals)), norm(sub(eye, mix(&corners)))).abs();
+                        let a = (mat.alpha + (1.0 - mat.alpha) * power(1.0 - facing, 1.6) * 0.85) * fade;
+                        clear[i] = [clear[i][0].max(close), clear[i][1].max(a)];
+                    }
+                }
+            }
+            if clear.is_empty() { deep.to_vec() } else { lens::rims(deep, &clear, w, l) }
+        };
         let job = chip::Job { pane, deep: lens.is_some() || far.is_some(), ss, pond: pond.as_ref(), fill, t, w, h, view: &view, lits: tris, extra: &extra, subs: &subs, fades, tints: &tints, loud: &loud, air: &air, sides: sides.as_ref(), rig: &rig, bright, faint, bands, floor: floor.as_ref(), soil, shadow: shadow.as_ref(), nook: nook.as_ref(), lamps: &lamps, glowing, beams, lenses: subs.iter().any(|s| s.clear && is_lens(s)), worn: skins, glass: (lean && subs.iter().any(|s| s.clear && glassy(s.who as usize))).then(bent) };
         if lean {
             match chip::draw(self, &job) {
@@ -5004,7 +5069,7 @@ impl World {
                         bloom(&mut d.out, &d.kept, d.halo, [w, h, w.div_ceil(8), h.div_ceil(8)], 1.0 - 0.6 * bright.min(1.0));
                     }
                     if let Some(l) = &lens {
-                        lens::soften(&mut d.out, &d.deep, w, h, l);
+                        lens::soften(&mut d.out, &outlined(&d.deep, l), w, h, l);
                     }
                     if let Some(f) = far {
                         *f.lock().unwrap() = d.deep;
@@ -5013,7 +5078,7 @@ impl World {
                 }
                 None => {
                     chip::off();
-                    return self.paint(t, w, h, rough, under);
+                    return self.paint(t, w, h, rough, under, near_out);
                 }
             }
         }
@@ -5871,7 +5936,7 @@ impl World {
             bloom(&mut out, &kept, halo, [w, h, hw, hh], 1.0 - 0.6 * bright.min(1.0));
         }
         if let Some(l) = &lens {
-            lens::soften(&mut out, &deep, w, h, l);
+            lens::soften(&mut out, &outlined(&deep, l), w, h, l);
         }
         if let Some(f) = far {
             *f.lock().unwrap() = deep;
@@ -6283,6 +6348,33 @@ impl World {
 
     pub fn rides(&self) -> &[std::sync::Arc<Ride>] {
         &self.rides
+    }
+
+    pub fn hazed(&self, long: f64, w: usize, h: usize) -> Option<(f32, f32, f64, f64)> {
+        let mut worst: Option<(f32, f32, f64, f64)> = None;
+        let mut run: Option<(f32, f32, f64, f64)> = None;
+        let step = 0.25;
+        let n = (long / step).ceil().max(1.0) as usize;
+        for i in 0..=n {
+            let t = (i as f64 * step).min(long);
+            let air = self.air(t).0;
+            let hit = air.haze.and_then(|hz| {
+                let v = self.view(t, w, h);
+                let d = sub(v.focus, v.eye);
+                let dist = dot(d, d).sqrt();
+                (hz < dist).then_some((hz, dist))
+            });
+            if let Some((hz, dist)) = hit {
+                let end = (t + step).min(long);
+                run = Some(run.map_or((hz, dist, t, end), |r| (r.0.min(hz), r.1.max(dist), r.2, end)));
+                if let Some(r) = run.filter(|r| worst.is_none_or(|w| r.0 < w.0 || (r.0 == w.0 && r.3 - r.2 > w.3 - w.2))) {
+                    worst = Some(r);
+                }
+            } else {
+                run = None;
+            }
+        }
+        worst
     }
 
     pub fn climbs(&self, times: &[f64]) -> Vec<(String, Vec<f64>, Vec<bool>)> {
@@ -6887,24 +6979,25 @@ pub fn schema() -> serde_json::Value {
     serde_json::json!({
         "units": "y is up, floor 0, 1 unit about one object. pos, turn (degrees), scale: \"x y z\". pos: bottom of thing model text flame lathe cut pressed mountain; middle of box, torus and plain shapes: y = half their height",
         "formulas": "turn=\"0 {t*40} 0\". Also pos scale opacity sway, mesh size bend wave, light to reach cone beam, light and flame power, particles rate speed spread size, model speed, shot angle height, camera look fov sun haze spot stars, joints; no others",
-        "world": {"light": "day, golden, studio, soft, night or space (black, stars): sets sun to spot", "sun": "from x y z", "sunlight, sky, ground": "colours", "background": "#a, or sky #above #horizon", "haze": "distance", "stars": "0 to 6", "spot": "pool of light, units", "window": "sun through 3x3 panes, blinds or door; window-on id, window-size \"w h\", window-soft 2 degrees", "wet": "0 to 1, floors", "focus": "soft: far blurs", "camera, look": "x y z, without a shot", "orbit": "8s a turn", "fov": "35", "shadows": "off", "aa": "1 to 4 (2)"},
-        "shot": {"on": "ids", "move": "approach orbit rise lower fly-over follow reveal handover", "path": "0 2 9, 4 2 5: camera flies there, looks at on", "by": "degrees", "over": "seconds", "angle": "degrees", "height": "low, eye, high, top or degrees", "clear": "top 30%, left 45%, or words; also on world", "fill": "0.95", "push": "zoom, 1.1", "at": "2s", "time": "seconds, 0 cuts", "still": "stays put", "drift": "degrees/s after"},
+        "world": {"light": "day, golden, studio, soft, night or space (stars): sets sun to spot", "sun": "from x y z", "sunlight, sky, ground": "colours", "background": "#a, or sky #above #horizon", "haze": "distance", "stars": "0 to 6", "spot": "pool of light, units", "window": "sun through 3x3 panes, blinds or door; window-on id, window-size \"w h\", window-soft 2 degrees", "wet": "0 to 1, floors", "focus": "soft: far blurs", "camera, look": "x y z, without a shot", "orbit": "8s a turn", "fov": "35", "shadows": "off", "aa": "1 to 4 (2)"},
+        "shot": {"on": "ids", "move": "approach orbit rise lower fly-over follow reveal handover", "path": "0 2 9, 4 2 5: camera flies there, looks at on", "by": "degrees", "over": "seconds", "angle": "degrees", "height": "low, eye, high, top or degrees", "clear": "top 30%, left 45%, or words; also on world", "fill": "0.95", "push": "zoom, 1.1", "at": "2s or words", "time": "seconds, 0 cuts", "still": "stays put", "drift": "degrees/s after"},
         "mood": "<mood at=\"3s\" over=\"4s\" light=\"golden\"/> or sun to spot",
         "morph": "<morph on=\"ball\" to=\"vase\" at=\"2s\"/>",
         "coat": "<coat on color at over way edge/>: new material",
-        "set": "<set name=\"meadow\" colors seed without light=\"0 to 1\" wind/> a ready place. Lists: postyframes sets [name]",
-        "thing": "<thing name=\"desk-lamp\" id=\"lamp\" pos turn scale colors=\"#main #second\"/> a ready object. phone, laptop: screen=\"app.mp4\" (or .png; screen-start screen-skip screen-loop screen-volume screen-glare screen-fit=contain) or a <skin> inside. Lists: postyframes things 3d [name]",
-        "mesh": {"shape": {"box": "round=0.08", "torus": "tube=0.1 arc=180", "disc": "inner=0.6", "for places": "grass flowers ferns stones (n, tones, clear) leaves fir hills woods curtain sweep", "lathe": "profile=\"radius height, …\"", "pipe": "path=\"x y z, …\" tube sharp", "leaf": "bend", "cut": "d=\"M0 0 …\" round", "pressed": "d=outline, then shapes, deep=0.04 ink=#floor", "mountain": "seed snow", "cloth, rope, chain": "moves=\"flag\": guide falls", "flag": "wave wind", "sea": "length wind shore", "plain": "sphere cylinder capsule cone wedge pyramid plane"}, "size": "wide high deep", "detail": "8 to 256", "surface": surfaces, "wet": "on a plane", "grain": "pattern size", "texture": "label.png", "flat": "sharp faces", "thin": "light from behind shines through", "inside it": "<skin width=\"1024\" height=\"512\">HTML on it</skin>"},
-        "mesh, model, text": {"color": "#a, or #a #b {ramp(t, 1, 2)}", "shine, metal, opacity": "0 to 1", "glass": "real; or =water", "glow": "bright; a small one lights what is near, light=off: not", "from, to": "seconds", "avoid": "words: keeps off them", "id": "its name"},
-        "path": "on thing, group, mesh, model, text: path=\"0 0 0, 3 0 1 2s, #id\" time at loop ease, turn: looks where it goes (front +x), lean: into curves, ground: over hills and ramps. Slows in corners; same point twice waits. {travelled}: how far",
+        "set": "<set name=\"meadow\" colors seed without light=\"0 to 1\" wind/> Lists: postyframes sets [name]",
+        "thing": "<thing name=\"desk-lamp\" id=\"lamp\" pos turn scale colors=\"#main #second\"/> phone, laptop: screen=\"app.mp4\" (or .png; screen-start screen-skip screen-loop screen-volume screen-glare screen-fit=contain) or a <skin> inside. Lists: postyframes things 3d [name]",
+        "mesh": {"shape": {"box": "round=0.08", "torus": "tube=0.1 arc=180", "disc": "inner=0.6", "for places": "grass flowers ferns stones (n, tones, clear) leaves fir hills woods curtain sweep", "lathe": "profile=\"radius height, …\"", "pipe": "path=\"x y z, …\" tube sharp", "leaf": "bend", "cut": "d=\"M0 0 …\" round", "pressed": "d=outline, then shapes, deep=0.04 ink=#floor", "mountain": "seed snow", "cloth, rope, chain": "moves=\"flag\": guide falls", "flag": "wave wind", "sea": "length wind shore", "plain": "sphere cylinder capsule cone wedge pyramid plane"}, "size": "wide high deep", "detail": "8 to 256", "surface": surfaces, "wet": "on a plane", "grain": "pattern size", "texture": "label.png", "flat": "sharp faces", "thin": "light shines through", "inside it": "<skin width=\"1024\" height=\"512\">HTML</skin>"},
+        "mesh, model, text": {"color": "#a, or #a #b {ramp(t, 1, 2)}", "shine, metal, opacity": "0 to 1", "glass": "real; or =water", "glow": "bright; a small one lights what is near, light=off: not", "from, to": "seconds or words", "avoid": "words: keeps off", "id": "its name"},
+        "path": "on thing, group, mesh, model, text: path=\"0 0 0, 3 0 1 2s, #id\" time at loop ease, turn: looks where it goes (front +x), lean: into curves, ground: over hills. Slows in corners; same point twice waits. {travelled}: how far",
         "model": "<model src=\"x.glb\" play=\"Run, Walk 6s\" speed=\"1\"/> 1 unit large; fit=\"none\": its own size",
         "text": "<text size=\"1\" fit=\"6 widest\" depth=\"0.2\" edge=\"#side\" round font weight>Halo</text>",
         "group": "<group id pos turn scale opacity from to> moves as one; float: rides the sea; join=\"#cup\": goes on from the last scene",
-        "light": "<light pos color power reach/> a lamp; to cone=\"50\" beam=\"0.3\": a spotlight",
+        "light": "<light pos color power reach/>; to cone=\"50\" beam=\"0.3\": a spotlight",
         "flame": "<flame pos size power light=\"off\"/>",
+        "steam": "<steam on=\"#cup\" from to kind=\"smoke\"/>",
         "particles": "<particles pos rate life speed spread size grow gravity color opacity shine glow seed from to/>",
         "falling": "lands=\"1.8s\" falls tips push hang made=\"wood\" soft bounce mass grip solid: guide falls",
-        "let": "<let open=\"ramp(t, 1, 2)\"/> names a formula; touch=\"#ball meets #cup\" a moment"
+        "let": "<let open=\"ramp(t, 1, 2)\"/> names a formula; touch=\"#ball meets #cup\" or \"said now it\" a moment"
     })
 }
 
@@ -7066,6 +7159,7 @@ mod tests {
 
     #[test]
     fn a_dropped_world_made_again_by_many_at_once_still_hears_the_sound_and_tells_of_a_lost_file() {
+        let _alone = crate::room::ALONE.lock().unwrap_or_else(|e| e.into_inner());
         use std::sync::{Arc, OnceLock};
         let dir = std::env::temp_dir().join(format!("pf-heard-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

@@ -25,6 +25,7 @@ You do not need to build here. Push your branch, then:
 ```
 gh workflow run near.yml --ref YOUR_BRANCH -f tests="ramp a_clip_slows"
 gh workflow run near.yml --ref YOUR_BRANCH -f film=examples/kite.html
+gh workflow run near.yml --ref YOUR_BRANCH -f browser=yes    # also builds the version for the browser
 gh run list --workflow near.yml --limit 3
 ```
 
@@ -73,6 +74,7 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/voice.rs` | built-in voices, their licences, `fetch`, the kept Python workers |
 | `src/spoken.rs` | numbers, prices, dates and times as spoken words in six languages; finds missing or doubled phrases |
 | `assets/voices/` | the invented speakers, one small file each |
+| `src/ramp.rs` | the speed of a clip over time: which second of the file is shown when, and its sound at that speed |
 | `src/music.rs`, `assets/music.txt` | the shelf of free music, each piece with checksum, licence page and measured facts |
 | `src/hear.rs` | the sound of a film in numbers: loudness, peak, gap to the picture, voice over music |
 | `src/render.rs`, `src/h264.rs` | frames to video |
@@ -83,6 +85,7 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/named.rs` | finds the thing a sentence of the brief is about |
 | `install.sh`, `install.ps1` | install the latest release |
 | `tools/licences.py`, `licenses/THIRD-PARTY.txt` | the licences of all Rust libraries in the program and in the browser engine. Run the script after every change of `Cargo.lock`; the tests on GitHub fail without it |
+| `tools/linux.sh` | builds the Linux program of a release on Debian 12, so that older systems can run it. `linux.yml` tries it without a release |
 | `npm/` | the npm packages: `fill.mjs` makes them from the archives of a release, `test.mjs` tries them against a registry of its own. More in `docs/npm.md` |
 | `.claude-plugin/`, `tools/mcp.sh`, `server.json` | the Claude Code plugin, how it starts the MCP server, the entry for the MCP registry. Their version is the one in `Cargo.toml` |
 | `plugin.json`, `mcp.json`, `mcp_config.json`, `gemini-extension.json` | the same plugin for Codex, Cursor and Copilot, for Antigravity, and for Gemini CLI. The same version again |

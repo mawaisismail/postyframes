@@ -9,7 +9,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
 };
 
 pub struct Line {
@@ -130,7 +130,7 @@ pub fn piece(file: &Path, url: &str, size: u64, sum: &str) -> Result<(), String>
     if fs::metadata(file).is_ok_and(|m| m.len() == size) {
         return Ok(());
     }
-    pull(file, url, size, sum, "=https", "1800")
+    pull(file, url, size, sum, "=https", 1800, 90).map_err(|why| if why.ends_with(" are kept") { why + ": the same command carries on from there" } else { why })
 }
 
 pub fn summed(file: &Path) -> Result<String, String> {
@@ -156,7 +156,7 @@ fn begun(file: &Path, sum: &str, size: u64) -> Option<(PathBuf, String)> {
     Some((own, name))
 }
 
-pub fn pull(file: &Path, url: &str, size: u64, sum: &str, kinds: &str, most: &str) -> Result<(), String> {
+pub fn pull(file: &Path, url: &str, size: u64, sum: &str, kinds: &str, most: u64, idle: u64) -> Result<(), String> {
     const TRIES: u64 = 3;
     let dir = file.parent().ok_or("no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("can't write to {}: {e}", dir.display()))?;
@@ -169,27 +169,33 @@ pub fn pull(file: &Path, url: &str, size: u64, sum: &str, kinds: &str, most: &st
     eprintln!("{what}");
     crate::beat::now(what);
     let _here = crate::beat::coming(&part, size, url);
-    let (since, most) = (std::time::Instant::now(), most.parse::<u64>().unwrap_or(1800));
-    let mut why = String::new();
-    for k in 1..=TRIES {
-        if k > 1 {
-            std::thread::sleep(std::time::Duration::from_secs(2 * (k - 1)));
+    let since = std::time::Instant::now();
+    let still = idle.min(20).to_string();
+    let (mut why, mut last, mut dry, mut slow) = (String::new(), since, 0, false);
+    while dry < TRIES {
+        if !why.is_empty() {
+            std::thread::sleep(std::time::Duration::from_secs(1 + dry));
         }
         let time = most.saturating_sub(since.elapsed().as_secs());
-        if time == 0 {
+        if time == 0 || last.elapsed().as_secs() >= idle {
             break;
         }
         let old = here();
+        dry += 1;
         if old < size {
             let mut c = Command::new("curl");
-            c.args(["-fsSL", "--connect-timeout", "20", "--max-time", &time.to_string(), "--proto", kinds]);
+            c.args(["-fsSL", "--connect-timeout", &still, "--speed-limit", "1000", "--speed-time", &still, "--max-time", &time.to_string(), "--proto", kinds]);
             if old > 0 {
                 c.args(["-C", "-"]);
             }
             let Ok(o) = c.arg("-o").arg(&part).arg(url).stderr(Stdio::piped()).output() else { return Err("curl was not found".into()) };
+            if here() > old {
+                (dry, last) = (0, std::time::Instant::now());
+            }
             if !o.status.success() {
                 why = String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("the download failed").to_string();
                 let code = o.status.code().unwrap_or(0);
+                slow = code == 28;
                 let later = ["429", "408", "500", "502", "503", "504"].iter().any(|c| why.contains(&format!("error: {c}")));
                 if old > 0 && (code == 33 || why.contains("error: 416")) {
                     let _ = fs::remove_file(&part);
@@ -212,10 +218,12 @@ pub fn pull(file: &Path, url: &str, size: u64, sum: &str, kinds: &str, most: &st
     let kept = here();
     if kept == 0 {
         let _ = fs::remove_file(&part);
-        return Err(why);
+        let from = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("the network");
+        return Err(if slow { format!("nothing arrived from {from} in {} s", since.elapsed().as_secs()) } else { why });
     }
     let _ = fs::rename(&part, file.with_file_name(format!("{name}.part")));
-    Err(format!("{why}. {} of {} are kept: the same command carries on from there", much(kept), much(size)))
+    let why = if slow { format!("the network was slow: after {} s,", since.elapsed().as_secs()) } else { why + "." };
+    Err(format!("{why} {} of {} are kept", much(kept), much(size)))
 }
 
 fn tongue(code: &str) -> Option<&'static Tongue> {
@@ -288,6 +296,66 @@ struct Worker {
     said: Arc<Mutex<String>>,
 }
 
+static BRINGS: AtomicBool = AtomicBool::new(false);
+
+pub fn may_fetch() {
+    BRINGS.store(true, Ordering::Relaxed);
+}
+
+pub fn fetches() -> bool {
+    BRINGS.load(Ordering::Relaxed)
+}
+
+fn stands(tool: &Tool) -> bool {
+    store().is_ok_and(|s| {
+        let home = s.join("voice").join(tool.name);
+        home.join("tried").exists() && python(&home).exists()
+    })
+}
+
+fn command(words: &[&str]) -> String {
+    let tools: &[&Tool] = if words.contains(&"en") { &[&SPEAKER, &TALKER, &LISTENER] } else if *words == ["hearing"] { &[&LISTENER] } else { &[&TALKER, &LISTENER] };
+    let size: u64 = tools.iter().filter(|t| !stands(t)).map(|t| t.size).sum();
+    let uv = if Command::new("uv").arg("--version").output().is_ok() { "" } else { ". It needs \"uv\" first (astral.sh/uv)" };
+    format!("`postyframes fetch voice {}` brings it, once, about {size} MB{uv}", words.join(" "))
+}
+
+pub fn lacking(cache: &Path, lines: &[Line]) -> Option<String> {
+    if fetches() {
+        return None;
+    }
+    let dir = cache.join("voice");
+    let open: Vec<&Line> = lines.iter().filter(|l| {
+        let f = kept(&dir, l);
+        let here = if kokoro(l) { stands(&SPEAKER) } else { stands(&TALKER) && stands(&LISTENER) };
+        !here && !(f.0.exists() && f.1.exists())
+    }).collect();
+    let mut langs: Vec<&str> = vec![];
+    open.iter().for_each(|l| if !langs.contains(&l.lang.as_str()) { langs.push(&l.lang) });
+    if langs.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = langs.iter().map(|l| language(l)).collect();
+    Some(format!("the {} voice is not on this computer yet, and only commands that make the film download it. So {} of {} spoken lines {} not heard: word times and scene lengths are estimated from the text and can shift, and the sound was not measured. {}", names.join(" and "), open.len(), lines.len(), if open.len() == 1 { "was" } else { "were" }, command(&langs)))
+}
+
+pub fn note(text: &str) {
+    static TOLD: Mutex<Vec<String>> = Mutex::new(vec![]);
+    if std::env::args().nth(1).as_deref() == Some("check") {
+        return;
+    }
+    if let Ok(mut told) = TOLD.lock()
+        && !told.iter().any(|t| t == text)
+    {
+        eprintln!("warning voice-away: {text}");
+        told.push(text.into());
+    }
+}
+
+pub fn deaf() -> Option<String> {
+    (!fetches() && !stands(&LISTENER)).then(|| format!("the speech model that hears words is not on this computer yet. {}", command(&["hearing"])))
+}
+
 static WORKERS: Mutex<Vec<(&'static str, Worker)>> = Mutex::new(vec![]);
 
 struct Tool {
@@ -296,11 +364,12 @@ struct Tool {
     code: &'static str,
     title: &'static str,
     size: u64,
+    without: &'static str,
 }
 
-const SPEAKER: Tool = Tool { name: "english", file: "voice.py", code: include_str!("../tools/voice.py"), title: "Kokoro, the English voices", size: 1300 };
-const TALKER: Tool = Tool { name: "voices", file: "speak.py", code: include_str!("../tools/speak.py"), title: "the invented voices of all languages", size: 700 };
-const LISTENER: Tool = Tool { name: "hearing", file: "hear.py", code: include_str!("../tools/hear.py"), title: "the speech model that finds the time of each word", size: 400 };
+const SPEAKER: Tool = Tool { name: "english", file: "voice.py", code: include_str!("../tools/voice.py"), title: "Kokoro, the English voices", size: 1300, without: "" };
+const TALKER: Tool = Tool { name: "voices", file: "speak.py", code: include_str!("../tools/speak.py"), title: "the invented voices of all languages", size: 700, without: "" };
+const LISTENER: Tool = Tool { name: "hearing", file: "hear.py", code: include_str!("../tools/hear.py"), title: "the speech model that finds the time of each word", size: 400, without: ". Without it: postyframes hear FILE -o sound.png tells loudness, peaks and silence of a file, only no words" };
 
 fn python(home: &Path) -> PathBuf {
     if cfg!(windows) { home.join("env").join("Scripts").join("python.exe") } else { home.join("env").join("bin").join("python") }
@@ -408,7 +477,7 @@ fn use_python(tool: &Tool, dir: &Path, jobs: &[Value], what: &str, words: &str) 
     let lost = |why: String| if reachable(&why) { why } else { absent(what, words, why.lines().last().unwrap_or("").chars().take(200).collect::<String>().trim()) };
     let there = python(&store()?.join("voice").join(tool.name)).exists();
     match ask(tool, dir, jobs) {
-        Err(why) if !there && !reachable(&why) => {
+        Err(why) if fetches() && !there && !reachable(&why) => {
             if let Ok(mut all) = WORKERS.lock() {
                 all.retain(|w| w.0 != tool.name);
             }
@@ -431,7 +500,7 @@ fn weight(dir: &Path) -> u64 {
 fn told<T>(tool: &Tool, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     let store = store()?;
     let minutes = (tool.size as f64 * 8.0 / 50.0 / 60.0).ceil();
-    eprintln!("First use: fetching {}, about {} MB, into {}, once. About {minutes} min on a 50 Mbit/s line, longer on a slower one. Later films need no network for it", tool.title, tool.size, store.display());
+    eprintln!("First use: fetching {}, about {} MB, into {}, once. About {minutes} min on a 50 Mbit/s line, longer on a slower one. Later films need no network for it{}", tool.title, tool.size, store.display(), tool.without);
     let places = [store.join("voice").join("uv"), store.join("models")];
     let all = || places.iter().map(|p| weight(p)).sum::<u64>();
     let had = all();
@@ -675,22 +744,76 @@ mod tests {
         let (sum, size) = (summed(&whole).unwrap(), data.len() as u64);
         let alone = || fs::read_dir(&dir).unwrap().count();
         let (url, seen) = shaky(data.clone(), 1, true);
-        pull(&file, &url, size, &sum, "=http", "60").unwrap();
+        pull(&file, &url, size, &sum, "=http", 60, 20).unwrap();
         assert!(fs::read(&file).unwrap() == data && *seen.lock().unwrap() == ["whole", "200000"] && alone() == 2);
         fs::remove_file(&file).unwrap();
-        let (url, seen) = shaky(data.clone(), 3, true);
-        let said = pull(&file, &url, size, &sum, "=http", "60").unwrap_err();
-        assert!(said.contains("350 KB of 400 KB are kept") && !file.exists() && seen.lock().unwrap().len() == 3, "{said}");
-        pull(&file, &url, size, &sum, "=http", "60").unwrap();
-        assert!(fs::read(&file).unwrap() == data && seen.lock().unwrap().last().unwrap() == "350000" && alone() == 2);
+        let (url, seen) = shaky(data.clone(), 4, true);
+        pull(&file, &url, size, &sum, "=http", 60, 20).unwrap();
+        assert!(fs::read(&file).unwrap() == data && *seen.lock().unwrap() == ["whole", "200000", "300000", "350000", "375000"] && alone() == 2);
         fs::remove_file(&file).unwrap();
         let (url, _) = shaky(data.clone(), 1, false);
-        pull(&file, &url, size, &sum, "=http", "60").unwrap();
+        pull(&file, &url, size, &sum, "=http", 60, 20).unwrap();
         assert!(fs::read(&file).unwrap() == data);
         fs::remove_file(&file).unwrap();
         let (url, seen) = shaky(vec![7; 400_000], 0, true);
-        let said = pull(&file, &url, size, &sum, "=http", "60").unwrap_err();
+        let said = pull(&file, &url, size, &sum, "=http", 60, 20).unwrap_err();
         assert!(said.contains("is not the file that was tried") && seen.lock().unwrap().len() == 1 && alone() == 1, "{said}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn slow(data: Vec<u8>, step: usize, cut: usize) -> (String, Arc<Mutex<Vec<String>>>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.bin", l.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(vec![]));
+        let told = seen.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let (mut s, data, told) = (s.unwrap(), data.clone(), told.clone());
+                std::thread::spawn(move || {
+                    let (mut head, mut r) = (String::new(), BufReader::new(s.try_clone().unwrap()));
+                    while r.read_line(&mut head).unwrap_or(0) > 2 {}
+                    let at = head.to_lowercase().split("range: bytes=").nth(1).and_then(|v| v.split('-').next()?.parse::<usize>().ok()).unwrap_or(0);
+                    told.lock().unwrap().push(at.to_string());
+                    if step == 0 {
+                        std::thread::sleep(std::time::Duration::from_secs(30));
+                        return;
+                    }
+                    let first = if at > 0 { format!("206 Partial Content\r\nContent-Range: bytes {at}-{}/{}", data.len() - 1, data.len()) } else { "200 OK".into() };
+                    let _ = s.write_all(format!("HTTP/1.1 {first}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len() - at).as_bytes());
+                    for b in data[at..data.len().min(at + cut)].chunks(step) {
+                        if s.write_all(b).is_err() {
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                    }
+                });
+            }
+        });
+        (url, seen)
+    }
+
+    #[test]
+    fn a_slow_download_goes_on_while_data_arrives_and_says_when_it_was_too_slow() {
+        let dir = std::env::temp_dir().join(format!("pf-slow-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let data: Vec<u8> = (0..400_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        let (file, whole) = (dir.join("a.bin"), dir.join("whole"));
+        fs::write(&whole, &data).unwrap();
+        let (sum, size) = (summed(&whole).unwrap(), data.len() as u64);
+        let (url, seen) = slow(data.clone(), 20_000, 160_000);
+        let since = std::time::Instant::now();
+        pull(&file, &url, size, &sum, "=http", 60, 3).unwrap();
+        assert!(fs::read(&file).unwrap() == data && *seen.lock().unwrap() == ["0", "160000", "320000"] && since.elapsed().as_secs() > 3);
+        fs::remove_file(&file).unwrap();
+        let (url, seen) = slow(data.clone(), 20_000, 400_000);
+        let said = pull(&file, &url, size, &sum, "=http", 3, 3).unwrap_err();
+        assert!(said.starts_with("the network was slow: after ") && said.ends_with(" of 400 KB are kept") && !file.exists(), "{said}");
+        pull(&file, &url, size, &sum, "=http", 60, 3).unwrap();
+        assert!(fs::read(&file).unwrap() == data && seen.lock().unwrap().iter().filter(|s| *s == "0").count() == 1);
+        fs::remove_file(&file).unwrap();
+        let since = std::time::Instant::now();
+        let said = pull(&file, &slow(data, 0, 0).0, size, &sum, "=http", 60, 2).unwrap_err();
+        assert!(said.starts_with("nothing arrived from 127.0.0.1:") && since.elapsed().as_secs() < 25, "{said}");
         fs::remove_dir_all(&dir).unwrap();
     }
 

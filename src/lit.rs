@@ -19,7 +19,7 @@ fn heads(kind: &str) -> bool {
 }
 
 pub(super) fn insists(low: &str) -> bool {
-    ["daylight", "sunny", "noon", "midday", "bright day", "by day", "in the sun"].iter().any(|k| low.contains(k))
+    crate::stage::told(low, &["daylight", "sunny", "noon", "afternoon", "midday", "bright day", "by day", "in the sun"])
 }
 
 pub(super) fn pool(a: &Actor, attrs: &str) -> String {
@@ -67,6 +67,10 @@ fn inside(w: f64, h: f64, at: [f64; 3], shelves: bool) -> String {
 impl Stage<'_> {
     pub(super) fn lamp(&self) -> Option<usize> {
         self.cast.iter().position(|a| a.joints.iter().any(|j| LAMPS.contains(&j.0.as_str()) && j.1.contains("light_on"))).or_else(|| self.lets.iter().any(|l| l.0 == "light_on").then(|| self.cast.iter().position(|a| a.kind == "shop"))?)
+    }
+
+    pub(super) fn flame(&self) -> bool {
+        matches!(self.cast[self.hero].kind.as_str(), "candle" | "lantern")
     }
 
     fn shown(&self, low: &str, lamp: usize) -> Vec<usize> {

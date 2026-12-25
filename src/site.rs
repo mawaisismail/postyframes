@@ -11,9 +11,8 @@ const CALM: [&str; 2] = ["#2f5d62", "#e9b872"];
 pub struct Site {
     pub film: String,
     pub said: String,
-    pub mood: String,
+    pub mood: crate::music::Told,
     pub loud: bool,
-    pub scenes: usize,
     pub secs: f64,
 }
 
@@ -434,6 +433,14 @@ fn of_the_site(e: &ElementRef, all: &Html, host: &str) -> bool {
     named && sign || first && !house && (named || top && (sign || !icon))
 }
 
+fn address(host: &str, url: &str) -> String {
+    let path = url.split("//").nth(1).and_then(|u| u.split_once('/')).map_or("", |x| x.1).split(['?', '#']).next().unwrap_or("").trim_matches('/');
+    let language = path.split(['-', '_']).all(|b| b.len() == 2 && b.chars().all(|c| c.is_ascii_alphabetic()));
+    let index = path.rsplit('/').next().is_some_and(|f| f.starts_with("index.") || f.starts_with("default."));
+    let path = if index { path.rsplit_once('/').map_or("", |x| x.0) } else { path };
+    if path.is_empty() || matches!(path.to_lowercase().as_str(), "home" | "homepage" | "start" | "startseite" | "accueil" | "inicio") || language || path.contains('%') || host.len() + path.len() > 40 { host.to_string() } else { format!("{host}/{path}") }
+}
+
 fn marks(all: &Html, ld: &[Value], host: &str) -> Vec<String> {
     let mark = every(all, "img").into_iter().filter(|i| of_the_site(i, all, host)).find_map(|i| sources(&i).into_iter().next());
     let own = letters(host.rsplit_once('.').and_then(|h| h.0.split('.').max_by_key(|l| l.len())).unwrap_or(""));
@@ -442,6 +449,18 @@ fn marks(all: &Html, ld: &[Value], host: &str) -> Vec<String> {
     let from_ld = ld.iter().filter(ours).filter_map(|v| v["logo"].as_str().or(v["logo"]["url"].as_str())).map(str::to_string).next();
     let icon = |s: &str| every(all, s).iter().filter_map(|l| l.value().attr("href").map(str::to_string)).next();
     [mark, from_ld, icon("link[rel~=apple-touch-icon]"), icon("link[rel~=icon]")].into_iter().flatten().collect()
+}
+
+pub fn walled(html: &str) -> bool {
+    let low = html.to_lowercase();
+    if low.matches("<p>").count() + low.matches("<p ").count() > 9 {
+        return false;
+    }
+    if ["id=\"anubis_challenge\"", "_cf_chl_opt", "captcha-delivery.com", "gokuprops", "id=\"px-captcha\""].iter().any(|k| low.contains(k)) || low.len() < 4000 && low.contains("_incapsula_resource") {
+        return true;
+    }
+    let said = every(&Html::parse_document(html), "title, h1").iter().map(words).collect::<Vec<_>>().join(" \n ").to_lowercase().replace('\u{2019}', "'");
+    ["you're not a bot", "you are not a bot", "you're not a robot", "you are not a robot", "checking your browser", "verify you are human", "verify that you are human", "verifying you are human", "sie kein roboter", "n'êtes pas un robot", "no eres un robot", "non sei un robot"].iter().any(|k| said.contains(k))
 }
 
 pub fn wants(html: &str, host: &str) -> Wants {
@@ -504,13 +523,41 @@ fn pictures(all: &Html, find: &dyn Fn(&str) -> Option<(String, PathBuf)>, away: 
         let Ok(size) = image::image_dimensions(&path) else { continue };
         let shape = size.0 as f64 / size.1 as f64;
         if size.0 >= 480 && size.1 >= 270 && (0.42..=2.7).contains(&shape) && !out.iter().any(|p| p.path == path) && tones(&path).0 < 0.88 {
-            match beside_the_point(&e, &link).or_else(|| no_thing(&path)) {
+            match beside_the_point(&e, &link).or_else(|| no_thing(&path)).or_else(|| crate::shown::sign(&path).then_some("a logo or a flat sign, it may belong to somebody else")) {
                 Some(why) => unfit.push((link, why)),
                 None => out.push(Picture { link, path, size, near: Some(e.id()) }),
             }
         }
     }
     out
+}
+
+fn filed_as(e: &ElementRef) -> Option<String> {
+    let link = ["src", "data-src"].iter().find_map(|k| e.value().attr(k).filter(|l| !l.starts_with("data:"))).or_else(|| e.value().attr("srcset").and_then(|l| l.split_whitespace().next()))?;
+    let link = link.split(['?', '#']).next().unwrap_or("").to_string();
+    [".jpg", ".jpeg", ".png", ".webp", ".avif"].iter().any(|k| link.to_lowercase().ends_with(k)).then_some(link)
+}
+
+fn holds(e: &ElementRef, p: &Picture) -> bool {
+    let Some(near) = p.near else { return false };
+    let own = e.tree().get(near).and_then(ElementRef::wrap).and_then(|x| filed_as(&x));
+    e.descendants().any(|d| d.id() == near || own.is_some() && ElementRef::wrap(d).is_some_and(|x| x.value().name() == "img" && filed_as(&x) == own))
+}
+
+fn shows_another(h: &ElementRef, all: &[Picture]) -> bool {
+    let mut held = h.parent().and_then(ElementRef::wrap);
+    for _ in 0..3 {
+        let Some(e) = held.filter(|e| !matches!(e.value().name(), "body" | "main" | "html")) else { return false };
+        let inside: Vec<ElementRef> = e.descendants().filter_map(ElementRef::wrap).collect();
+        let small = |x: &ElementRef| x.value().attr("width").and_then(|w| w.trim_end_matches("px").parse::<f64>().ok()).is_some_and(|w| w <= 200.0) || x.value().attr("src").is_some_and(|s| s.split(['?', '#']).next().unwrap_or("").ends_with(".svg") || s.starts_with("data:"));
+        let own: Vec<&ElementRef> = inside.iter().filter(|x| x.value().name() == "img" && !small(x)).collect();
+        if !own.is_empty() {
+            let heads = inside.iter().filter(|x| matches!(x.value().name(), "h1" | "h2" | "h3")).count();
+            return heads <= 1 && own.len() <= 2 && !all.iter().any(|p| holds(&e, p));
+        }
+        held = e.parent().and_then(ElementRef::wrap);
+    }
+    false
 }
 
 fn beside_it<'a>(h: &ElementRef, all: &'a [Picture]) -> Option<&'a Picture> {
@@ -520,7 +567,10 @@ fn beside_it<'a>(h: &ElementRef, all: &'a [Picture]) -> Option<&'a Picture> {
         if matches!(e.value().name(), "body" | "main" | "html") {
             return None;
         }
-        let inside: Vec<_> = all.iter().filter(|p| p.near.is_some_and(|n| e.descendants().any(|d| d.id() == n))).collect();
+        let mut inside: Vec<_> = all.iter().filter(|p| p.near.is_some_and(|n| e.descendants().any(|d| d.id() == n))).collect();
+        if inside.is_empty() {
+            inside = all.iter().filter(|p| holds(&e, p)).collect();
+        }
         if !inside.is_empty() {
             let heads = e.descendants().filter_map(ElementRef::wrap).filter(|x| matches!(x.value().name(), "h1" | "h2" | "h3")).count();
             return inside.first().copied().filter(|_| heads <= 2 && inside.len() <= 2);
@@ -612,13 +662,18 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let told = |e: &ElementRef| words(e);
     let is = |e: &ElementRef, tags: &[&str]| tags.contains(&e.value().name());
     let about = meta("description").or(meta("og:description"));
-    let host = every(&all, "link[rel=canonical]").first().and_then(|l| l.value().attr("href").map(str::to_string)).or(meta("og:url")).or(links.get("").cloned()).and_then(|u| u.split("//").nth(1).map(|h| h.split(['/', '?', ':']).next().unwrap_or("").trim_start_matches("www.").to_string())).filter(|h| h.contains('.') && !h.ends_with(".local") && !h.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let from = every(&all, "link[rel=canonical]").first().and_then(|l| l.value().attr("href").map(str::to_string)).or(meta("og:url")).or(links.get("").cloned());
+    let host = from.as_ref().and_then(|u| u.split("//").nth(1).map(|h| h.split(['/', '?', ':']).next().unwrap_or("").trim_start_matches("www.").to_string())).filter(|h| h.contains('.') && !h.ends_with(".local") && !h.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let address_of = host.as_ref().map(|h| address(h, from.as_deref().unwrap_or("")));
     let head = parts.iter().find(|e| is(e, &["h1"])).map(told).unwrap_or_default();
     let top = format!("{title} {head}").to_lowercase();
     let gate = ["no existe", "no encontrada", "nicht gefunden", "introuvable", "non trovata", "não encontrada", "niet gevonden", "見つかりません", "نہیں ملا", "غير موجودة"].iter().any(|k| top.contains(k));
     let wrong = gate || ["404", "500", "502", "503", "not found", "page couldn", "couldn’t load", "access denied", "forbidden", "just a moment", "attention required", "are you a robot", "are you human", "enable javascript", "error"].iter().any(|k| top.split(|c: char| !c.is_alphanumeric() && !" '’".contains(c)).any(|b| b.trim() == *k || k.contains(' ') && b.contains(k)) || k.len() == 3 && top.starts_with(k));
     let texts = parts.iter().filter(|e| is(e, &["p"]) && told(e).chars().count() > 20).count();
     let instead = "Save the page in your browser (Save as, web page complete) and start that file, or give screenshots and your words in a brief.md";
+    if walled(text) {
+        return Err(format!("{file} is not the page itself but a check for bots. {instead}"));
+    }
     if texts < 3 && !every(&all, "input[type=password]").is_empty() {
         return Err(format!("{file} is a login page, and start does not sign in anywhere. {instead}"));
     }
@@ -628,10 +683,19 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let bits: Vec<&str> = [" | ", "｜", " – ", " — ", " -- ", " - ", " · ", ": "].iter().fold(vec![title.as_str()], |b, s| b.into_iter().flat_map(|x| x.split(*s)).collect()).into_iter().map(str::trim).filter(|b| !b.is_empty()).collect();
     let company = ld.iter().find(|v| kind(v, &["Organization", "LocalBusiness", "Restaurant", "Store", "SoftwareApplication", "WebSite", "Person", "Event", "School", "Dentist", "Physician", "MedicalClinic", "CafeOrCoffeeShop", "MobileApplication", "Brand"]));
     let plain = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
-    let (name, name_from) = meta("og:site_name").map(|n| (n, "og:site_name")).or(meta("application-name").map(|n| (n, "application-name"))).or(company.and_then(|v| v["name"].as_str()).filter(|n| long(n) <= 5).map(|n| (n.to_string(), "its schema.org data")))
+    let told_name = |key: &str| every(&all, "meta").into_iter().filter(|m| m.value().attr("name").or(m.value().attr("property")).is_some_and(|n| n.eq_ignore_ascii_case(key))).filter_map(|m| m.value().attr("content")).map(|v| decoded(clean(v)).split_whitespace().collect::<Vec<_>>().join(" ")).find(|n| thoughts::named(n));
+    let bits: Vec<&str> = if bits.iter().any(|b| thoughts::named(b)) { bits.into_iter().filter(|b| thoughts::named(b) || long(b) > 4).collect() } else { bits };
+    let (name, name_from) = told_name("og:site_name").map(|n| (n, "og:site_name")).or(told_name("application-name").map(|n| (n, "application-name"))).or(company.and_then(|v| v["name"].as_str()).filter(|n| long(n) <= 5 && thoughts::named(n)).map(|n| (n.to_string(), "its schema.org data")))
+        .or(bits.first().filter(|b| {
+            let own = host.as_deref().map(plain).unwrap_or_default();
+            let words: Vec<String> = b.split(' ').map(plain).filter(|w| w.chars().count() > 3).collect();
+            bits.len() == 1 && title != full_title && long(b) <= 6 && thoughts::named(b) && !words.is_empty() && words.iter().filter(|w| own.contains(w.as_str())).count() * 2 > words.len()
+        }).map(|b| (b.to_string(), "the title")))
         .or(bits.iter().filter(|b| long(b) <= 3 && (bits.len() > 1 || long(b) <= 2 || title != full_title)).min_by_key(|b| long(b)).map(|b| (b.to_string(), "the title")))
         .or(host.as_ref().and_then(|h| { let own = plain(h); bits.iter().filter_map(|b| b.split(',').next()).find(|b| long(b) <= 4 && plain(b).len() > 3 && own.contains(&plain(b))).map(|b| (b.trim().to_string(), "the title")) }))
-        .or(host.as_ref().map(|h| (h.rsplit_once('.').map_or(h.as_str(), |x| x.0).split('.').max_by_key(|l| l.len()).unwrap_or(h).to_string(), "the address"))).unwrap_or_default();
+        .or(host.as_ref().map(|h| (h.rsplit_once('.').map_or(h.as_str(), |x| x.0).split('.').max_by_key(|l| l.len()).unwrap_or(h).to_string(), "the address")))
+        .or((!head.is_empty() && long(&head) <= 4 && thoughts::named(&head) && plain(&title).contains(&plain(&head))).then(|| (head.clone(), "the main heading")))
+        .or(bits.iter().filter(|b| long(b) <= 5 && thoughts::named(b)).min_by_key(|b| long(b)).map(|b| (b.to_string(), "the title"))).unwrap_or_default();
     let folded = |s: &str| plain(s).replace('ä', "ae").replace('ö', "oe").replace('ü', "ue").replace('ß', "ss").replace(['é', 'è', 'ê'], "e").replace('à', "a").replace('ç', "c");
     let stem = host.as_deref().and_then(|h| h.rsplit_once('.')).map(|x| plain(x.0)).unwrap_or_default();
     let address = host.as_deref().is_some_and(|h| plain(h) == plain(&name));
@@ -658,6 +722,12 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     if page.when.is_none() {
         let last = |t: &str| t.split(|c: char| !c.is_ascii_digit()).filter(|w| w.len() == 4).filter_map(|w| w.parse::<i64>().ok()).filter(|y| (2000..2100).contains(y)).max().unwrap_or(0);
         page.when = about.as_deref().and_then(thoughts::term).filter(|t| last(t) >= last(&page.text));
+    }
+    let mut on_logo = false;
+    if page.when.is_none() {
+        let says = |e: &ElementRef| [e.value().attr("alt"), e.value().attr("aria-label"), e.value().attr("title")].into_iter().flatten().map(str::to_string).chain(e.descendants().filter_map(ElementRef::wrap).filter(|x| x.value().name() == "title").map(|x| x.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" "))).collect::<Vec<_>>();
+        page.when = every(&all, "svg, img").iter().filter(|e| of_the_site(e, &all, host.as_deref().unwrap_or(""))).flat_map(says).find_map(|s| thoughts::logo_date(&s, &full_title, &page.text, thoughts::today()));
+        on_logo = page.when.is_some();
     }
     let low = |s: &str| s.starts_with(char::is_lowercase) && !names(&format!("{s}."), &name) && !plain(s).starts_with(&plain(&name));
     let fair = |s: &str| !thin(s) && thoughts::leftover(s, &name, &known, now).is_none() && !thoughts::stance(s) && !thoughts::contact(s) && !thoughts::greets(s, &name) && !thoughts::official(s) && !thoughts::invites(s) && !filed(s) && !price(s) && !small_print(s) && !low(s) && !s.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "here" | "aqui" | "aquí" | "ici")) && (s.ends_with(['.', '!', '。', '۔']) || s.matches([',', '،', '、']).count() < 5);
@@ -702,18 +772,19 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         .or_else(|| told_by(about.as_ref().and_then(|a| sentences(a).into_iter().next()).filter(|s| whole(s) && thoughts::official(s) && size(s) <= thoughts::OPENING), "the description"));
     let scripts = !every(&all, "script").is_empty();
     let Some((promise, promise_from)) = picked else {
-        let why = if page.words < 25 && scripts {
-            "its scripts would write the words in a browser, and start runs no scripts"
+        let own = "write in a brief.md what it is in one sentence of up to 14 words, and start that file";
+        let (why, next) = if page.words < 25 && scripts {
+            ("its scripts would write the words in a browser, and start runs no scripts", format!("{instead}"))
         } else if page.blocks == 0 {
-            "it is empty"
+            ("it is empty", format!("Is it the right page? If yes: {own}"))
         } else if page.links * 2 >= page.blocks {
-            "most of it is links, and a list of links does not say what the page is about"
+            ("most of it is links, and a list of links does not say what the page is about", format!("Start one of the pages it leads to, or {own}"))
         } else if page.list.is_empty() {
-            "it has only names, labels and pieces of sentences"
+            ("it has only names, labels and pieces of sentences", format!("Start the page that says what it is about, often called About, or {own}"))
         } else {
-            "its sentences are too long for one picture, and start never cuts a sentence"
+            ("its sentences are too long for one picture, and start never cuts a sentence", format!("Say it shorter: {own}"))
         };
-        return Err(format!("No film from {file}: it shows no whole sentence or heading a film can open with, because {why}. Found: title \"{full_title}\", {} blocks of text ({} of them links), about {} words, {} bytes. Write in a brief.md what it is in one sentence of up to 14 words, and start that file. {instead}", page.blocks, page.links, page.words, text.len()));
+        return Err(format!("No film from {file}: it shows no whole sentence or heading a film can open with, because {why}. Found: title \"{full_title}\", {} blocks of text ({} of them links), about {} words, {} bytes. {next}", page.blocks, page.links, page.words, text.len()));
     };
     let hollow = page.words < 25 && scripts;
     let first_word = |s: &str| s.split(' ').next().unwrap_or("").to_string();
@@ -866,7 +937,11 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         Some((bits[from..=to].join(" "), [&bits[..from], &bits[to + 1..]].concat().join(" ")))
     };
     let span = |s: &str| long(s) < 4 && ["a ", "per ", "/", "each ", "every "].iter().any(|k| s.to_lowercase().starts_with(k));
-    let single = if costs.len() == 1 { costs.first().and_then(|(w, e)| {
+    let pressed = |e: &ElementRef| {
+        let button = |x: &ElementRef| x.value().name() == "button" || x.value().attr("role") == Some("button");
+        e.ancestors().chain([**e]).filter_map(ElementRef::wrap).any(|x| button(&x)) || e.descendants().filter_map(ElementRef::wrap).any(|x| button(&x) && price(&words(&x)))
+    };
+    let single = if costs.len() == 1 { costs.first().filter(|c| !pressed(&c.1)).and_then(|(w, e)| {
         let (n, mut about) = token(w)?;
         let sum = n.to_lowercase();
         if ["bn", "m", "mn", "k", "million", "billion", "mio", "mrd"].iter().any(|k| sum.trim_end_matches('.').strip_suffix(k).is_some_and(|b| b.trim_end().ends_with(|c: char| c.is_ascii_digit()))) || ["of ", "million", "billion", "bn "].iter().any(|k| about.to_lowercase().starts_with(k)) { return None }
@@ -937,8 +1012,15 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     while found.len() > 2 && found.last().is_some_and(|f| f.0 + f.1 as f64 * 0.03 < 1.2) { found.pop(); }
     found.sort_by_key(|f| f.1);
     let code = command(&all);
+    let free = found.len() + usize::from(code.is_some()) + usize::from(single.is_some()) < 3;
+    let bare = found.iter().rposition(|f| f.3.is_none() && page.list[f.1].date.is_empty());
+    let known_list = found.iter().any(|f| thoughts::kind(&f.2, "", false)["kind"] == "list");
+    let sound = |s: &str| thoughts::leftover(s, &name, &known, now).is_none() && !thoughts::grave(s, &name) && !thoughts::official(s) && !small_print(s) && !price(s) && !filed(s);
+    let row = page.rows.iter().find(|r| !known_list && (free || bare.is_some()) && plain(&r.lead) != plain(&name) && !same(&r.lead, &promise) && sound(&r.lead) && r.items.iter().all(|i| sound(i)));
+    if row.is_some() && !free && let Some(i) = bare { found.remove(i); }
     let mut lines: Vec<(usize, String, Option<Picture>, String)> = found.iter().map(|f| (page.list[f.1].at, f.2.clone(), f.3.clone(), page.list[f.1].date.clone())).collect();
-    let room = 3usize.saturating_sub(found.len() + usize::from(code.is_some()) + usize::from(single.is_some()));
+    lines.extend(row.map(|r| (r.at, r.says(), None, String::new())));
+    let room = 3usize.saturating_sub(found.len() + usize::from(row.is_some()) + usize::from(code.is_some()) + usize::from(single.is_some()));
     let whole = later.iter().map(|i| (&page.list[*i], Some(page.list[*i].text.clone())));
     let open = |s: &&thoughts::Said| page.heads.iter().rfind(|h| h.0 <= s.at).is_none_or(|h| !small_print(&h.2));
     let halves = large.iter().map(|i| &page.list[*i]).chain(page.tied.iter().filter(open)).map(|s| (s, thoughts::half(&s.text)));
@@ -956,7 +1038,7 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         found.push((0.0, 0, says.clone(), None));
         more.push((s.at, says, near, String::new()));
     }
-    if found.is_empty() && more.is_empty() && code.is_none() && single.is_none() {
+    if found.is_empty() && row.is_none() && more.is_empty() && code.is_none() && single.is_none() {
         most.set(thoughts::OPENING);
         for i in later.iter().chain(&large) {
             let s = &page.list[*i];
@@ -980,15 +1062,16 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let mut used: Vec<PathBuf> = first.iter().map(|p| p.path.clone()).collect();
     let mut reasons = vec![];
     let mut days = vec![];
-    for (_, says, near, day) in &lines {
+    let foreign: Vec<usize> = page.list.iter().filter(|s| all.tree.get(s.node).and_then(ElementRef::wrap).is_some_and(|e| shows_another(&e, &shots))).map(|s| s.at).collect();
+    for (at, says, near, day) in &lines {
         days.push(day.clone());
-        let pick = near.clone().filter(|p| !used.contains(&p.path)).or_else(|| if near.is_some() || fresh.as_ref() == Some(says) || thoughts::model(says) { None } else { shots.iter().find(|p| !used.contains(&p.path) && !owned.contains(&p.path)).cloned() });
+        let pick = near.clone().filter(|p| !used.contains(&p.path)).or_else(|| if near.is_some() || foreign.contains(at) || fresh.as_ref() == Some(says) || thoughts::model(says) { None } else { shots.iter().find(|p| !used.contains(&p.path) && !owned.contains(&p.path)).cloned() });
         pick.iter().for_each(|p| used.push(p.path.clone()));
         reasons.push((says.clone(), pick));
     }
     let earlier = used.get(1).filter(|_| used.len() > 2).and_then(|u| shots.iter().find(|p| p.path == *u));
     let last = shots.iter().find(|p| !used.contains(&p.path)).or(earlier).or(shots.iter().rev().find(|p| used.contains(&p.path) && first.as_ref().is_none_or(|f| f.path != p.path))).or(first.as_ref()).cloned();
-    let last = if shots.len() == 1 { meta("og:image").or(meta("twitter:image")).and_then(|l| find(&l)).filter(|c| shots[0].path != c.1).and_then(|(link, path)| image::image_dimensions(&path).ok().filter(|s| s.0 >= 480 && tones(&path).0 < 0.88).map(|size| Picture { link, path, size, near: None })).or(last) } else { last };
+    let last = if shots.len() == 1 { meta("og:image").or(meta("twitter:image")).and_then(|l| find(&l)).filter(|c| shots[0].path != c.1 && !crate::shown::sign(&c.1)).and_then(|(link, path)| image::image_dimensions(&path).ok().filter(|s| s.0 >= 480 && tones(&path).0 < 0.88).map(|size| Picture { link, path, size, near: None })).or(last) } else { last };
     let links_too = every(&all, "main a, article a, body a");
     let bar = |e: &ElementRef| { let up: Vec<_> = e.ancestors().filter_map(ElementRef::wrap).map(|x| x.value().name().to_string()).collect(); up.iter().any(|n| matches!(n.as_str(), "header" | "aside")) && !up.iter().any(|n| matches!(n.as_str(), "main" | "article")) };
     let call = calls.iter().map(|e| (e, true)).chain(links_too.iter().map(|e| (e, false))).filter(|(e, _)| shown(e)).map(|(e, own)| (e.value().attr("value").map_or_else(|| words(e), str::to_string), own, bar(e)))
@@ -1001,7 +1084,7 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let brief = json!({
         "name": name, "promise": set(&promise), "when": page.when.as_deref().map(set), "picture": shot(&first),
         "reasons": reasons.iter().zip(&days).map(|((s, p), day)| {
-            let mut r = thoughts::kind(s, day, p.is_some());
+            let mut r = row.filter(|r| r.says() == *s).map_or_else(|| thoughts::kind(s, day, p.is_some()), |r| json!({"kind": "list", "items": r.items, "lead": format!("{}:", r.lead)}));
             for k in ["label", "before", "lead"] {
                 if let Some(t) = r[k].as_str().map(set) { r[k] = json!(t) }
             }
@@ -1014,7 +1097,7 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         }).collect::<Vec<_>>(),
         "command": code.as_ref().map(|c| &c.0), "answer": code.as_ref().map(|c| c.1.clone()).unwrap_or_default(),
         "price": single.as_ref().map(|p| &p.0), "price_words": single.as_ref().map(|p| &p.1),
-        "button": call, "host": host, "close_picture": shot(&last),
+        "button": call, "host": address_of, "close_picture": shot(&last),
         "logo": logo.as_ref().map(|(l, _, s)| json!({"src": l, "w": s.0, "h": s.1, "pale": logo_pale})),
         "music": null, "colours": colours, "dark": dark, "pale": pale, "font": font, "weight": weight,
     });
@@ -1054,7 +1137,7 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     if let Some(w) = &page.when {
         said += &format!("  when: {w}\n");
         if veiled && page.when.is_some() {
-            said += "  Check the dates: they come from the description and are not visible on the page\n";
+            said += &format!("  Check the dates: they come from {} and are not visible on the page\n", if on_logo { "the title of the logo" } else { "the description" });
         }
     }
     if let Some((s, t)) = &thing {
@@ -1088,8 +1171,16 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         said += "  The page is written by its scripts in a browser, and start runs none: only its title, description and card were read. For more give screenshots.\n";
     }
     let loud = !every(&all, "audio").is_empty();
-    let scenes = 2 + reasons.len() + usize::from(code.is_some()) + usize::from(single.is_some());
     let secs = 3.4 + reasons.iter().map(|r| secs(&r.0)).sum::<f64>() + secs(&promise) + 0.4 + if code.is_some() { 3.5 } else { 0.0 } + if single.is_some() { 2.9 } else { 0.0 };
-    let mood = [name.clone(), promise.clone(), about.clone().unwrap_or_default()].into_iter().chain(parts.iter().map(told)).collect::<Vec<_>>().join(" ");
-    Ok(Site { film, said, mood, loud, scenes, secs })
+    let main = !every(&all, "main").is_empty();
+    let body = parts.iter().filter(|e| {
+        let up: Vec<_> = e.ancestors().filter_map(ElementRef::wrap).map(|x| x.value().name().to_string()).collect();
+        !up.iter().any(|n| n == "header" || n == "select") && (!main || up.iter().any(|n| n == "main")) && (!is(e, &["li"]) || told(e).split_whitespace().count() > 4)
+    });
+    let mood = crate::music::Told {
+        lines: [name.clone(), promise.clone()].into_iter().chain(reasons.iter().map(|r| r.0.clone())).collect::<Vec<_>>().join(" "),
+        about: about.clone().unwrap_or_default(),
+        rest: body.map(told).collect::<Vec<_>>().join(" "),
+    };
+    Ok(Site { film, said, mood, loud, secs })
 }
