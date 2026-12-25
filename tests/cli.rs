@@ -13596,6 +13596,8 @@ fn keyframes_fill_a_bar_with_width_and_height() {
     film("@keyframes tall { to { height: 200px } } #bar { width: 300px; animation: tall 1s linear 1s forwards }", bar);
     assert_eq!(size("0.5", "#bar"), (300.0, 40.0));
     assert_eq!(size("3", "#bar"), (300.0, 200.0));
+    film("@keyframes fill { from { width: 0px } to { width: 400px } } #bar { animation: fill 1s steps(4, start) 1s both }", bar);
+    assert_eq!((size("0.5", "#bar").0, size("1.1", "#bar").0, size("1.4", "#bar").0, size("3", "#bar").0), (0.0, 100.0, 200.0, 400.0));
     film("@keyframes fill { from { width: 20px } to { width: 50% } } #bar { width: 100%; animation: fill 1s linear 1s both }", bar);
     let (code, text) = run(&["check", f.to_str().unwrap()]);
     assert!(code == 1 && text.contains("goes from 20px to 50%") && text.contains("same unit"), "{text}");
@@ -14040,6 +14042,9 @@ fn korean_keeps_its_words_and_one_element_can_run_from_the_right() {
         let (code, text) = run(&["check", f.to_str().unwrap()]);
         assert!(code != 0 && text.contains(said), "{text}");
     }
+    std::fs::write(&f, "<film width=\"600\" height=\"300\"><scene duration=\"1s\"><p dir=\"auto\">A</p></scene></film>").unwrap();
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(!text.contains("dir="), "{text}");
     std::fs::remove_dir_all(d).unwrap();
 }
 

@@ -715,6 +715,7 @@ impl Loader<'_> {
             None => {}
             Some("rtl") => s.rtl = Some(true),
             Some("ltr") => s.rtl = Some(false),
+            Some("auto") => {}
             Some(v) => self.fail("attribute", place, format!("dir=\"{v}\" must be ltr or rtl")),
         }
         let rtl = s.rtl.unwrap_or(self.fonts.rtl);
