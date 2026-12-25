@@ -119,6 +119,7 @@ pub struct Shot {
     pub name: String,
     pub file: PathBuf,
     pub long: f64,
+    pub rate: Option<f64>,
     pub turned: i64,
     pub uneven: bool,
     pub light: Option<String>,
@@ -305,6 +306,13 @@ impl Known {
         });
         Known { long: number(&s["duration"]).unwrap_or(long), turned: turned.round() as i64, uneven: rate("r_frame_rate").zip(rate("avg_frame_rate")).is_some_and(|(a, b)| (a / b - 1.0).abs() > 0.01), light: light.map(str::to_string), matrix: matrix.into(), wide, loud }
     }
+}
+
+pub fn rate(file: &Path) -> Option<f64> {
+    let o = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", &format!("{},gif,apng", crate::sound::MEDIA), "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0"]).arg(file).output().ok()?;
+    let said = String::from_utf8_lossy(&o.stdout).into_owned();
+    let (a, b) = said.trim().trim_end_matches(',').split_once('/')?;
+    Some(a.parse::<f64>().ok()? / b.parse::<f64>().ok()?).filter(|r| r.is_finite() && *r > 0.0)
 }
 
 fn dimmed(kind: &str) -> String {

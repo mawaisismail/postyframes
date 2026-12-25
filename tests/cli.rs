@@ -9890,7 +9890,7 @@ fn a_video_that_would_be_silent_says_so_and_pieces_of_it_end_where_they_are_told
         assert!(code == 0 && !text.contains("silent-video"), "{body}\n{text}");
     }
     let fast = ask("check", "<video src=\"base.mp4\" speed=\"1.4\"></video>").1;
-    assert!(fast.contains("can't play at speed 1.4: to hear it take out speed"), "{fast}");
+    assert!(fast.contains("silent-video") && fast.contains("To hear it add volume=\"1\""), "{fast}");
     let (code, text) = ask("check", "<video src=\"base.mp4\" volume=\"1\"></video><captions words=\"w.json\"></captions>");
     assert!(code == 0 && !text.contains("never-plays"), "{text}");
     let two = |start: &str| format!("<video src=\"base.mp4\" volume=\"1\" until=\"1.5s\"></video><video src=\"base.mp4\" volume=\"1\" at=\"1.5s\" {start} skip=\"3.2s\"></video><captions words=\"w.json\" until=\"1.5s\"></captions><captions words=\"w.json\" at=\"1.5s\" {start} skip=\"3.2s\"></captions>");
@@ -12669,5 +12669,121 @@ fn vertical_align_raises_words_and_makes_the_line_as_tall_as_a_browser_does() {
     assert_eq!(small("font-size: 10px; vertical-align: super"), "", "a word inside a raised one is raised too");
     let tiny = small("font-size: 6px; vertical-align: super");
     assert!(tiny.contains("the small \"fresh\"") && tiny.contains("Give these words at least") && !tiny.contains("<sup>"), "{tiny}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+fn numbered(file: &std::path::Path, rate: u32, long: u32) {
+    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", &format!("color=black:s=400x80:r={rate}:d={long}"), "-vf", "geq=lum='16+219*mod(floor(N/pow(2,floor(X/40))),2)':cb=128:cr=128", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "15"]).arg(file).status().unwrap();
+    assert!(made.success());
+}
+
+fn number(p: &image::RgbImage) -> usize {
+    (0..10).filter(|k| p.get_pixel(k * 40 + 20, 40).0[1] > 128).map(|k| 1 << k).sum()
+}
+
+fn summed(points: &[(f64, f64)], t: f64) -> f64 {
+    let speed = |t: f64| {
+        let k = points.iter().rposition(|p| p.0 <= t).unwrap_or(0);
+        let Some(b) = points.get(k + 1) else { return points[k].1 };
+        let u = (t - points[k].0) / (b.0 - points[k].0);
+        points[k].1 + (b.1 - points[k].1) * (3.0 * u * u - 2.0 * u * u * u)
+    };
+    (0..20_000).map(|i| speed((i as f64 + 0.5) * t / 20_000.0) * t / 20_000.0).sum()
+}
+
+#[test]
+fn a_clip_slows_down_and_speeds_up_and_every_frame_is_the_right_one() {
+    let d = temp("ramp");
+    numbered(&d.join("c.mp4"), 30, 8);
+    numbered(&d.join("fast.mp4"), 120, 5);
+    let f = d.join("f.html");
+    let write = |attrs: &str, long: &str| std::fs::write(&f, format!("<film width=\"400\" height=\"80\" fps=\"30\"><scene id=\"a\" duration=\"{long}\" style=\"padding: 0px\"><video id=\"v\" {attrs} style=\"position: absolute; left: 0px; top: 0px; width: 400px; height: 80px\"></video></scene></film>")).unwrap();
+    let ask = |command: &str, more: &[&str]| run(&[&[command, f.to_str().unwrap()], more].concat());
+    let still = |t: f64| {
+        let p = d.join("p.png");
+        let (code, text) = ask("still", &["--at", &format!("{t}"), "-o", p.to_str().unwrap()]);
+        assert!(code == 0, "{text}");
+        number(&image::open(&p).unwrap().to_rgb8())
+    };
+    let one = [(0.0, 1.0), (1.0, 3.0)];
+    let two = [(0.0, 1.0), (0.5, 1.0), (1.0, 0.2), (1.5, 0.2), (2.0, 2.0)];
+    let three = [(0.0, 2.0), (1.0, 0.0), (1.5, 0.0), (2.0, 1.0)];
+    for (attrs, points, rate, start, skip, turn) in [
+        ("src=\"c.mp4\" speed=\"1 0s, 3 1s\"", &one[..], 30.0, 0.0, 0.0, 1e9),
+        ("src=\"c.mp4\" skip=\"1s\" start=\"0.5s\" speed=\"1 0.5s, 0.2 1s, 0.2 1.5s, 2 2s\"", &two[..], 30.0, 0.5, 1.0, 1e9),
+        ("src=\"c.mp4\" speed=\"2, 0 1s, 0 1.5s, 1 2s\"", &three[..], 30.0, 0.0, 0.0, 1e9),
+        ("src=\"c.mp4\" loop skip=\"7s\" speed=\"1 0s, 3 1s\"", &one[..], 30.0, 0.0, 7.0, 1.0),
+        ("src=\"fast.mp4\" speed=\"1 0.5s, 0.2 1s, 0.2 1.5s, 2 2s\"", &two[..], 120.0, 0.0, 0.0, 1e9),
+    ] {
+        write(attrs, "2.5s");
+        let want = |t: f64| ((skip + summed(points, (t - start).max(0.0)) % turn) * rate + 1e-4).floor() as usize;
+        for t in [2.4, 0.3, 1.7, 1.0, 0.8, 2.0, 1.3] {
+            assert!(still(t).abs_diff(want(t)) <= usize::from(rate > 30.0), "{attrs} at {t} s shows {}, not {}", still(t), want(t));
+        }
+        let o = d.join("o.mp4");
+        let (code, text) = ask("render", &["-o", o.to_str().unwrap()]);
+        assert!(code == 0, "{text}");
+        let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&o).args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).output().unwrap().stdout;
+        let shown: Vec<usize> = raw.chunks_exact(400 * 80 * 3).map(|c| number(&image::RgbImage::from_raw(400, 80, c.to_vec()).unwrap())).collect();
+        assert_eq!(shown.len(), 75);
+        let wrong: Vec<_> = shown.iter().enumerate().map(|(k, n)| (k, *n, want(k as f64 / 30.0))).filter(|x| x.1.abs_diff(x.2) > usize::from(rate > 30.0)).collect();
+        assert!(wrong.is_empty(), "{attrs}: frame, shown, wanted {wrong:?}");
+    }
+    write("src=\"c.mp4\" speed=\"1 0s, 3 1s\"", "2.5s");
+    let facts = ask("facts", &["--at", "0.5,1.5"]).1;
+    assert!(facts.contains("speed 1 at 0.00 s, 3 at 1.00 s") && facts.contains("#v shows 0.69 s of \"c.mp4\" at speed 2.00") && facts.contains("#v shows 3.50 s of \"c.mp4\" at speed 3.00"), "{facts}");
+    let motion = ask("motion", &[]).1;
+    assert!(motion.contains("0.00 to 1.00 s  #v \"c.mp4\" speeds up from 1 to 3, 0.00 to 2.00 s of the file") && motion.contains("1.00 to 2.50 s  #v \"c.mp4\" plays at speed 3, 2.00 to 6.50 s"), "{motion}");
+    write("src=\"c.mp4\" speed=\"1 0s, 3 1s\"", "4s");
+    let (code, text) = ask("check", &[]);
+    assert!(code == 1 && text.contains("the video ends after 3.00 s but the scene lasts 4.0 s"), "{text}");
+    write("src=\"c.mp4\" speed=\"1 0s, 3 1s\"", "video");
+    let (code, text) = ask("check", &[]);
+    assert!(code == 0 && ask("facts", &[]).1.contains("moments of 3.0 s"), "{text}");
+    write("src=\"c.mp4\" speed=\"1 0s, 0 1s\"", "video");
+    assert!(ask("check", &[]).1.contains("stands still before its end"));
+    write("src=\"c.mp4\" speed=\"1 0s 3 1s\"", "2s");
+    assert!(ask("check", &[]).1.contains("put a comma between the points"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_sound_and_the_words_of_a_clip_follow_its_speed() {
+    let d = temp("rampsound");
+    let ff = |args: &[&str], out: &str| assert!(Command::new("ffmpeg").args(["-v", "error", "-y"]).args(args).arg(d.join(out)).status().unwrap().success());
+    ff(&["-f", "lavfi", "-i", "color=black:s=320x320:r=30:d=8,geq=lum='if(lt(mod(T,1),0.1)*gte(T,1),235,16)':cb=128:cr=128", "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*600*t)*lt(mod(t,1),0.1)*gte(t,1)':s=48000:d=8", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-c:v", "libx264"], "beep.mov");
+    ff(&["-f", "lavfi", "-i", "color=black:s=320x320:r=30:d=8", "-f", "lavfi", "-i", "sine=f=440:d=8", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-c:v", "libx264"], "tone.mov");
+    std::fs::write(d.join("w.json"), r#"{"words": [["one", 1.0, 1.3], ["five", 5.0, 5.3]], "length": 6}"#).unwrap();
+    let f = d.join("f.html");
+    let o = d.join("o.mp4");
+    let film = |body: &str| {
+        std::fs::write(&f, format!("<film width=\"320\" height=\"320\" fps=\"30\"><scene duration=\"3s\"><video {body}</scene></film>").replace("<video", "<video style=\"position: absolute; left: 0px; top: 0px; width: 320px; height: 320px\"")).unwrap();
+        let (code, text) = run(&["render", f.to_str().unwrap(), "-o", o.to_str().unwrap(), "--draft"]);
+        assert!(code == 0, "{text}");
+    };
+    for (speed, want) in [("1 0s, 3 1s", vec![0.641, 1.0, 1.333, 1.667, 2.0, 2.333, 2.667]), ("2", vec![0.5, 1.0, 1.5, 2.0, 2.5]), ("1 0s, 1 1.5s, 0.5 1.5s", vec![1.0, 2.5])] {
+        film(&format!("src=\"beep.mov\" volume=\"1\" speed=\"{speed}\"></video>"));
+        let (light, sound) = beats(&o);
+        let near = |all: &[f64], most: f64| all.len() == want.len() && all.iter().zip(&want).all(|(a, b)| (a - b).abs() < most);
+        assert!(near(&light, 0.035) && near(&sound, 0.04), "speed {speed}: light {light:?}, sound {sound:?}, wanted {want:?}");
+    }
+    film("src=\"tone.mov\" volume=\"1\" speed=\"1 0s, 3 1s, 3 1.5s, 0.4 2s\"></video>");
+    let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&o).args(["-ac", "1", "-ar", "48000", "-f", "s16le", "-"]).output().unwrap().stdout;
+    let tone: Vec<f64> = raw.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b) as f64).collect();
+    for t in [0.1, 0.6, 1.2, 1.8, 2.3] {
+        let part = &tone[(t * 48000.0) as usize..((t + 0.4) * 48000.0) as usize];
+        let hz = part.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f64 / 0.4;
+        assert!((hz - 440.0).abs() < 12.0, "{hz} Hz at {t} s");
+        let loud = |p: &[f64]| (p.iter().map(|v| v * v).sum::<f64>() / p.len() as f64).sqrt();
+        let parts: Vec<f64> = part.chunks(960).map(loud).collect();
+        assert!(parts.iter().all(|p| *p > loud(part) * 0.8), "holes at {t} s: {parts:?}");
+    }
+    let captions = "src=\"beep.mov\" volume=\"1\" speed=\"1 0s, 3 1s\"></video><captions words=\"w.json\"></captions>";
+    film(captions);
+    let srt = d.join("o.srt");
+    let (code, text) = run(&["captions", f.to_str().unwrap(), "-o", srt.to_str().unwrap()]);
+    assert!(code == 0, "{text}");
+    let said = std::fs::read_to_string(&srt).unwrap();
+    assert!(said.contains("00:00:00,64") && said.contains("00:00:02,000"), "{said}");
     let _ = std::fs::remove_dir_all(d);
 }

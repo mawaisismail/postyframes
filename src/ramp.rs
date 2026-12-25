@@ -1,3 +1,5 @@
+use crate::film::{Film, Kind};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ramp {
     marks: Vec<Mark>,
@@ -107,6 +109,119 @@ impl Ramp {
         }
         Some(high)
     }
+}
+
+const RATE: f64 = 48000.0;
+const HOP: usize = 960;
+const SEEK: i64 = 480;
+const QUIET: f64 = 0.1;
+
+struct Tape<F> {
+    read: F,
+    from: usize,
+    held: Vec<[f32; 2]>,
+}
+
+impl<F: FnMut(usize) -> [f32; 2]> Tape<F> {
+    fn reach(&mut self, from: i64, to: i64) {
+        let from = from.max(0) as usize;
+        while self.from + self.held.len() < to.max(0) as usize {
+            let k = self.from + self.held.len();
+            let s = (self.read)(k);
+            self.held.push(s);
+        }
+        if from > self.from + 48000 {
+            self.held.drain(..(from - self.from).min(self.held.len()));
+            self.from = from;
+        }
+    }
+
+    fn at(&self, k: i64) -> [f32; 2] {
+        usize::try_from(k).ok().and_then(|k| self.held.get(k.checked_sub(self.from)?)).copied().unwrap_or([0.0; 2])
+    }
+
+    fn alike(&self, a: i64, b: i64, step: usize) -> f64 {
+        let (mut both, mut own) = (0.0, 1e-9);
+        for i in (0..HOP as i64).step_by(step) {
+            let (x, y) = (self.at(a + i), self.at(b + i));
+            let (x, y) = ((x[0] + x[1]) as f64, (y[0] + y[1]) as f64);
+            both += x * y;
+            own += x * x;
+        }
+        both / own.sqrt()
+    }
+}
+
+pub fn heard(ramp: &Ramp, long: usize, read: impl FnMut(usize) -> [f32; 2]) -> Vec<[f32; 2]> {
+    let mut tape = Tape { read, from: 0, held: vec![] };
+    let mut out = vec![[0f32; 2]; long];
+    let hop = HOP as i64;
+    let mut last: Option<i64> = None;
+    for m in 0..=long.div_ceil(HOP) {
+        let want = (ramp.place((m * HOP) as f64 / RATE) * RATE).round() as i64 - hop;
+        let next = last.map(|l| l + hop);
+        tape.reach((want - SEEK).min(next.unwrap_or(want)), (want + SEEK).max(next.unwrap_or(want)) + 2 * hop);
+        let from = match next {
+            None => want,
+            Some(n) if n == want => want,
+            Some(n) => {
+                let best = |all: &mut dyn Iterator<Item = i64>, step: usize| all.map(|c| (tape.alike(c, n, step), c)).max_by(|a, b| a.0.total_cmp(&b.0).then((b.1 - want).abs().cmp(&(a.1 - want).abs()))).map_or(want, |x| x.1);
+                let near = best(&mut (want - SEEK..=want + SEEK).step_by(4), 4);
+                best(&mut ((near - 4).max(want - SEEK)..=(near + 4).min(want + SEEK)).chain((n - want).abs().le(&SEEK).then_some(n)), 1)
+            }
+        };
+        let start = (m * HOP) as i64 - hop;
+        for i in 0..2 * hop {
+            let Some(o) = usize::try_from(start + i).ok().and_then(|k| out.get_mut(k)) else { continue };
+            let k = 0.5 - 0.5 * (std::f64::consts::PI * (i as f64 + 0.5) / HOP as f64).cos();
+            let s = tape.at(from + i);
+            (o[0], o[1]) = (o[0] + s[0] * k as f32, o[1] + s[1] * k as f32);
+        }
+        last = Some(from);
+    }
+    for (k, s) in out.iter_mut().enumerate() {
+        let g = (ramp.at(k as f64 / RATE) / QUIET).min(1.0) as f32;
+        if g < 1.0 {
+            (s[0], s[1]) = (s[0] * g, s[1] * g);
+        }
+    }
+    out
+}
+
+pub fn tell(film: &Film) -> String {
+    let mut out = String::new();
+    for s in &film.scenes {
+        for n in &s.nodes {
+            let Kind::Clip(c) = &n.kind else { continue };
+            let Some(x) = c.shot.as_ref().filter(|_| c.speed.changes()) else { continue };
+            let (from, to) = (x.shown.0.max(c.start), x.shown.1.min(s.dur));
+            let into = |t: f64| x.skip + c.speed.place((t - c.start).max(0.0));
+            let marks: Vec<(f64, f64)> = c.speed.marks().map(|m| (c.start + m.0, m.1)).chain([(f64::MAX, c.speed.at(f64::MAX))]).collect();
+            for w in marks.windows(2) {
+                let (a, b) = (w[0].0.max(from), w[1].0.min(to));
+                if b - a < 1e-6 {
+                    continue;
+                }
+                let v = |t: f64| (c.speed.at(t - c.start) * 100.0).round() / 100.0;
+                let how = if w[0].1 == w[1].1 && w[0].1 == 0.0 {
+                    format!("stands still at {:.2} s of the file", into(a))
+                } else {
+                    let pace = match w[1].1.total_cmp(&w[0].1) {
+                        std::cmp::Ordering::Greater => format!("speeds up from {} to {}", v(a), v(b - 1e-9)),
+                        std::cmp::Ordering::Less => format!("slows down from {} to {}", v(a), v(b - 1e-9)),
+                        _ => format!("plays at speed {}", w[0].1),
+                    };
+                    format!("{pace}, {:.2} to {:.2} s of the file{}", into(a), into(b), if c.repeat { ", again from the start when it ends" } else { "" })
+                };
+                out += &format!("  {:.2} to {:.2} s  {} \"{}\" {how}\n", s.start + a, s.start + b, n.label, x.name);
+            }
+            let slow = c.speed.slowest().max(QUIET);
+            if let Some(r) = x.rate.filter(|r| r * slow < 11.9) {
+                out += &format!("  At its slowest each picture of \"{}\" stays for {:.2} s, seen as small jumps: the file has {r:.0} pictures a second. Stay at speed {:.1} or above, or film with more pictures a second\n", x.name, 1.0 / r / slow, (12.0 / r * 10.0).ceil() / 10.0);
+            }
+        }
+    }
+    if out.is_empty() { out } else { format!("\nClips that change their speed:\n{out}") }
 }
 
 fn second(w: &str) -> Option<f64> {

@@ -984,8 +984,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             if film.cues.iter().any(|q| matches!(&q.source, crate::sound::Source::File(p, _) if *p == shot.file)) {
                 continue;
             }
-            let hear = if c.speed.even() { "To hear it add volume=\"1\"".to_string() } else { "Its sound can't play at a changed speed: to hear it take out speed and add volume=\"1\"".to_string() };
-            let text = format!("{}: \"{}\" has sound (loudest {:.0} dB in the part you use), and the film plays it silent. {hear}. If silence is meant, volume=\"0\" says so", n.label, shot.name, shot.loud.unwrap_or(0.0));
+            let text = format!("{}: \"{}\" has sound (loudest {:.0} dB in the part you use), and the film plays it silent. To hear it add volume=\"1\". If silence is meant, volume=\"0\" says so", n.label, shot.name, shot.loud.unwrap_or(0.0));
             out.push(Problem { error: false, code: "silent-video", text, place: s.id.clone(), time: Some((s.start + shot.shown.0.max(c.start), s.start + shot.shown.1)) });
         }
     }
