@@ -83,6 +83,7 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/named.rs` | finds the thing a sentence of the brief is about |
 | `install.sh`, `install.ps1` | install the latest release |
 | `tools/licences.py`, `licenses/THIRD-PARTY.txt` | the licences of all Rust libraries in the program and in the browser engine. Run the script after every change of `Cargo.lock`; the tests on GitHub fail without it |
+| `tools/linux.sh` | builds the Linux program of a release on Debian 12, so that older systems can run it. `linux.yml` tries it without a release |
 | `npm/` | the npm packages: `fill.mjs` makes them from the archives of a release, `test.mjs` tries them against a registry of its own. More in `docs/npm.md` |
 | `.claude-plugin/`, `tools/mcp.sh`, `server.json` | the Claude Code plugin, how it starts the MCP server, the entry for the MCP registry. Their version is the one in `Cargo.toml` |
 | `plugin.json`, `mcp.json`, `mcp_config.json`, `gemini-extension.json` | the same plugin for Codex, Cursor and Copilot, for Antigravity, and for Gemini CLI. The same version again |
