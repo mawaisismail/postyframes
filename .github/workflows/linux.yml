@@ -33,7 +33,10 @@ jobs:
             if grep -E 'GLIBC|XDG_RUNTIME_DIR' /tmp/noise; then exit 1; fi
           }
           quiet version
+          XDG_RUNTIME_DIR=wrong "$pf" still nursery.html --at 2 -o loud.png 2> /tmp/loud
+          grep XDG_RUNTIME_DIR /tmp/loud
           quiet still nursery.html --at 2 -o nursery.png
+          cmp loud.png nursery.png
           quiet render ready.html -o ready.mp4
           test -s nursery.png
           test -s ready.mp4

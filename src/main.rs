@@ -2163,6 +2163,10 @@ fn main() -> ExitCode {
     if let Some(n) = given.join(" ").split(' ').skip_while(|a| *a != "--threads").nth(1).and_then(threads) {
         unsafe { std::env::set_var("PF_CORES", n.to_string()) };
     }
+    #[cfg(target_os = "linux")]
+    if ["XDG_RUNTIME_DIR", "WAYLAND_DISPLAY"].iter().all(|k| std::env::var_os(k).is_none_or(|v| v.is_empty())) {
+        unsafe { std::env::set_var("XDG_RUNTIME_DIR", "/nonexistent") };
+    }
     if std::env::var_os("PF_CHIP_TRIAL").is_none()
         && let Some(code) = guard::stand()
     {
