@@ -512,7 +512,7 @@ fn pictures(all: &Html, find: &dyn Fn(&str) -> Option<(String, PathBuf)>, away: 
         let Ok(size) = image::image_dimensions(&path) else { continue };
         let shape = size.0 as f64 / size.1 as f64;
         if size.0 >= 480 && size.1 >= 270 && (0.42..=2.7).contains(&shape) && !out.iter().any(|p| p.path == path) && tones(&path).0 < 0.88 {
-            match beside_the_point(&e, &link).or_else(|| no_thing(&path)) {
+            match beside_the_point(&e, &link).or_else(|| no_thing(&path)).or_else(|| crate::shown::sign(&path).then_some("a logo or a flat sign, it may belong to somebody else")) {
                 Some(why) => unfit.push((link, why)),
                 None => out.push(Picture { link, path, size, near: Some(e.id()) }),
             }
@@ -1026,7 +1026,7 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     }
     let earlier = used.get(1).filter(|_| used.len() > 2).and_then(|u| shots.iter().find(|p| p.path == *u));
     let last = shots.iter().find(|p| !used.contains(&p.path)).or(earlier).or(shots.iter().rev().find(|p| used.contains(&p.path) && first.as_ref().is_none_or(|f| f.path != p.path))).or(first.as_ref()).cloned();
-    let last = if shots.len() == 1 { meta("og:image").or(meta("twitter:image")).and_then(|l| find(&l)).filter(|c| shots[0].path != c.1).and_then(|(link, path)| image::image_dimensions(&path).ok().filter(|s| s.0 >= 480 && tones(&path).0 < 0.88).map(|size| Picture { link, path, size, near: None })).or(last) } else { last };
+    let last = if shots.len() == 1 { meta("og:image").or(meta("twitter:image")).and_then(|l| find(&l)).filter(|c| shots[0].path != c.1 && !crate::shown::sign(&c.1)).and_then(|(link, path)| image::image_dimensions(&path).ok().filter(|s| s.0 >= 480 && tones(&path).0 < 0.88).map(|size| Picture { link, path, size, near: None })).or(last) } else { last };
     let links_too = every(&all, "main a, article a, body a");
     let bar = |e: &ElementRef| { let up: Vec<_> = e.ancestors().filter_map(ElementRef::wrap).map(|x| x.value().name().to_string()).collect(); up.iter().any(|n| matches!(n.as_str(), "header" | "aside")) && !up.iter().any(|n| matches!(n.as_str(), "main" | "article")) };
     let call = calls.iter().map(|e| (e, true)).chain(links_too.iter().map(|e| (e, false))).filter(|(e, _)| shown(e)).map(|(e, own)| (e.value().attr("value").map_or_else(|| words(e), str::to_string), own, bar(e)))
