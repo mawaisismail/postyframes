@@ -10221,7 +10221,7 @@ fn start_reads_a_saved_web_page_or_says_why_not() {
     let start = |f: &std::path::Path| run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap()]);
     let (code, text) = start(&f);
     assert_eq!(code, 0, "{text}");
-    for w in ["is a web page. No script of it was run.", "name \"Lumo\"", "promise \"Light that follows the day\" (the main heading)", "the price \"$49\" is left out: the page does not say beside it what it buys", "colour #0b7a5e from a colour the page calls its own", "No picture of the page is here (1 are named)", "The film is silent between its sounds without music. One that fits: ", "music: {\"src\":\"", "in place of music: null at its top"] {
+    for w in ["is a web page. No script of it was run.", "name \"Lumo\"", "promise \"Light that follows the day\" (the main heading)", "the price \"$49\" is left out: the page does not say beside it what it buys", "colour #0b7a5e from a colour the page calls its own", "No picture of the page is here (1 are named)", "The film is silent between its sounds without music. One to try: ", "Weak match: its words name no subject this list knows", "music: {\"src\":\"", "in place of music: null at its top"] {
         assert!(text.contains(w), "{w}: {text}");
     }
     assert_eq!(text.matches("postyframes music get ").count(), 1, "{text}");

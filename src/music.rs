@@ -237,7 +237,8 @@ fn chosen<'a>(shelf: &'a [Tune], told: &Told, secs: f64, page: &str) -> Option<(
     let marks: Vec<(usize, bool, &str, &[&str])> = SUBJECTS.iter().map(|(name, words, fit)| {
         let own = words.iter().filter(|w| says(&lines, w) || says(&about, w)).count();
         let small = words.iter().filter(|w| says(&rest, w) && !says(&lines, w) && !says(&about, w)).count();
-        (own * 4 + small.min(3), own > 0, *name, *fit)
+        let small = if own == 0 && small < 2 { 0 } else { small.min(3) };
+        (own * 4 + small, own > 0, *name, *fit)
     }).collect();
     let most = marks.iter().map(|m| m.0).max().unwrap_or(0);
     let against: Vec<&str> = AGAINST.iter().filter(|a| a.0.iter().any(|w| lines.contains(*w))).flat_map(|a| a.1).copied().collect();
@@ -371,8 +372,11 @@ mod tests {
             let sewing = Told { lines: "An ode to winter layering".into(), about: "Sewing patterns and fabrics".into(), rest: "island ".repeat(12) + "beach travel hotel" };
             let (t, weak) = chosen(&all, &sewing, 12.0, &page).unwrap();
             assert!(["la-citadelle", "bass-meant-jazz", "compy-jazz"].contains(&t.name) && weak.is_empty(), "{} {weak}", t.name);
-            let (_, weak) = chosen(&all, &Told { lines: "Busy? Let us handle it.".into(), rest: "a garden".into(), ..Default::default() }, 12.0, &page).unwrap();
+            let (_, weak) = chosen(&all, &Told { lines: "Busy? Let us handle it.".into(), rest: "a garden full of flowers".into(), ..Default::default() }, 12.0, &page).unwrap();
             assert!(weak.starts_with("weak match: only small print of the page speaks of nature; try postyframes music "), "{weak}");
+            let lamp = Told { lines: "Lumo. Light that follows the day".into(), about: "A lamp for people who read.".into(), rest: "No app needed. Order yours".into() };
+            let (t, weak) = chosen(&all, &lamp, 12.0, &page).unwrap();
+            assert!(weak.starts_with("weak match: its words name no subject") && ANY.contains(&t.name), "{} {weak}", t.name);
             let (t, weak) = chosen(&all, &told("Snow. x"), 12.0, &page).unwrap();
             assert!(weak.starts_with("weak match: its words name no subject") && ANY.contains(&t.name) && t.name != "wisdom-in-the-sun" && t.name != "city-sunshine", "{} {weak}", t.name);
             let said = offer(&page, &told("x"), 12.0, Path::new("films/a.html"), true, "");
