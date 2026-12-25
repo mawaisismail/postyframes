@@ -654,6 +654,16 @@ impl Loader<'_> {
         }
         hits.sort_by_key(|x| (x.0, x.1));
         let mut all: Vec<(Decl, u8)> = css::decls(defaults(tag), 0).unwrap_or_default().into_iter().map(|d| (d, 0)).collect();
+        if matches!(tag, "h1" | "h2" | "h3")
+            && let Some(line) = crate::lang::leading(&e.text().collect::<String>(), self.fonts.lang.as_ref().is_some_and(|l| l.language() == "ur")) {
+            for (d, _) in &mut all {
+                match d.name.as_str() {
+                    "line-height" => d.value = line.to_string(),
+                    "letter-spacing" => d.value = "0em".into(),
+                    _ => {}
+                }
+            }
+        }
         let first = all.len();
         all.extend(hits.iter().flat_map(|x| x.2.iter().cloned().map(|d| (d, 1))));
         if let Some(v) = e.value().attr("animation") {

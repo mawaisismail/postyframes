@@ -85,6 +85,13 @@ pub fn close_script(c: char) -> bool {
     matches!(c as u32, 0x0e00..=0x0eff | 0x1000..=0x109f | 0x1780..=0x17ff | 0x3001..=0x30ff | 0x3400..=0x9fff | 0xf900..=0xfaff | 0xff00..=0xffef | 0x20000..=0x3ffff)
 }
 
+pub fn leading(text: &str, urdu: bool) -> Option<f32> {
+    if text.chars().any(arabic) {
+        return Some(if urdu { 2.1 } else { 1.35 });
+    }
+    text.chars().any(|c| matches!(c as u32, 0x0900..=0x097f)).then_some(1.3)
+}
+
 pub fn korean(text: &str) -> bool {
     text.chars().any(|c| matches!(c as u32, 0xac00..=0xd7af))
 }
