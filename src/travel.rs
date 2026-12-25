@@ -251,7 +251,7 @@ impl Run {
     fn far(&self, t: f64) -> f64 {
         let t = t - self.from;
         if let Some(e) = self.ease {
-            return e.at((t / self.long).clamp(0.0, 1.0)).clamp(0.0, 1.0) * self.line.long;
+            return e.at((t / self.long).min(1.0)).clamp(0.0, 1.0) * self.line.long;
         }
         if !self.round && t <= 0.0 {
             return 0.0;

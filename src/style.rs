@@ -69,12 +69,17 @@ pub enum Ease {
     Spring,
     Bounce,
     Elastic,
+    Steps { count: f64, first: f64, jumps: f64 },
 }
 
 impl Ease {
     pub fn at(self, x: f64) -> f64 {
+        if x < 0.0 {
+            return 0.0;
+        }
         let x = x.clamp(0.0, 1.0);
         match self {
+            Ease::Steps { count, first, jumps } => ((x * count + 1e-9).floor() + first).min(jumps) / jumps,
             _ if x <= 0.0 => 0.0,
             Ease::Linear => x,
             Ease::Spring if x >= 1.0 => 1.0,
@@ -818,6 +823,24 @@ fn plain() -> Ease {
     }
 }
 
+fn stairs(s: &str) -> Option<Ease> {
+    let words = split_top(args(s, "steps")?, ',');
+    let (count, side) = match &words[..] {
+        [n] => (n, "end"),
+        [n, side] => (n, side.as_str()),
+        _ => return None,
+    };
+    let count = f64::from(count.parse::<u32>().ok()?);
+    let (first, jumps) = match side {
+        "end" | "jump-end" => (0.0, count),
+        "start" | "jump-start" => (1.0, count),
+        "jump-none" => (0.0, count - 1.0),
+        "jump-both" => (1.0, count + 1.0),
+        _ => return None,
+    };
+    (count >= 1.0 && jumps >= 1.0).then_some(Ease::Steps { count, first, jumps })
+}
+
 pub fn ease(s: &str) -> Option<Ease> {
     let s = match (FEEL.get(), s) {
         (1 | 2, "spring" | "bounce" | "elastic" | "overshoot") => "soft",
@@ -836,6 +859,9 @@ pub fn ease(s: &str) -> Option<Ease> {
         "elastic" => Ease::Elastic,
         "overshoot" => Ease::Bezier(0.34, 1.56, 0.64, 1.0),
         "anticipate" => Ease::Bezier(0.36, 0.0, 0.66, -0.56),
+        "step-start" => stairs("steps(1, start)")?,
+        "step-end" => stairs("steps(1, end)")?,
+        s if s.starts_with("steps(") => stairs(s)?,
         s => {
             let v: Vec<f64> = split_top(args(s, "cubic-bezier")?, ',').iter().filter_map(|x| x.parse().ok()).collect();
             match v[..] {
@@ -870,6 +896,7 @@ fn animation(v: &str) -> Result<Vec<Anim>, String> {
                         if times == 0 { a.dur = seconds(w)? } else { a.delay = seconds(w)? }
                         times += 1;
                     }
+                    w if w.starts_with("steps(") => return Err(format!("\"{w}\" is not understood in animation. steps() takes a whole number from 1, then start or end: steps(4) or steps(4, start)")),
                     w if w.parse::<f64>().is_ok() => a.count = number(w)?,
                     w if a.name.is_empty() && !w.contains('(') => a.name = w.to_string(),
                     w => return Err(format!("\"{w}\" is not understood in animation")),

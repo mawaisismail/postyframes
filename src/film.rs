@@ -261,7 +261,7 @@ pub struct Flight {
 impl Flight {
     pub fn spot(&self, t: f64) -> (f64, f64, f64) {
         let x = (t - self.at) / self.time.max(1e-6);
-        let x = if self.repeat && x > 0.0 { x.fract() } else { x.clamp(0.0, 1.0) };
+        let x = if self.repeat && x > 0.0 { x.fract() } else { x.min(1.0) };
         let p = self.ease.at(x).clamp(0.0, 1.0);
         let i = self.line.partition_point(|s| s.0 < p).clamp(1, self.line.len() - 1);
         let (a, b) = (self.line[i - 1], self.line[i]);
