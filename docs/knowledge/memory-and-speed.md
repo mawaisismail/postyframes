@@ -31,6 +31,17 @@ The cheaper settings made whole films slower, likely because a one-thread encode
 - We found no vendor promise that hardware encoders give the same bytes twice.
 - Session limits exist on consumer NVIDIA cards ([matrix](https://developer.nvidia.com/video-encode-and-decode-gpu-support-matrix-new)).
 
+## Hardware encoding (run here: `render --encoder chip`)
+
+One Apple M1 Max, macOS 27.2.1, ffmpeg 9.1, `h264_videotoolbox -q:v 75`, `PF_CORES=3`, 4 films of 10 to 13 s, 3 rounds in turns, medians, other work on the machine.
+
+- 17 to 36% less processor time, and 4 to 26% more wall time. libx264 veryfast is the faster encoder on this processor: 0.14 s for one second of 1080p against 0.33 s.
+- At the same file size SSIM and VMAF are about level: VMAF 0.1 to 1.3 higher, SSIM over all planes slightly lower in every film. The 5 times larger files reported elsewhere were not seen.
+- **What the scores hide:** it flattens the dither of soft gradients into 16-pixel blocks, one level apart. Only `-q:v 90` kept it, at more than twice the size. Look at dark gradients with the contrast raised.
+- ffmpeg 9 converts the colours of untagged raw frames when the output asks for BT.709. The trial that decodes its six frames and compares them caught this in a test.
+
+NVENC, Quick Sync, AMF and VA-API are tried at run time but were never run by us.
+
 ## Same film, same picture
 
 - In Rust, + - * / and sqrt are exactly defined; sin, cos, exp, powi may differ between platforms ([f32 docs](https://doc.rust-lang.org/std/primitive.f32.html)). Use your own functions for those, no fast-math, fixed merge order, and a test that hashes the result ([Box2D on determinism](https://box2d.org/posts/2024/08/determinism/)).
