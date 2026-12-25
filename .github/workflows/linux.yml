@@ -1,0 +1,57 @@
+name: linux
+on:
+  workflow_dispatch:
+  push:
+    branches: ["linux/**"]
+  pull_request:
+    paths: ["tools/linux.sh", ".github/workflows/linux.yml"]
+permissions:
+  contents: read
+jobs:
+  program:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The program as the release makes it
+        run: tools/linux.sh
+      - name: On Debian 12 it draws and renders without a word from the system
+        run: |
+          cat > target/try.sh <<'END'
+          set -eu
+          apt-get update >/dev/null
+          apt-get install -y --no-install-recommends ffmpeg libfontconfig1 mesa-vulkan-drivers >/dev/null
+          cp -r /src/examples /tmp/
+          cd /tmp/examples
+          pf=/src/target/x86_64-unknown-linux-gnu/release/postyframes
+          printf '%s' '<film width="540" height="540" fps="30"><scene duration="2s" camera="1.06"><h1 sound="pop">Ready</h1></scene></film>' > ready.html
+          quiet() {
+            "$pf" "$@" 2> /tmp/noise || { cat /tmp/noise; exit 1; }
+            cat /tmp/noise
+            if grep -E 'GLIBC|XDG_RUNTIME_DIR' /tmp/noise; then exit 1; fi
+          }
+          quiet version
+          XDG_RUNTIME_DIR=wrong "$pf" still nursery.html --at 2 -o loud.png 2> /tmp/loud
+          grep XDG_RUNTIME_DIR /tmp/loud
+          quiet still nursery.html --at 2 -o nursery.png
+          cmp loud.png nursery.png
+          quiet render ready.html -o ready.mp4
+          test -s nursery.png
+          test -s ready.mp4
+          END
+          docker run --rm -v "$PWD:/src:ro" python:3.12-slim-bookworm sh /src/target/try.sh
+  tests:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: All tests on Debian 12, but two whose recordings its ffmpeg 5.1 cannot make
+        run: |
+          printf '%s\n' 'FROM rust:1-bookworm' 'RUN apt-get update && apt-get install -y ffmpeg procps && rustup target add wasm32-unknown-unknown && chmod -R a+w /usr/local/rustup' | docker build -t debian12 -
+          docker run --rm --init --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src debian12 sh -c \
+            "cargo build --release --locked --lib --target wasm32-unknown-unknown && cargo test --release --locked --no-fail-fast -- --skip footage_has_its_own_colours_and_shape --skip footage_keeps_picture_and_sound_together_whatever_the_camera_wrote"

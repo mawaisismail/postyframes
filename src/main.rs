@@ -271,6 +271,8 @@ check film.html --data rows.csv checks every row and names it.
 check exits with 1 when it finds errors. A long answer is shortened, errors first, and names the file that holds all of it; --json is never shortened.
 Every command says every 15 seconds how far it is. A render that was stopped goes on when you run it again.";
 
+const LICENCES: &str = "postyframes-licenses.txt";
+
 const SCENES: [(&str, &str, &str); 10] = [
     ("hook", "the opening: a few huge words that rise one by one", include_str!("../scenes/hook.html")),
     ("number", "one big number that counts up, with a ring", include_str!("../scenes/number.html")),
@@ -1873,7 +1875,7 @@ fn run() -> Result<bool, String> {
                 return Err("embed writes a folder: -o folder".into());
             }
             std::fs::create_dir_all(&dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
-            ["index.html", "poster.jpg", "film.html", "film.mp4", "film.webm", "sound.json", "sound.m4a", "postyframes.wasm"].iter().try_for_each(|n| film::free(dir.join(n)))?;
+            ["index.html", "poster.jpg", "film.html", "film.mp4", "film.webm", "sound.json", "sound.m4a", "postyframes.wasm", LICENCES].iter().try_for_each(|n| film::free(dir.join(n)))?;
             let title: String = Path::new(file).file_stem().map_or("film".into(), |s| s.to_string_lossy().chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).collect());
             let frame = format!("<iframe src=\"{}/index.html\" style=\"width: 100%; aspect-ratio: {} / {}; border: 0\" allow=\"fullscreen\" loading=\"lazy\" title=\"{title}\"></iframe>", dir.file_name().map_or("embed".into(), |n| n.to_string_lossy().to_string()), film.w, film.h);
             if a.live {
@@ -1891,6 +1893,7 @@ fn run() -> Result<bool, String> {
                 let facts = sound::KEPT.with_borrow(|k| k.clone());
                 let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
                 let engine = [exe.join("postyframes.wasm"), exe.join("../wasm32-unknown-unknown/release/postyframes_web.wasm")].into_iter().find(|p| p.is_file()).ok_or("postyframes.wasm was not found beside the postyframes program. It comes in the same download")?;
+                let licences = [LICENCES, "THIRD-PARTY.txt", "../../licenses/THIRD-PARTY.txt"].iter().map(|n| exe.join(n)).find(|p| p.is_file());
                 let home = Path::new(file).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
                 let (mut names, mut washed) = (vec![], vec![]);
                 for f in &files {
@@ -1920,6 +1923,10 @@ fn run() -> Result<bool, String> {
                     names.push(f.clone());
                 }
                 std::fs::copy(&engine, dir.join("postyframes.wasm")).map_err(|e| format!("can't copy the engine: {e}"))?;
+                match &licences {
+                    Some(from) => std::fs::copy(from, dir.join(LICENCES)).map(|_| ()).map_err(|e| format!("can't copy the licences of the engine: {e}"))?,
+                    None => println!("warning: the licences of the libraries in postyframes.wasm are not beside the postyframes program, so they are missing in this folder. Install PostyFrames again, or put licenses/THIRD-PARTY.txt from {} into the folder as {LICENCES} before you publish it", env!("CARGO_PKG_REPOSITORY")),
+                }
                 std::fs::write(dir.join("film.html"), note::strip(&src)).map_err(|e| format!("can't write the film: {e}"))?;
                 if !facts.is_empty() {
                     std::fs::write(dir.join("sound.json"), json!(facts).to_string()).map_err(|e| format!("can't write the sound facts: {e}"))?;
@@ -2175,6 +2182,10 @@ fn main() -> ExitCode {
     let given: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().replacen("--threads=", "--threads ", 1)).collect();
     if let Some(n) = given.join(" ").split(' ').skip_while(|a| *a != "--threads").nth(1).and_then(threads) {
         unsafe { std::env::set_var("PF_CORES", n.to_string()) };
+    }
+    #[cfg(target_os = "linux")]
+    if ["XDG_RUNTIME_DIR", "WAYLAND_DISPLAY"].iter().all(|k| std::env::var_os(k).is_none_or(|v| v.is_empty())) {
+        unsafe { std::env::set_var("XDG_RUNTIME_DIR", "/nonexistent") };
     }
     if std::env::var_os("PF_CHIP_TRIAL").is_none()
         && let Some(code) = guard::stand()
