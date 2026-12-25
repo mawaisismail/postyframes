@@ -68,7 +68,7 @@ hint() {
     elif command -v dnf >/dev/null 2>&1; then
       command="${admin}dnf install -y fontconfig"
     elif command -v pacman >/dev/null 2>&1; then
-      command="${admin}pacman -Syu --noconfirm fontconfig"
+      command="${admin}pacman -Syu fontconfig"
     fi
   fi
   if [ -n "$command" ]; then

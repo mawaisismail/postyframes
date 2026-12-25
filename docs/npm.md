@@ -14,7 +14,7 @@ These work once the packages are on npm.
 
 When `npm install -g` ends with `EACCES`, the global folder of npm belongs to the system, as with the Node of many Linux distributions. Use `npx`, or [a folder of your own](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally), rather than `sudo`.
 
-On a Linux without fontconfig the program cannot start. The starter, `render()` and `install.sh` then name the library and the command that brings it, for apt, dnf and pacman. `npm.yml` runs exactly that command in bare images.
+On a Linux without fontconfig the program cannot start. The starter, `render()` and `install.sh` then name the library and the command that brings it, for apt, dnf and pacman. `npm.yml` runs that command in bare images; only for pacman it adds `--noconfirm`, which people do not get, because `-Syu` upgrades the whole system.
 
 ## How it is built
 

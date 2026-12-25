@@ -15,6 +15,6 @@ cat /tmp/said
 grep -q 'needs the system library libfontconfig.so.1' /tmp/said
 cure=$(sed -n 's/.*Install it with: //p' /tmp/said)
 test -n "$cure"
-sh -c "$cure" >/tmp/cure 2>&1 || { cat /tmp/cure; exit 1; }
+sh -c "$(printf "%s" "$cure" | sed "s/pacman -Syu/& --noconfirm/")" >/tmp/cure 2>&1 || { cat /tmp/cure; exit 1; }
 sh /src/install.sh
 /opt/postyframes/postyframes version

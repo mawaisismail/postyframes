@@ -44,7 +44,7 @@ function missing(file) {
   const commands = [
     ["apt-get", `${admin}apt-get update && ${admin}apt-get install -y libfontconfig1`],
     ["dnf", `${admin}dnf install -y fontconfig`],
-    ["pacman", `${admin}pacman -Syu --noconfirm fontconfig`],
+    ["pacman", `${admin}pacman -Syu fontconfig`],
   ];
   const [, command] = (found[1] === "libfontconfig.so.1" && commands.find(([name]) => fs.existsSync(`/usr/bin/${name}`))) || [];
   const cure = command ? `Install it with: ${command}\nThen run the same command again.` : "Install the package of your system that holds it, then run the same command again.";
