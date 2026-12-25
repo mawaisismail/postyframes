@@ -147,6 +147,8 @@ mod exact;
 #[global_allocator]
 static HEAP: room::Counted = room::Counted;
 
+static SET: std::sync::OnceLock<(Vec<(String, String)>, usize)> = std::sync::OnceLock::new();
+
 use film::{Film, Kind, Problem};
 use serde_json::json;
 use std::{path::{Path, PathBuf}, process::ExitCode, time::Instant};
@@ -1395,6 +1397,7 @@ fn run() -> Result<bool, String> {
         return farm::here(&std::env::args().nth(2).unwrap_or_default(), &std::env::args().nth(3).unwrap_or_default());
     }
     let mut a = args()?;
+    SET.set((a.set.clone(), a.files.len())).ok();
     a.files.iter().chain(&a.data).chain(&a.languages).for_each(|f| film::ours(Path::new(f)));
     if !a.json && matches!(command.as_str(), "check" | "look" | "brief") {
         fit::begin(if command == "look" { fit::FAILS - fit::TAIL } else { fit::FAILS }, if command == "brief" { 1 } else { a.files.len() });
@@ -2238,7 +2241,9 @@ fn main() -> ExitCode {
     let command = asked.next().unwrap_or_default();
     let film = asked.find(|f| f.ends_with(".html")).unwrap_or("answer.html".into());
     fit::end(&keep(&film, &command));
-    if let Some(f) = world::chip::fault() {
+    let (set, films) = SET.get().cloned().unwrap_or_default();
+    let sure = done.is_ok() || films == 1 && set.iter().all(|s| !s.1.contains("{{"));
+    for f in world::chip::fault().into_iter().chain(film::unused(&set).into_iter().filter(|_| sure)) {
         if matches!(command.as_str(), "mcp" | "part-here") || std::env::args().any(|a| a == "--json") {
             eprintln!("{f}");
         } else {

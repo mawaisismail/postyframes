@@ -4306,15 +4306,41 @@ fn taken(out: &Path) -> Result<(), String> {
 }
 
 pub static VALUES: std::sync::RwLock<Vec<(String, String)>> = std::sync::RwLock::new(vec![]);
+static WANTED: std::sync::Mutex<Option<std::collections::BTreeSet<String>>> = std::sync::Mutex::new(None);
+
+fn a_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 40 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && !name.starts_with(|c: char| c.is_ascii_digit())
+}
+
+fn wanted(src: &str) {
+    if let Ok(mut all) = WANTED.lock() {
+        all.get_or_insert_default().extend(src.split("{{").skip(1).filter_map(|p| p.split_once("}}")).map(|p| p.0.split('|').next().unwrap_or("").trim().to_string()).filter(|n| a_name(n)));
+    }
+}
+
+pub fn unused(set: &[(String, String)]) -> Vec<String> {
+    let Some(all) = WANTED.lock().ok().and_then(|w| w.clone()) else { return vec![] };
+    let known: Vec<&str> = all.iter().map(String::as_str).collect();
+    let mut names: Vec<&str> = set.iter().map(|s| s.0.as_str()).filter(|n| !known.iter().any(|k| k.eq_ignore_ascii_case(n))).collect();
+    names.sort_unstable();
+    names.dedup();
+    let help = |name: &str| match crate::steps::nearest(name, &known) {
+        Some(k) => format!("Did you mean {k}?"),
+        None if known.is_empty() => "It takes no values".into(),
+        None => format!("It takes: {}{}", known[..known.len().min(12)].join(", "), if known.len() > 12 { format!(" and {} more", known.len() - 12) } else { String::new() }),
+    };
+    names.into_iter().map(|n| format!("warning --set {n} changes nothing: the film has no {{{{{n}}}}}. {}", help(n))).collect()
+}
 
 fn filled(src: &str, deep: u8) -> Result<String, String> {
+    wanted(src);
     let given = VALUES.read().map_err(|_| "values")?.clone();
     let (mut out, mut rest) = (String::with_capacity(src.len()), src);
     while let Some(i) = rest.find("{{") {
         let Some(j) = rest[i..].find("}}").map(|j| i + j) else { break };
         let inner = &rest[i + 2..j];
         let (name, default) = inner.split_once('|').map_or((inner.trim(), None), |(n, d)| (n.trim(), Some(d.trim())));
-        if name.is_empty() || name.len() > 40 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') || name.starts_with(|c: char| c.is_ascii_digit()) {
+        if !a_name(name) {
             out += &rest[..i + 2];
             rest = &rest[i + 2..];
             continue;
