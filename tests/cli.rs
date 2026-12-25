@@ -1598,7 +1598,7 @@ fn words_that_a_box_hides_do_not_count_as_seen() {
     let [brief, _] = ticker("reverse both");
     assert!(brief.contains("warning  \"Free delivery on every order today\" is never on screen"), "the words come in the wrong order: {brief}");
     let [brief, read] = ticker("20s both");
-    assert!(brief.contains("warning  \"Free delivery") && !read.contains("today"), "{brief}{read}");
+    assert!(brief.contains("error  \"Free delivery") && !read.contains("today"), "most of it lies outside the picture, which was always an error: {brief}{read}");
     let _ = std::fs::remove_dir_all(d);
 }
 
