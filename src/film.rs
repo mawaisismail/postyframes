@@ -263,7 +263,7 @@ pub struct Flight {
 impl Flight {
     pub fn spot(&self, t: f64) -> (f64, f64, f64) {
         let x = (t - self.at) / self.time.max(1e-6);
-        let x = if self.repeat && x > 0.0 { x.fract() } else { x.clamp(0.0, 1.0) };
+        let x = if self.repeat && x > 0.0 { x.fract() } else { x.min(1.0) };
         let p = self.ease.at(x).clamp(0.0, 1.0);
         let i = self.line.partition_point(|s| s.0 < p).clamp(1, self.line.len() - 1);
         let (a, b) = (self.line[i - 1], self.line[i]);
@@ -1358,7 +1358,7 @@ impl Loader<'_> {
                 for (k, name) in ["width", "height"].into_iter().enumerate() {
                     let base = style::Side::of(if k == 0 { full.size.width } else { full.size.height });
                     let Some((a, b, q)) = crate::draw::around(&m.frames, p, |f| f.size[k].map(Some), base) else { continue };
-                    let made = a.zip(b).and_then(|(a, b)| a.amid(b, m.anim.ease.at(q))).map(style::Side::made).ok_or_else(|| {
+                    let made = a.zip(b).and_then(|(a, b)| a.amid(b, crate::draw::eased(&m.anim, t, p, q))).map(style::Side::made).ok_or_else(|| {
                         let word = |d: Option<style::Side>| d.map_or("no size of its own (auto)".to_string(), |d| d.to_string());
                         format!("@keyframes {}: {name} goes from {} to {}, and there is no way between them. Write the start and the end in the same unit, like from {{ {name}: 0px }} to {{ {name}: 300px }}", m.anim.name.trim_start_matches("own:"), word(a), word(b))
                     })?;

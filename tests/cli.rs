@@ -2097,6 +2097,43 @@ fn colour_changes_and_easings_are_taught() {
 }
 
 #[test]
+fn steps_easings_jump_like_css() {
+    let d = temp("stepsease");
+    let f = d.join("a.html");
+    let film = |moves: &str| std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\" fps=\"30\"><scene duration=\"2s\"><style>@keyframes go {{ from {{ transform: translateX(0px) }} to {{ transform: translateX(400px) }} }}</style><p id=\"word\" style=\"font-size:90px; animation: {moves}\">Tick</p></scene></film>")).unwrap();
+    let x = |at: &str| {
+        let (code, out) = run(&["facts", f.to_str().unwrap(), "--at", at, "--json"]);
+        assert_eq!(code, 0, "{out}");
+        let all: serde_json::Value = serde_json::from_str(&out).unwrap();
+        all["elements"].as_array().unwrap().iter().find(|e| e["element"].as_str().unwrap().starts_with("#word")).unwrap()["x"].as_f64().unwrap()
+    };
+    film("none");
+    let home = x("0.5");
+    for (moves, want) in [
+        ("go 1s steps(4, end) both", vec![("0", 0.0), ("0.1", 0.0), ("0.3", 100.0), ("0.6", 200.0), ("0.8", 300.0), ("0.97", 300.0), ("1.2", 400.0)]),
+        ("go 1s steps(4) both", vec![("0.1", 0.0), ("0.3", 100.0), ("0.6", 200.0), ("1.2", 400.0)]),
+        ("go 1s steps(4, start) both", vec![("0", 100.0), ("0.1", 100.0), ("0.3", 200.0), ("0.6", 300.0), ("0.8", 400.0), ("1.2", 400.0)]),
+        ("go 1s steps(4, start) 0.5s both", vec![("0.2", 0.0), ("0.6", 100.0), ("1.7", 400.0)]),
+        ("go 1s steps(4, start) reverse both", vec![("0.1", 400.0), ("0.3", 300.0), ("1.2", 0.0)]),
+        ("go 1s step-start both", vec![("0.1", 400.0), ("0.9", 400.0)]),
+        ("go 1s step-end both", vec![("0.1", 0.0), ("0.9", 0.0), ("1.2", 400.0)]),
+        ("go 1s steps(5, jump-none) both", vec![("0.1", 0.0), ("0.3", 100.0), ("0.9", 400.0)]),
+        ("go 1s steps(3, jump-both) both", vec![("0.1", 100.0), ("0.5", 200.0), ("0.9", 300.0), ("1.2", 400.0)]),
+    ] {
+        film(moves);
+        for (at, far) in want {
+            assert!((x(at) - home - far).abs() < 1.5, "{moves} at {at}: {} px, not {far}", x(at) - home);
+        }
+    }
+    for bad in ["steps(0)", "steps(x)", "steps(2.5)", "steps(4, middle)", "steps(1, jump-none)"] {
+        film(&format!("go 1s {bad} both"));
+        let (code, out) = run(&["check", f.to_str().unwrap()]);
+        assert!(code != 0 && out.contains(bad) && out.contains("steps() takes a whole number from 1"), "{bad}: {out}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_morph_holds_each_shape() {
     let dir = temp("morphhold");
     let f = dir.join("a.html");
