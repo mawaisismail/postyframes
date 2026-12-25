@@ -13916,3 +13916,17 @@ fn a_tiny_haze_warns_that_it_hides_the_shot() {
     assert!(code == 0 && !text.contains("warning haze"), "{code} {text}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn haze_is_not_called_too_near_in_any_example_or_template() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut films: Vec<PathBuf> = std::fs::read_dir(root.join("examples")).unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "html")).collect();
+    films.extend(std::fs::read_dir(root.join("templates")).unwrap().flatten().map(|f| f.path().join("film.html")));
+    films.retain(|f| std::fs::read_to_string(f).is_ok_and(|s| s.contains("<world")));
+    assert!(films.len() > 5, "{films:?}");
+    for f in films {
+        let (_, text) = run(&["check", f.to_str().unwrap(), "--json"]);
+        let v: serde_json::Value = serde_json::from_str(text.lines().find(|l| l.starts_with('{')).unwrap_or_else(|| panic!("{}: {text}", f.display()))).unwrap();
+        assert!(v["problems"].as_array().unwrap_or_else(|| panic!("{v}")).iter().all(|p| p["code"] != "haze"), "{}: {text}", f.display());
+    }
+}
