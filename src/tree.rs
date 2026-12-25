@@ -34,7 +34,7 @@ pub fn bare(name: &str) -> &str {
     name.split(" \"").next().unwrap_or(name)
 }
 
-fn plain(v: &str) -> String {
+pub fn plain(v: &str) -> String {
     v.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 

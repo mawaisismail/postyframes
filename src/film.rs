@@ -1723,7 +1723,7 @@ impl Loader<'_> {
         crate::tags::scan(&html, 0, &mut tags, &mut vec![], &mut vec![]);
         for t in tags.iter().rev().filter(|t| ["shot", "mood", "morph", "coat"].contains(&t.name.as_str())) {
             let Some(at) = t.attrs.iter().find(|a| a.name == "at").map(|a| a.value.clone()) else { continue };
-            let words = crate::source::plain(&html[at.clone()]);
+            let words = crate::tree::plain(&html[at.clone()]);
             if words.trim().trim_end_matches('s').parse::<f64>().is_ok_and(f64::is_finite) {
                 continue;
             }
