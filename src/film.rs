@@ -4084,6 +4084,15 @@ pub fn room_for(out: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("can't make the folder {}: {e}", dir.display()))
 }
 
+pub fn picture(out: impl AsRef<Path>) -> Result<(), String> {
+    let out = out.as_ref();
+    let end = out.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    if matches!(end.as_deref(), Some("png" | "jpg" | "jpeg" | "webp")) {
+        return Ok(());
+    }
+    Err(format!("{} must end in .png, .jpg, .jpeg or .webp", out.display()))
+}
+
 pub fn free(out: impl AsRef<Path>) -> Result<(), String> {
     let out = out.as_ref();
     let taken = out.canonicalize().is_ok_and(|p| p.is_file() && OURS.lock().is_ok_and(|a| a.contains(&p)));
