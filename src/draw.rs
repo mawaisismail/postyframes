@@ -1630,7 +1630,8 @@ fn plain_at(film: &Film, t: f64, frame: f64) -> Shot {
     if let Some((c, k)) = veil.filter(|v| v.1 > 0.0) {
         out.ops.push(Op::Draw(Shape2::Path(full.to_path(0.1)), Paint::Solid(c), Affine::IDENTITY, k));
     }
-    loose(&mut out.ops, full);
+    let at = loose(&mut out.ops, full);
+    out.moved(&at);
     out.bury();
     out
 }
@@ -1647,6 +1648,14 @@ impl Shot {
             return std::borrow::Cow::Borrowed(&self.ops);
         }
         std::borrow::Cow::Owned(self.ops.iter().enumerate().filter(|(i, _)| !self.over.iter().any(|o| (o.0..o.1).contains(i))).map(|o| o.1.clone()).collect())
+    }
+
+    fn moved(&mut self, at: &[usize]) {
+        let Some(last) = at.last() else { return };
+        let to = |i: usize| at.get(i).copied().unwrap_or(*last);
+        self.facts.iter_mut().for_each(|f| f.ops = (to(f.ops.0), to(f.ops.1), to(f.ops.2)));
+        self.pieces.iter_mut().for_each(|p| (p.0, p.1) = (to(p.0), to(p.1)));
+        self.over.iter_mut().for_each(|p| *p = (to(p.0), to(p.1)));
     }
 
     fn bury(&mut self) {
@@ -2624,6 +2633,25 @@ mod quick {
         };
         assert!(seen.iter().all(|s| s.0 < 0.001 || s.1 < 0.001), "{seen:?}");
         assert!(seen[0].0 > 0.8 && seen[11] == (0.0, 1.0), "{seen:?}");
+    }
+
+    #[test]
+    fn every_thing_knows_its_own_steps_after_a_clip_as_large_as_the_frame() {
+        let film = |high: u32| {
+            let clip = |k: u32| format!(r##"<svg viewBox="0 0 100 100" style="position: absolute; left: 0px; top: 0px; width: 400px; height: 400px"><defs><clipPath id="c{k}"><path d="M0 0 H100 V{high} H0 Z"/></clipPath></defs><g clip-path="url(#c{k})"><g clip-path="url(#c{k})"><circle cx="50" cy="75" r="12" fill="#ee5230"/><circle cx="20" cy="75" r="6" fill="#ee5230"/></g></g></svg>"##);
+            let text = format!(r##"<film width="400" height="400"><scene duration="2s" style="padding: 0px">{}{}<h1 style="position: absolute; left: 20px; top: 20px; font-size: 40px">Read this</h1><svg viewBox="0 0 10 10" style="position: absolute; left: 40px; top: 90px; width: 90px; height: 90px"><circle cx="5" cy="5" r="4" fill="#5b4bff"/><circle cx="5" cy="5" r="2" fill="#ffffff"/></svg></scene></film>"##, clip(1), clip(2));
+            let (film, wrong) = crate::film::read(&text, std::path::Path::new("f.html")).unwrap();
+            assert!(wrong.iter().all(|p| !p.error), "{:?}", wrong.iter().map(|p| &p.text).collect::<Vec<_>>());
+            film
+        };
+        let own = |s: &Shot| {
+            let drawn = |a: usize, b: usize| s.ops[a..b].iter().filter(|o| matches!(o, Op::Draw(..))).map(|o| fingerprint(std::slice::from_ref(o))).collect::<Vec<_>>();
+            let facts: Vec<_> = s.facts.iter().map(|f| (f.node, drawn(f.ops.0, f.ops.1), drawn(f.ops.1, f.ops.2))).collect();
+            (facts, s.pieces.iter().map(|p| (drawn(p.0, p.1), p.2)).collect::<Vec<_>>())
+        };
+        let (wide, short) = (shot(&film(100), 1.0), shot(&film(99), 1.0));
+        assert!(wide.ops.len() < short.ops.len(), "no clip was left out, so this proves nothing: {} and {}", wide.ops.len(), short.ops.len());
+        assert!(own(&wide) == own(&short) && own(&wide).1.iter().any(|p| !p.0.is_empty()));
     }
 
     #[test]

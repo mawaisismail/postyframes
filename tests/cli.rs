@@ -10890,6 +10890,20 @@ fn a_slow_drift_is_told_as_movement() {
 }
 
 #[test]
+fn a_clip_as_large_as_the_frame_changes_nothing_in_the_check() {
+    let d = temp("wideclip");
+    let f = d.join("f.html");
+    let told = |high: u32| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080"><scene duration="4s"><svg viewBox="0 0 100 100" style="position: absolute; left: 0px; top: 0px; width: 1080px; height: 1080px"><defs><clipPath id="all"><path d="M0 0 H100 V{high} H0 Z"/></clipPath></defs><g clip-path="url(#all)"><circle cx="50" cy="75" r="12" fill="#ee5230"/></g></svg><h1 style="position: absolute; left: 200px; top: 400px; font-size: 90px">Read this</h1><svg id="lid" viewBox="0 0 100 20" style="position: absolute; left: 180px; top: 380px; width: 700px; height: 160px"><path d="M0 0 L95 2 L100 20 L3 18 Z" fill="#5b4bff"/></svg></scene></film>"##)).unwrap();
+        let (_, text) = run(&["check", f.to_str().unwrap()]);
+        assert!(!text.contains("panicked"), "{text}");
+        text.lines().filter(|l| l.starts_with("error") || l.starts_with("warning")).map(str::to_string).collect::<Vec<_>>()
+    };
+    let wide = told(100);
+    assert!(wide == told(99) && wide.iter().any(|l| l.contains("covered")), "{wide:?}");
+}
+
+#[test]
 fn a_picture_that_fills_the_frame_is_something_to_look_at() {
     let d = temp("fullpicture");
     let f = d.join("f.html");
