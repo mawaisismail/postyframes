@@ -587,8 +587,14 @@ fn footage(film: &Film, all: &[Tick]) -> String {
                 out += &trimmed(n, c, x, plan, loud, s.start + c.start);
                 continue;
             }
-            let into = |t: f64| x.skip + (t - c.start).max(0.0) * c.speed;
+            let into = |t: f64| x.skip + c.speed.place((t - c.start).max(0.0));
             let mut say = vec![format!("{:.2}–{:.2} s shows {:.2}–{:.2} s of its {:.2} s{}", s.start + from, s.start + x.shown.1, into(from), if c.repeat { into(x.shown.1).min(x.long) } else { into(x.shown.1) }, x.long, if c.repeat { ", then again from the start" } else { "" })];
+            if c.speed.changes() {
+                say.push(format!("speed {}", c.speed.told(s.start + c.start)));
+            }
+            if let Some(end) = c.speed.when(x.long - x.skip).map(|t| c.start + t).filter(|t| c.speed.changes() && !c.repeat && *t < s.dur) {
+                say.push(format!("the file ends at {:.2} s", s.start + end));
+            }
             say.push(match (x.loud, x.volume) {
                 (None, _) => "the file has no sound".into(),
                 (Some(_), _) if !x.sounds() => "its sound is silence".into(),

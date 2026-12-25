@@ -4,6 +4,7 @@ use crate::{
     voice,
     css::{self, Decl, Sheet},
     clip::{self, Clip, Wish},
+    ramp::Ramp,
     vector::{self, Attrs, Drawing, Group, Ink, Pen, Piece},
     style::{self, ANIMATED, Align, Anim, Color, Cut, Ease, Style, Tf, Units, apply, base_layout, seconds, transform},
 };
@@ -1701,7 +1702,7 @@ impl Loader<'_> {
                 let listens = world.listens();
                 self.told(self.count, place, told);
                 crate::clear::wait(tag, crate::world::lend(world, tag, &html, self.dir, self.scene.1, texts), listens);
-                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, spots: None, shot: None, cuts: vec![] })
+                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: Ramp::plain(1.0), repeat: false, spots: None, shot: None, cuts: vec![] })
             }
             Err(m) => {
                 self.fail("world", place, m);
@@ -1814,7 +1815,7 @@ impl Loader<'_> {
         };
         let mut all: Vec<Clip> = vec![];
         for p in &x.plan.pieces {
-            let wish = Wish { skip: p.from, start: 0.0, length: p.long, speed: 1.0, repeat: false, most: (self.w as u32, self.h as u32), fps: self.fps };
+            let wish = Wish { skip: p.from, start: 0.0, length: p.long, speed: Ramp::plain(1.0), repeat: false, most: (self.w as u32, self.h as u32), fps: self.fps };
             match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
                 Ok(c) => all.push(c),
                 Err(m) => {
@@ -1888,12 +1889,12 @@ impl Loader<'_> {
         let talks = e.ancestors().filter_map(ElementRef::wrap).find(|a| a.value().name() == "scene").is_some_and(|s| s.descendants().filter_map(ElementRef::wrap).any(|c| c.value().name() == "captions" && c.value().attr("src") == Some(src)));
         let gone = e.value().attr("until").and_then(|_| style.anims.iter().filter(|a| ["leave", "pf-out"].contains(&a.name.as_str())).map(|a| if a.name == "leave" { a.delay + a.dur } else { a.delay }).reduce(f64::min)).map_or(self.scene.1, |t| t.min(self.scene.1));
         let length = (gone - start).max(0.1);
-        let speed = e.value().attr("speed").map_or(Some(1.0), |v| v.parse().ok()).filter(|v: &f64| (0.1..=8.0).contains(v));
-        if speed.is_none() {
-            self.fail("attribute", place, "speed must be a number from 0.1 to 8");
-        }
+        let speed = e.value().attr("speed").map_or(Ok(Ramp::plain(1.0)), Ramp::read).unwrap_or_else(|m| {
+            self.fail("attribute", place, m);
+            Ramp::plain(1.0)
+        });
         let repeat = moving || e.value().attr("loop").is_some();
-        let wish = Wish { skip, start, length, speed: speed.unwrap_or(1.0), repeat, most: (self.w as u32, self.h as u32), fps: self.fps };
+        let wish = Wish { skip, start, length, speed, repeat, most: (self.w as u32, self.h as u32), fps: self.fps };
         let file = match inside(self.dir, src) {
             Ok(p) => {
                 took(src.to_string());
@@ -1924,7 +1925,7 @@ impl Loader<'_> {
                     }
                 };
                 let loud = volume.filter(|v| *v > 0.0);
-                if loud.is_some() && wish.speed != 1.0 {
+                if loud.is_some() && !wish.speed.even() {
                     self.fail("video", place, "a video with a changed speed can't keep its sound. Take out speed, or say volume=\"0\"");
                 } else if let Some(v) = loud {
                     let has = |n: &str| style.anims.iter().any(|a| a.name == n);
@@ -1935,7 +1936,7 @@ impl Loader<'_> {
                     (s.name, s.shown, s.volume) = (src.to_string(), (at.max(0.0), gone), volume);
                 }
                 if late && !cured {
-                    let text = format!("{place} appears at {at:.2} s, but \"{src}\" already runs from the start of the scene: the first picture seen is {:.2} s into the file, not {skip:.2} s. To begin at {skip:.2} s add start=\"{}s\". If it is meant, start=\"0s\" says so", skip + at * wish.speed, begin);
+                    let text = format!("{place} appears at {at:.2} s, but \"{src}\" already runs from the start of the scene: the first picture seen is {:.2} s into the file, not {skip:.2} s. To begin at {skip:.2} s add start=\"{}s\". If it is meant, start=\"0s\" says so", skip + wish.speed.place(at), begin);
                     self.problems.push(Problem { error: false, code: "late-start", text, place: place.to_string(), time: Some((self.scene.0 + at, self.scene.0 + at)) });
                 }
                 Some(c)
@@ -4471,8 +4472,11 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
                 }
             } else if let Some(long) = v.value().attr("src").filter(|_| v.value().attr("loop").is_none()).and_then(|s| inside(l.dir, s).ok()).filter(|_| e.value().attr("duration") == Some("video")).and_then(|p| sound::seconds(&p)) {
                 let time = |k: &str| attr_seconds(v, k).ok().flatten().unwrap_or(0.0);
-                let speed = v.value().attr("speed").and_then(|s| s.parse::<f64>().ok()).filter(|s| *s > 0.0).unwrap_or(1.0);
-                shown = shown.max(time("start") + (((long - time("skip")) / speed) * l.fps as f64).floor() / l.fps as f64);
+                let speed = v.value().attr("speed").and_then(|s| Ramp::read(s).ok()).unwrap_or(Ramp::plain(1.0));
+                match speed.when(long - time("skip")) {
+                    Some(t) => shown = shown.max(time("start") + (t * l.fps as f64).floor() / l.fps as f64),
+                    None => l.fail("attribute", &bare(v), "the clip stands still before its end, so duration=\"video\" has no end. Write the seconds of the scene, like duration=\"4s\""),
+                }
             }
         }
         l.said.sort_by(|a, b| a.1.total_cmp(&b.1));
