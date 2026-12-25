@@ -15947,3 +15947,199 @@ fn a_color_inside_waits_for_the_box_that_arrives_in_a_story() {
     assert_eq!(seen(body, "at 2s: add #late", "2.9"), red);
     assert_eq!(seen(body, "at 1s: add #box; at 1.2s: add #late", "1.9"), blue);
 }
+
+#[test]
+fn check_names_a_3d_thing_that_is_suddenly_there_and_no_other_entrance() {
+    let d = temp("sudden");
+    let said = |inner: &str| {
+        let f = d.join("film.html");
+        std::fs::write(&f, format!(r##"<film width="320" height="180" fps="30"><scene id="s" duration="4s" style="padding:0px"><world ground="#777777" style="position:absolute; inset:0px"><mesh shape="plane" size="30 1 30" color="#88918a"/><mesh id="post" shape="box" size="0.4 2 0.4" pos="-1.5 1 0" color="#3f6f8f"/>{inner}</world></scene></film>"##)).unwrap();
+        let out = run(&["check", f.to_str().unwrap()]).1;
+        assert!(!out.lines().any(|l| l.starts_with("error")), "{out}");
+        out
+    };
+    let shot = r##"<shot on="post crate"/>"##;
+    let bad = said(&format!(r##"<thing name="cardboard-box" id="crate" pos="0.5 0 0" from="2s"/>{shot}"##));
+    let lines: Vec<&str> = bad.lines().filter(|l| l.contains("sudden-3d")).collect();
+    assert!(lines.len() == 1 && lines[0].contains("#crate is suddenly there at 2 s"), "{bad}");
+    assert!(lines[0].contains("let it grow") && !lines[0].contains("falls from"), "what only appears may grow or cut: {bad}");
+    let fall = |high: &str| said(&format!(r##"<mesh id="crate" shape="box" size="0.4 0.4 0.4" pos="-0.6 {{0.2 + {high}*(1 - ramp(t, 2, 2.6)^2) + 0.1*max(0, sin(pi*line(t, 2.6, 2.9)))}} 0" from="2s"/><shot on="post"/>"##));
+    let low = fall("1.2");
+    let line = low.lines().find(|l| l.contains("sudden-3d")).unwrap_or_else(|| panic!("{low}"));
+    assert!(line.contains("falls from only 1.2 above its place") && !line.contains("let it grow"), "{line}");
+    let high = line.split("Start it ").nth(1).unwrap().split(' ').next().unwrap();
+    assert!(high.parse::<f64>().unwrap() > 1.2 && !fall(high).contains("sudden-3d"), "{high} starts outside the picture: {line}");
+    let through = said(r##"<mesh id="wall" shape="box" size="3 3 0.2" pos="0 1.5 1"/><mesh id="crate" shape="box" size="0.6 0.6 0.6" pos="0 0.3 {0.4 + 2*ramp(t, 2.05, 2.5)}" from="2s"/><shot on="wall" fill="0.7"/>"##);
+    assert!(through.contains("#crate is suddenly there") && through.contains("closed surface of #wall"), "{through}");
+    let van = |door: &str, more: &str| said(&format!(r##"<thing name="van" id="van" pos="0 0 0"{door}/>{more}<mesh id="crate" shape="box" size="0.4 0.4 0.4" pos="0 1.2 {{0.4 + 3*ramp(t, 2.05, 2.6)}}" from="2s"/><shot on="van" fill="0.7"/>"##));
+    for door in [r#" door="1""#, r#" door="{ramp(t, 1, 1.8)}""#] {
+        let open = van(door, "");
+        assert!(!open.contains("sudden-3d"), "{door}: {open}");
+        let shut_off = van(door, r##"<mesh id="wall" shape="box" size="5 3 0.2" pos="0 1.5 1.8"/>"##);
+        assert!(shut_off.contains("closed surface of #wall"), "{door}: {shut_off}");
+    }
+    for door in ["", r#" door="0""#, r#" door="{ramp(t, 3, 3.8)}""#] {
+        let shut = van(door, "");
+        assert!(shut.contains("#crate is suddenly there") && shut.contains("closed surface of #van"), "{door}: {shut}");
+    }
+    let old = said(r##"<shot on="post"/>"##).replace("\n", " ");
+    assert!(!old.contains("ground does nothing"), "{old}");
+    for (what, inner) in [
+        ("grows", format!(r##"<mesh id="crate" shape="box" size="0.8 0.8 0.8" pos="0.5 0.4 0" from="2s" scale="{{0.01 + 0.99*ramp(t, 2, 2.4)}}"/>{shot}"##)),
+        ("fades in", format!(r##"<mesh id="crate" shape="box" size="0.8 0.8 0.8" pos="0.5 0.4 0" opacity="{{ramp(t, 2, 2.6)}}"/>{shot}"##)),
+        ("a cut", r##"<mesh id="crate" shape="box" size="0.8 0.8 0.8" pos="0.5 0.4 0" from="2s"/><shot on="post"/><shot at="2s" time="0" on="crate" angle="40"/>"##.to_string()),
+        ("behind a wall", format!(r##"<mesh shape="box" size="9 4 0.2" pos="0 2 1"/><mesh id="crate" shape="box" size="0.8 0.8 0.8" pos="0.5 0.4 0" from="2s"/>{shot}"##)),
+        ("a swap", format!(r##"<mesh id="old" shape="box" size="0.8 0.8 0.8" pos="0.5 0.4 0" to="2s"/><mesh id="crate" shape="sphere" size="0.8" pos="0.5 0.4 0" from="2s"/>{shot}"##)),
+        ("out from behind a post", r##"<mesh id="wall" shape="box" size="1.6 3 0.2" pos="0 1.5 1"/><mesh id="crate" shape="box" size="0.6 0.6 0.6" pos="{4*ramp(t, 2, 2.6)} 0.3 0" from="2s"/><shot on="wall" fill="0.6"/>"##.to_string()),
+        ("from the start", format!(r##"<mesh id="crate" shape="box" size="0.8 0.8 0.8" pos="0.5 0.4 0"/>{shot}"##)),
+    ] {
+        let out = said(&inner);
+        assert!(!out.contains("sudden-3d"), "{what}: {out}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_draft_stands_a_thing_on_the_table_the_brief_names() {
+    let d = temp("on-table");
+    let write = |seen: &str| {
+        let (b, f) = (d.join("b.md"), d.join("f.html"));
+        std::fs::write(&b, format!("# Lumen\n- **Shape:** Wide (1920x1080). **Length:** 8 seconds.\n- **On-screen words, in order:** \"Look here\" / \"Lumen\"\n- **Colours:** Red (#D8432F), cream (#F7F1E3), ink (#1F2530)\n- **What is seen and moves:** A real 3D scene. {seen}\n")).unwrap();
+        let _ = std::fs::remove_file(&f);
+        let (code, said) = run(&["start", b.to_str().unwrap(), "-o", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        std::fs::read_to_string(&f).unwrap()
+    };
+    let three = |film: &str, id: &str, key: &str| -> Option<Vec<f64>> {
+        film.lines().find(|l| l.contains(&format!(" id=\"{id}\"")))?.split(&format!(" {key}=\"")).nth(1)?.split('"').next()?.split(' ').map(|v| v.parse().ok()).collect()
+    };
+    let film = write("An armchair stands in a living room and a cup stands beside it on a table.");
+    let (cup, table) = (three(&film, "cup", "pos").unwrap(), three(&film, "table", "pos").unwrap());
+    let top = 1.2 * three(&film, "table", "scale").map_or(1.0, |k| k[0]);
+    assert!((cup[1] - top).abs() < 0.02 && (cup[0] - table[0]).abs() < 0.3 && table[0].abs() < 3.0, "the cup on the table, the table beside the armchair: {film}");
+    assert!(film.lines().filter(|l| l.contains("<shot") && l.contains("table")).all(|l| l.contains("cup")), "{film}");
+    assert!(film.lines().find(|l| l.contains("<shot")).is_some_and(|l| l.contains("armchair") && l.contains("table")), "the first shot holds what stands beside: {film}");
+    let film = write("A table with a candle stands on a rooftop terrace at night. The camera circles it and holds for the close.");
+    let (candle, small) = (three(&film, "candle", "pos").unwrap(), three(&film, "candle", "scale").unwrap());
+    let top = 1.2 * three(&film, "table", "scale").map_or(1.0, |k| k[0]);
+    assert!((candle[1] - top).abs() < 0.02 && candle[0].abs() < 0.1 && small[0] < 0.9, "the candle on the table, smaller than it: {film}");
+    let table = film.lines().find(|l| l.contains(" id=\"table\"")).unwrap();
+    assert!(!table.contains("turn=") && !table.contains("put_down"), "what carries something stands still: {table}");
+    std::fs::write(d.join("tall.md"), "# Lumen\n- **Shape:** Tall (1080x1920). **Length:** 8 seconds.\n- **On-screen words, in order:** \"Look here\" / \"Lumen\"\n- **Colours:** Red (#D8432F), cream (#F7F1E3), ink (#1F2530)\n- **What is seen and moves:** A real 3D scene. A table with a candle stands on a rooftop terrace at night. The camera circles it and holds for the close.\n").unwrap();
+    let (code, said) = run(&["start", d.join("tall.md").to_str().unwrap(), "-o", d.join("tall.html").to_str().unwrap()]);
+    assert_eq!(code, 0, "{said}");
+    let film = std::fs::read_to_string(d.join("tall.html")).unwrap();
+    let on: Vec<&str> = film.lines().filter(|l| l.contains("<shot")).map(|l| l.split(" on=\"").nth(1).unwrap().split('"').next().unwrap()).collect();
+    assert!(on[0] == "candle" && on[1].contains("table"), "the film opens on the candle and widens: {film}");
+    let ink = film.split("\">Look here").next().unwrap().rsplit('#').next().unwrap();
+    assert!(ink.len() == 6 && (0..3).all(|k| u8::from_str_radix(&ink[k * 2..k * 2 + 2], 16).unwrap() > 200), "light words on a deck in the dark: {film}");
+    let out = run(&["check", d.join("tall.html").to_str().unwrap()]).1;
+    assert!(out.contains("0 errors") && !out.contains("cut-3d"), "{out}\n{film}");
+    let film = write("An armchair stands in a living room. A ball rolls under the table.");
+    assert!(three(&film, "ball", "pos").is_none_or(|p| p[1] < 0.5), "{film}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn facts_name_a_thing_that_stands_over_an_edge() {
+    let d = temp("over-edge");
+    let f = d.join("a.html");
+    let tell = |x: &str| {
+        std::fs::write(&f, format!(r##"<film width="960" height="540" fps="30"><scene duration="2s" style="padding: 0px"><world light="soft" camera="0 2 7" look="0 0.8 0" style="position: absolute; inset: 0px"><mesh shape="plane" size="60 1 60" color="#d8d2c8"/><mesh id="block" shape="box" size="2 1 2" pos="0 0.5 0" color="#8a5a36"/><mesh id="crate" shape="box" size="1 1 1" pos="{x} 1.5 0" color="#aa3322"/></world></scene></film>"##)).unwrap();
+        let (code, said) = run(&["facts", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        said
+    };
+    let title = "Stands over an edge:";
+    let said = tell("1.1");
+    let line = said.split(title).nth(1).and_then(|v| v.lines().nth(1)).unwrap_or_else(|| panic!("{said}"));
+    let part: f64 = line.split("#crate: ").nth(1).and_then(|v| v.split('%').next()).and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("{line}"));
+    assert!(line.starts_with("0.0–2.0 s") && (part - 40.0).abs() < 4.0 && line.contains("% of its foot is on #block"), "{line}");
+    for x in ["0", "0.45", "0.6", "3"] {
+        assert!(!tell(x).contains(title), "{x}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_tall_draft_keeps_two_small_things_large_and_whole() {
+    let d = temp("tall-pair");
+    let write = |size: &str, seen: &str| {
+        let (b, f) = (d.join("b.md"), d.join("f.html"));
+        std::fs::write(&b, format!("# Two\n\n- **Size:** {size}, 8 seconds\n- **Colours:** cream #f6ead8, navy #17324d, red #c13724\n- **On-screen words, in order:** \"Look at this\" \"Two for one\"\n- **What is seen and moves:** A 3D film in a real 3D world. {seen}\n- **Close:** \"Two\"\n")).unwrap();
+        let _ = std::fs::remove_file(&f);
+        let (code, said) = run(&["start", b.to_str().unwrap(), "-o", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        std::fs::read_to_string(&f).unwrap()
+    };
+    let pos = |film: &str, id: &str| -> Vec<f64> {
+        let line = film.lines().find(|l| l.contains(&format!(" id=\"{id}\""))).unwrap_or_else(|| panic!("no {id}: {film}"));
+        line.split(" pos=\"").nth(1).unwrap().split('"').next().unwrap().split(' ').map(|v| v.parse().unwrap()).collect()
+    };
+    let shots = |film: &str| -> Vec<String> { film.lines().filter(|l| l.contains("<shot")).map(|l| l.split(" on=\"").nth(1).unwrap().split('"').next().unwrap().to_string()).collect() };
+    let film = write("1080x1920", "Two cups drop onto a table. Steam rises.");
+    let at = pos(&film, "cup2");
+    assert!(at[2] < -0.5 && at[0] >= -at[2] - 0.02, "the second cup stands behind and is not hidden: {film}");
+    assert_eq!(shots(&film)[0].split(' ').count(), 1, "the first shot is on one cup: {film}");
+    let film = write("1080x1920", "A gift stands on a table. Then a second gift drops beside it.");
+    assert_eq!(shots(&film)[0], "gift", "the film opens on the first gift alone: {film}");
+    let paint = |id: &str| film.lines().find(|l| l.contains(&format!(" id=\"{id}\""))).unwrap().split(" colors=\"").nth(1).unwrap().split(' ').next().unwrap().to_string();
+    assert_ne!(paint("gift"), paint("gift2"), "the second gift takes another colour of the film: {film}");
+    let sides: Vec<f64> = film.lines().filter(|l| l.trim_start().starts_with("<shot")).skip(1).map(|l| l.split(" angle=\"").nth(1).unwrap().split('"').next().unwrap().parse().unwrap()).collect();
+    assert!(sides.len() == 2 && sides.iter().all(|a| *a < 0.0), "the camera stays on the side where the two look large: {film}");
+    let lands = |film: &str, id: &str| -> f64 { film.lines().find(|l| l.contains(&format!(" id=\"{id}\""))).unwrap().split(" lands=\"").nth(1).unwrap().split('s').next().unwrap().parse().unwrap() };
+    let when = |film: &str, k: usize| -> f64 { film.lines().filter(|l| l.contains("<shot")).nth(k).unwrap().split(" at=\"").nth(1).unwrap().split('s').next().unwrap().parse().unwrap() };
+    assert!(lands(&film, "gift2") >= 1.5 && shots(&film)[1] == "gift gift2" && when(&film, 1) < lands(&film, "gift2"), "the camera widens just before the second one lands: {film}");
+    let film = write("1080x1920", "A pizza box opens. A slice lifts out. Then a second pizza drops beside it.");
+    let at = pos(&film, "pizza2");
+    assert!(at[2] > at[0] && at[0] > 0.0, "the second pizza lies in front, the lid opens to the back: {film}");
+    assert!(film.lines().find(|l| l.contains(" id=\"pizza2\"")).unwrap().contains(" push=\"-"), "it comes in from the side with its top to the camera: {film}");
+    assert!(shots(&film).iter().all(|s| s.contains("pizzabox")), "every shot holds the whole box: {film}");
+    let film = write("1920x1080", "Box after box lands on the floor. A lamp switches on.");
+    let lamp = pos(&film, "lamp");
+    let boxes: Vec<Vec<f64>> = film.lines().filter(|l| l.contains("name=\"cardboard-box\"")).map(|l| l.split(" pos=\"").nth(1).unwrap().split('"').next().unwrap().split(' ').map(|v| v.parse().unwrap()).collect()).collect();
+    assert!(boxes.len() > 1 && boxes.iter().all(|b| lamp[2] <= b[2] + 0.4 || (lamp[0] - b[0]).abs() > 0.9), "the lamp stands in front of no box: {film}");
+    assert!(lamp[2] < -0.5 && shots(&film).iter().all(|s| !s.contains("lamp")), "the lamp stands behind and the camera frames the boxes: {film}");
+    let (first, second) = (pos(&film, "box"), pos(&film, "box2"));
+    let large: f64 = film.lines().find(|l| l.contains(" id=\"lamp\"")).unwrap().split(" scale=\"").nth(1).unwrap().split('"').next().unwrap().parse().unwrap();
+    assert!(lamp[0] > first[0] + 0.5 && lamp[0] < second[0] - 0.5 && large > 1.0, "the lamp looks over the gap between two boxes, so that it is seen: {film}");
+    assert!(shots(&film)[0] == "box" && shots(&film)[1].contains("box2") && when(&film, 1) < lands(&film, "box2"), "the film opens on the first box: {film}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn facts_know_a_box_that_is_the_floor() {
+    let d = temp("box-floor");
+    let f = d.join("a.html");
+    let tell = |floor: &str| {
+        std::fs::write(&f, format!(r##"<film width="960" height="540" fps="30"><scene duration="2s" style="padding: 0px"><world light="soft" camera="0 2 7" look="0 0.8 0" style="position: absolute; inset: 0px">{floor}<mesh id="block" shape="box" size="1 1 1" pos="0 0.5 0" color="#8a5a36"/><mesh id="ball" shape="sphere" size="0.6" pos="0.5 0.7 0" color="#aa3322"/><mesh id="crate" shape="box" size="0.5 0.5 0.5" pos="-1.6 1.45 0" color="#3355aa"/></world></scene></film>"##)).unwrap();
+        let (code, said) = run(&["facts", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        said
+    };
+    for floor in [r##"<mesh shape="plane" size="14 1 8" color="#6b4128"/>"##, r##"<mesh shape="box" size="14 0.2 8" pos="0 -0.1 0" color="#6b4128"/>"##, r##"<mesh id="floor" shape="box" size="14 0.2 8" pos="0 -0.1 0" color="#6b4128"/>"##] {
+        let said = tell(floor);
+        let after = |title: &str| said.split(title).nth(1).and_then(|v| v.lines().nth(1)).unwrap_or_else(|| panic!("{floor}: {title} {said}")).to_string();
+        let line = after("Stands still and touches nothing:");
+        assert!(line.contains("#crate: 1.20 above"), "{line}");
+        assert!(after("One inside the other:").contains("#ball and #block"), "{said}");
+    }
+    let said = tell("");
+    assert!(!said.contains("touches nothing"), "a scene without a floor may float: {said}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn what_carries_the_thing_of_the_shot_may_be_cut_by_the_picture() {
+    let d = temp("carrier-cut");
+    let f = d.join("a.html");
+    let said = |on: &str, y: &str| {
+        std::fs::write(&f, format!(r##"<film width="540" height="960" fps="30"><scene duration="4s" style="padding: 0px"><world light="soft" style="position: absolute; inset: 0px"><mesh shape="plane" size="60 1 60" color="#d8d2c8"/><mesh id="slab" shape="box" size="4 1 2" pos="0 0.5 0" color="#8a5a36"/><mesh id="cube" shape="box" size="1 1 1" pos="0 {y} 0" color="#aa3322"/><shot on="{on}" angle="0" height="10" fill="0.4"/></world></scene></film>"##)).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    let good = said("cube", "1.5");
+    assert!(!good.contains("cut-3d"), "{good}");
+    let bad = said("cube", "2.5");
+    assert!(bad.contains("cut-3d") && bad.contains("#slab"), "{bad}");
+    std::fs::remove_dir_all(d).unwrap();
+}

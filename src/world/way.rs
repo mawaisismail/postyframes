@@ -62,6 +62,12 @@ impl Frame {
     }
 }
 
+fn by_thing(all: &[Wall]) -> std::collections::BTreeMap<usize, Vec<&Wall>> {
+    let mut out: std::collections::BTreeMap<usize, Vec<&Wall>> = Default::default();
+    all.iter().for_each(|w| out.entry(w.0).or_default().push(w));
+    out
+}
+
 pub(super) fn reach(p: &[V3]) -> (V3, V3) {
     p.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))))
 }
@@ -405,4 +411,113 @@ impl World {
 
 pub(super) fn follows(s: &Shot) -> bool {
     s.path == Some(Course::Follow) || s.fly.is_some()
+}
+
+impl World {
+    pub fn sudden(&self, at: &[Vec<[f32; 4]>], eyes: &[[f32; 7]], fps: f64, (w, h): (f32, f32)) -> Vec<(String, f64, Option<String>)> {
+        let later = (fps * 0.25).ceil() as usize;
+        let last = at.len().min(eyes.len());
+        let shown = |b: [f32; 4]| (b[2].min(w) - b[0].max(0.0)).max(0.0) * (b[3].min(h) - b[1].max(0.0)).max(0.0);
+        let whole = |b: [f32; 4]| (b[2] - b[0]).max(0.0) * (b[3] - b[1]).max(0.0);
+        let step = |k: usize| (0..6).map(|i| (eyes[k][i] - eyes[k - 1][i]).powi(2)).sum::<f32>().sqrt();
+        let cut = |k: usize| {
+            let near = [k.checked_sub(1).filter(|k| *k > 0), Some(k + 1).filter(|k| *k < last)].into_iter().flatten().map(step).fold(0.0, f32::max);
+            step(k) > 0.05 && step(k) > 5.0 * near
+        };
+        let changes = self.things.iter().any(|t| t.show.is_some() || !matches!(t.fade, Num::Still(_))) || self.groups.iter().any(|g| g.show.is_some() || !matches!(g.fade, Num::Still(_)));
+        if !changes || last < 3 || eyes.iter().all(|e| e.iter().all(|v| *v == 0.0)) {
+            return vec![];
+        }
+        let fades: Vec<Vec<f32>> = (0..last).map(|k| self.fades(k as f64 / fps)).collect();
+        let props: Vec<usize> = (0..self.props.len()).filter(|i| {
+            let p = &self.props[*i];
+            let part = self.props.iter().any(|o| o.named && o.name != p.name && p.name.strip_prefix(o.name.as_str()).is_some_and(|r| r.starts_with('-')) && p.who.iter().all(|k| o.who.contains(k)));
+            p.named && !part && !p.who.is_empty() && !p.who.iter().any(|k| self.bound(*k) || self.things[*k].ground || self.things[*k].soft || self.things[*k].emit.is_some() || self.things[*k].flame.is_some())
+        }).collect();
+        let light = |i: usize, k: usize| self.props[i].who.iter().map(|t| fades[k][*t]).fold(0.0, f32::max);
+        let mut out = vec![];
+        for i in &props {
+            let comes: Vec<usize> = (2..last).filter(|k| light(*i, k - 1) < 0.05 && light(*i, *k) > 0.7).collect();
+            if comes.len() > 3 {
+                continue;
+            }
+            for k in comes {
+                let (now, then) = (at[k][*i], at[(k + later).min(last - 1)][*i]);
+                if cut(k) || shown(now) < 0.004 * w * h || whole(now) < 0.5 * whole(then) || shown(now) < 0.5 * whole(now) {
+                    continue;
+                }
+                let swapped = props.iter().any(|o| o != i && light(*o, k - 1) > 0.7 && light(*o, k) < 0.05 && {
+                    let b = at[k - 1][*o];
+                    let both = [now[0].max(b[0]), now[1].max(b[1]), now[2].min(b[2]), now[3].min(b[3])];
+                    whole(both) > 0.3 * whole(now).min(whole(b))
+                });
+                let within = props.iter().any(|o| self.props[*o].who.len() > self.props[*i].who.len() && light(*o, k - 1) < 0.05 && self.props[*i].who.iter().all(|t| self.props[*o].who.contains(t)));
+                if swapped || within {
+                    continue;
+                }
+                let (name, who, t) = (self.props[*i].name.clone(), &self.props[*i].who, k as f64 / fps);
+                if !self.covered(who, t) {
+                    out.push((name, t, None));
+                } else if let Some((t, wall)) = self.pushed(who, t, fps) {
+                    out.push((name, t, Some(wall)));
+                }
+            }
+        }
+        out
+    }
+
+    fn pushed(&self, who: &[usize], from: f64, fps: f64) -> Option<(f64, String)> {
+        let steps = (fps * 0.6).ceil() as usize;
+        let spots = |t: f64| -> Vec<V3> {
+            let own = self.triangles(who, t);
+            own.iter().step_by((own.len() / 40).max(1)).map(|w| mul(add(add(w.1[0], w.1[1]), w.1[2]), 1.0 / 3.0)).collect()
+        };
+        let rest: Vec<usize> = (0..self.things.len()).filter(|k| !who.contains(k) && !self.things[*k].ground && self.things[*k].glass.is_none()).collect();
+        let mut was = spots(from);
+        let mut gone = vec![false; was.len()];
+        let mut last = None;
+        for j in 1..=steps {
+            let (a, b) = (from + (j - 1) as f64 / fps, from + j as f64 / fps);
+            let is = spots(b);
+            if is.len() != was.len() {
+                return None;
+            }
+            let (lo, hi) = reach(&was.iter().chain(&is).copied().collect::<Vec<_>>());
+            let fades = self.fades(b);
+            let near = |w: &(&Wall, &Wall)| { let (l, h) = reach(&w.0.1); fades[w.0.0] > 0.5 && !self.opened(w.0.0, b) && (0..3).all(|i| l[i] <= hi[i] + 0.1 && h[i] >= lo[i] - 0.1) };
+            let (old, new) = (self.triangles(&rest, a), self.triangles(&rest, b));
+            let (old, new) = (by_thing(&old), by_thing(&new));
+            let walls: Vec<(&Wall, &Wall)> = old.iter().filter_map(|(k, o)| new.get(k).filter(|n| n.len() == o.len()).map(|n| (o, n))).flat_map(|(o, n)| o.iter().copied().zip(n.iter().copied())).filter(near).collect();
+            for (k, (p, q)) in was.iter().zip(&is).enumerate() {
+                if let Some(w) = walls.iter().find(|w| crossed(*p, &w.0.1, *q, &w.1.1)) {
+                    gone[k] = true;
+                    last = Some(w.0.0);
+                }
+            }
+            if let Some(wall) = last.filter(|_| gone.iter().filter(|g| **g).count() * 10 > gone.len() * 3 && !self.covered(who, b)) {
+                return Some((b, self.whose(wall)));
+            }
+            was = is;
+        }
+        None
+    }
+
+    fn opened(&self, k: usize, t: f64) -> bool {
+        self.things[k].inside.iter().flat_map(|g| &self.groups[*g].joints).any(|(joint, v)| crate::things::OPENS.contains(&joint.as_str()) && v.at(t) > 0.33)
+    }
+
+    fn covered(&self, who: &[usize], t: f64) -> bool {
+        let own = self.triangles(who, t);
+        let points: Vec<V3> = own.iter().step_by((own.len() / 40).max(1)).map(|w| mul(add(add(w.1[0], w.1[1]), w.1[2]), 1.0 / 3.0)).collect();
+        if points.is_empty() {
+            return true;
+        }
+        let eye = self.view(t, 100, 100).eye;
+        let fades = self.fades(t);
+        let rest: Vec<usize> = (0..self.things.len()).filter(|k| !who.contains(k) && fades[*k] > 0.5 && self.things[*k].glass.is_none()).collect();
+        let (lo, hi) = reach(&points.iter().copied().chain([eye]).collect::<Vec<_>>());
+        let walls: Vec<Wall> = self.triangles(&rest, t).into_iter().filter(|w| { let (l, h) = reach(&w.1); (0..3).all(|i| l[i] <= hi[i] && h[i] >= lo[i]) }).collect();
+        let hidden = points.iter().filter(|p| walls.iter().any(|w| crossed(eye, &w.1, **p, &w.1))).count();
+        hidden * 5 > points.len() * 4
+    }
 }

@@ -69,6 +69,10 @@ impl Stage<'_> {
         self.cast.iter().position(|a| a.joints.iter().any(|j| LAMPS.contains(&j.0.as_str()) && j.1.contains("light_on"))).or_else(|| self.lets.iter().any(|l| l.0 == "light_on").then(|| self.cast.iter().position(|a| a.kind == "shop"))?)
     }
 
+    pub(super) fn flame(&self) -> bool {
+        matches!(self.cast[self.hero].kind.as_str(), "candle" | "lantern")
+    }
+
     fn shown(&self, low: &str, lamp: usize) -> Vec<usize> {
         let mut v: Vec<(usize, usize)> = (0..self.cast.len()).filter(|i| *i != lamp && self.cast[*i].raw.is_none() && !matches!(self.cast[*i].kind.as_str(), "table" | "bus" | "car")).map(|i| (low.find(self.cast[i].id.trim_end_matches(|c: char| c.is_ascii_digit())).unwrap_or(usize::MAX), i)).collect();
         v.sort();

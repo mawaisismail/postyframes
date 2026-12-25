@@ -456,6 +456,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     let mut blank: Option<f64> = None;
     let mut ears = crate::clear::ears(film);
     let mut bars: BTreeMap<usize, (usize, f64, f64, bool)> = BTreeMap::new();
+    let mut borne: BTreeMap<Id, Vec<(usize, f64, f64)>> = BTreeMap::new();
     let mut cut3d: BTreeMap<(Id, usize), (usize, f64, f64, f64, Rect)> = BTreeMap::new();
     let mut arriving: HashMap<Id, (Rect, usize, f64)> = HashMap::new();
     let mut settled: HashMap<Id, bool> = HashMap::new();
@@ -717,6 +718,11 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                     }
                     let share = crate::tell::share(*full, *seen, w, h);
                     if share > 0.2 && share < 0.9 && area(*full) < w * h * 1.5 {
+                        let now = m.t - film.scenes[f.scene].start;
+                        let list = borne.entry((f.scene, f.node)).or_insert_with(|| s.world.get().as_ref().as_ref().map_or(vec![], |x| x.upholds()));
+                        if list.iter().any(|x| x.0 == *i && now >= x.1 && now < x.2) {
+                            continue;
+                        }
                         let e = cut3d.entry(((f.scene, f.node), *i)).or_insert((0, m.t, m.t, 1.0, *full));
                         e.0 += 1;
                         e.2 = m.t;

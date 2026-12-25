@@ -1642,6 +1642,7 @@ fn decide(p: &Problem) -> &'static str {
         "words-over-3d" | "bar-over-3d" => "which gives way, the words or the camera: give the words a calm part of the frame, or show them before or after this moment",
         "cut-3d" | "cut-start" | "cut-close" => "is the cut meant? If so leave it. If not, stand further back, or show less at once",
         "hangs-3d" => "does it stand or float: set it down, or let it move a little",
+        "sudden-3d" => "how the thing gets there: carried, dropped, rolled in, grown, or shown by a cut",
         "let-twice" => "are these two moves or one: two names, or one line that holds both",
         "small-3d" => "what the shot is about: go near that one thing, or give it a shot of its own",
         "still-camera" | "still-start" => "what should live here: the camera, or one thing in the scene",
