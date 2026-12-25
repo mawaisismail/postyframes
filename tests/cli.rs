@@ -1646,6 +1646,38 @@ fn words_land_with_the_voice_and_leave_on_time() {
 }
 
 #[test]
+fn a_shot_and_a_mood_start_on_spoken_words() {
+    let d = temp("spoken-shot");
+    let f = d.join("f.html");
+    for x in ["voice.wav", "voice.json"] {
+        std::fs::copy(format!("tests/films/sound/{x}"), d.join(x)).unwrap();
+    }
+    let write = |voice: &str, at: &str| std::fs::write(&f, format!(r##"<film width="160" height="160" fps="10"><scene duration="4s" style="padding: 0px">{voice}<world light="day" style="position: absolute; inset: 0px"><mesh id="a" shape="box" pos="0 0.5 0" color="#ff5a4a"/><mesh id="b" shape="sphere" pos="6 0.5 0" color="#2040ff"/><shot on="a" time="0" still/><shot on="b" {at} time="0" still/><mood {at} over="0.2s" light="night"/></world></scene></film>"##)).unwrap();
+    let voice = |start: &str| format!(r#"<voice src="voice.wav" words="voice.json" start="{start}"/>"#);
+    let see = |at: &str| {
+        let o = d.join("o.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "-o", o.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&o).unwrap().to_rgb8()
+    };
+    let blue = |i: &image::RgbImage| { let p = i.get_pixel(80, 80).0; p[2] > p[0] };
+    write(&voice("0.5s"), "at=\"1.4s\"");
+    let seconds = [see("1.3"), see("1.5"), see("2.5")];
+    write(&voice("0.5s"), "at=\"Skip the\"");
+    let words = [see("1.3"), see("1.5"), see("2.5")];
+    assert!(!blue(&words[0]) && blue(&words[1]) && words == seconds);
+    write(&voice("1.5s"), "at=\"skip the\"");
+    assert!(!blue(&see("2.3")) && blue(&see("2.5")));
+    write(&voice("0.5s"), "at=\"never said\"");
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code != 0 && text.contains("<shot>") && text.contains("at=\"never said\": the voice in this scene never says that"), "{text}");
+    write("", "at=\"skip the\"");
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code != 0 && text.contains("at=\"skip the\" needs a <voice> in this scene, or a time like"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn the_new_parts_fit_every_shape() {
     let d = temp("parts2");
     let f = d.join("f.html");
