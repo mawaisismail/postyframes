@@ -123,6 +123,7 @@ pub enum Align {
 pub enum Cut {
     Inset([Len; 4], Len),
     Circle(Len, Len, Len),
+    Ellipse(Len, Len, Len, Len),
     Shape(Arc<[(Len, Len)]>),
 }
 
@@ -962,6 +963,15 @@ pub fn cut(v: &str, u: &Units) -> Result<Option<Cut>, String> {
         let at = position(&split_top(at, ' '), u)?;
         return Ok(Some(Cut::Circle(u.len(r)?, at.0, at.1)));
     }
+    if let Some(a) = args(v, "ellipse") {
+        let (sizes, at) = a.split_once("at ").unwrap_or((a, "center"));
+        let sizes = split_top(sizes, ' ');
+        if sizes.len() != 2 || sizes.iter().any(|s| s.starts_with('-') || s.ends_with("-side")) {
+            return Err(format!("\"{v}\" needs two sizes, half the width and half the height of the oval: ellipse(50% 40% at 50% 50%)"));
+        }
+        let at = position(&split_top(at, ' '), u)?;
+        return Ok(Some(Cut::Ellipse(u.len(&sizes[0])?, u.len(&sizes[1])?, at.0, at.1)));
+    }
     if let Some(a) = args(v, "polygon") {
         let mut p = split_top(a, ',');
         if p.first().is_some_and(|f| f == "nonzero") {
@@ -977,7 +987,7 @@ pub fn cut(v: &str, u: &Units) -> Result<Option<Cut>, String> {
         }
         return Ok(Some(Cut::Shape(all.into())));
     }
-    Err(format!("\"{v}\" is not supported. Use inset(), circle() or polygon()"))
+    Err(format!("\"{v}\" is not supported. Use inset(), circle(), ellipse() or polygon()"))
 }
 
 pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units) -> Result<(), String> {

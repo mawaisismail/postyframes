@@ -14,7 +14,7 @@ use vello_cpu::{
     Image, ImageSource, Pixmap, RasterizerSettings, RenderContext, RenderSettings, Resources, TargetInit,
     color::{AlphaColor, Srgb},
     filter_effects::{EdgeMode, Filter, FilterPrimitive},
-    kurbo::{Affine, BezPath, Cap, Circle, Join, Point, Rect, RoundedRect, RoundedRectRadii, Shape, Stroke, Vec2},
+    kurbo::{Affine, BezPath, Cap, Circle, Ellipse, Join, Point, Rect, RoundedRect, RoundedRectRadii, Shape, Stroke, Vec2},
     peniko::{ColorStop, Gradient, ImageQuality, ImageSampler},
 };
 
@@ -315,6 +315,7 @@ fn cut_between(a: Cut, b: Cut, p: f64, size: (f64, f64)) -> Cut {
     match (a, b) {
         (Cut::Inset(a, r), Cut::Inset(b, q)) => Cut::Inset(std::array::from_fn(|i| mix(a[i], b[i], if i % 2 == 0 { size.1 } else { size.0 })), mix(r, q, size.0)),
         (Cut::Circle(r, x, y), Cut::Circle(q, v, w)) => Cut::Circle(mix(r, q, size.0.hypot(size.1) / 2f64.sqrt()), mix(x, v, size.0), mix(y, w, size.1)),
+        (Cut::Ellipse(a, b, x, y), Cut::Ellipse(c, d, v, w)) => Cut::Ellipse(mix(a, c, size.0), mix(b, d, size.1), mix(x, v, size.0), mix(y, w, size.1)),
         (Cut::Shape(a), Cut::Shape(b)) if a.len() == b.len() => Cut::Shape(a.iter().zip(b.iter()).map(|(a, b)| (mix(a.0, b.0, size.0), mix(a.1, b.1, size.1))).collect()),
         (a, b) => if p < 0.5 { a } else { b },
     }
@@ -328,6 +329,7 @@ fn cut_path(c: Cut, r: Rect) -> BezPath {
             RoundedRect::from_rect(inner, k.of(r.width())).to_path(0.1)
         }
         Cut::Circle(k, x, y) => Circle::new((r.x0 + x.of(r.width()), r.y0 + y.of(r.height())), k.of(r.width().hypot(r.height()) / 2f64.sqrt()).max(0.0)).to_path(0.1),
+        Cut::Ellipse(a, b, x, y) => Ellipse::new((r.x0 + x.of(r.width()), r.y0 + y.of(r.height())), (a.of(r.width()).max(0.0), b.of(r.height()).max(0.0)), 0.0).to_path(0.1),
         Cut::Shape(all) => {
             let mut path = BezPath::new();
             for (i, (x, y)) in all.iter().enumerate() {
