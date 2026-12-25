@@ -18,6 +18,18 @@ cargo test --release
 
 You need a current stable Rust and `ffmpeg`. On Linux also `pkg-config` and `libfontconfig1-dev`. The first build takes a few minutes. Set `PF_CORES=3` when you share the machine with other work.
 
+## Small or busy computer? Let GitHub build
+
+You do not need to build here. Push your branch, then:
+
+```
+gh workflow run near.yml --ref YOUR_BRANCH -f tests="ramp a_clip_slows"
+gh workflow run near.yml --ref YOUR_BRANCH -f film=examples/kite.html
+gh run list --workflow near.yml --limit 3
+```
+
+`tests` takes parts of test names. `film` checks a film of your branch and gives you its pictures: `gh run download RUN_ID`. With neither, only the types are checked, which finds most mistakes. In a fork, turn on Actions once in its Actions tab and add `-R YOUR_ACCOUNT/postyframes`. Your branch needs the file `.github/workflows/near.yml` from `main`.
+
 ## Learn the engine in five minutes
 
 ```
