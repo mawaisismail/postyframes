@@ -368,7 +368,8 @@ pub fn mend(src: String, path: &Path) -> String {
                     tries.push((rank, *i, l));
                 }
             };
-            let wide = with(line, "on", &all.join(" "));
+            let close = k == 0 && crate::stage::opened();
+            let wide = if close { line.clone() } else { with(line, "on", &all.join(" ")) };
             put(wide.clone());
             let num = |key: &str| get(line, key).and_then(|v| v.parse::<f64>().ok());
             if let Some(h) = num("height") {

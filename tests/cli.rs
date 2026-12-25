@@ -16537,3 +16537,29 @@ fn glass_that_moves_or_turns_under_focus_is_drawn_alike_by_the_chip_and_the_proc
     assert!(far < 0.005, "{far}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn the_first_thing_falls_into_its_own_close_shot_however_many_come_after_it() {
+    let d = temp("first-fall");
+    let (b, f) = (d.join("b.md"), d.join("f.html"));
+    let write = |seen: &str| {
+        std::fs::write(&b, format!("# Boxes\n\n- **Size:** 1920x1080, 8 seconds\n- **Colours:** cream #f6ead8, navy #17324d, red #c13724\n- **On-screen words, in order:** \"Look at this\" \"All for one\"\n- **What is seen and moves:** A 3D film in a real 3D world. {seen}\n- **Close:** \"Boxes\"\n")).unwrap();
+        let _ = std::fs::remove_file(&f);
+        let (code, said) = run(&["start", b.to_str().unwrap(), "-o", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        std::fs::read_to_string(&f).unwrap()
+    };
+    let part = |line: &str, key: &str| line.split(&format!(" {key}=\"")).nth(1).map(|v| v.split('"').next().unwrap().to_string());
+    for (things, seen) in [(1, "A box lands on the floor."), (3, "Three boxes land on the floor."), (5, "Five boxes land on the floor."), (8, "Five boxes land on the floor. Three gifts land beside them.")] {
+        let film = write(seen);
+        let shots: Vec<&str> = film.lines().filter(|l| l.trim_start().starts_with("<shot")).collect();
+        assert_eq!(part(shots[0], "on").as_deref(), Some("box"), "{things}: {film}");
+        let fall = film.lines().find(|l| l.contains(" id=\"box\"")).and_then(|l| part(l, "lands")).unwrap();
+        let high: f64 = fall.split(' ').nth(1).map_or(1.0, |h| h.parse().unwrap());
+        assert!(high < 5.0, "{things}: the first box starts just above its own picture, not at {high}: {film}");
+        if things > 1 {
+            assert!(part(shots[1], "on").unwrap().split(' ').count() >= things, "{things}: the camera widens for the others: {film}");
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
