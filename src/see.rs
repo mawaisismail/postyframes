@@ -31,6 +31,10 @@ pub struct Thing {
 }
 
 impl Thing {
+    fn away(&self) -> &'static str {
+        if self.open < 0.02 { "hidden whole by a box with overflow: hidden" } else { "out of the picture" }
+    }
+
     fn share(&self) -> f64 {
         area(self.seen) / area(self.full).max(1.0)
     }
@@ -685,7 +689,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
             let v = speed(x.key);
             let part = x.part(film);
             let cut: Vec<(f64, &str)> = [(-c.x0, "left"), (c.x1 - w, "right"), (-c.y0, "top"), (c.y1 - h, "bottom")].into_iter().filter(|p| p.0 > 1.0).collect();
-            let mut say = vec![if x.open < 0.02 { "hidden whole by a box with overflow: hidden".to_string() } else if area(x.seen) < 1.0 { "out of the picture".to_string() } else { format!("x {:.0} y {:.0}, {:.0}×{:.0}, {}", c.x0, c.y0, c.width(), c.height(), if part < 0.01 { "under 1%".into() } else { format!("{:.0}%", part * 100.0) }) }];
+            let mut say = vec![if area(x.seen) < 1.0 { x.away().to_string() } else { format!("x {:.0} y {:.0}, {:.0}×{:.0}, {}", c.x0, c.y0, c.width(), c.height(), if part < 0.01 { "under 1%".into() } else { format!("{:.0}%", part * 100.0) }) }];
             if x.sort == Sort::Words {
                 say.push(format!("letters {:.0} px{}{}", x.size, on_lines(&x.base), if x.said.is_empty() || x.key.3 != 0 { String::new() } else { alone(film, x.key.0, x.key.1, x.size) }));
                 if x.size < side * 0.035 {
@@ -791,7 +795,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
                 say.push("new".into());
             }
             if part < 0.0005 && was.is_none_or(|p| area(p.seen) < 1.0) {
-                calm.push(format!("{} (out of the picture)", x.name));
+                calm.push(format!("{} ({})", x.name, x.away()));
                 continue;
             }
             last.insert(x.key, now_said);
