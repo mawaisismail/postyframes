@@ -156,6 +156,12 @@ impl Loader<'_> {
         let cells: Vec<(usize, Seat)> = all.iter().copied().filter(|c| c.1.is == Is::Cell).collect();
         let mut own = self.tree.style(self.ids[me])?.clone();
         let wide = own.grid_template_columns.len();
+        let (first, last) = if own.direction == taffy::Direction::Rtl { (1, 3) } else { (3, 1) };
+        let outside = |at: &Seat, top: usize, end: usize| {
+            let mut out = [at.row == top, false, at.row + at.rows == end, false];
+            (out[first], out[last]) = (at.col == 0, at.col + at.cols == wide);
+            out
+        };
         let mut given: Vec<Option<(bool, f32)>> = vec![None; wide];
         for (i, seat) in cells.iter().filter(|c| c.1.cols == 1) {
             let mut lay = self.tree.style(self.ids[*i])?.clone();
@@ -185,7 +191,7 @@ impl Loader<'_> {
             for (c, at) in &cells {
                 let Some(e) = lines.get_mut(c) else { continue };
                 let within = at.row < seat.row + seat.rows && at.row + at.rows > seat.row;
-                let meets = [at.row == seat.row, at.col + at.cols == wide, at.row + at.rows == seat.row + seat.rows, at.col == 0];
+                let meets = outside(at, seat.row, seat.row + seat.rows);
                 for k in (0..4).filter(|k| within && meets[*k]) {
                     if own[k].0 > e[k].0 {
                         e[k] = own[k];
@@ -205,16 +211,16 @@ impl Loader<'_> {
         let around = edges(&self.nodes[me].style);
         for (c, at) in &cells {
             let Some(e) = lines.get_mut(c) else { continue };
-            let outer = [at.row == 0, at.col + at.cols == wide, at.row + at.rows == rows, at.col == 0];
+            let outer = outside(at, 0, rows);
             for k in (0..4).filter(|k| outer[*k]) {
                 if around[k].0 >= e[k].0 {
                     e[k].0 = 0.0;
                 }
             }
         }
-        for (before, after) in [(1, 3), (2, 0)] {
-            let along = |s: &Seat| if before == 1 { (s.row, s.row + s.rows) } else { (s.col, s.col + s.cols) };
-            let near = |a: &Seat, b: &Seat| if before == 1 { a.col + a.cols == b.col } else { a.row + a.rows == b.row };
+        for (before, after) in [(last, first), (2, 0)] {
+            let along = |s: &Seat| if before != 2 { (s.row, s.row + s.rows) } else { (s.col, s.col + s.cols) };
+            let near = |a: &Seat, b: &Seat| if before != 2 { a.col + a.cols == b.col } else { a.row + a.rows == b.row };
             for (b, at) in &cells {
                 let Some(mine) = lines.get(b).map(|e| e[after]) else { continue };
                 let (from, to) = along(at);

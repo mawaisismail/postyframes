@@ -1926,6 +1926,29 @@ fn words_land_with_the_voice_and_leave_on_time() {
 }
 
 #[test]
+fn a_morph_and_a_coat_start_on_spoken_words() {
+    let d = temp("spoken-morph");
+    let f = d.join("f.html");
+    for x in ["voice.wav", "voice.json"] {
+        std::fs::copy(format!("tests/films/sound/{x}"), d.join(x)).unwrap();
+    }
+    let see = |change: &str, moment: &str| {
+        std::fs::write(&f, format!(r##"<film width="160" height="160" fps="10"><scene duration="4s" style="padding: 0px"><voice src="voice.wav" words="voice.json" start="0.5s"/><world light="soft" camera="0 1 5" look="0 0.6 0" style="position: absolute; inset: 0px"><mesh id="a" shape="box" pos="0 0.6 0" color="#ff5a4a"/><mesh id="b" shape="sphere" pos="0 0.6 0" color="#2040ff"/>{change}</world></scene></film>"##)).unwrap();
+        let o = d.join("o.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", moment, "-o", o.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&o).unwrap().to_rgb8()
+    };
+    for change in [r##"<morph on="a" to="b" AT over="0.3s"/>"##, r##"<morph on="b" to="a" at="0s" over="0.1s"/><coat on="a" color="#20d020" AT over="0.3s"/>"##] {
+        let at = |when: &str, moment: &str| see(&change.replace("AT", &format!("at=\"{when}\"")), moment);
+        let words = ["1.3", "1.6", "2.5"].map(|m| at("Skip the", m));
+        assert!(words == ["1.3", "1.6", "2.5"].map(|m| at("1.4s", m)), "{change}");
+        assert!(words[0] != words[2], "{change}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_shot_and_a_mood_start_on_spoken_words() {
     let d = temp("spoken-shot");
     let f = d.join("f.html");
@@ -2163,6 +2186,38 @@ fn steps_easings_jump_like_css() {
         assert!(code != 0 && out.contains(bad) && out.contains("steps() takes a whole number from 1"), "{bad}: {out}");
     }
     std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_table_in_a_right_to_left_film_starts_on_the_right() {
+    let d = temp("table-rtl");
+    let (f, png) = (d.join("f.html"), d.join("f.png"));
+    let draw = |dir: (&str, &str), css: &str, rows: &str| {
+        std::fs::write(&f, format!("<film width=\"300\" height=\"200\" fps=\"10\"{}><style>film {{ background: #fff }} table {{ position: absolute; left: 0px; top: 0px; width: 202px }} tr {{ height: 50px }} td {{ padding: 0px }} {css}</style><scene duration=\"2s\" style=\"padding: 0px\"><table{}>{rows}</table></scene></film>", dir.0, dir.1)).unwrap();
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "1", "--big", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&png).unwrap().to_rgb8()
+    };
+    let near = |img: &image::RgbImage, x: u32, y: u32, want: [u8; 3]| img.get_pixel(x, y).0.iter().zip(want).all(|(a, b)| a.abs_diff(b) < 12);
+    let (red, green, blue) = ([255, 0, 0], [0, 255, 0], [0, 0, 255]);
+    for dir in [(" dir=\"rtl\"", ""), ("", " dir=\"rtl\"")] {
+        let img = draw(dir, ".a { width: 25%; background: #f00 } .b { width: 75%; background: #0f0 } .c { background: #00f }", "<tr><td class=\"a\"></td><td class=\"b\"></td></tr><tr><td class=\"c\" colspan=\"2\"></td></tr>");
+        assert!(near(&img, 190, 25, red) && near(&img, 140, 25, green) && near(&img, 10, 25, green) && near(&img, 10, 75, blue) && near(&img, 190, 75, blue), "{dir:?}");
+        let img = draw(dir, "table { border-collapse: collapse } td { border: 2px solid #f00 }", "<tr><td></td><td></td></tr><tr><td></td><td></td></tr>");
+        let runs = (0..299).fold(vec![], |mut all: Vec<(u32, u32)>, x| {
+            if near(&img, x, 25, red) {
+                match all.last_mut().filter(|r| r.0 + r.1 == x) {
+                    Some(r) => r.1 += 1,
+                    None => all.push((x, 1)),
+                }
+            }
+            all
+        });
+        assert!(runs.len() == 3 && runs.iter().all(|r| r.1 <= 3) && runs[0].0 < 2 && runs[2].0 > 197, "{dir:?}: {runs:?}");
+        let img = draw(dir, "table { border-collapse: collapse } tr { border-right: 6px solid #00f } td { background: #0f0 }", "<tr><td></td><td></td></tr><tr><td></td><td></td></tr>");
+        assert!(near(&img, 199, 25, blue) && near(&img, 101, 25, green) && near(&img, 3, 25, green), "{dir:?}");
+    }
+    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
