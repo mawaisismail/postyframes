@@ -37,7 +37,7 @@ python3 tools/measure.py target/release/postyframes
 python3 tools/measure.py old/postyframes target/release/postyframes --json measured.json
 ```
 
-Five fixed films (words, many shapes, a 3D world, a clip, a longer film with sound), each from an empty folder, on macOS, Linux and Windows. It needs Python and `ffmpeg`, no network, and takes about three minutes for one program. With two programs they take turns. The table can be pasted into an issue. What each number means and how far to trust it: [memory-and-speed.md](docs/knowledge/memory-and-speed.md).
+Five fixed films (words, many shapes, a 3D world, a clip, a longer film with sound), each from an empty folder, on macOS, Linux and Windows. It needs Python and `ffmpeg`, no network, and takes 4 to 5 minutes for one program on a laptop with a graphics chip, 8 to 12 on a small machine without one (`--runs 3` is shorter). With two programs they take turns. The table can be pasted into an issue. What each number means and how far to trust it: [memory-and-speed.md](docs/knowledge/memory-and-speed.md).
 
 ## Learn the engine in five minutes
 

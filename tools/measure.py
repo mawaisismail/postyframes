@@ -4,6 +4,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MB = 1e6
 TICK = 0.01
 GOAL = 5.0
+WEAK = 30
 WHAT = [("together", "Memory, all together", "MB"), ("largest", "Memory, largest process", "MB"), ("processor", "Processor", "s"), ("time", "Time", "s"), ("disk", "Disk", "MB")]
 MEANING = {
     "darwin": f"Memory, all together: the highest sum over the program and everything it started, ffmpeg too, at one moment. Looked at every {TICK * 1000:.0f} ms, so a shorter peak can be missed. It is the 'phys_footprint' of macOS: memory for graphics and compressed memory count, program files do not. Largest process: the highest resident memory any single process had, kept by the system, nothing missed.",
@@ -242,24 +243,43 @@ def read(path):
         return ""
 
 
+def power():
+    source, level, watts = "unknown", None, None
+    if sys.platform == "darwin":
+        said = ask("pmset", "-g", "batt")
+        source = "battery" if "Battery Power" in said else "mains" if "AC Power" in said else "unknown"
+        level = re.search(r"(\d+)%", said)
+        watts = re.search(r"Wattage = (\d+)W", ask("pmset", "-g", "ac"))
+        level, watts = (int(x.group(1)) if x else None for x in (level, watts))
+    elif sys.platform == "win32":
+        class Status(ctypes.Structure):
+            _fields_ = [("mains", ctypes.c_ubyte), ("flag", ctypes.c_ubyte), ("level", ctypes.c_ubyte), ("saver", ctypes.c_ubyte), ("left", ctypes.c_uint32), ("full", ctypes.c_uint32)]
+
+        status = Status()
+        if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status)):
+            source = {0: "battery", 1: "mains"}.get(status.mains, "unknown")
+            level = status.level if status.level <= 100 else None
+    else:
+        for d in glob.glob("/sys/class/power_supply/*"):
+            if read(d + "/online") == "1":
+                source = "mains"
+            elif read(d + "/type") == "Battery" and read(d + "/scope") != "Device":
+                level = int(read(d + "/capacity") or 0) or level
+                source = "battery" if source == "unknown" and read(d + "/status") == "Discharging" else source
+    return {"power": source, "charger_watts": watts, "battery_percent": level}
+
+
 def computer():
-    here = {"system": f"{platform.system()} {platform.release()}", "processor": platform.processor() or platform.machine(), "processors": os.cpu_count() or 1, "memory_gb": None, "power": "unknown", "load": None}
+    here = {"system": f"{platform.system()} {platform.release()}", "processor": platform.processor() or platform.machine(), "processors": os.cpu_count() or 1, "memory_gb": None, **power(), "load": None}
     if sys.platform == "darwin":
         here["system"] = f"macOS {platform.mac_ver()[0]} {platform.machine()}"
         here["processor"] = ask("sysctl", "-n", "machdep.cpu.brand_string") or here["processor"]
         here["memory_gb"] = round(int(ask("sysctl", "-n", "hw.memsize") or 0) / 2**30, 1)
-        power = ask("pmset", "-g", "batt")
-        here["power"] = "battery" if "Battery Power" in power else "mains" if "AC Power" in power else "unknown"
     elif sys.platform == "win32":
-        class Status(ctypes.Structure):
-            _fields_ = [("mains", ctypes.c_ubyte), ("rest", ctypes.c_ubyte * 11)]
-
         class Memory(ctypes.Structure):
             _fields_ = [("length", ctypes.c_uint32), ("used", ctypes.c_uint32), ("total", ctypes.c_uint64), ("rest", ctypes.c_uint64 * 6)]
 
-        status, memory = Status(), Memory(length=64)
-        if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status)):
-            here["power"] = {0: "battery", 1: "mains"}.get(status.mains, "unknown")
+        memory = Memory(length=64)
         if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)):
             here["memory_gb"] = round(memory.total / 2**30, 1)
         here["load"] = windows_load(here["processors"])
@@ -269,11 +289,6 @@ def computer():
         here["processor"] = name.group(1) if name else here["processor"]
         total = re.search(r"^MemTotal:\s+(\d+)", read("/proc/meminfo"), re.M)
         here["memory_gb"] = round(int(total.group(1)) / 2**20, 1) if total else None
-        feeds = [(read(d + "/type"), read(d + "/online"), read(d + "/status")) for d in glob.glob("/sys/class/power_supply/*")]
-        if any(online == "1" for _, online, _ in feeds):
-            here["power"] = "mains"
-        elif any(kind == "Battery" and status == "Discharging" for kind, _, status in feeds):
-            here["power"] = "battery"
     if hasattr(os, "getloadavg"):
         here["load"] = round(os.getloadavg()[0], 1)
     return here
@@ -345,16 +360,19 @@ def main():
         programs.append(path)
     here = computer()
     warnings = []
-    if here["load"] is not None and here["load"] > here["processors"] / 4:
+    if here["load"] is not None and here["load"] > here["processors"] / 2:
         warnings.append(f"The computer is busy: load {here['load']} on {here['processors']} processors. Time and processor seconds can be off.")
     if here["power"] == "battery":
         warnings.append("The computer runs on battery and may slow itself down.")
+    if here["charger_watts"] is not None and here["charger_watts"] < WEAK:
+        warnings.append(f"The charger gives only {here['charger_watts']} W. Under load the battery can fall although it says 'charging', and the computer may slow itself down.")
     if here["processors"] < a.cores:
         warnings.append(f"PF_CORES is {a.cores}, but there are only {here['processors']} processors.")
     versions = [ask(str(x), "--version") or "unknown version" for x in programs]
     coder = ask("ffmpeg", "-version").split(" Copyright")[0].splitlines()[:1]
     labels = ["A", "B"][:len(programs)]
-    print(f"{here['system']}, {here['processor']}, {here['processors']} processors, {here['memory_gb']} GB, power: {here['power']}, load at the start: {here['load']}")
+    more = "".join(text.format(here[key]) for key, text in [("charger_watts", ", charger {} W"), ("battery_percent", ", battery {} %")] if here[key] is not None)
+    print(f"{here['system']}, {here['processor']}, {here['processors']} processors, {here['memory_gb']} GB, power: {here['power']}{more}, load at the start: {here['load']}")
     for label, path, version in zip(labels, programs, versions):
         print(f"{label}: {version}, {digest(path)}")
     print("\n".join(f"warning: {w}" for w in warnings), end="\n" if warnings else "", flush=True)
@@ -385,8 +403,12 @@ def main():
         if len(labels) == 2:
             rows.append(["", "B to A", *(f"{(done[name, 'B'][k]['median'] / done[name, 'A'][k]['median'] - 1) * 100:+.1f} %" for k, _, _ in WHAT)])
     print(table(rows))
+    after = power()
+    if None not in (here["battery_percent"], after["battery_percent"]) and after["battery_percent"] < here["battery_percent"]:
+        warnings.append(f"The battery fell from {here['battery_percent']} to {after['battery_percent']} % during the measurement" + (", although the computer is on mains: the charger is too weak for this load." if after["power"] == "mains" else "."))
+        print(f"\nwarning: {warnings[-1]}")
     if "world" in names:
-        print("\nThe 3D film was drawn by " + " and by ".join(sorted({"the graphics chip" if "graphics chip" in r["frames"] else "the processor" for l in labels for r in runs["world", l]})) + ".")
+        print("\nThe 3D film was drawn by " + " and by ".join(sorted({"the graphics chip" if "3D by the graphics chip" in r["frames"] else "the processor" for l in labels for r in runs["world", l]})) + ".")
     if a.runs > 1:
         print(f"\nEach number is the median of {a.runs} runs, in brackets how far the highest run is from the lowest. Under {GOAL:.0f} %:")
         for key, title, _ in WHAT:
@@ -405,7 +427,7 @@ def main():
     print("Processor: seconds of all processes together, ffmpeg too. Disk: what the render leaves behind, .postyframes and the video. 1 MB is 1,000,000 bytes.")
     print(f"Took {(time.time() - began) / 60:.1f} minutes.")
     if a.json:
-        kept = {"computer": here, "warnings": warnings, "ffmpeg": coder[0] if coder else None, "films": mark, "cores": a.cores, "runs": a.runs, "programs": {l: {"version": v, "sha256": digest(x)} for l, x, v in zip(labels, programs, versions)}, "memory": MEANING[sys.platform], "results": [{"film": n, "program": l, "summary": s, "runs": runs[n, l]} for (n, l), s in done.items()]}
+        kept = {"computer": here, "power_after": after, "warnings": warnings, "ffmpeg": coder[0] if coder else None, "films": mark, "cores": a.cores, "runs": a.runs, "programs": {l: {"version": v, "sha256": digest(x)} for l, x, v in zip(labels, programs, versions)}, "memory": MEANING[sys.platform], "results": [{"film": n, "program": l, "summary": s, "runs": runs[n, l]} for (n, l), s in done.items()]}
         pathlib.Path(a.json).write_text(json.dumps(kept, indent=1) + "\n", encoding="utf-8")
 
 
