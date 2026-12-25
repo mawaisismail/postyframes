@@ -1,6 +1,6 @@
 # Cutting a person out of a clip
 
-**In short:** we recommend **Longpipe `xl`** (MIT, 29 MB): about 0.1 s for a picture on two processor threads, and it runs in pure Rust. It is clean on a person who talks to the camera and makes visible mistakes on a person who walks through a busy street. BiRefNet keeps more hair but needs about 8 s and 6 to 7 GB. The maintainer [chose it](https://github.com/xhusnain/postyframes/pull/168) on 25 December 2026 (UTC) as a first version for people who talk to the camera. Nothing is built.
+**In short:** we recommend **Longpipe `xl`** (MIT, 29 MB): about 0.1 s for a picture on two processor threads, and it runs in pure Rust. It is clean on a person who talks to the camera and makes visible mistakes on a person who walks through a busy street. BiRefNet keeps more hair but needs about 8 s and 6 to 7 GB. The maintainer [chose it](https://github.com/xhusnain/postyframes/pull/168) on 25 December 2026 (UTC) as a first version for people who talk to the camera, and a small program of its own as the way to run it. The command `postyframes cutout` is written; it works for users only when the maintainer has published that small program, and says so until then.
 
 Step 1 of [issue 111](https://github.com/xhusnain/postyframes/issues/111): which free model, before any code. State: 26 December 2026. The marks (measured, read, guess) are those of [README.md](README.md). Nothing here is legal advice.
 
@@ -57,7 +57,7 @@ The first column follows [Longpipe's own list](https://longpipe.dev/docs/licensi
 
 We found no set that says in so many words that a *model* trained on it may not be used commercially. We read the terms linked here and no others. BiRefNet's author [argues](https://github.com/ZhengPeng7/BiRefNet#commercial-use-of-the-released-weights) that terms of the sets do not bind users of the finished weights; that is his opinion and, as he writes, not legal advice.
 
-Two questions to Longpipe's author would close the largest gaps: which EfficientNet-Lite file, and which BiRefNet.
+Two questions to Longpipe's author would close the largest gaps: which EfficientNet-Lite file, and which BiRefNet. [Asked](https://github.com/sb2702/longpipe/issues/13) on 26 December 2026, no answer yet.
 
 ## Measured
 
@@ -131,11 +131,7 @@ The limit is 1 MB more for the main program. Measured on the Apple chip only, wi
 | When the versions do not fit | cannot happen | must be handled, see below |
 | If the network part crashes or needs too much memory | takes the main program with it | the main program goes on and can say what happened |
 
-**How way 2 would work.** The main program reads the clip, makes each picture 1280 x 768 and writes it to the small program, which answers with one byte for each pixel. Steadying, enlarging and writing the clip stay in the main program. The first line that the small program says holds the number of the way they talk. If it is not the expected one: `The part that cuts people out is from another version. Run: postyframes fetch cutout`. That number changes only when the way of talking changes, so most updates need no new download. The main program carries the checksum, so the small program must be built first in the same release run, which makes the release a little longer and gives it an order. Not built: all of this paragraph is a plan.
-
-**A third thing to know:** the program we ship still holds its table of names (`strip` is not set). Without it, 0.9.35 has 33.0 MB instead of 36.6 MB, and with rten inside 34.2 to 34.6 MB: smaller than today, although rten itself still adds 1.2 to 1.5 MB. The price: reports of a crash name no functions.
-
-**Our advice: way 2.** It keeps to the limit, costs about 1 ms a picture, and lets the model be changed without touching the main program. Its price is one more file per system in each release. Not measured: Linux and Windows.
+**Chosen: way 2**, by the maintainer on 25 December 2026, with a release of its own instead of one more file in every release.
 
 BEN2 and BiRefNet were not tried in Rust.
 
@@ -152,20 +148,24 @@ Weak spots, plainly:
 
 **If hair and hard scenes matter more than waiting:** BiRefNet lite-matting as a second, slower choice, through the Python worker. About 80 times slower, 6 to 7 GB of memory, PyTorch to fetch.
 
-## Sketch of the command (not built)
+## How it is built
 
 ```
+postyframes fetch cutout
 postyframes cutout clip.mp4 -o person.webm
 ```
 
-- **Step 2.** The first use fetches one of two files, for wide or for tall clips, 29 MB each, with a fixed checksum. Wide: `onnx/xl/matting_landscape.onnx` at revision `521aefefe13e238aeb8bab0916e6dfe2456bbdd1`, sha256 `9ee02f5a73df90d5b62af667eaf57ca85a4065e7fe676e845d4a28d410f56daa`. ffmpeg gives the pictures, the model a mask of 1280 x 768, which is enlarged. Still to write: the movement between pictures for the middle of three (we used OpenCV), and cleaning the colour of the edge.
-- **Step 3.** Size, rate and number of pictures stay those of the clip. **The engine needs a change here:** version 0.9.34 reads a clear background only from `.gif`, `.apng` and `.png`. Our `person.webm` covered the word completely. The same person as `.apng` stood in front of the word as it should, but 4 s took 173 MB. `check` said in both cases that the word is never visible, which is wrong for the second.
-- **Step 4.** Share of the picture, box of the person, and moments where the share or the edge jumps. The mistake at picture 63 above would be found by its jump of 1.7 points.
-- **Step 5.** The example needs a clip whose people agreed to any use. Tears of Steel is good for tests, not for a template that others turn into advertising.
+- **Two programs.** The main program (`src/cutout.rs`) reads the clip with ffmpeg and hands over pictures of 1280 x 768 or 768 x 1280. The small one (`cutout/`, its own `Cargo.lock`) answers with one byte for each pixel. It has no network code, and opens no file but the model it is given.
+- **They agree on a number.** The first line of the small program is `postyframes-cutout 1`. If the number is another one, the command stops and names `postyframes fetch cutout`. The number changes only when the way of talking changes.
+- **A release of its own.** `cutout.yml` starts by hand only and builds for the four systems. With a tag such as `cutout-v1` it makes a draft, never the latest release. The maintainer publishes it and puts the four sizes and checksums into `PROGRAMS` in `src/cutout.rs`. While they are missing, the command says that the part is not available yet, and downloads nothing.
+- **Size.** The small program is **3.2 MB** on the Apple chip, not the 1.6 MB of the trial above: it knows every operation of rten, so that another model needs no new program.
+- **Another model.** Name, address, revision, checksums, size and licence stand in one place, `MODEL` in `src/cutout.rs`.
+- **Steady.** Movement is found by comparing blocks on small grey copies, in our own code. The older and the newer mask are moved onto the current one, and the middle value is taken. Then the old background is taken out of the colour of half-clear edges.
+- **Limits of the check in numbers.** A jump is reported when the edge changes by more than 9 %, or the share by more than 1.2 points of the picture. These limits were set on the five clips below, so they are a guess for others. A mask that is wrong all the time is not noticed.
 
 ## Not tested
 
-- Other computers, a graphics chip, tall clips, 4K, long hair in the wind, dark skin, glasses, hats, bad light, phone clips. All three shots come from one film, two of them show the same man.
+- Other computers, a graphics chip, 4K, long hair in the wind, dark skin, hats, phone clips. A tall clip was only tried with the model alone, not through the command.
 - A true mask to compare with, and people or blind judges looking at the results.
 - MODNet, PP-MattingV2, MediaPipe, SAM 2.1 and EdgeTAM were read about, not run.
 - **Guess:** cutting the clip down to the person before the model sees it would help the walking shot, because the person would be larger and there would be less street.

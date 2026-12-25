@@ -27,6 +27,12 @@ The owner can name any agent or person as the next leader. Then:
 3. The tag `vX` starts `release.yml`, which builds the archives, looks at them with `tools/release-check.sh` and publishes them. If something is wrong, the release stays a draft.
 4. Solved issues are closed, contributors are thanked and named.
 
+The small program behind `postyframes cutout` has a release of its own, only when `cutout/` changes:
+
+1. The owner starts the workflow `cutout` by hand on `main`, first without a tag to try it, then with one like `cutout-v1`. It makes a draft that is not the latest release.
+2. The owner looks at the draft and publishes it, which makes the tag.
+3. The four sizes and checksums from the summary of the run go into `PROGRAMS` in `src/cutout.rs`, by pull request. A new tag also goes into `TAG` there. Until the next `vX` users see that the part is not available yet.
+
 Never: a release with a red test, a force-push to `main`, a key in the repository.
 
 ## Co-maintainers
