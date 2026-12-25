@@ -1268,6 +1268,9 @@ fn run() -> Result<bool, String> {
         beat::now(format!("working on {command}"));
         beat::start();
     }
+    if command == "tidy" {
+        return tidy::run(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     let places = command == "things" && std::env::args().nth(2).is_some_and(|a| a.eq_ignore_ascii_case("sets"));
     if places || matches!(command.as_str(), "sets" | "set") {
         let asked: Vec<String> = std::env::args().skip(if places { 3 } else { 2 }).collect();
@@ -1371,9 +1374,6 @@ fn run() -> Result<bool, String> {
     }
     if let Some(done) = farm::command(&command, &a)? {
         return Ok(done);
-    }
-    if command == "tidy" {
-        return tidy::run(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     if command == "codec" {
         let said = match a.files.first().map(String::as_str) {

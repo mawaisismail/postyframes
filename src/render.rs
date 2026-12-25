@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
-    time::{Duration, Instant, SystemTime},
+    time::{Instant, SystemTime},
 };
 
 pub struct Set {
@@ -1047,7 +1047,7 @@ mod tests {
                                         most.fetch_max(alive.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
                                         s.spawn(move |_| {
                                             let mut back = Back { row, lane, at, image: None };
-                                            std::thread::sleep(Duration::from_millis(if at == 15 && piece == 1 { 80 } else { (at * 7 % 5) as u64 }));
+                                            std::thread::sleep(std::time::Duration::from_millis(if at == 15 && piece == 1 { 80 } else { (at * 7 % 5) as u64 }));
                                             back.image = Some(vec![at as u8, piece, lane as u8]);
                                         });
                                         started += 1;
