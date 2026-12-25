@@ -571,6 +571,102 @@ pub fn lights(film: &Film) -> Vec<String> {
     lamps(film).into_iter().map(|(i, l)| l.tell(film.scenes[i].start)).collect()
 }
 
+const FACING: f32 = 45.0;
+const KEPT: f32 = 28.0;
+const AS_BROAD: f32 = 0.98;
+const SLIM: f32 = 1.7;
+const TALL: f32 = 0.7;
+const THIN: f32 = 0.6;
+const FIRST: f32 = 0.85;
+const LAST: f32 = 0.75;
+const ASIDE: i32 = 18;
+const PACES: [f64; 7] = [1.0, 0.89, 0.78, 0.67, 0.5, 0.33, 0.2];
+
+fn faces(line: &str) -> bool {
+    let Some(name) = crate::things::value(line, "name").filter(|_| line.trim_start().starts_with("<thing")) else { return false };
+    crate::things::solids().into_iter().find(|s| s.name == name).is_some_and(|s| {
+        let parts = s.note.split("Colours: ").nth(1).unwrap_or("");
+        !s.note.contains("side view") && parts.split(|c: char| !c.is_alphabetic()).any(|w| ["face", "dial", "screen", "label", "display", "emblem"].contains(&w))
+    })
+}
+
+fn turning(line: &str) -> Option<(f64, f64)> {
+    let (from, rest) = crate::things::value(line, "turn")?.strip_prefix("0 {")?.strip_suffix("*t} 0")?.split_once(" + ")?;
+    Some((from.parse().ok()?, rest.parse().ok()?))
+}
+
+pub fn broad(src: String, path: &Path) -> String {
+    let led: Vec<&str> = src.lines().filter(|l| l.trim_start().starts_with("<shot")).filter_map(|l| crate::things::value(l, "on")).flat_map(str::split_whitespace).collect();
+    let Some((line, id, (from, pace))) = src.lines().find_map(|l| Some((l, crate::things::value(l, "id").filter(|id| led.contains(id))?, turning(l)?))) else { return src };
+    QUICK.set(true);
+    let film = crate::film::read(&src, path);
+    QUICK.set(false);
+    let Ok((film, _)) = film else { return src };
+    let ways: Vec<(f64, f64)> = PACES.iter().flat_map(|p| (-ASIDE..=ASIDE).map(move |k| (*p, k as f64 * 5.0))).collect();
+    let face = faces(line);
+    let seen = film.scenes.iter().flat_map(|s| s.nodes.iter().map(move |n| (s, n))).find_map(|(s, n)| {
+        let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { return None };
+        let times: Vec<f64> = [0.0, 0.25, 0.5, 0.75].into_iter().chain((2..(s.dur * 2.0) as usize).map(|i| i as f64 / 2.0)).chain([s.dur - 0.05]).collect();
+        let held = spots.world.get();
+        let world = held.as_ref().as_ref()?;
+        let by = |k: usize, t: f64| ways[k].1 + (ways[k].0 - 1.0) * pace * t;
+        let part: Vec<Vec<f32>> = if face {
+            world.seen_from(id, &times)?.into_iter().zip(&times).map(|(eye, t)| (0..ways.len()).map(|k| {
+                let off = ((from + pace * t + by(k, *t)) as f32 - eye).rem_euclid(360.0);
+                FACING / off.min(360.0 - off).max(1.0)
+            }).collect()).collect()
+        } else {
+            let seen = world.sides(id, &times, ways.len(), |k, t| by(k, t) as f32)?;
+            let (least, most) = seen.iter().flatten().fold((f32::MAX, 0.0f32), |m, a| (m.0.min(*a), m.1.max(*a)));
+            if most <= 0.0 || least > THIN * most {
+                return None;
+            }
+            seen.into_iter().map(|row| row.into_iter().map(|a| a / most).collect()).collect()
+        };
+        Some((times, part, s.dur - 2.0))
+    });
+    let Some((times, seen, close)) = seen else { return src };
+    let part = |k: usize, from: f64, to: f64| times.iter().zip(&seen).filter(|(t, _)| (from..=to).contains(*t)).map(|(_, row)| row[k]).fold(f32::MAX, f32::min);
+    let (first, last, least) = if face { (1.0, 1.0, FACING / 80.0) } else { (FIRST, LAST, THIN) };
+    let now = ASIDE as usize;
+    let end = |k: usize| seen.last().map_or(0.0, |row| row[k]);
+    let kept = if face { FACING / KEPT } else { AS_BROAD * end(now) };
+    let holds = |k: usize| (part(k, 0.0, 1.0) / first).min(part(k, close, f64::MAX) / last).min(part(k, 0.0, f64::MAX) / least).min(end(k) / kept.max(1e-3));
+    if holds(now) >= 1.0 {
+        return src;
+    }
+    let side = 2 * ASIDE as usize + 1;
+    let top = |a: &usize, b: &usize| holds(*a).total_cmp(&holds(*b)).then(ways[*b].1.abs().total_cmp(&ways[*a].1.abs()));
+    let Some(best) = (0..PACES.len()).filter_map(|p| (p * side..(p + 1) * side).max_by(top).filter(|k| holds(*k) >= 1.0)).next().or_else(|| (0..ways.len()).max_by(top)) else { return src };
+    if holds(best) <= holds(now) {
+        return src;
+    }
+    let short = |v: f64| format!("{}", (v * 100.0).round() / 100.0);
+    let put = line.replacen(&format!("{{{}}}", crate::things::value(line, "turn").and_then(|v| v.strip_prefix("0 {")?.strip_suffix("} 0")).unwrap_or("")), &format!("{{{} + {}*t}}", short(from + ways[best].1), short(pace * ways[best].0)), 1);
+    src.replacen(line, &put, 1)
+}
+
+pub fn close_up(src: String, path: &Path) -> String {
+    let Some(line) = src.lines().find(|l| l.trim_start().starts_with("<shot")) else { return src };
+    let get = |key: &str| crate::things::value(line, key);
+    let (Some("approach"), Some(id), Some(clear)) = (get("move"), get("on").filter(|v| !v.contains(' ')), get("clear")) else { return src };
+    let taken = clear.strip_prefix("top ").or(clear.strip_prefix("bottom ")).and_then(|v| v.trim_end_matches('%').parse::<f32>().ok()).unwrap_or(0.0) / 100.0;
+    QUICK.set(true);
+    let film = crate::film::read(&src, path);
+    QUICK.set(false);
+    let Ok((film, _)) = film else { return src };
+    let small = film.scenes.iter().flat_map(|s| &s.nodes).find_map(|n| {
+        let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { return None };
+        let b = spots.world.get().as_ref().as_ref()?.shown(id, 0.0, film.w as usize, film.h as usize)?;
+        let (wide, tall) = (b[2] - b[0], b[3] - b[1]);
+        Some(tall > SLIM * wide && tall < TALL * (1.0 - taken) * film.h as f32)
+    });
+    if small != Some(true) {
+        return src;
+    }
+    src.replacen(line, &with(&with(line, "move", "orbit"), "fill", "0.82"), 1)
+}
+
 const FRONTS: [(&str, &str, &str); 3] = [
     ("street", "0", "color=\"#a9a49b\" surface=\"brick\" grain=\"2.6\""),
     ("terrace", "4", "color=\"{0}\" surface=\"planks\" shine=\"0.4\""),

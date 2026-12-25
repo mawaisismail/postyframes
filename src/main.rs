@@ -1247,8 +1247,9 @@ fn drafted(text: &str, pick: Option<usize>, out: &Path) -> Result<Drafted, Strin
     let film = loft::raise(film, &plot.deeds, &mut done, out);
     let film = plot::settle(film, &plot, out);
     let (film, wishes) = wish::first(&film, &asked::around(text, pick)?, &part);
-    let film = loft::seen_at_rest(alive::swings(&film, out), out, clear::mend);
+    let film = loft::seen_at_rest(clear::broad(alive::swings(&film, out), out), out, clear::mend);
     let (film, lively) = alive::start(&film, out);
+    let film = clear::broad(clear::close_up(film, out), out);
     let (film, lost) = loft::prove(film, &plot.deeds, done, out);
     let film = clear::firm(film, out);
     let (film, more) = plot::renew(film, out);

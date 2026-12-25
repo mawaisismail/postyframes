@@ -15167,3 +15167,25 @@ fn steam_rises_from_the_thing_begins_ends_and_hides_behind_what_is_nearer() {
     assert!(all.len() > 1500 && all.iter().all(|p| p.1 < 285 && p.0 > 40 && p.0 < 360), "{}", all.len());
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn a_thin_thing_that_turns_never_shows_only_its_edge() {
+    let d = temp("broad");
+    for (shape, what, id) in [
+        ("Square (1080x1080)", "On a sunny day a red bicycle stands on a street of shops, its wheels turn slowly.", "bicycle"),
+        ("Tall (1080x1920)", "A surfboard stands upright on a beach and turns slowly while waves roll in.", "surfboard"),
+        ("Square (1080x1080)", "A wristwatch stands on a round stage and turns slowly.", "wristwatch"),
+        ("Square (1080x1080)", "A smartphone stands on a round stage and turns slowly.", "phone"),
+    ] {
+        std::fs::write(d.join("brief.md"), format!("# Lumen\n- **Shape:** {shape}. **Length:** 8 seconds.\n- **On-screen words, in order:** \"Look here\" / \"Lumen\"\n- **Colours:** Red (#D8432F), cream (#F7F1E3), ink (#1F2530)\n- **What is seen and moves:** A real 3D scene. {what} The camera circles it and holds for the close.\n")).unwrap();
+        let _ = std::fs::remove_file(d.join("a.html"));
+        let (code, said) = run(&["start", d.join("brief.md").to_str().unwrap(), "-o", d.join("a.html").to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        let film = std::fs::read_to_string(d.join("a.html")).unwrap();
+        let turn = film.split(&format!("id=\"{id}\"")).nth(1).and_then(|t| t.split(" turn=\"0 {").nth(1)).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).expect(&film);
+        assert!(turn > -50.0, "{turn} {film}");
+        let first = film.lines().find(|l| l.trim_start().starts_with("<shot")).unwrap();
+        assert_eq!(first.contains(" move=\"orbit\"") && first.contains(" fill=\"0.82\""), ["surfboard", "phone"].contains(&id), "{first}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
