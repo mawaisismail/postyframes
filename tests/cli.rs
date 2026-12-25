@@ -6223,6 +6223,20 @@ fn an_edit_or_a_refresh_that_answers_late_happens_once() {
 }
 
 #[test]
+fn look_names_three_words_under_the_buttons_and_leaves_room_for_the_moments() {
+    let d = temp("few-buttons");
+    let (f, out) = (d.join("f.html"), d.join("o.png"));
+    let words: String = (0..9).map(|i| format!("<p style=\"position: absolute; left: 200px; top: {}px; font-size: 50px; margin: 0px\">Word {i}</p>", 1300 + i * 60)).collect();
+    std::fs::write(&f, format!("<film width=\"1080\" height=\"1920\" fps=\"10\"><scene id=\"s\" duration=\"1s\">{words}</scene></film>")).unwrap();
+    let count = |t: &str| t.matches("may put its own buttons").count();
+    let (_, look) = run(&["look", f.to_str().unwrap(), "-o", out.to_str().unwrap()]);
+    let (_, facts) = run(&["facts", f.to_str().unwrap()]);
+    assert!(count(&look) == 3 && look.contains("and 6 more, with the sources of the numbers: postyframes facts"), "{look}");
+    assert!(count(&facts) == 9 && facts.contains("ads.tiktok.com"), "{facts}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn every_command_fits_one_answer_or_names_the_file_with_the_rest() {
     let d = temp("fits");
     let f = d.join("f.html");

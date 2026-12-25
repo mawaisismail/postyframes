@@ -632,14 +632,14 @@ fn footage(film: &Film, all: &[Tick]) -> String {
     if out.is_empty() { out } else { format!("Footage:\n{out}") }
 }
 
-pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
+pub fn facts(film: &Film, most: usize, own: &[f64], buttons: usize) -> Result<Seen, String> {
     let all = ticks(film);
     let leaps = jumps(film, &all);
     let list = if own.is_empty() { story(film, &all, &leaps, most) } else { own.iter().map(|t| Moment { t: *t, why: "asked for".into() }).collect() };
     let (w, h) = (film.w as f64, film.h as f64);
     let (side, step) = (w.min(h), 1.0 / film.fps as f64);
     let mut canvas = Canvas::new(film);
-    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h) + &crate::seam::line(film).map_or(String::new(), |l| l + "\n") + &footage(film, &all) + &beats(film, &all) + &captions(film) + &crate::zones::facts(film);
+    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h) + &crate::seam::line(film).map_or(String::new(), |l| l + "\n") + &footage(film, &all) + &beats(film, &all) + &captions(film) + &crate::zones::facts(film, buttons);
     let mut seen = Seen { times: vec![], text: String::new(), notes: vec![], whys: vec![], shots: vec![] };
     let mut fixes: BTreeMap<(String, u8), (f64, f64, f64, usize, String)> = BTreeMap::new();
     let mut fix = |who: &str, kind: u8, t: f64, bad: f64, text: String| {
