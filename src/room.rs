@@ -230,6 +230,33 @@ pub fn peak<T>(work: impl FnOnce() -> T) -> (T, usize) {
     (out, (TOP.get() - before).max(0) as usize)
 }
 
+fn settle() {
+    let _ = OWN.try_with(|own| LIVE.fetch_add(own.replace(0), Ordering::Relaxed));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn apart<T>(make: impl FnOnce() -> T) -> T {
+    make()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn apart<T: Send>(make: impl FnOnce() -> T + Send) -> T {
+    let many = rayon::current_num_threads();
+    let work = move || {
+        let pool = |n: usize| rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(8 * MB).start_handler(|_| crate::world::chip::pass()).exit_handler(|_| settle()).build();
+        let hands = pool(many).or_else(|_| pool(1)).expect("the system gives no more threads");
+        hands.install(|| {
+            let before = HERE.get();
+            let (made, top) = peak(make);
+            (made, HERE.get() - before, top as isize)
+        })
+    };
+    let (made, more, top) = std::thread::scope(|s| s.spawn(work).join()).unwrap_or_else(|e| std::panic::resume_unwind(e));
+    TOP.set(TOP.get().max(HERE.get() + top));
+    HERE.set(HERE.get() + more);
+    made
+}
+
 type Slot = Arc<OnceLock<Arc<dyn Any + Send + Sync>>>;
 
 struct Store {
@@ -239,7 +266,15 @@ struct Store {
 
 static STORE: Mutex<Store> = Mutex::new(Store { held: Vec::new(), most: 144 * MB });
 
-pub fn keep<T: Send + Sync + 'static>(key: u64, make: impl FnOnce() -> (Arc<T>, usize)) -> Arc<T> {
+pub fn put<T: Send + Sync + 'static>(key: u64, made: Arc<T>, size: usize) {
+    held(key, || (made, size));
+}
+
+pub fn keep<T: Send + Sync + 'static>(key: u64, make: impl FnOnce() -> (Arc<T>, usize) + Send) -> Arc<T> {
+    held(key, || apart(make))
+}
+
+fn held<T: Send + Sync + 'static>(key: u64, make: impl FnOnce() -> (Arc<T>, usize)) -> Arc<T> {
     let slot = {
         let mut s = STORE.lock().unwrap_or_else(|e| e.into_inner());
         let found = match s.held.iter().position(|h| h.0 == key) {
@@ -465,6 +500,42 @@ mod tests {
         assert_eq!(g.state.lock().unwrap().count, 1);
         drop(c);
         assert_eq!(g.state.lock().unwrap().taken, 0);
+    }
+
+    #[test]
+    fn who_makes_a_kept_thing_never_waits_for_itself() {
+        use rayon::prelude::*;
+        thread_local!(static CANVAS: std::cell::RefCell<usize> = const { std::cell::RefCell::new(0) });
+        let lost = Arc::new(AtomicUsize::new(0));
+        let (to, done) = std::sync::mpsc::channel();
+        let twice = lost.clone();
+        std::thread::spawn(move || {
+            for round in 0..45u64 {
+                let hands = rayon::ThreadPoolBuilder::new().num_threads([2, 3, 6][round as usize % 3]).build().unwrap();
+                hands.in_place_scope(|s| (0..48u64).for_each(|i| {
+                    let twice = twice.clone();
+                    s.spawn(move |_| CANVAS.with(|c| {
+                        let Ok(mut c) = c.try_borrow_mut() else {
+                            twice.fetch_add(1, Ordering::Relaxed);
+                            return;
+                        };
+                        *c += *keep(0x6b65_6570_0000 + round * 10 + i / 12 % 2, || {
+                            let sum: usize = (0..64usize).into_par_iter().with_max_len(1).map(|k| {
+                                std::thread::sleep(std::time::Duration::from_micros((k * 7 % 5 * 60) as u64));
+                                k
+                            }).sum();
+                            (Arc::new(sum), 1)
+                        });
+                    }));
+                }));
+                to.send(round).unwrap();
+            }
+        });
+        for round in 0..45 {
+            let got = done.recv_timeout(std::time::Duration::from_secs(20));
+            assert_eq!(got, Ok(round), "the workers wait for each other, {} frames met a canvas in use", lost.load(Ordering::Relaxed));
+        }
+        assert_eq!(lost.load(Ordering::Relaxed), 0, "a worker began a frame inside another");
     }
 
     #[test]

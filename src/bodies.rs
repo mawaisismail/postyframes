@@ -96,11 +96,33 @@ pub struct Face {
     pub ring: Vec<usize>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Hull {
     pub pts: Vec<V>,
     pub faces: Vec<Face>,
     pub mid: V,
+}
+
+impl std::fmt::Debug for Hull {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        use std::hash::Hasher;
+        let mut all: Vec<u8> = Vec::with_capacity(self.pts.len() * 24 + self.faces.len() * 72 + 32);
+        let mut put = |v: u64| all.extend(v.to_le_bytes());
+        put(self.pts.len() as u64);
+        self.pts.iter().chain([&self.mid]).flatten().for_each(|v| put(v.to_bits()));
+        for x in &self.faces {
+            x.n.iter().chain([&x.d]).for_each(|v| put(v.to_bits()));
+            put(x.ring.len() as u64);
+            x.ring.iter().for_each(|k| put(*k as u64));
+        }
+        let mark = |salt: u8| {
+            let mut h = std::hash::DefaultHasher::new();
+            h.write_u8(salt);
+            h.write(&all);
+            h.finish()
+        };
+        write!(f, "Hull {:x} {:x}", mark(1), mark(2))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -872,7 +894,10 @@ pub fn ruled(bodies: Vec<Body>, planes: &[Plane], gravity: f64, long: f64, flat:
                 if dq[3] < 0.0 {
                     dq = dq.map(|v| -v);
                 }
-                (b.at, b.q, b.v, b.w) = (p, q, mul(sub(p2, p), RATE), [2.0 * dq[0] * RATE, 2.0 * dq[1] * RATE, 2.0 * dq[2] * RATE]);
+                let go = sub(p2, p);
+                let leaps = len(go) > b.size.max(1e-6) && [k.checked_sub(1).map(|j| (j, k)), Some((k + 1, k + 2))].into_iter().flatten().all(|(i, j)| len(sub(d[j.min(d.len() - 1)].0, d[i.min(d.len() - 1)].0)) < 0.2 * len(go));
+                let rate = if leaps { 0.0 } else { RATE };
+                (b.at, b.q, b.v, b.w) = (p, q, mul(go, rate), [2.0 * dq[0] * rate, 2.0 * dq[1] * rate, 2.0 * dq[2] * rate]);
             } else if im[i] == 0.0 && !b.fixed && now && t + 1e-9 >= b.free {
                 im[i] = 1.0 / b.mass;
                 changed |= !b.asleep;

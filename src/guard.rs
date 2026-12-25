@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::{Read, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus},
     sync::{Once, OnceLock, mpsc},
@@ -13,8 +13,10 @@ const FELL: &str = "PF_FELL";
 const FROZE: &str = "froze: ";
 const DONE: &str = "done: ";
 const FILE: &str = "file: ";
+const PAUSE: Duration = Duration::from_millis(300);
 
 static OWN: OnceLock<PathBuf> = OnceLock::new();
+static ALONE: OnceLock<()> = OnceLock::new();
 
 pub fn write(line: &str) {
     if let Some(p) = OWN.get() {
@@ -105,26 +107,34 @@ fn code(how: &ExitStatus) -> i32 {
     how.code().unwrap_or(1)
 }
 
-fn start(me: &Path, note: &Path, more: &[(&str, &str)]) -> Option<(Child, impl Sized + use<>)> {
-    let mut c = Command::new(me);
+fn twice<T>(pause: Duration, mut go: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    go().or_else(|_| {
+        std::thread::sleep(pause);
+        go()
+    })
+}
+
+fn start(note: &Path, more: &[(&str, &str)]) -> io::Result<(Child, impl Sized + use<>)> {
+    fs::write(note, "")?;
+    let mut c = Command::new(std::env::current_exe()?);
     c.args(std::env::args_os().skip(1)).env(NOTE, note).envs(more.iter().copied());
     #[cfg(unix)]
     {
         use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
         let mut ends = [0; 2];
         if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
-            return None;
+            return Err(io::Error::last_os_error());
         }
         let [far, near] = ends.map(|e| unsafe { OwnedFd::from_raw_fd(e) });
         unsafe { libc::fcntl(near.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
         c.env(LINE, far.as_raw_fd().to_string());
-        c.spawn().ok().map(|c| (c, near))
+        c.spawn().map(|c| (c, near))
     }
     #[cfg(not(unix))]
     {
-        let mut c = c.stdin(std::process::Stdio::piped()).spawn().ok()?;
+        let mut c = c.stdin(std::process::Stdio::piped()).spawn()?;
         let near = c.stdin.take();
-        Some((c, near))
+        Ok((c, near))
     }
 }
 
@@ -174,17 +184,20 @@ fn clean(text: &str) {
 }
 
 fn run() -> Option<i32> {
-    let me = std::env::current_exe().ok()?;
     let note = std::env::temp_dir().join(format!("postyframes-guard-{}.txt", std::process::id()));
-    fs::write(&note, "").ok()?;
     let read = || {
         let text = fs::read_to_string(&note).unwrap_or_default();
         let _ = fs::remove_file(&note);
         text
     };
-    let Some((child, line)) = start(&me, &note, &[]) else {
-        read();
-        return None;
+    let (child, line) = match twice(PAUSE, || start(&note, &[])) {
+        Ok(c) => c,
+        Err(e) => {
+            read();
+            let _ = ALONE.set(());
+            eprintln!("Going on without crash protection: a second process did not start ({e}). If the graphics chip stops the program, run it again with PF_DRAW=processor");
+            return None;
+        }
     };
     let how = wait(child, &note);
     let text = read();
@@ -198,8 +211,7 @@ fn run() -> Option<i32> {
     clean(&text);
     crate::world::chip::shun(&why);
     eprintln!("The graphics chip stopped: {why}. Starting again, with the processor");
-    let _ = fs::write(&note, "");
-    let again = start(&me, &note, &[(FELL, &why), ("PF_DRAW", "processor")]).and_then(|(mut c, _line)| c.wait().ok());
+    let again = twice(PAUSE, || start(&note, &[(FELL, &why), ("PF_DRAW", "processor")])).and_then(|(mut c, _line)| c.wait()).ok();
     read();
     clean(&text);
     Some(again.map_or(1, |h| code(&h)))
@@ -217,7 +229,7 @@ pub fn stand() -> Option<i32> {
 pub fn late() {
     static ONCE: Once = Once::new();
     let command = args().first().cloned().unwrap_or_default();
-    if watched() || std::env::var_os("PF_CHIP_TRIAL").is_some() || ["mcp", "preview", "serve", "part-here", "chip"].contains(&command.as_str()) {
+    if watched() || ALONE.get().is_some() || std::env::var_os("PF_CHIP_TRIAL").is_some() || ["mcp", "preview", "serve", "part-here", "chip"].contains(&command.as_str()) {
         return;
     }
     ONCE.call_once(|| {
@@ -227,4 +239,22 @@ pub fn late() {
         }
         crate::beat::speak();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_that_fails_is_tried_once_more() {
+        let ask = |good: usize| {
+            let mut tries = 0;
+            let got = twice(Duration::ZERO, || {
+                tries += 1;
+                if tries >= good { Ok(tries) } else { Err(io::Error::other(format!("try {tries}"))) }
+            });
+            (got.map_err(|e| e.to_string()), tries)
+        };
+        assert_eq!([ask(1), ask(2), ask(3)], [(Ok(1), 1), (Ok(2), 2), (Err("try 2".into()), 2)]);
+    }
 }

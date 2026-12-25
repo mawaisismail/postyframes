@@ -83,7 +83,9 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
     crate::clear::BARE.set(old.is_some());
     let whole = check::whole(film, !sheet);
     crate::clear::BARE.set(false);
+    let passed = crate::clear::passed();
     let mut list = whole.list;
+    list.extend(crate::clear::hanging(film));
     let extra = list.len();
     let (kept, broken) = crate::expect::answers(film);
     list.extend(broken);
@@ -97,6 +99,7 @@ pub fn find(film: &Film, file: &str, src: Option<&str>, wishes: &str, sheet: boo
         list.push(Problem { error: false, code: "small-close", text: format!("the closing words \"{}\" are {size:.0} px. They are the largest words of the close. In well rated films the close is large: about {:.0} px here, or as large as the width allows, on two lines if the name is long", said.chars().take(40).collect::<String>(), film.w.min(film.h) as f64 * 0.2), place, time: Some((at, at)) });
     }
     let (asked, aside) = crate::past::brief(film, Path::new(file));
+    let aside = aside.into_iter().chain(passed).reduce(|a, b| format!("{a}\n{b}"));
     if let Some(src) = src.filter(|_| !asked.is_empty()) {
         let mine = crate::past::follows(film, Path::new(file), &asked);
         list.extend(brief::problems(film, &crate::note::strip(src), &asked, None).into_iter().map(|p| Problem { error: p.error && mine, ..p }));

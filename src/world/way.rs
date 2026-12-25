@@ -44,15 +44,15 @@ fn crossed(a: V3, was: &[V3; 3], b: V3, is: &[V3; 3]) -> bool {
     x >= 0.0 && y >= 0.0 && x + y <= 1.0
 }
 
-struct Frame {
-    at: V3,
-    x: V3,
+pub(super) struct Frame {
+    pub at: V3,
+    pub x: V3,
     y: V3,
-    z: V3,
+    pub z: V3,
 }
 
 impl Frame {
-    fn own(&self, p: V3) -> V3 {
+    pub fn own(&self, p: V3) -> V3 {
         let d = sub(p, self.at);
         [dot(d, self.x), dot(d, self.y), dot(d, self.z)]
     }
@@ -62,7 +62,7 @@ impl Frame {
     }
 }
 
-fn reach(p: &[V3]) -> (V3, V3) {
+pub(super) fn reach(p: &[V3]) -> (V3, V3) {
     p.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))))
 }
 
@@ -147,14 +147,14 @@ impl Body {
 }
 
 impl World {
-    fn borne_by(&self, outer: &[usize], t: f64, p: V3) -> V3 {
+    pub(super) fn borne_by(&self, outer: &[usize], t: f64, p: V3) -> V3 {
         outer.iter().fold(p, |p, g| {
             let [pos, turn, size] = self.group(*g, t);
             add(turned([0, 1, 2].map(|i| p[i] * size[i]), turn), pos)
         })
     }
 
-    fn pose_of(&self, r: &Ride, outer: &[usize], t: f64) -> Frame {
+    pub(super) fn pose_of(&self, r: &Ride, outer: &[usize], t: f64) -> Frame {
         let p = [0, 1, 2].map(|k| r.along(k, t) as f32);
         let (s, c) = (r.along(3, t) as f32).to_radians().sin_cos();
         let at = self.borne_by(outer, t, p);
@@ -163,7 +163,7 @@ impl World {
         Frame { at, x, y: cross(z, x), z }
     }
 
-    fn bearers(&self, r: &Arc<Ride>) -> (Vec<usize>, Vec<usize>) {
+    pub(super) fn bearers(&self, r: &Arc<Ride>) -> (Vec<usize>, Vec<usize>) {
         let own = |n: &[Num]| matches!(n.first(), Some(Num::Way(o, 0, _)) if Arc::ptr_eq(o, r));
         let mut outer = vec![];
         let who = (0..self.things.len()).filter(|k| {
@@ -189,9 +189,9 @@ impl World {
         !soft && !th.ground && self.stays(th) && !let_by(&th.ask) && !th.inside.iter().any(|g| let_by(&self.groups[*g].ask))
     }
 
-    fn triangles(&self, who: &[usize], t: f64) -> Vec<Wall> {
+    pub(super) fn triangles(&self, who: &[usize], t: f64) -> Vec<Wall> {
         let pick: Vec<bool> = (0..self.things.len()).map(|k| who.contains(&k)).collect();
-        self.any_of(t, false, Some(&pick), true).iter().filter(|l| l.p[0] != l.p[1] && l.p[1] != l.p[2]).map(|l| (l.who, l.p)).collect()
+        self.places_only(|| self.any_of(t, false, Some(&pick), true)).of(|_| true).filter(|l| l.p[0] != l.p[1] && l.p[1] != l.p[2]).map(|l| (l.who, l.p)).collect()
     }
 
     pub fn crashes(&self) -> Vec<Crash> {
@@ -215,7 +215,7 @@ impl World {
             let times: Vec<f64> = (0..=count).map(|i| r.at + r.time * i as f64 / count as f64 * 0.9999).collect();
             let frames: Vec<Frame> = times.iter().map(|t| self.pose_of(r, &outer, *t)).collect();
             let (a, b) = reach(&frames.iter().map(|f| f.at).collect::<Vec<_>>());
-            let near: Vec<&Wall> = walls.iter().filter(|w| { let (l, h) = reach(&w.1); !who.contains(&w.0) && (0..3).all(|i| l[i] < b[i] + far && h[i] > a[i] - far) }).collect();
+            let near: Vec<&Wall> = walls.iter().filter(|w| { let (l, h) = reach(&w.1); !who.contains(&w.0) && !r.lie.get().is_some_and(|l| l.trod.contains(&w.0)) && (0..3).all(|i| l[i] < b[i] + far && h[i] > a[i] - far) }).collect();
             let mut met: Vec<(String, Vec<bool>)> = vec![];
             for (i, f) in frames.iter().enumerate() {
                 for w in &near {

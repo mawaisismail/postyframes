@@ -88,12 +88,13 @@ impl World {
         let all = |v: &Vec<Num>| [0, 1, 2].map(|i| v[i].at(t));
         let (pos, turn, sc) = (all(&th.pos), all(&th.turn), all(&th.scale));
         let size = th.size.as_ref().map_or([1.0; 3], all);
-        let chain: Vec<[V3; 3]> = th.inside.iter().map(|g| self.group(*g, t)).collect();
+        let chain: Vec<(V3, super::Spin, V3)> = th.inside.iter().map(|g| { let [pos, turn, sc] = self.group(*g, t); (pos, super::Spin::new(turn), sc) }).collect();
+        let turn = super::Spin::new(turn);
         let go = |p: V3| {
-            let mut v = turned([0, 1, 2].map(|i| p[i] * sc[i] * size[i]), turn);
+            let mut v = turn.turn([0, 1, 2].map(|i| p[i] * sc[i] * size[i]));
             v = [0, 1, 2].map(|i| v[i] + pos[i]);
-            for [pos, turn, sc] in &chain {
-                v = turned([0, 1, 2].map(|i| v[i] * sc[i]), *turn);
+            for (pos, turn, sc) in &chain {
+                v = turn.turn([0, 1, 2].map(|i| v[i] * sc[i]));
                 v = [0, 1, 2].map(|i| v[i] + pos[i]);
             }
             wide(v)
@@ -554,7 +555,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
         let deep = stage.items[..movers].iter().any(|m| crate::bodies::touching(&m.body, &wall, [0.0; 3], 0.0, false).is_some_and(|d| d < -0.02 * m.body.size));
         if !deep {
             stage.placed = true;
-            stage.items.push(Item { ask: Ask { label: format!("the {} of the place", if th.kind.is_empty() { "furniture" } else { th.kind }), mass: 1.0, ..Default::default() }, body: wall, origin: [0.0; 3], drop: 1.0 });
+            stage.items.push(Item { ask: Ask { label: w.place_part(i), mass: 1.0, ..Default::default() }, body: wall, origin: [0.0; 3], drop: 1.0 });
             owners.push(None);
         }
     }
@@ -562,7 +563,9 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
     if let Some(y) = base {
         stage.planes.push((Plane { n: [0.0, 1.0, 0.0], d: even(y), only: None }, "the floor".into()));
     }
-    stage.tie(kinds)?;
+    let trodden = w.trodden();
+    let ground = |id: &str, p: V| trodden.iter().find(|t| t.0.iter().any(|n| n == id)).and_then(|t| t.1.under(p[0] as f32, p[2] as f32, p[1] as f32)).map(|y| y.0 as f64);
+    stage.tie(kinds, &ground)?;
     let mut seams = vec![];
     for i in woven {
         seams.push((i, weave_in(w, i, &mut stage, kinds, long)?));
@@ -573,7 +576,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
         let path = Arc::new(Path { here: 0.0, com: [0.0; 3], steps: dip.iter().map(|d| (*d, [0.0, 0.0, 0.0, 1.0])).collect(), give: vec![] });
         let new = w.groups.len();
         let same = |v: f32| vec![Num::Still(v), Num::Still(v), Num::Still(v)];
-        w.groups.push(Group { loud: None, id: None, pos: (0..3).map(|i| Num::Path(path.clone(), i)).collect(), turn: same(0.0), scale: same(1.0), fade: Num::Still(1.0), show: None, float: false, scenery: false, far: false, ask: None, joints: vec![] });
+        w.groups.push(Group { loud: None, id: None, pos: (0..3).map(|i| Num::Path(path.clone(), i)).collect(), turn: same(0.0), scale: same(1.0), fade: Num::Still(1.0), show: None, float: false, scenery: false, far: false, thing: None, ask: None, joints: vec![] });
         let who: Vec<usize> = w.props.iter().filter(|p| p.named && p.name == id).flat_map(|p| p.who.clone()).filter(|i| !taken[*i]).collect();
         who.into_iter().for_each(|i| w.things[i].inside.push(new));
     }
@@ -585,13 +588,13 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
         let new = w.groups.len();
         let part = |i: usize| Num::Path(path.clone(), i);
         let one = || Num::Still(1.0);
-        let fall = Group { loud: None, id: None, pos: vec![part(0), part(1), part(2)], turn: vec![part(3), part(4), part(5)], scale: vec![one(), one(), one()], fade: part(6), show: None, float: false, scenery: false, far: false, ask: None, joints: vec![] };
+        let fall = Group { loud: None, id: None, pos: vec![part(0), part(1), part(2)], turn: vec![part(3), part(4), part(5)], scale: vec![one(), one(), one()], fade: part(6), show: None, float: false, scenery: false, far: false, thing: None, ask: None, joints: vec![] };
         w.groups.push(fall);
         if !path.give.is_empty() {
             for k in [7, 13] {
                 let scale = if k == 7 { vec![one(), one(), one()] } else { (13..16).map(part).collect() };
                 let (turn, pos) = if k == 7 { (10, 7) } else { (16, 19) };
-                w.groups.push(Group { loud: None, id: None, pos: (pos..pos + 3).map(part).collect(), turn: (turn..turn + 3).map(part).collect(), scale, fade: one(), show: None, float: false, scenery: false, far: false, ask: None, joints: vec![] });
+                w.groups.push(Group { loud: None, id: None, pos: (pos..pos + 3).map(part).collect(), turn: (turn..turn + 3).map(part).collect(), scale, fade: one(), show: None, float: false, scenery: false, far: false, thing: None, ask: None, joints: vec![] });
             }
         }
         let joined = if grouped { &w.groups[k].ask } else { &w.things[k].ask }.as_ref().is_some_and(|a| a.kind.is_some());
@@ -610,7 +613,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
                     w.things[i].inside[j] = stood.iter().find(|s| s.0 == g).map(|s| s.1).unwrap_or_else(|| {
                         let [pos, turn, scale] = w.group(g, 0.0).map(|v| v.map(Num::Still).into_iter().collect::<Vec<Num>>());
                         let o = &w.groups[g];
-                        let new = Group { loud: None, id: None, pos, turn, scale, fade: o.fade.clone(), show: o.show, float: false, scenery: o.scenery, far: o.far, ask: o.ask.clone(), joints: vec![] };
+                        let new = Group { loud: None, id: None, pos, turn, scale, fade: o.fade.clone(), show: o.show, float: false, scenery: o.scenery, far: o.far, thing: None, ask: o.ask.clone(), joints: vec![] };
                         w.groups.push(new);
                         stood.push((g, w.groups.len() - 1));
                         w.groups.len() - 1

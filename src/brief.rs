@@ -43,6 +43,23 @@ pub fn quoted(s: &str) -> Vec<String> {
     out
 }
 
+fn in_order(at: &[Option<f64>]) -> Vec<usize> {
+    let mut best: Vec<(usize, usize)> = vec![(0, usize::MAX); at.len()];
+    for i in 0..at.len() {
+        let Some(t) = at[i] else { continue };
+        let up = (0..i).filter(|k| at[*k].is_some_and(|b| b <= t + 0.35)).max_by_key(|k| (best[*k].0, std::cmp::Reverse(*k)));
+        best[i] = up.map_or((1, usize::MAX), |k| (best[k].0 + 1, k));
+    }
+    let mut out = vec![];
+    let mut k = (0..at.len()).filter(|k| best[*k].0 > 0).max_by_key(|k| best[*k].0);
+    while let Some(i) = k {
+        out.push(i);
+        k = Some(best[i].1).filter(|u| *u != usize::MAX);
+    }
+    out.reverse();
+    out
+}
+
 pub fn section(brief: &str, pick: Option<usize>) -> Result<String, String> {
     crate::asked::one(brief, pick).map(|a| a.text)
 }
@@ -113,7 +130,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         }
         t += step;
     }
-    let mut last = 0.0;
+    let kept = in_order(&seen.iter().map(|s| s.0).collect::<Vec<_>>());
     for (i, w) in words.iter().enumerate() {
         match seen[i].0 {
             None => {
@@ -122,11 +139,16 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
             }
             Some(at) => {
                 let need = if crate::lang::foreign("", w) { crate::lang::time(&film.lang, w) } else { 0.25 * w.split_whitespace().count() as f64 }.max(0.7);
-                let note = if at + 0.35 < last { format!("  warning: the brief puts it after the word before it, here it comes {:.1} s earlier", last - at) } else if i + 1 == words.len() && words.len() > 1 && seen[i].1 < 1.5 {
+                let after = kept.iter().rev().find(|k| **k < i).filter(|k| seen[**k].0.is_some_and(|b| at + 0.35 < b));
+                let ahead = kept.iter().find(|k| **k > i).filter(|k| seen[**k].0.is_some_and(|b| b + 0.35 < at));
+                let note = if let Some(k) = ahead.filter(|_| !kept.contains(&i)) {
+                    format!("  warning: the brief puts it before \"{}\", which comes {:.1} s before it here", words[*k], at - seen[*k].0.unwrap_or(at))
+                } else if let Some(k) = after.filter(|_| !kept.contains(&i)) {
+                    format!("  warning: the brief puts it after \"{}\", which comes {:.1} s after it here", words[*k], seen[*k].0.unwrap_or(at) - at)
+                } else if i + 1 == words.len() && words.len() > 1 && seen[i].1 < 1.5 {
                     format!("  warning: these are the closing words and they are on screen for only {:.1} s. Hold the close at least 1.5 s, large and still", seen[i].1)
                 } else if seen[i].1 < need { format!("  warning: on screen for only {:.1} s, too short to read", seen[i].1) } else { String::new() };
                 out += &format!("ok     \"{w}\" from {at:.1} s, on screen {:.1} s{note}\n", seen[i].1);
-                last = last.max(at);
             }
         }
     }
@@ -135,7 +157,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
             out += &format!("warning  the brief's colour #{hex} is not used in the film\n");
         }
     }
-    crate::tell::tell(film);
+    crate::tell::note(film);
     let moved = crate::tell::MOVED.take();
     let tags = crate::named::tags(src);
     let body = part.lines().filter(|l| { let l = l.to_lowercase(); l.contains("move") || l.contains("seen") || l.contains("motion") || l.contains("action") }).max_by_key(|l| l.len()).unwrap_or("");
@@ -467,7 +489,8 @@ fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, Strin
         let meant = crate::meant::main(&part, &line("seen")).owned();
         let (film, said, plot) = world_start(&part, &brand, (w, h), dur, close, &hues, &mood, &line("seen"), &title, tag.as_deref(), &body, free.map(|b| (b, goes.as_str())), light);
         let (film, said) = meant.note(film, said, false);
-        return Ok((film, said + &meant.others(&line("seen")), plot));
+        let more = meant.others(&line("seen"), &film);
+        return Ok((film, said + &more, plot));
     }
     let tall = h > w * 1.2;
     let edge = (w.min(h) * 0.074).round();
@@ -534,7 +557,7 @@ fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, Strin
         film += &format!("    <h1{id} class=\"word\" fit=\"{}\"{when}{gone}>{}</h1>\n", if free.is_some() { 3 } else { 2 }, safe(word));
         plan += &format!("  {from:>4.1}–{to:.1} s  \"{word}\"\n");
     }
-    film += &format!("  </scene>\n  <scene id=\"close\" duration=\"{close:.1}s\" enter=\"{}\"{inside}>\n    <ending name=\"{}\"{} style=\"font-size: {named_size}px\">\n{}    </ending>\n  </scene>\n</film>\n", if found.is_some() { "open #stage 0.6s" } else { "wipe 0.6s" }, safe(&title), tag.as_ref().map_or(String::new(), |t| format!(" line=\"{}\"", safe(t))), found.map_or(String::new(), |(_, name)| format!("      <svg viewBox=\"0 0 100 100\" style=\"width: {mark}\"><thing name=\"{name}\" x=\"50\" y=\"50\" size=\"100\" colors=\"#{main_hue} #{other} #fff8ee #{dark}\"/></svg>\n")));
+    film += &format!("  </scene>\n  <scene id=\"close\" duration=\"{close:.1}s\" enter=\"{}\"{inside}>\n    <ending name=\"{}\"{} font=\"film\" style=\"font-size: {named_size}px\">\n{}    </ending>\n  </scene>\n</film>\n", if found.is_some() { "open #stage 0.6s" } else { "wipe 0.6s" }, safe(&title), tag.as_ref().map_or(String::new(), |t| format!(" line=\"{}\"", safe(t))), found.map_or(String::new(), |(_, name)| format!("      <svg viewBox=\"0 0 100 100\" style=\"width: {mark}\"><thing name=\"{name}\" x=\"50\" y=\"50\" size=\"100\" colors=\"#{main_hue} #{other} #fff8ee #{dark}\"/></svg>\n")));
     plan += &format!("  {main:>4.1}–{dur:.1} s  the close: \"{title}\"{}\n", tag.as_ref().map_or(String::new(), |t| format!(" with \"{t}\" under it")));
     let drawn = found.map_or(String::new(), |(_, name)| format!(" It holds a drawn {name} from the library (postyframes things): keep it, change it or use another"));
     let said = format!("{brand}: {w}×{h}, {dur} s, ground #{ground}, words #{ink}, accent #{accent}. Stage: <svg id=\"stage\"> viewBox 0 0 {w} {stage_high}.{drawn}\n{plan}");

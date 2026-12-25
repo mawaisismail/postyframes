@@ -39,7 +39,11 @@ pub struct Page {
     pub list: Vec<Said>,
     pub heads: Vec<(usize, u8, String)>,
     pub when: Option<String>,
+    pub loose: Vec<String>,
     pub phrase: Option<String>,
+    pub tied: Vec<Said>,
+    pub facts: Vec<Said>,
+    pub newest: Option<(usize, ego_tree::NodeId, String, String)>,
     pub text: String,
     pub blocks: usize,
     pub words: usize,
@@ -94,6 +98,362 @@ pub fn sentences(text: &str) -> Vec<String> {
     out
 }
 
+fn odd(s: &str) -> bool {
+    s.chars().zip(s.chars().skip(1)).any(|(a, b)| matches!(a, 'Â' | 'Ã') && ('\u{80}'..='\u{bf}').contains(&b) || a == 'â' && b == '€')
+}
+
+pub fn mended(text: &str) -> String {
+    let high = ['€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ'];
+    let byte = |c: char| u8::try_from(c as u32).ok().or_else(|| high.iter().position(|h| *h == c).map(|i| i as u8 + 0x80));
+    let bytes: Option<Vec<u8>> = text.chars().map(byte).collect();
+    bytes.filter(|_| !text.is_ascii()).and_then(|b| String::from_utf8(b).ok()).filter(|t| !odd(t)).unwrap_or_else(|| text.to_string())
+}
+
+fn hanging(s: &str) -> bool {
+    let low = s.to_lowercase();
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let Some(first) = words.first() else { return false };
+    let opens = [
+        "ob", "weil", "wenn", "obwohl", "damit", "falls", "nachdem", "bevor", "indem", "sodass", "if", "although", "unless", "whether", "while", "puisque", "quoique", "lorsque", "aunque", "porque", "sebbene", "poiché", "embora", "omdat", "hoewel", "terwijl",
+    ];
+    let acts = ["haben", "hat", "sind", "ist", "wollen", "will", "können", "kann", "werden", "wird", "müssen", "muss", "sollen", "soll", "möchten", "möchte"];
+    let relative = ["der", "die", "das"].contains(first) && !s.contains(',') && words.len() > 2 && acts.contains(&words[words.len() - 1]) && !words[..words.len() - 1].iter().any(|w| acts.contains(w));
+    *first == "dass" || opens.contains(first) && !s.contains(',') || relative
+}
+
+fn points_back(s: &str) -> bool {
+    let low = s.to_lowercase();
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let points = [
+        "this", "these", "such", "cet", "cette", "ces", "dies", "diese", "dieser", "dieses", "diesem", "diesen", "solche", "solcher", "solches", "questo", "questa", "questi", "queste", "estos", "estas", "deze",
+    ];
+    let known = [
+        "as", "year", "years", "week", "weekend", "month", "season", "summer", "winter", "spring", "autumn", "fall", "christmas", "morning", "evening", "page", "site", "website", "world", "planet", "année", "semaine", "mois", "saison", "été", "hiver", "printemps", "automne", "jahr", "jahres", "jahrs", "woche", "wochenende", "monat", "sommer", "herbst", "frühling", "seite", "welt", "anno", "settimana", "mese",
+        "stagione", "estate", "inverno", "pagina", "sito", "semanas", "días", "maand", "zomer",
+    ];
+    (0..words.len()).any(|i| points.contains(&words[i]) && words.get(i + 1).is_none_or(|n| !known.contains(n) && !words[..i].contains(n)))
+}
+
+fn keywords(s: &str) -> bool {
+    let bits: Vec<&str> = s.split([',', '،']).map(str::trim).filter(|b| !b.is_empty()).collect();
+    let joins = ["and", "or", "und", "oder", "et", "ou", "y", "e", "o", "en", "of", "&"];
+    let count: usize = bits.iter().map(|b| b.split(' ').count()).sum();
+    bits.len() > 4 && count <= bits.len() * 2 && !s.ends_with(ends) && !s.split(' ').any(|w| joins.contains(&w.to_lowercase().as_str()))
+}
+
+pub fn stance(s: &str) -> bool {
+    let low = s.to_lowercase();
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let land = |w: &str| ["ukrain", "russ", "israel", "isra", "gaza", "palest", "palästin", "iran", "syri", "tibet", "taiwan", "hamas", "putin"].iter().any(|k| w.starts_with(k)) && w != "russet";
+    let matter = |w: &str| ["war", "peace", "krieg", "frieden", "guerre", "paix", "guerra", "paz", "pace", "oorlog", "vrede"].contains(&w);
+    let side = |w: &str| {
+        ["stand", "stands", "support", "supports", "solidarity", "condemn", "condemns", "boycott", "stehen", "steht", "unterstützen", "solidarität", "verurteilen", "soutien", "soutenons", "solidarité", "solidaires", "apoyamos", "solidaridad", "sosteniamo", "solidarietà", "apoiamos", "solidariedade", "steunen"].contains(&w)
+    };
+    let set = words.iter().any(|w| side(w)) && words.iter().any(|w| land(w) || matter(w));
+    set || words.windows(2).any(|w| matches!(w[0], "free" | "against" | "gegen" | "contre" | "contra" | "contro" | "stop") && land(w[1])) || ["stop the war", "no to war", "nein zum krieg", "non à la guerre", "no a la guerra", "no alla guerra"].iter().any(|k| low.contains(k))
+}
+
+fn split(s: &str) -> Vec<String> {
+    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+pub fn model(s: &str) -> bool {
+    let bits: Vec<&str> = s.split(' ').collect();
+    (1..bits.len()).any(|i| {
+        let number = bits[i].trim_end_matches(['+', ')', '.', '!']);
+        let ends = i + 1 == bits.len() || bits[i].ends_with(')');
+        let before = bits[i - 1].trim_start_matches('(');
+        let year = number.len() == 4 && (number.starts_with("19") || number.starts_with("20"));
+        ends && !year && !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) && before.starts_with(char::is_uppercase)
+    })
+}
+
+pub fn bare(s: &str) -> bool {
+    let words = split(s);
+    words.len() == 2 && words[0] != "start" && ["here", "hier", "ici", "qui", "aquí", "aqui"].contains(&words[1].as_str())
+}
+
+pub fn contact(s: &str) -> bool {
+    if ["開館", "休館", "閉館", "営業時間", "開場時間", "开放时间", "营业时间", "開放時間", "營業時間", "운영시간", "영업시간"].iter().any(|k| s.contains(k)) {
+        return true;
+    }
+    let words = split(s);
+    let has = |any: &[&str]| words.iter().any(|w| any.contains(&w.as_str()));
+    let open = has(&["open", "opening", "closed", "hours", "geöffnet", "öffnungszeiten", "geschlossen", "ouvert", "ouverts", "fermé", "horaires", "aperto", "aperti", "chiuso", "orari", "abierto", "abiertos", "cerrado", "horario", "aberto", "fechado", "geopend", "gesloten"]);
+    let days = [
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "mon", "tue", "wed", "thu", "fri", "sat", "sun", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica", "lunes", "martes", "miércoles", "jueves",
+        "viernes", "sábado", "domingo", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag", "appointment", "uhr", "am", "pm",
+    ];
+    let clock = s.split_whitespace().any(|w| w.trim_matches(|c: char| !c.is_ascii_digit()).split_once([':', 'h']).is_some_and(|(a, b)| a.len() < 3 && b.len() == 2 && (a.to_string() + b).chars().all(|c| c.is_ascii_digit())));
+    let mut run = 0;
+    let phone = s.chars().any(|c| {
+        run = if c.is_ascii_digit() { run + 1 } else if matches!(c, ' ' | '-' | '(' | ')' | '/' | '.' | '+' | '\u{a0}') { run } else { 0 };
+        run > 8
+    });
+    phone || open && (clock || has(&days))
+}
+
+pub fn calls(s: &str) -> bool {
+    let words = split(s);
+    let first = words.first().map(String::as_str).unwrap_or("");
+    let two = words.iter().take(2).cloned().collect::<Vec<_>>().join(" ");
+    let one = [
+        "book", "call", "order", "download", "browse", "view", "explore", "enquire", "register", "subscribe", "donate", "reserve", "schedule", "buying", "choosing", "finding", "understanding", "réservez", "découvrez", "commandez", "appelez", "contactez", "prenota", "prenotate", "scopri", "scoprite", "chiama", "reserva", "descubre", "llama", "boek", "bestel", "ontdek", "buchen", "entdecken", "bestellen",
+    ];
+    let pairs = ["see some", "see our", "shop our", "shop the", "shop now", "visit our", "find out", "get in", "talk to", "speak to", "meet our", "meet the", "find us", "how to", "jetzt buchen", "jetzt bestellen", "rufen sie", "unsere öffnungszeiten"];
+    words.len() <= 9 && (one.contains(&first) && words.len() <= 7 || pairs.contains(&two.as_str()) || words.join(" ").starts_with("find your way"))
+}
+
+pub fn greets(s: &str, name: &str) -> bool {
+    let bare = |t: &str| split(t).into_iter().filter(|w| !["the", "der", "die", "das", "la", "le", "les", "el", "il", "our", "website", "site", "online", "shop", "store", "homepage"].contains(&w.as_str())).collect::<Vec<_>>();
+    let words = split(s);
+    let to = words.first().is_some_and(|w| ["welcome", "willkommen", "bienvenue", "benvenuti", "bienvenidos", "welkom", "bem"].contains(&w.as_str()));
+    let own = bare(name);
+    let more = bare(s).into_iter().skip(1).filter(|w| !own.contains(w) && !["to", "at", "in", "bei", "im", "à", "chez", "au", "a", "al", "vindo", "vindos", "bij"].contains(&w.as_str())).count();
+    to && more < 2
+}
+
+pub fn this_year() -> i64 {
+    1970 + std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) / 31_556_952
+}
+
+pub fn recap(s: &str) -> bool {
+    let low = s.to_lowercase();
+    ["wrap-up", "wrap up", "recap", "looking back", "year in review", "rückblick", "nachlese", "rétrospective de l", "terugblik"].iter().any(|k| low.contains(k))
+}
+
+pub fn past(s: &str, now: i64) -> bool {
+    let words = split(s);
+    let founding = words.iter().any(|w| ["since", "founded", "established", "opened", "started", "began", "seit", "gegründet", "depuis", "fondée", "fondé", "dal", "fondata", "desde", "fundada", "sinds"].contains(&w.as_str()));
+    let year = |w: &String| w.len() == 4 && w.parse::<i64>().is_ok_and(|y| (1950..now).contains(&y));
+    !founding && (1..words.len()).any(|i| year(&words[i]) && words[i.saturating_sub(2)..i].iter().any(|w| MONTHS.iter().any(|m| m.contains(&w.as_str()))))
+}
+
+fn editions(s: &str) -> Vec<u32> {
+    let order = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+    let words = split(s);
+    (1..words.len())
+        .filter(|i| matches!(words[*i].as_str(), "ed" | "edition"))
+        .filter_map(|i| {
+            let w = &words[i - 1];
+            order.iter().position(|o| o == w).map(|n| n as u32 + 1).or_else(|| ["st", "nd", "rd", "th"].iter().find_map(|e| w.strip_suffix(e)).and_then(|n| n.parse().ok()))
+        })
+        .collect()
+}
+
+pub struct Known {
+    edition: u32,
+    coming: i64,
+}
+
+pub fn known(page: &str, now: i64) -> Known {
+    let words = split(page);
+    let month = |w: &String| MONTHS.iter().any(|m| m.contains(&w.as_str()));
+    let coming = (1..words.len()).filter(|i| words[i.saturating_sub(2)..*i].iter().any(month)).filter_map(|i| words[i].parse::<i64>().ok()).filter(|y| (now + 1..now + 4).contains(y)).max().unwrap_or(0);
+    Known { edition: editions(page).into_iter().max().unwrap_or(0), coming }
+}
+
+pub fn leftover(s: &str, name: &str, page: &Known, now: i64) -> Option<&'static str> {
+    let words = split(s);
+    let low = s.to_lowercase();
+    let has = |any: &[&str]| words.iter().any(|w| any.contains(&w.as_str()));
+    let label = s.split_once([':', '：']).map(|(a, b)| (a.trim().to_lowercase(), !b.trim().is_empty())).filter(|x| x.1).map(|x| x.0).unwrap_or_default();
+    if ["image", "images", "photo", "photos", "picture", "pictured", "photograph", "photography", "photo credit", "credit", "credits", "caption", "video", "bild", "foto", "fotos", "bildnachweis", "abbildung", "crédit photo", "crédits", "immagine", "imagen", "imagem", "写真", "画像"].contains(&label.as_str()) {
+        return Some("a caption");
+    }
+    let credit = s.trim_end_matches('.').rsplit_once(", ").is_some_and(|(a, y)| y.len() == 4 && y.parse::<i64>().is_ok_and(|y| (1900..now + 2).contains(&y)) && !split(a).iter().rev().take(2).any(|w| MONTHS.iter().any(|m| m.contains(&w.as_str()))));
+    if credit || ["photograph by ", "photo by ", "photos by ", "installation view", "foto von ", "photo de ", "foto di ", "foto de "].iter().any(|k| low.starts_with(k)) {
+        return Some("a caption");
+    }
+    if ["sure", "yes", "no", "well", "ok", "okay", "so", "also", "answer", "a", "q", "note", "nb", "ps", "hint", "tip", "ja", "nein", "klar", "hinweis", "oui", "non", "sí", "sì", "nota"].contains(&label.as_str()) {
+        return Some("an answer or a note to something else");
+    }
+    if greets(s, name) || has(&["website", "webseite", "homepage", "webshop"]) && has(&["welcome", "new", "redesigned", "neue", "neuen", "willkommen", "our", "unsere", "unserer", "this", "diese", "dieser", "nieuwe", "onze"]) || ["site web", "sito web", "sitio web", "nouveau site", "nuovo sito", "nuevo sitio", "novo site"].iter().any(|k| low.contains(k)) {
+        return Some("it greets the visitor or speaks about the website");
+    }
+    if contact(s) {
+        return Some("opening hours or a phone number");
+    }
+    if past(s, now) || recap(s) || ["sold out", "ausverkauft", "épuisé", "esaurito", "agotado", "esgotado", "uitverkocht"].iter().any(|k| low.contains(k)) {
+        return Some("it is over or sold out");
+    }
+    let years: Vec<i64> = words.iter().filter(|w| w.len() == 4).filter_map(|w| w.parse().ok()).filter(|y| (now - 2..now + 4).contains(y)).collect();
+    if years.iter().max().is_some_and(|y| *y < page.coming) {
+        return Some("an earlier year than the one the page invites to");
+    }
+    if editions(s).into_iter().max().is_some_and(|n| n < page.edition) {
+        return Some("the page names a newer edition");
+    }
+    let own = split(name);
+    let part = ["news", "announcements", "announcement", "events", "updates", "blog", "press", "releases", "articles", "posts", "stories", "neuigkeiten", "nachrichten", "aktuelles", "termine", "veranstaltungen", "actualités", "événements", "notizie", "eventi", "noticias", "eventos", "notícias", "nieuws"];
+    let link = ["and", "from", "about", "the", "all", "our", "latest", "recent", "more", "at", "of", "in", "und", "von", "aus", "über", "unsere", "et", "de", "du", "nos", "e", "di", "da", "y", "en"];
+    if has(&part) && words.iter().all(|w| own.contains(w) || part.contains(&w.as_str()) || link.contains(&w.as_str())) {
+        return Some("it only names a part of the page");
+    }
+    let form = ["charity", "company", "nonprofit", "profit", "foundation", "association", "organisation", "organization", "cooperative", "verein", "stiftung", "genossenschaft", "association", "fondation", "associazione", "fondazione", "fundación", "asociación", "stichting"];
+    let plain = ["is", "are", "we", "a", "an", "the", "registered", "independent", "limited", "private", "public", "non", "educational", "ist", "ein", "eine", "eingetragener", "gemeinnütziger", "gemeinnützige", "est", "une", "un", "è", "una", "es", "een"];
+    if has(&form) && words.iter().all(|w| own.contains(w) || form.contains(&w.as_str()) || plain.contains(&w.as_str())) {
+        return Some("it says only the legal form");
+    }
+    let air = ["come", "join", "us", "in", "now", "today", "get", "involved", "together", "see", "you", "there", "soon", "be", "part", "of", "it", "with", "and", "the", "fun", "let", "s", "go", "mach", "macht", "mit", "komm", "kommt", "vorbei", "sei", "dabei", "rejoignez", "nous", "unisciti", "a", "noi"];
+    (words.len() > 1 && words.iter().all(|w| air.contains(&w.as_str()))).then_some("a call that does not say what for")
+}
+
+pub fn desk(s: &str) -> bool {
+    let low = s.to_lowercase();
+    ["hotline", "phone", "telephone", "telefon", "téléphone", "telefono", "teléfono", "mailing list", "newsletter", "fax"].iter().any(|k| low.contains(k)) || matches!(low.trim(), "call us" | "call now" | "ring us" | "anrufen" | "appelez-nous" | "chiamaci" | "llámanos")
+}
+
+pub fn proper(name: &str, title: &[&str], page: &str) -> Option<String> {
+    if name.contains(' ') || !name.chars().all(char::is_alphabetic) || name.chars().any(char::is_uppercase) || !name.chars().any(char::is_lowercase) {
+        return None;
+    }
+    let first = |s: &str| s.split(' ').filter(|w| !["the", "of", "for", "and", "de", "der", "die", "das", "für", "und", "la", "le", "du", "des", "et", "di", "e", "y"].contains(&w.to_lowercase().as_str())).filter_map(|w| w.chars().next()).collect::<String>().to_lowercase();
+    if name.chars().count() > 2 && let Some(full) = title.iter().map(|t| t.trim()).find(|t| t.split(' ').count() > 2 && first(t) == name) {
+        return Some(full.to_string());
+    }
+    let mut forms: Vec<(String, usize)> = vec![];
+    for w in page.split(|c: char| !c.is_alphanumeric()).filter(|w| w.to_lowercase() == name) {
+        match forms.iter_mut().find(|f| f.0 == w) {
+            Some(f) => f.1 += 1,
+            None => forms.push((w.to_string(), 1)),
+        }
+    }
+    forms.into_iter().max_by_key(|f| f.1).map(|f| f.0).filter(|f| f != name)
+}
+
+pub fn official(s: &str) -> bool {
+    let low = s.to_lowercase();
+    ["official website", "official site", "official web site", "official homepage", "offizielle website", "offizielle webseite", "offizielle seite", "site officiel", "site web officiel", "sito ufficiale", "sito web ufficiale", "sitio oficial", "sitio web oficial", "página oficial", "web oficial", "site oficial", "officiële website", "公式サイト", "公式ホームページ"].iter().any(|k| low.contains(k))
+}
+
+pub fn behind(s: &str) -> Option<String> {
+    let low = s.to_lowercase();
+    let from = ["the official website of ", "official website of ", "the official site of ", "official site of ", "offizielle website von ", "site officiel de ", "sito ufficiale di ", "sitio oficial de ", "site oficial de "].iter().find(|k| low.starts_with(**k) && low.len() == s.len())?.len();
+    let rest = s[from..].trim_start_matches("the ");
+    (rest.starts_with(char::is_uppercase) && size(rest) >= 5.0 && size(rest) <= OPENING && whole(rest)).then(|| rest.to_string())
+}
+
+pub fn sad(s: &str) -> bool {
+    let sad = [
+        "inquest", "suicide", "murder", "murdered", "killed", "abuse", "abused", "victim", "victims", "died", "death", "deaths", "dead", "rape", "funeral", "misdiagnosis", "inquests", "negligence", "assault", "selbstmord", "mord", "getötet", "opfer", "missbrauch", "tod", "suicidio", "omicidio", "meurtre", "tués", "victimes", "asesinato", "víctimas", "muertos", "ہلاک", "قتل", "جاں",
+    ];
+    let words = split(s);
+    (0..words.len()).any(|i| sad.contains(&words[i].as_str()) && !(words[i] == "dead" && words.get(i + 1).is_some_and(|n| ["tree", "simple", "easy", "end", "ends", "line", "sea"].contains(&n.as_str()))))
+}
+
+pub fn grave(s: &str, name: &str) -> bool {
+    let own = split(name);
+    let bits: Vec<&str> = s.split(' ').collect();
+    let person = (2..bits.len()).any(|i| {
+        let Some(last) = bits[i].trim_end_matches([',', '.']).strip_suffix("'s").or_else(|| bits[i].trim_end_matches([',', '.']).strip_suffix("’s")) else { return false };
+        let named = |w: &str| w.starts_with(char::is_uppercase) && w.chars().all(char::is_alphabetic) && w.chars().skip(1).all(char::is_lowercase);
+        let told = bits.get(i + 1).is_some_and(|w| ["story", "case", "journey", "experience"].contains(&w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().as_str()));
+        named(last) && !own.contains(&last.to_lowercase()) && told || named(last) && named(bits[i - 1]) && !own.contains(&last.to_lowercase()) && !own.contains(&bits[i - 1].to_lowercase())
+    });
+    person || sad(s)
+}
+
+pub fn versions(s: &str) -> Vec<(String, Vec<u32>)> {
+    let words: Vec<&str> = s.split_whitespace().collect();
+    let number = |w: &str| {
+        let bits: Vec<&str> = w.trim_matches(|c: char| !c.is_alphanumeric()).trim_start_matches('v').split('.').collect();
+        (bits.len() > 1).then(|| bits.iter().map(|b| b.parse().ok()).collect::<Option<Vec<u32>>>()).flatten()
+    };
+    (1..words.len()).filter_map(|i| number(words[i]).map(|n| (words[i - 1].trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase(), n))).collect()
+}
+
+pub fn outrun(says: &str, page: &str, newest: Option<&str>, name: &str) -> bool {
+    let own = |w: &str| w == name.to_lowercase() || ["version", "release"].contains(&w);
+    let low = says.to_lowercase();
+    if !["release", "version", "out now", "is out", "veröffentlicht", "erschienen"].iter().any(|k| low.contains(k)) {
+        return false;
+    }
+    let known: Vec<(String, Vec<u32>)> = versions(page).into_iter().chain(newest.map(versions).unwrap_or_default()).collect();
+    versions(says).iter().any(|(w, v)| known.iter().any(|(k, n)| (k == w || own(k) && own(w)) && n > v))
+}
+
+pub fn event(says: &str, name: &str) -> Option<String> {
+    let days = term(says)?;
+    let end = says.find(&days)? + days.len();
+    let told = &says[..end];
+    let words = split(told);
+    let acts = ["is", "takes", "runs", "returns", "findet", "ist", "läuft", "aura", "est", "si", "è", "será", "es", "vindt"];
+    let named = split(name).iter().filter(|w| w.chars().count() > 2 && !["the", "der", "die", "das", "les", "los"].contains(&w.as_str())).all(|w| words.contains(w));
+    let next = says[end..].chars().next();
+    (named && !name.is_empty() && acts.iter().any(|a| words.iter().any(|w| w == a)) && next.is_none_or(|c| !c.is_alphanumeric()) && size(told) <= OPENING && whole(told)).then(|| told.to_string())
+}
+
+const UNITS: [&str; 30] = ["year", "years", "day", "days", "hours", "minutes", "months", "weeks", "jahre", "jahren", "tage", "stunden", "ans", "jours", "heures", "anni", "giorni", "ore", "años", "días", "horas", "anos", "dias", "jaar", "dagen", "km", "miles", "metres", "percent", "prozent"];
+
+pub fn kind(says: &str, date: &str, pictured: bool) -> serde_json::Value {
+    use serde_json::json;
+    if !date.is_empty() && self::date(date).is_some() && !date.ends_with('月') {
+        return json!({"kind": "date"});
+    }
+    let bits = sentences(says);
+    if (3..=5).contains(&bits.len()) && bits.iter().all(|b| size(b) <= 4.0 && b.ends_with(ends) && !b.ends_with('?')) {
+        return json!({"kind": "list", "items": bits});
+    }
+    let (lead, rest) = says.split_once(": ").map_or(("", says), |(a, b)| (a, b));
+    let and = [", and ", " and ", " und ", " et ", " y ", " e ", " en ", " & "].iter().find_map(|k| rest.rsplit_once(k)).filter(|(a, _)| a.contains(", "));
+    let items: Vec<String> = and.map_or(vec![], |(a, b)| a.split(", ").chain([b]).map(|i| i.trim_end_matches(ends).trim().to_string()).collect());
+    if (3..=5).contains(&items.len()) && items.iter().all(|i| !i.is_empty() && i.split(' ').count() <= 3) && items.iter().rev().skip(1).any(|i| i.split(' ').count() >= items[items.len() - 1].split(' ').count()) {
+        return if lead.is_empty() { json!({"kind": "list", "items": items}) } else { json!({"kind": "list", "items": items, "lead": format!("{lead}:")}) };
+    }
+    let words: Vec<&str> = says.trim_end_matches(ends).split(' ').collect();
+    let mark = |w: &str| {
+        let n = w.trim_end_matches(['+', '%', 'k', 'K', 'm', 'M']);
+        !n.is_empty() && n.starts_with(|c: char| c.is_ascii_digit()) && n.ends_with(|c: char| c.is_ascii_digit()) && n.chars().all(|c| c.is_ascii_digit() || c == ',') && w.len() - n.len() < 2
+    };
+    let at: Vec<usize> = (0..words.len()).filter(|i| words[*i].chars().any(|c| c.is_ascii_digit())).collect();
+    if let &[i] = at.as_slice()
+        && mark(words[i])
+        && !(words[i].len() == 4 && words[i].parse::<u32>().is_ok_and(|y| (1000..2100).contains(&y)))
+        && (i == 0 || i < 3 && (!words[i].ends_with(|c: char| c.is_ascii_digit()) || UNITS.contains(&words.get(i + 1).unwrap_or(&"").to_lowercase().as_str())))
+        && i + 1 < words.len()
+        && !(i > 0 && words[i - 1].starts_with(char::is_uppercase) && i > 1)
+        && bits.len() == 1
+    {
+        let unit = UNITS.contains(&words[i + 1].to_lowercase().as_str()) && i + 2 < words.len();
+        let label = words[i + 1 + usize::from(unit)..].join(" ");
+        if size(&label) <= if unit || !words[i].ends_with(|c: char| c.is_ascii_digit()) { 7.0 } else { 4.0 } && !label.contains(", ") && label.chars().any(char::is_alphabetic) {
+            let mut out = json!({"kind": "figure", "figure": words[i], "unit": if unit { words[i + 1] } else { "" }, "label": label});
+            if i > 0 { out["before"] = json!(words[..i].join(" ")) }
+            return out;
+        }
+    }
+    json!({"kind": if pictured { "photo" } else { "claim" }})
+}
+
+pub fn proof(s: &str) -> bool {
+    let low = s.to_lowercase();
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let sure = words.iter().any(|w| ["guarantee", "guaranteed", "warranty", "garantie", "garantía", "garanzia", "garantia"].contains(w)) && words.iter().any(|w| w.parse::<u32>().is_ok_and(|n| n > 0));
+    let since = words.len() > 3 && words.windows(2).next_back().is_some_and(|w| ["since", "seit", "depuis", "desde", "dal", "sinds"].contains(&w[0]) && w[1].len() == 4 && w[1].parse::<u32>().is_ok_and(|y| (1000..2100).contains(&y)));
+    (3..=8).contains(&words.len()) && (sure || since) && !s.contains(['?', ':', '|'])
+}
+
+pub fn term(text: &str) -> Option<String> {
+    let (_, at) = date(text)?;
+    let glued = text[..at.start].rfind(char::is_whitespace).map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
+    let start = if text[glued..at.start].starts_with(|c: char| c.is_ascii_digit()) { glued } else { at.start };
+    let head = &text[..start];
+    let bare = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    let day = |w: &str| w.split(['-', '–']).all(|d| d.trim_end_matches(|c: char| c == '.' || c.is_ascii_lowercase()).parse::<u32>().is_ok_and(|n| (1..=31).contains(&n)));
+    let link = |w: &str| matches!(w, "-" | "–" | "—" | "to" | "until" | "bis" | "au" | "al" | "&");
+    let mut from = start;
+    for (i, w) in head.match_indices(|c: char| !c.is_whitespace()).filter(|(i, _)| *i == 0 || head[..*i].ends_with(char::is_whitespace)).map(|(i, _)| (i, head[i..].split_whitespace().next().unwrap_or(""))).collect::<Vec<_>>().into_iter().rev() {
+        if !(link(w) || day(w) || month(&bare(w)).is_some()) { break }
+        from = i;
+    }
+    let told = text[from..at.end].trim_start_matches(|c: char| !c.is_alphanumeric());
+    let bits: Vec<&str> = told.split_whitespace().collect();
+    let numbers = told.split(|c: char| !c.is_ascii_digit()).filter(|d| !d.is_empty() && d.len() < 3).count();
+    let ranged = bits.iter().any(|w| link(w)) || told.contains('–') || told.contains('-');
+    (numbers > 1 && ranged && bits.iter().any(|w| month(&bare(w)).is_some()) && !link(bits[0])).then(|| told.to_string())
+}
+
 pub fn whole(s: &str) -> bool {
     let last = s.trim_end_matches(['.', '!', '。', '！', '۔', '।', '\'', '’', ')', ' ']);
     let word = last.rsplit(' ').next().unwrap_or("").to_lowercase();
@@ -106,6 +466,10 @@ pub fn whole(s: &str) -> bool {
     ];
     let open = |a: char, b: char| s.matches(a).count() != s.matches(b).count();
     !last.is_empty()
+        && !odd(s)
+        && !hanging(s)
+        && !points_back(s)
+        && !keywords(s)
         && !s.ends_with([',', ':', ';', '-', '–', '—', '…', '、', '，', '：', '?', '？', '؟', '/', '&', '+', '|'])
         && !s.ends_with("...")
         && (s.trim_end_matches(['\'', '’', ')', ' ']).ends_with(ends) || !joins.contains(&word.as_str()))
@@ -177,8 +541,13 @@ fn spaced(text: &str) -> String {
     out
 }
 
+pub fn praise(e: &ElementRef) -> bool {
+    let v = e.value();
+    v.attr("itemprop") == Some("review") || v.classes().flat_map(|c| c.split(['-', '_'])).any(|w| { let w = w.to_lowercase(); ["testimonial", "testimonials", "review", "reviews", "quote", "quotes"].contains(&w.as_str()) || w.ends_with("quote") })
+}
+
 fn walk<'a>(e: ElementRef<'a>, out: &mut Vec<(ElementRef<'a>, String, usize)>) {
-    if hidden(&e) || !shown(&e) || matches!(e.value().name(), "blockquote" | "aside" | "form" | "figure" | "del" | "footer" | "nav") {
+    if praise(&e) || hidden(&e) || !shown(&e) || matches!(e.value().name(), "blockquote" | "aside" | "form" | "figure" | "del" | "footer" | "nav") {
         return;
     }
     let mut run = (String::new(), 0);
@@ -331,6 +700,14 @@ fn akin(a: &ElementRef, b: &ElementRef) -> bool {
     a.id() == b.id() || x.iter().any(|i| y.contains(i) || *i == b.id()) || y.contains(&a.id())
 }
 
+fn occasion(s: &str) -> bool {
+    let names = [
+        "conference", "concert", "meeting", "meetup", "workshop", "exhibition", "summit", "congress", "marathon", "race", "fair", "market", "party", "gala", "camp", "hackathon", "tour", "course", "auction", "messe", "konferenz", "konzert", "treffen", "ausstellung", "markt", "kongress", "tagung", "lauf", "kurs", "foire", "salon", "conférence",
+        "exposition", "marché", "congrès", "fiera", "mostra", "festa", "concerto", "conferenza", "mercato", "feria", "congreso", "concierto", "conferencia", "exposición", "mercado", "conferência", "exposição", "beurs", "tentoonstelling",
+    ];
+    split(s).iter().any(|w| names.contains(&w.as_str()) || w.ends_with("fest") || w.contains("festival"))
+}
+
 pub fn page(all: &Html) -> Page {
     let found = blocks(all);
     let words = found.iter().map(|b| size(&b.text)).sum::<f64>() as usize;
@@ -341,15 +718,23 @@ pub fn page(all: &Html) -> Page {
     let mut days: Vec<(String, Option<i64>)> = parts.iter().map(|p| (p.1.clone(), p.2)).collect();
     let old = |day: Option<i64>| newest.zip(day).is_some_and(|(n, d)| n - d > 372);
     let mut when = None;
+    let mut loose: Vec<String> = vec![];
+    let opening = found.iter().position(|b| b.level > 1).unwrap_or(found.len());
+    let mut held = |i: usize, bare: bool| {
+        let ok = i < opening && (!bare || term(&found[i].text).is_some() || found[..opening.min(i + 2)].iter().any(|b| occasion(&b.text)));
+        if !ok { loose.push(found[i].text.clone()) }
+        ok
+    };
     for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.0.is_empty() && p.2.is_some()) {
         let near = [i + 1, i.wrapping_sub(1)].into_iter().find(|k| parts.get(*k).is_some_and(|q| q.2.is_none() && !q.0.is_empty()) && akin(&found[i].on, &found[*k].on));
         if let Some(k) = near.filter(|k| found[*k].level > 1 || found[*k].level == 0 && (found[*k].linked || i >= 12 || found[*k].text.ends_with(ends))) {
             days[k] = (p.1.clone(), p.2);
-        } else if when.is_none() && i < 12 && !old(p.2) {
+        } else if when.is_none() && i < 12 && !old(p.2) && held(i, true) {
             when = Some(p.1.clone());
         }
     }
     let mut list: Vec<Said> = vec![];
+    let mut tied: Vec<Said> = vec![];
     let mut asks: Option<u8> = None;
     for (i, b) in found.iter().enumerate() {
         if b.level > 0 {
@@ -364,13 +749,19 @@ pub fn page(all: &Html) -> Page {
         let fact = numbers > 1 && day.is_none() && text.split(' ').next().is_some_and(|w| w.chars().all(|c| c.is_ascii_digit())) && size(text) >= 5.0;
         let news = !told.is_empty() && size(text) >= 3.5;
         if b.linked && b.level == 0 && !fact && !news {
+            if b.on.value().name() == "p" {
+                tied.extend(sentences(text).into_iter().filter(|s| whole(s) && s.ends_with(ends)).map(|text| Said { text, level: 0, node: b.on.id(), date: String::new(), at: i, answers: asks.is_some() }));
+            }
+            continue;
+        }
+        if b.level > 1 && size(text) < 5.0 && !text.ends_with(ends) && found.get(i + 1).is_some_and(|n| n.level > 0 && n.level < b.level) {
             continue;
         }
         let low = text.to_lowercase();
         let kept = ["updated", "posted", "published", "modified", "since", "aktualisiert", "veröffentlicht", "stand", "mis à jour", "publié", "actualizado", "publicado", "aggiornato", "atualizado", "bijgewerkt", "更新"].iter().any(|k| low.contains(k));
         let place = !kept && b.level != 1 && when.is_none() && day.is_some() && told.is_empty() && i < 12 && size(text) <= 9.0 && !text.ends_with(ends) && sentences(text).len() == 1;
         if place {
-            when = Some(text.clone());
+            if held(i, false) { when = Some(text.clone()) }
             continue;
         }
         let mut all = sentences(text);
@@ -382,7 +773,10 @@ pub fn page(all: &Html) -> Page {
         let after = i > 0 && found[i - 1].level == 1 && !b.linked && size(text) >= 5.0 && !text.contains([':', '|', '/']);
         let tail = b.level > 0 && all.len() > 1 && all.last().is_some_and(|s| !s.ends_with(ends) && size(s) < 2.5);
         let bits = if tail { vec![all[..all.len() - 1].join(" ")] } else if b.level > 0 && size(text) <= SOLE || short { vec![text.clone()] } else { all };
-        for s in bits {
+        let turns = ["however", "but", "yet", "unfortunately", "jedoch", "aber", "doch", "allerdings", "leider", "mais", "cependant", "toutefois", "pourtant", "pero", "ma", "però", "tuttavia", "mas", "porém", "maar", "echter"];
+        let next: Vec<bool> = (0..bits.len()).map(|k| bits.get(k + 1).is_some_and(|n: &String| split(n).first().is_some_and(|w| turns.contains(&w.as_str())))).collect();
+        for (s, turned) in bits.into_iter().zip(next) {
+            if turned { continue }
             let own = b.level > 0 || short || fact || news || after || s.ends_with(ends);
             let year = s.trim_end_matches(['.', ')', '!']).rsplit([' ', '(']).next().and_then(|w| w.parse::<i64>().ok()).filter(|y| (2000..2100).contains(y));
             let past = year.zip(newest).is_some_and(|(y, n)| (n - 1) / 372 - y > 1);
@@ -393,7 +787,25 @@ pub fn page(all: &Html) -> Page {
     }
     let heads = found.iter().enumerate().filter(|(_, b)| b.level > 0).map(|(i, b)| (i, b.level, b.text.clone())).collect();
     let phrase = found.iter().take(4).find(|b| b.level == 0 && !b.linked && b.on.value().name() == "p" && (4.0..=OPENING).contains(&size(&b.text)) && !b.text.ends_with(ends) && whole(&b.text) && date(&b.text).is_none() && !b.text.contains([':', '|']) && (b.text.starts_with(char::is_lowercase) || ["A ", "An ", "Ein ", "Eine ", "Un ", "Une ", "Una ", "Een "].iter().any(|a| b.text.starts_with(a)))).map(|b| b.text.clone());
-    Page { list, heads, when, phrase, text: found.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" "), blocks: count, words, links }
+    let mut fresh: Vec<(usize, ego_tree::NodeId, String, String)> = vec![];
+    for (i, b) in found.iter().enumerate() {
+        let next = found.get(i + 1).filter(|n| b.level > 0 && n.level == 0 && (akin(&b.on, &n.on) || b.on.parent().is_some_and(|p| p.id() == n.on.id()))).map(|n| format!("{} {}", b.text, n.text));
+        if let Some((line, day)) = release(&b.text).or_else(|| next.and_then(|t| release(&t))) && !fresh.iter().any(|f| f.2 == line) {
+            fresh.push((i, b.on.id(), line, day));
+        }
+    }
+    let mut facts: Vec<Said> = vec![];
+    for e in crate::page::every(all, "nav a, header a").into_iter() {
+        if e.ancestors().filter_map(ElementRef::wrap).chain([e]).any(|x| matches!(x.value().name(), "footer" | "template" | "noscript" | "dialog" | "aside") || x.value().attr("hidden").is_some() || x.value().attr("aria-hidden") == Some("true")) {
+            continue;
+        }
+        let text = crate::page::words(&e);
+        if proof(&text) && whole(&text) && !facts.iter().any(|f| f.text == text) {
+            facts.push(Said { text, level: 0, node: e.id(), date: String::new(), at: 0, answers: false });
+        }
+    }
+    let newest = fresh.pop().filter(|_| fresh.is_empty());
+    Page { list, heads, when, loose, phrase, tied, facts, newest, text: found.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" "), blocks: count, words, links }
 }
 
 fn subject<'a>(says: &'a str, name: &str) -> Option<&'a str> {
@@ -404,6 +816,10 @@ fn subject<'a>(says: &'a str, name: &str) -> Option<&'a str> {
         let rest = says.get(end..).filter(|_| says[a..end].to_lowercase() == n.to_lowercase())?;
         (!rest.starts_with(|c: char| c.is_alphanumeric() && !close_script(c))).then_some(rest)
     })
+}
+
+pub fn told_by(says: &str, name: &str) -> bool {
+    subject(says, name).is_some_and(|rest| size(rest) >= 2.5)
 }
 
 pub fn names(says: &str, name: &str) -> bool {
@@ -442,6 +858,13 @@ pub fn shorter(says: &str, name: &str) -> Option<String> {
         let (before, after) = (&says[..i], &says[i + 1..]);
         let (word, back) = (bare(after.split(' ').next().unwrap_or("")), before.rsplit(' ').next().unwrap_or(""));
         let comma = before.ends_with(',');
+        let first = before[begin..].split(' ').filter(|w| ["a", "an", "un", "une", "ein", "eine", "una", "um", "uma", "een"].contains(w)).count() == 1;
+        let mixed = before.split(' ').any(|w| ["between", "both", "mix", "blend", "cross", "combination", "half", "entre", "mélange", "zwischen", "mischung", "mezcla", "tra", "mix"].contains(&bare(w).as_str()));
+        let next = ["and a ", "and an ", "et un ", "et une ", "und ein ", "und eine ", "y un ", "y una ", "e un ", "e una ", "e um ", "e uma ", "en een "].iter().any(|k| after.starts_with(k));
+        if next && first && !mixed && size(before) <= OPENING && size(&before[begin..]) >= 5.0 && whole(before) {
+            best = Some(before.to_string());
+            continue;
+        }
         if comma && !joined.contains(&word.as_str()) && !opens.contains(&word.as_str()) || !comma && !opens.contains(&word.as_str()) || opens.contains(&bare(back).as_str()) || ["people", "those", "anyone", "everyone", "someone", "personnes", "ceux", "menschen", "alle", "personas", "persone", "pessoas", "mensen"].contains(&bare(back).as_str()) {
             continue;
         }
@@ -449,6 +872,52 @@ pub fn shorter(says: &str, name: &str) -> Option<String> {
         if size(cut) <= OPENING && size(&cut[begin..]) >= 5.0 && whole(cut) { best = Some(cut.to_string()) }
     }
     best
+}
+
+pub fn release(text: &str) -> Option<(String, String)> {
+    let label = ["the", "latest", "current", "newest", "stable", "source", "public", "official", "release", "version"];
+    let bare = |w: &str| w.trim_end_matches(':').to_lowercase();
+    let words: Vec<&str> = text.split(' ').collect();
+    let k = words.iter().position(|w| !label.contains(&bare(w).as_str()))?;
+    let has = |any: &[&str]| words[..k].iter().any(|w| any.contains(&bare(w).as_str()));
+    let number = words[k].trim_end_matches(['.', ',', ':']);
+    let bits: Vec<&str> = number.strip_prefix('v').unwrap_or(number).split('.').collect();
+    if !has(&["latest", "current", "newest"]) || !has(&["release", "version"]) || bits.len() < 2 || bits.iter().any(|b| b.is_empty() || !b.chars().all(|c| c.is_ascii_digit())) {
+        return None;
+    }
+    let line = format!("{} {number}", words[..k].join(" "));
+    let rest = text.get(line.len()..)?;
+    let (_, at) = date(rest)?;
+    let between = rest[..at.start].trim().trim_start_matches([',', '.']).trim().to_lowercase();
+    let held = between.strip_suffix('(').map(str::trim);
+    let near = matches!(between.as_str(), "" | "-" | "–" | "released" | "released on" | "from") || held.is_some_and(|b| b.split_whitespace().count() <= 2 && b.chars().all(|c| c.is_alphabetic() || c == ' '));
+    near.then(|| (line, rest[at].to_string()))
+}
+
+pub fn half(says: &str) -> Option<String> {
+    let bare = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().replace('’', "'");
+    let doubt = [
+        "not", "no", "never", "none", "neither", "nor", "cannot", "without", "only", "just", "if", "unless", "until", "till", "but", "except", "provided", "when", "whenever", "while", "where", "once", "although", "though", "because", "since", "however", "yet", "whether", "either", "both", "between", "or", "than", "as", "more", "less", "fewer", "better", "worse", "most", "least", "rather", "compared", "like",
+        "unlike", "similar", "same", "equal", "different", "instead", "almost", "nearly", "hardly", "barely", "too", "so", "that", "which", "who", "whose", "may", "might", "could", "would", "should", "must", "was", "were", "had", "did",
+    ];
+    let all: Vec<String> = says.split(' ').map(bare).collect();
+    if !says.ends_with('.') || sentences(says).len() != 1 || all.iter().any(|w| doubt.contains(&w.as_str()) || w.ends_with("n't")) {
+        return None;
+    }
+    let (left, right) = says.split_once(" and ")?;
+    let left = left.strip_suffix(',').unwrap_or(left);
+    let one = ["is", "has"];
+    let many = ["are", "have"];
+    let words: Vec<String> = left.split(' ').map(bare).collect();
+    let verbs: Vec<usize> = (0..words.len()).filter(|i| one.contains(&words[*i].as_str()) || many.contains(&words[*i].as_str())).collect();
+    let &[at] = verbs.as_slice() else { return None };
+    let single = one.contains(&words[at].as_str());
+    let mut next = right.split(' ').map(bare);
+    let first = next.next()?;
+    let verb = if first == if single { "it" } else { "they" } { next.next()? } else { first };
+    let agrees = if single { one.contains(&verb.as_str()) } else { many.contains(&verb.as_str()) };
+    let plain = !left.contains([',', ';', ':', '(', ')', '–', '—', '\'', '?', '!']);
+    (agrees && plain && (1..=5).contains(&at) && words.len() > at + 1 && whole(left) && (3.5..=SCENE).contains(&size(left))).then(|| left.to_string())
 }
 
 pub fn invites(s: &str) -> bool {
@@ -558,7 +1027,9 @@ mod tests {
     #[test]
     fn a_menu_is_no_message() {
         let page = read("<ul><li><a href=\"/a\">Prior releases of the engine.</a></li><li><a href=\"/b\">About the people who work here.</a></li></ul><nav><p>Everything for your garden is here.</p></nav>");
-        assert!(page.list.is_empty() && page.links == 2);
+        assert!(page.list.is_empty() && page.links == 2 && page.tied.is_empty());
+        let page = read("<p>Git is <a href=\"/a\">lightning fast</a> and has a huge ecosystem of <a href=\"/b\">GUIs</a>, <a href=\"/c\">hosting services</a>, and <a href=\"/d\">command-line tools</a>.</p>");
+        assert!(page.list.is_empty() && page.tied.len() == 1);
     }
 
     #[test]
@@ -625,6 +1096,10 @@ mod tests {
     #[test]
     fn an_event_has_its_date_and_a_page_has_no_updated_date_in_the_opening() {
         assert_eq!(read("<h1>A meeting for free software</h1><p>Brussels / 30 &amp; 31 January 2027</p>").when.as_deref(), Some("Brussels / 30 & 31 January 2027"));
+        let loose = read("<h1>Boat care without the guesswork</h1><p>Lumo keeps small boats in good repair.</p><h2>News</h2><article><p>12 November 2026</p><h3>The winter checklist is out now</h3></article><p>5 December 2026</p><h2>Prices stay the same next year</h2><p>Every plan keeps its price.</p>");
+        assert_eq!((loose.when, loose.loose), (None, vec!["5 December 2026".to_string()]));
+        assert_eq!(read("<h1>How we mend a boat</h1><p>5 December 2026</p><p>We start with the hull.</p>").when, None);
+        assert_eq!(read("<h1>A concert by the sea</h1><p>5 December 2027</p><p>We start at the pier.</p>").when.as_deref(), Some("5 December 2027"));
         assert_eq!(read("<h1>A meeting for free software</h1><p>Last updated 3 March 2026</p>").when, None);
     }
 
@@ -632,6 +1107,154 @@ mod tests {
     fn an_answer_needs_its_question_and_the_bar_of_a_site_is_no_message() {
         let page = read("<header><p>We can do much thanks to you.</p></header><main><h3>For whom?</h3><p>People who want to free their work.</p><h4>In schools</h4><p>Teachers who want to share their lessons.</p><h3>Our work</h3><p>All this is free.</p><p>We host free tools for schools.</p></main>");
         assert_eq!(page.list.iter().map(|s| (s.text.as_str(), s.answers)).collect::<Vec<_>>(), [("People who want to free their work.", true), ("Teachers who want to share their lessons.", true), ("We host free tools for schools.", false)]);
+    }
+
+    #[test]
+    fn half_a_sentence_is_said_only_when_it_stands_alone() {
+        let first = |s: &str| half(s).unwrap_or_default();
+        assert_eq!(first("Git is lightning fast and has a huge ecosystem of GUIs, hosting services, and command-line tools."), "Git is lightning fast");
+        assert_eq!(first("SQLite source code is in the public-domain and is free to everyone to use for any purpose."), "SQLite source code is in the public-domain");
+        assert_eq!(first("jq is written in portable C, and it has zero runtime dependencies."), "jq is written in portable C");
+        for s in [
+            "Lumo lamps are not cheap and are made to last for a very long time.",
+            "Lumo lamps are free and are yours only if you pay for the post of the parcel.",
+            "Our lamp is free until May and has a switch on the side of its foot.",
+            "Our lamp is as bright and is as warm as the sun over the sea in summer.",
+            "Our lamp is brighter and has more light than any other lamp in the town.",
+            "The lamp is good for reading and writing in bed when all the others sleep.",
+            "Our lamp is built by and is sold by two people in a small town by the sea.",
+            "Bread and butter are on the table and have been there for a long time today.",
+            "Our lamp is small and people have loved it for many years in every town here.",
+            "Our lamp isn't small and is made for the large rooms of old houses.",
+            "Our lamp, a small one, is bright and has a switch on the side of its foot.",
+            "The lamp that is on the table is old and has a switch on the side of its foot.",
+            "Our lamps are small and has a switch on the side of the foot of the lamp.",
+        ] {
+            assert_eq!(first(s), "", "{s}");
+        }
+    }
+
+    #[test]
+    fn a_version_is_the_newest_only_when_the_page_says_so() {
+        let fresh = |s: &str| read(s).newest.map(|n| (n.2, n.3)).unwrap_or_default();
+        let is = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(fresh("<div><h4>Latest source release</h4> <span>2.98.0</span> <a href=\"/n\">Release Notes</a> <time>(2026-12-21)</time></div>"), is("Latest source release 2.98.0", "2026-12-21"));
+        assert_eq!(fresh("<div><h3>Latest Release</h3> <a href=\"/n\">Version 3.55.0</a> (2026-12-07). <a href=\"/d\">Download</a></div>"), is("Latest Release Version 3.55.0", "2026-12-07"));
+        assert_eq!(fresh("<p>Lamps for all.<h3>Latest Release</h3><a href=\"/n\">Version 3.55.0</a> (2026-12-07)."), is("Latest Release Version 3.55.0", "2026-12-07"));
+        assert_eq!(fresh("<p>Current version: 4.1, released on 3 March 2026.</p>"), is("Current version: 4.1", "3 March 2026"));
+        for s in [
+            "<div><h4>Release</h4><p>2.98.0 (2026-12-21)</p></div>",
+            "<div><h4>Latest release</h4><p>2.98.0</p></div>",
+            "<div><h4>Latest release</h4><p>2.98.0-rc1 (2026-12-21)</p></div>",
+            "<div><h4>Latest news</h4><p>2.98.0 (2026-12-21)</p></div>",
+            "<div><h4>Latest release</h4><p>2.98.0 mends a fault that we found on 2025-01-02.</p></div>",
+            "<p>Latest version: 4.1 (2026-03-03)</p><p>Latest stable version: 3.9 (2026-02-03)</p>",
+        ] {
+            assert_eq!(fresh(s), is("", ""), "{s}");
+        }
+    }
+
+    #[test]
+    fn text_read_twice_is_mended_only_when_all_of_it_fits() {
+        assert_eq!(mended("vestir, confecÃ§Ã£o, mÃ£os"), "vestir, confecção, mãos");
+        assert_eq!(mended("Itâ€™s warm â€“ and open"), "It’s warm – and open");
+        for s in ["Uma decoração em São Paulo", "SÃO PAULO", "confecÃ§Ã£o e coração", "20 °C", "Plain words", "日本の工芸"] {
+            assert_eq!(mended(s), s);
+        }
+        assert!(!whole("A confecÃ§Ã£o e o coração."));
+        assert!(!whole("vestir, confecção, antigas, pele, exemplos, dedos") && whole("Bread, cakes, rolls, pies, buns and tea"));
+    }
+
+    #[test]
+    fn a_line_that_leans_on_another_is_left_out() {
+        for s in ["Dass auf der Bühne die Puppen die Hauptdarsteller sind!", "Weil wir Brot lieben.", "Die auf der Bühne stehen wollen.", "If you love old bread.", "L’École Boulle présentera les métiers lors de cet évènement.", "Come to this event with friends.", "We made these for you.", "Wir laden zu dieser Feier ein.", "We never sell such lamps."] {
+            assert!(!whole(s), "{s}");
+        }
+        for s in ["Weil wir Brot lieben, backen wir jeden Tag.", "Das ist unser Brot.", "Die neue Karte ist da.", "If you love bread, come in.", "Open every day this summer.", "Tools such as hammers and saws.", "Alle Termine in diesem Jahr.", "Buy lamps and mend these lamps for life."] {
+            assert!(whole(s), "{s}");
+        }
+    }
+
+    #[test]
+    fn a_side_in_a_war_is_no_reason_for_a_product() {
+        assert!(["The Syncthing Foundation stands for peace and with Ukraine!", "We stand with Israel.", "Solidarity with Palestine", "Wir stehen an der Seite der Ukraine.", "We support Russia.", "Stop the war now."].iter().all(|s| stance(s)));
+        assert!(!["A stand for your phone", "War and Peace in a new translation", "We support 40 languages.", "Peace of mind for ten years", "Free delivery in Germany"].iter().any(|s| stance(s)));
+    }
+
+    #[test]
+    fn proof_from_the_menu_and_the_days_of_an_event() {
+        assert!(proof("10 Year Frostproof Guarantee") && proof("A Family Business Since 1976") && !proof("About us") && !proof("Our Guarantee") && !proof("Since 1976") && !proof("Events since 2024 and before"));
+        assert_eq!(term("The 73rd Sidmouth Folk Festival is 30 July - 6 August 2027, bringing music.").as_deref(), Some("30 July - 6 August 2027"));
+        assert_eq!(term("Open from 12–18 May 2027.").as_deref(), Some("12–18 May 2027"));
+        assert_eq!(term("Founded on 6 August 1990 by us."), None);
+        let page = read("<nav><ul><li><a href=\"/a\">About us</a></li><li><a href=\"/g\">10 Year Frostproof Guarantee</a></li></ul></nav><h2>Peter Tschaikowski</h2><h1>Der Nussknacker in Salzburg</h1>");
+        assert_eq!(page.facts.iter().map(|f| f.text.as_str()).collect::<Vec<_>>(), ["10 Year Frostproof Guarantee"]);
+        assert_eq!(page.list.iter().map(|f| f.text.as_str()).collect::<Vec<_>>(), ["Der Nussknacker in Salzburg"]);
+        assert_eq!(shorter("L'École Boulle est une école supérieure des arts appliqués et un lycée des métiers d'art, de l'architecture intérieure et du design.", "École Boulle").as_deref(), Some("L'École Boulle est une école supérieure des arts appliqués"));
+        assert_eq!(shorter("Lumo is a mix of warm evening light and a small quiet clock that wakes you up in the morning with the sun.", "Lumo").as_deref(), Some("Lumo is a mix of warm evening light and a small quiet clock"));
+        assert_eq!(shorter("Lumo is a mix of evening light and a small quiet clock, warm red wood, old brass, fine white paper and soft grey wool.", "Lumo"), None);
+    }
+
+    #[test]
+    fn hours_calls_and_greetings_are_no_message() {
+        assert!(["We're open by appointment only.", "Open Monday to Friday", "Geöffnet von 9:00 bis 18:00 Uhr", "Call 020 7123 4567", "Ouvert le dimanche"].iter().all(|s| contact(s)));
+        assert!(!["Open source for everyone.", "Our doors are open to all.", "Since 1976 we bake bread.", "250+ routes. 430+ boulders."].iter().any(|s| contact(s)));
+        assert!(calls("Book a consultation today!") && calls("See some of our transformations") && calls("Buying your first shoes") && !calls("Bread for the whole street") && !calls("Grab one of the downloads and start syncing!"));
+        assert!(greets("Welcome to Lumo!", "Lumo") && greets("Willkommen bei Lumo", "Lumo") && !greets("Welcome to the 2027 edition of the Lumo Festival!", "Lumo Festival"));
+        assert_eq!(behind("Official website of the Japanese lamp and paper brand Lumo in the north.").as_deref(), Some("Japanese lamp and paper brand Lumo in the north."));
+        assert_eq!(behind("Official website of Lumo."), None);
+        assert!(sad("Anna died in 2020") && !sad("Dead tree versions are available") && !sad("Help us to beat cancer"));
+        assert!(grave("A family's battle against the giants - Anna Example's inquest", "Lumo Law") && grave("Two were killed at sea", "Lumo") && grave("A long way home - Anna's story", "Lumo") && grave("How we won Anna Example's case", "Lumo Law"));
+        assert!(!grave("See the lamps of Lumo Light's makers", "Lumo Light") && !grave("Bread for children's birthdays", "Lumo"));
+        let of = |s: &str| leftover(s, "Lumo", &known("The fifth edition is here. The 2nd ed. is gone. Come from 3 to 5 May 2027.", 2026), 2026);
+        for s in [
+            "Sure: I have been a lamp maker and a writer.", "Image: Lamp Show 2026.", "Anna Example, MA Lamp Design, 2026.", "Photograph by Anna Example", "Welcome to our new website", "We've redesigned our website for you", "Lumo is a registered charity", "Come join us!", "News and Announcements about Lumo", "The lamp sold out in May, 2021.", "Lumo Fair 2026: Wrap-up",
+            "Launching Lumo by Lumo, second edition", "The Lumo 2026 report is here", "Doors open Monday to Friday",
+        ] {
+            assert!(of(s).is_some(), "{s}");
+        }
+        for s in ["Lamps: made to last", "A family firm since May 1976", "Lumo is a charity that lights every street", "Join the cause to save the lamp", "Good news for all who read in bed", "The fifth edition is here", "Come and sing with us by the sea", "The fair is 3 May 2027", "We meet on 3 May, 2027", "Baked by hand, since 1976"] {
+            assert_eq!(of(s), None, "{s}");
+        }
+        assert!(desk("Order hotline") && desk("Join our mailing list") && !desk("Book tickets"));
+        assert_eq!(proper("lsa", &["Home", "The Lumo School of Art"], "").as_deref(), Some("The Lumo School of Art"));
+        assert_eq!(proper("lumo", &["Lamps"], "Lumo makes lamps. At Lumo we sing. lumo").as_deref(), Some("Lumo"));
+        assert_eq!(proper("lumo", &["Lamps"], "lumo makes lamps. lumo sings. Lumo"), None);
+        assert!(contact("本日の開館情報") && !contact("本日のパン") && bare("Buy here") && !bare("Buy bread") && !bare("Start here"));
+        assert!(model("The Lumo (Gen. 6+) with a clock") && model("Meet the Lumo 2") && !model("10 Year Lamp Guarantee") && !model("A family firm Since 1932") && !model("Celebrating 50 years"));
+        assert!(official("Official website of Lumo.") && official("Il sito ufficiale di Lumo.") && !official("An official partner of the city."));
+    }
+
+    #[test]
+    fn half_an_argument_and_praise_by_a_guest_are_left_out() {
+        assert_eq!(all("<p>Cats are loved members of many families. However, they can harm small birds.</p><p>We help the birds of our town.</p>"), ["We help the birds of our town."]);
+        assert_eq!(all("<div class=\"client-testimonial\"><p>The staff are warm and kind to all.</p></div><p>We bake by hand each morning.</p>"), ["We bake by hand each morning."]);
+    }
+
+    #[test]
+    fn an_old_release_goes_and_an_event_says_its_days() {
+        assert!(outrun("Lumo 1.4 is released", "Lumo 1.4 is released Lumo 1.10 is released", None, "Lumo") && outrun("Lumo 1.4 is released", "", Some("Latest release 2.0.1"), "Lumo"));
+        assert!(!outrun("Lumo 1.10 is released", "Lumo 1.4 is released", None, "Lumo") && !outrun("Made with Python 3.1", "Python 3.2", None, "Lumo"));
+        assert_eq!(event("The tenth Lumo Festival is 30 July - 6 August 2027, bringing light to the town.", "The Lumo Festival").as_deref(), Some("The tenth Lumo Festival is 30 July - 6 August 2027"));
+        assert_eq!(event("Join us from 30 July - 6 August 2027 by the sea.", "The Lumo Festival"), None);
+    }
+
+    #[test]
+    fn a_scene_knows_its_kind() {
+        let of = |s: &str, d: &str, p: bool| kind(s, d, p);
+        let k = |v: &serde_json::Value| v["kind"].as_str().unwrap().to_string();
+        assert_eq!(of("10 Year Frostproof Guarantee", "", false), serde_json::json!({"kind": "figure", "figure": "10", "unit": "Year", "label": "Frostproof Guarantee"}));
+        assert_eq!(of("Celebrating 50 Years of Flowerpot Making", "", true)["before"], "Celebrating");
+        assert_eq!(of("Small. Fast. Reliable. Choose any three.", "", false)["items"].as_array().unwrap().len(), 4);
+        assert_eq!(k(&of("Your sound. Made better.", "", false)), "claim");
+        assert_eq!(k(&of("Our journal 33 is here", "", false)), "claim");
+        assert_eq!(k(&of("PCI, HIPAA, and NIST compliant", "", false)), "claim");
+        assert_eq!(of("Bread, cakes, rolls and tea", "", false)["items"][3], "tea");
+        assert_eq!(k(&of("jq 1.8.2 released.", "20 June 2026", false)), "date");
+        for s in ["A Family Business Since 1976", "Made with Python 3.14", "Doors open at 8:30", "We bake bread, and we love it"] {
+            assert_eq!(k(&of(s, "", false)), "claim", "{s}");
+        }
+        assert_eq!(k(&of("We bake by hand.", "", true)), "photo");
     }
 
     #[test]

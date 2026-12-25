@@ -251,7 +251,7 @@ fn between(a: &[Tf], b: &[Tf], p: f64, size: (f64, f64)) -> Affine {
     Affine::new(std::array::from_fn(|i| mix(m[i], n[i])))
 }
 
-fn around<T: Clone>(f: &Frames, p: f64, get: impl Fn(&Frame) -> Option<T>, base: T) -> Option<(T, T, f64)> {
+pub fn around<T: Clone>(f: &Frames, p: f64, get: impl Fn(&Frame) -> Option<T>, base: T) -> Option<(T, T, f64)> {
     let set: Vec<(f64, T)> = f.0.iter().filter_map(|x| get(x).map(|v| (x.at, v))).collect();
     if set.is_empty() {
         return None;
@@ -344,6 +344,17 @@ fn outer(tf: &[Tf]) -> bool {
     tf.iter().find(|x| !matches!(x, Tf::Move(..))).is_some_and(|x| matches!(x, Tf::Tilt(..)))
 }
 
+pub fn phase(a: &crate::style::Anim, t: f64) -> Option<f64> {
+    let x = (t - a.delay) / a.dur;
+    if x < 0.0 && !a.before || x >= a.count && !a.after {
+        return None;
+    }
+    let x = x.clamp(0.0, a.count);
+    let round = if x >= a.count && x.fract() == 0.0 { (x - 1.0).max(0.0) } else { x.floor() };
+    let p = (x - round).clamp(0.0, 1.0);
+    Some(if a.reverse != (a.alternate && round % 2.0 == 1.0) { 1.0 - p } else { p })
+}
+
 pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
     let size = (area.width(), area.height());
     let (mut o, mut m): (Option<f64>, Option<Affine>) = (None, None);
@@ -353,16 +364,7 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
     let mut lead = s.own.map(|x| x.map(|x| matrix(&[x], size)));
     for mv in moves {
         let a = &mv.anim;
-        let x = (t - a.delay) / a.dur;
-        if x < 0.0 && !a.before || x >= a.count && !a.after {
-            continue;
-        }
-        let x = x.clamp(0.0, a.count);
-        let round = if x >= a.count && x.fract() == 0.0 { (x - 1.0).max(0.0) } else { x.floor() };
-        let mut p = (x - round).clamp(0.0, 1.0);
-        if a.reverse != (a.alternate && round % 2.0 == 1.0) {
-            p = 1.0 - p;
-        }
+        let Some(p) = phase(a, t) else { continue };
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.opacity, s.opacity) {
             o = Some(o.unwrap_or(1.0) * (x + (y - x) * a.ease.at(k)).clamp(0.0, 1.0));
         }
@@ -440,6 +442,23 @@ fn round(s: &Style, r: Rect, grow: f64) -> BezPath {
         if v > 0.0 { (v + grow).max(0.0) } else { 0.0 }
     });
     RoundedRect::from_rect(r, RoundedRectRadii::new(c[0], c[1], c[2], c[3])).to_path(0.1)
+}
+
+fn covered(s: &Style, ground: Option<Tint>) -> bool {
+    let full = |c: &AlphaColor<Srgb>| c.components[3] >= 1.0;
+    !s.clip_text
+        && s.fills.iter().any(|f| match f {
+            Fill::Solid(c) => full(&ground.unwrap_or(*c)),
+            Fill::Linear(_, l) | Fill::Stripes(_, _, l) | Fill::Radial(_, _, _, l) | Fill::Conic(_, _, _, l) => l.iter().all(|x| full(&x.1)),
+            Fill::Sheet(_) => false,
+        })
+}
+
+fn beside(s: &Style, own: Rect, outline: &BezPath) -> BezPath {
+    let far = s.shadows.iter().map(|(b, _)| b[0].abs().max(b[1].abs()) + b[2] * 2.0 + b[3].abs()).fold(4.0, f64::max) + 4.0;
+    let mut out = own.inflate(far, far).to_path(0.1);
+    out.extend(if out.area() * outline.area() > 0.0 { outline.reverse_subpaths() } else { outline.clone() });
+    out
 }
 
 pub fn paint(f: &Fill, r: Rect) -> Paint {
@@ -823,10 +842,19 @@ impl Walk<'_> {
         if whole && self.shot.facts[order].solid && m.as_coeffs()[1].abs() < 1e-6 {
             self.shot.covers.push((order, shown.to_path(0.1)));
         }
-        for (b, c) in &s.shadows {
+        let outline = round(s, own, 0.0);
+        if s.frost > 0.05 && o > 0.02 {
+            self.shot.ops.push(Op::Frost(outline.clone(), (s.frost * scale * (o as f64).min(1.0)) as f32, m));
+        }
+        let bare = !s.shadows.is_empty() && own.area() > 0.0 && !covered(s, now.ground);
+        if bare {
+            self.shot.ops.push(Op::Clip(beside(s, own, &outline), m));
+        }
+        for (b, c) in s.shadows.iter().rev() {
             let r = own.inflate(b[3], b[3]) + Vec2::new(b[0], b[1]);
-            if s.oval.is_some() {
-                let soft = b[2] > 0.2;
+            let sides = s.radius.map(|x| x.of(r.width()));
+            let soft = b[2] > 0.2;
+            if s.oval.is_some() || !soft || sides.iter().any(|x| (x - sides[0]).abs() > b[2]) {
                 if soft {
                     self.shot.ops.push(Op::Blur((b[2] / 2.0) as f32, m));
                 }
@@ -834,12 +862,12 @@ impl Walk<'_> {
                 (0..soft as usize).for_each(|_| self.shot.ops.push(Op::Pop));
                 continue;
             }
-            let corner = s.radius[0].of(r.width()).min(r.width().min(r.height()) / 2.0);
+            let most = (r.width().min(r.height()) / 2.0).max(0.0);
+            let corner = if sides[0] > 0.0 { (sides[0].min(most) + b[3]).clamp(0.0, most) } else { 0.0 };
             self.shot.ops.push(Op::Draw(Shape2::Shadow(r, corner as f32, (b[2] / 2.0).max(0.01) as f32, false), Paint::Solid(*c), m, a));
         }
-        let outline = round(s, own, 0.0);
-        if s.frost > 0.05 && o > 0.02 {
-            self.shot.ops.push(Op::Frost(outline.clone(), (s.frost * scale * (o as f64).min(1.0)) as f32, m));
+        if bare {
+            self.shot.ops.push(Op::Pop);
         }
         if !s.clip_text {
             if let Some(c) = now.ground.filter(|_| ground(s).is_none()) {
@@ -2488,6 +2516,38 @@ mod again {
         let (t, open) = (f as f64 / 30.0, 0.5 / 30.0);
         let n = samples(&shot(film, t), &shot(film, t + open));
         c.average(film, t, n, open)
+    }
+
+    #[test]
+    fn an_outer_shadow_stays_out_of_its_box() {
+        let look = |css: &str| {
+            let text = format!(r#"<film width="400" height="400" fps="30"><style>film {{ background: #ffffff }} #b {{ position: absolute; left: 100px; top: 100px; width: 200px; height: 200px; {css} }}</style><scene id="s" duration="1s" style="padding: 0px"><div id="b"></div></scene></film>"#);
+            let film = crate::film::read(&text, &std::env::temp_dir().join("pf-shadow.html")).unwrap().0;
+            let p = frame(&mut Canvas::new(&film), &film, 3);
+            move |x: usize, y: usize| [0, 1, 2].map(|c| p[(y * 400 + x) * 4 + c])
+        };
+        let (white, red, green) = ([255, 255, 255], [255, 0, 0], [0, 255, 0]);
+        let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) < 3);
+        let p = look("border-radius: 40px; box-shadow: 0px 0px 0px 20px #ff0000");
+        assert_eq!([p(200, 200), p(90, 200), p(104, 104), p(116, 116), p(60, 200)], [white, red, red, white, white]);
+        let p = look("border-radius: 50% / 30%; box-shadow: 0px 0px 30px 10px #000000");
+        assert!(p(200, 200) == white && p(103, 200)[0] > 250 && p(95, 200)[0] < 160, "{:?} {:?} {:?}", p(200, 200), p(103, 200), p(95, 200));
+        let p = look("background: rgba(0, 0, 255, 0.5); box-shadow: 0px 10px 40px 10px #000000");
+        assert!(near(p(200, 200), [127, 127, 255]) && p(200, 310)[0] < 120, "{:?} {:?}", p(200, 200), p(200, 310));
+        let p = look("box-shadow: 0px 0px 0px 10px #00ff00, 0px 0px 0px 20px #ff0000");
+        assert_eq!([p(200, 200), p(95, 200), p(85, 200)], [white, green, red]);
+        let p = look("border-radius: 30px; box-shadow: 0px 0px 0px 40px #ff0000");
+        assert_eq!([p(76, 76), p(84, 84), p(65, 200)], [white, red, red]);
+        let p = look("border-radius: 80px 0px 80px 0px; box-shadow: 0px 0px 0px 20px #ff0000");
+        assert_eq!([p(86, 86), p(281, 81), p(315, 315)], [white, red, white]);
+        let p = look("transform: rotate(45deg) scale(0.5); box-shadow: 0px 0px 0px 20px #ff0000");
+        assert_eq!([p(200, 200), p(200, 135), p(200, 123), p(104, 104)], [white, white, red, white]);
+        let p = look("backdrop-filter: blur(20px); box-shadow: 0px 0px 40px 20px #000000");
+        assert!(near(p(200, 200), white) && near(p(104, 200), white), "{:?} {:?}", p(200, 200), p(104, 200));
+        let p = look("box-shadow: inset 0px 0px 0px 20px #ff0000");
+        assert_eq!([p(200, 200), p(110, 200), p(90, 200)], [white, red, white]);
+        let p = look("background: #00ff00; box-shadow: 0px 0px 0px 20px #ff0000");
+        assert_eq!([p(200, 200), p(90, 200)], [green, red]);
     }
 
     #[test]

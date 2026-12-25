@@ -115,6 +115,7 @@ fn topics(page: &str) -> String {
 
 fn call(name: &str, page: usize) -> String {
     let number = if page > 1 { page.to_string() } else { String::new() };
+    let name = if name.is_empty() && page > 1 { "part" } else { name };
     format!("`{}`", ["postyframes guide", name, &number].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" "))
 }
 
@@ -134,6 +135,7 @@ pub fn guide(asked: &[String]) -> Result<String, String> {
     if words.first().is_some_and(|w| w == "all") {
         return Ok(TEXT.to_string());
     }
+    let words: Vec<String> = if words.len() == 2 && words[0] == "part" { words[1..].to_vec() } else { words };
     let page = words.last().and_then(|w| w.parse::<usize>().ok());
     let name = words.first().filter(|w| w.parse::<usize>().is_err()).map_or("", |w| if w == "mark" { "marks" } else { w });
     let unknown = || format!("there is no guide called {}. There are: {}. `postyframes guide all` prints everything at once, longer than most agents can read in one answer", words.join(" "), std::iter::once(call("", 1)).chain(names().iter().map(|n| call(n, 1))).collect::<Vec<_>>().join(", "));

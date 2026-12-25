@@ -125,7 +125,7 @@ fn near(dir: &Path, file: &Path) -> String {
     up.chain(y[same..].iter().map(|c| c.as_os_str().to_string_lossy().to_string())).collect::<Vec<_>>().join("/")
 }
 
-fn today() -> String {
+pub fn today() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let z = (secs / 86400) as i64 + 719468;
     let era = z.div_euclid(146097);

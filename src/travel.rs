@@ -41,6 +41,21 @@ pub struct Ride {
     pub hard: (f64, f64, f64, f64),
     pub stops: Vec<Mark>,
     pub timed: bool,
+    pub ground: bool,
+    pub lean: f64,
+    pub lie: std::sync::OnceLock<Lie>,
+}
+
+#[derive(Debug)]
+pub struct Lie {
+    pub lift: Vec<f64>,
+    pub pitch: Vec<f64>,
+    pub roll: Vec<f64>,
+    pub airs: Vec<(f64, f64, f64)>,
+    pub bare: Option<(f64, f64)>,
+    pub rise: (f64, f64),
+    pub field: std::sync::Arc<crate::world::Field>,
+    pub trod: Vec<usize>,
 }
 
 #[derive(Debug)]
@@ -422,7 +437,7 @@ pub fn ride(ask: Ask, name: String, long: f64) -> Result<Ride, String> {
         gone += r.line.long;
     }
     let timed = times[1..last].iter().any(Option::is_some);
-    Ok(Ride { name, at, time, again, track, far, top, tight, rests, unsure: false, pull: 9.81, side, hard, stops: marks, timed })
+    Ok(Ride { name, at, time, again, track, far, top, tight, rests, unsure: false, pull: 9.81, side, hard, stops: marks, timed, ground: false, lean: 0.0, lie: Default::default() })
 }
 
 fn sideways(track: &[(V, f64, f64)], dt: f64, round: bool) -> (Vec<f64>, (f64, f64, f64, f64)) {
@@ -479,11 +494,21 @@ impl Ride {
         let (a, b) = (&self.track[i], &self.track[i + 1]);
         let mix = |a: f64, b: f64| a + (b - a) * u;
         match k {
-            0..=2 => mix(a.0[k], b.0[k]),
+            1 => mix(a.0[1], b.0[1]) + self.lie.get().map_or(0.0, |l| mix(l.lift[i], l.lift[i + 1])),
+            0 | 2 => mix(a.0[k], b.0[k]),
             3 => mix(a.1, b.1),
-            5 => exact::atan2(mix(self.side[i], self.side[i + 1]), self.pull.max(0.1)).to_degrees(),
+            5 => {
+                let own = if self.lean == 0.0 { 0.0 } else { exact::atan2(mix(self.side[i], self.side[i + 1]), self.pull.max(0.1)).to_degrees() * self.lean };
+                own + self.lie.get().map_or(0.0, |l| mix(l.roll[i], l.roll[i + 1]))
+            }
+            6 => self.lie.get().map_or(0.0, |l| mix(l.pitch[i], l.pitch[i + 1])),
             _ => laps * self.far + mix(a.2, b.2),
         }
+    }
+
+    pub fn beats(&self) -> (usize, f64) {
+        let count = self.track.len() - 1;
+        (count, self.time / count as f64)
     }
 
     pub fn level(&self) -> bool {
@@ -510,6 +535,12 @@ impl Ride {
         for (a, b) in self.rests.iter().take(6) {
             out += &format!(", waits from {} to {} s", neat(self.at + a), neat(self.at + b));
         }
+        if let Some(l) = self.lie.get() {
+            out += &format!(", follows the ground from {} to {} high", neat(l.rise.0), neat(l.rise.1));
+            for (a, b, gap) in l.airs.iter().take(4) {
+                out += &format!(", flies from {} to {} s, {} over the ground at most", neat(*a), neat(*b), neat(*gap));
+            }
+        }
         if self.unsure {
             out += ". Its front is not known, so +x is taken: look at it. If it goes sideways, give path and turn to a <group> and turn the thing inside it";
         }
@@ -527,6 +558,14 @@ pub fn problems(film: &Film) -> Vec<crate::film::Problem> {
             let Some(w) = held.as_ref() else { continue };
             let mut say = |text: String, a: f64, b: f64| out.push(crate::film::Problem { error: false, code: "path", text, place: s.id.clone(), time: Some((s.start + a, s.start + b)) });
             for r in w.rides() {
+                if r.ground {
+                    match r.lie.get() {
+                        None => say(format!("{} has ground, but there is nothing under its path that stands still. Put a mesh or a set there, or leave ground out", r.name), r.at, r.at + r.time),
+                        Some(l) => if let Some((a, b)) = l.bare.filter(|x| x.1 - x.0 > 0.1) {
+                            say(format!("{} has no ground under it between {} and {} s: it keeps the last height. Make the ground larger, or end the path before", r.name, neat(a), neat(b)), a, b);
+                        },
+                    }
+                }
                 if let Some(text) = r.slips().filter(|_| w.grounded(r)) {
                     let t = r.at + r.hard.3;
                     say(text, t, t);
@@ -687,7 +726,8 @@ mod tests {
     #[test]
     fn a_circle_leans_as_physics_says() {
         let p: Vec<String> = (0..=12).map(|k| { let a = std::f64::consts::TAU * k as f64 / 12.0; format!("{:.5} 0 {:.5}", 4.0 * a.cos(), 4.0 * a.sin()) }).collect();
-        let r = gone(&p.join(", "), &[("time", "6s"), ("loop", "")]).unwrap();
+        let mut r = gone(&p.join(", "), &[("time", "6s"), ("loop", "")]).unwrap();
+        r.lean = 1.0;
         let fast = r.far / 6.0;
         let want = (fast * fast / 4.0 / 9.81).atan().to_degrees();
         for t in [0.0, 1.0, 2.7, 5.9, 8.0] {
