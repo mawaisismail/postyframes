@@ -428,6 +428,17 @@ fn cut(dir: &Path, r: &Recipe, k: usize) -> Result<usize, String> {
     Ok(count(&to))
 }
 
+fn mend(dir: &Path, r: &Recipe, k: usize, want: &Path) -> Result<usize, String> {
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    {
+        let _one = CUTTING.lock().unwrap_or_else(|e| e.into_inner());
+        if !want.exists() {
+            let _ = fs::remove_dir_all(dir.join(k.to_string()));
+        }
+    }
+    cut(dir, r, k)
+}
+
 static CUTS: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
 
 fn room_for(fresh: &Path) {
@@ -460,15 +471,16 @@ fn picture(dir: &Path, i: usize) -> Option<image::DynamicImage> {
         let own = c.remove(at);
         c.push(own);
     }
+    let want = to.join(format!("{n:06}.{}", if r.clear { "png" } else { "jpg" }));
     for turn in 0..3 {
-        if turn > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            let _ = fs::remove_dir_all(&to);
-        }
-        if let Ok(p) = image::open(to.join(format!("{n:06}.{}", if r.clear { "png" } else { "jpg" }))) {
+        if let Ok(p) = image::open(&want) {
             return Some(p);
         }
-        cut(dir, &r, k).ok()?;
+        match turn {
+            0 => _ = cut(dir, &r, k).ok()?,
+            1 => _ = mend(dir, &r, k, &want).ok()?,
+            _ => {}
+        }
     }
     told("a video of this film changed or went away while the film was drawn. Render again");
     None
