@@ -458,12 +458,12 @@ fn one_word_gives_the_box_of_its_ink_and_its_baseline() {
     }
 }
 
-fn blue(f: &Path, at: &str) -> Option<(f64, f64)> {
+fn drawn_from(f: &Path, at: &str) -> Option<(f64, f64)> {
     let out = f.with_extension("png");
     let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "-o", out.to_str().unwrap()]);
     assert_eq!(code, 0, "{text}");
     let picture = image::open(&out).unwrap().to_rgb8();
-    let rows: Vec<f64> = picture.enumerate_pixels().filter(|(_, _, p)| p[2] > 200 && p[0] < 90 && p[1] < 90).map(|(_, y, _)| y as f64).collect();
+    let rows: Vec<f64> = picture.enumerate_pixels().filter(|(_, _, p)| blue(p.0)).map(|(_, y, _)| y as f64).collect();
     Some((rows.iter().copied().reduce(f64::min)?, rows.iter().copied().reduce(f64::max)?))
 }
 
@@ -474,7 +474,7 @@ fn a_mark_points_at_the_word_that_is_there_at_its_moment() {
     let write = |body: &str| std::fs::write(&f, format!("<film width=\"600\" height=\"600\"><style>film {{ background: #fff; color: #111 }} h1 {{ position: absolute; left: 60px; margin: 0px; font-size: 60px }}</style><scene duration=\"4s\" style=\"padding: 0px\">{body}</scene></film>")).unwrap();
     let low = |body: &str, why: &str| {
         write(body);
-        let (top, end) = blue(&f, "3.4").unwrap_or_else(|| panic!("{why}: no mark is drawn"));
+        let (top, end) = drawn_from(&f, "3.4").unwrap_or_else(|| panic!("{why}: no mark is drawn"));
         assert!(top > 330.0 && end < 560.0, "{why}: the mark stands at y {top} to {end}, the word at 400 to 470");
     };
     let two = "<h1 style=\"top: 100px\" until=\"2s\">Pay less</h1><h1 style=\"top: 400px\" at=\"2s\">Pay less now</h1>";
@@ -487,11 +487,11 @@ fn a_mark_points_at_the_word_that_is_there_at_its_moment() {
     low("<h1 style=\"top: 100px\" until=\"2s\">Pay less</h1><h1 style=\"top: 400px\" at=\"2s\">Pay <span id=\"w\">less</span> now</h1><mark on=\"#w\" look=\"underline\" at=\"2.5s\" color=\"#0000ff\"/>", "a span with an id");
     low(&format!("{two}<mark on=\"'less' 2\" look=\"underline\" at=\"2.5s\" color=\"#0000ff\"/>"), "the second one by number");
     write(&format!("{two}<mark on=\"'less'\" look=\"underline\" at=\"0.5s\" color=\"#0000ff\"/>"));
-    assert!(blue(&f, "1.6").is_some_and(|y| y.1 < 230.0) && blue(&f, "3.4").is_none(), "the first one, while it is there");
+    assert!(drawn_from(&f, "1.6").is_some_and(|y| y.1 < 230.0) && drawn_from(&f, "3.4").is_none(), "the first one, while it is there");
     write(&format!("{two}<mark on=\"'less' 1\" look=\"underline\" at=\"2.5s\" color=\"#0000ff\"/>"));
-    assert!(blue(&f, "3.4").is_none(), "a number is an order");
+    assert!(drawn_from(&f, "3.4").is_none(), "a number is an order");
     write("<h1 style=\"top: 100px\">Pay less</h1><h1 style=\"top: 400px\">Pay less now</h1><mark on=\"'less'\" look=\"underline\" at=\"0.5s\" color=\"#0000ff\"/>");
-    assert!(blue(&f, "3.4").is_some_and(|y| y.1 < 230.0), "of two that both stand there it stays the first");
+    assert!(drawn_from(&f, "3.4").is_some_and(|y| y.1 < 230.0), "of two that both stand there it stays the first");
     let _ = std::fs::remove_dir_all(d);
 }
 

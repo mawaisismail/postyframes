@@ -190,7 +190,7 @@ fn count(s: &str) -> Option<(&str, usize)> {
     }
 }
 
-fn seat(l: &Loader, name: &str, used: &[(usize, usize)]) -> Option<(usize, (spot::End, spot::End), usize)> {
+fn holder(l: &Loader, name: &str, used: &[(usize, usize)]) -> Option<(usize, (spot::End, spot::End), usize)> {
     let own = || l.wrapped.iter().filter(|w| w.0 == name && w.2.len() > w.1);
     let inside = |i: usize, w: &(String, usize, String, usize)| match &l.nodes.get(i)?.kind {
         Kind::Text(x) if x.words.starts_with(&w.2) && !used.contains(&(i, w.1)) => Some((i, spot::ends(x, (w.1, w.2.len())), w.1)),
@@ -230,7 +230,7 @@ pub fn target(l: &Loader, spec: &str) -> Result<Vec<Want>, String> {
             }
         }
         if found.is_empty() {
-            found.extend(seat(l, name, &[]).map(|(i, (a, b), _)| Want::Words(i, a, b)));
+            found.extend(holder(l, name, &[]).map(|(i, (a, b), _)| Want::Words(i, a, b)));
         }
         if found.is_empty() {
             match world {
@@ -353,7 +353,7 @@ pub fn read(l: &mut Loader, e: ElementRef, scene: &str, dur: f64) -> Vec<Mark> {
         let look = [Look::Ring, Look::Box, Look::Underline, Look::Highlight, Look::Arrow, Look::Bracket, Look::Label, Look::Spotlight, Look::Magnifier, Look::Pointer, Look::Tap][kind];
         let (on, wants) = if let Some(n) = get(WRAP) {
             let Some((_, from, said, _)) = l.wrapped.iter().find(|w| w.0 == n).cloned() else { continue };
-            let Some((i, (a, b), from)) = seat(l, n, &used).filter(|_| said.len() > from) else {
+            let Some((i, (a, b), from)) = holder(l, n, &used).filter(|_| said.len() > from) else {
                 bad(l, "a <mark look> around words must sit inside a line of text. For an element write <mark on=\"#id\"/>".into());
                 continue;
             };
