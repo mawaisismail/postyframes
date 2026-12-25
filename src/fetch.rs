@@ -254,6 +254,9 @@ pub fn page(net: &dyn Net, text: &str, shelf: &Path) -> Result<(String, Links, S
     if !(a.kind.contains("html") || a.kind.is_empty()) || !html.contains('<') {
         return Err(told(format!("it is not a web page but {}", if a.kind.is_empty() { "something else" } else { &a.kind }), WORDS));
     }
+    if crate::site::walled(&html) {
+        return Err(no("it shows a check for bots instead of the page".into()));
+    }
     let wants = crate::site::wants(&html, &base.host);
     let base = wants.base.as_ref().and_then(|b| joined(&base, b)).unwrap_or(base);
     std::fs::create_dir_all(shelf).map_err(|e| format!("can't make {}: {e}", shelf.display()))?;
@@ -433,6 +436,34 @@ mod tests {
         for (at, word) in [("on", "robots.txt"), ("kana", "shift_jis"), ("no", "robots.txt"), ("in", "login"), ("huge", "larger than 5 MB")] {
             let m = try_it(&f, &format!("https://a.example/{at}")).unwrap_err();
             assert!(m.contains(word) && m.contains("Save the page in your browser"), "{m}");
+        }
+    }
+
+    #[test]
+    fn a_check_for_bots_is_not_taken_for_the_page() {
+        let walls = [
+            "<title>Lumo</title><script id=\"anubis_challenge\" type=\"application/json\">{}</script><h1>One moment</h1>",
+            "<title>Un instant</title><script>window._cf_chl_opt = {}</script>",
+            "<title>Making sure you&#39;re not a bot!</title><p>Thank you for your understanding and patience.</p>",
+            "<title>Lumo</title><h1>Please check that you\u{2019}re not a robot</h1>",
+            "<title>Checking your browser before you go on</title>",
+        ];
+        let long = "<p>Lamps that follow the sun from morning to night.</p>".repeat(10);
+        let pages = [
+            "<title>Lumo</title><script src=\"/cdn-cgi/challenge-platform/scripts/main.js\"></script><h1>Lamps for people who read</h1>".to_string(),
+            "<title>I\u{2019}m not a robot: a short film</title><h1>Tickets for Friday</h1>".to_string(),
+            format!("<title>Are you sure you are not a robot?</title><h1>A history of the test</h1>{long}"),
+        ];
+        let mut f = Fake::default();
+        f.names = HashMap::from([("a.example", vec!["1.1.1.1"])]);
+        for html in walls {
+            assert!(crate::site::walled(html), "{html}");
+            f.pages = HashMap::from([("https://a.example/", (200, "", "text/html", html.as_bytes().to_vec()))]);
+            let m = try_it(&f, "https://a.example/").unwrap_err();
+            assert!(m.contains("was not read: it shows a check for bots") && m.contains(INSTEAD), "{m}");
+        }
+        for html in pages {
+            assert!(!crate::site::walled(&html), "{html}");
         }
     }
 

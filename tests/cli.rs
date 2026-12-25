@@ -10282,6 +10282,9 @@ fn start_reads_a_saved_web_page_or_says_why_not() {
         let (code, said) = start(&f);
         assert!(code == 2 && said.contains("not the page itself but an error or a gate") && !out.exists(), "{said}");
     }
+    std::fs::write(&f, "<!doctype html><html><head><title>Making sure you&#39;re not a bot!</title></head><body><h1>Making sure you&#39;re not a bot!</h1><p>Thank you for your understanding and patience.</p></body></html>").unwrap();
+    let (code, said) = start(&f);
+    assert!(code == 2 && said.contains("not the page itself but a check for bots") && !out.exists(), "{said}");
     let long = "<p>Lamps that follow the sun from morning to night, made for people who read a lot.</p>".repeat(3);
     std::fs::write(&f, format!("<!doctype html><html><head><title>Lumo</title><link rel=\"stylesheet\" href=\"/site.css\"></head><body><h1>Light that follows the day</h1>{long}<h2>Sizes</h2><h2>Reads with you all night</h2><p>Free: $0</p><pre>&lt;price from='$12'/&gt;</pre><p>The old video says $3.80</p><p>Home: $49</p><script>const film = '<film>'</script></body></html>")).unwrap();
     let (code, said) = start(&f);

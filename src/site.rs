@@ -451,6 +451,18 @@ fn marks(all: &Html, ld: &[Value], host: &str) -> Vec<String> {
     [mark, from_ld, icon("link[rel~=apple-touch-icon]"), icon("link[rel~=icon]")].into_iter().flatten().collect()
 }
 
+pub fn walled(html: &str) -> bool {
+    let low = html.to_lowercase();
+    if low.matches("<p>").count() + low.matches("<p ").count() > 9 {
+        return false;
+    }
+    if ["id=\"anubis_challenge\"", "_cf_chl_opt", "captcha-delivery.com", "gokuprops", "id=\"px-captcha\""].iter().any(|k| low.contains(k)) || low.len() < 4000 && low.contains("_incapsula_resource") {
+        return true;
+    }
+    let said = every(&Html::parse_document(html), "title, h1").iter().map(words).collect::<Vec<_>>().join(" \n ").to_lowercase().replace('\u{2019}', "'");
+    ["you're not a bot", "you are not a bot", "you're not a robot", "you are not a robot", "checking your browser", "verify you are human", "verify that you are human", "verifying you are human", "sie kein roboter", "n'êtes pas un robot", "no eres un robot", "non sei un robot"].iter().any(|k| said.contains(k))
+}
+
 pub fn wants(html: &str, host: &str) -> Wants {
     let all = Html::parse_document(html);
     let card = every(&all, "meta").iter().filter(|m| m.value().attr("property").or(m.value().attr("name")).is_some_and(|n| matches!(n, "og:image" | "twitter:image"))).filter_map(|m| m.value().attr("content").map(str::to_string)).next();
@@ -656,6 +668,9 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let wrong = gate || ["404", "500", "502", "503", "not found", "page couldn", "couldn’t load", "access denied", "forbidden", "just a moment", "attention required", "are you a robot", "are you human", "enable javascript", "error"].iter().any(|k| top.split(|c: char| !c.is_alphanumeric() && !" '’".contains(c)).any(|b| b.trim() == *k || k.contains(' ') && b.contains(k)) || k.len() == 3 && top.starts_with(k));
     let texts = parts.iter().filter(|e| is(e, &["p"]) && told(e).chars().count() > 20).count();
     let instead = "Save the page in your browser (Save as, web page complete) and start that file, or give screenshots and your words in a brief.md";
+    if walled(text) {
+        return Err(format!("{file} is not the page itself but a check for bots. {instead}"));
+    }
     if texts < 3 && !every(&all, "input[type=password]").is_empty() {
         return Err(format!("{file} is a login page, and start does not sign in anywhere. {instead}"));
     }
