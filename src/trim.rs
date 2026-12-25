@@ -611,11 +611,11 @@ mod tests {
 
     #[test]
     fn the_loudness_is_the_same_in_blocks_of_any_size() {
-        for n in [0, 1, 79, 80, 159, 160, 161, 16_000, 33_333] {
+        for n in [0usize, 1, 79, 80, 159, 160, 161, 16_000, 33_333] {
             let raw: Vec<f32> = (0..n).map(|i| (i as f32 * 0.21).sin() * (i as f32 * 0.0007).cos()).collect();
             let want: Vec<u64> = (0..=n / 80).map(|i| {
                 let part = &raw[(i * 80).saturating_sub(160).min(n)..(i * 80 + 160).min(n)];
-                let e = part.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / part.len().max(1) as f64;
+                let e: f64 = part.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / part.len().max(1) as f64;
                 (10.0 * e.max(1e-9).log10()).max(-80.0).to_bits()
             }).collect();
             for turn in [1, 37, 160, 4000, 1 << 16] {
