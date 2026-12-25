@@ -1019,7 +1019,7 @@ fn look(a: &Args) -> Result<bool, String> {
         let most = if !many { 12 } else if film.w == film.h { 6 } else { 8 };
         let own: Vec<f64> = a.at.iter().map(|t| film.at(*t)).filter(|t| *t < film.dur).collect();
         beat::now(format!("measuring {f}"));
-        let seen = see::facts(&film, most, &own)?;
+        let seen = see::facts(&film, most, &own, if many { 0 } else { 3 })?;
         if many {
             println!("  moments: {}. Exact numbers for each: postyframes facts {f}", seen.whys.join(" | "));
             seen.text.split_once("\nOutside").inspect(|t| print!("Outside{}", t.1));
@@ -2008,7 +2008,7 @@ fn run() -> Result<bool, String> {
         }
         "facts" => {
             let Some(&t) = a.at.first().filter(|_| a.at.len() == 1) else {
-                let seen = see::facts(&film, if a.big { 24 } else { 12 }, &a.at)?;
+                let seen = see::facts(&film, if a.big { 24 } else { 12 }, &a.at, usize::MAX)?;
                 if a.json {
                     let (floats, inside) = clear::resting(&film);
                     println!("{}", json!({"moments": seen.times, "facts": seen.text, "nearer": clear::nearer(&film), "floats": floats, "inside": inside, "twice": clear::twice(&film), "turns": turn::told(&film), "lights": clear::lights(&film), "steam": vapor::shades(&film), "brinks": clear::brinks(&film), "screens": clear::screens(&film).into_iter().map(|s| s.1.text).collect::<Vec<_>>(), "causes": cause::tell(&film)}));
@@ -2166,7 +2166,7 @@ fn run() -> Result<bool, String> {
             }
             let file = a.out.unwrap_or("sheet.png".into());
             film::picture(&file)?;
-            let seen = see::facts(&film, 12, &a.at)?;
+            let seen = see::facts(&film, 12, &a.at, usize::MAX)?;
             film::free(&file)?;
             image::DynamicImage::ImageRgba8(see::sheet(&film, &seen, a.big, false)?).to_rgb8().save(&file).map_err(|e| format!("can't write {file}: {e}"))?;
             past::looked(&film, Path::new(a.files.first().map_or("", String::as_str)), &seen.times, a.at.is_empty());
