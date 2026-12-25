@@ -194,7 +194,7 @@ pub enum Glide {
     Sheet(Range<usize>, Vec<usize>, Vec<Vec2>),
 }
 
-fn close(ops: &[Op], i: usize) -> usize {
+pub fn close(ops: &[Op], i: usize) -> usize {
     let mut deep = 0;
     ops[i..]
         .iter()

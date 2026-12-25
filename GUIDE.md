@@ -163,7 +163,7 @@ Fix every error. Think about a warning. The check also reads the words inside an
 
 `<film for="tiktok reels shorts">` (also `stories`) says where a tall film goes. `check` then names each word and logo that lies under the buttons of these apps, and how far to move it; `facts` lists them for every tall film. Words on footage: `-webkit-text-stroke: 8px #000; paint-order: stroke fill` gives them an outline.
 
-`<film loop="0.4s">` is for films that run in a circle: in the last 0.4 s the film goes back to its first picture, the words of the close first, and the last frame is the first; the length stays the same.
+`<film loop="0.4s">` is for films that run in a circle: in the last 0.4 s the film goes back to its first picture: words and shapes of the close go, the ground changes, those of the opening come, and the last frame is the first. A picture or world that fills the frame counts as ground. The length stays the same.
 
 **Say what happens: `<story>`.** For an app demo, a launch, a how-to: build the scene as normal HTML with everything in it, in flex columns and rows, and write one line for each event. The engine lays the scene out before and after each event and works out the places, times and curves. What stays makes room or closes the gap, no `at`, no px, no `@keyframes`.
 
