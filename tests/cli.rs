@@ -12933,6 +12933,37 @@ fn backgrounds_shadows_corners_and_lines_are_painted_as_in_a_browser() {
 }
 
 #[test]
+fn named_grid_areas_stand_where_a_browser_puts_them() {
+    let d = temp("grid-browser");
+    let (f, o) = (d.join("f.html"), d.join("o.png"));
+    let colours = ["#cc3333", "#33cc33", "#3333cc", "#cccc33"];
+    let layouts: [(&str, &str, [(&str, [f64; 4]); 4]); 5] = [
+        ("a page: head and foot over the whole width, a fixed side, gaps", "width: 380px; height: 300px; gap: 10px 20px; grid-template-columns: 90px 1fr; grid-template-rows: 40px 1fr 30px; grid-template-areas: 'head head' 'side main' 'foot foot'", [("grid-area: main", [110.0, 50.0, 380.0, 260.0]), ("grid-area: foot", [0.0, 270.0, 380.0, 300.0]), ("grid-area: side", [0.0, 50.0, 90.0, 260.0]), ("grid-area: head", [0.0, 0.0, 380.0, 40.0])]),
+        ("shares, an empty cell and a tall area", "width: 360px; height: 240px; grid-template-columns: 1fr 2fr 1fr; grid-template-rows: 1fr 1fr 2fr; grid-template-areas: 'a a b' '. c b' 'd d b'", [("grid-area: a", [0.0, 0.0, 270.0, 60.0]), ("grid-area: b", [270.0, 0.0, 360.0, 240.0]), ("grid-area: c", [90.0, 60.0, 270.0, 120.0]), ("grid-area: d", [0.0, 120.0, 270.0, 240.0])]),
+        ("rows as high as what is in them, padding, one box in the middle of its area", "width: 340px; padding: 15px; gap: 12px; grid-template-columns: 2fr 1fr; grid-template-areas: 'x y' 'z y' 'w w'", [("grid-area: x; height: 50px", [15.0, 15.0, 213.66, 65.0]), ("grid-area: y; width: 40px; height: 60px; place-self: center", [255.33, 51.0, 295.33, 111.0]), ("grid-area: z; height: 70px", [15.0, 77.0, 213.66, 147.0]), ("grid-area: w; height: 24px", [15.0, 159.0, 325.0, 183.0])]),
+        ("boxes without a name fill the free cells after the named ones", "width: 300px; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 45px; column-gap: 9px; grid-template-areas: 'big big one' 'big big two'", [("grid-area: big", [0.0, 0.0, 197.0, 90.0]), ("", [206.0, 0.0, 300.0, 45.0]), ("grid-area: two", [206.0, 45.0, 300.0, 90.0]), ("", [0.0, 90.0, 94.0, 135.0])]),
+        ("the edges of an area, a box over two areas, more columns by themselves", "width: 390px; height: 200px; gap: 6px; grid-template-columns: 60px 1fr 80px; grid-template-rows: 1fr 50px; grid-template-areas: 'l m r' 'l f f'", [("grid-column: m-start / r-end; grid-row: 1", [66.0, 0.0, 390.0, 144.0]), ("grid-area: l", [0.0, 0.0, 60.0, 200.0]), ("grid-area: f; justify-self: end; width: 110px", [280.0, 150.0, 390.0, 200.0]), ("grid-row: m; grid-column: r; margin: 8px", [318.0, 8.0, 382.0, 136.0])]),
+    ];
+    for (name, css, kids) in layouts {
+        let inside: String = kids.iter().zip(colours).map(|((k, _), c)| format!("<div style=\"background: {c}; {k}\"></div>")).collect();
+        std::fs::write(&f, format!("<film width=\"400\" height=\"400\" fps=\"30\"><style>film {{ background: #ffffff }}</style><scene duration=\"1s\" style=\"padding: 0px; display: block\"><div style=\"display: grid; {css}\">{inside}</div></scene></film>")).unwrap();
+        let (code, said) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "--big", "-o", o.to_str().unwrap()]);
+        assert_eq!(code, 0, "{name}: {said}");
+        let picture = image::open(&o).unwrap().to_rgb8();
+        let grown = picture.width() as f64 / 400.0;
+        for ((k, browser), c) in kids.iter().zip(colours) {
+            let want: Vec<i32> = (0..3).map(|i| i32::from_str_radix(&c[1 + i * 2..3 + i * 2], 16).unwrap()).collect();
+            let hit: Vec<(f64, f64)> = picture.enumerate_pixels().filter(|(_, _, p)| (0..3).all(|i| (p[i] as i32 - want[i]).abs() < 24)).map(|(x, y, _)| (x as f64 / grown, y as f64 / grown)).collect();
+            let edge = |v: &dyn Fn(&(f64, f64)) -> f64| hit.iter().map(v).fold((f64::MAX, f64::MIN), |a, b| (a.0.min(b), a.1.max(b)));
+            let (x, y) = (edge(&|p| p.0), edge(&|p| p.1));
+            let here = [x.0, y.0, x.1 + 1.0 / grown, y.1 + 1.0 / grown];
+            assert!(here.iter().zip(browser).all(|(a, b)| (a - b).abs() <= 1.0), "{name}, \"{k}\": here {here:?}, in a browser {browser:?}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn sums_order_grids_and_boxes_before_and_after_are_laid_out_as_in_a_browser() {
     let d = temp("css-c");
     let (f, g) = (d.join("f.html"), d.join("g.html"));
