@@ -4984,6 +4984,40 @@ fn has_uv() -> bool {
     Command::new("uv").arg("--version").output().is_ok()
 }
 
+#[test]
+fn a_fetched_font_is_used_by_the_next_render() {
+    let d = temp("fetchedfont");
+    let (bare, full) = (d.join("bare"), d.join("full"));
+    let kept = full.join("fonts");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/films/fonts/NotoSansDevanagari.ttf"), kept.join("NotoSansDevanagari.ttf")).unwrap();
+    let film = |name: &str, family: &str| {
+        let f = d.join(name);
+        std::fs::write(&f, format!(r##"<film width="400" height="200" fps="10"><style>film {{ background: #fff; color: #000 }}</style><scene duration="1s"><h1 lang="hi" style="font-family: {family}; font-size: 50px">नमस्ते दुनिया</h1></scene></film>"##)).unwrap();
+        f.display().to_string()
+    };
+    let by_name = film("name.html", "'Noto Sans Devanagari'");
+    let (code, text) = at_home(&["still", &by_name, "--at", "0.5s", "-o", d.join("a.png").to_str().unwrap()], &bare, None);
+    assert!(code == 0 || text.contains("Run `postyframes fetch fonts hi`"), "{text}");
+    let (code, text) = at_home(&["still", &by_name, "--at", "0.5s", "-o", d.join("b.png").to_str().unwrap()], &full, None);
+    assert!(code == 0 && !text.contains("was not found") && !text.contains("no-sign"), "{text}");
+    let (second, fresh) = (film("second.html", "Inter, 'Noto Sans Devanagari'"), film("fresh.html", "Inter, 'Noto Sans Devanagari'"));
+    let out = |n: &str| d.join(n).display().to_string();
+    at_home(&["render", &second, "-o", &out("two.mp4")], &bare, None);
+    for (f, o) in [(&second, "two.mp4"), (&fresh, "new.mp4")] {
+        let (code, text) = at_home(&["render", f, "-o", &out(o)], &full, None);
+        assert!(code == 0, "{text}");
+    }
+    let frame = |n: &str| Command::new("ffmpeg").args(["-v", "error", "-i", &out(n), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"]).output().unwrap().stdout;
+    let (two, new) = (frame("two.mp4"), frame("new.mp4"));
+    assert!(!new.is_empty() && two == new, "the font that came later is not in the second render");
+    let (code, text) = at_home(&["fetch", "fonts", "fr"], &bare, None);
+    assert!(code != 0 && text.contains("ja (Japanese"), "{text}");
+    let (code, text) = at_home(&["fetch", "fonts", "ko"], &bare, None);
+    assert!(code != 0 && text.contains("the Korean font could not be fetched"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
 const NEEDS_UV: &str = "this needs \"uv\" (astral.sh/uv). Or use your own recording";
 
 fn spoken_film(head: &str, voice: &str, word: &str) -> String {

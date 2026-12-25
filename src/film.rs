@@ -805,7 +805,7 @@ impl Loader<'_> {
     fn family(&mut self, list: &str, place: &str) {
         let first = list.split(',').next().unwrap_or("").trim().trim_matches(['"', '\'']).to_string();
         if !self.has(&first) && !self.problems.iter().any(|p| p.code == "font" && p.text.contains(&format!("\"{first}\""))) {
-            self.fail("font", place, format!("the font \"{first}\" was not found. Put its .ttf or .otf file in a \"fonts\" folder beside the film"));
+            self.fail("font", place, format!("the font \"{first}\" was not found. {}ut its .ttf or .otf file in a \"fonts\" folder beside the film", crate::fonts::named(&first).map_or("P".into(), |c| format!("{c}, or p"))));
         }
     }
 

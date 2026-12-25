@@ -99,6 +99,11 @@ pub fn kept() -> Option<std::path::PathBuf> {
     store().ok().map(|s| s.join("fonts")).filter(|d| fs::metadata(d).is_ok_and(|m| m.is_dir()))
 }
 
+pub fn named(family: &str) -> Option<String> {
+    let f = FONTS.iter().find(|f| f.family.eq_ignore_ascii_case(family))?;
+    Some(format!("Run `postyframes fetch fonts {}` ({}, once)", f.lang, weight(f.size)))
+}
+
 pub fn cure(signs: &[char]) -> Option<String> {
     let lang = signs.iter().find_map(|c| match *c as u32 {
         0x3040..=0x30FF | 0x31F0..=0x31FF => Some("ja"),
@@ -150,6 +155,7 @@ mod tests {
         }
         assert!(cure(&['漢', 'か']).is_none_or(|m| m.contains("fonts ja`")));
         assert!(cure(&['★']).is_none());
+        assert!(named("noto sans jp").unwrap().contains("fetch fonts ja") && named("Inter").is_none());
         assert!(fetch(&["fr".into()]).unwrap_err().contains("ja (Japanese, 9.6 MB)") && fetch(&[]).unwrap_err().contains("for which language"));
     }
 }
