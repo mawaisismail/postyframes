@@ -2166,6 +2166,56 @@ fn steps_easings_jump_like_css() {
 }
 
 #[test]
+fn the_columns_of_a_table_line_up_and_fit_their_content() {
+    let d = temp("table");
+    let (f, png) = (d.join("f.html"), d.join("f.png"));
+    let write = |css: &str, body: &str| std::fs::write(&f, format!("<film width=\"400\" height=\"400\" fps=\"10\"><style>film {{ background: #fff; color: #000 }} table {{ position: absolute; left: 0px; top: 0px }} td, th {{ padding: 0px; font-size: 20px; line-height: 1 }} i {{ display: block; height: 40px }} {css}</style><scene duration=\"2s\" style=\"padding: 0px\">{body}</scene></film>")).unwrap();
+    let draw = |at: &str| {
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "--big", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let img = image::open(&png).unwrap().to_rgb8();
+        assert_eq!(img.dimensions(), (400, 400));
+        img
+    };
+    let check = || run(&["check", f.to_str().unwrap()]);
+    let is = |img: &image::RgbImage, all: &[(u32, u32, [u8; 3])]| all.iter().for_each(|(x, y, want)| {
+        let got = img.get_pixel(*x, *y).0;
+        assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(*b) < 12), "{x} {y}: {got:?}, not {want:?}");
+    });
+    let (red, green, blue, white) = ([255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]);
+    let bar = |w: u32| format!("<i style=\"width: {w}px\"></i>");
+    let cells = ".r { background: #f00 } .g { background: #0f0 } .b { background: #00f }";
+    write(cells, &format!("<table><tr><td class=\"r\">{}</td><td class=\"g\">{}</td></tr><tr><td class=\"b\">{}</td><td class=\"r\">{}</td></tr></table>", bar(50), bar(100), bar(120), bar(30)));
+    is(&draw("1"), &[(5, 20, red), (115, 20, red), (125, 20, green), (215, 20, green), (225, 20, white), (115, 60, blue), (125, 60, red), (215, 60, red), (225, 60, white), (50, 85, white)]);
+    write(&format!("{cells} table {{ border-spacing: 10px 20px }}"), &format!("<table><tr><td class=\"r\" colspan=\"2\">{0}</td><td class=\"g\" rowspan=\"2\">{0}</td></tr><tr><td class=\"b\">{0}</td><td class=\"r\">{0}</td></tr></table>", bar(50)));
+    is(&draw("1"), &[(5, 30, white), (15, 30, red), (65, 30, red), (115, 30, red), (125, 30, white), (135, 30, green), (135, 70, green), (135, 110, green), (15, 90, blue), (65, 90, white), (75, 90, red), (50, 70, white)]);
+    write(&format!("{cells} table {{ width: 400px }} .n {{ width: 25% }} tr {{ height: 100px }} tr:nth-child(2) {{ background: #0f0 }} .top {{ vertical-align: top }}"), "<table><tr><td class=\"r n\"></td><td class=\"b\" style=\"width: 75%\"></td></tr><tr><td><i class=\"r\" style=\"width: 50px\"></i></td><td class=\"top\"><i class=\"r\" style=\"width: 50px\"></i></td></tr></table>");
+    is(&draw("1"), &[(95, 50, red), (105, 50, blue), (395, 50, blue), (20, 110, green), (20, 150, red), (20, 190, green), (120, 110, red), (120, 150, green), (395, 150, green), (50, 205, white)]);
+    write("table { border-collapse: collapse; width: 202px } tr { height: 50px } td { border: 2px solid #f00 }", "<table><tr><td></td><td></td></tr><tr><td></td><td></td></tr></table>");
+    let lines = |img: &image::RgbImage, down: bool| (0..399).filter(|k| { let at = |k: u32| if down { img.get_pixel(20, k).0 == red } else { img.get_pixel(k, 20).0 == red }; at(*k) && !at(k + 1) }).count();
+    let img = draw("1");
+    assert_eq!((lines(&img, true), lines(&img, false)), (3, 3));
+    write("table { border-collapse: collapse } tr { border-bottom: 4px solid #00f } td { background: #0f0 }", &format!("<table><tr><td>{0}</td><td>{0}</td></tr><tr><td>{0}</td><td>{0}</td></tr></table>", bar(50)));
+    is(&draw("1"), &[(25, 20, green), (25, 42, blue), (75, 42, blue), (25, 60, green), (25, 86, blue)]);
+    write("", &format!("<table><tr style=\"background: #f00\"><td>{0}</td></tr><tr at=\"1s\" style=\"background: #00f\"><td>{0}</td></tr></table>", bar(50)));
+    is(&draw("0.5"), &[(25, 20, red), (25, 60, white)]);
+    is(&draw("1.8"), &[(25, 20, red), (25, 60, blue)]);
+    let table = |inside: &str| write("", &format!("<table><tr>{inside}</tr></table>"));
+    for (inside, want) in [("<td colspan=\"x\">Tea</td>", "colspan=\"x\" is how many columns"), ("<td style=\"vertical-align: super\">Tea</td>", "takes top, middle or bottom")] {
+        table(inside);
+        let (code, text) = check();
+        assert!(code != 0 && text.contains(want), "{text}");
+    }
+    write("", "<table><caption>Prices</caption><tr style=\"display: flex\"><td>Tea</td></tr></table>");
+    let (code, text) = check();
+    assert!(code != 0 && text.contains("<caption> is not supported. Write the words above") && text.contains("display on <tr> is not supported"), "{text}");
+    write("tr { border: 2px solid #000 }", "<table><p>Prices</p><tr><td>Tea</td></tr></table><div><td>Lost</td></div>");
+    let text = check().1;
+    assert!(text.contains("does nothing without border-collapse: collapse") && text.contains("<p> straight inside <table> is moved out") && text.contains("<td> is lost here"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_morph_holds_each_shape() {
     let dir = temp("morphhold");
     let f = dir.join("a.html");

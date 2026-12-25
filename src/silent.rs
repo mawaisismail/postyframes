@@ -16,7 +16,7 @@ const CSS: &str = "align-content align-items align-self animation animation-dela
 const SKIP: [&str; 14] = ["moves", "world", "mark", "let", "source", "expect", "camera", "set", "script", "style", "story", "note", "title", "mood"];
 const STILL: [&str; 5] = ["row", "backdrop", "meter", "phone", "browser"];
 
-const OWN: [(&str, &str); 38] = [
+const OWN: [(&str, &str); 40] = [
     ("film", "width height fps feel grain shutter alive brand dir voice sound for"),
     ("scene", "duration enter camera gravity src"),
     ("img", "src"),
@@ -55,6 +55,8 @@ const OWN: [(&str, &str); 38] = [
     ("browser", "title"),
     ("backdrop", "look"),
     ("ending", "name line icon font"),
+    ("td", "colspan rowspan headers"),
+    ("th", "colspan rowspan headers scope abbr"),
 ];
 
 const MEANT: [(&str, &str); 26] = [
@@ -226,6 +228,16 @@ fn say(tag: &str, name: &str, value: &str, flat: bool, own_names: &[&str]) -> Op
     to(String::new())
 }
 
+fn strays(name: &str, over: &str, inside: &dyn Fn(&str) -> bool) -> Option<String> {
+    let groups = ["thead", "tbody", "tfoot"];
+    let (row, cell) = (name == "tr" || groups.contains(&name), matches!(name, "td" | "th"));
+    if row && !inside("table") || cell && !(inside("table") && inside("tr")) {
+        return Some(format!("<{name}> is lost here: it works only as <table><tr><td>…</td></tr></table>"));
+    }
+    let fits = row || cell || matches!(name, "caption" | "col" | "colgroup" | "script" | "style" | "template" | "repeat");
+    (!fits && (matches!(over, "table" | "tr") || groups.contains(&over))).then(|| format!("<{name}> straight inside <{over}> is moved out, in front of the table. Put it into a <td>"))
+}
+
 fn bound(t: &Tag, name: &str, story: bool) -> Option<&'static str> {
     let own = |k: &str| t.attrs.iter().any(|a| a.name == k);
     match name {
@@ -285,6 +297,9 @@ pub fn read(src: &str, path: &Path) -> Vec<Problem> {
             continue;
         }
         let flat = inside("svg") && !inside("foreignobject");
+        if let Some(m) = strays(name, up(i).map(|u| tags[u].name.as_str()).find(|u| *u != "repeat").unwrap_or(""), &inside).filter(|_| !flat) {
+            told.entry((t.file, m)).or_default().push((near, i));
+        }
         let drawn = flat || name == "svg" || crate::film::known(name) || own(name).is_some();
         if !drawn {
             continue;

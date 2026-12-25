@@ -198,6 +198,8 @@ pub struct Style {
     pub origin: (Len, Len),
     pub anims: Vec<Anim>,
     pub flip: bool,
+    pub joined: bool,
+    pub apart: (f64, f64),
     pub vars: Arc<HashMap<String, String>>,
 }
 
@@ -268,6 +270,8 @@ impl Style {
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
             anims: vec![],
             flip: false,
+            joined: false,
+            apart: (0.0, 0.0),
             vars: Arc::default(),
         }
     }
@@ -316,6 +320,8 @@ impl Style {
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
             anims: vec![],
             flip: false,
+            joined: false,
+            apart: (0.0, 0.0),
             ..self.clone()
         }
     }
@@ -1211,6 +1217,21 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
             }
             s.radius[i] = *a;
         }
+        "border-collapse" => s.joined = match v {
+            "collapse" => true,
+            "separate" => false,
+            _ => return Err(format!("{v} is not known. Use collapse or separate")),
+        },
+        "border-spacing" => {
+            let p = split_top(v, ' ').iter().map(|x| u.px(x)).collect::<Result<Vec<_>, _>>()?;
+            s.apart = match p[..] {
+                [a] => (a, a),
+                [a, b] => (a, b),
+                _ => return Err(format!("{v} is not one or two sizes, like border-spacing: 12px 4px: between columns, then between rows")),
+            };
+        }
+        "table-layout" if v == "auto" => {}
+        "table-layout" => return Err(format!("{v} is not supported: columns fit their content. Give the cells of one row a width: th {{ width: 25% }}")),
         "border-color" => s.border.1 = if v.eq_ignore_ascii_case("currentcolor") { s.color } else { color(v)? },
         "border-style" => s.dashes = match v {
             "solid" | "none" => 0,
