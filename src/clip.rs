@@ -179,7 +179,7 @@ impl Pic {
             return Pic::held(p, tag);
         }
         let pic = Pic { size: (p.width(), p.height()), tag, from: Err((dir.to_path_buf(), src.to_string())) };
-        crate::room::keep(pic.key(), || (p.clone(), p.data_as_u8_slice().len()));
+        crate::room::put(pic.key(), p.clone(), p.data_as_u8_slice().len());
         Arc::new(pic)
     }
 

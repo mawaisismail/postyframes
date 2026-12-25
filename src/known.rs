@@ -302,7 +302,7 @@ fn look(tag: &str, place: &str, attrs: &[(&str, &str)], out: &mut Vec<Said>) {
     if let Some(v) = own("volume").filter(|_| shows && own("sound").is_none() && !crate::physics::WORDS.iter().any(|k| own(k).is_some_and(|v| *k != "solid" || v.trim() != "off"))) {
         say(false, format!("volume does nothing without sound. To hear the video on the screen write screen-volume=\"{v}\""));
     }
-    if let Some(k) = ["time", "ease", "loop", "lean", "ground"].iter().find(|k| own(k).is_some() && !(shows && **k == "loop" && own("path").is_none()) && !["shot", "world"].contains(&tag) && rows.iter().any(|r| r.0 == **k)) {
+    if let Some(k) = ["time", "ease", "loop", "lean", "ground"].iter().find(|k| own(k).is_some() && !(shows && **k == "loop" && own("path").is_none()) && tag != "shot" && rows.iter().any(|r| r.0 == "path") && rows.iter().any(|r| r.0 == **k)) {
         if own("path").is_none() {
             say(false, format!("{k} does nothing without path, like path=\"0 0 0, 3 0 1, 5 0 1\""));
         } else if matches!(shape, "pipe" | "rope" | "chain") {
@@ -411,4 +411,31 @@ pub fn world(e: ElementRef) -> Vec<Said> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TAGS: [&str; 15] = ["world", "moves", "mood", "group", "thing", "light", "shot", "morph", "coat", "skin", "mesh", "model", "text", "flame", "particles"];
+
+    #[test]
+    fn no_word_is_told_to_need_one_its_tag_does_not_take() {
+        let mut asked = 0;
+        for tag in TAGS {
+            let own = names(tag);
+            assert!(!own.is_empty(), "{tag}");
+            for name in &own {
+                let mut out = vec![];
+                look(tag, &format!("<{tag}>"), &[(name, "1")], &mut out);
+                for m in out.iter().filter(|m| !m.error) {
+                    let Some((_, need)) = m.text.split_once(" does nothing without ") else { continue };
+                    let need = need.trim_start_matches("a ").split([',', '.', ':', '=', ' ']).next().unwrap_or("");
+                    assert!(own.contains(&need), "<{tag} {name}>: {}", m.text);
+                    asked += 1;
+                }
+            }
+        }
+        assert!(asked > 20, "{asked}");
+    }
 }

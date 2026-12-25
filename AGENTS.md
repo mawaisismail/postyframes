@@ -64,6 +64,8 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/steps.rs` | the list of commands, the nearest one for a slip, and commands turned into MCP calls: a new command goes into `COMMANDS` and `call` |
 | `src/named.rs` | finds the thing a sentence of the brief is about |
 | `install.sh`, `install.ps1` | install the latest release |
+| `tools/licences.py`, `licenses/THIRD-PARTY.txt` | the licences of all Rust libraries in the program and in the browser engine. Run the script after every change of `Cargo.lock`; the tests on GitHub fail without it |
+| `npm/` | the npm packages: `fill.mjs` makes them from the archives of a release, `test.mjs` tries them against a registry of its own. More in `docs/npm.md` |
 | `.claude-plugin/`, `tools/mcp.sh`, `server.json` | the Claude Code plugin, how it starts the MCP server, the entry for the MCP registry. Their version is the one in `Cargo.toml` |
 | `plugin.json`, `mcp.json`, `mcp_config.json`, `gemini-extension.json` | the same plugin for Codex, Cursor and Copilot, for Antigravity, and for Gemini CLI. The same version again |
 | `src/mcp.rs`, `src/jobs.rs`, `src/beat.rs` | the MCP tools; work that goes on after an answer, so that no answer takes over 25 s; the line that says how far a command is |

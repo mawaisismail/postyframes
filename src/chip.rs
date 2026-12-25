@@ -406,6 +406,10 @@ thread_local! {
     static INSIDE: Cell<usize> = const { Cell::new(0) };
 }
 
+pub fn pass() {
+    INSIDE.set(INSIDE.get() + 1);
+}
+
 pub fn turns(n: usize) {
     *TURNS.lock().unwrap_or_else(|e| e.into_inner()) = n;
 }
