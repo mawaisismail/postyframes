@@ -3521,6 +3521,7 @@ fn the_guide_comes_in_chapters_and_loses_nothing() {
     assert!(first.contains("this part is enough to begin and for a good flat film") && first.contains("## Good films") && first.contains("motion=\"fall\"") && first.contains("# Film 1: Harbor") && !first.contains("## Scenes"), "{first}");
     assert!(stage.contains("<shot on=") && stage.contains("clear=\"words\"") && stage.contains("postyframes things 3d") && stage.len() < 13_000 && solid.contains("## More about 3D worlds"), "{}", stage.len());
     assert!(whole("work").starts_with("## Every question you can ask"));
+    assert!(["`postyframes try film.html '", "; #t color", "80px..120px", "`postyframes preview film.html`"].iter().all(|c| whole("work").contains(c) && !first.contains(c)) && whole("work").contains("`postyframes apply film.html 1`") && first.len() < 17_800, "{} {}", first.len(), whole("work"));
     for (text, unit) in [(&first, "read it: about "), (&stage, "read `guide 3d` too (about ")] {
         let said: f64 = skill.split(unit).nth(1).unwrap().split(' ').next().unwrap().replace(',', "").parse().unwrap();
         let real = text.split_whitespace().count() as f64;
@@ -3672,6 +3673,10 @@ fn texts_over_mcp_name_tools_that_exist() {
                 assert!(text.contains(c), "{c}{text}");
                 text = text.replace(c, "");
             }
+        }
+        if ask["arguments"]["part"] == "work" {
+            assert!(text.contains("in a terminal, `postyframes preview "), "{text}");
+            text = text.replace("postyframes preview ", "");
         }
         assert!(!text.contains("postyframes "), "{ask}: {}", &text[text.find("postyframes ").unwrap()..].chars().take(120).collect::<String>());
         if ask["name"] == "schema" {
