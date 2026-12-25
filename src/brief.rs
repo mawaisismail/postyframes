@@ -30,7 +30,7 @@ fn describes(w: &str, before: &str, known: bool) -> bool {
     KINDS.contains(&w) && (first || !known) || first && !known && (w.contains('-') || ends(&["ed", "y", "ful", "ish", "ic", "ive", "ous", "al"]))
 }
 
-const WAYS: &[&str] = &["down", "up", "away", "off", "out", "over", "apart", "open", "shut", "back", "around", "round", "together", "along", "again", "once", "twice", "into", "onto", "through", "across", "towards", "toward", "past", "aside", "sideways", "backwards", "forwards", "upwards", "downwards", "left", "right", "then", "until", "while", "the", "a", "an", "its", "his", "her", "their", "itself", "themselves"];
+const WAYS: &[&str] = &["down", "up", "away", "off", "out", "over", "apart", "open", "shut", "back", "around", "round", "together", "along", "again", "once", "twice", "into", "onto", "through", "across", "towards", "toward", "past", "aside", "sideways", "backwards", "forwards", "upwards", "downwards", "left", "right", "the", "a", "an", "its", "his", "her", "their", "itself", "themselves"];
 
 fn leads(words: &[&str]) -> bool {
     match words {
@@ -419,11 +419,11 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         cuts.sort_unstable();
         for w in cuts.windows(2) {
             let bit = &s[w[0]..w[1]];
+            let bit = CUTS.iter().fold(bit, |b, c| b.strip_suffix(*c).unwrap_or(b)).trim_end_matches(['.', ' ', ',']);
             if read.iter().any(|at| (w[0]..w[1]).contains(at)) || !deed(bit) {
                 continue;
             }
             unknown += 1;
-            let bit = CUTS.iter().fold(bit, |b, c| b.strip_suffix(*c).unwrap_or(b)).trim_end_matches(['.', ' ', ',']);
             let bit = quotes.iter().enumerate().fold(bit.to_string(), |b, (i, q)| b.replace(&format!("@{i}"), q));
             out += &format!("not checked  \"{}\"\n", short(&bit));
         }
