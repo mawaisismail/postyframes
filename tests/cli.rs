@@ -13783,6 +13783,41 @@ fn a_web_film_takes_its_layout_from_what_a_line_says() {
 }
 
 #[test]
+fn one_thing_stays_sharp_while_another_blurs_in_the_same_frame() {
+    let d = temp("shutter");
+    let (f, o) = (d.join("f.html"), d.join("o.mp4"));
+    let soft = |film: &str, more: &[&str; 3], extra: &[&str]| -> Vec<usize> {
+        let boxes: String = more.iter().enumerate().map(|(k, m)| format!("<div class=\"b\" style=\"top: {}px\" {}</div>", 20 + 80 * k, if m.contains('>') { m.to_string() } else { format!("{m}>") })).collect();
+        std::fs::write(&f, format!("<film width=\"640\" height=\"260\" fps=\"30\" {film}><style>film {{ background: #000 }} scene {{ padding: 0px }} .b {{ position: absolute; left: 0px; width: 100px; height: 60px; background: #fff; animation: go 1s linear both }} .in {{ position: absolute; left: 30px; top: 0px; width: 40px; height: 60px; background: #000 }} @keyframes go {{ from {{ transform: translateX(0px) }} to {{ transform: translateX(600px) }} }}</style><scene duration=\"1s\">{boxes}</scene></film>")).unwrap();
+        let (code, text) = run(&[&["render", f.to_str().unwrap(), "-o", o.to_str().unwrap()], extra].concat());
+        assert!(code == 0, "{text}");
+        let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&o).args(["-vf", "select=eq(n\\,10),format=gray", "-frames:v", "1", "-f", "rawvideo", "-"]).output().unwrap().stdout;
+        assert_eq!(raw.len(), 640 * 260);
+        (0..3).map(|k| raw[(50 + 80 * k) * 640..][..640].iter().filter(|v| (40..216).contains(*v)).count()).collect()
+    };
+    let near = |got: &[usize], want: [usize; 3], say: &str| assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 4), "{say}: {got:?} grey pixels, not about {want:?}");
+    near(&soft("", &["", "shutter=\"0\"", "shutter=\"1\""], &[]), [8, 0, 27], "each its own");
+    near(&soft("shutter=\"0\"", &["", "shutter=\"0.5\"", ""], &[]), [0, 14, 0], "a sharp film");
+    near(&soft("shutter=\"1\"", &["", "shutter=\"0\"", ""], &["--no-blur"]), [0, 0, 0], "no blur at all");
+    let inner = |v: &str| format!("shutter=\"1\"><div class=\"in\" {v}></div>");
+    near(&soft("", &[&inner(""), &inner("shutter=\"0\""), ""], &[]), [55, 27, 8], "a sharp child of a blurred parent");
+    let words = |v: &str, long: &str| {
+        std::fs::write(&f, format!("<film width=\"640\" height=\"260\" fps=\"30\"><style>@keyframes go {{ from {{ transform: translateX(0px) }} to {{ transform: translateX(400px) }} }}</style><scene duration=\"3s\"><p {v} style=\"position: absolute; left: 10px; top: 60px; font-size: 40px; animation: go {long} linear both\">Fresh</p></scene></film>")).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    let text = words("shutter=\"1\"", "0.6s");
+    assert!(text.contains("smeared") && text.contains("shutter=\"1\" blurs its words by up to 56% of their size") && text.contains("write shutter=\"0.62\" or less"), "{text}");
+    for (v, long) in [("shutter=\"0.6\"", "0.6s"), ("shutter=\"0\"", "0.6s"), ("", "0.6s"), ("shutter=\"1\"", "0.2s"), ("shutter=\"1\"", "3s")] {
+        let text = words(v, long);
+        assert!(!text.contains("smeared"), "{v} {long}: {text}");
+    }
+    std::fs::write(&f, "<film width=\"640\" height=\"260\"><scene duration=\"1s\"><h1 shutter=\"2\">Hi</h1></scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code == 1 && text.contains("shutter=\"2\" is the share of a frame in which movement blurs, from 0 to 1"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_light_that_goes_on_is_measured_and_one_that_is_lost_is_named() {
     let d = temp("lightson");
     let f = d.join("a.html");
@@ -13941,4 +13976,23 @@ fn every_part_has_something_to_say_about_itself() {
         let (code, said) = run(&["parts", name]);
         assert!(code == 0 && said.contains(&format!("<{name}")), "{name}: {said}");
     }
+}
+
+#[test]
+fn a_world_blurs_as_a_whole_only_when_it_is_asked_to() {
+    let d = temp("shutter-world");
+    let (f, o) = (d.join("f.html"), d.join("o.mp4"));
+    let soft = |more: &str| -> usize {
+        std::fs::write(&f, format!("<film width=\"480\" height=\"270\" fps=\"30\"><scene duration=\"0.5s\" style=\"padding: 0px; background: #000\"><world {more} camera=\"0 0 8\" look=\"0 0 0\" background=\"#000000\" style=\"position: absolute; inset: 0px\"><mesh shape=\"box\" size=\"1.5 6 0.1\" pos=\"{{-3 + t*12}} 0 0\" color=\"#ffffff\" glow/></world></scene></film>")).unwrap();
+        let (code, text) = run(&["render", f.to_str().unwrap(), "-o", o.to_str().unwrap()]);
+        assert!(code == 0, "{text}");
+        let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&o).args(["-vf", "select=eq(n\\,7),format=gray", "-frames:v", "1", "-f", "rawvideo", "-"]).output().unwrap().stdout;
+        let row = &raw[135 * 480..][..480];
+        let top = *row.iter().max().unwrap() as usize;
+        assert!(top > 120, "nothing bright in the row: {top}");
+        row.iter().filter(|v| (top / 6..top * 5 / 6).contains(&(**v as usize))).count()
+    };
+    let (plain, sharp, wide) = (soft(""), soft("shutter=\"0\""), soft("shutter=\"1\""));
+    assert!(plain <= 6 && sharp == plain && wide > plain + 10, "plain {plain}, sharp {sharp}, wide {wide}");
+    let _ = std::fs::remove_dir_all(d);
 }

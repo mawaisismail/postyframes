@@ -53,7 +53,6 @@ pub fn passing(line: &str) -> bool {
 
 pub const TRIAL: &str = include_str!("../assets/chip.html");
 const LOOK: u32 = 25;
-const SHUTTER: f64 = 0.3;
 
 pub fn try_chip() {
     chip::suit(true);
@@ -549,7 +548,7 @@ pub fn coder(kind: &str) -> Result<(Option<std::path::PathBuf>, &str), String> {
 pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
     let fps = film.fps as usize;
     let total = (film.dur * film.fps as f64).round() as usize;
-    let open = SHUTTER / film.fps as f64;
+    let open = film.widest() / film.fps as f64;
     let pieces: Vec<(usize, usize)> = (0..total).step_by(fps).map(|a| (a, (a + fps).min(total))).collect();
     let solid = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
     let keys: Vec<Vec<(u64, usize)>> = pieces
@@ -559,7 +558,7 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
                 .map(|f| {
                     let t = f as f64 / fps as f64;
                     let x = shot(film, t);
-                    let y = shot(film, t + open);
+                    let y = crate::draw::closing(film, t, open);
                     let n = if set.blur { samples(&x, &y) } else { 1 };
                     (if n > 1 { fingerprint(&x.ops) ^ fingerprint(&y.ops).rotate_left(17) } else { fingerprint(&x.ops) }, n)
                 })
@@ -627,7 +626,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     }
     let fps = film.fps as usize;
     let total = (film.dur * film.fps as f64).round() as usize;
-    let open = SHUTTER / film.fps as f64;
+    let open = film.widest() / film.fps as f64;
     let (pieces, plan, chip) = plan(film, cache, set, saved);
     let solid = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
     if solid {

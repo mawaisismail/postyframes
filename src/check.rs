@@ -260,6 +260,8 @@ fn in_rows(s: &crate::film::Scene, me: usize, seen: impl Fn(usize) -> bool) -> b
     false
 }
 
+const SMEAR: f64 = 0.35;
+
 fn gone(n: &crate::film::Node, end: f64) -> String {
     let comes = n.moves.iter().map(|m| &m.anim).filter(|a| !["leave", "pf-out"].contains(&a.name.as_str())).map(|a| a.delay).reduce(f64::min);
     let leaves = n.moves.iter().map(|m| &m.anim).filter(|a| a.name == "leave").min_by(|a, b| a.delay.total_cmp(&b.delay));
@@ -1010,6 +1012,30 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             let hear = if c.speed == 1.0 { "To hear it add volume=\"1\"".to_string() } else { format!("Its sound can't play at speed {}: to hear it take out speed and add volume=\"1\"", c.speed) };
             let text = format!("{}: \"{}\" has sound (loudest {:.0} dB in the part you use), and the film plays it silent. {hear}. If silence is meant, volume=\"0\" says so", n.label, shot.name, shot.loud.unwrap_or(0.0));
             out.push(Problem { error: false, code: "silent-video", text, place: s.id.clone(), time: Some((s.start + shot.shown.0.max(c.start), s.start + shot.shown.1)) });
+        }
+    }
+    if film.asks() {
+        let mut runs: Vec<(Id, usize, usize, f64)> = vec![];
+        for (k, m) in all.numbered(0, all.len()) {
+            let Some(next) = all.get(k + 1) else { continue };
+            for f in m.facts.iter().filter(|f| f.opacity > 0.4 && !f.ink.is_empty() && matches!(node((f.scene, f.node)).kind, Kind::Text(_)) && !node((f.scene, f.node)).quiet) {
+                let id = (f.scene, f.node);
+                let Some(open) = film.asked(id) else { continue };
+                let Some(then) = next.facts.iter().find(|n| (n.scene, n.node) == id) else { continue };
+                let far = (then.rect.center() - f.rect.center()).hypot() * open / f.letters.iter().map(|l| l.1).fold(1.0, f64::max);
+                if far < SMEAR {
+                    continue;
+                }
+                match runs.iter_mut().find(|r| r.0 == id && r.2 + 1 == k) {
+                    Some(r) => (r.2, r.3) = (k, r.3.max(far)),
+                    None => runs.push((id, k, k, far)),
+                }
+            }
+        }
+        for (id, a, b, far) in runs.into_iter().filter(|r| (r.2 - r.1 + 1) as f64 * step >= 0.25) {
+            let (from, to) = (a as f64 * step, (b + 1) as f64 * step);
+            let least = film.asked(id).unwrap_or(0.0) * SMEAR / far;
+            out.push(Problem { error: false, code: "smeared", text: format!("{} moves so fast from {from:.1} to {to:.1} s that shutter=\"{}\" blurs its words by up to {:.0}% of their size. To keep them readable write shutter=\"{:.2}\" or less on it, or move it slower", name(id), film.asked(id).unwrap_or(0.0), far * 100.0, (least * 100.0).floor() / 100.0), place: film.scenes[id.0].id.clone(), time: Some((from, to)) });
         }
     }
     for (id, (from, to, size, _, _)) in &shown {
