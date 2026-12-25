@@ -3115,11 +3115,16 @@ esac
         assert!(!ok && text.contains(words) && !home.exists(), "{release} {sum}: {text}");
     }
     for (release, sum, words) in [("v0.9.22", "none", "could not be checked"), ("v1.0.0", "right", "checksum is right"), ("v1.0.0", "right", "checksum is right")] {
+        let licences = release == "v1.0.0";
+        if licences {
+            std::fs::write(pack.join("THIRD-PARTY.txt"), "libraries").unwrap();
+            assert!(Command::new("tar").arg("-czf").arg(d.join("pack.tar.gz")).arg("-C").arg(&pack).arg(".").status().unwrap().success());
+        }
         let (ok, text) = install(release, sum, "Linux");
         assert!(ok && text.contains(words) && text.contains("export PATH=") && text.contains("postyframes test version"), "{release} {sum}: {text}");
         let mut files: Vec<_> = std::fs::read_dir(&home).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
         files.sort();
-        assert_eq!(files, ["postyframes", "postyframes.wasm"]);
+        assert_eq!(files, if licences { vec!["postyframes", "postyframes-licenses.txt", "postyframes.wasm"] } else { vec!["postyframes", "postyframes.wasm"] });
     }
     assert!(std::fs::read_to_string(d.join("asked")).unwrap().contains("/download/v1.0.0/postyframes-v1.0.0-linux-x64.tar.gz\n"));
     let server = Command::new("sh").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/mcp.sh")).env("PF_HOME", &home).output().unwrap();
@@ -13784,5 +13789,50 @@ fn motion_counts_the_picture_where_a_script_draws_a_new_picture_each_frame() {
     assert!((share(&half) - 50.0).abs() <= 4.0 && half.contains("Nothing moves: 2.") && half.contains("a viewer sees almost nothing change (under 0.4% of the picture): 2.0–4.0 s"), "{half}");
     let (_, text) = run(&["motion", concat!(env!("CARGO_MANIFEST_DIR"), "/templates/event-invite/film.html")]);
     assert!(share(&text) >= 97.0 && !text.contains("\"Friday\"  appears at once"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_live_page_brings_the_licences_of_its_engine() {
+    let d = temp("live-licences");
+    let bin = d.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let tool = bin.join(if cfg!(windows) { "postyframes.exe" } else { "postyframes" });
+    std::fs::copy(env!("CARGO_BIN_EXE_postyframes"), &tool).unwrap();
+    std::fs::write(bin.join("postyframes.wasm"), "\0asm").unwrap();
+    let film = d.join("f.html");
+    std::fs::write(&film, r#"<film width="160" height="90" fps="10"><scene duration="1s"><h1>Hello</h1></scene></film>"#).unwrap();
+    let go = |to: &str| {
+        let o = Command::new(&tool).arg("embed").arg(&film).args(["--live", "-o"]).arg(d.join(to)).output().unwrap();
+        let text = String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).to_string();
+        assert!(o.status.success(), "{text}");
+        (text, std::fs::read_to_string(d.join(to).join("postyframes-licenses.txt")).ok())
+    };
+    let (text, none) = go("without");
+    assert!(none.is_none() && text.contains("warning: the licences of the libraries"), "{text}");
+    for (beside, words, to) in [("THIRD-PARTY.txt", "from the archive", "archive"), ("postyframes-licenses.txt", "from the install", "install")] {
+        std::fs::write(bin.join(beside), words).unwrap();
+        let (text, found) = go(to);
+        assert!(found.as_deref() == Some(words) && !text.contains("warning: the licences"), "{text}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn looking_for_a_graphics_chip_is_silent_without_a_desktop() {
+    let d = temp("no-desktop");
+    let f = d.join("f.html");
+    std::fs::write(&f, format!(r##"<film width="320" height="320" fps="10"><scene duration="1s"><world camera="0 0 5" look="0 0 0" fov="40" {FULL}<mesh shape="sphere" size="1" color="#cc3300"/></world></scene></film>"##)).unwrap();
+    for empty in [false, true] {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_postyframes"));
+        c.arg("still").arg(&f).args(["--at", "0.5", "-o"]).arg(d.join("a.png")).env_remove("WAYLAND_DISPLAY").env_remove("XDG_RUNTIME_DIR");
+        if empty {
+            c.env("XDG_RUNTIME_DIR", "");
+        }
+        let o = c.output().unwrap();
+        let said = String::from_utf8_lossy(&o.stderr).to_string();
+        assert!(o.status.success() && !said.contains("XDG_RUNTIME_DIR"), "{said}");
+    }
     let _ = std::fs::remove_dir_all(d);
 }

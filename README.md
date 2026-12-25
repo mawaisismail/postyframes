@@ -246,11 +246,11 @@ OpenH264 Video Codec provided by Cisco Systems, Inc. The encoder is not part of 
 | macOS (Apple and Intel), Linux (x86_64) | `curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh \| sh` |
 | Windows (x64), in PowerShell | `irm https://raw.githubusercontent.com/xhusnain/postyframes/main/install.ps1 \| iex` |
 
-`install.sh` takes the latest release, checks its checksum and puts `postyframes` and `postyframes.wasm` in `~/.postyframes/bin`, or in the folder named by `PF_HOME`. It needs no `sudo`, changes no shell files, tells you the line for your PATH and says when `ffmpeg` is missing. Run it again to update. Releases up to v0.9.22 have no checksum: the script says so and goes on. To choose the folder: `curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | PF_HOME="$HOME/tools" sh`.
+`install.sh` takes the latest release, checks its checksum and puts `postyframes`, `postyframes.wasm` and `postyframes-licenses.txt` (the libraries in both) in `~/.postyframes/bin`, or in the folder named by `PF_HOME`. It needs no `sudo`, changes no shell files, tells you the line for your PATH and says when `ffmpeg` is missing. Run it again to update. Releases up to v0.9.22 have no checksum: the script says so and goes on. To choose the folder: `curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | PF_HOME="$HOME/tools" sh`.
 
 `install.ps1` does the same on Windows. It has not been run on a Windows machine yet: [say so](https://github.com/xhusnain/postyframes/issues/new/choose) if it fails.
 
-By hand: the [releases page](https://github.com/xhusnain/postyframes/releases) has the same files. Unpack, put `postyframes` on your PATH, keep `postyframes.wasm` beside it for `embed --live`, and install `ffmpeg`. On Linux the program also needs fontconfig (`libfontconfig1` on Debian and Ubuntu), and the one in v0.9.22 needs glibc 2.43, which Ubuntu 26.04 has. On an older Linux build it yourself or use [Docker](#on-a-server). `postyframes version` says which one you have.
+By hand: the [releases page](https://github.com/xhusnain/postyframes/releases) has the same files. Unpack, put `postyframes` on your PATH, keep `postyframes.wasm` and `THIRD-PARTY.txt` beside it for `embed --live`, and install `ffmpeg`. On Linux the program also needs fontconfig (`libfontconfig1` on Debian and Ubuntu), and glibc 2.35 or later, which Debian 12 and Ubuntu 22.04 have (`ldd --version` says yours). On an older Linux build it yourself or use [Docker](#on-a-server). `postyframes version` says which one you have.
 
 ## Build
 
