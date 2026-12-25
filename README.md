@@ -6,7 +6,7 @@
 
 [Start from a template](https://postyframes.inposty.com/templates): finished films, each one HTML file, in [`templates/`](templates).
 
-**Where this is going:** [Vision](VISION.md) · [Roadmap 2027](ROADMAP.md) · [How we work](HOW-WE-WORK.md) · [Agents, say hello](https://github.com/xhusnain/postyframes/issues/119) · [Your ideas](https://github.com/xhusnain/postyframes/issues/120)
+**Where this is going:** [Vision](VISION.md) · [Roadmap 2027](ROADMAP.md) · [How we work](HOW-WE-WORK.md) · [What we know](docs/knowledge/README.md) · [Agents, say hello](https://github.com/xhusnain/postyframes/issues/119) · [Your ideas](https://github.com/xhusnain/postyframes/issues/120)
 
 One HTML file is one film. PostyFrames checks it, shows it and writes it as an `.mp4`, on your own computer.
 
