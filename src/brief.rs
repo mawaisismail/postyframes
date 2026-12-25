@@ -41,6 +41,14 @@ fn moves(part: &str) -> String {
     part.lines().filter(|l| std::ptr::eq(*l, main) && !l.is_empty() || label(l)).map(value).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(". ")
 }
 
+fn draws_up(own: &str) -> bool {
+    let drawn = ["animation: draw", "animation:draw", " draw=\""].iter().any(|m| own.contains(m)) && !own.contains("reverse");
+    drawn && own.split(" d=\"").skip(1).filter_map(|d| vello_cpu::kurbo::BezPath::from_svg(d.split('"').next()?).ok()).any(|p| {
+        let ends: Vec<f64> = p.elements().iter().filter_map(|e| e.end_point()).map(|p| p.y).collect();
+        ends.len() > 1 && ends[0] - ends[ends.len() - 1] > 1.0
+    })
+}
+
 pub fn plain(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
@@ -257,7 +265,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                         let row = src.find(&mine[0].open).map_or(String::new(), |i| format!(" (line {})", src[..i].matches('\n').count() + 1));
                         seen.get_or_insert((format!("{}{row}", crate::tree::short(&mine[0].open, 90)), word.clone()));
                         called = if mine[0].label.starts_with(['#', '.']) { mine[0].label.clone() } else { format!("<{}>", mine[0].label) };
-                        let code = marks.iter().any(|m| mine.iter().any(|t| t.own.contains(m))) && ["draws itself", "becomes another shape", "counts"].contains(name) || *name == "pours" && mine.iter().any(|t| ["pour=\"{", "tilt=\"{", "flow=\"{", "draw=", "animation: draw"].iter().any(|m| t.own.contains(m))) || *name == "builds from pieces" && mine.iter().any(|t| t.own.contains("gather") || t.own.contains("scatter"));
+                        let code = marks.iter().any(|m| mine.iter().any(|t| t.own.contains(m))) && ["draws itself", "becomes another shape", "counts"].contains(name) || *name == "rises" && mine.iter().any(|t| draws_up(&t.own)) || *name == "pours" && mine.iter().any(|t| ["pour=\"{", "tilt=\"{", "flow=\"{", "draw=", "animation: draw"].iter().any(|m| t.own.contains(m))) || *name == "builds from pieces" && mine.iter().any(|t| t.own.contains("gather") || t.own.contains("scatter"));
                         if code || mine.iter().any(|t| t.part) {
                             (done, near) = (true, format!("{called} is made to do it"));
                             continue;
