@@ -1,0 +1,8 @@
+"Night in Venice" by Kevin MacLeod
+CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0
+Licence and author as stated on web.archive.org/web/20241128211244/https://freepd.com/romantic.php, read on 25 December 2026
+The site says of all its music: "This music is all licensed CC0 1.0 Universal Public Domain Dedication." (web.archive.org/web/20241202211023/https://freepd.com/)
+The composer offers this title on incompetech.com too, there under CC BY 4.0, which asks for a credit. Should anyone ask for one, show the page above
+File: https://archive.org/download/freepd/romantic/Night%20in%20Venice.mp3
+sha256 c61435f6f86853b5aefcf4479f3a1266f8887da97d8022c8f1137798076129e4
+This file is a cut of the original: from 193.86 s, 12 s long.

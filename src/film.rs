@@ -4656,7 +4656,8 @@ impl Ruler {
         Ruler(Fonts { cx: typefaces(dir).unwrap_or_default(), lx: LayoutContext::new(), tags: HashMap::new(), known: HashMap::new(), rows: vec![], lost: vec![], signs: HashMap::new(), needs: Default::default(), rtl: false, lang: None })
     }
 
-    pub fn wide(&mut self, text: &str, size: f64, family: &str, weight: &str, italic: bool) -> f64 {
+    pub fn wide(&mut self, text: &str, size: f64, family: &str, weight: &str, italic: bool, lang: &str) -> f64 {
+        self.0.lang = Some(lang).filter(|l| !l.is_empty() && !l.starts_with("en")).and_then(|l| parley::Language::parse(l).ok());
         let weight = match weight {
             "bold" => 700.0,
             w => w.parse().unwrap_or(400.0),
@@ -5168,7 +5169,9 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
     }
     let mut film = Film { loud, songs, w: w as u16, h: h as u16, fps, dur: l.total, back: 0.0, scenes, cues: l.cues, said: spoken, captioned: std::mem::take(&mut l.captioned), grain, shutter, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), retired: None, lang: root.value().attr("lang").unwrap_or("").to_string(), name: None, posts };
     if !draft {
-        film.credits.extend(crate::objects::owed(path.parent().unwrap_or(Path::new("")), &src));
+        let dir = path.parent().unwrap_or(Path::new(""));
+        film.credits.extend(crate::objects::owed(dir, &src));
+        film.credits.extend(crate::music::owed(dir, &src));
         film.retired = crate::objects::kept_on(&src);
     }
     if alive {

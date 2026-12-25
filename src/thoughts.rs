@@ -44,10 +44,23 @@ pub struct Page {
     pub tied: Vec<Said>,
     pub facts: Vec<Said>,
     pub newest: Option<(usize, ego_tree::NodeId, String, String)>,
+    pub rows: Vec<Row>,
     pub text: String,
     pub blocks: usize,
     pub words: usize,
     pub links: usize,
+}
+
+pub struct Row {
+    pub at: usize,
+    pub lead: String,
+    pub items: Vec<String>,
+}
+
+impl Row {
+    pub fn says(&self) -> String {
+        format!("{}: {}", self.lead, self.items.join(", "))
+    }
 }
 
 struct Block<'a> {
@@ -215,6 +228,59 @@ pub fn greets(s: &str, name: &str) -> bool {
 
 pub fn this_year() -> i64 {
     1970 + std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) / 31_556_952
+}
+
+pub fn today() -> i64 {
+    day_of(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) / 86_400)
+}
+
+fn day_of(since: i64) -> i64 {
+    let days = since + 719_468;
+    let of = days % 146_097;
+    let year = (of - of / 1460 + of / 36_524 - of / 146_096) / 365;
+    let day = of - (365 * year + year / 4 - year / 100);
+    let m = (5 * day + 2) / 153;
+    let (month, d) = (if m < 10 { m + 3 } else { m - 9 }, day - (153 * m + 2) / 5 + 1);
+    (days / 146_097 * 400 + year + i64::from(month < 3)) * 372 + (month - 1) * 31 + d
+}
+
+pub fn logo_date(says: &str, title: &str, page: &str, today: i64) -> Option<String> {
+    let (day, at) = date(says)?;
+    let year = &says[at].split(|c: char| !c.is_ascii_digit()).find(|w| w.len() == 4)?.to_string();
+    let confirmed = [title, page].iter().any(|t| t.split(|c: char| !c.is_alphanumeric()).any(|w| w == year));
+    term(says).filter(|_| confirmed && day >= today)
+}
+
+fn unnumbered(s: &str) -> &str {
+    let mark = |w: &str| w.strip_suffix(['.', ')', ':']).is_some_and(|n| !n.is_empty() && (n.len() < 3 && n.chars().all(|c| c.is_ascii_digit()) || n.len() < 6 && n.chars().all(|c| matches!(c, 'I' | 'V' | 'X'))));
+    s.split_once(' ').filter(|(a, _)| mark(a)).map_or(s, |(_, b)| b.trim())
+}
+
+fn counted(s: &str) -> Vec<usize> {
+    let names = ["six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+    split(s).iter().filter_map(|w| names.iter().position(|n| n == w).map(|i| i + 6).or_else(|| w.parse().ok())).collect()
+}
+
+fn rows(found: &[Block]) -> Vec<Row> {
+    let heads: Vec<usize> = (0..found.len()).filter(|i| found[*i].level > 0).collect();
+    let mut out = vec![];
+    for (k, pair) in heads.windows(2).enumerate() {
+        let (top, level) = (&found[pair[0]], found[pair[1]].level);
+        if top.level >= level { continue }
+        let own: Vec<usize> = heads[k + 1..].iter().copied().take_while(|i| found[*i].level >= level).filter(|i| found[*i].level == level).collect();
+        let private = |s: &str| ["cookie", "privacy", "datenschutz", "privacidad", "confidential"].iter().any(|k| s.to_lowercase().contains(k));
+        let items: Vec<String> = own.iter().map(|i| unnumbered(&found[*i].text).to_string()).collect();
+        let told = own.iter().all(|i| found.get(i + 1).is_some_and(|n| n.level != level && n.text.split(' ').count() > 3));
+        let short = items.iter().enumerate().all(|(i, s)| s.split(' ').count() <= 3 && s.chars().filter(|c| c.is_alphabetic()).count() > 2 && !s.ends_with(ends) && !s.contains(['?', '@', ':']) && !private(s) && !desk(s) && !contact(s) && !items[..i].contains(s));
+        let lead = top.text.trim_end_matches(':').trim();
+        let fair = (2..=5).contains(&lead.split(' ').count()) && !lead.ends_with(ends) && !lead.contains(['?', '@', ':', '|', '…']) && !lead.ends_with("...") && !act(lead) && !calls(lead) && !invites(lead) && !contact(lead);
+        let few = (3..=5).contains(&items.len()) && top.level > 1;
+        let many = items.len() > 5 && counted(lead).contains(&items.len());
+        if told && short && fair && (few || many) {
+            out.push(Row { at: own[0], lead: lead.to_string(), items: items.into_iter().take(5).collect() });
+        }
+    }
+    out
 }
 
 pub fn recap(s: &str) -> bool {
@@ -966,7 +1032,7 @@ pub fn page(all: &Html) -> Page {
         }
     }
     let newest = fresh.pop().filter(|_| fresh.is_empty());
-    Page { list, heads, when, loose, phrase, tied, facts, newest, text: found.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" "), blocks: count, words, links }
+    Page { rows: rows(&found), list, heads, when, loose, phrase, tied, facts, newest, text: found.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" "), blocks: count, words, links }
 }
 
 fn subject<'a>(says: &'a str, name: &str) -> Option<&'a str> {
@@ -1317,6 +1383,37 @@ mod tests {
         }
         assert_eq!(dated("Lamps by the sea | 12th-15th May 2027").1, "12th-15th May 2027");
         assert_eq!(dated("12th - 15th May 2027 | Lamps by the sea"), ("Lamps by the sea".into(), "12th - 15th May 2027".into(), dated("15 May 2027").2));
+    }
+
+    #[test]
+    fn short_headings_under_one_heading_become_a_list() {
+        let part = |h: &str| format!("<h3>{h}</h3><p>Four or more words tell it.</p>");
+        let list = |top: &str, items: &[&str]| read(&format!("<h1>Lumen</h1>{top}{}", items.iter().map(|i| part(i)).collect::<String>())).rows;
+        let found = list("<h2>What we repair</h2>", &["1. Lamps", "2. Old radios", "3. Clocks"]);
+        assert_eq!(found[0].says(), "What we repair: Lamps, Old radios, Clocks");
+        let seven = ["Lamps", "Radios", "Clocks", "Toys", "Bikes", "Chairs", "Tools"];
+        assert_eq!(list("<h2>Seven repairs</h2>", &seven)[0].items.len(), 5);
+        for (top, items) in [
+            ("<h2>All repairs</h2>", &seven[..]), ("<h2>Eight repairs</h2>", &seven[..]), ("<h2>Get started</h2>", &seven[..3]), ("<h2>Who are we?</h2>", &seven[..3]),
+            ("<h2>What we repair</h2>", &["Lamps", "Radios", "Cookie settings"][..]), ("<h2>What we repair</h2>", &["Who?", "What?", "Where?"][..]), ("<h2>What we repair</h2>", &seven[..2]), ("", &seven[..3]),
+        ] {
+            assert!(list(top, items).is_empty(), "{top} {items:?}");
+        }
+        assert!(read("<h1>Lumen</h1><h2>What we repair</h2><h3>Lamps</h3><h3>Radios</h3><h3>Clocks</h3>").rows.is_empty());
+    }
+
+    #[test]
+    fn a_date_on_the_logo_needs_its_year_on_the_page_and_a_day_to_come() {
+        for (since, y, m, d) in [(20812, 2026, 12, 25), (21243, 2028, 2, 29), (20819, 2027, 1, 1), (20878, 2027, 3, 1)] {
+            assert_eq!(day_of(since), y * 372 + (m - 1) * 31 + d);
+        }
+        let on = |y: i64, m: i64, d: i64| y * 372 + (m - 1) * 31 + d;
+        let says = "Lumen Fair 19th – 22nd August 2027";
+        let when = |title: &str, page: &str, today: i64| logo_date(says, title, page, today);
+        assert_eq!(when("Lumen Fair 2027", "", on(2026, 12, 25)).as_deref(), Some("19th – 22nd August 2027"));
+        assert!(when("Lumen Fair", "Tickets for 2027 are here.", on(2027, 8, 22)).is_some());
+        assert!(when("Lumen Fair", "Tickets are here.", on(2026, 12, 25)).is_none());
+        assert!(when("Lumen Fair 2027", "", on(2027, 8, 23)).is_none());
     }
 
     #[test]

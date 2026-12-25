@@ -1,5 +1,6 @@
 "City Sunshine" by Kevin MacLeod
 CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0
 Licence and author as stated on web.archive.org/web/20250106221458/https://freepd.com/upbeat.php, read on 23 December 2026
+The site says of all its music: "This music is all licensed CC0 1.0 Universal Public Domain Dedication." (web.archive.org/web/20241202211023/https://freepd.com/)
 File: https://archive.org/download/freepd/upbeat/City%20Sunshine.mp3
 sha256 e05c1bd683174cff77d492b7ac77262ff4617f99f69d82564b66831cf48352d6

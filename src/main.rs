@@ -45,6 +45,7 @@ mod found;
 mod guard;
 mod guide;
 mod h264;
+mod gauge;
 mod hear;
 mod icons;
 mod lang;
@@ -693,13 +694,21 @@ fn sited(file: &str, page: Option<&str>, out: &str, tune: bool) -> Result<bool, 
         }),
     };
     let made = made.inspect_err(|_| if page.is_none() && shelf.join("page.html").exists() { let _ = std::fs::remove_dir_all(&shelf); })?;
-    let (whole, heard) = if page.is_some() || !tune {
-        (made.film.clone(), if tune { "  No music in it yet, only effects: postyframes music finds a free piece, then write music: {src: \"name.mp3\", skip: \"0s\"} at the top of the film\n".to_string() } else { "  no music, as asked\n".to_string() })
+    let offer = |why: &str| music::offer(file, &made.mood, made.secs, Path::new(out), true, why);
+    let (whole, heard) = if !tune {
+        (made.film.clone(), "  no music, as asked\n".to_string())
+    } else if page.is_some() {
+        (made.film.clone(), offer(""))
     } else if made.loud {
         (made.film.clone(), "  no music: the page has its own sound\n".to_string())
     } else {
         let link = shelf.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
-        music::into_film(&made.film, music::under(&made.mood, made.secs, made.scenes, &shelf, &link))
+        film::room_for(Path::new(out))?;
+        std::fs::write(out, &made.film).map_err(|e| format!("can't write {out}: {e}"))?;
+        let found = music::under(file, &made.mood, made.secs, &shelf, &link);
+        let later = found.as_ref().err().map(|why| offer(why)).filter(|o| !o.is_empty());
+        let (whole, said) = music::into_film(&made.film, found);
+        (whole, later.unwrap_or(said))
     };
     film::room_for(Path::new(out))?;
     std::fs::write(out, &whole).map_err(|e| format!("can't write {out}: {e}"))?;
@@ -1635,10 +1644,17 @@ fn run() -> Result<bool, String> {
                     said = meant::opened(&said, &n);
                 }
             }
+            let offer = if a.tune && music::quiet(&film) {
+                let scenes: Vec<&str> = film.split("<scene ").skip(1).collect();
+                let long = |s: &&str| s.split_once("duration=\"").and_then(|d| d.1.split_once("s\"")).and_then(|d| d.0.parse::<f64>().ok());
+                music::offer(&brief::section(&text, pick)?, &music::Told { lines: brief::section(&text, pick)?.to_string(), ..Default::default() }, scenes.iter().filter_map(long).sum(), Path::new(&out), false, "")
+            } else {
+                String::new()
+            };
             film::room_for(Path::new(&out))?;
             std::fs::write(&out, film).map_err(|e| format!("can't write {out}: {e}"))?;
             past::start(Path::new(&out), Path::new(file));
-            print!("Wrote {out}. {said}{more}{lively}");
+            print!("Wrote {out}. {said}{more}{lively}{offer}");
             if wishes > 0 {
                 println!("  {wishes} wish{} of the brief written into it as <note>: check repeats a note when an edit touches what it is about", if wishes == 1 { "" } else { "es" });
             }
@@ -1697,6 +1713,10 @@ fn run() -> Result<bool, String> {
             if away.is_none() {
                 film::free(&out)?;
                 let _ = std::fs::remove_file(&out);
+                if a.out.is_none() {
+                    let (loud, peak) = gauge::gauged(Path::new(src))?;
+                    println!("{src}  {loud:.1} LUFS, true peak {peak:.1} dBTP. Its words and moments follow");
+                }
             }
             match away.map_or_else(|| sound::hear(Path::new(src), Path::new(&out), &Path::new(&out).parent().unwrap_or(Path::new("")).join(".postyframes/voice"), a.files.get(1).map(String::as_str)), Err) {
                 Ok(s) => {

@@ -1,0 +1,7 @@
+"Goldberg Variations, Aria (Bach)" by Kimiko Ishizaka
+CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0
+Licence and author as stated on web.archive.org/web/20140101121824/http://www.opengoldbergvariations.org/, read on 25 December 2026
+It says there: "The Open Goldberg Variations by Kimiko Ishizaka are free to download and share. They are governed by the Creative Commons Zero license, which means that they are a part of the public domain."
+File: https://archive.org/download/The_Open_Goldberg_Variations-11823/Kimiko_Ishizaka_-_01_-_Aria.mp3
+sha256 6412a52127ef4c16b6cf7e4abc134ba3fbdb7419e542690135d5def80c09cfb4
+This file is a cut of the original: from 195.56 s, 12.5 s long.

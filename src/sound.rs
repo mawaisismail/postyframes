@@ -1354,16 +1354,16 @@ fn fed(run: &mut Command, feed: Option<&Feed>) -> Result<std::process::Output, S
 pub const TOP: f64 = -1.0;
 
 pub fn written(file: &Path) -> Result<(f64, f64), String> {
-    loudness(&[], file, None)
+    crate::gauge::gauged(file)
 }
 
-fn loudness(format: &[&str], file: &Path, feed: Option<&Feed>) -> Result<(f64, f64), String> {
-    let o = fed(Command::new("ffmpeg").arg("-hide_banner").args(format).arg("-i").arg(file).args(["-af", "loudnorm=print_format=json", "-f", "null", "-"]), feed)?;
-    let text = String::from_utf8_lossy(&o.stderr).to_string();
-    let part = text.rfind('{').zip(text.rfind('}')).map(|(a, b)| &text[a..=b]).ok_or("the loudness could not be measured")?;
-    let v: serde_json::Value = serde_json::from_str(part).map_err(|e| e.to_string())?;
-    let read = |k: &str| v[k].as_str().and_then(|s| s.parse().ok()).unwrap_or(f64::NEG_INFINITY);
-    Ok((read("input_i"), read("input_tp")))
+fn mixed(raw: &Path, pour: Option<&Feed>) -> Result<(f64, f64), String> {
+    let mut meter = crate::gauge::Gauge::new(false);
+    match pour {
+        Some(pour) => pour(&mut meter)?,
+        None => std::io::copy(&mut fs::File::open(raw).map_err(|e| e.to_string())?, &mut meter).map(|_| ()).map_err(|e| e.to_string())?,
+    }
+    Ok(meter.done())
 }
 
 pub const CEILING: f64 = 0.80;
@@ -1380,10 +1380,10 @@ pub fn raise(gain: f64, full: f64, loud: f64) -> Option<f64> {
 
 pub fn place(cues: &[Cue], loud: bool, seconds: f64, circle: bool, cache: &Path) -> PathBuf {
     let key = match (spares(cues, loud), circle) {
-        (true, false) => "5",
-        (false, false) => "4",
-        (true, true) => "5 circle",
-        (false, true) => "4 circle",
+        (true, false) => "7",
+        (false, false) => "6",
+        (true, true) => "7 circle",
+        (false, true) => "6 circle",
     };
     cache.join(format!("sound-{:016x}.m4a", hash(format!("{key}|{}|{seconds}|{cues:?}", crate::memo::seal()).as_bytes())))
 }
@@ -1450,7 +1450,7 @@ fn level_and_write(raw: &Path, pour: Option<&Feed>, part: &Path, seconds: f64, s
         Some(d) if d > 0.0 => format!(",afade=t=in:d={d},afade=t=out:st={:.4}:d={d}", (seconds - d).max(0.0)),
         Some(_) => String::new(),
     };
-    let (first, high) = loudness(&["-f", "f32le", "-ac", "2", "-ar", "48000"], raw, pour)?;
+    let (first, high) = mixed(raw, pour)?;
     let mut gain = match first {
         l if l.is_finite() => (-14.0 - l).clamp(-30.0, 24.0),
         _ => 0.0,
