@@ -335,6 +335,7 @@ pub struct Scene {
     pub spot: Option<(f64, f64)>,
     pub tint: Option<Color>,
     pub marks: Vec<crate::marks::Mark>,
+    pub steam: Vec<crate::vapor::Steam>,
     pub named: Vec<(String, usize)>,
     pub canvas: Option<Rect>,
     pub story: Vec<story::Told>,
@@ -350,6 +351,7 @@ pub struct Film {
     pub h: u16,
     pub fps: u32,
     pub dur: f64,
+    pub back: f64,
     pub scenes: Vec<Scene>,
     pub cues: Vec<Cue>,
     pub songs: Vec<crate::pulse::Song>,
@@ -364,6 +366,7 @@ pub struct Film {
     pub pledges: Vec<crate::expect::Pledge>,
     pub falls: Vec<(usize, crate::physics::Told)>,
     pub credits: Vec<String>,
+    pub retired: Option<String>,
     pub lang: String,
     pub name: Option<String>,
     pub posts: Vec<&'static str>,
@@ -378,7 +381,7 @@ pub const PACKED: [&[u8]; 5] = [
     include_bytes!("../assets/fonts/JetBrainsMono.ttf"),
 ];
 
-const SILENT: [&str; 8] = ["moves", "style", "voice", "audio", "sound", "camera", "story", crate::marks::TAG];
+const SILENT: [&str; 9] = ["steam", "moves", "style", "voice", "audio", "sound", "camera", "story", crate::marks::TAG];
 const INLINE: [&str; 20] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small", "code", "kbd", "q", "time", "cite", "abbr", "sub", "sup"];
 const BLOCK: [&str; 43] = ["world", "lottie", "captions", "div", "section", "header", "footer", "nav", "main", "article", "aside", "address", "h1", "h2", "h3", "h4", "h5", "h6", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video", "pre", "hr", "button", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr", "td", "th"];
 
@@ -453,6 +456,7 @@ pub struct Loader<'a> {
     waits: Vec<crate::cues::Later>,
     sounding: Option<Vec<crate::spot::Want>>,
     wrote: sound::Written,
+    circle: bool,
     called: String,
     here: usize,
     pub said: Vec<(String, f64, f64)>,
@@ -1310,7 +1314,7 @@ impl Loader<'_> {
             Err(m) => return self.fail("sound", &place, m),
         };
         let (at, skip) = (time(self, "start", 0.0), time(self, "skip", 0.0));
-        let fade = (time(self, "fade-in", 0.0), time(self, "fade-out", 1.0));
+        let fade = (time(self, "fade-in", 0.0), time(self, "fade-out", if self.circle { sound::OPEN } else { 1.0 }));
         let repeat = e.value().attr("loop").is_some();
         let long = long - skip;
         if long <= 0.0 {
@@ -4654,12 +4658,28 @@ fn capitalize_next(prior: &str) -> bool {
 }
 
 impl Film {
+    pub fn end(&self) -> f64 {
+        self.dur - self.back
+    }
+
+    pub fn reads(&self, s: &Scene) -> f64 {
+        if self.back > 0.0 { s.dur.min(self.end() - s.start).max(0.0) } else { s.dur }
+    }
+
+    pub fn last(&self) -> f64 {
+        ((self.dur * self.fps as f64).round() - 1.0).max(0.0) / self.fps as f64
+    }
+
+    pub fn turned(&self, t: f64) -> f64 {
+        if self.back > 0.0 && t >= self.last() - 1e-6 { 0.0 } else { t }
+    }
+
     pub fn at(&self, t: f64) -> f64 {
-        if t == f64::INFINITY { (self.dur - 1.0 / self.fps as f64).max(0.0) } else { t }
+        if t == f64::INFINITY { (self.end() - 1.0 / self.fps as f64).max(0.0) } else { t }
     }
 
     fn none() -> Film {
-        Film { loud: false, w: 1080, h: 1920, fps: 30, dur: 0.0, scenes: vec![], cues: vec![], songs: vec![], said: vec![], captioned: vec![], grain: 0.0, shutter: None, clear: false, notes: vec![], moments: vec![], falls: vec![], causes: vec![], pledges: vec![], credits: vec![], lang: String::new(), name: None, posts: vec![] }
+        Film { loud: false, w: 1080, h: 1920, fps: 30, dur: 0.0, back: 0.0, scenes: vec![], cues: vec![], songs: vec![], said: vec![], captioned: vec![], grain: 0.0, shutter: None, clear: false, notes: vec![], moments: vec![], falls: vec![], causes: vec![], pledges: vec![], credits: vec![], retired: None, lang: String::new(), name: None, posts: vec![] }
     }
 }
 
@@ -4749,6 +4769,11 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         Some("" | "yes" | "on") => true,
         Some(v) => return Err(format!("<film loud=\"{v}\">: loud is yes or no. With yes a film of effects alone is raised to -14 LUFS even where its hits are pressed flat")),
     };
+    let back = match root.value().attr("loop").map(str::trim) {
+        None | Some("no" | "off") => 0.0,
+        Some("" | "yes" | "on") => 0.4,
+        Some(v) => v.parse().ok().or_else(|| crate::style::seconds(v).ok()).filter(|s| (0.1..=3.0).contains(s)).ok_or(format!("<film loop=\"{v}\">: loop is the time in which the end goes back to the first picture, from 0.1s to 3s, like loop=\"0.4s\""))?,
+    };
     let posts = root.value().attr("for").map_or(Ok(vec![]), crate::zones::named)?;
     let size = |n: &str, d: u32| root.value().attr(n).map_or(Ok(d), |v| v.parse().map_err(|_| format!("<film {n}=\"{v}\"> is not a whole number")));
     let (w, h, fps) = (size("width", 1080)?, size("height", 1920)?, size("fps", 30)?);
@@ -4792,6 +4817,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         waits: vec![],
         sounding: None,
         wrote: Default::default(),
+        circle: back > 0.0,
         called: String::new(),
         here: 0,
         names: Names::new(),
@@ -5055,6 +5081,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             l.cues.iter_mut().filter(|c| (c.end - start - given).abs() < 1e-6).for_each(|c| c.end = start + dur);
         }
         let marks = crate::marks::read(&mut l, e, &name, dur);
+        let steam = crate::vapor::read(&mut l, e, &name);
         let here: Vec<(String, Rect)> = l.named.iter().map(|n| (n.0.clone(), l.nodes[n.1].rect)).collect();
         if let Some(f) = from {
             match l.before.iter().chain(&here).find(|n| n.0 == f) {
@@ -5064,7 +5091,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             }
         }
         l.before = here;
-        scenes.push(Scene { id: name, start, dur, enter, over, nodes: std::mem::take(&mut l.nodes), drift, looks, way, spot, tint, named: std::mem::take(&mut l.named), canvas, story, leaves, out_of, rush: (0.0, 0.0), turns, frame: None, marks });
+        scenes.push(Scene { id: name, start, dur, enter, over, nodes: std::mem::take(&mut l.nodes), drift, looks, way, spot, tint, named: std::mem::take(&mut l.named), canvas, story, leaves, out_of, rush: (0.0, 0.0), turns, frame: None, marks, steam });
     }
     if scenes.is_empty() {
         return Err(NO_SCENE.into());
@@ -5075,6 +5102,9 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             "voice" => l.fail("voice", "film", "a <voice> must sit inside the <scene> where it is heard"),
             _ => {}
         }
+    }
+    if back > 0.0 {
+        sound::join(&mut l.cues, l.total);
     }
     formula::HEARD.set(None);
     if !draft && std::sync::Arc::strong_count(&heard) > 1 {
@@ -5092,9 +5122,10 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         }
         songs.extend(l.songs(e, opens, opens + scenes.get(i).map_or(0.0, |s| s.dur)));
     }
-    let mut film = Film { loud, songs, w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, captioned: std::mem::take(&mut l.captioned), grain, shutter, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), lang: root.value().attr("lang").unwrap_or("").to_string(), name: None, posts };
+    let mut film = Film { loud, songs, w: w as u16, h: h as u16, fps, dur: l.total, back: 0.0, scenes, cues: l.cues, said: spoken, captioned: std::mem::take(&mut l.captioned), grain, shutter, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), retired: None, lang: root.value().attr("lang").unwrap_or("").to_string(), name: None, posts };
     if !draft {
         film.credits.extend(crate::objects::owed(path.parent().unwrap_or(Path::new("")), &src));
+        film.retired = crate::objects::kept_on(&src);
     }
     if alive {
         crate::alive::push(&mut film);
@@ -5180,7 +5211,11 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         l.problems.push(Problem { error, code: if error { "sound" } else { "sound-words" }, text, place, time: None });
     }
     sound::ease(&mut film.cues, film.dur);
+    if film.back > 0.0 {
+        film.cues.iter_mut().filter(|c| matches!(c.source, Source::Made(_)) && c.end >= film.dur - 0.02).for_each(|c| c.fade.1 = 0.0);
+    }
     sound::tune(&mut film.cues, &cache);
+    film.back = if back > 0.0 { back.max(2.0 / fps as f64).min(film.dur / 2.0) } else { 0.0 };
     if l.problems.iter().all(|p| !p.error) {
         film.notes = std::mem::take(&mut l.problems);
         film.notes.extend(boxed(l.boxes));

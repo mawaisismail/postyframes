@@ -67,6 +67,8 @@ mod marks;
 mod judge;
 mod sound;
 mod mist;
+mod steam;
+mod vapor;
 mod tags;
 mod cues;
 mod stuff;

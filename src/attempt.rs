@@ -93,7 +93,7 @@ impl Base {
         (row.moves, row.same) = shifts((&self.film, &self.found), (&film, &found), &names);
         if row.moves.is_empty() {
             let look = |f: &Film, t: f64| crate::draw::fingerprint(&crate::draw::shot(f, t).ops);
-            row.differs = self.found.moments.iter().step_by(4).map(|m| m.t).filter(|t| *t < film.dur).find(|t| look(&self.film, *t) != look(&film, *t));
+            row.differs = self.found.moments.iter().step_by(4).map(|m| m.t).filter(|t| *t < film.end()).find(|t| look(&self.film, *t) != look(&film, *t));
         }
         (row.film, row.found) = (Some(film), Some(found));
         row
@@ -279,7 +279,7 @@ pub fn groups(film: &Film) -> BTreeMap<String, Life> {
     let step = 2.0 / film.fps as f64;
     let mut all: BTreeMap<(usize, usize, usize), Vec<Seen>> = BTreeMap::new();
     crate::draw::TELL.store(true, Ordering::Relaxed);
-    for k in 0..(film.dur / step) as usize {
+    for k in 0..(film.end() / step) as usize {
         let t = k as f64 * step;
         for f in crate::draw::shot(film, t).facts {
             let s = &film.scenes[f.scene];

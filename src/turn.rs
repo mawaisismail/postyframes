@@ -100,8 +100,8 @@ pub fn told(film: &crate::film::Film) -> Vec<String> {
             let side = |f: bool| if f { "front" } else { "back" };
             let mut open: Option<(f64, String)> = None;
             let mut was = tilt(0.0);
-            for k in 1..=(s.dur / step).ceil() as usize {
-                let t = (k as f64 * step).min(s.dur);
+            for k in 1..=(film.reads(s) / step).ceil() as usize {
+                let t = (k as f64 * step).min(film.reads(s));
                 let now = tilt(t);
                 let moves = (now.0 - was.0).abs() + (now.1 - was.1).abs() > 0.02;
                 if moves {
@@ -110,7 +110,7 @@ pub fn told(film: &crate::film::Film) -> Vec<String> {
                         *line += &format!(" until {:.2} s, then the {}", s.start + t, side(front(now)));
                     }
                 }
-                if (!moves || t >= s.dur) && let Some((from, line)) = open.take() {
+                if (!moves || t >= film.reads(s)) && let Some((from, line)) = open.take() {
                     let end = if moves { t } else { t - step };
                     if line.contains(" until ") {
                         out.push(format!("{} {} turns from {:.2} to {:.2} s and shows {line}", s.id, n.label, s.start + from.max(0.0), s.start + end));

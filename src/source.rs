@@ -39,7 +39,7 @@ pub struct Patch {
 }
 
 const HANDED: [&str; 11] = ["color", "font-size", "font-family", "font-weight", "font-style", "line-height", "letter-spacing", "text-align", "text-transform", "white-space", "text-wrap"];
-const INSIDE: [&str; 11] = ["mesh", "thing", "group", "model", "light", "shot", "mood", "morph", "coat", "particles", "text"];
+const INSIDE: [&str; 12] = ["steam", "mesh", "thing", "group", "model", "light", "shot", "mood", "morph", "coat", "particles", "text"];
 
 pub fn gather(path: &Path) -> Result<Files, String> {
     let main = crate::film::film_text(path)?;

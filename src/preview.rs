@@ -49,7 +49,7 @@ fn load(s: &State) -> Arc<Loaded> {
         Ok((_, p)) if !p.is_empty() => Loaded { film: None, info: json!({"version": version, "problems": list(&p)}).to_string() },
         Ok((f, _)) => {
             let scenes: Vec<_> = f.scenes.iter().map(|s| json!({"id": s.id, "start": s.start})).collect();
-            let info = json!({"version": version, "duration": f.dur, "fps": f.fps, "width": f.w, "height": f.h, "scenes": scenes, "sound": !f.cues.is_empty(), "problems": list(&check::check(&f))}).to_string();
+            let info = json!({"version": version, "duration": f.dur, "fps": f.fps, "width": f.w, "height": f.h, "scenes": scenes, "sound": !f.cues.is_empty(), "loop": f.back > 0.0, "problems": list(&check::check(&f))}).to_string();
             Loaded { film: Some(f), info }
         }
     };
@@ -224,7 +224,7 @@ fn route(state: &State, s: &TcpStream, a: &Ask, r: &mut BufReader<&TcpStream>, p
         "/sound" => {
             let l = load(state);
             let home = state.path.parent().unwrap_or(Path::new("")).join(".postyframes");
-            let made = l.film.as_ref().filter(|f| !f.cues.is_empty()).and_then(|f| std::fs::create_dir_all(&home).ok().and_then(|_| sound::track(&f.cues, f.loud, f.dur, &home).ok())).and_then(|p| std::fs::read(p).ok());
+            let made = l.film.as_ref().filter(|f| !f.cues.is_empty()).and_then(|f| std::fs::create_dir_all(&home).ok().and_then(|_| sound::track(&f.cues, f.loud, f.dur, f.back > 0.0, &home).ok())).and_then(|p| std::fs::read(p).ok());
             match made {
                 Some(b) => answer(s, 200, "audio/mp4", &b),
                 None => answer(s, 404, "text/plain", b""),

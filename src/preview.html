@@ -84,7 +84,14 @@
   const tick = () => {
     if (!playing) return
     const t = now()
-    if (t >= info.duration) return stop(0)
+    if (t >= info.duration || info.loop && info.sound && $('audio').ended) {
+      if (!info.loop) return stop(0)
+      at = info.sound ? 0 : t % info.duration
+      from = performance.now()
+      if (info.sound) { $('audio').currentTime = 0; $('audio').play().catch(() => {}) }
+      show(at)
+      return requestAnimationFrame(tick)
+    }
     show(t)
     requestAnimationFrame(tick)
   }

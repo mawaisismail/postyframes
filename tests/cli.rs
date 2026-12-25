@@ -1704,6 +1704,7 @@ fn the_format_is_told_as_json() {
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert!(v["film"]["feel"].as_array().unwrap().iter().any(|f| f == "calm"));
     assert!(v["animations"].as_array().unwrap().iter().any(|f| f == "rise") && v["parts"].as_array().unwrap().iter().any(|f| f == "ending"));
+    assert!(v["film"]["loop"].is_string());
     assert!(v["scene"]["changes"].as_array().unwrap().iter().any(|f| f == "dissolve") && text.len() < 3400, "{}", text.len());
     let world = run(&["schema", "3d"]).1;
     assert!(["wedge", "pyramid", "round", "tube", "arc", "<text", "<let", "shot", "<mood", "fov", "spot", "shadows", "golden", "aa"].iter().all(|w| world.contains(w)), "{world}");
@@ -8298,6 +8299,7 @@ fn water_wet_ground_steam_and_a_soft_background_look_alike_in_every_form() {
         ("wet", world("camera=\"0 1.6 6\" look=\"0 0.5 0\"", &(floor(r#"wet="0.9" surface="stone""#) + post))),
         ("dry", world("camera=\"0 1.6 6\" look=\"0 0.5 0\"", &(floor(r#"surface="stone""#) + post))),
         ("steam", world("camera=\"0 1.6 6\" look=\"0 0.9 0\"", &(floor("") + r##"<particles pos="0 0.2 0" rate="12" life="2.2" speed="0 0.7 0" spread="0.16" size="0.12" grow="3.4" color="#ffffff" opacity="0.34"/>"##))),
+        ("plume", world("camera=\"0 1.6 6\" look=\"0 0.9 0\"", &(floor("") + r##"<thing name="cup" id="cup"/><mesh shape="box" size="0.3 2 0.1" pos="0.2 1 0.8" color="#c8553d" glass/><steam on="#cup"/>"##))),
         ("sharp", world("focus=\"off\"", &(floor("") + post + far + shot))),
         ("soft", world("focus=\"soft\"", &(floor("") + post + far + shot))),
         ("pressed", world("camera=\"0 3 3\" look=\"0 0 0\"", &(floor("") + r##"<mesh shape="pressed" size="2 0.2 1.4" deep="0.12" color="#f4efe4" ink="#1b2240" d="M0 0 H100 V70 H0 Z M30 20 H70 V50 H30 Z"/>"##))),
@@ -15153,5 +15155,364 @@ fn look_and_a_check_of_several_films_take_the_values_that_are_given() {
     assert_eq!(run(&["check", one, two, "--data", inks, "--row", "1"]).0, 0);
     let (code, text) = run(&["check", one, two, "--data", inks, "--row", "2"]);
     assert!(code != 0 && text.contains("nocolour"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn start_never_puts_a_date_beside_the_label_of_its_neighbour() {
+    let d = temp("neighbour");
+    let talk: String = (1..13).map(|n| format!("<p>We build small lamp number {n} together.</p>")).collect();
+    let rows = [("Last day to hand in a lamp", "March 3, 2098"), ("Last day for cheap tickets", "March 9, 2098"), ("Last day to sign up online", "May 2, 2098")];
+    for turned in [false, true] {
+        let part: String = rows.iter().map(|(l, v)| if turned { format!("<div><span>{v}</span><strong>{l}</strong></div>") } else { format!("<div><strong>{l}</strong><span>{v}</span></div>") }).collect();
+        std::fs::write(d.join("page.html"), format!("<html lang=\"en\"><head><title>Lumen Workshop</title><meta name=\"description\" content=\"Lumen Workshop is a meeting for people who build small lamps.\"></head><body><main><h1>Lumen Workshop</h1>{talk}<h2>Important dates</h2><div>{part}</div></main></body></html>")).unwrap();
+        let _ = std::fs::remove_file(d.join("film.html"));
+        let (code, said) = run(&["start", d.join("page.html").to_str().unwrap(), "-o", d.join("film.html").to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        let film = std::fs::read_to_string(d.join("film.html")).unwrap().replace('\u{a0}', " ");
+        let pairs: Vec<&str> = film.lines().filter(|l| l.contains("\"date\":\"")).collect();
+        assert!(!pairs.is_empty() && pairs.iter().all(|p| rows.iter().any(|(l, v)| p.contains(&format!("\"date\":\"{v}\"")) && p.contains(&format!("\"words\":\"{l}\"")))), "{pairs:?}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_number_in_a_web_film_is_right_as_long_as_its_label_can_be_read() {
+    let d = temp("rightnumber");
+    let f = d.join("film.html");
+    let source = include_str!("../assets/site.html");
+    assert!(!source.contains("count-from"), "a draft never counts");
+    let date = |day: &str| format!(r#"{{ kind: "date", words: "The shop opens", date: "{day}" }}"#);
+    let figure = |n: &str, unit: &str, label: &str| format!(r#"{{ kind: "figure", words: "{n} {unit} {label}", figure: "{n}", unit: "{unit}", label: "{label}" }}"#);
+    let cases = [
+        (date("20 June 2027"), "The shop"),
+        (date("14 - 16 June 2027"), "The shop"),
+        (figure("25", "years", "of light"), "of light"),
+        (figure("12,000", "", "lamps built"), "lamps"),
+        (figure("95%", "", "less waste"), "less"),
+    ];
+    for (reason, label) in cases {
+        let page = format!(r##"{{ name: "Lumo", promise: "Light that follows the day", reasons: [{reason}], host: "lumo.com", colours: ["#0b7a5e", "#ff6a3d"], font: "Bricolage Grotesque", weight: 800 }}"##);
+        std::fs::write(&f, source.replace("__PAGE__", &page)).unwrap();
+        let (_, said) = run(&["read", f.to_str().unwrap()]);
+        let line = said.lines().find(|l| l.split('"').nth(1).is_some_and(|w| w.contains(label))).unwrap_or_else(|| panic!("{label}: {said}"));
+        let after = |k: &str| line.split(k).nth(1).and_then(|l| l.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).unwrap_or_else(|| panic!("{line}"));
+        let (from, long) = (after(" from "), after(" on screen "));
+        let at: Vec<f64> = (((from + 0.4) * 10.0).round() as i32..((from + long - 0.35) * 10.0).round() as i32).map(|k| f64::from(k) / 10.0).collect();
+        assert!(at.len() > 3, "{line}");
+        let times = at.iter().map(f64::to_string).collect::<Vec<_>>().join(",");
+        let (code, said) = run(&["still", f.to_str().unwrap(), "--at", &times, "-o", d.join("see.png").to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        let seen: Vec<_> = at.iter().map(|t| image::open(d.join(format!("see-{t}.png"))).unwrap().to_luma8()).collect();
+        for (t, a) in at.iter().zip(&seen) {
+            let other = a.pixels().zip(seen[seen.len() - 1].pixels()).filter(|(x, y)| x.0[0].abs_diff(y.0[0]) > 60).count();
+            assert!(other < 600, "{label} at {t} s: {other} pixels are not yet what they become");
+        }
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn start_shows_the_whole_address_and_takes_no_price_from_a_button() {
+    let d = temp("wholeaddress");
+    let talk: String = ["Every lamp is made by hand in our own workshop.", "Bring your old lamp and we repair it with you.", "Not supported by all sockets or cables."].iter().map(|t| format!("<section><h2>{t}</h2></section>")).collect();
+    let film = |url: &str, cost: &str| {
+        std::fs::write(d.join("page.html"), format!("<html lang=\"en\"><head><title>Lumen Workshop</title><link rel=\"canonical\" href=\"{url}\"><meta name=\"description\" content=\"Lumen Workshop is a place for people who build small lamps.\"></head><body><main><h1>Lumen Workshop</h1>{talk}{cost}</main></body></html>")).unwrap();
+        let _ = std::fs::remove_file(d.join("film.html"));
+        let (code, said) = run(&["start", d.join("page.html").to_str().unwrap(), "-o", d.join("film.html").to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        std::fs::read_to_string(d.join("film.html")).unwrap().replace('\u{a0}', " ")
+    };
+    let gift = film("https://www.lumen.example/lamps/2098/", "<div><h3>Help the workshop</h3><button>£10 | Donate</button></div>");
+    assert!(gift.contains("host: \"lumen.example/lamps/2098\"") && gift.contains("price: null"), "{gift}");
+    assert!(!gift.contains("Not supported by"), "{gift}");
+    let sold = film("https://www.lumen.example/en/", "<div><h3>One small lamp</h3><p>£10</p></div>");
+    assert!(sold.contains("host: \"lumen.example\"") && sold.contains("price: \"£10\""), "{sold}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn start_never_takes_a_paragraph_or_the_word_home_as_the_name() {
+    let d = temp("shortname");
+    let page = |heads: &str| {
+        std::fs::write(d.join("page.html"), format!("<html lang=\"en\"><head>{heads}<link rel=\"canonical\" href=\"https://lampherd.example/\"></head><body><main><h1>Lamps that light your way home</h1><h2>Every lamp is made by hand in our own workshop.</h2><h2>Bring your old lamp and we repair it with you.</h2><h2>You might also like</h2></main></body></html>")).unwrap();
+        let _ = std::fs::remove_file(d.join("film.html"));
+        let (code, said) = run(&["start", d.join("page.html").to_str().unwrap(), "-o", d.join("film.html").to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        std::fs::read_to_string(d.join("film.html")).unwrap().replace('\u{a0}', " ")
+    };
+    let long = "The Hill Lamp Herd Home The Hill Lamp Herd is the only free lamp herd in the hills. The lamps are a joy to all who come and see them";
+    let two = page(&format!("<title>Home - The Hill Lamp Herd</title><meta property=\"og:site_name\" content=\"{long}\"><meta property=\"og:site_name\" content=\"The Hill Lamp Herd\">"));
+    let one = page(&format!("<title>Home - The Hill Lamp Herd</title><meta property=\"og:site_name\" content=\"{long}\">"));
+    let words = page("<title>Home - Small lights for every room</title>");
+    assert!(words.contains("name: \"lampherd\""), "{}", &words[..900]);
+    for film in [two, one] {
+        assert!(film.contains("name: \"The Hill Lamp Herd\""), "{}", &film[..900]);
+        assert!(!film.contains("You might also like"), "{}", &film[..900]);
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn start_gives_a_line_no_spare_picture_when_its_own_box_shows_another() {
+    let d = temp("ownbox");
+    for (name, c) in [("one", [200u8, 90, 40]), ("two", [40, 90, 200]), ("three", [60, 160, 80])] {
+        image::RgbImage::from_fn(900, 700, |x, y| image::Rgb(if (x / 50 + y / 50) % 2 == 0 { c } else { [c[2], c[0], c[1]] })).save(d.join(format!("{name}.png"))).unwrap();
+    }
+    std::fs::write(d.join("page.html"), "<html lang=\"en\"><head><title>Lumen Workshop</title><meta name=\"description\" content=\"Lumen Workshop is a place for people who build small lamps.\"></head><body><main><h1>Lumen Workshop</h1><img src=\"one.png\" width=\"900\" height=\"700\"><p>All about lamps.</p><img src=\"two.png\" width=\"900\" height=\"700\"><p>More about lamps.</p><img src=\"three.png\" width=\"900\" height=\"700\"><div><a href=\"/dress\"><img src=\"lost.png\" width=\"900\" height=\"700\"><h3>The harbour lamp with a green shade</h3></a></div></main></body></html>").unwrap();
+    let (code, said) = run(&["start", d.join("page.html").to_str().unwrap(), "-o", d.join("film.html").to_str().unwrap()]);
+    assert_eq!(code, 0, "{said}");
+    let film = std::fs::read_to_string(d.join("film.html")).unwrap().replace('\u{a0}', " ");
+    let line = film.lines().find(|l| l.contains("The harbour lamp with a green shade") && l.contains("\"words\"")).unwrap_or_else(|| panic!("{said}"));
+    assert!(!line.contains("\"picture\""), "{line}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_web_film_never_shows_the_logo_of_somebody_else() {
+    let d = temp("sponsor");
+    let (f, out) = (d.join("page.html"), d.join("film.html"));
+    let photo = |name: &str, c: [f64; 3]| image::RgbImage::from_fn(1200, 800, |x, y| { let v = ((x * 7919 + y * 104729) % 23) as f64 + 120.0 + 80.0 * ((x as f64 / 61.0).sin() + (y as f64 / 83.0).cos()) / 2.0; image::Rgb(c.map(|k| (v * k) as u8)) }).save(d.join(name)).unwrap();
+    photo("herd.png", [1.0, 0.8, 0.6]);
+    photo("hill.png", [0.6, 1.0, 0.7]);
+    image::RgbImage::from_fn(732, 348, |x, y| image::Rgb(if (40..200).contains(&y) && (x as i32 - 370).abs() < 60 + y as i32 / 2 { [214, 8, 20] } else if (230..320).contains(&y) && (20..710).contains(&x) && x % 60 < 34 { [12, 12, 12] } else { [255, 255, 255] })).save(d.join("peak.png")).unwrap();
+    let start = |more: &str| {
+        let _ = std::fs::remove_file(&out);
+        std::fs::write(&f, format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Lumo Herd</title></head><body><main><h1>Walk with the herd on the hill</h1><img src=\"herd.png\"><p>We care for forty tame deer all year round.</p>{more}<div><p>The herd lives on two hills in the north.</p><figure><img src=\"peak.png\" alt=\"\"></figure></div></main></body></html>")).unwrap();
+        let (code, said) = run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        let film = std::fs::read_to_string(&out).unwrap();
+        assert!(!film.contains("peak.png") && said.contains("peak.png") && said.contains("it may belong to somebody else"), "{said}{film}");
+        let (code, said) = run(&["check", out.to_str().unwrap()]);
+        assert!(code == 0 && said.contains(" 0 errors"), "{said}");
+        film
+    };
+    assert!(start("").contains("herd.png"));
+    let film = start("<h2>Come and feed them by hand</h2><img src=\"hill.png\">");
+    assert!(film.contains("herd.png") && film.contains("hill.png"), "{film}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_sound_of_a_film_in_a_circle_meets_itself() {
+    let d = temp("seam");
+    let f = d.join("f.html");
+    tones(&d, &[("tone.wav", "sine=f=301:d=12:r=48000"), ("edge.wav", "aevalsrc=0.3*cos(2*PI*200.05*t):d=12:s=48000"), ("beat.wav", "aevalsrc=0.6*sin(2*PI*180*t)*exp(-30*mod(t\\,0.5)):d=20:s=48000")]);
+    let film = |back: &str, sound: &str, close: &str| std::fs::write(&f, format!(r##"<film width="320" height="400" fps="30" {back}><style>film {{ background: #102040; color: #ffffff }}</style>{sound}<scene id="one" duration="2s"><h1 style="font-size: 60px">Begin</h1></scene><scene id="two" duration="{close}" enter="cut"><h1 style="font-size: 60px">Finish</h1></scene></film>"##)).unwrap();
+    let ends = |back: &str, sound: &str| {
+        film(back, sound, "2.5s");
+        let v = d.join("o.mp4");
+        let (code, text) = run(&["render", f.to_str().unwrap(), "-o", v.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&v).args(["-t", "4.5", "-f", "f32le", "-ac", "1", "-ar", "48000", "-"]).output().unwrap().stdout;
+        let x: Vec<f32> = raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        let level = |x: &[f32]| 10.0 * (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len() as f64).max(1e-12).log10();
+        let most = x[4800..x.len() - 4800].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        let near = |x: &[f32]| x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        let round: Vec<f32> = x[x.len() - 480..].iter().chain(&x[..480]).copied().collect();
+        assert!((x.len() as i64 - 216_000).abs() < 1100, "{}", x.len());
+        (level(&x[x.len() - 24_000..]) - level(&x[..24_000]), near(&round) / most)
+    };
+    let (gap, step) = ends("loop", "<audio src=\"tone.wav\"/>");
+    assert!(gap.abs() < 1.0 && step < 1.6, "{gap:.2} dB, step {step:.2}");
+    let (_, step) = ends("loop", "<audio src=\"tone.wav\" skip=\"0.00083s\" start=\"0s\"/><audio src=\"edge.wav\"/>");
+    assert!(step < 1.6, "step {step:.2}");
+    let (gap, _) = ends("", "<audio src=\"tone.wav\"/>");
+    assert!(gap < -1.5, "{gap:.2} dB");
+    let (gap, _) = ends("loop", "<audio src=\"tone.wav\" fade-out=\"1s\"/>");
+    assert!(gap < -1.5, "{gap:.2} dB");
+    film("loop", "<audio src=\"tone.wav\"/>", "2.5s");
+    let (_, text) = run(&["hear", f.to_str().unwrap()]);
+    assert!(text.contains("Where the film starts again:") && !text.contains("CUT OFF"), "{text}");
+    film("", "<audio src=\"tone.wav\"/>", "2.5s");
+    assert!(!run(&["hear", f.to_str().unwrap()]).1.contains("Where the film starts again"));
+    let told = |close: &str| {
+        film("loop", "<audio src=\"beat.wav\"/>", close);
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    let text = told("4s");
+    assert!(text.contains("the music comes round on a whole bar") && !text.contains("loop-music"), "{text}");
+    let text = told("3.5s");
+    assert!(text.contains("loop-music") && text.contains("stops in mid-phrase at 5.50 s, 3.0 beats") && text.contains("4.00 s or 6.00 s long"), "{text}");
+    film("loop", "<audio src=\"tone.wav\"/>", "4s");
+    assert!(run(&["check", f.to_str().unwrap()]).1.contains("whether the music comes round can't be told"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_film_can_go_back_to_its_first_picture() {
+    let d = temp("circle");
+    let f = d.join("f.html");
+    tones(&d, &[("loud.wav", "sine=f=300:d=1.2:r=48000"), ("all.wav", "sine=f=300:d=6:r=48000")]);
+    let film = |back: &str, sound: &str, close: &str| {
+        std::fs::write(&f, format!(r##"<film width="320" height="400" fps="30" {back}><style>film {{ background: #102040; color: #ffffff }}</style>{sound}<scene id="one" duration="2s"><h1 style="font-size: 60px">Begin</h1></scene><scene id="two" duration="{close}" enter="fade 0.3s" style="background: #f4efe6; color: #111111"><h1 style="font-size: 60px">Finish</h1></scene></film>"##)).unwrap();
+        run(&["check", f.to_str().unwrap()])
+    };
+    let (_, text) = film("loop=\"0.4s\"", "<audio src=\"all.wav\"/>", "4s");
+    assert!(text.contains("loop: from 5.30 to 5.70 s") || text.contains("loop: from 5.60 to 6.00 s"), "{text}");
+    assert!(text.contains("its last frame is its first frame; the sound is as loud at the end as at the beginning") && !text.contains("loop-") && !text.contains("loop= on"), "{text}");
+    let quiet = |sound: &str| film("loop", sound, "4s").1.contains("quieter than it begins");
+    assert!(!quiet("<audio src=\"all.wav\"/>") && quiet("<audio src=\"all.wav\" fade-out=\"1s\"/>"));
+    assert!(!film("", "", "4s").1.contains("loop:"));
+    assert!(film("loop", "", "4s").1.contains("it has no sound"));
+    assert!(film("loop", "<audio src=\"loud.wav\"/>", "4s").1.contains("quieter than it begins"));
+    assert!(film("loop", "", "1.2s").1.contains("the closing words \"Finish\" stand for only"));
+    assert!(film("loop", "", "0.7s").1.contains("goes back to its first picture"));
+    let (code, text) = film("loop=\"9s\"", "", "4s");
+    assert!(code != 0 && text.contains("from 0.1s to 3s"), "{text}");
+    film("loop", "", "2s");
+    let v = d.join("o.mp4");
+    let (code, text) = run(&["render", f.to_str().unwrap(), "-o", v.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-i"]).arg(&v).arg(d.join("%03d.png")).status().unwrap().success());
+    let n = (1..).take_while(|i| d.join(format!("{i:03}.png")).exists()).last().unwrap();
+    let at = |i: usize| image::open(d.join(format!("{i:03}.png"))).unwrap().to_rgb8().into_raw();
+    let (first, last, close) = (at(1), at(n), at(n - 20));
+    let far = |b: &[u8]| first.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / first.len() as f64;
+    assert!(far(&last) < 1.0 && far(&close) > 20.0, "{} {}", far(&last), far(&close));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_film_with_a_retired_object_works_and_check_says_it_once() {
+    let d = temp("objects-retired");
+    let store = d.join("store");
+    std::fs::create_dir_all(d.join("assets")).unwrap();
+    std::fs::create_dir_all(store.join("objects")).unwrap();
+    let f = d.join("f.html");
+    let film = |name: &str| format!(r##"<film width="320" height="320" fps="10"><scene duration="0.5s"><world style="position: absolute; inset: 0px"><thing name="{name}" id="o"/><thing name="{name}" pos="2 0 0"/><shot on="o"/></world></scene></film>"##);
+    let check = || at_home(&["check", f.to_str().unwrap()], &store, None);
+    for (name, note) in [("barn", true), ("croissant-a01", false)] {
+        std::fs::write(d.join(format!("assets/{name}.glb")), boxed()).unwrap();
+        std::fs::write(&f, film(name)).unwrap();
+        let (code, text) = check();
+        assert!(code < 2 && text.matches("no longer offered").count() == usize::from(note), "{name}: {text}");
+        assert!(!note || text.contains("Note: \"barn\" is no longer offered for new films. Films that have it keep working as they are."), "{text}");
+    }
+    std::fs::write(&f, film("barn")).unwrap();
+    let out = d.join("v.mp4");
+    let (code, text) = at_home(&["render", f.to_str().unwrap(), "-o", out.to_str().unwrap()], &store, None);
+    assert!(code == 0 && text.contains("by Quaternius") && !text.contains("no longer offered"), "{text}");
+    assert!(std::fs::read_to_string(d.join("v.credits.txt")).unwrap().contains("quaternius.com"));
+    std::fs::remove_file(d.join("assets/barn.glb")).unwrap();
+    let (code, text) = check();
+    assert!(code != 0 && text.contains("postyframes fetch object barn"), "{text}");
+    std::fs::write(store.join("objects/barn.glb"), boxed()).unwrap();
+    let (code, text) = at_home(&["fetch", "object", "barn"], &store, None);
+    assert!(code == 0 && text.contains("quaternius.com") && text.contains("no longer offered"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_word_for_a_retired_object_finds_what_there_is() {
+    let ask = |w: &[&str]| run(&[&["things", "3d"][..], w].concat());
+    let (code, text) = ask(&["horse"]);
+    assert!(code != 0 && text.contains("no 3D object matches \"horse\"") && text.contains("a drawing or a photo of your own") && !text.contains("animal-horse") && !text.contains("chess-knight"), "{text}");
+    let (code, text) = ask(&["cow"]);
+    assert!(code == 0 && text.contains("There is no natural \"cow\"") && text.contains("animal-cow"), "{text}");
+    let (code, text) = ask(&["barn"]);
+    assert!(code != 0 && text.contains("no 3D object matches \"barn\"") && text.contains("Nearest: `postyframes things 3d house`"), "{text}");
+    let (code, text) = ask(&["dog"]);
+    assert!(code == 0 && text.contains("name=\"dog\"") && !text.contains("hot-dog") && !text.contains("pet-bowl"), "{text}");
+    let (code, text) = ask(&["bird"]);
+    assert!(code == 0 && text.contains("name=\"bird\""), "{text}");
+    let text = ask(&[]).1;
+    assert!(text.contains("6823 more objects") && !text.contains("Quaternius"), "{text}");
+    for page in ["guide", "schema"] {
+        assert!(!run(&[page]).1.contains("Quaternius"));
+    }
+}
+
+#[test]
+fn steam_rises_from_the_thing_begins_ends_and_hides_behind_what_is_nearer() {
+    let d = temp("plume");
+    let f = d.join("a.html");
+    let film = |ground: &str, more: &str, steam: &str| format!(r##"<film width="400" height="400" fps="30"><scene duration="4s" style="padding:0px"><world light="studio" background="{ground}" fov="30" camera="0 1.35 4.6" look="0 0.82 0" style="position:absolute; inset:0px"><thing name="cup" id="cup"/>{more}{steam}</world></scene></film>"##);
+    let draw = |text: &str, at: &str| {
+        std::fs::write(&f, text).unwrap();
+        let p = d.join("a.png");
+        let (code, said) = run(&["still", f.to_str().unwrap(), "--at", at, "--big", "-o", p.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        image::open(&p).unwrap().to_rgb8()
+    };
+    let changed = |a: &image::RgbImage, b: &image::RgbImage| -> Vec<(u32, u32)> { a.enumerate_pixels().filter(|(x, y, p)| p.0.iter().zip(b.get_pixel(*x, *y).0).any(|(a, b)| a.abs_diff(b) > 6)).map(|(x, y, _)| (x, y)).collect() };
+    for ground in ["#1c1410", "#cdbda4"] {
+        let bare = draw(&film(ground, "", ""), "2");
+        let steam = draw(&film(ground, "", r##"<steam on="#cup"/>"##), "2");
+        let all = changed(&bare, &steam);
+        assert!(all.len() > 1500, "{ground}: {}", all.len());
+        let mid = all.iter().map(|p| p.0 as f64).sum::<f64>() / all.len() as f64;
+        let light = |i: &image::RgbImage| all.iter().map(|p| i.get_pixel(p.0, p.1).0.iter().map(|v| *v as u64).sum::<u64>()).sum::<u64>();
+        assert!(light(&steam) > light(&bare), "{ground}: steam is lighter than what is behind it");
+        assert!((mid - 200.0).abs() < 40.0 && all.iter().all(|p| p.1 < 260), "{ground}: {mid}");
+        assert!(changed(&steam, &draw(&film(ground, "", r##"<steam on="#cup"/>"##), "2.5")).len() > 500, "{ground}: it moves while all else is still");
+    }
+    let bare = draw(&film("#1c1410", "", ""), "2");
+    let timed = film("#1c1410", "", r##"<steam on="#cup" from="1s" to="2s"/>"##);
+    assert!(changed(&bare, &draw(&timed, "0.9")).is_empty() && changed(&bare, &draw(&timed, "1.8")).len() > 200);
+    let wall = r##"<mesh shape="box" size="3 4 0.1" pos="0 1 1.2" color="#334455"/>"##;
+    let hidden = (draw(&film("#1c1410", wall, ""), "2"), draw(&film("#1c1410", wall, r##"<steam on="#cup"/>"##), "2"));
+    assert!(changed(&hidden.0, &hidden.1).is_empty());
+    std::fs::write(&f, film("#1c1410", "", r##"<steam on="#mug"/>"##)).unwrap();
+    let said = run(&["check", f.to_str().unwrap()]).1;
+    assert!(said.contains("on=\"#mug\" is not in this world") && said.contains("#cup"), "{said}");
+    std::fs::write(&f, film("#1c1410", r##"<particles id="steam" pos="0 0.7 0" rate="10" color="#ffffff" opacity="0.2"/>"##, "")).unwrap();
+    let said = run(&["check", f.to_str().unwrap()]).1;
+    assert!(said.contains("speaks of steam") && !said.contains("warning steam"), "{said}");
+    let words = r##"<p id="line" style="position:absolute; left:110px; top:120px; width:180px; font-size:40px; color:#ffffff">Fresh cup</p></scene>"##;
+    std::fs::write(&f, film("#1c1410", "", r##"<steam on="#cup"/>"##).replace("</scene>", words)).unwrap();
+    let said = run(&["check", f.to_str().unwrap()]).1;
+    assert!(said.contains("the steam on #cup and the words"), "{said}");
+    let told = run(&["facts", f.to_str().unwrap()]).1;
+    assert!(told.contains("the steam on #cup starts at its opening and differs from its ground by"), "{told}");
+    assert!(!told.contains("hardly") && !run(&["check", f.to_str().unwrap()]).1.contains("hardly shows"), "{told}");
+    std::fs::write(&f, film("#ffffff", "", r##"<steam on="#cup"/>"##)).unwrap();
+    let said = run(&["check", f.to_str().unwrap()]).1;
+    assert!(said.contains("the steam on #cup hardly shows on this ground"), "{said}");
+    std::fs::write(&f, film("#1c1410", r##"<thing name="kettle" id="kettle" pos="0 0 -1"/>"##, r##"<steam on="#kettle"/>"##)).unwrap();
+    let told = run(&["facts", f.to_str().unwrap()]).1;
+    assert!(told.contains("the steam on #kettle starts at the place its own data names"), "{told}");
+    std::fs::write(d.join("brief.md"), "# Brief\nEach film is a real 3D scene.\n\n## 1. Leaf (tea house)\n- **Shape:** Tall (1080x1920). **Length:** 9 seconds.\n- **On-screen words, in order:** \"First flush\" / \"Slow mornings\" / \"Leaf\"\n- **Story:** A cup of tea stands on a table. Steam rises from the cup. The camera comes closer and holds for the close.\n").unwrap();
+    let draft = d.join("draft.html");
+    let (code, said) = run(&["start", d.join("brief.md").to_str().unwrap(), "--film", "1", "-o", draft.to_str().unwrap()]);
+    assert_eq!(code, 0, "{said}");
+    let said = run(&["check", draft.to_str().unwrap()]).1;
+    assert!(std::fs::read_to_string(&draft).unwrap().contains("<steam on=\"#cup\"") && !said.contains("share a place"), "{said}");
+    std::fs::write(d.join("brief.md"), "# Brief\nEach film is a real 3D scene.\n\n## 1. Crumb (bakery)\n- **Shape:** Tall (1080x1920). **Length:** 10 seconds.\n- **On-screen words, in order:** \"Baked at five\" / \"Still warm\" / \"Crumb\"\n- **Story:** A loaf of bread lies on a wooden board in a kitchen and steam rises from it. The camera comes closer and holds for the close.\n").unwrap();
+    let draft = d.join("loaf.html");
+    let (code, said) = run(&["start", d.join("brief.md").to_str().unwrap(), "--film", "1", "-o", draft.to_str().unwrap()]);
+    let told = run(&["check", draft.to_str().unwrap()]).1;
+    assert!(code == 0 && said.contains("the steam on #loaf hardly shows on this ground") && told.contains("the steam on #loaf hardly shows on this ground"), "{said}{told}");
+    let machine = |steam: &str| draw(&film("#1c1410", r##"<thing name="espresso-machine" id="bar" pos="0 0 -2"/>"##, steam), "2");
+    assert!(changed(&machine(""), &machine(r##"<steam on="#bar"/>"##)).len() > 200, "parts that are still of no width do not hold the steam");
+    let candle = |lit: &str, smoke: &str| draw(&film("#1c1410", &format!(r##"<thing name="candle" id="wax" pos="-0.8 0 0" lit="{lit}"/>"##), smoke), "2");
+    let smoke = r##"<steam on="#wax" kind="smoke"/>"##;
+    assert!(changed(&candle("1", ""), &candle("1", smoke)).is_empty(), "a candle does not smoke while it burns");
+    assert!(changed(&candle("0", ""), &candle("0", smoke)).len() > 200, "a candle that was blown out smokes");
+    let flat = |steam: &str| format!(r##"<film width="400" height="400" fps="30"><style>film {{ background: #22303c }}</style><scene duration="4s" style="padding:0px"><div id="cup" style="position:absolute; left:140px; top:260px; width:120px; height:100px; background:#f0e6d8"></div>{steam}</scene></film>"##);
+    let all = changed(&draw(&flat(""), "2"), &draw(&flat(r##"<steam on="#cup"/>"##), "2"));
+    assert!(all.len() > 1500 && all.iter().all(|p| p.1 < 285 && p.0 > 40 && p.0 < 360), "{}", all.len());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_thin_thing_that_turns_never_shows_only_its_edge() {
+    let d = temp("broad");
+    for (shape, what, id) in [
+        ("Square (1080x1080)", "On a sunny day a red bicycle stands on a street of shops, its wheels turn slowly.", "bicycle"),
+        ("Tall (1080x1920)", "A surfboard stands upright on a beach and turns slowly while waves roll in.", "surfboard"),
+        ("Square (1080x1080)", "A wristwatch stands on a round stage and turns slowly.", "wristwatch"),
+        ("Square (1080x1080)", "A smartphone stands on a round stage and turns slowly.", "phone"),
+    ] {
+        std::fs::write(d.join("brief.md"), format!("# Lumen\n- **Shape:** {shape}. **Length:** 8 seconds.\n- **On-screen words, in order:** \"Look here\" / \"Lumen\"\n- **Colours:** Red (#D8432F), cream (#F7F1E3), ink (#1F2530)\n- **What is seen and moves:** A real 3D scene. {what} The camera circles it and holds for the close.\n")).unwrap();
+        let _ = std::fs::remove_file(d.join("a.html"));
+        let (code, said) = run(&["start", d.join("brief.md").to_str().unwrap(), "-o", d.join("a.html").to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        let film = std::fs::read_to_string(d.join("a.html")).unwrap();
+        let turn = film.split(&format!("id=\"{id}\"")).nth(1).and_then(|t| t.split(" turn=\"0 {").nth(1)).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).expect(&film);
+        assert!(turn > -50.0, "{turn} {film}");
+        let first = film.lines().find(|l| l.trim_start().starts_with("<shot")).unwrap();
+        assert_eq!(first.contains(" move=\"orbit\"") && first.contains(" fill=\"0.82\""), ["surfboard", "phone"].contains(&id), "{first}");
+    }
     let _ = std::fs::remove_dir_all(d);
 }

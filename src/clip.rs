@@ -25,6 +25,9 @@ pub fn live(tag: u64, w: u16, h: u16, draw: &Arc<Draw>) {
 
 static SMALL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+#[cfg(test)]
+pub static LOOK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 pub struct Small;
 
 impl Small {

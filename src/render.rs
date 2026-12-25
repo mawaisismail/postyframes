@@ -209,7 +209,7 @@ pub const LOOKS: usize = 12;
 pub const MIDS: usize = 4;
 
 pub fn moments(film: &Film) -> Vec<f64> {
-    let mut all: Vec<f64> = (0..LOOKS).map(|i| if i == 0 { 0.0 } else { film.dur * (i as f64 + 0.4) / LOOKS as f64 }).collect();
+    let mut all: Vec<f64> = (0..LOOKS).map(|i| if i == 0 { 0.0 } else { film.end() * (i as f64 + 0.4) / LOOKS as f64 }).collect();
     let mids = crate::midway::all(film, MIDS);
     let mut turns = events(film);
     turns.retain(|t| !mids.iter().any(|m| (m.t - t).abs() < 0.3));
@@ -235,7 +235,7 @@ fn events(film: &Film) -> Vec<f64> {
         }
     }
     let mut out: Vec<f64> = vec![];
-    for t in clicks.into_iter().chain(lands).filter(|t| *t < film.dur - 0.05) {
+    for t in clicks.into_iter().chain(lands).filter(|t| *t < film.end() - 0.05) {
         if !out.iter().any(|o| (o - t).abs() < 0.3) {
             out.push(t);
         }
@@ -484,7 +484,7 @@ pub fn using(film: &Film, plan: &[(Vec<(u64, usize)>, PathBuf)], cache: &Path) -
     let total = (film.dur * film.fps as f64).round();
     let clips = film.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| if let Kind::Clip(c) = &n.kind { Some(c) } else { None });
     let clips = clips.flat_map(|c| c.cuts.iter().map(|x| x.dir.clone()).chain([c.dir.clone()]));
-    let all = plan.iter().map(|p| p.1.clone()).chain([crate::sound::place(&film.cues, film.loud, total / film.fps as f64, cache)]).chain(clips);
+    let all = plan.iter().map(|p| p.1.clone()).chain([crate::sound::place(&film.cues, film.loud, total / film.fps as f64, film.back > 0.0, cache)]).chain(clips);
     let names: HashSet<String> = all.filter_map(|p| Some(p.file_name()?.to_string_lossy().to_string())).collect();
     let mark = crate::using::mark(cache, names.iter().cloned());
     crate::tidy::note(cache, &names);
@@ -526,7 +526,7 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
         .map(|&(a, b)| {
             (a..b)
                 .map(|f| {
-                    let t = f as f64 / fps as f64;
+                    let t = film.turned(f as f64 / fps as f64);
                     let x = shot(film, t);
                     let y = crate::draw::closing(film, t, open);
                     let n = if set.blur { samples(&x, &y) } else { 1 };
@@ -910,7 +910,7 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
     crate::guard::file(&list);
     let names: String = plan.iter().filter_map(|p| p.1.file_name()).map(|n| format!("file '{}'\n", n.to_string_lossy())).collect();
     fs::write(&list, names).map_err(|e| e.to_string())?;
-    let sound = if gif || film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, film.loud, total as f64 / film.fps as f64, cache)?) };
+    let sound = if gif || film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, film.loud, total as f64 / film.fps as f64, film.back > 0.0, cache)?) };
     used.extend(sound.clone());
     let (list_name, sound_name) = (list.to_string_lossy().to_string(), sound.as_ref().map(|s| s.to_string_lossy().to_string()));
     crate::beat::now(if set.small { format!("putting {title} together in a small file") } else { format!("putting {title} together") });

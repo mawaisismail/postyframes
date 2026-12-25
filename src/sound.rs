@@ -935,6 +935,7 @@ pub struct Deck<'a> {
     pub known: Vec<Option<(usize, f64)>>,
     most: usize,
     dips: Option<Vec<Dip>>,
+    pub ends: (f64, f64),
 }
 
 #[derive(Clone, Debug)]
@@ -967,7 +968,7 @@ pub const TAKE: usize = 480_000;
 
 impl<'a> Deck<'a> {
     pub fn new(cues: &'a [Cue], seconds: f64, most: usize) -> Deck<'a> {
-        Deck { cues, seconds, talk: speech_curve(cues, (seconds * RATE).round() as usize), open: cues.iter().map(|_| None).collect(), known: vec![None; cues.len()], voice: None, low: vec![None; cues.len()], most, dips: None }
+        Deck { cues, seconds, talk: speech_curve(cues, (seconds * RATE).round() as usize), open: cues.iter().map(|_| None).collect(), known: vec![None; cues.len()], voice: None, low: vec![None; cues.len()], most, dips: None, ends: (0.01, 0.05) }
     }
 
     fn lasts(&self, n: usize) -> bool {
@@ -1211,6 +1212,63 @@ pub fn mix(cues: &[Cue], seconds: f64, mut give: impl FnMut(&[[f32; 2]]) -> Resu
     Deck::new(cues, seconds, 0).mixed(&mut give)
 }
 
+pub const OPEN: f64 = -1.0;
+const RAMP: f64 = 0.004;
+const LATE: usize = 96;
+
+pub fn join(cues: &mut [Cue], long: f64) {
+    cues.iter_mut().filter(|c| c.fade.1 < 0.0).for_each(|c| c.fade.1 = if c.end >= long - 0.02 { 0.0 } else { 1.0 });
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Seam {
+    pub open: f64,
+    pub close: f64,
+    pub all: f64,
+    pub jump: f64,
+    pub most: f64,
+}
+
+impl Seam {
+    pub fn ramp(&self) -> f64 {
+        if self.jump <= self.most.max(1e-4) { 0.0 } else { RAMP }
+    }
+}
+
+pub fn seam(cues: &[Cue], seconds: f64) -> Option<Seam> {
+    let key = hash(format!("seam|{}|{seconds}|{cues:?}", crate::memo::seal()).as_bytes());
+    let found = crate::memo::numbers(key, || {
+        let n = (seconds * RATE).round() as usize;
+        let wide = ((0.5 * RATE) as usize).min(n / 2);
+        let parts = [(0, wide), (n.saturating_sub(wide), n), (0, n)];
+        let (mut at, mut sum) = (0, [(0.0f64, 0usize); 3]);
+        let (mut first, mut last, mut most) = (None, [0.0f32; 2], 0.0f64);
+        let gap = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs().max((a[1] - b[1]).abs()) as f64;
+        let done = mix(cues, seconds, |data| {
+            for (s, (from, to)) in sum.iter_mut().zip(parts) {
+                let (a, b) = (from.clamp(at, at + data.len()) - at, to.clamp(at, at + data.len()) - at);
+                s.0 += data[a..b].iter().map(|v| (v[0] as f64).powi(2) + (v[1] as f64).powi(2)).sum::<f64>();
+                s.1 += b - a;
+            }
+            for v in data {
+                most = if first.is_some() { most.max(gap(last, *v)) } else { most };
+                first.get_or_insert(*v);
+                last = *v;
+            }
+            at += data.len();
+            Ok(())
+        });
+        if done.is_err() {
+            return vec![];
+        }
+        let mut out = sum.map(|s| (10.0 * (s.0 / s.1.max(1) as f64).max(1e-9).log10()).max(-90.0)).to_vec();
+        out.extend([gap(last, first.unwrap_or_default()), most]);
+        out
+    });
+    let [open, close, all, jump, most] = found.try_into().ok()?;
+    Some(Seam { open, close, all, jump, most })
+}
+
 fn bands_now(cues: &[Cue], seconds: f64, cache: &Path) -> Result<Vec<[f32; 4]>, String> {
     let file = cache.join(format!("heard-{:016x}.bin", hash(format!("1|{}|{seconds}|{cues:?}", crate::memo::seal()).as_bytes())));
     if let Ok(b) = fs::read(&file) {
@@ -1296,15 +1354,20 @@ pub fn raise(gain: f64, full: f64, loud: f64) -> Option<f64> {
     (loud < FLOOR - 0.1 && gain < full - 0.01).then(|| (gain + (FLOOR - loud).clamp(0.2, 4.0)).min(full))
 }
 
-pub fn place(cues: &[Cue], loud: bool, seconds: f64, cache: &Path) -> PathBuf {
-    let key = if spares(cues, loud) { "5" } else { "4" };
+pub fn place(cues: &[Cue], loud: bool, seconds: f64, circle: bool, cache: &Path) -> PathBuf {
+    let key = match (spares(cues, loud), circle) {
+        (true, false) => "5",
+        (false, false) => "4",
+        (true, true) => "5 circle",
+        (false, true) => "4 circle",
+    };
     cache.join(format!("sound-{:016x}.m4a", hash(format!("{key}|{}|{seconds}|{cues:?}", crate::memo::seal()).as_bytes())))
 }
 
 const HELD_ON_DISK: f64 = 600.0;
 
-pub fn track(cues: &[Cue], loud: bool, seconds: f64, cache: &Path) -> Result<PathBuf, String> {
-    let out = place(cues, loud, seconds, cache);
+pub fn track(cues: &[Cue], loud: bool, seconds: f64, circle: bool, cache: &Path) -> Result<PathBuf, String> {
+    let out = place(cues, loud, seconds, circle, cache);
     crate::using::awake(cache);
     if fs::File::options().append(true).open(&out).and_then(|f| f.set_modified(std::time::SystemTime::now())).is_ok() || out.exists() {
         return Ok(out);
@@ -1331,7 +1394,7 @@ pub fn track(cues: &[Cue], loud: bool, seconds: f64, cache: &Path) -> Result<Pat
     let (raw, pour): (&Path, Option<&Feed>) = if small { (&file, None) } else { (Path::new("-"), Some(&feed)) };
     let part = out.with_extension(format!("{}.part.m4a", std::process::id()));
     crate::guard::file(&part);
-    let done = level_and_write(raw, pour, &part, seconds, spares(cues, loud));
+    let done = level_and_write(raw, pour, &part, seconds, spares(cues, loud), circle.then(|| seam(cues, seconds).map_or(RAMP, |s| s.ramp())));
     let _ = fs::remove_file(&file);
     if done.is_err() {
         let _ = fs::remove_file(&part);
@@ -1341,7 +1404,14 @@ pub fn track(cues: &[Cue], loud: bool, seconds: f64, cache: &Path) -> Result<Pat
     Ok(out)
 }
 
-fn level_and_write(raw: &Path, pour: Option<&Feed>, part: &Path, seconds: f64, spares: bool) -> Result<(), String> {
+fn level_and_write(raw: &Path, pour: Option<&Feed>, part: &Path, seconds: f64, spares: bool, ramp: Option<f64>) -> Result<(), String> {
+    let n = (seconds * RATE).round() as usize;
+    let (room, whole) = if ramp.is_some() { (format!("apad=pad_len={},", LATE * 10), format!(",atrim=start_sample={LATE}:end_sample={},asetpts=PTS-STARTPTS", n + LATE)) } else { Default::default() };
+    let ends = match ramp {
+        None => format!(",afade=t=in:d=0.01,afade=t=out:st={:.3}:d=0.05", (seconds - 0.05).max(0.0)),
+        Some(d) if d > 0.0 => format!(",afade=t=in:d={d},afade=t=out:st={:.4}:d={d}", (seconds - d).max(0.0)),
+        Some(_) => String::new(),
+    };
     let (first, high) = loudness(&["-f", "f32le", "-ac", "2", "-ar", "48000"], raw, pour)?;
     let mut gain = match first {
         l if l.is_finite() => (-14.0 - l).clamp(-30.0, 24.0),
@@ -1351,7 +1421,7 @@ fn level_and_write(raw: &Path, pour: Option<&Feed>, part: &Path, seconds: f64, s
     let mut write = |gain: f64, limit: f64| -> Result<(f64, f64), String> {
         tries += 1;
         crate::beat::now(format!("writing the sound at the right loudness, try {tries}"));
-        let af = format!("volume={gain:.2}dB,aresample=192000,alimiter=limit={limit:.4}:attack=2:release=60:level=disabled,aresample=48000,afade=t=in:d=0.01,afade=t=out:st={:.3}:d=0.05", (seconds - 0.05).max(0.0));
+        let af = format!("{room}volume={gain:.2}dB,aresample=192000,alimiter=limit={limit:.4}:attack=2:release=60:level=disabled,aresample=48000{whole}{ends}");
         let made = fed(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "f32le", "-ac", "2", "-ar", "48000", "-i"]).arg(raw).args(["-af", &af, "-c:a", "aac", "-b:a", "192k"]).arg(part), pour)?;
         if !made.status.success() {
             return Err("the sound could not be written".into());

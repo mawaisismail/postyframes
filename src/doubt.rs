@@ -145,7 +145,7 @@ fn morphs(s: &Story, out: &mut Vec<Doubt>) {
                     continue;
                 }
                 let t = scene.start + start + hold + each * 0.5;
-                if t >= s.film.dur || start + hold + each > scene.dur + 0.1 {
+                if t >= s.film.end() || start + hold + each > scene.dur + 0.1 {
                     continue;
                 }
                 draw::TELL.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -206,7 +206,7 @@ fn mood(s: &Story, text: &str, out: &mut Vec<Doubt>) {
     if bright.is_some() == dark.is_some() {
         return;
     }
-    let times: Vec<f64> = (0..5).map(|i| s.film.dur * (i as f64 + 0.5) / 5.0).collect();
+    let times: Vec<f64> = (0..5).map(|i| s.film.end() * (i as f64 + 0.5) / 5.0).collect();
     let light: Vec<f64> = times.par_iter().map(|t| {
         let px = picture(s.film, &mut Canvas::new(s.film), *t);
         let n = px.len() / 4 / 16;
@@ -306,7 +306,7 @@ fn beats(s: &Story, text: &str, out: &mut Vec<Doubt>) {
         let Some(w) = s.tracks.iter().find(|w| w.sort == Sort::Words && w.words.to_lowercase().contains(&words)) else { continue };
         let t = s.time(w.from());
         let ask = format!("around {t:.1} s the brief wants \"{}\" Do these three moments show it?", tree::short(said, 150));
-        let more = [-0.7, 0.2, 1.1].map(|d| (t + d).clamp(0.0, s.film.dur - 0.05)).to_vec();
+        let more = [-0.7, 0.2, 1.1].map(|d| (t + d).clamp(0.0, s.film.end() - 0.05)).to_vec();
         out.push(Doubt { t, who: format!("beat {k}"), ask, r: Rect::new(0.0, 0.0, s.film.w as f64, s.film.h as f64), more, kind: "beat", sign: said.into(), weight: 0.46 + turns.min(3) as f64 * 0.06 });
     }
 }

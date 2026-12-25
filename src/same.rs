@@ -175,7 +175,7 @@ fn sketch(p: &crate::vector::Piece) -> String {
 impl<'a> Story<'a> {
     pub fn new(film: &'a Film, src: &str, step: f64) -> Story<'a> {
         let tree = tree::read(src);
-        let n = (film.dur / step).round().max(1.0) as usize;
+        let n = (film.end() / step).round().max(1.0) as usize;
         draw::TELL.store(true, Ordering::Relaxed);
         let every = (0.2 / step).round().max(1.0) as usize;
         let (frames, bodies): (Vec<Vec<Seen>>, Vec<Option<_>>) = (0..n).into_par_iter().map(|k| {
@@ -213,7 +213,7 @@ impl<'a> Story<'a> {
     }
 
     pub fn time(&self, f: usize) -> f64 {
-        (f as f64 * self.step).min(self.film.dur - 0.01).max(0.0)
+        (f as f64 * self.step).min(self.film.end() - 0.01).max(0.0)
     }
 
     fn source(&self, t: &Track) -> Option<usize> {
@@ -397,7 +397,7 @@ fn compare(a: &Story, x: &Track, b: &Story, y: &Track) -> Option<(Vec<String>, f
             place = true;
         }
         if (de - ds).abs() >= slack && de.abs() >= slack {
-            let ends = (a.film.scenes[x.scene].start + a.film.scenes[x.scene].dur - to.0).abs() < slack && (b.film.scenes[y.scene].start + b.film.scenes[y.scene].dur - to.1).abs() < slack;
+            let ends = (a.film.scenes[x.scene].start + a.film.reads(&a.film.scenes[x.scene]) - to.0).abs() < slack && (b.film.scenes[y.scene].start + b.film.reads(&b.film.scenes[y.scene]) - to.1).abs() < slack;
             out.push(format!("ends {}{}", later(de), if ends { " with its scene".into() } else { format!(" ({:.1} → {:.1} s)", to.0, to.1) }));
             place = true;
         }

@@ -35,6 +35,7 @@ const MODEL: [Row; 4] = [("src", Free), ("fit", Free), ("play", Free), ("speed",
 const TEXT: [Row; 9] = [("round", Plain), ("split", Free), ("stagger", Plain), ("size", Plain), ("fit", Plain), ("depth", Plain), ("edge", Colour), ("font", Free), ("weight", Number)];
 const FLAME: [Row; 2] = [("size", Plain), ("power", Live)];
 const PARTICLES: [Row; 8] = [("rate", Live), ("life", Plain), ("speed", Three), ("spread", Live), ("size", Live), ("grow", Plain), ("gravity", Plain), ("seed", Plain)];
+const STEAM: [Row; 9] = [("on", Free), ("at", Free), ("from", Time), ("to", Time), ("strength", Plain), ("size", Plain), ("wind", Plain), ("kind", Free), ("seed", Plain)];
 const SHOT: [Row; 14] = [("path", Free), ("drift", Number), ("on", Free), ("move", Free), ("by", Plain), ("over", Plain), ("at", Plain), ("time", Plain), ("angle", Live), ("height", Live), ("clear", Free), ("fill", Plain), ("push", Plain), ("still", Flag)];
 const MOOD: [Row; 3] = [("at", Plain), ("over", Plain), ("light", Free)];
 const MORPH: [Row; 4] = [("on", Free), ("to", Free), ("at", Plain), ("over", Plain)];
@@ -147,6 +148,7 @@ fn rows(tag: &str) -> Vec<Row> {
         "morph" => MORPH.to_vec(),
         "coat" => COAT.to_vec(),
         "skin" => SKIN.to_vec(),
+        "steam" => STEAM.to_vec(),
         "mesh" => [&MESH[..], &PLACED[..], &WAY[..], &looks(&["soft"])[..], &BODY[..]].concat(),
         "model" => [&MODEL[..], &PLACED[..], &WAY[..], &looks(&["soft"])[..], &BODY[..]].concat(),
         "text" => [&TEXT[..], &PLACED[..], &WAY[..], &looks(&["soft"])[..], &BODY[..]].concat(),

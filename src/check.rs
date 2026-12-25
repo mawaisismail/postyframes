@@ -207,7 +207,7 @@ fn moment(film: &Film, f: usize, eye: &mut crate::over::Eye) -> Moment {
 }
 
 pub fn moments(film: &Film) -> Moments<'_> {
-    Moments { film, n: (film.dur * film.fps as f64).round() as usize, held: RefCell::default(), keep: false }
+    Moments { film, n: (film.end() * film.fps as f64).round() as usize, held: RefCell::default(), keep: false }
 }
 
 fn meet(a: &[vello_cpu::kurbo::Point; 4], b: &[vello_cpu::kurbo::Point; 4]) -> (f64, f64, f64) {
@@ -801,7 +801,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 (Some(_), Some((t, g, low))) if tilt != 0.0 && (tilt > 0.0) == low => hangs = Some((t, g.min(tilt.abs()), low)),
                 (m, Some((t, g, low))) => {
                     hangs = None;
-                    let end = m.map_or(film.dur, |m| m.t);
+                    let end = m.map_or(film.end(), |m| m.t);
                     if end - t > 2.5 {
                         let place = film.scenes.iter().rev().find(|s| t >= s.start - 1e-9).map_or(String::new(), |s| s.id.clone());
                         gaps.push(Problem { error: false, code: "lopsided", text: format!("everything sits at the {} and the {} {:.0}% of the frame stays empty for {:.1} s. Make the drawing bigger until it fills that part, or centre the whole group", if low { "top" } else { "bottom" }, if low { "lower" } else { "upper" }, g * 100.0, end - t), place, time: Some((t, end)) });
@@ -814,7 +814,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 (Some(_), Some((t, g))) if gap > h * 0.38 => hollow = Some((t, g.max(gap))),
                 (m, Some((t, g))) => {
                     hollow = None;
-                    let end = m.map_or(film.dur, |m| m.t);
+                    let end = m.map_or(film.end(), |m| m.t);
                     if end - t > 1.4 {
                         let place = film.scenes.iter().rev().find(|s| t >= s.start - 1e-9).map_or(String::new(), |s| s.id.clone());
                         gaps.push(Problem { error: false, code: "hollow", text: format!("{:.0}% of the height stays empty in one block for {:.1} s. Make the drawing bigger, or move things together", g / h * 100.0, end - t), place, time: Some((t, end)) });
@@ -1055,7 +1055,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             let text = format!("{} has {} but is readable for only {:.1} s. It needs about {need:.1} s", name(*id), if crate::lang::foreign("", &x.words) { crate::lang::size(&x.words) } else { format!("{words} words") }, to - from);
             out.push(Problem { error: false, code: "too-fast", text, place: place.clone(), time: Some((*from, *to)) });
         }
-        let least = if words > 1 && x.words.chars().any(char::is_lowercase) && to - from < film.dur * 0.9 && !caption && !in_rows(scene, id.1, |k| shown.get(&(id.0, k)).is_some_and(|s| s.0 < *to && s.1 > *from)) { 0.043 } else { 0.033 };
+        let least = if words > 1 && x.words.chars().any(char::is_lowercase) && to - from < film.end() * 0.9 && !caption && !in_rows(scene, id.1, |k| shown.get(&(id.0, k)).is_some_and(|s| s.0 < *to && s.1 > *from)) { 0.043 } else { 0.033 };
         if size.is_finite() && *size < w.min(h) * least {
             let text = format!("{} is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", name(*id), (w.min(h) * (least + 0.004)).ceil());
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
@@ -1084,8 +1084,8 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                     let text = format!("{} is visible before its \"{}\" animation starts, then jumps. Add \"both\" to the animation", n.label, a.name);
                     out.push(Problem { error: true, code: "flash", text, place: s.id.clone(), time: Some((s.start, s.start + a.delay)) });
                 }
-                if a.delay >= s.dur && a.name != "pf-out" {
-                    let text = format!("{}: \"{}\" starts at {:.1} s but the scene ends at {:.1} s", n.label, a.name, a.delay, s.dur);
+                if a.delay >= film.reads(s) && a.name != "pf-out" {
+                    let text = format!("{}: \"{}\" starts at {:.1} s but the scene ends at {:.1} s", n.label, a.name, a.delay, film.reads(s));
                     out.push(Problem { error: true, code: "never-plays", text, place: s.id.clone(), time: None });
                 }
             }
@@ -1094,14 +1094,14 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             let (from, to) = all.scene(i);
             let over = all.span(from, to).find_map(|m| m.buried.iter().find(|b| b.0 == (i, n.0)).map(|b| b.1));
             let (code, text) = over.map_or_else(|| ("never-seen", format!("{} is never visible", n.1.label)), |b| ("covered", format!("{} is never visible, because {} covers it", n.1.label, name(b))));
-            let text = if code == "never-seen" { text + &gone(n.1, s.dur) } else { text };
+            let text = if code == "never-seen" { text + &gone(n.1, film.reads(s)) } else { text };
             let dim = faint.get(&(i, n.0));
             let (code, text) = dim.map_or((code, text), |(o, t)| ("too-faint", format!("{} is on screen but too faint to read: its opacity is never above {:.2} (at {t:.1} s), and words need at least 0.50. Raise the opacity in its style or animation, and of what holds it. If it is only decoration, add the word decorative to its tag", n.1.label, (o * 100.0).floor() / 100.0)));
             out.push(Problem { error: true, code, text, place: s.id.clone(), time: dim.map(|d| (d.1, d.1)) });
         }
     }
     let first = all.iter().find(|m| m.facts.iter().any(|f| f.node > 0 && f.opacity > 0.5 && (!f.ink.is_empty() || matches!(node((f.scene, f.node)).kind, Kind::Image(..) | Kind::Clip(_) | Kind::Lottie(_) | Kind::Drawing(_)) || !node((f.scene, f.node)).style.fills.is_empty())));
-    let t = first.map_or(film.dur, |m| m.t);
+    let t = first.map_or(film.end(), |m| m.t);
     if t > 0.35 {
         out.push(Problem { error: false, code: "slow-start", text: format!("nothing is on screen for the first {t:.1} s. People scroll past an empty start"), place: film.scenes[0].id.clone(), time: Some((0.0, t)) });
     }
@@ -1153,7 +1153,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 out.push(Problem { error: false, code: "cut-3d", text, place: scene.id.clone(), time: Some((scene.start + l.from, scene.start + l.to)) });
                 strayed.push(((i, j), l.name));
             }
-            for (id, joint, v, a, b) in held.as_ref().as_ref().map_or(vec![], |x| x.strained(film.scenes.get(i + 1).map_or(film.dur, |n| n.start) - scene.start, film.fps as f64)) {
+            for (id, joint, v, a, b) in held.as_ref().as_ref().map_or(vec![], |x| x.strained(film.scenes.get(i + 1).map_or(film.end(), |n| n.start) - scene.start, film.fps as f64)) {
                 let who = id.map_or("a <thing>".to_string(), |i| format!("#{i}"));
                 let text = format!("{joint} of {who} goes to {} for {:.1} s. It is made for 0 to 1; a bounce may go a little past that. This far out its parts can go through each other or hang in the air: look at it at {:.1} s. If you did not mean that, keep it in with {joint}=\"{{clamp(…, 0, 1)}}\"", (v * 100.0).round() / 100.0, b - a, scene.start + (a + b) / 2.0);
                 out.push(Problem { error: false, code: "joint", text, place: scene.id.clone(), time: Some((scene.start + a, scene.start + b)) });
@@ -1230,7 +1230,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             out.push(Problem { error: b - a >= 5.0, code: "drawing-still", text: format!("{} does not change for {:.1} s while the film goes on. Let it show what the words say, or move a part of it", s.nodes[n].label, b - a), place: s.id.clone(), time: Some((a, b)) });
         }
     }
-    if let Some(m) = all.iter().rev().find(|m| m.t < film.dur - 0.3 && !m.mixing).filter(|_| film.dur > 4.0) {
+    if let Some(m) = all.iter().rev().find(|m| m.t < film.end() - 0.3 && !m.mixing).filter(|_| film.dur > 4.0) {
         let n = m.facts.iter().filter(|f| f.opacity > 0.5 && !f.ink.is_empty() && !node((f.scene, f.node)).quiet).count();
         if n > 5 {
             out.push(Problem { error: false, code: "full-ending", text: format!("the last picture still shows {n} separate texts, so the closing line is lost. Clear the frame, for example with a last scene that wipes in, and give the closing line the whole picture"), place: film.scenes.last().map_or(String::new(), |s| s.id.clone()), time: Some((m.t, m.t)) });
