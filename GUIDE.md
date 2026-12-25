@@ -209,6 +209,8 @@ Fix every error. Think about a warning. The check also reads the words inside an
 
 Several agents can write one film: each writes a file with its own `<style>` and `<scene>`, and the film lists them, `<scene src="hook.html"/> <scene src="proof.html"/>`. `check` then looks at the whole film, the handovers between the files included.
 
+**Tables.** `<table>` with `<tr>`, `<td>` and `<th>` (bold), in `<thead>`, `<tbody>` and `<tfoot>` if you like. Columns fit their content and line up over all rows; `th { width: 40% }` sets one. `colspan`, `rowspan`, `border-collapse: collapse`, `border-spacing`, `tr:nth-child(even)`, and `vertical-align: top` in a cell work. `<tr at="1s">` lets a row arrive on its own. Not supported: `<caption>`, `<col>`, `table-layout: fixed`, another `display` for a row.
+
 ## Movement
 
 `animation: name duration [easing] [delay]`. Animated: `opacity`, `transform`, `color`, `background-color`, `filter: blur()`, `clip-path`, `draw`.
@@ -837,7 +839,7 @@ offer,Order now,Jetzt bestellen,اطلب الآن,今すぐ注文
 
 As in a browser: flex, grid, `position`, sizes, `overflow: hidden`, borders, `box-shadow` (`inset` too), `outline`, `mix-blend-mode` (light leak: a drifting `screen` gradient), `vertical-align: super` (`sub`, `middle`, `top`, `0.3em`; the line grows), all text properties, `font: 700 40px/1.1 Inter`. `background`: colours, `url(a.png) center / cover`, `background-size: 40px 40px` (tiles), `linear-gradient`, `conic-gradient(from 90deg, …)`, `radial-gradient` (`75% 60% at 50% 40%` or `circle 300px at top` sets its size), stripes with `repeating-linear-gradient(45deg, #000 0 20px, #fff 0 40px)`, `background-clip: text`. `filter: blur()` and `drop-shadow()`, `clip-path: inset()`, `circle()` and `polygon()`, `mask-image` with gradients, `backdrop-filter: blur(30px)` (frosted glass: thin light border). `rotate`, `scale`, `translate` alone or in `@keyframes`. `transition` does nothing: use `animation`. Units `px % em rem vw vh vmin vmax fu`. `var()`, `calc()`, `clamp()`. `::before` with `content`.
 
-Fonts inside: Inter (default), Bricolage Grotesque, Instrument Serif, JetBrains Mono. Others: a `fonts` folder beside the film. `<pre>` keeps breaks and spaces; `<code>` and `<kbd>` are fixed-width. `<hr>`, `<button>`, `<dl>`, `<sub>`, `<sup>` work. `<film grain="2">` adds fine grain. `film { background: transparent }` with `-o film.webm` (web) or `film.mov` (editors) is see-through. Anything unknown gives an error with its line, an attribute that does nothing is named (`data-…` is yours).
+Fonts inside: Inter (default), Bricolage Grotesque, Instrument Serif, JetBrains Mono. Others: a `fonts` folder beside the film. `<pre>` keeps breaks and spaces; `<code>` and `<kbd>` are fixed-width. `<hr>`, `<button>`, `<dl>`, `<sub>`, `<sup>` work. `<table>` too (`guide 2`). `<film grain="2">` adds fine grain. `film { background: transparent }` with `-o film.webm` (web) or `film.mov` (editors) is see-through. Anything unknown gives an error with its line, an attribute that does nothing is named (`data-…` is yours).
 
 `--size 1080x1080` on any command gives the film another shape. Use `fu` then, and `[data-shape="wide"] .card { ... }` (`tall`, `square`, `wide`).
 

@@ -1,3 +1,5 @@
+mod table;
+
 use crate::{
     formula::{self, Live, Names, Now},
     sound::{self, Cue, EFFECTS, Source, Speech},
@@ -373,7 +375,7 @@ pub const PACKED: [&[u8]; 5] = [
 
 const SILENT: [&str; 8] = ["moves", "style", "voice", "audio", "sound", "camera", "story", crate::marks::TAG];
 const INLINE: [&str; 20] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small", "code", "kbd", "q", "time", "cite", "abbr", "sub", "sup"];
-const BLOCK: [&str; 32] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video", "pre", "hr", "button", "dl", "dt", "dd"];
+const BLOCK: [&str; 39] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video", "pre", "hr", "button", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr", "td", "th"];
 
 const SIZES: [&str; 15] = ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points"];
 
@@ -396,6 +398,8 @@ fn defaults(tag: &str) -> &'static str {
         "h2" => "font-size:1.7em; font-weight:700; line-height:1.1; letter-spacing:-0.02em; text-wrap:balance",
         "h3" => "font-size:1.25em; font-weight:700; line-height:1.2; letter-spacing:-0.01em; text-wrap:balance",
         "b" | "strong" | "dt" => "font-weight:700",
+        "td" => "padding:0.3em 0.6em",
+        "th" => "padding:0.3em 0.6em; font-weight:700",
         "hr" => "width:100%; height:0.06em; flex-shrink:0; background:currentColor",
         "button" => "display:flex; align-items:center; justify-content:center; padding:0.5em 1em; border-radius:0.4em; background:rgba(128, 128, 128, 0.25)",
         "em" | "i" | "cite" => "font-style:italic",
@@ -434,6 +438,8 @@ pub struct Loader<'a> {
     tree: TaffyTree<usize>,
     pub nodes: Vec<Node>,
     ids: Vec<taffy::NodeId>,
+    seats: HashMap<ego_tree::NodeId, table::Seat>,
+    seated: Vec<(usize, table::Seat)>,
     texts: HashMap<usize, Draft>,
     images: HashMap<PathBuf, Option<(Arc<clip::Pic>, u64)>>,
     total: f64,
@@ -699,6 +705,7 @@ impl Loader<'_> {
             self.fail("style", place, "visibility: visible inside a hidden element is not supported. Take it out of the hidden element, or hide the others one by one");
         }
         self.family(&s.family.clone(), place);
+        self.seat(e, parent, &mut s, &mut lay, place);
         if self.fonts.rtl {
             lay.direction = taffy::Direction::Rtl;
         }
@@ -1483,7 +1490,7 @@ impl Loader<'_> {
             for i in 0..self.nodes.len() {
                 let up = self.nodes[i].parents.last().copied();
                 hidden[i] = up.is_some_and(|p| hidden[p]) || self.tree.style(self.ids[i]).is_ok_and(|s| s.display == taffy::Display::None);
-                let at = up.and_then(|p| last[p]).map_or((0.0, 0.0), |r| (r.0.x0, r.0.y0));
+                let at = self.frame(i).and_then(|p| last[p]).map_or((0.0, 0.0), |r| (r.0.x0, r.0.y0));
                 let now = self.spot(i, at)?;
                 if hidden[i] {
                     continue;
@@ -2929,6 +2936,8 @@ impl Loader<'_> {
         if !BLOCK.contains(&tag) && !INLINE.contains(&tag) {
             let why = match tag {
                 "script" | "canvas" => "is not supported. Use elements, CSS and @keyframes",
+                "caption" => "is not supported. Write the words above the table, as a <p>",
+                "col" | "colgroup" => "is not supported. Give a cell of that column a width, like <th style=\"width: 40%\">",
                 _ => "is not a known element",
             };
             self.fail("element", &label, format!("<{tag}> {why}"));
@@ -2938,7 +2947,7 @@ impl Loader<'_> {
         if style.sits.is_some_and(|v| v != style::Sit::Line) && !matches!(tag, "img" | "svg" | "video" | "lottie" | "world") {
             self.idle(&label, "vertical-align does nothing on a box of its own: it raises words inside a line, like <span style=\"vertical-align: super\">. To centre this beside others write align-items: center on the row around it, or align-self: center here".into());
         }
-        if tag == "button" {
+        if matches!(tag, "button" | "table") {
             self.snug(up, &mut lay);
         }
         let at = self.timing(e, &mut style, &label);
@@ -2969,6 +2978,7 @@ impl Loader<'_> {
         let has_text = e.children().any(|c| c.value().as_text().is_some_and(|t| !t.trim().is_empty()));
         let has_blocks = e.child_elements().any(blocky);
         let is_text = !["img", "svg", "video", "lottie"].contains(&tag) && !has_blocks && (has_text || (!flex && e.child_elements().any(|c| c.value().name() != "br" && !SILENT.contains(&c.value().name()))));
+        let flex = flex || table::cell(tag);
         let me = self.nodes.len();
         let mut parents = up.map_or(vec![], |u| self.nodes[u].parents.clone());
         parents.extend(up);
@@ -3063,7 +3073,7 @@ impl Loader<'_> {
         };
         let mine = life(e);
         let mut looks = self.looks(e, parent, &label);
-        if tag == "button" {
+        if matches!(tag, "button" | "table") {
             looks.iter_mut().for_each(|l| self.snug(up, &mut l.2));
         }
         let split = e.value().attr("split").is_some();
@@ -3127,6 +3137,9 @@ impl Loader<'_> {
         }
         let id = self.tree.new_leaf_with_context(lay, me).ok()?;
         self.ids.push(id);
+        if let Some(seat) = self.seats.get(&e.id()).copied().filter(|_| table::part(tag) || table::cell(tag)) {
+            self.seated.push((me, seat));
+        }
         if is_text && flex {
             let inner = style.child();
             let mut parents = self.nodes[me].parents.clone();
@@ -3149,6 +3162,7 @@ impl Loader<'_> {
         } else {
             let mut seen: HashMap<String, usize> = HashMap::new();
             let mut ids = vec![];
+            let around = (tag == "table").then(|| std::mem::take(&mut self.seated));
             for c in e.children() {
                 if let Dom::Text(t) = c.value() {
                     let words = t.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -3174,7 +3188,13 @@ impl Loader<'_> {
                 kids.sort_by_key(|k| self.nodes[*k].style.order);
                 ids = kids.iter().map(|k| self.ids[*k]).collect();
             }
-            let _ = self.tree.set_children(id, &ids);
+            if let Some(around) = around {
+                let all = std::mem::replace(&mut self.seated, around);
+                let _ = self.tree.set_children(id, &all.iter().map(|c| self.ids[c.0]).collect::<Vec<_>>());
+                self.ruled(me, &all).ok()?;
+            } else if !table::part(tag) {
+                let _ = self.tree.set_children(id, &ids);
+            }
             kids.sort_by_key(|k| self.nodes[*k].style.z);
             self.nodes[me].kids = kids;
         }
@@ -3246,7 +3266,7 @@ impl Loader<'_> {
             });
         }
         for i in 0..l.nodes.len() {
-            let up = l.nodes[i].parents.last().map_or((0.0, 0.0), |p| (l.nodes[*p].rect.x0, l.nodes[*p].rect.y0));
+            let up = l.frame(i).map_or((0.0, 0.0), |p| (l.nodes[p].rect.x0, l.nodes[p].rect.y0));
             let (all, inner) = l.spot(i, up)?;
             l.nodes[i].rect = all;
             let Some(d) = (if l.changes.is_empty() { l.texts.remove(&i) } else { l.texts.get(&i).map(Draft::copy) }) else { continue };
@@ -4387,6 +4407,8 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         tree: TaffyTree::new(),
         nodes: vec![],
         ids: vec![],
+        seats: HashMap::new(),
+        seated: vec![],
         texts: HashMap::new(),
         images: HashMap::new(),
         total: 0.0,
