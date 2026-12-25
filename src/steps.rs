@@ -132,7 +132,7 @@ fn flags(args: &[String]) -> (Vec<String>, Vec<(String, String)>) {
             "--film" => "number".into(),
             x => x.trim_start_matches('-').replace('-', "_"),
         };
-        let v = it.next_if(|v| !v.starts_with('-') && !["big", "draft", "small", "light", "live", "marks", "all", "back", "fill"].contains(&name.as_str())).cloned().unwrap_or("true".into());
+        let v = it.next_if(|v| !v.starts_with('-') && !["big", "draft", "small", "light", "live", "marks", "all", "back", "fill", "state"].contains(&name.as_str())).cloned().unwrap_or("true".into());
         let v = if name == "set" { format!("{{{}}}", v.replacen('=', ": ", 1)) } else if v.contains(',') && name == "at" { format!("[{v}]") } else { v };
         out.push((name, v));
     }
@@ -155,6 +155,7 @@ fn call(command: &str, args: &[String]) -> Option<String> {
         "start" => Some(rest(Call::new("start").with("brief", one(0)), &[])),
         "brief" => Some(rest(Call::new("brief").with("brief", one(0)).with("film", one(1)), &[])),
         "check" | "facts" | "read" | "glance" | "motion" | "embed" | "captions" | "state" => Some(rest(Call::new(COMMANDS.iter().find(|c| **c == command)?).with("film", one(0)), &[])),
+        "preview" if flag("state").is_some() => Some(Call::new("review").with("film", one(0)).say()),
         "review" => {
             let c = Call::new("review").with("film", one(0));
             Some(match (flag("done"), flag("not_done")) {
