@@ -1,0 +1,58 @@
+name: near
+run-name: near ${{ inputs.tests || 'check' }} on ${{ github.ref_name }}
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: "Parts of test names, separated by spaces. Empty: only the type check"
+        default: ""
+      film:
+        description: "A film in the repository to check and draw, for example examples/kite.html"
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: near-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  near:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_INCREMENTAL: "0"
+      TESTS: ${{ inputs.tests }}
+      FILM: ${{ inputs.film }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1-dev pkg-config
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: near-${{ hashFiles('Cargo.lock') }}-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            near-${{ hashFiles('Cargo.lock') }}-${{ github.ref_name }}-
+            near-${{ hashFiles('Cargo.lock') }}-
+      - run: rustup update stable --no-self-update && cargo check --release --locked --tests
+      - if: inputs.tests != ''
+        shell: bash
+        run: |
+          read -ra names <<< "$TESTS"
+          cargo test --release --locked --no-fail-fast -- "${names[@]}"
+      - if: inputs.film != ''
+        run: |
+          cargo build --release --locked --bin postyframes
+          mkdir -p seen
+          target/release/postyframes check "$FILM" | tee seen/check.txt
+          target/release/postyframes sheet "$FILM" -o seen/sheet.png
+      - if: inputs.film != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: seen
+          path: seen
+          retention-days: 5
