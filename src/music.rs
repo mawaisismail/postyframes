@@ -184,7 +184,7 @@ pub fn fetch(names: &[String]) -> Result<String, String> {
 const SUBJECTS: [(&str, &[&str], &[&str]); 18] = [
     ("health", &["doctor", "clinic", "patient", "dentist", "dental", "therapy", "therapist", "hospital", "health", "physiotherapy", "massage", "yoga", "meditation", "spa", "care"], &["connecting-rainbows", "painting-room", "la-citadelle", "goldberg-aria", "wisdom-in-the-sun"]),
     ("food", &["coffee", "bread", "bakery", "menu", "restaurant", "kitchen", "pastry", "pizza", "baked", "oven", "cafe", "café", "food", "recipe", "cheese", "chocolate", "tea", "lunch", "breakfast", "cake"], &["la-citadelle", "bass-meant-jazz", "funshine", "wisdom-in-the-sun", "compy-jazz"]),
-    ("software", &["app", "software", "api", "code", "developer", "terminal", "install", "ai", "cloud", "platform", "email", "analytics", "newsletter", "dashboard", "browser", "plugin", "automation", "database", "hosting", "website"], &["arpent", "city-sunshine", "infinite-wonder", "limit-70", "energizing"]),
+    ("software", &["app", "software", "api", "code", "developer", "terminal", "install", "ai", "cloud", "email", "analytics", "newsletter", "dashboard", "browser", "plugin", "automation", "database", "hosting"], &["arpent", "city-sunshine", "infinite-wonder", "limit-70", "energizing"]),
     ("concert", &["concert", "band", "dj", "club", "gig", "album"], &["funkeriffic", "funky-energy-loop", "driving-concern", "limit-70"]),
     ("sport", &["bike", "bicycle", "cycling", "scooter", "sport", "gym", "fitness", "training", "race", "running", "football", "climbing"], &["driving-concern", "funky-energy-loop", "still-pickin", "limit-70"]),
     ("travel", &["hotel", "beach", "island", "travel", "holiday", "trip", "tour", "camping", "hiking", "hostel"], &["still-pickin", "la-citadelle", "wisdom-in-the-sun", "bass-meant-jazz"]),
@@ -202,7 +202,7 @@ const SUBJECTS: [(&str, &[&str], &[&str]); 18] = [
     ("community", &["charity", "volunteer", "community", "donate", "donation", "neighbour", "neighbor", "church", "foundation"], &["icicles-melting", "wisdom-in-the-sun", "la-citadelle", "energizing"]),
 ];
 
-const ANY: [&str; 6] = ["energizing", "city-sunshine", "wisdom-in-the-sun", "la-citadelle", "compy-jazz", "infinite-wonder"];
+const ANY: [&str; 5] = ["energizing", "city-sunshine", "wisdom-in-the-sun", "la-citadelle", "compy-jazz"];
 
 const AGAINST: [(&[&str], &[&str]); 4] = [
     (&["winter", "snow", "christmas", "advent", "autumn", "frost", "ski"], &["summer", "sun", "sunshine", "funshine"]),
@@ -234,12 +234,14 @@ fn says(words: &std::collections::BTreeSet<String>, w: &str) -> bool {
 
 fn chosen<'a>(shelf: &'a [Tune], told: &Told, secs: f64, page: &str) -> Option<(&'a Tune, String)> {
     let (lines, about, rest) = (split(&told.lines), split(&told.about), split(&told.rest));
-    let marks: Vec<(usize, bool, &str, &[&str])> = SUBJECTS.iter().map(|(name, words, fit)| {
+    let mut marks: Vec<(usize, bool, &str, &[&str])> = SUBJECTS.iter().map(|(name, words, fit)| {
         let own = words.iter().filter(|w| says(&lines, w) || says(&about, w)).count();
         let small = words.iter().filter(|w| says(&rest, w) && !says(&lines, w) && !says(&about, w)).count();
-        let small = if own == 0 && small < 2 { 0 } else { small.min(3) };
-        (own * 4 + small, own > 0, *name, *fit)
+        (if own > 0 { own * 4 + small.min(3) } else if small > 2 { small } else { 0 }, own > 0, *name, *fit)
     }).collect();
+    if marks.iter().any(|m| m.1) {
+        marks.iter_mut().filter(|m| !m.1).for_each(|m| m.0 = m.0.min(3));
+    }
     let most = marks.iter().map(|m| m.0).max().unwrap_or(0);
     let against: Vec<&str> = AGAINST.iter().filter(|a| a.0.iter().any(|w| lines.contains(*w))).flat_map(|a| a.1).copied().collect();
     let able: Vec<&Tune> = shelf.iter().filter(|t| t.proven() && t.lasts() >= secs + 2.0 && !t.feel.split(", ").chain(t.name.split('-')).any(|f| against.contains(&f))).collect();
@@ -247,18 +249,19 @@ fn chosen<'a>(shelf: &'a [Tune], told: &Told, secs: f64, page: &str) -> Option<(
     let top = near.iter().map(|m| m.0).max().unwrap_or(0);
     near.retain(|m| m.0 * 3 >= top * 2);
     let sure = marks.iter().any(|m| m.0 == most && m.1);
-    let doubt = match marks.iter().find(|m| m.0 == most && most > 0) {
-        _ if sure && !near.is_empty() => String::new(),
-        Some(m) if !near.is_empty() => format!("only small print of the page speaks of {}", m.2),
-        Some(m) => format!("no piece for {} is long enough and suits the season", m.2),
-        None => "its words name no subject this list knows".to_string(),
-    };
+    let known = !near.is_empty();
     if near.is_empty() {
         near = able.iter().filter(|t| ANY.contains(&t.name)).map(|t| (1, *t)).collect();
     }
     let own = page.split_once("://").map_or(page, |p| p.1).trim_start_matches("www.").trim_end_matches('/').to_lowercase();
     let seed = own.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
     let t = near.get(((seed ^ seed >> 32) % near.len().max(1) as u64) as usize)?.1;
+    let doubt = match marks.iter().filter(|m| m.0 > 0 && (!known || m.3.contains(&t.name))).max_by_key(|m| m.0) {
+        _ if sure && known => String::new(),
+        Some(m) if known => format!("only small print of the page speaks of {}", m.2),
+        Some(m) => format!("no piece for {} is long enough and suits the season", m.2),
+        None => "its words name no subject this list knows".to_string(),
+    };
     Some((t, if doubt.is_empty() { doubt } else { format!("weak match: {doubt}; try postyframes music \"calm piano\" or another feeling") }))
 }
 
@@ -372,11 +375,17 @@ mod tests {
             let sewing = Told { lines: "An ode to winter layering".into(), about: "Sewing patterns and fabrics".into(), rest: "island ".repeat(12) + "beach travel hotel" };
             let (t, weak) = chosen(&all, &sewing, 12.0, &page).unwrap();
             assert!(["la-citadelle", "bass-meant-jazz", "compy-jazz"].contains(&t.name) && weak.is_empty(), "{} {weak}", t.name);
-            let (_, weak) = chosen(&all, &Told { lines: "Busy? Let us handle it.".into(), rest: "a garden full of flowers".into(), ..Default::default() }, 12.0, &page).unwrap();
+            let (_, weak) = chosen(&all, &Told { lines: "Busy? Let us handle it.".into(), rest: "a garden full of flowers and birds".into(), ..Default::default() }, 12.0, &page).unwrap();
             assert!(weak.starts_with("weak match: only small print of the page speaks of nature; try postyframes music "), "{weak}");
             let lamp = Told { lines: "Lumo. Light that follows the day".into(), about: "A lamp for people who read.".into(), rest: "No app needed. Order yours".into() };
             let (t, weak) = chosen(&all, &lamp, 12.0, &page).unwrap();
             assert!(weak.starts_with("weak match: its words name no subject") && ANY.contains(&t.name), "{} {weak}", t.name);
+            let server = Told { lines: "Harbor. A powerful web server".into(), rest: "an api for the developer, install it in the cloud, a plugin for every database; sport, training and running".into(), ..Default::default() };
+            let (t, weak) = chosen(&all, &server, 12.0, &page).unwrap();
+            assert!(["arpent", "city-sunshine", "infinite-wonder", "limit-70", "energizing"].contains(&t.name) && weak.contains("speaks of software;"), "{} {weak}", t.name);
+            let fringe = Told { lines: "The Fringe".into(), about: "The official website of the festival, a platform for the arts".into(), ..Default::default() };
+            let (t, weak) = chosen(&all, &fringe, 12.0, &page).unwrap();
+            assert!(!["city-sunshine", "limit-70"].contains(&t.name) && weak.is_empty(), "{} {weak}", t.name);
             let (t, weak) = chosen(&all, &told("Snow. x"), 12.0, &page).unwrap();
             assert!(weak.starts_with("weak match: its words name no subject") && ANY.contains(&t.name) && t.name != "wisdom-in-the-sun" && t.name != "city-sunshine", "{} {weak}", t.name);
             let said = offer(&page, &told("x"), 12.0, Path::new("films/a.html"), true, "");
