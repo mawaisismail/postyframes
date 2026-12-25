@@ -600,7 +600,7 @@ fn a_clip_with_a_clear_background_stands_over_the_words() {
     let film = |clip: &str| format!(r##"<film width="640" height="360" fps="10"><style>film {{ background: #102040 }} h1 {{ position: absolute; left: 60px; top: 120px; font-size: 100px; color: #ffffff }} video {{ position: absolute; left: 0px; top: 0px; width: 640px; height: 360px }}</style><scene duration="1s"><h1>BEHIND</h1><video src="{clip}"/></scene></film>"##);
     std::fs::write(&f, film("person.webm")).unwrap();
     let o = d.join("a.png");
-    let (code, text) = run(&["still", f.to_str().unwrap(), "0.5", "-o", o.to_str().unwrap()]);
+    let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "-o", o.to_str().unwrap()]);
     assert_eq!(code, 0, "{text}");
     let p = image::open(&o).unwrap().to_rgb8();
     let near = |x: u32, y: u32, c: [u8; 3]| p.get_pixel(x, y).0.iter().zip(c).all(|(a, b)| a.abs_diff(b) < 12);
@@ -614,7 +614,7 @@ fn a_clip_with_a_clear_background_stands_over_the_words() {
     assert_eq!(code, 0, "{text}");
     zip::ZipArchive::new(std::fs::File::open(&packed).unwrap()).unwrap().extract(d.join("out")).unwrap();
     let again = d.join("b.png");
-    let (code, text) = run(&["still", d.join("out/postyframes-film.html").to_str().unwrap(), "0.5", "-o", again.to_str().unwrap()]);
+    let (code, text) = run(&["still", d.join("out/postyframes-film.html").to_str().unwrap(), "--at", "0.5", "-o", again.to_str().unwrap()]);
     assert_eq!(code, 0, "{text}");
     assert!(image::open(&again).unwrap().to_rgb8() == p, "the pack lost the clear background");
     let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0xc02020:s=640x360:r=10:d=1", "-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p"]).arg(d.join("full.webm")).status().unwrap();
