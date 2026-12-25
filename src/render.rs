@@ -618,7 +618,7 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
         let [frames, colours, encoder, end] = [0, 1, 2, 3].map(|k| spent[k].load(Ordering::Relaxed) as f64 / 1e6);
         let [ready, chip, read] = chip::spent();
         let [held, lists] = chip::stored().map(|b| b as f64 / 1048576.0);
-        format!("{frames:.2} s making frames (added over all threads; of it {ready:.2} handing over to the chip, {chip:.2} waiting for the chip, {read:.2} reading back), {colours:.2} s changing colours, {encoder:.2} s waiting for the encoder to take frames, {end:.2} s for it to finish; memory held on the chip {held:.0} MB, {lists:.0} of it for see-through things")
+        format!("{frames:.2} s making frames (added over all threads; of it {ready:.2} handing over to the chip, {chip:.2} waiting for the chip, {read:.2} reading back), {colours:.2} s changing colours, {encoder:.2} s waiting for the encoder to take frames, {end:.2} s for it to finish; memory held on the chip {held:.0} MB, {lists:.0} of it for see-through things; the chip was started {} times", chip::starts())
     };
     let spare: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(vec![]);
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());

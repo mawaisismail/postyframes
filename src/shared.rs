@@ -181,12 +181,13 @@ pub fn broken() -> bool {
     CHIP.get().is_some_and(|c| c.as_ref().is_err_and(|e| e.broken))
 }
 
-pub fn ready() -> bool {
-    chip().is_some()
+fn chip() -> Option<&'static Chip> {
+    CHIP.get()?.as_ref().ok()
 }
 
-fn chip() -> Option<&'static Chip> {
+pub fn ready() -> bool {
     CHIP.get_or_init(|| {
+        super::STARTS.fetch_add(1, Ordering::SeqCst);
         let (to, from) = std::sync::mpsc::channel();
         if let Ok(mut b) = BEGUN.lock() {
             *b = Some(Instant::now());
@@ -207,12 +208,15 @@ fn chip() -> Option<&'static Chip> {
                 eprintln!("Getting the graphics chip ready, only this once. This can take a minute on a busy machine");
             }
             if since() >= most.as_secs() {
-                return Err(No::from(format!("its driver was not ready after {} s", since())));
+                let why = format!("its driver was not ready after {} s", since());
+                if super::OURS.load(Ordering::SeqCst) && !in_trial() {
+                    write_note("slow", "", &why);
+                }
+                return Err(No::from(why));
             }
         }
     })
-    .as_ref()
-    .ok()
+    .is_ok()
 }
 
 pub fn told() -> Result<String, String> {
@@ -262,6 +266,14 @@ fn noted() -> Option<Note> {
     (old < lasts).then(|| Note { good: kind == "good", mark: mark.into(), why: why.into() })
 }
 
+fn write_note(kind: &str, mark: &str, why: &str) {
+    if let Some(p) = note() {
+        let part = p.with_extension(format!("{}.part", std::process::id()));
+        let _ = p.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(&part, format!("{kind}\n{mark}\n{why}\n")).and_then(|_| std::fs::rename(&part, &p));
+    }
+}
+
 fn attempt() -> Option<Note> {
     use std::process::{Command, Stdio};
     let begun = Instant::now();
@@ -288,11 +300,7 @@ fn attempt() -> Option<Note> {
         _ => ("good", String::new()),
     };
     let made = Note { good: kind == "good", mark: line("driver: "), why };
-    if let Some(p) = note() {
-        let part = p.with_extension(format!("{}.part", std::process::id()));
-        let _ = p.parent().map(std::fs::create_dir_all);
-        let _ = std::fs::write(&part, format!("{kind}\n{}\n{}\n", made.mark, made.why)).and_then(|_| std::fs::rename(&part, &p));
-    }
+    write_note(kind, &made.mark, &made.why);
     *BEGUN.lock().ok()? = Some(Instant::now());
     Some(made)
 }
@@ -434,6 +442,9 @@ impl Chip {
             std::process::abort();
         }
         let (adapter, others) = tried()?;
+        if !in_trial() && std::env::var("PF_DRAW").is_ok_and(|v| v == "chip-hangs-late") {
+            std::thread::sleep(patience(START) * 100);
+        }
         if in_trial() {
             println!("driver: {}", mark(&adapter.get_info()));
         }
