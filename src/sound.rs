@@ -1368,7 +1368,7 @@ const HELD_ON_DISK: f64 = 600.0;
 
 pub fn track(cues: &[Cue], loud: bool, seconds: f64, circle: bool, cache: &Path) -> Result<PathBuf, String> {
     let out = place(cues, loud, seconds, circle, cache);
-    crate::using::awake(cache);
+    crate::using::opened(cache, &out);
     if fs::File::options().append(true).open(&out).and_then(|f| f.set_modified(std::time::SystemTime::now())).is_ok() || out.exists() {
         return Ok(out);
     }

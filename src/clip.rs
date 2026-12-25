@@ -224,12 +224,12 @@ static RECENT: Mutex<Seen> = Mutex::new(VecDeque::new());
 
 pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
     let meta = fs::metadata(file).map_err(|_| format!("the video \"{}\" was not found", file.display()))?;
-    crate::using::awake(cache);
     let age = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis());
     let take = w.speed.place(w.length) + 0.1;
     let tag = hash(format!("3|{}|{}|{age}|{}|{take:.3}|{:?}|{}", file.display(), meta.len(), w.skip, w.most, w.fps).as_bytes());
     let dir = cache.join("clips").join(format!("{:016x}", hash(format!("{tag}|{}", crate::memo::seal()).as_bytes())));
     let about = dir.join("about.json");
+    crate::using::opened(cache, &dir);
     let made = match recipe(&dir) {
         Some(r) => r,
         None => {
@@ -246,7 +246,9 @@ pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
         all.retain(|r| r.0 != dir);
         all.push((dir.clone(), Arc::new(made.clone())));
     }
-    let _ = fs::File::open(&dir).and_then(|f| f.set_modified(std::time::SystemTime::now()));
+    let now = std::time::SystemTime::now();
+    let _ = fs::File::open(&dir).and_then(|f| f.set_modified(now));
+    let _ = fs::File::options().append(true).open(&about).and_then(|f| f.set_modified(now));
     Ok(Clip { dir, tag, frames: made.frames, size: made.size, fps: w.fps as f64, start: w.start, speed: w.speed.clone(), repeat: w.repeat, spots: None, shot: Some(Arc::new(Shot { file: file.to_path_buf(), long: made.seen.long, turned: made.seen.turned, uneven: made.seen.uneven, light: made.seen.light.clone(), loud: made.seen.loud, skip: w.skip, ..Shot::default() })), cuts: vec![] })
 }
 

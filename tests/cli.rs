@@ -5992,6 +5992,54 @@ fn tidy_shows_first_and_deletes_only_when_told() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+#[cfg(unix)]
+#[test]
+fn tidy_follows_no_linked_folder_however_it_is_written() {
+    let d = temp("tidy-link");
+    let far = d.join("far");
+    let second = far.join("0123456789abcdef.mp4");
+    std::fs::create_dir_all(&far).unwrap();
+    std::fs::write(&second, vec![0u8; 5000]).unwrap();
+    std::os::unix::fs::symlink(&far, d.join(".postyframes")).unwrap();
+    let home = d.join(".postyframes").display().to_string();
+    for asked in [d.display().to_string(), home.clone(), format!("{home}/"), format!("{home}/."), format!("{home}//")] {
+        let (code, text) = run(&["tidy", &asked, "--yes"]);
+        assert!(code != 0 && text.contains("is a link to another place"), "{asked}: {text}");
+        assert!(second.exists(), "{asked}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_busy_render_leaves_the_clip_of_an_open_preview_alone() {
+    let d = temp("tidy-opened");
+    assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=10:d=2", "-pix_fmt", "yuv420p"]).arg(d.join("v.mp4")).status().unwrap().success());
+    let (f, other) = (d.join("f.html"), d.join("other.html"));
+    std::fs::write(&f, "<film width=\"320\" height=\"240\" fps=\"10\"><scene duration=\"2s\"><video src=\"v.mp4\" style=\"position: absolute; inset: 0px\"></video></scene></film>").unwrap();
+    std::fs::write(&other, timed_film(1)).unwrap();
+    let clips = || std::fs::read_dir(d.join(".postyframes/clips")).into_iter().flatten().flatten().map(|c| c.path()).collect::<Vec<_>>();
+    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(300);
+    let age = |c: &std::path::Path| {
+        std::fs::File::options().append(true).open(c.join("about.json")).unwrap().set_modified(past).unwrap();
+        #[cfg(unix)]
+        std::fs::File::open(c).unwrap().set_modified(past).unwrap();
+    };
+    let page = Page::open(&f);
+    page.json("/info");
+    assert_eq!(page.ask("GET", "/frame?t=1", &[], "").0, 200);
+    let mine = clips();
+    assert_eq!(mine.len(), 1);
+    age(&mine[0]);
+    let (code, text) = with(&["render", other.to_str().unwrap(), "-o", d.join("o.mp4").to_str().unwrap(), "--draft"], &[("PF_DISK", "0")]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(clips(), mine);
+    run(&["check", f.to_str().unwrap()]);
+    let renewed = std::fs::metadata(mine[0].join("about.json")).unwrap().modified().unwrap();
+    assert!(renewed > past + std::time::Duration::from_secs(100), "a clip that is used again counts as new, also by the file in it");
+    drop(page);
+    let _ = std::fs::remove_dir_all(d);
+}
+
 #[test]
 fn tidy_disturbs_no_preview_and_no_look_that_is_open() {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

@@ -492,7 +492,7 @@ pub fn using(film: &Film, plan: &[(Vec<(u64, usize)>, PathBuf)], cache: &Path) -
 }
 
 pub fn disk() -> u64 {
-    std::env::var("PF_DISK").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(1000) * MB as u64
+    std::env::var("PF_DISK").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(1000).saturating_mul(MB as u64)
 }
 
 pub fn there(p: &Path) -> bool {

@@ -5,11 +5,13 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 pub const CALM: Duration = Duration::from_secs(600);
 const BUSY: Duration = Duration::from_secs(120);
+const FRESH: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(250) };
+const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(86_400);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -73,18 +75,32 @@ fn piece(n: &str) -> bool {
     n.split_once('.').is_some_and(|(a, b)| hex(a) && ["mp4", "264", "webm", "mov"].contains(&b))
 }
 
+fn between<'a>(n: &'a str, before: &str, after: &str) -> Option<&'a str> {
+    n.strip_prefix(before)?.strip_suffix(after)
+}
+
+fn number(n: &str) -> bool {
+    !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())
+}
+
 fn half(n: &str) -> bool {
-    n.split_once('.').is_some_and(|(a, b)| hex(a) && b.contains(".part.")) || n.starts_with("list-") && n.ends_with(".txt") || n.starts_with("gif-") && n.ends_with(".mp4") || n.starts_with("sound-") && (n.ends_with(".raw") || n.ends_with(".part.m4a"))
+    let sound = |after: &str| between(n, "sound-", after).and_then(|m| m.split_once('.')).is_some_and(|(a, b)| hex(a) && number(b));
+    n.split_once('.').is_some_and(|(a, b)| hex(a) && b.contains(".part.")) || between(n, "list-", ".txt").is_some_and(number) || between(n, "gif-", ".mp4").is_some_and(number) || sound(".raw") || sound(".part.m4a")
+}
+
+fn notes(n: &str) -> bool {
+    let key = |m: &str| m.split_once('-').and_then(|(a, b)| Some((a, b.rsplit_once('-')?))).is_some_and(|(a, (skip, b))| hex(a) && hex(b) && skip.parse::<f64>().is_ok());
+    between(n, "heard-", ".bin").is_some_and(hex) || between(n, "key-", ".txt").is_some_and(key)
 }
 
 fn kind(n: &str, store: bool) -> Kind {
     match n {
         _ if half(n) => Half,
         _ if piece(n) => Seconds,
-        _ if n.starts_with("sound-") && n.ends_with(".m4a") => Sound,
+        _ if between(n, "sound-", ".m4a").is_some_and(hex) => Sound,
         _ if n.ends_with("-sheet.png") => Overviews,
-        _ if n.starts_with("heard-") && n.ends_with(".bin") || n.starts_with("key-") && n.ends_with(".txt") => Notes,
-        "physics" | "numbers.bin" => Numbers,
+        _ if notes(n) => Notes,
+        "physics" | "physics.gone" | "numbers.bin" => Numbers,
         "voice" if store => Voices,
         "music" if store => Music,
         "objects" if store => Objects,
@@ -110,11 +126,12 @@ fn link(p: &Path) -> bool {
 }
 
 fn touched(p: &Path) -> SystemTime {
-    fs::metadata(p).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH)
+    let when = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+    when(p).max(when(&p.join("about.json")))
 }
 
 fn age(p: &Path) -> Duration {
-    fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok()).unwrap_or_default()
+    SystemTime::now().duration_since(touched(p)).unwrap_or_default()
 }
 
 fn weight(p: &Path) -> (u64, usize) {
@@ -163,7 +180,35 @@ fn delete(p: &Path) -> bool {
         return fs::remove_file(p).is_ok();
     }
     let gone = if name(p).ends_with(".gone") { p.to_path_buf() } else { p.with_extension("gone") };
+    if link(&gone) || gone != p && gone.exists() && fs::remove_dir_all(&gone).is_err() {
+        return false;
+    }
     (gone == p || fs::rename(p, &gone).is_ok()) && fs::remove_dir_all(&gone).is_ok()
+}
+
+struct Watch<'a> {
+    cache: &'a Path,
+    held: Held,
+    read: Instant,
+}
+
+impl Watch<'_> {
+    fn new(cache: &Path) -> Watch<'_> {
+        Watch { cache, held: using::held(cache), read: Instant::now() }
+    }
+
+    fn now(&mut self) -> &Held {
+        if self.read.elapsed() > FRESH {
+            self.held = using::held(self.cache);
+            self.read = Instant::now();
+        }
+        &self.held
+    }
+}
+
+fn kept(i: &Item, held: &Held) -> bool {
+    let n = name(&i.path);
+    held.has(&n) || held.opened(&n) && i.age < HOUR
 }
 
 fn books(cache: &Path) -> Vec<(PathBuf, HashSet<String>)> {
@@ -210,13 +255,13 @@ fn within(cache: &Path, used: &HashSet<PathBuf>, most: u64, calm: Duration, seal
         return;
     }
     shorten(cache, seal);
-    let (held, outdated) = (using::held(cache), outdated(cache, seal));
+    let (mut watch, outdated) = (Watch::new(cache), outdated(cache, seal));
     let mut old = vec![];
     for i in items(cache, false) {
-        let n = name(&i.path);
+        let (n, held) = (name(&i.path), watch.now());
         if i.kind == Half && i.age > calm && !held.unsure && !held.makes(&n) || i.kind == Clips && n.ends_with(".gone") && !held.unsure {
             delete(&i.path);
-        } else if i.kind.limited() && !used.contains(&i.path) && !held.has(&n) {
+        } else if i.kind.limited() && !used.contains(&i.path) && !kept(&i, held) {
             let span = [3600, 86_400, 7 * 86_400].iter().filter(|s| i.age.as_secs() >= **s).count();
             old.push(((outdated.contains(&n) && i.age > DAY, span, i.kind == Clips, i.age), i));
         }
@@ -225,14 +270,17 @@ fn within(cache: &Path, used: &HashSet<PathBuf>, most: u64, calm: Duration, seal
     let mut sum = 0;
     for (_, i) in old {
         sum += i.size;
-        if !(sum > most && i.age > calm || sum > most + most / 2 && i.age > BUSY.min(calm)) {
+        if !(sum > most && i.age > calm || sum > most.saturating_add(most / 2) && i.age > BUSY.min(calm)) {
             continue;
         }
+        let held = watch.now();
         if held.unsure {
             eprintln!("Nothing old was deleted in {}: it can't be seen here whether another render still uses it (a network drive?). The folder may grow. Delete it when nothing renders", cache.display());
             return;
         }
-        delete(&i.path);
+        if !kept(&i, held) {
+            delete(&i.path);
+        }
     }
 }
 
@@ -290,7 +338,8 @@ fn folder(asked: &str) -> Result<PathBuf, String> {
         return Err(format!("can't find {asked}. Give a folder with films, or a film"));
     }
     let dir = if p.is_dir() { p } else { p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")) };
-    let home = if dir.file_name().is_some_and(|n| n == ".postyframes") { dir.to_path_buf() } else { dir.join(".postyframes") };
+    let dir: PathBuf = dir.components().collect();
+    let home = if dir.file_name().is_some_and(|n| n == ".postyframes") { dir } else { dir.join(".postyframes") };
     if link(&home) {
         return Err(format!("{} is a link to another place, and tidy never follows one. Give the real folder", home.display()));
     }
@@ -324,7 +373,8 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         unsure |= doubt;
         could += go.iter().map(|i| i.size).sum::<u64>();
         if yes {
-            freed += go.iter().filter(|i| touched(&i.path) <= begun && delete(&i.path)).map(|i| i.size).sum::<u64>();
+            let mut watch = Watch::new(&home);
+            freed += go.iter().filter(|i| free(i, watch.now()) && touched(&i.path) <= begun && delete(&i.path)).map(|i| i.size).sum::<u64>();
         }
         all.push(place);
     }
@@ -456,11 +506,65 @@ mod tests {
     #[test]
     fn small_things_count_and_what_is_dear_stays() {
         let s = Shelf::new("small");
-        let go = ["film-sheet.png", "heard-0123456789abcdef.bin", "key-01-0-02.txt", "sound-0123456789abcdef.m4a", "0123456789abcdef.7-1.part.mp4"];
-        let stay = ["notes.txt", "film.mp4", "asked.json", "numbers.bin", "voice.wav"];
+        let go = ["film-sheet.png", "heard-0123456789abcdef.bin", "key-0123456789abcdef-0.5-0123456789abcdef.txt", "list-7.txt", "gif-7.mp4", "sound-0123456789abcdef.7.raw", "sound-0123456789abcdef.7.part.m4a", "sound-0123456789abcdef.m4a", "0123456789abcdef.7-1.part.mp4"];
+        let stay = ["notes.txt", "film.mp4", "asked.json", "numbers.bin", "voice.wav", "gif-demo.mp4", "list-shots.txt", "sound-intro.m4a", "sound-intro.part.m4a", "sound-take.raw", "heard-it.bin", "key-notes.txt", "key-a-b-c.txt"];
         go.iter().chain(&stay).for_each(|n| s.put(n, 100, 9000));
         s.limit(0);
         assert!(go.iter().all(|n| !s.has(n)) && stay.iter().all(|n| s.has(n)));
+    }
+
+    #[test]
+    fn what_a_program_opened_stays_for_an_hour_in_a_busy_folder() {
+        let s = Shelf::new("opened");
+        let sound = "sound-0123456789abcdef.m4a";
+        s.put(sound, 1000, 300);
+        s.put(A, 1000, 300);
+        using::opened(&s.0, &s.0.join(sound));
+        s.limit(0);
+        assert!(s.has(sound) && !s.has(A));
+        s.put(sound, 1000, 4000);
+        s.limit(0);
+        assert!(!s.has(sound), "a program that stays open for days does not switch the limit off");
+    }
+
+    #[test]
+    fn a_render_that_begins_while_old_files_go_is_seen() {
+        let s = Shelf::new("begins");
+        let mut watch = Watch::new(&s.0);
+        assert!(!watch.now().has(A));
+        let _mark = using::mark(&s.0, [A.to_string()]);
+        assert!(watch.now().has(A));
+    }
+
+    #[test]
+    fn a_folder_whose_deletion_was_broken_off_can_go_later() {
+        let s = Shelf::new("broken");
+        for n in ["physics", "physics.gone"] {
+            fs::create_dir_all(s.0.join(n)).unwrap();
+            fs::write(s.0.join(n).join("a.bin"), "a").unwrap();
+        }
+        assert!(delete(&s.0.join("physics")) && !s.has("physics") && !s.has("physics.gone"));
+        assert!(kind("physics.gone", false) == Numbers);
+    }
+
+    #[test]
+    fn the_time_of_a_clip_is_also_read_from_the_file_in_it() {
+        let s = Shelf::new("time");
+        let p = s.0.join("clips/dddddddddddddddd");
+        fs::create_dir_all(&p).unwrap();
+        let about = p.join("about.json");
+        fs::write(&about, "{}").unwrap();
+        let later = SystemTime::now() + DAY;
+        fs::File::options().append(true).open(&about).unwrap().set_modified(later).unwrap();
+        assert!(touched(&p) > SystemTime::now() + DAY / 2);
+    }
+
+    #[test]
+    fn a_limit_without_end_deletes_nothing() {
+        let s = Shelf::new("endless");
+        s.put(A, 1000, 9000);
+        s.limit(0xaaaa_aaaa_aaaa_aaab);
+        assert!(s.has(A));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::{
     collections::HashSet,
     fs::{self, File, TryLockError},
-    io::ErrorKind,
+    io::{ErrorKind, Write},
     path::{Path, PathBuf},
     sync::Mutex,
     time::{Duration, Instant, SystemTime},
@@ -85,8 +85,9 @@ impl Drop for Using {
 }
 
 const ALL: &str = "*";
+const OPENED: char = '~';
 
-static AWAKE: Mutex<Vec<(PathBuf, Using)>> = Mutex::new(Vec::new());
+static AWAKE: Mutex<Vec<(PathBuf, Using, HashSet<String>)>> = Mutex::new(Vec::new());
 
 pub fn awake(cache: &Path) {
     if cfg!(target_arch = "wasm32") {
@@ -94,7 +95,19 @@ pub fn awake(cache: &Path) {
     }
     let mut all = AWAKE.lock().unwrap_or_else(|e| e.into_inner());
     if !all.iter().any(|a| a.0 == cache) {
-        all.push((cache.to_path_buf(), mark(cache, [ALL.to_string()])));
+        all.push((cache.to_path_buf(), mark(cache, [ALL.to_string()]), HashSet::new()));
+    }
+}
+
+pub fn opened(cache: &Path, what: &Path) {
+    awake(cache);
+    let Some(name) = what.file_name().map(|n| n.to_string_lossy().to_string()) else { return };
+    let mut all = AWAKE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, mark, names)) = all.iter_mut().find(|a| a.0 == cache)
+        && mark.held.is_some()
+        && names.insert(name.clone())
+    {
+        let _ = File::options().append(true).open(&mark.list).and_then(|mut f| f.write_all(format!("{OPENED}{name}\n").as_bytes()));
     }
 }
 
@@ -131,6 +144,10 @@ pub struct Held {
 impl Held {
     pub fn has(&self, name: &str) -> bool {
         self.names.contains(name)
+    }
+
+    pub fn opened(&self, name: &str) -> bool {
+        self.names.contains(&format!("{OPENED}{name}"))
     }
 
     pub fn works(&self, touched: SystemTime) -> bool {
