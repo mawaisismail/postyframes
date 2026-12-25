@@ -12796,3 +12796,29 @@ fn a_film_from_the_encoder_of_this_computers_chip_is_the_same_film() {
     assert!(off < 6.5, "mean squared difference {off}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn a_soft_gradient_keeps_its_fine_grain_with_the_encoder_of_an_apple_chip() {
+    let d = temp("chip-encoder-gradient");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="640" height="640" fps="30"><scene duration="1s" style="padding: 0; background: radial-gradient(circle at 70% 40%, #2a3440, #101418)"><p style="position: absolute; left: 40px; top: 560px; color: #fff; font-size: 40px; animation: rise 0.6s">Soft light</p></scene></film>"##).unwrap();
+    let flat = |choice: &str| {
+        let o = d.join(format!("{choice}.mp4"));
+        let (code, text) = run(&["render", f.to_str().unwrap(), "-o", o.to_str().unwrap(), "--encoder", choice]);
+        assert_eq!(code, 0, "{text}");
+        let y = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&o).args(["-vf", "select=eq(n\\,15)", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"]).output().unwrap().stdout;
+        assert_eq!(y.len(), 640 * 640 * 3 / 2);
+        let blocks = (0..40).flat_map(|r| (0..40).map(move |c| (r, c)));
+        let same = blocks.filter(|(r, c)| (0..256).all(|i| y[(r * 16 + i / 16) * 640 + c * 16 + i % 16] == y[r * 16 * 640 + c * 16])).count();
+        (same as f64 / 1600.0, text)
+    };
+    let (processor, _) = flat("processor");
+    assert!(processor < 0.15, "{processor} of the blocks are one single tone");
+    let (chip, text) = flat("chip");
+    if text.contains("(h264_videotoolbox)") {
+        assert!(chip < 0.15, "{chip} of the blocks are one single tone");
+    } else {
+        eprintln!("not measured: no VideoToolbox encoder works here");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}

@@ -48,7 +48,7 @@ fn known(draft: bool) -> Vec<Way> {
     let pick = |fine: &'static str, fast: &'static str| if draft { fast } else { fine };
     let mut all = vec![];
     if cfg!(target_os = "macos") {
-        all.push(way("h264_videotoolbox", &[], "", &["-q:v", pick("75", "65"), "-profile:v", "high", "-bf", "2"]));
+        all.push(way("h264_videotoolbox", &[], "", &["-q:v", pick("90", "65"), "-profile:v", "high", "-bf", "2"]));
         return all;
     }
     let level = pick("18", "22");
