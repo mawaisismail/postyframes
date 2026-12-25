@@ -27,6 +27,8 @@ The cheaper settings made whole films slower, likely because a one-thread encode
 
 ## Hardware encoding (web reading, not run)
 
+Our own numbers for one Apple chip are in [encode-on-the-chip.md](encode-on-the-chip.md).
+
 - On drawn flat content, one report found Apple's encoder needs about 5 times the bit rate of x264 for the same VMAF ([HyperFrames PR 9338](https://github.com/heygen-com/hyperframes/pull/9338)); another found x264 veryfast needs 2 to 5 times fewer bytes on camera clips ([Immich](https://github.com/epheterson/immich-apple-silicon/issues/162)).
 - We found no vendor promise that hardware encoders give the same bytes twice.
 - Session limits exist on consumer NVIDIA cards ([matrix](https://developer.nvidia.com/video-encode-and-decode-gpu-support-matrix-new)).
