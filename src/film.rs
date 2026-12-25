@@ -6,6 +6,7 @@ use crate::{
     voice,
     css::{self, Decl, Sheet},
     clip::{self, Clip, Wish},
+    ramp::Ramp,
     vector::{self, Attrs, Drawing, Group, Ink, Pen, Piece},
     style::{self, ANIMATED, Align, Anim, Color, Cut, Ease, Style, Tf, Units, apply, base_layout, seconds, transform},
 };
@@ -1229,7 +1230,7 @@ impl Loader<'_> {
             }
             return;
         }
-        self.cues.push(Cue { source: Source::Effect(name.into()), start, end: start + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], under: None, from: self.wrote.clone() });
+        self.cues.push(Cue { source: Source::Effect(name.into()), start, end: start + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], pace: None, under: None, from: self.wrote.clone() });
     }
 
     fn idle(&mut self, place: &str, text: String) {
@@ -1326,7 +1327,7 @@ impl Loader<'_> {
                 None
             }
         }.filter(|_| volume > 0.0);
-        self.cues.push(Cue { source: Source::File(path, tag), start: start + at, end, skip, volume, fade, speech: false, repeat, round: None, cuts: vec![], under, from: self.wrote.clone() });
+        self.cues.push(Cue { source: Source::File(path, tag), start: start + at, end, skip, volume, fade, speech: false, repeat, round: None, cuts: vec![], pace: None, under, from: self.wrote.clone() });
     }
 
     fn moves(&mut self, s: &Style, place: &str) -> Vec<Move> {
@@ -1908,7 +1909,7 @@ impl Loader<'_> {
                 let listens = world.listens();
                 self.told(self.count, place, told);
                 crate::clear::wait(tag, crate::world::lend(world, tag, &html, self.dir, self.scene.1, texts), listens);
-                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: 1.0, repeat: false, spots: None, shot: None, cuts: vec![] })
+                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: Ramp::plain(1.0), repeat: false, spots: None, shot: None, cuts: vec![] })
             }
             Err(m) => {
                 self.fail("world", place, m);
@@ -2039,7 +2040,7 @@ impl Loader<'_> {
         };
         let mut all: Vec<Clip> = vec![];
         for p in &x.plan.pieces {
-            let wish = Wish { skip: p.from, start: 0.0, length: p.long, speed: 1.0, repeat: false, most: (self.w as u32, self.h as u32), fps: self.fps };
+            let wish = Wish { skip: p.from, start: 0.0, length: p.long, speed: Ramp::plain(1.0), repeat: false, most: (self.w as u32, self.h as u32), fps: self.fps };
             match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
                 Ok(c) => all.push(c),
                 Err(m) => {
@@ -2076,7 +2077,7 @@ impl Loader<'_> {
         }
         if volume > 0.0 {
             let from = self.scene.0 + x.start;
-            self.cues.push(Cue { source: Source::File(file, tag), start: from, end: self.scene.0 + end, skip: 0.0, volume, fade: (0.0, 0.0), speech: true, repeat: false, round: None, cuts: x.plan.pieces.iter().map(|p| [p.at, p.from, p.long]).collect(), under: None, from: sound::Written { before: format!("On {} write: ", named(e)), text: String::new(), gain: volume } });
+            self.cues.push(Cue { source: Source::File(file, tag), start: from, end: self.scene.0 + end, skip: 0.0, volume, fade: (0.0, 0.0), speech: true, repeat: false, round: None, cuts: x.plan.pieces.iter().map(|p| [p.at, p.from, p.long]).collect(), pace: None, under: None, from: sound::Written { before: format!("On {} write: ", named(e)), text: String::new(), gain: volume } });
         }
         for (t, text) in &x.plan.notes {
             let at = x.plan.pieces.iter().find(|p| (p.from - t).abs() < 0.1 || (p.from + p.long - t).abs() < 0.1).map_or(0.0, |p| if (p.from - t).abs() < 0.1 { p.at } else { p.at + p.long }) + self.scene.0 + x.start;
@@ -2113,12 +2114,11 @@ impl Loader<'_> {
         let talks = e.ancestors().filter_map(ElementRef::wrap).find(|a| a.value().name() == "scene").is_some_and(|s| s.descendants().filter_map(ElementRef::wrap).any(|c| c.value().name() == "captions" && c.value().attr("src") == Some(src)));
         let gone = e.value().attr("until").and_then(|_| style.anims.iter().filter(|a| ["leave", "pf-out"].contains(&a.name.as_str())).map(|a| if a.name == "leave" { a.delay + a.dur } else { a.delay }).reduce(f64::min)).map_or(self.scene.1, |t| t.min(self.scene.1));
         let length = (gone - start).max(0.1);
-        let speed = e.value().attr("speed").map_or(Some(1.0), |v| v.parse().ok()).filter(|v: &f64| (0.1..=8.0).contains(v));
-        if speed.is_none() {
-            self.fail("attribute", place, "speed must be a number from 0.1 to 8");
-        }
+        let speed = e.value().attr("speed").map_or(Ok(Ramp::plain(1.0)), Ramp::read).unwrap_or_else(|m| {
+            self.fail("attribute", place, m);
+            Ramp::plain(1.0)
+        });
         let repeat = moving || e.value().attr("loop").is_some();
-        let wish = Wish { skip, start, length, speed: speed.unwrap_or(1.0), repeat, most: (self.w as u32, self.h as u32), fps: self.fps };
         let file = match inside(self.dir, src) {
             Ok(p) => {
                 took(src.to_string());
@@ -2129,6 +2129,12 @@ impl Loader<'_> {
                 return None;
             }
         };
+        if let Some((t, v)) = speed.marks().find(|m| m.0 > length + 1e-6).filter(|_| speed.changes()) {
+            self.idle(place, format!("the speed {v} at {t} s does nothing: the video is shown for only {length:.2} s, and the seconds count from its start"));
+        }
+        let rate = speed.changes().then(|| clip::rate(&file)).flatten();
+        let fine = rate.map_or(1, |r| ((r.min(self.fps as f64 / speed.slowest().max(0.1)) / self.fps as f64 - 0.01).ceil() as u32).clamp(1, 8));
+        let wish = Wish { skip, start, length, speed, repeat, most: (self.w as u32, self.h as u32), fps: self.fps * fine };
         match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
             Ok(mut c) => {
                 let late = at > 0.05 && !repeat && e.value().attr("start").is_none() && self.scene.1 > at;
@@ -2138,7 +2144,7 @@ impl Loader<'_> {
                     self.fail("video", place, format!("the video ends after {end:.1} s but is shown until {gone:.1} s, because it runs from the start of the scene and not from its at. Add start=\"{begin}s\": then it begins at {skip:.2} s of the file when it appears"));
                 } else if let Some(end) = c.runs_out(gone) {
                     let (what, less) = if gone < self.scene.1 { ("it is shown until", format!("until=\"{end:.1}s\"")) } else { ("the scene lasts", "make the scene shorter".to_string()) };
-                    self.fail("video", place, format!("the video ends after {end:.1} s but {what} {gone:.1} s. Add loop, or {less}"));
+                    self.fail("video", place, format!("the video ends after {end:.0$} s but {what} {gone:.1} s. Add loop, or {less}", if wish.speed.changes() { 2 } else { 1 }));
                 }
                 let volume = match e.value().attr("volume").map(str::parse::<f64>) {
                     None => None,
@@ -2149,18 +2155,16 @@ impl Loader<'_> {
                     }
                 };
                 let loud = volume.filter(|v| *v > 0.0);
-                if loud.is_some() && wish.speed != 1.0 {
-                    self.fail("video", place, "a video with a changed speed can't keep its sound. Take out speed, or say volume=\"0\"");
-                } else if let Some(v) = loud {
+                if let Some(v) = loud {
                     let has = |n: &str| style.anims.iter().any(|a| a.name == n);
                     let round = repeat.then(|| c.frames as f64 / c.fps);
-                    self.cues.push(Cue { source: Source::File(file, c.tag), start: self.scene.0 + start, end: self.scene.0 + gone, skip, volume: v, fade: (if has("pf-in") { 0.008 } else { 0.05 }, if has("pf-out") { 0.008 } else { 0.2 }), speech: talks, repeat, round, cuts: vec![], under: None, from: sound::Written { before: format!("On {} write: ", named(e)), text: String::new(), gain: v } });
+                    self.cues.push(Cue { source: Source::File(file, c.tag), start: self.scene.0 + start, end: self.scene.0 + gone, skip, volume: v, fade: (if has("pf-in") { 0.008 } else { 0.05 }, if has("pf-out") { 0.008 } else { 0.2 }), speech: talks, repeat, round, cuts: vec![], pace: (!wish.speed.even()).then(|| wish.speed.clone()), under: None, from: sound::Written { before: format!("On {} write: ", named(e)), text: String::new(), gain: v } });
                 }
                 if let Some(s) = c.shot.as_mut().and_then(Arc::get_mut) {
-                    (s.name, s.shown, s.volume) = (src.to_string(), (at.max(0.0), gone), volume);
+                    (s.name, s.shown, s.volume, s.rate) = (src.to_string(), (at.max(0.0), gone), volume, rate);
                 }
                 if late && !cured {
-                    let text = format!("{place} appears at {at:.2} s, but \"{src}\" already runs from the start of the scene: the first picture seen is {:.2} s into the file, not {skip:.2} s. To begin at {skip:.2} s add start=\"{}s\". If it is meant, start=\"0s\" says so", skip + at * wish.speed, begin);
+                    let text = format!("{place} appears at {at:.2} s, but \"{src}\" already runs from the start of the scene: the first picture seen is {:.2} s into the file, not {skip:.2} s. To begin at {skip:.2} s add start=\"{}s\". If it is meant, start=\"0s\" says so", skip + wish.speed.place(at), begin);
                     self.problems.push(Problem { error: false, code: "late-start", text, place: place.to_string(), time: Some((self.scene.0 + at, self.scene.0 + at)) });
                 }
                 Some(c)
@@ -2966,6 +2970,24 @@ impl Loader<'_> {
         d
     }
 
+    fn pace(&mut self, e: ElementRef, place: &str, start: f64, skip: f64) -> Option<Ramp> {
+        let scene = e.ancestors().filter_map(ElementRef::wrap).find(|a| a.value().name() == "scene")?;
+        let src = e.value().attr("src");
+        let time = |v: ElementRef, k: &str| attr_seconds(v, k).ok().flatten().unwrap_or(0.0);
+        let all: Vec<(ElementRef, Ramp)> = scene.descendants().filter_map(ElementRef::wrap).filter(|v| v.value().name() == "video" && (src.is_none() || v.value().attr("src") == src)).filter_map(|v| {
+            let r = Ramp::read(v.value().attr("speed")?).ok()?;
+            let heard = v.value().attr("volume").and_then(|v| v.parse::<f64>().ok()).is_some_and(|v| v > 0.0);
+            (r.changes() || heard && !r.even()).then_some((v, r))
+        }).collect();
+        let own = all.iter().find(|(v, _)| (time(*v, "start") - start).abs() < 1e-3 && (time(*v, "skip") - skip).abs() < 1e-3);
+        if let (None, Some((v, _)), Some(_)) = (own, all.first(), src) {
+            let same = ["start", "skip"].iter().filter_map(|k| v.value().attr(k).map(|x| format!("{k}=\"{x}\""))).collect::<Vec<_>>().join(" ");
+            let text = format!("{place}: the speed of {} changes, but these words do not follow it, because start and skip are not the same. Write on <captions>: {}", bare(*v), if same.is_empty() { "no start and no skip".into() } else { same });
+            self.problems.push(Problem { error: false, code: "caption-speed", text, place: place.to_string(), time: Some((self.scene.0, self.scene.0 + self.scene.1)) });
+        }
+        own.map(|(_, r)| r.clone())
+    }
+
     fn captions(&mut self, e: ElementRef, place: &str) -> Option<String> {
         let look = e.value().attr("look").unwrap_or("box");
         if !["box", "plain", "karaoke", "word"].contains(&look) {
@@ -2983,6 +3005,7 @@ impl Loader<'_> {
         let (born, gone) = (when(self, "at", 0.0), when(self, "until", self.scene.1).min(self.scene.1));
         let skip = attr_seconds(e, "skip").ok().flatten().unwrap_or(0.0);
         let cut = e.value().attr("src").filter(|_| e.value().attr("words").is_none() && skip == 0.0).and_then(|s| self.trims.iter().find(|x| x.src == s)).map(|x| Speech { words: x.plan.words.iter().map(|w| (w.0.clone(), w.1 + x.start - start, w.2 + x.start - start)).collect(), ..Speech::default() });
+        let cut_words = cut.is_some();
         let told = match (e.value().attr("words"), e.value().attr("src")) {
             _ if cut.is_some() => cut.map(Ok),
             (Some(w), _) => Some(sound::words(self.dir, w)),
@@ -2990,7 +3013,17 @@ impl Loader<'_> {
             _ => None,
         };
         let words: Vec<(String, f64, f64)> = match told {
-            Some(Ok(s)) => s.words.into_iter().filter(|w| w.1 >= skip).map(|w| (w.0, w.1 - skip + start, w.2 - skip + start)).collect(),
+            Some(Ok(s)) => {
+                let pace = if cut_words { None } else { self.pace(e, place, start, skip) };
+                let kept = s.words.into_iter().filter(|w| w.1 >= skip);
+                match pace {
+                    Some(r) => kept.filter_map(|w| {
+                        let from = r.when(w.1 - skip)?;
+                        Some((w.0, from + start, r.when(w.2 - skip).unwrap_or(from + 0.5) + start))
+                    }).collect(),
+                    None => kept.map(|w| (w.0, w.1 - skip + start, w.2 - skip + start)).collect(),
+                }
+            }
             Some(Err(m)) => {
                 self.fail("captions", place, m);
                 return None;
@@ -4776,8 +4809,11 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
                 }
             } else if let Some(long) = v.value().attr("src").filter(|_| v.value().attr("loop").is_none()).and_then(|s| inside(l.dir, s).ok()).filter(|_| e.value().attr("duration") == Some("video")).and_then(|p| sound::seconds(&p)) {
                 let time = |k: &str| attr_seconds(v, k).ok().flatten().unwrap_or(0.0);
-                let speed = v.value().attr("speed").and_then(|s| s.parse::<f64>().ok()).filter(|s| *s > 0.0).unwrap_or(1.0);
-                shown = shown.max(time("start") + (((long - time("skip")) / speed) * l.fps as f64).floor() / l.fps as f64);
+                let speed = v.value().attr("speed").and_then(|s| Ramp::read(s).ok()).unwrap_or(Ramp::plain(1.0));
+                match speed.when(long - time("skip")) {
+                    Some(t) => shown = shown.max(time("start") + (t * l.fps as f64).floor() / l.fps as f64),
+                    None => l.fail("attribute", &bare(v), "the clip stands still before its end, so duration=\"video\" has no end. Write the seconds of the scene, like duration=\"4s\""),
+                }
             }
         }
         l.said.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -4892,7 +4928,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             let start = l.scene.0 + from;
             spoken.extend(s.words.iter().map(|w| (w.0.clone(), w.1 + start, w.2 + start)));
             let tag = std::fs::read(&s.wav).map_or(0, |b| hash(&b));
-            l.cues.push(Cue { source: Source::File(s.wav.clone(), tag), start, end: start + s.length, skip: 0.0, volume: 1.0, fade: (0.0, 0.0), speech: true, repeat: false, round: None, cuts: vec![], under: None, from: Default::default() });
+            l.cues.push(Cue { source: Source::File(s.wav.clone(), tag), start, end: start + s.length, skip: 0.0, volume: 1.0, fade: (0.0, 0.0), speech: true, repeat: false, round: None, cuts: vec![], pace: None, under: None, from: Default::default() });
         }
         for c in e.child_elements().filter(|c| matches!(c.value().name(), "audio" | "sound")) {
             l.here = scenes.len();
@@ -5066,7 +5102,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             if taken.iter().all(|t| (t - at).abs() >= 0.4) {
                 taken.push(at);
                 let k = film.scenes.iter().rposition(|s| s.start <= at + 1e-6).unwrap_or(0);
-                film.cues.push(Cue { source: Source::Effect(name.into()), start: at, end: at + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], under: None, from: sound::Written { before: format!("In scene {} add: ", film.scenes[k].id), text: format!("<sound name=\"{name}\" start=\"{}s\"/>", tidy(at - film.scenes[k].start)), gain: volume } });
+                film.cues.push(Cue { source: Source::Effect(name.into()), start: at, end: at + 2.0, skip: 0.0, volume, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], pace: None, under: None, from: sound::Written { before: format!("In scene {} add: ", film.scenes[k].id), text: format!("<sound name=\"{name}\" start=\"{}s\"/>", tidy(at - film.scenes[k].start)), gain: volume } });
             }
         }
     }

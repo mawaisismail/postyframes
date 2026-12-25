@@ -73,6 +73,7 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/voice.rs` | built-in voices, their licences, `fetch`, the kept Python workers |
 | `src/spoken.rs` | numbers, prices, dates and times as spoken words in six languages; finds missing or doubled phrases |
 | `assets/voices/` | the invented speakers, one small file each |
+| `src/ramp.rs` | the speed of a clip over time: which second of the file is shown when, and its sound at that speed |
 | `src/music.rs`, `assets/music.txt` | the shelf of free music, each piece with checksum, licence page and measured facts |
 | `src/hear.rs` | the sound of a film in numbers: loudness, peak, gap to the picture, voice over music |
 | `src/render.rs`, `src/h264.rs` | frames to video |

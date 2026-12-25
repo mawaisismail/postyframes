@@ -1,4 +1,4 @@
-use crate::film::hash;
+use crate::{film::hash, ramp::Ramp};
 use std::{
     collections::VecDeque,
     fs,
@@ -98,7 +98,7 @@ pub struct Clip {
     pub size: (u16, u16),
     pub fps: f64,
     pub start: f64,
-    pub speed: f64,
+    pub speed: Ramp,
     pub repeat: bool,
     pub spots: Option<Arc<Spots>>,
     pub shot: Option<Arc<Shot>>,
@@ -119,6 +119,7 @@ pub struct Shot {
     pub name: String,
     pub file: PathBuf,
     pub long: f64,
+    pub rate: Option<f64>,
     pub turned: i64,
     pub uneven: bool,
     pub light: Option<String>,
@@ -139,7 +140,7 @@ pub struct Wish {
     pub skip: f64,
     pub start: f64,
     pub length: f64,
-    pub speed: f64,
+    pub speed: Ramp,
     pub repeat: bool,
     pub most: (u32, u32),
     pub fps: u32,
@@ -221,7 +222,7 @@ static RECENT: Mutex<Seen> = Mutex::new(VecDeque::new());
 pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
     let meta = fs::metadata(file).map_err(|_| format!("the video \"{}\" was not found", file.display()))?;
     let age = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis());
-    let take = w.length * w.speed + 0.1;
+    let take = w.speed.place(w.length) + 0.1;
     let tag = hash(format!("3|{}|{}|{age}|{}|{take:.3}|{:?}|{}", file.display(), meta.len(), w.skip, w.most, w.fps).as_bytes());
     let dir = cache.join("clips").join(format!("{:016x}", hash(format!("{tag}|{}", crate::memo::seal()).as_bytes())));
     let about = dir.join("about.json");
@@ -238,7 +239,7 @@ pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
         }
     };
     let _ = fs::File::open(&dir).and_then(|f| f.set_modified(std::time::SystemTime::now()));
-    Ok(Clip { dir, tag, frames: made.frames, size: made.size, fps: w.fps as f64, start: w.start, speed: w.speed, repeat: w.repeat, spots: None, shot: Some(Arc::new(Shot { file: file.to_path_buf(), long: made.seen.long, turned: made.seen.turned, uneven: made.seen.uneven, light: made.seen.light.clone(), loud: made.seen.loud, skip: w.skip, ..Shot::default() })), cuts: vec![] })
+    Ok(Clip { dir, tag, frames: made.frames, size: made.size, fps: w.fps as f64, start: w.start, speed: w.speed.clone(), repeat: w.repeat, spots: None, shot: Some(Arc::new(Shot { file: file.to_path_buf(), long: made.seen.long, turned: made.seen.turned, uneven: made.seen.uneven, light: made.seen.light.clone(), loud: made.seen.loud, skip: w.skip, ..Shot::default() })), cuts: vec![] })
 }
 
 const PART: usize = 10;
@@ -305,6 +306,13 @@ impl Known {
         });
         Known { long: number(&s["duration"]).unwrap_or(long), turned: turned.round() as i64, uneven: rate("r_frame_rate").zip(rate("avg_frame_rate")).is_some_and(|(a, b)| (a / b - 1.0).abs() > 0.01), light: light.map(str::to_string), matrix: matrix.into(), wide, loud }
     }
+}
+
+pub fn rate(file: &Path) -> Option<f64> {
+    let o = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", &format!("{},gif,apng", crate::sound::MEDIA), "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0"]).arg(file).output().ok()?;
+    let said = String::from_utf8_lossy(&o.stdout).into_owned();
+    let (a, b) = said.trim().trim_end_matches(',').split_once('/')?;
+    Some(a.parse::<f64>().ok()? / b.parse::<f64>().ok()?).filter(|r| r.is_finite() && *r > 0.0)
 }
 
 fn dimmed(kind: &str) -> String {
@@ -478,7 +486,7 @@ pub fn moment(i: usize) -> f64 {
 
 impl Clip {
     pub fn index(&self, t: f64) -> usize {
-        let i = ((t - self.start).max(0.0) * self.speed * self.fps + 1e-6) as usize;
+        let i = (self.speed.place((t - self.start).max(0.0)) * self.fps + 1e-6) as usize;
         if self.repeat { i % self.frames } else { i.min(self.frames - 1) }
     }
 
@@ -491,7 +499,7 @@ impl Clip {
     }
 
     pub fn runs_out(&self, dur: f64) -> Option<f64> {
-        let end = self.start + self.frames as f64 / self.fps / self.speed;
+        let end = self.start + self.speed.when(self.frames as f64 / self.fps)?;
         (!self.repeat && end < dur - 0.15).then_some(end)
     }
 }

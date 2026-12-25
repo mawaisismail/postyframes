@@ -587,8 +587,14 @@ fn footage(film: &Film, all: &[Tick]) -> String {
                 out += &trimmed(n, c, x, plan, loud, s.start + c.start);
                 continue;
             }
-            let into = |t: f64| x.skip + (t - c.start).max(0.0) * c.speed;
+            let into = |t: f64| x.skip + c.speed.place((t - c.start).max(0.0));
             let mut say = vec![format!("{:.2}–{:.2} s shows {:.2}–{:.2} s of its {:.2} s{}", s.start + from, s.start + x.shown.1, into(from), if c.repeat { into(x.shown.1).min(x.long) } else { into(x.shown.1) }, x.long, if c.repeat { ", then again from the start" } else { "" })];
+            if c.speed.changes() {
+                say.push(format!("speed {}", c.speed.told(s.start + c.start)));
+            }
+            if let Some(end) = c.speed.when(x.long - x.skip).map(|t| c.start + t).filter(|t| c.speed.changes() && !c.repeat && *t < s.dur) {
+                say.push(format!("the file ends at {:.2} s", s.start + end));
+            }
             say.push(match (x.loud, x.volume) {
                 (None, _) => "the file has no sound".into(),
                 (Some(_), _) if !x.sounds() => "its sound is silence".into(),
@@ -653,6 +659,17 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
             _ => "",
         };
         out += &format!("\n{:.2} s  {}  ({:.0}% of the frame has something in it{cam})\n", m.t, m.why, crate::used(&full) * 100.0);
+        for f in now.facts.iter().filter(|f| f.opacity > 0.05) {
+            let s = &film.scenes[f.scene];
+            let crate::film::Kind::Clip(c) = &s.nodes[f.node].kind else { continue };
+            if let Some(x) = c.shot.as_ref().filter(|_| !c.speed.even()) {
+                let here = (m.t - s.start - c.start).max(0.0);
+                let far = c.speed.place(here);
+                let round = c.frames as f64 / c.fps;
+                let (at, over) = if c.repeat { (far % round, false) } else { (far.min(round), far >= round) };
+                out += &format!("  {} shows {:.2} s of \"{}\" at speed {:.2}{}\n", s.nodes[f.node].label, x.skip + at, x.name, c.speed.at(here), if over { ", its last picture: the clip has run out" } else { "" });
+            }
+        }
         let solids = things.iter().any(|x| x.sort == Sort::Solid && x.named);
         let mut show: Vec<&Thing> = things.iter().filter(|x| x.shown > 0.05 && !x.calm && (x.sort != Sort::Words || !x.said.is_empty()) && !(x.sort == Sort::Solid && solids && !x.named) && (x.sort == Sort::Words || x.named || x.part(film) > 0.01) && x.part(film) < 0.97).collect();
         let weight = |x: &Thing| match (x.sort, x.named) { (Sort::Words, _) => 3.0, (_, true) => 2.0, _ => 0.0 } + x.part(film).sqrt() + speed(x.key).map_or(0.0, |v| (v.hypot() / side).min(1.0) * 0.5);
