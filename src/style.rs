@@ -171,6 +171,8 @@ pub struct Style {
     pub case: u8,
     pub nowrap: bool,
     pub balance: bool,
+    pub breaks: Option<parley::WordBreak>,
+    pub rtl: Option<bool>,
     pub tabular: bool,
     pub cover: bool,
     pub spot: (Len, Len),
@@ -239,6 +241,8 @@ impl Style {
             case: 0,
             nowrap: false,
             balance: false,
+            breaks: None,
+            rtl: None,
             tabular: false,
             cover: true,
             spot: (Len::Pct(0.5), Len::Pct(0.5)),
@@ -1260,6 +1264,14 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
         "text-decoration-style" => return Err(format!("a {v} line is not supported, only a solid one. Leave the word out, or draw the line with an <svg> under the words")),
         "text-decoration-skip-ink" | "background-attachment" if matches!(v, "none" | "auto" | "scroll" | "local") => {}
         "white-space" => s.nowrap = v == "nowrap",
+        "word-break" => {
+            s.breaks = Some(match v {
+                "normal" => parley::WordBreak::Normal,
+                "keep-all" => parley::WordBreak::KeepAll,
+                "break-all" => parley::WordBreak::BreakAll,
+                _ => return Err(format!("\"{v}\" is not supported. Use normal, keep-all (Korean breaks only between words) or break-all")),
+            });
+        }
         "text-wrap" => {
             s.balance = v == "balance";
             s.nowrap = v == "nowrap";
