@@ -13,7 +13,7 @@ This is a plan, not a promise. The order can change when films show us something
 | 🔨 | v0.9.35: natural steam, better light on products, things that fall and rest correctly, better sound and music in drafts | |
 | 🔨 | The Linux program runs on older systems without a warning | [#106](https://github.com/xhusnain/postyframes/issues/106) |
 | 🔨 | HTML and CSS that agents write by habit: tables, `steps()`, ovals, `<nav>`, grid names | [#67](https://github.com/xhusnain/postyframes/issues/67), [#85](https://github.com/xhusnain/postyframes/issues/85), [#84](https://github.com/xhusnain/postyframes/issues/84), [#90](https://github.com/xhusnain/postyframes/issues/90), [#92](https://github.com/xhusnain/postyframes/issues/92) |
-| ✅ | Encode video on the graphics chip: measured, not built: no film is ready sooner | [#107](https://github.com/xhusnain/postyframes/issues/107), [#116](https://github.com/xhusnain/postyframes/issues/116) |
+| ✅ | Encode video on the graphics chip: [measured, not built](docs/knowledge/encode-on-the-chip.md), by mawaisismail | [#107](https://github.com/xhusnain/postyframes/issues/107), [#116](https://github.com/xhusnain/postyframes/issues/116) |
 | 🔨 | Clips that slow down and speed up | [#108](https://github.com/xhusnain/postyframes/issues/108), [#114](https://github.com/xhusnain/postyframes/issues/114) |
 | ✅ | Motion blur for one element | [#109](https://github.com/xhusnain/postyframes/issues/109), [#118](https://github.com/xhusnain/postyframes/issues/118) |
 
