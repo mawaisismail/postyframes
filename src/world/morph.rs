@@ -28,6 +28,8 @@ pub struct Coat {
     span: OnceLock<[f32; 3]>,
 }
 
+const HANDED: f64 = 1.0;
+
 pub struct Morph {
     said: String,
     a: Vec<usize>,
@@ -828,6 +830,11 @@ fn twin(th: &Thing, mats: Vec<Mat>, shine: Option<f32>, surface: Option<Surface>
 }
 
 impl World {
+    pub(super) fn changed(&self, who: &[usize]) -> f64 {
+        let handed = if who.iter().any(|k| self.bound(*k)) { HANDED } else { 0.0 };
+        self.morphs.iter().filter(|m| m.a.iter().chain(&m.b).any(|k| who.contains(k))).map(|m| m.at + m.over).fold(handed, f64::max)
+    }
+
     pub(super) fn dressed(&mut self, asked: &[scraper::ElementRef]) -> Result<(), String> {
         for c in asked {
             let tag = c.value().name();
@@ -915,6 +922,7 @@ impl World {
                 self.bulk.push(self.bulk[from]);
                 self.heirs.push((from, me));
                 self.shy.push(self.shy[from]);
+                self.pieces.push(self.pieces[from].clone());
                 self.things.push(th);
             }
         }

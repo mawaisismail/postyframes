@@ -236,7 +236,7 @@ fn turned(a: [f64; 3], b: [f64; 3]) -> f64 {
     d.min(360.0 - d)
 }
 
-fn main_colour(file: &Path) -> Option<([f64; 3], bool)> {
+fn main_colour(file: &Path) -> Option<(Option<[f64; 3]>, bool)> {
     let i = image::open(file).ok()?.thumbnail(64, 64).to_rgba8();
     let mut bins: HashMap<u8, (f64, [f64; 3])> = HashMap::new();
     let (mut lit, mut all) = (0.0, 0.0);
@@ -249,9 +249,89 @@ fn main_colour(file: &Path) -> Option<([f64; 3], bool)> {
             (0..3).for_each(|k| e.1[k] += c[k]);
         }
     }
-    let pale = all > 0.0 && lit / all > 0.6;
-    let best = bins.into_values().max_by(|a, b| a.0.total_cmp(&b.0)).filter(|b| b.0 > all * 0.06)?;
-    Some((best.1.map(|v| v / best.0), pale))
+    let clear = i.pixels().filter(|p| p[3] < 40).count() * 4 > i.pixels().len();
+    let white = i.pixels().filter(|p| p[3] > 160 && p.0[..3].iter().all(|v| *v > 236)).count() as f64;
+    let soft = i.pixels().filter(|p| p[3] > 160 && p.0[..3].iter().all(|v| *v > 190)).count() as f64;
+    let pale = all > 0.0 && (lit / all > 0.6 || clear && (white > all * 0.45 || soft > all * 0.7));
+    let best = bins.into_values().max_by(|a, b| a.0.total_cmp(&b.0)).filter(|b| b.0 > all * 0.06).map(|b| b.1.map(|v| v / b.0));
+    Some((best, pale && (best.is_some() || clear)))
+}
+
+fn look(file: &Path) -> Option<Vec<f64>> {
+    let i = image::open(file).ok()?;
+    let (w, h) = (i.width(), i.height());
+    let s = w.min(h);
+    let i = i.crop_imm((w - s) / 2, (h - s) / 2, s, s).thumbnail_exact(12, 12).to_rgb8();
+    let v: Vec<f64> = i.pixels().flat_map(|p| p.0.map(f64::from)).collect();
+    let mean = v.iter().sum::<f64>() / v.len() as f64;
+    let size = v.iter().map(|x| (x - mean).powi(2)).sum::<f64>().sqrt();
+    (size > 1.0).then(|| v.iter().map(|x| (x - mean) / size).collect())
+}
+
+type Grid = (usize, usize, Vec<f64>);
+
+fn grid(i: &image::DynamicImage, wide: u32) -> Grid {
+    let high = ((i.height() * wide) as f64 / i.width() as f64).round().max(4.0) as u32;
+    let i = i.thumbnail_exact(wide, high).to_rgb8();
+    (wide as usize, high as usize, i.pixels().flat_map(|p| p.0.map(f64::from)).collect())
+}
+
+fn patch(g: &Grid, x: usize, y: usize, w: usize, h: usize) -> (Vec<f64>, f64) {
+    let v: Vec<f64> = (y..y + h).flat_map(|r| g.2[(r * g.0 + x) * 3..(r * g.0 + x + w) * 3].iter().copied()).collect();
+    let mean = v.iter().sum::<f64>() / v.len() as f64;
+    let v: Vec<f64> = v.iter().map(|a| a - mean).collect();
+    let size = v.iter().map(|a| a * a).sum::<f64>().sqrt();
+    (v, size)
+}
+
+fn cut_from(whole: &[Grid], part: &Grid) -> bool {
+    let (w, h) = (22, part.1.min(14));
+    let (mid, size) = patch(part, (part.0 - w) / 2, (part.1 - h) / 2, w, h);
+    size > 200.0
+        && whole.iter().filter(|g| g.0 >= w && g.1 >= h).any(|g| {
+            (0..=g.1 - h).any(|y| {
+                (0..=g.0 - w).any(|x| {
+                    let (v, s) = patch(g, x, y, w, h);
+                    v.iter().zip(&mid).map(|(a, b)| a * b).sum::<f64>() > 0.94 * size * s.max(200.0)
+                })
+            })
+        })
+}
+
+fn same_photos(shots: &mut [Picture]) {
+    let looks: Vec<_> = shots.iter().map(|p| look(&p.path)).collect();
+    let grids: Vec<Vec<Grid>> = shots
+        .iter()
+        .map(|p| image::open(&p.path).map_or(vec![], |i| {
+            let i = i.thumbnail(180, 400);
+            [40, 28, 32, 36, 45, 50, 56, 63, 70].map(|w| grid(&i, w)).to_vec()
+        }))
+        .collect();
+    let shape = |p: &Picture| p.size.0 as f64 / p.size.1 as f64;
+    let cut = |i: usize, j: usize| {
+        let (a, b) = (shape(&shots[i]), shape(&shots[j]));
+        a.max(b) > a.min(b) * 1.04 && !grids[i].is_empty() && !grids[j].is_empty() && (cut_from(&grids[i], &grids[j][0]) || cut_from(&grids[j], &grids[i][0]))
+    };
+    let mut kin: Vec<usize> = (0..shots.len()).collect();
+    for i in 0..shots.len() {
+        for j in 0..i {
+            let like = looks[i].as_ref().zip(looks[j].as_ref()).is_some_and(|(a, b)| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>() > 0.98);
+            if kin[i] != kin[j] && (like || cut(i, j)) {
+                let (a, b) = (kin[i], kin[j]);
+                kin.iter_mut().filter(|k| **k == a).for_each(|k| *k = b);
+            }
+        }
+    }
+    let area = |p: &Picture| p.size.0 as u64 * p.size.1 as u64;
+    let best: Vec<usize> = (0..shots.len())
+        .map(|i| {
+            (0..shots.len()).filter(|j| kin[*j] == kin[i]).max_by_key(|j| (area(&shots[*j]), std::cmp::Reverse(*j))).unwrap_or(i)
+        })
+        .collect();
+    let all = shots.to_vec();
+    for (i, b) in best.into_iter().enumerate().filter(|(i, b)| i != b) {
+        shots[i] = Picture { near: all[i].near, ..all[b].clone() };
+    }
 }
 
 fn tones(file: &Path) -> (f64, f64) {
@@ -304,7 +384,7 @@ fn sources(e: &ElementRef) -> Vec<String> {
 
 fn large(all: &Html) -> Vec<(ElementRef<'_>, Vec<String>)> {
     let quiet = |x: &ElementRef| matches!(x.value().name(), "nav" | "footer" | "noscript" | "template") || x.value().attr("hidden").is_some();
-    every(all, "img, video[poster], source[srcset], [style*=\"background-image\"], [style*=\"background:\"]").into_iter().filter(|e| !quiet(e) && !e.ancestors().filter_map(ElementRef::wrap).any(|x| quiet(&x))).filter(|e| {
+    every(all, "img, video[poster], source[srcset], [style*=\"background-image\"], [style*=\"background:\"]").into_iter().filter(|e| !e.ancestors().filter_map(ElementRef::wrap).filter(|x| !matches!(x.value().name(), "body" | "html" | "main")).take(2).any(|x| thoughts::praise(&x) || x.children().filter_map(ElementRef::wrap).any(|c| thoughts::praise(&c) || c.children().filter_map(ElementRef::wrap).any(|k| thoughts::praise(&k))))).filter(|e| !quiet(e) && !e.ancestors().filter_map(ElementRef::wrap).any(|x| quiet(&x))).filter(|e| {
         let about = ["class", "id", "alt"].iter().filter_map(|k| e.value().attr(k)).collect::<Vec<_>>().join(" ").to_lowercase();
         !["logo", "avatar", "icon", "badge", "flag", "pixel", "tracking"].iter().any(|k| about.contains(k))
     }).map(|e| { let s = sources(&e); (e, s) }).filter(|e| !e.1.is_empty()).collect()
@@ -319,6 +399,9 @@ fn of_the_site(e: &ElementRef, all: &Html, host: &str) -> bool {
     let called = |x: &ElementRef| ["class", "id"].iter().filter_map(|k| x.value().attr(k)).flat_map(str::split_whitespace).filter(|w| !w.contains(':')).map(|w| format!("{} ", w.to_lowercase())).collect::<String>();
     let others = |c: &str| ["footer", "sponsor", "partner", "payment"].iter().any(|o| c.contains(o)) || c.split(|c: char| !c.is_alphanumeric()).any(|w| ["delivery", "shipping", "social", "client", "customer", "press", "award", "certif", "trust"].iter().any(|o| w.starts_with(o)));
     if up.iter().any(|x| matches!(x.value().name(), "footer" | "noscript" | "template") || x.value().attr("role") == Some("contentinfo") || others(&called(x))) {
+        return false;
+    }
+    if up.iter().take(3).any(|x| called(x).split(|c: char| !c.is_alphanumeric()).any(|w| ["flag", "flags", "lang", "language", "languages", "locale", "country", "region"].contains(&w))) {
         return false;
     }
     let link = up.iter().find(|x| x.value().name() == "a");
@@ -372,7 +455,46 @@ pub fn wants(html: &str, host: &str) -> Wants {
     }
 }
 
-fn pictures(all: &Html, find: &dyn Fn(&str) -> Option<(String, PathBuf)>, away: &mut usize) -> Vec<Picture> {
+fn beside_the_point(e: &ElementRef, link: &str) -> Option<&'static str> {
+    let alt = e.value().attr("alt").unwrap_or("").to_lowercase();
+    let file = e.value().attr("src").unwrap_or(link).to_lowercase();
+    if ["video thumbnail", "play video", "video preview", "vorschaubild"].iter().any(|k| alt.contains(k)) || ["video-thumb", "video_thumb", "videothumb", "ytimg.com"].iter().any(|k| file.contains(k)) {
+        return Some("the still of a video, with its play sign");
+    }
+    let pictured = |x: &ElementRef| x.descendants().filter_map(ElementRef::wrap).filter(|d| matches!(d.value().name(), "img" | "video")).count();
+    let card = e.ancestors().filter_map(ElementRef::wrap).take(5).take_while(|x| !matches!(x.value().name(), "body" | "main" | "html") && pictured(x) < 2).last()?;
+    let told: String = words(&card).chars().take(300).collect();
+    if thoughts::sad(&told) {
+        return Some("it stands beside a sad story, it may show a person of it");
+    }
+    thoughts::recap(&told).then_some("it looks back at something that is over")
+}
+
+fn no_thing(file: &Path) -> Option<&'static str> {
+    let i = image::open(file).ok()?.thumbnail_exact(64, 64).to_rgba8();
+    let all = i.pixels().len();
+    if i.pixels().filter(|p| p[3] < 200).count() * 10 > all {
+        return None;
+    }
+    let mut same: HashMap<[u8; 3], usize> = HashMap::new();
+    let mut hues = [0usize; 36];
+    let (mut lit, mut dark) = (0, 0);
+    for p in i.pixels() {
+        *same.entry([p[0] >> 3, p[1] >> 3, p[2] >> 3]).or_default() += 1;
+        let c = [p[0], p[1], p[2]].map(|v| v as f64 / 255.0);
+        let (most, least) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+        if most <= 0.2 {
+            dark += 1;
+        } else if most - least > most * 0.55 {
+            hues[(hue(c) / 10.0) as usize % 36] += 1;
+            lit += 1;
+        }
+    }
+    let one = (0..36).map(|k| (0..4).map(|j| hues[(k + j) % 36]).sum::<usize>()).max().unwrap_or(0);
+    (same.values().max().is_some_and(|n| n * 100 >= all * 97) || lit * 10 >= all * 3 && (one + dark) * 1000 >= all * 955).then_some("nearly one colour, it shows no thing")
+}
+
+fn pictures(all: &Html, find: &dyn Fn(&str) -> Option<(String, PathBuf)>, away: &mut usize, unfit: &mut Vec<(String, &str)>) -> Vec<Picture> {
     let mut out: Vec<Picture> = vec![];
     for (e, links) in large(all) {
         let Some((link, path)) = links.iter().find_map(|l| find(l)) else {
@@ -381,8 +503,11 @@ fn pictures(all: &Html, find: &dyn Fn(&str) -> Option<(String, PathBuf)>, away: 
         };
         let Ok(size) = image::image_dimensions(&path) else { continue };
         let shape = size.0 as f64 / size.1 as f64;
-        if size.0 >= 480 && size.1 >= 300 && (0.42..=2.7).contains(&shape) && !out.iter().any(|p| p.path == path) && tones(&path).0 < 0.88 {
-            out.push(Picture { link, path, size, near: Some(e.id()) });
+        if size.0 >= 480 && size.1 >= 270 && (0.42..=2.7).contains(&shape) && !out.iter().any(|p| p.path == path) && tones(&path).0 < 0.88 {
+            match beside_the_point(&e, &link).or_else(|| no_thing(&path)) {
+                Some(why) => unfit.push((link, why)),
+                None => out.push(Picture { link, path, size, near: Some(e.id()) }),
+            }
         }
     }
     out
@@ -460,6 +585,13 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let dir = Path::new(file).parent().unwrap_or(Path::new("")).to_path_buf();
     let home = out.parent().unwrap_or(Path::new("")).to_path_buf();
     let mut all = Html::parse_document(text);
+    for n in all.tree.values_mut() {
+        match n {
+            scraper::Node::Text(t) if !t.text.is_ascii() => t.text = thoughts::mended(&t.text).into(),
+            scraper::Node::Element(e) if e.name() == "meta" => e.attrs.iter_mut().filter(|a| &*a.0.local == "content" && !a.1.is_ascii() && !a.1.contains("://")).for_each(|a| a.1 = thoughts::mended(&a.1).into()),
+            _ => {}
+        }
+    }
     let shown_text: String = all.root_element().text().collect::<String>() + &every(&all, "meta[content]").iter().filter_map(|m| m.value().attr("content")).collect::<String>();
     let lacks = crate::film::Ruler::new(&home).lacks(&shown_text);
     let clean = |s: &str| s.replace(|c| lacks.contains(&c), " ");
@@ -471,8 +603,9 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         }
     }
     let all = all;
-    let meta = |key: &str| every(&all, "meta").iter().find(|m| m.value().attr("name").or(m.value().attr("property")).is_some_and(|n| n.eq_ignore_ascii_case(key))).and_then(|m| m.value().attr("content")).map(|v| clean(v).split_whitespace().collect::<Vec<_>>().join(" ")).filter(|v| !v.is_empty());
-    let full_title = every(&all, "title").first().map(words).unwrap_or_default();
+    let decoded = |s: String| s.replace("&amp;", "&").replace("&#039;", "'").replace("&#39;", "'").replace("&quot;", "'").replace("&nbsp;", " ");
+    let meta = |key: &str| every(&all, "meta").iter().find(|m| m.value().attr("name").or(m.value().attr("property")).is_some_and(|n| n.eq_ignore_ascii_case(key))).and_then(|m| m.value().attr("content")).map(|v| decoded(clean(v)).split_whitespace().collect::<Vec<_>>().join(" ")).filter(|v| !v.is_empty());
+    let full_title = decoded(every(&all, "title").first().map(words).unwrap_or_default());
     let title = thoughts::title(&full_title);
     let ld = schema(&all);
     let parts: Vec<ElementRef> = every(&all, "h1, h2, h3, p, li, time, figcaption").into_iter().filter(shown).filter(|e| !e.ancestors().filter_map(ElementRef::wrap).any(|x| matches!(x.value().name(), "blockquote" | "aside" | "form"))).collect();
@@ -499,13 +632,35 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         .or(bits.iter().filter(|b| long(b) <= 3 && (bits.len() > 1 || long(b) <= 2 || title != full_title)).min_by_key(|b| long(b)).map(|b| (b.to_string(), "the title")))
         .or(host.as_ref().and_then(|h| { let own = plain(h); bits.iter().filter_map(|b| b.split(',').next()).find(|b| long(b) <= 4 && plain(b).len() > 3 && own.contains(&plain(b))).map(|b| (b.trim().to_string(), "the title")) }))
         .or(host.as_ref().map(|h| (h.rsplit_once('.').map_or(h.as_str(), |x| x.0).split('.').max_by_key(|l| l.len()).unwrap_or(h).to_string(), "the address"))).unwrap_or_default();
+    let folded = |s: &str| plain(s).replace('ä', "ae").replace('ö', "oe").replace('ü', "ue").replace('ß', "ss").replace(['é', 'è', 'ê'], "e").replace('à', "a").replace('ç', "c");
+    let stem = host.as_deref().and_then(|h| h.rsplit_once('.')).map(|x| plain(x.0)).unwrap_or_default();
+    let address = host.as_deref().is_some_and(|h| plain(h) == plain(&name));
+    let (name, name_from) = if name.contains(" | ") || address {
+        let own = name.split(" | ").chain(bits.iter().copied()).map(str::trim).filter(|b| !stem.is_empty() && folded(b) == stem && !b.contains('.')).map(str::to_string).next();
+        own.map_or((name.clone(), name_from), |n| (n, "the title"))
+    } else {
+        (name, name_from)
+    };
+    let spoken = every(&all, "h1, h2, h3, p, li").iter().map(words).collect::<Vec<_>>().join(" ");
+    let heads: Vec<String> = every(&all, "h1").iter().map(words).collect();
+    let titles: Vec<&str> = bits.iter().copied().chain(heads.iter().map(String::as_str)).collect();
+    let (name, name_from) = thoughts::proper(&name, &titles, &spoken).map_or((name, name_from), |n| (n, "the title or the text"));
+    let now = thoughts::this_year();
+    let known = thoughts::known(&spoken, now);
     let thin = |s: &str| plain(s) == plain(&name) || size(s) < 2.2 || s.to_lowercase().starts_with("welcome");
     let mut page = thoughts::page(&all);
+    let caption = |s: &thoughts::Said| thoughts::leftover(&s.text, &name, &known, now) == Some("a caption");
+    let captions: Vec<_> = page.list.iter().filter(|s| caption(s)).map(|s| s.node).collect();
+    page.list.retain(|s| !captions.contains(&s.node) || caption(s));
     if let Some(d) = about.as_ref().filter(|d| size(d) <= 9.0 && thoughts::date(d).is_some() && page.when.as_ref().is_none_or(|w| thoughts::date(w).map(|x| x.0) == thoughts::date(d).map(|x| x.0) && size(w) < size(d))) {
         page.when = Some(d.clone());
     }
+    if page.when.is_none() {
+        let last = |t: &str| t.split(|c: char| !c.is_ascii_digit()).filter(|w| w.len() == 4).filter_map(|w| w.parse::<i64>().ok()).filter(|y| (2000..2100).contains(y)).max().unwrap_or(0);
+        page.when = about.as_deref().and_then(thoughts::term).filter(|t| last(t) >= last(&page.text));
+    }
     let low = |s: &str| s.starts_with(char::is_lowercase) && !names(&format!("{s}."), &name) && !plain(s).starts_with(&plain(&name));
-    let fair = |s: &str| !thin(s) && !thoughts::invites(s) && !filed(s) && !price(s) && !small_print(s) && !low(s) && !s.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "here" | "aqui" | "aquí" | "ici")) && (s.ends_with(['.', '!', '。', '۔']) || s.matches([',', '،', '、']).count() < 5);
+    let fair = |s: &str| !thin(s) && thoughts::leftover(s, &name, &known, now).is_none() && !thoughts::stance(s) && !thoughts::contact(s) && !thoughts::greets(s, &name) && !thoughts::official(s) && !thoughts::invites(s) && !filed(s) && !price(s) && !small_print(s) && !low(s) && !s.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "here" | "aqui" | "aquí" | "ici")) && (s.ends_with(['.', '!', '。', '۔']) || s.matches([',', '،', '、']).count() < 5);
     let main = page.list.iter().find(|s| s.level == 1 && size(&s.text) >= 3.5).map_or(0, |s| s.at);
     let hinted: Option<String> = about.as_ref().and_then(|a| sentences(a).into_iter().next()).filter(|s| whole(s) && fair(s) && page.when.as_ref() != Some(s));
     let phrase: Option<String> = about.as_ref().and_then(|a| sentences(a).into_iter().next()).filter(|s| low(s) && whole(s) && (4.0..=thoughts::OPENING).contains(&size(s))).or(page.phrase.clone()).filter(|s| !thoughts::invites(s) && !small_print(s) && !price(s)).map(|s| if s.starts_with(char::is_lowercase) { format!("{name}: {s}") } else { s });
@@ -513,28 +668,38 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let body = page.list.iter().map(|s| s.text.as_str()).collect::<String>();
     let same_script = |s: &str| body.is_empty() || theirs(s) == theirs(&body);
     let says = [" | ", "｜", " – ", " — ", " -- ", " - ", " · "].iter().fold(vec![title.as_str()], |b, s| b.into_iter().flat_map(|x| x.split(*s)).collect()).into_iter().map(str::trim).filter(|s| size(s) >= 3.5 && whole(s) && fair(s)).max_by(|a, b| size(a).total_cmp(&size(b))).map(str::to_string);
+    let short = [" | ", "｜", " – ", " — ", " -- ", " - ", " · "].iter().fold(vec![title.as_str()], |b, s| b.into_iter().flat_map(|x| x.split(*s)).collect()).into_iter().map(str::trim).filter(|s| size(s) >= 2.8 && s.split(' ').count() > 2 && !names(s, &name) && whole(s) && fair(s)).max_by(|a, b| size(a).total_cmp(&size(b))).map(str::to_string);
+    let second: Option<String> = about.as_ref().and_then(|a| sentences(a).into_iter().nth(1)).filter(|s| whole(s) && fair(s) && alone(s) && size(s) <= thoughts::OPENING);
     let silent = every(&all, "h1").iter().map(words).map(|h| [" - ", " | ", " – "].iter().fold(h, |h, s| h.split(*s).next().unwrap_or("").to_string())).find(|h| size(h) >= 3.5 && whole(h) && fair(h));
     let seen = |most: f64, pick: &dyn Fn(&thoughts::Said) -> bool| page.list.iter().find(|s| size(&s.text) <= most && fair(&s.text) && pick(s)).map(|s| s.text.clone());
     let both = |pick: &dyn Fn(f64) -> Option<String>| pick(thoughts::OPENING).or_else(|| pick(thoughts::SOLE));
     let hint = |most: f64, pick: &dyn Fn(&str) -> bool| hinted.clone().filter(|s| size(s) <= most && pick(s));
     let told_by = |s: Option<String>, from: &'static str| s.map(|s| (s, from));
     let own_name = |s: &str| !plain(&name).is_empty() && plain(s).contains(&plain(&name)) && size(s) >= 2.2;
-    let picked = told_by(both(&|m| hint(m, &|s| defines(s, &name))), "the description")
+    let many = page.heads.iter().filter(|h| h.1 == 1).count() > 2;
+    let named_event = about.as_ref().and_then(|a| sentences(a).into_iter().next()).and_then(|s| thoughts::event(&s, &name));
+    let inside = about.as_ref().and_then(|a| sentences(a).into_iter().next()).and_then(|s| thoughts::behind(&s));
+    let picked = told_by(named_event, "the description, ended at a whole phrase").or_else(|| told_by(both(&|m| hint(m, &|s| defines(s, &name))), "the description"))
         .or_else(|| told_by(both(&|m| seen(m, &|s| defines(&s.text, &name))), "the sentence that says what it is"))
         .or_else(|| told_by(about.as_ref().and_then(|a| sentences(a).into_iter().next()).and_then(|s| thoughts::shorter(&s, &name)), "the description, ended at a whole phrase"))
         .or_else(|| told_by(page.list.iter().filter(|s| s.level == 0).find_map(|s| thoughts::shorter(&s.text, &name)), "the sentence that says what it is, ended at a whole phrase"))
-        .or_else(|| told_by(both(&|m| seen(m, &|s| s.level == 1 && (size(&s.text) >= 3.5 || own_name(&s.text)))), "the main heading"))
+        .or_else(|| told_by(both(&|m| seen(m, &|s| s.level == 1 && !many && (size(&s.text) >= 3.5 || own_name(&s.text)))), "the main heading"))
         .or_else(|| told_by(silent.clone().filter(|s| size(s) <= thoughts::OPENING && own_name(s)), "a heading for screen readers"))
         .or_else(|| told_by(hint(thoughts::OPENING, &same_script), "the description"))
+        .or_else(|| told_by(inside, "the description, without its first words"))
         .or_else(|| told_by(says.clone().filter(|s| size(s) <= thoughts::OPENING && same_script(s)), "the title"))
         .or_else(|| told_by(hint(thoughts::SOLE, &same_script), "the description"))
         .or_else(|| told_by(phrase.clone(), "the first line that says what it is"))
+        .or_else(|| told_by(both(&|m| seen(m, &|s| s.level > 1 && alone(&s.text) && size(&s.text) >= 3.5)).filter(|_| about.as_deref().is_some_and(thoughts::official)), "the first heading"))
         .or_else(|| told_by(both(&|m| seen(m, &|s| s.level == 0 && !s.answers && names(&s.text, &name))), "the first sentence with the name"))
+        .or_else(|| told_by(short.clone(), "the title"))
+        .or_else(|| told_by(second.clone(), "the description"))
         .or_else(|| told_by(both(&|m| seen(m, &|s| s.level == 0 && !s.answers && s.date.is_empty() && s.at > main && !coded(&s.text) && s.text.ends_with(['.', '!', '。', '！', '۔', '।'])).or_else(|| seen(m, &|s| s.level == 0 && !s.answers && s.date.is_empty()))), "the first sentence"))
         .or_else(|| told_by(silent.clone().filter(|s| size(s) <= thoughts::SOLE), "a heading for screen readers"))
         .or_else(|| told_by(both(&|m| hint(m, &|_| true)), "the description"))
         .or_else(|| told_by(both(&|m| seen(m, &|s| s.level == 1)), "the main heading"))
-        .or_else(|| told_by(both(&|m| seen(m, &|s| s.level > 1 && alone(&s.text))), "the first heading"));
+        .or_else(|| told_by(both(&|m| seen(m, &|s| s.level > 1 && alone(&s.text))), "the first heading"))
+        .or_else(|| told_by(about.as_ref().and_then(|a| sentences(a).into_iter().next()).filter(|s| whole(s) && thoughts::official(s) && size(s) <= thoughts::OPENING), "the description"));
     let scripts = !every(&all, "script").is_empty();
     let Some((promise, promise_from)) = picked else {
         let why = if page.words < 25 && scripts {
@@ -551,6 +716,16 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         return Err(format!("No film from {file}: it shows no whole sentence or heading a film can open with, because {why}. Found: title \"{full_title}\", {} blocks of text ({} of them links), about {} words, {} bytes. Write in a brief.md what it is in one sentence of up to 14 words, and start that file. {instead}", page.blocks, page.links, page.words, text.len()));
     };
     let hollow = page.words < 25 && scripts;
+    let first_word = |s: &str| s.split(' ').next().unwrap_or("").to_string();
+    let promise = match (first_word(&promise), first_word(&name)) {
+        (a, b) if a != b && a.to_lowercase() == b.to_lowercase() && promise.starts_with(char::is_lowercase) => format!("{b}{}", &promise[a.len()..]),
+        _ => promise,
+    };
+    let veiled = page.when.as_ref().is_some_and(|w| !plain(&page.text).contains(&plain(w)));
+    if let Some(w) = page.when.take().filter(|w| !plain(&promise).contains(&plain(w))) {
+        let known = |s: &str| plain(s).contains(&plain(&name)) || name.split(' ').filter(|n| n.chars().count() > 3).any(|n| s.to_lowercase().contains(&n.to_lowercase()));
+        page.when = Some(if known(&promise) || known(&w) { w } else { format!("{name}, {w}") });
+    }
 
     let mut sheet: String = every(&all, "style").iter().map(|s| s.text().collect::<String>() + "\n").collect();
     let mut far = 0;
@@ -584,7 +759,9 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         Some((relative(&home, &path), path))
     };
     let mut away = 0;
-    let mut shots = pictures(&all, &find, &mut away);
+    let mut unfit = vec![];
+    let mut shots = pictures(&all, &find, &mut away, &mut unfit);
+    same_photos(&mut shots);
     let mut carded = false;
     if shots.is_empty() && let Some((link, path)) = meta("og:image").or(meta("twitter:image")).and_then(|l| find(&l)) && let Ok(size) = image::image_dimensions(&path) && size.0 >= 480 {
         carded = true;
@@ -646,7 +823,7 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         }
         (_, Some((_, path, _))) => {
             if let Some((c, pale)) = main_colour(path) {
-                hues.add(Some(c), 4.0, "the logo");
+                hues.add(c, 4.0, "the logo");
                 logo_pale = pale;
             } else if let Ok(t) = std::fs::read_to_string(path) {
                 let inks = inks(&t);
@@ -661,8 +838,8 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let (brand, colour_from) = match &own_colour {
         Some(h) => (h.0, h.2.join(" and ")),
         None => match shots.first().and_then(|p| main_colour(&p.path)) {
-            Some((c, _)) => (c, "its first picture".to_string()),
-            None => (colour(CALM[0], &vars).unwrap_or([0.2, 0.4, 0.4]), String::new()),
+            Some((Some(c), _)) => (c, "its first picture".to_string()),
+            _ => (colour(CALM[0], &vars).unwrap_or([0.2, 0.4, 0.4]), String::new()),
         },
     };
     let second = hues.list.iter().skip(1).find(|h| h.1 >= 3.0 && turned(h.0, brand) > 35.0).map(|h| hex(h.0)).or(colour_from.is_empty().then(|| CALM[1].to_string()));
@@ -691,6 +868,8 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let span = |s: &str| long(s) < 4 && ["a ", "per ", "/", "each ", "every "].iter().any(|k| s.to_lowercase().starts_with(k));
     let single = if costs.len() == 1 { costs.first().and_then(|(w, e)| {
         let (n, mut about) = token(w)?;
+        let sum = n.to_lowercase();
+        if ["bn", "m", "mn", "k", "million", "billion", "mio", "mrd"].iter().any(|k| sum.trim_end_matches('.').strip_suffix(k).is_some_and(|b| b.trim_end().ends_with(|c: char| c.is_ascii_digit()))) || ["of ", "million", "billion", "bn "].iter().any(|k| about.to_lowercase().starts_with(k)) { return None }
         let mut held = e.parent().and_then(ElementRef::wrap);
         for _ in 0..3 {
             if long(&about) >= 2 && !span(&about) { break }
@@ -705,26 +884,45 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         (!about.is_empty()).then_some((n, about.trim_matches(['.', ',', ':', ' ', '–', '-', '/']).to_string()))
     }) } else { None };
 
+    let most = std::cell::Cell::new(thoughts::SCENE);
+    let fits = |says: &str, news: bool, found: &[(f64, usize, String, Option<Picture>)]| {
+        let ended = says.ends_with(['.', '!', '。', '！', '۔', '।']);
+        let close = says.chars().filter(|c| crate::lang::close_script(*c)).count() * 2 > says.chars().count();
+        let points = says.split(' ').map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).any(|w| w.rsplit_once('.').is_some_and(|(a, b)| !a.is_empty() && matches!(b, "com" | "org" | "net" | "io" | "de" | "fr" | "eu")) && !name.to_lowercase().contains(&w));
+        let article = says.split_once([' ', '\'', '’']).filter(|(a, _)| ["the", "der", "die", "das", "la", "le", "les", "l", "el", "il", "o", "de", "het"].contains(&a.to_lowercase().as_str())).map(|x| x.1);
+        !(low(says) || thoughts::leftover(says, &name, &known, now).is_some() || thoughts::stance(says) || thoughts::contact(says) || thoughts::grave(says, &name) || thoughts::calls(says) || thoughts::greets(says, &name) || thoughts::official(says) || thoughts::outrun(says, &page.text, page.newest.as_ref().map(|n| n.2.as_str()), &name) || article.is_some_and(|t| plain(t) == plain(&name)) || points || thoughts::invites(says) || close && !ended && size(says) < 7.0 || !news && !alone(says) || size(says) > most.get() || filed(says) || hangs(says) || restates(says, &promise, &name) || coded(says) && size(says) < 5.0 || price(says) || same(says, &promise) || says == promise || single.as_ref().is_some_and(|p| says.contains(&p.0) || p.1.contains(says)) || plain(says) == plain(&name) || size(says) < 3.5 && !ended || found.iter().any(|f| same(&f.2, says) || akin(&f.2, says)))
+    };
     let mut found: Vec<(f64, usize, String, Option<Picture>)> = vec![];
+    let (mut later, mut large) = (vec![], vec![]);
     let mut under = 0;
     let mut quiet: u8 = 0;
+    let mut left: Vec<(String, &str)> = page.list.iter().filter_map(|s| thoughts::leftover(&s.text, &name, &known, now).map(|w| (s.text.clone(), w))).collect();
+    left.extend(page.loose.iter().map(|d| (d.clone(), "a date that belongs to nothing on the page")));
     let mut heads = page.heads.iter().peekable();
     let (mut before, mut taken) = (usize::MAX, usize::MAX);
     for (i, s) in page.list.iter().enumerate() {
         while let Some((_, level, head)) = heads.next_if(|h| h.0 <= s.at) {
-            if *level <= 2 || quiet != 2 { quiet = if small_print(head) { (*level).max(2) } else { 0 } }
+            if *level <= 2 || quiet != 2 { quiet = if small_print(head) || thoughts::invites(head) { (*level).max(2) } else { 0 } }
             under = 0;
         }
         let Some(e) = all.tree.get(s.node).and_then(ElementRef::wrap) else { continue };
         let item = matches!(e.value().name(), "li" | "dd" | "td");
         if s.level == 0 && s.at != before { under += 1 }
         before = s.at;
-        if quiet > 0 || taken == s.at || s.level == 0 && !item && s.date.is_empty() && under > 1 && i > 3 { continue }
+        if quiet > 0 || taken == s.at { continue }
+        if s.level == 0 && size(&s.text) > thoughts::SCENE { large.push(i) }
+        if s.level == 0 && !item && s.date.is_empty() && under > 1 && i > 3 {
+            later.push(i);
+            continue;
+        }
         let says = s.text.clone();
         let ended = says.ends_with(['.', '!', '。', '！', '۔', '।']);
-        let close = says.chars().filter(|c| crate::lang::close_script(*c)).count() * 2 > says.chars().count();
-        let points = says.split(' ').map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).any(|w| w.rsplit_once('.').is_some_and(|(a, b)| !a.is_empty() && matches!(b, "com" | "org" | "net" | "io" | "de" | "fr" | "eu")) && !name.to_lowercase().contains(&w));
-        if low(&says) || points || thoughts::invites(&says) || close && !ended && size(&says) < 7.0 || s.date.is_empty() && !alone(&says) || size(&says) > thoughts::SCENE || filed(&says) || hangs(&says) || restates(&says, &promise, &name) || coded(&says) && size(&says) < 5.0 || price(&says) || same(&says, &promise) || says == promise || single.as_ref().is_some_and(|p| says.contains(&p.0) || p.1.contains(&says)) || plain(&says) == plain(&name) || size(&says) < 3.5 && !ended || found.iter().any(|f| same(&f.2, &says) || akin(&f.2, &says)) {
+        let old = s.date.split(|c: char| !c.is_ascii_digit()).filter(|w| w.len() == 4).filter_map(|w| w.parse::<i64>().ok()).max().is_some_and(|y| y < now) && thoughts::versions(&says).is_empty();
+        if old {
+            left.push((says.clone(), "an item of an earlier year"));
+            continue;
+        }
+        if !fits(&says, !s.date.is_empty(), &found) {
             continue;
         }
         let worth = match s.level { 1 | 2 => 3.0, 3 => 2.4, 4..=6 => 1.8, _ if item => 0.9, _ => 1.4 };
@@ -738,33 +936,78 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     found.truncate(if single.is_some() { 2 } else { 3 });
     while found.len() > 2 && found.last().is_some_and(|f| f.0 + f.1 as f64 * 0.03 < 1.2) { found.pop(); }
     found.sort_by_key(|f| f.1);
+    let code = command(&all);
+    let mut lines: Vec<(usize, String, Option<Picture>, String)> = found.iter().map(|f| (page.list[f.1].at, f.2.clone(), f.3.clone(), page.list[f.1].date.clone())).collect();
+    let room = 3usize.saturating_sub(found.len() + usize::from(code.is_some()) + usize::from(single.is_some()));
+    let whole = later.iter().map(|i| (&page.list[*i], Some(page.list[*i].text.clone())));
+    let open = |s: &&thoughts::Said| page.heads.iter().rfind(|h| h.0 <= s.at).is_none_or(|h| !small_print(&h.2));
+    let halves = large.iter().map(|i| &page.list[*i]).chain(page.tied.iter().filter(open)).map(|s| (s, thoughts::half(&s.text)));
+    let mut more: Vec<(usize, String, Option<Picture>, String)> = vec![];
+    for s in &page.facts {
+        if more.len() < room && fits(&s.text, false, &found) {
+            found.push((0.0, 0, s.text.clone(), None));
+            more.push((s.at, s.text.clone(), None, String::new()));
+        }
+    }
+    for (s, says) in whole.chain(halves) {
+        let Some(says) = says.filter(|t| more.len() < room && !s.answers && thoughts::told_by(t, &name) && fits(t, false, &found)) else { continue };
+        if lines.iter().chain(&more).any(|l| l.0 == s.at) { continue }
+        let near = all.tree.get(s.node).and_then(ElementRef::wrap).and_then(|e| beside_it(&e, &shots).cloned());
+        found.push((0.0, 0, says.clone(), None));
+        more.push((s.at, says, near, String::new()));
+    }
+    if found.is_empty() && more.is_empty() && code.is_none() && single.is_none() {
+        most.set(thoughts::OPENING);
+        for i in later.iter().chain(&large) {
+            let s = &page.list[*i];
+            if !s.answers && s.text.ends_with(['.', '!']) && size(&s.text) >= 5.0 && fits(&s.text, false, &found) {
+                found.push((0.0, 0, s.text.clone(), None));
+                more.push((s.at, s.text.clone(), None, String::new()));
+                break;
+            }
+        }
+    }
+    let mut fresh = None;
+    if let Some((at, node, says, day)) = page.newest.clone().filter(|n| more.len() < room && !found.iter().any(|f| same(&f.2, &n.2))) {
+        let near = all.tree.get(node).and_then(ElementRef::wrap).and_then(|e| beside_it(&e, &shots).cloned());
+        fresh = Some(says.clone());
+        more.push((at, says, near, day));
+    }
+    lines.extend(more);
+    lines.sort_by_key(|l| l.0);
     let first = shots.first().cloned();
     let owned: Vec<PathBuf> = parts.iter().filter(|e| is(e, &["h2", "h3", "li"])).filter_map(|e| beside_it(e, &shots).map(|p| p.path.clone())).collect();
     let mut used: Vec<PathBuf> = first.iter().map(|p| p.path.clone()).collect();
     let mut reasons = vec![];
     let mut days = vec![];
-    for (_, i, says, near) in &found {
-        days.push(page.list[*i].date.clone());
-        let pick = near.clone().filter(|p| !used.contains(&p.path)).or_else(|| if near.is_some() { None } else { shots.iter().find(|p| !used.contains(&p.path) && !owned.contains(&p.path)).cloned() });
+    for (_, says, near, day) in &lines {
+        days.push(day.clone());
+        let pick = near.clone().filter(|p| !used.contains(&p.path)).or_else(|| if near.is_some() || fresh.as_ref() == Some(says) || thoughts::model(says) { None } else { shots.iter().find(|p| !used.contains(&p.path) && !owned.contains(&p.path)).cloned() });
         pick.iter().for_each(|p| used.push(p.path.clone()));
         reasons.push((says.clone(), pick));
     }
-    let last = shots.iter().find(|p| !used.contains(&p.path)).or(shots.iter().rev().find(|p| used.contains(&p.path) && first.as_ref().is_none_or(|f| f.path != p.path))).or(first.as_ref()).cloned();
+    let earlier = used.get(1).filter(|_| used.len() > 2).and_then(|u| shots.iter().find(|p| p.path == *u));
+    let last = shots.iter().find(|p| !used.contains(&p.path)).or(earlier).or(shots.iter().rev().find(|p| used.contains(&p.path) && first.as_ref().is_none_or(|f| f.path != p.path))).or(first.as_ref()).cloned();
     let last = if shots.len() == 1 { meta("og:image").or(meta("twitter:image")).and_then(|l| find(&l)).filter(|c| shots[0].path != c.1).and_then(|(link, path)| image::image_dimensions(&path).ok().filter(|s| s.0 >= 480 && tones(&path).0 < 0.88).map(|size| Picture { link, path, size, near: None })).or(last) } else { last };
     let links_too = every(&all, "main a, article a, body a");
     let bar = |e: &ElementRef| { let up: Vec<_> = e.ancestors().filter_map(ElementRef::wrap).map(|x| x.value().name().to_string()).collect(); up.iter().any(|n| matches!(n.as_str(), "header" | "aside")) && !up.iter().any(|n| matches!(n.as_str(), "main" | "article")) };
     let call = calls.iter().map(|e| (e, true)).chain(links_too.iter().map(|e| (e, false))).filter(|(e, _)| shown(e)).map(|(e, own)| (e.value().attr("value").map_or_else(|| words(e), str::to_string), own, bar(e)))
-        .filter(|(w, own, _)| (1..=4).contains(&long(w)) && w.chars().count() <= 24 && !filed(w) && w.chars().any(char::is_alphabetic) && crate::page::calls(w) && act(w) && (*own || size(w) >= 1.5 && !w.starts_with(char::is_lowercase) || w.to_lowercase() == "download"))
+        .filter(|(w, own, _)| (1..=4).contains(&long(w)) && w.chars().count() <= 24 && !filed(w) && w.chars().any(char::is_alphabetic) && crate::page::calls(w) && act(w) && !thoughts::bare(w) && !thoughts::desk(w) && (*own || size(w) >= 1.5 && !w.starts_with(char::is_lowercase) || w.to_lowercase() == "download"))
         .min_by_key(|(w, own, bar)| (*bar, !own, size(w) < 1.5)).map(|(w, _, _)| w.trim_end_matches(['→', '›', '»', '>', ' ', '.']).to_string());
-    let code = command(&all);
-    let shot = |p: &Option<Picture>| p.as_ref().map_or(Value::Null, |p| json!({"src": p.link, "w": p.size.0, "h": p.size.1, "flat": tones(&p.path).1 > 0.5}));
+    let shot = |p: &Option<Picture>| p.as_ref().map_or(Value::Null, |p| { let mut v = json!({"src": p.link, "w": p.size.0, "h": p.size.1, "flat": tones(&p.path).1 > 0.5}); if let (Some(v), Value::Object(more)) = (v.as_object_mut(), crate::shown::of(&p.path)) { v.extend(more); } v });
     let colours: Vec<String> = [Some(hex(brand)), second].into_iter().flatten().collect();
     let thing = reasons.iter().filter(|_| shots.is_empty()).find_map(|(s, _)| drawn(s).map(|t| (s.clone(), t)));
     let set = |s: &str| cut(&tight(s));
     let brief = json!({
         "name": name, "promise": set(&promise), "when": page.when.as_deref().map(set), "picture": shot(&first),
         "reasons": reasons.iter().zip(&days).map(|((s, p), day)| {
-            let mut r = json!({"words": set(s), "picture": shot(p)});
+            let mut r = thoughts::kind(s, day, p.is_some());
+            for k in ["label", "before", "lead"] {
+                if let Some(t) = r[k].as_str().map(set) { r[k] = json!(t) }
+            }
+            if let Some(a) = r["items"].as_array().cloned() { r["items"] = a.iter().filter_map(Value::as_str).map(|i| json!(set(i))).collect() }
+            r["words"] = json!(set(s));
+            if p.is_some() { r["picture"] = shot(p) }
             if let Some(t) = thing.as_ref().filter(|t| t.0 == *s) { r["thing"] = json!(t.1) }
             if !day.is_empty() { r["date"] = json!(tight(day)) }
             r
@@ -788,15 +1031,31 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let film = if tongue.is_empty() { FILM.to_string() } else { FILM.replacen("<film", &tongue, 1) }.replace("__PAGE__", &format!("{{\n{}\n  }}", rows.join(",\n").replace("</", "<\\/")));
     let list = |v: &[String]| v.join(", ");
     let unseen = !plain(&page.text).contains(&plain(promise.strip_prefix(&format!("{name}: ")).unwrap_or(&promise)));
-    let mut said = format!("{file} is a web page. No script of it was run. Every word of the film stands {}:\n  name \"{name}\" ({name_from}); promise \"{promise}\" ({promise_from})\n", if unseen { "in its file" } else { "on the page" });
+    let mut said = format!("{file} is a web page. No script of it was run. Every word of the film stands {}:\n  name \"{name}\" ({name_from}); promise \"{promise}\" ({promise_from})\n", if unseen || veiled && page.when.is_some() { "in its file" } else { "on the page" });
     if unseen {
         said += &format!("  Check the promise: it comes from {promise_from} and is not visible on the page\n");
     }
     if !reasons.is_empty() {
         said += &format!("  reasons: {}\n", list(&reasons.iter().map(|r| format!("\"{}\"{}", r.0, r.1.as_ref().map_or(String::new(), |p| format!(" with {}", p.link)))).collect::<Vec<_>>()));
     }
+    let mut missing: Vec<String> = vec![];
+    for (what, why) in left.iter().chain(&unfit) {
+        let short = if what.chars().count() > 60 { what.chars().take(57).collect::<String>() + "..." } else { what.clone() };
+        let line = format!("\"{short}\" ({why})");
+        if !missing.contains(&line) {
+            missing.push(line);
+        }
+    }
+    if !missing.is_empty() {
+        let more = missing.len().saturating_sub(6);
+        missing.truncate(6);
+        said += &format!("  left out: {}{}. Write one into the film if it belongs there\n", list(&missing), if more > 0 { format!(", and {more} more") } else { String::new() });
+    }
     if let Some(w) = &page.when {
         said += &format!("  when: {w}\n");
+        if veiled && page.when.is_some() {
+            said += "  Check the dates: they come from the description and are not visible on the page\n";
+        }
     }
     if let Some((s, t)) = &thing {
         said += &format!("  a drawn {t} stands beside \"{s}\": it is from the library, not from the page. Take thing out if it does not fit\n");
@@ -810,6 +1069,12 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         (None, 1) => said += &format!("  the price \"{}\" is left out: the page does not say beside it what it buys\n", costs[0].0),
         (None, n) => said += &format!("  no price in the film: the page has {n} ({}). Write the right one into price and price_words\n", list(&costs.iter().take(4).map(|c| format!("\"{}\"", c.0)).collect::<Vec<_>>())),
     }
+    let mut shown: Vec<String> = vec![];
+    for p in first.iter().chain(reasons.iter().filter_map(|r| r.1.as_ref())).chain(last.iter()) {
+        if !shown.contains(&p.link) {
+            shown.push(p.link.clone());
+        }
+    }
     said += &if colour_from.is_empty() { format!("  no colour of its own was found{}: a calm {} is used. Write yours into colours\n", if far > 0 { " (its style files are not here)" } else { "" }, CALM[0]) } else { format!("  colour {} from {colour_from}\n", hex(brand)) };
     if let Some((l, _, _)) = &logo {
         said += &format!("  logo {l}\n");
@@ -817,7 +1082,7 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     if shots.is_empty() {
         said += &format!("  No picture of the page is here{}, so the film shows only words. {} or: postyframes start https://...\n", if away > 0 { format!(" ({away} are named)") } else { String::new() }, "Save the page in your browser (Save as, web page complete)");
     } else {
-        said += &format!("  {} picture{} used{}. Use pictures only if the page is yours or you may use them.\n", used.len(), if used.len() == 1 { "" } else { "s" }, if carded { ", the page's card for social media: it may have words in it" } else { "" });
+        said += &format!("  {} picture{} used: {}{}. Use pictures only if the page is yours or you may use them.\n", shown.len(), if shown.len() == 1 { "" } else { "s" }, list(&shown), if carded { ", the page's card for social media: it may have words in it" } else { "" });
     }
     if hollow {
         said += "  The page is written by its scripts in a browser, and start runs none: only its title, description and card were read. For more give screenshots.\n";

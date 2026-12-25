@@ -104,7 +104,7 @@ pub struct Fault {
     pub veil: bool,
     pub named: String,
     key: String,
-    things: Vec<usize>,
+    pub things: Vec<usize>,
     low: [f32; 4],
     deep: f32,
 }
@@ -563,7 +563,10 @@ impl World {
             return format!("{} moving {kind} ({own}one is the {}{}{more})", things.len(), looks(one), line(one));
         }
         if self.things[one].coarse {
-            return format!("the {} of the ready place", looks(one));
+            return match &self.pieces[one] {
+                Some(p) => format!("the {p} of the ready place"),
+                None => format!("the {} of the ready place", looks(one)),
+            };
         }
         match name(one) {
             Some(p) if p.who.len() == 1 => format!("{} ({}{})", p.name, looks(one), line(one)),
@@ -854,7 +857,7 @@ impl World {
             let kind = self.things[f.things[0]].kind;
             let same: Vec<usize> = (0..self.things.len()).filter(|k| f.things.contains(k) || (f.key.starts_with('~') && self.things[*k].kind == kind && self.things[*k].bulky == self.things[f.things[0]].bulky && !self.things[*k].coarse)).collect();
             let tw = Twist { avoid: same, said: Some(std::sync::Arc::new(said.to_vec())), ..Default::default() };
-            if clean(&tw, &few) && sure(&tw, said) {
+            if !f.things.iter().all(|k| self.shy[*k]) && clean(&tw, &few) && sure(&tw, said) {
                 scene.push(format!("add avoid=\"words\" to {} {} (or to the <group> that holds {}): near the words {} out and {} back after them", if many { "each of these" } else { "this" }, tag(f.things[0]), if many { "them" } else { "it" }, if many { "they fade" } else { "it fades" }, if many { "come" } else { "comes" }));
             }
             if self.things[f.things[0]].emit.is_none() && !self.things[f.things[0]].coarse {
@@ -870,8 +873,15 @@ impl World {
             }
         }
         if self.things[f.things[0]].coarse {
+            let shy = self.shy[f.things[0]];
             let tw = Twist { gone: self.left_out(said, &|_| true), ..Default::default() };
-            if !tw.gone.is_empty() && sure(&tw, said) {
+            if shy && let Some(p) = &self.pieces[f.things[0]] {
+                let tw = Twist { gone: (0..self.things.len()).filter(|k| self.pieces[*k].as_ref() == Some(p)).collect(), ..Default::default() };
+                if sure(&tw, said) {
+                    scene.push(format!("add {p} to without=\"…\" on the <set>: avoid=\"words\" is there and does not catch it"));
+                }
+            }
+            if !shy && !tw.gone.is_empty() && sure(&tw, said) {
                 scene.push("add avoid=\"words\" to the <set>: what of the place would stand behind the words is left out".to_string());
             }
         }

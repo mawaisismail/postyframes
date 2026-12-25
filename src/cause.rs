@@ -237,6 +237,14 @@ pub fn says(v: &str) -> bool {
     v.starts_with('#') && v.split_whitespace().nth(1).is_some_and(|w| w.starts_with(|c: char| c.is_ascii_alphabetic()))
 }
 
+fn timed(v: &str) -> usize {
+    let whole = v.trim_end();
+    match whole.rsplit_once(char::is_whitespace) {
+        Some((time, high)) if high.parse::<f64>().is_ok_and(|h| h > 0.0) && parse(whole).is_err() && parse(time).is_ok() => time.trim_end().len(),
+        _ => v.len(),
+    }
+}
+
 fn beyond(v: &str) -> bool {
     says(v) && (v.contains('+') || v.contains(" - ") || v.split_whitespace().nth(1).is_some_and(|w| matches!(w.to_ascii_lowercase().as_str(), "lands" | "ends" | "leaves" | "meets")))
 }
@@ -530,10 +538,10 @@ pub fn solve(first: &str, build: &mut dyn FnMut(&str) -> Built) -> Built {
                 if !time || !v.trim().starts_with('#') || !sure && !says(v) || t.name == "mark" && !beyond(v) {
                     continue;
                 }
-                v.to_string()
+                v[..if key == "lands" { timed(v) } else { v.len() }].to_string()
             };
             let line = lines(first, key, &raw);
-            let mut it = Item { tag: k, key: key.clone(), words: raw.trim().to_string(), want: Want { id: String::new(), what: What::Starts, nth: None, add: 0.0 }, spot: (*a, *b), named: named.then(|| key.clone()), scene: t.scene, line };
+            let mut it = Item { tag: k, key: key.clone(), words: raw.trim().to_string(), want: Want { id: String::new(), what: What::Starts, nth: None, add: 0.0 }, spot: (*a, if named { *b } else { a + raw.len() }), named: named.then(|| key.clone()), scene: t.scene, line };
             if named {
                 let open = v.find("pfcause").unwrap_or(0);
                 it.spot = (a + open, a + v.trim_end_matches('}').len());
@@ -578,9 +586,11 @@ pub fn solve(first: &str, build: &mut dyn FnMut(&str) -> Built) -> Built {
         }
         text.join(" ")
     };
-    let mut sure = false;
-    if let Some(k) = KNOWN.with_borrow(|k| k.as_ref().filter(|k| k.0 == mark).cloned()) {
-        (vals, sure) = (k.1, k.2);
+    let who = items.iter().map(|i| format!("{:?} {} {}", i.scene, i.key, i.words)).collect::<Vec<_>>().join("\n");
+    let (mut sure, mut near) = (false, false);
+    if let Some(k) = KNOWN.with_borrow(|k| k.as_ref().filter(|k| k.0 == mark || k.3 == who).cloned()) {
+        near = k.0 != mark;
+        (vals, sure) = (k.1, k.2 && !near);
         open.fill(false);
     }
     let mut try_with = |vals: &[f64]| -> Built {
@@ -672,11 +682,15 @@ pub fn solve(first: &str, build: &mut dyn FnMut(&str) -> Built) -> Built {
             }
         }
     }
+    if near && !problems.is_empty() {
+        keep(true);
+        return solve(first, build);
+    }
     let (mut film, mut bad) = build(&write(&src, &tags, &items, &vals))?;
     if problems.is_empty() {
         let still = |i: &Item| !matches!(i.want.what, What::Leaves | What::Starts) || track::find(&film, &i.want.id, i.scene.unwrap_or(0)).is_some_and(|w| !w.solid());
         let all = items.iter().all(still);
-        KNOWN.with_borrow_mut(|k| if let Some(k) = k { *k = (mark, vals.clone(), all) });
+        KNOWN.with_borrow_mut(|k| if let Some(k) = k { *k = (mark, vals.clone(), all, who) });
         for i in 0..n {
             let it = &items[i];
             let scene = it.scene.and_then(|k| film.scenes.get(k));
@@ -698,7 +712,7 @@ pub fn solve(first: &str, build: &mut dyn FnMut(&str) -> Built) -> Built {
     Ok((film, bad))
 }
 
-type Solved = (String, Vec<f64>, bool);
+type Solved = (String, Vec<f64>, bool, String);
 
 thread_local! {
     static KNOWN: std::cell::RefCell<Option<Solved>> = const { std::cell::RefCell::new(None) };

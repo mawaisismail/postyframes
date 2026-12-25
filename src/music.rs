@@ -98,13 +98,14 @@ pub fn music(words: &[String], out: Option<&str>) -> Result<String, String> {
         return Ok(show(t));
     }
     let asked: Vec<String> = words.iter().flat_map(|w| w.split_whitespace()).map(str::to_lowercase).collect();
-    let mut found: Vec<(usize, &Tune)> = shelf
+    let mut found: Vec<((usize, usize), &Tune)> = shelf
         .iter()
         .map(|t| {
             let has = |w: &str| t.feel.split([',', ' ']).chain(t.name.split('-')).any(|f| f == w);
-            (asked.iter().map(|w| if has(w) { 3 } else { usize::from(alike(w).iter().any(|a| has(a))) * 2 }).sum(), t)
+            let worth: Vec<usize> = asked.iter().map(|w| if has(w) { 3 } else { usize::from(alike(w).iter().any(|a| has(a))) * 2 }).collect();
+            ((worth.iter().filter(|v| **v > 0).count(), worth.iter().sum()), t)
         })
-        .filter(|x| x.0 > 0)
+        .filter(|x| x.0.1 > 0)
         .collect();
     found.sort_by_key(|x| std::cmp::Reverse((x.0, x.1.proven())));
     if found.is_empty() {
@@ -113,8 +114,23 @@ pub fn music(words: &[String], out: Option<&str>) -> Result<String, String> {
         feels.dedup();
         return Ok(format!("no piece for \"{}\". Words that find something: {}\n", words.join(" "), feels.join(", ")));
     }
+    let fits = |w: &str, t: &Tune| t.feel.split([',', ' ']).chain(t.name.split('-')).any(|f| f == w || alike(w).contains(&f));
+    let mut lead = String::new();
+    if asked.len() > 1 && found[0].0.0 < asked.len() {
+        let mut first: Vec<usize> = vec![];
+        for w in &asked {
+            if let Some(k) = (0..found.len()).find(|k| fits(w, found[*k].1)).filter(|k| !first.contains(k)) {
+                first.push(k);
+            }
+        }
+        let said: Vec<String> = first.iter().take(3).map(|k| format!("{} is {}", found[*k].1.name, asked.iter().filter(|w| fits(w, found[*k].1)).map(String::as_str).collect::<Vec<_>>().join(" and "))).collect();
+        lead = format!("No piece is all of this: {}. Nearest: {}.\n\n", asked.join(", "), said.join(", "));
+        let mut order = first;
+        order.extend((0..found.len()).filter(|k| !order.contains(k)).collect::<Vec<_>>());
+        found = order.into_iter().map(|k| found[k]).collect();
+    }
     let more = found.len().saturating_sub(3);
-    Ok(format!("{}{}Take one: `postyframes music get {}`\n", found.iter().take(3).map(|x| show(x.1) + "\n").collect::<String>(), if more > 0 { format!("{more} more fit less well; add a word to choose among them.\n") } else { String::new() }, found[0].1.name))
+    Ok(format!("{lead}{}{}Take one: `postyframes music get {}`\n", found.iter().take(3).map(|x| show(x.1) + "\n").collect::<String>(), if more > 0 { format!("{more} more fit less well; add a word to choose among them.\n") } else { String::new() }, found[0].1.name))
 }
 
 fn keep(t: &Tune) -> Result<std::path::PathBuf, String> {

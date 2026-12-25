@@ -9,6 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: python3 tools/licences.py --check
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release view "${{ github.ref_name }}" >/dev/null 2>&1 || gh release create "${{ github.ref_name }}" --draft --title "PostyFrames ${{ github.ref_name }}" --notes-file RELEASE.md
@@ -41,7 +42,7 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
       - if: runner.os != 'Windows'
         run: |
-          mkdir pack && cp target/${{ matrix.target }}/release/postyframes README.md GUIDE.md LICENSE pack/
+          mkdir pack && cp target/${{ matrix.target }}/release/postyframes README.md GUIDE.md LICENSE licenses/THIRD-PARTY.txt pack/
           cp target/wasm32-unknown-unknown/release/postyframes_web.wasm pack/postyframes.wasm
           tar -C pack -czf postyframes-${{ github.ref_name }}-${{ matrix.name }}.tar.gz .
       - if: matrix.also
@@ -54,7 +55,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory pack | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/postyframes.exe, README.md, GUIDE.md, LICENSE pack/
+          Copy-Item target/${{ matrix.target }}/release/postyframes.exe, README.md, GUIDE.md, LICENSE, licenses/THIRD-PARTY.txt pack/
           Copy-Item target/wasm32-unknown-unknown/release/postyframes_web.wasm pack/postyframes.wasm
           Compress-Archive -Path pack/* -DestinationPath postyframes-${{ github.ref_name }}-${{ matrix.name }}.zip
       - shell: bash
@@ -72,3 +73,13 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "${{ github.ref_name }}" -R "${{ github.repository }}" --draft=false --latest
+  npm:
+    needs: publish
+    if: vars.NPM_PUBLISH == 'yes'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run npm.yml -R "${{ github.repository }}" -f tag="${{ github.ref_name }}"

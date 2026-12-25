@@ -20,6 +20,24 @@ pub struct Rule {
 pub struct Sheet {
     pub rules: Vec<Rule>,
     pub keyframes: HashMap<String, Vec<(f64, Vec<Decl>)>>,
+    pub ready: bool,
+}
+
+impl Sheet {
+    pub fn own_moves(&self, v: &str) -> String {
+        let mut out = String::with_capacity(v.len());
+        for part in v.split_inclusive([' ', ',', '\t', '\n']) {
+            let word = part.trim_end_matches([' ', ',', '\t', '\n']);
+            let mine = Some(own(word)).filter(|k| self.keyframes.contains_key(k));
+            out += mine.as_deref().unwrap_or(word);
+            out += &part[word.len()..];
+        }
+        out
+    }
+}
+
+fn own(name: &str) -> String {
+    format!("own:{name}")
 }
 
 fn words(s: &str) -> Option<usize> {
@@ -197,7 +215,8 @@ pub fn parse(src: &str, first: usize, sheet: &mut Sheet) -> Result<(), (usize, S
                 r = &r[b + 1..];
             }
             frames.sort_by(|a, b| a.0.total_cmp(&b.0));
-            sheet.keyframes.insert(name.trim().to_string(), frames);
+            let name = name.trim();
+            sheet.keyframes.insert(if sheet.ready && BUILT_IN_NAMES.contains(&name) { own(name) } else { name.to_string() }, frames);
         } else if head.starts_with('@') {
             return Err((at, unsupported_at(head)));
         } else {

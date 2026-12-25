@@ -1,5 +1,5 @@
-pub const COMMANDS: [&str; 51] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "render", "stale", "refresh", "embed", "captions", "serve", "machines", "pack", "part", "join", "mcp", "codec", "version", "voices", "music", "sounds", "fetch", "chip"];
-const OPTIONS: [&str; 37] = ["--no-music", "--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell", "--captions"];
+pub const COMMANDS: [&str; 52] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "review", "render", "stale", "refresh", "embed", "captions", "serve", "machines", "pack", "part", "join", "mcp", "codec", "version", "voices", "music", "sounds", "fetch", "chip"];
+const OPTIONS: [&str; 41] = ["--threads", "--no-music", "--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell", "--captions", "--done", "--not-done", "--reason"];
 const MEANT: [(&str, &str); 27] = [
     ("outdated", "stale"),
     ("update", "refresh"),
@@ -155,6 +155,14 @@ fn call(command: &str, args: &[String]) -> Option<String> {
         "start" => Some(rest(Call::new("start").with("brief", one(0)), &[])),
         "brief" => Some(rest(Call::new("brief").with("brief", one(0)).with("film", one(1)), &[])),
         "check" | "facts" | "read" | "glance" | "motion" | "embed" | "captions" | "state" => Some(rest(Call::new(COMMANDS.iter().find(|c| **c == command)?).with("film", one(0)), &[])),
+        "review" => {
+            let c = Call::new("review").with("film", one(0));
+            Some(match (flag("done"), flag("not_done")) {
+                (Some(n), _) => c.with("note", n).with("done", "true"),
+                (_, Some(n)) => c.with("note", n).with("done", "false"),
+                _ => c,
+            }.with("reason", flag("reason").unwrap_or_default()).say())
+        }
         "why" => Some(rest(Call::new("why").with("film", one(0)).with("what", plain.get(1..).unwrap_or(&[]).join(" ")), &[])),
         "try" => Some(rest(Call::new("try").with("film", one(0)).with("changes", if plain.len() > 1 { format!("{:?}", &plain[1..]) } else { String::new() }), &[])),
         "apply" => Some(rest(Call::new("apply").with("film", one(0)).with("change", plain.get(1..).unwrap_or(&[]).join(" ")), &[])),
@@ -232,6 +240,10 @@ fn span(inside: &str) -> Option<String> {
 pub fn spoken(text: &str, code: bool) -> String {
     let mut out = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
+        if crate::review::theirs(line) {
+            out += line;
+            continue;
+        }
         if line.contains("postyframes codec") {
             out += "This machine has no program that can write the video. Ask the person to install ffmpeg, then render again.\n";
             continue;

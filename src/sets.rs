@@ -79,7 +79,11 @@ fn bare(body: &str, gone: &[&str]) -> String {
         at = end;
         if !kinds.iter().any(|k| gone.contains(k)) {
             match value(tag, "kind") {
-                Some(k) => out += &tag.replacen(&format!(" kind=\"{k}\""), "", 1),
+                Some(k) => {
+                    let first = k.split(' ').next().unwrap_or("");
+                    let mark = if tag.starts_with("<group ") || tag.starts_with("<mesh ") { format!(" data-piece=\"{first}\"") } else { String::new() };
+                    out += &tag.replacen(&format!(" kind=\"{k}\""), &mark, 1);
+                }
                 None => out += tag,
             }
             continue;
@@ -105,7 +109,7 @@ impl Set {
         self.body.match_indices('<').map(|(i, _)| piece(self.body, i).2).filter(|k| !k.is_empty()).collect()
     }
 
-    fn pieces(&self) -> Vec<&'static str> {
+    pub fn pieces(&self) -> Vec<&'static str> {
         let mut out: Vec<&str> = vec![];
         for k in self.kinds() {
             if !out.contains(&k[0]) {

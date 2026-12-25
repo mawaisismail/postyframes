@@ -6,6 +6,13 @@ on:
 permissions:
   contents: read
 jobs:
+  licences:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/licences.py --check
   test:
     strategy:
       fail-fast: false

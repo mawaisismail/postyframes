@@ -25,7 +25,7 @@ pub const LIST: &str = "Parts: one line of code, already drawn and moving. Use t
   <phone> ... </phone>   <browser title=\"harbor.app\"> ... </browser>   frames that hold your own HTML
   <row> left side <next/> right side </row>          side by side in a wide film, stacked in a tall one
   <backdrop look=\"rays\"/>                           slow moving ground behind everything. rays, rings, dots, glow or waves
-  <ending name=\"Harbor\" line=\"Update today.\"> your drawing </ending>  the last picture, filled: your own drawing (or icon=\"anchor\"), the name edge to edge, a line. style=\"font-size: 216px\" sets the name, and the drawing takes what is left. Side by side in a wide film
+  <ending name=\"Harbor\" line=\"Update today.\" font=\"film\"> your drawing </ending>  the last picture, filled: your own drawing (or icon=\"anchor\"), the name edge to edge, a line (without font it is a serif italic). style=\"font-size: 216px\" sets the name, and the drawing takes what is left. Side by side in a wide film
 
 All take at=\"1.2s\" (or words of the voice), and style. font-size in style makes the whole part bigger or smaller.
 Colours come from variables on film or scene: --accent, --on (text on the accent), --card, --card-ink, --soft, --round.
@@ -596,6 +596,14 @@ impl<'a> Part<'a> {
         })
     }
 
+    fn voice(&self) -> String {
+        match self.get("font") {
+            Some("film") => "font-style: normal".into(),
+            Some(f) => format!("font-family: '{}'", f.replace(['\'', '"', ';'], "")),
+            None => "font-family: 'Instrument Serif'; font-style: italic".into(),
+        }
+    }
+
     fn ending(&self) -> Result<String, String> {
         let name = self.get("name").ok_or("needs name=\"...\"")?;
         let own = self.inner.trim();
@@ -606,7 +614,7 @@ impl<'a> Part<'a> {
             self.get("icon").map_or(String::new(), |i| held(format!("<icon name=\"{i}\" style=\"width: 6em; color: {ACCENT}; animation: draw 0.8s 0.25s both\"/>"), "6em"))
         };
         let rule = format!("<div decorative {}width: 30%; height: 0.2em; border-radius: 0.1em; background: {ACCENT}\"></div>", self.go("stretch 0.5s", 0.45));
-        let line = self.get("line").map_or(String::new(), |l| format!("<div fit=\"1\" {}width: 100%; font-family: 'Instrument Serif'; font-style: italic; font-size: 1.45em; text-align: center; line-height: 1.1\">{l}</div>", self.go("rise 0.6s", 0.6)));
+        let line = self.get("line").map_or(String::new(), |l| format!("<div fit=\"1\" {}width: 100%; {}; font-size: 1.45em; text-align: center; line-height: 1.1\">{l}</div>", self.go("rise 0.6s", 0.6), self.voice()));
         let size = self.get("style").and_then(|s| s.split(';').find_map(|d| d.trim().strip_prefix("font-size:"))).and_then(|v| v.trim().strip_suffix("px")).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0);
         if let Some(px) = size {
             return Ok(self.ending_at(px, own, name, &rule));
@@ -622,7 +630,7 @@ impl<'a> Part<'a> {
     fn ending_at(&self, px: f64, own: &str, name: &str, rule: &str) -> String {
         let joined = own.contains("join=\"#");
         let under = px * 0.42;
-        let line = self.get("line").map(|l| format!("<div fit=\"1\" {}width: 100%; height: {:.0}px; font-family: 'Instrument Serif'; font-style: italic; text-align: center; line-height: 1.1\">{l}</div>", self.go("rise 0.6s", 0.6), under * 1.12));
+        let line = self.get("line").map(|l| format!("<div fit=\"1\" {}width: 100%; height: {:.0}px; {}; text-align: center; line-height: 1.1\">{l}</div>", self.go("rise 0.6s", 0.6), under * 1.12, self.voice()));
         let lines = if name.trim().contains(' ') && name.chars().count() as f64 * px * 0.5 > self.size.0 * if self.wide && !own.is_empty() { 0.44 } else { 0.82 } { 2.0 } else { 1.0 };
         let tall = px * 1.05 * lines;
         let called = format!("<div data-called fit=\"{lines}\" {}width: 100%; height: {tall:.0}px; text-align: center; font-weight: 800; line-height: 1.04; letter-spacing: -0.025em\">{name}</div>", if joined { self.go("rise 0.3s", 0.05) } else { self.go("slam 0.5s", -0.2) });

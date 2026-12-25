@@ -31,7 +31,15 @@ pub fn placed(name: &str) -> bool {
 }
 
 pub fn bare(name: &str) -> &str {
-    name.split(" \"").next().unwrap_or(name)
+    let name = name.split(" \"").next().unwrap_or(name);
+    name.split(" (line ").next().unwrap_or(name)
+}
+
+pub fn unlined(name: &str) -> String {
+    match name.split_once(" (line ").and_then(|(a, b)| b.split_once(')').map(|(_, c)| (a, c))) {
+        Some((a, c)) => format!("{a}{c}"),
+        None => name.to_string(),
+    }
 }
 
 pub fn plain(v: &str) -> String {

@@ -1,12 +1,15 @@
 use crate::{cause, expect, film, track};
 use std::path::Path;
 
+pub use crate::silent::times;
+
 #[derive(Default)]
 pub struct Plot {
     pub causes: Vec<(String, String)>,
     pub links: Vec<(String, String)>,
     pub moved: Vec<String>,
     pub falls: Vec<(String, String)>,
+    pub deeds: Vec<(String, String)>,
     pub hero: String,
     pub title: String,
     pub under: bool,
@@ -76,14 +79,6 @@ pub fn shift(v: &str, base: f64, name: &str) -> String {
         rest = &rest[end + 1..];
     }
     out + rest
-}
-
-pub fn times(v: &str) -> Vec<(f64, f64)> {
-    v.match_indices("(t, ").filter_map(|(i, _)| {
-        let inner = &v[i + 4..i + v[i..].find(')')?];
-        let (a, b) = inner.split_once(", ")?;
-        Some((a.parse().ok()?, b.parse().ok()?))
-    }).collect()
 }
 
 fn extent(name: &str) -> (f64, f64, f64, f64) {
@@ -328,7 +323,8 @@ pub fn settle(text: String, plot: &Plot, out: &Path) -> String {
     let live = |words: &str| film.causes.iter().any(|c| c.words.starts_with(words));
     for (thing, ground) in &plot.falls {
         if ground.is_empty() {
-            lines.push(format!("<expect what=\"{thing}\" moves=\"down 3\" to=\"{thing} lands\"/>"));
+            let begun = film.causes.iter().find(|c| c.words == format!("{thing} lands")).map(|c| c.film).or_else(|| crate::loft::at(&text, thing)).is_some_and(|t| t < 0.5);
+            lines.push(format!("<expect what=\"{thing}\" moves=\"down {}\" to=\"{thing} lands\"/>", if begun { "1" } else { "3" }));
         } else {
             lines.push(format!("<expect what=\"{thing}\" touches=\"{ground}\" at=\"{thing} lands\"/>"));
         }
