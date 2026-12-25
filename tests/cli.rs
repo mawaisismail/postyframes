@@ -5377,8 +5377,8 @@ fn a_render_never_loses_a_second_to_another_one_in_the_same_folder() {
         std::fs::create_dir_all(home).unwrap();
         assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=30:d=6", "-pix_fmt", "yuv420p"]).arg(home.join("v.mp4")).status().unwrap().success());
         let early: String = (0..4).map(|k| format!("<scene duration=\"1s\"><div style=\"position: absolute; inset: 0px; background: hsl({} 70% 45%)\"></div></scene>", k * 80)).collect();
-        let late = "<scene duration=\"6s\"><video src=\"v.mp4\" style=\"position: absolute; inset: 0px\"></video></scene><scene duration=\"16s\"><div style=\"position: absolute; left: {40 + t*20}px; top: 200px; width: 500px; height: 700px; filter: blur({4 + t}px); background: linear-gradient({t*20}deg, #e02020, #2040e0)\"></div></scene>";
-        let film = |body: &str| format!("<film width=\"720\" height=\"1280\" fps=\"30\">{body}</film>");
+        let late = "<scene duration=\"6s\"><video src=\"v.mp4\" style=\"position: absolute; inset: 0px\"></video></scene><scene duration=\"16s\"><div style=\"position: absolute; left: 20px; top: 200px; width: 500px; height: 700px; filter: blur(30px); background: linear-gradient(40deg, #e02020, #2040e0); animation: go 16s linear both\"></div></scene>";
+        let film = |body: &str| format!("<film width=\"720\" height=\"1280\" fps=\"30\"><style>@keyframes go {{ from {{ transform: rotate(0deg) }} to {{ transform: translateX(150px) rotate(90deg) }} }}</style>{body}</film>");
         std::fs::write(home.join("before.html"), film(&early)).unwrap();
         std::fs::write(home.join("long.html"), film(&(early + late))).unwrap();
         std::fs::write(home.join("other.html"), film("<scene duration=\"1s\"><h1>Beside it</h1></scene>")).unwrap();
