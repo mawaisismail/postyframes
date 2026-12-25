@@ -597,7 +597,7 @@ fn encoder(film: &Film, cache: &Path, set: &Set, kind: &str, own: bool) -> Resul
         eprintln!("Encoded by the processor: {why}");
         return Ok(None);
     }
-    crate::beat::now("trying the encoder of the graphics chip".into());
+    crate::beat::now("trying the encoder of the graphics chip");
     match encode::find(film.w as usize, film.h as usize, film.fps, set.draft, cache) {
         Ok(way) => Ok(Some(way)),
         Err(why) => {

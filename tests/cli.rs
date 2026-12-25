@@ -12699,7 +12699,7 @@ if [ "$calls" -gt 2 ]; then
   if [ "$PF_HOW" = "loses" ]; then filter="select=not(eq(n\,4))"; fi
   if [ "$PF_HOW" = "changes" ]; then more="-refs 5"; fi
 fi
-exec ffmpeg -v error -y -f rawvideo -pix_fmt yuv420p -s "$size" -r "$rate" -i - -vf "$filter" -fps_mode passthrough -c:v libx264 -crf 10 -bf 0 $more -threads 1 -video_track_timescale 90000 -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709 "$last"
+exec ffmpeg -v error -y -f rawvideo -pix_fmt yuv420p -s "$size" -r "$rate" -i - -vf "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709,$filter" -fps_mode passthrough -c:v libx264 -crf 10 -bf 0 $more -threads 1 -video_track_timescale 90000 -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709 "$last"
 "#;
 
 fn whole_film(file: &std::path::Path) -> (Vec<u8>, String) {

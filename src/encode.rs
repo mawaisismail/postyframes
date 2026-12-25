@@ -48,16 +48,16 @@ fn known(draft: bool) -> Vec<Way> {
     let pick = |fine: &'static str, fast: &'static str| if draft { fast } else { fine };
     let mut all = vec![];
     if cfg!(target_os = "macos") {
-        all.push(way("h264_videotoolbox", &[], "", &["-q:v", pick("75", "65"), "-profile:v", "high"]));
+        all.push(way("h264_videotoolbox", &[], "", &["-q:v", pick("75", "65"), "-profile:v", "high", "-bf", "2"]));
         return all;
     }
     let level = pick("18", "22");
-    all.push(way("h264_nvenc", &[], "", &["-preset", "p4", "-rc", "vbr", "-cq", level, "-b:v", "0", "-profile:v", "high"]));
-    all.push(way("h264_qsv", &[], ",format=nv12", &["-global_quality", level, "-profile:v", "high"]));
+    all.push(way("h264_nvenc", &[], "", &["-preset", "p4", "-rc", "vbr", "-cq", level, "-b:v", "0", "-profile:v", "high", "-bf", "0"]));
+    all.push(way("h264_qsv", &[], ",format=nv12", &["-global_quality", level, "-profile:v", "high", "-bf", "0"]));
     if cfg!(windows) {
-        all.push(way("h264_amf", &[], "", &["-rc", "cqp", "-qp_i", level, "-qp_p", level, "-profile:v", "high"]));
+        all.push(way("h264_amf", &[], "", &["-rc", "cqp", "-qp_i", level, "-qp_p", level, "-profile:v", "high", "-bf", "0"]));
     } else if let Some(node) = (128..136).map(|n| format!("/dev/dri/renderD{n}")).find(|p| Path::new(p).exists()) {
-        all.push(way("h264_vaapi", &["-vaapi_device", &node], ",format=nv12,hwupload", &["-qp", level, "-profile:v", "high"]));
+        all.push(way("h264_vaapi", &["-vaapi_device", &node], ",format=nv12,hwupload", &["-qp", level, "-profile:v", "high", "-bf", "0"]));
     }
     all
 }
@@ -71,7 +71,7 @@ impl Way {
             .arg(format!("setsar=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709{}", self.filter))
             .args(["-c:v", self.name])
             .args(&self.coding)
-            .args(["-g", rate, "-bf", "0", "-video_track_timescale", "90000", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"])
+            .args(["-g", rate, "-video_track_timescale", "90000", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"])
             .arg(out)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
