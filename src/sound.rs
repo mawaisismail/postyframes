@@ -1390,7 +1390,16 @@ pub fn place(cues: &[Cue], loud: bool, seconds: f64, circle: bool, cache: &Path)
 
 const HELD_ON_DISK: f64 = 600.0;
 
+fn ready(out: &Path) -> bool {
+    fs::File::options().append(true).open(out).and_then(|f| f.set_modified(std::time::SystemTime::now())).is_ok() || out.exists()
+}
+
 pub fn track(cues: &[Cue], loud: bool, seconds: f64, circle: bool, cache: &Path) -> Result<PathBuf, String> {
+    let brought = place(cues, loud, seconds, circle, cache);
+    crate::using::opened(cache, &brought);
+    if ready(&brought) {
+        return Ok(brought);
+    }
     let here = present(cues);
     if here.len() < cues.len() && voice::fetches() {
         return Err("a voice of this film has no sound, so the film would be silent there".into());
@@ -1398,7 +1407,7 @@ pub fn track(cues: &[Cue], loud: bool, seconds: f64, circle: bool, cache: &Path)
     let cues = &here[..];
     let out = place(cues, loud, seconds, circle, cache);
     crate::using::opened(cache, &out);
-    if fs::File::options().append(true).open(&out).and_then(|f| f.set_modified(std::time::SystemTime::now())).is_ok() || out.exists() {
+    if ready(&out) {
         return Ok(out);
     }
     crate::beat::now("mixing the sound");
