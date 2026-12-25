@@ -1,6 +1,6 @@
 use crate::parts::{attrs, tag_end};
 
-const TEXT: [&str; 8] = ["h1", "h2", "h3", "h4", "p", "span", "b", "strong"];
+const TEXT: [&str; 10] = ["h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "b", "strong"];
 const WORDS: &str = "crumble, fall, stamp, settle, unfold, hinge, roll, gather, scatter";
 
 fn seconds(args: &[&str], d: f64) -> f64 {
