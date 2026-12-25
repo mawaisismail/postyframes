@@ -1,7 +1,7 @@
 use crate::{draw::{self, Op, Shape2}, film::{Enter, Film, Kind}};
 use vello_cpu::kurbo::{PathEl, Point, Rect};
 use rayon::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy)]
 pub struct Seen {
@@ -60,14 +60,34 @@ fn path(film: &Film, (scene, node, key): (usize, usize, i64)) -> String {
 
 pub type Key = (usize, usize, i64);
 
-fn titled(film: &Film, (scene, node, key): Key, apart: bool) -> String {
+#[derive(Default)]
+struct Names {
+    words: HashMap<i64, usize>,
+    named: HashMap<usize, usize>,
+}
+
+type Known = HashMap<(usize, usize), Names>;
+
+fn names(d: &crate::vector::Drawing) -> Names {
+    let mut out = Names::default();
+    for (i, p) in d.pieces.iter().enumerate().filter(|p| p.1.word.is_some()) {
+        out.words.entry(p.groups.last().map_or(-(i as i64) - 1, |g| *g as i64)).or_insert(i);
+    }
+    for (k, n) in d.named.iter().enumerate().filter(|n| n.1.1.len() == 1) {
+        out.named.entry(n.1.start).or_insert(k);
+    }
+    out
+}
+
+fn titled(film: &Film, known: &mut Known, (scene, node, key): Key, apart: bool) -> String {
     let n = &film.scenes[scene].nodes[node];
     match &n.kind {
         Kind::Drawing(d) if !d.photo => {
-            let word = d.pieces.iter().enumerate().find(|(i, p)| p.word.is_some() && p.groups.last().map_or(-(*i as i64) - 1, |g| *g as i64) == key).and_then(|p| d.says(p.0, film.scenes[scene].dur)).map_or(String::new(), |w| format!(" \"{w}\""));
+            let it = known.entry((scene, node)).or_insert_with(|| names(d));
+            let word = it.words.get(&key).and_then(|i| d.says(*i, film.scenes[scene].dur)).map_or(String::new(), |w| format!(" \"{w}\""));
             let name = if key >= 0 { d.groups[key as usize].name.clone() } else {
                 let p = (-key - 1) as usize;
-                d.named.iter().find(|n| n.1 == (p..p + 1)).map_or("shape".to_string(), |n| n.0.clone())
+                it.named.get(&p).map_or("shape".to_string(), |k| d.named[*k].0.clone())
             };
             format!("{} › {name}{word}", n.label)
         }
@@ -124,8 +144,9 @@ pub fn tracks(film: &Film, step: f64, from: f64, to: f64, only: Option<&std::col
     }).collect();
     draw::TELL.store(false, std::sync::atomic::Ordering::Relaxed);
     let mut all: BTreeMap<Key, (String, Vec<Seen>)> = BTreeMap::new();
+    let mut known = Known::new();
     for (key, apart, s) in seen.into_iter().flatten() {
-        all.entry(key).or_insert_with(|| (titled(film, key, apart), vec![])).1.push(s);
+        all.entry(key).or_insert_with(|| (titled(film, &mut known, key, apart), vec![])).1.push(s);
     }
     all.into_iter().map(|(k, (w, s))| (k, w, s)).collect()
 }
@@ -472,6 +493,7 @@ fn told(film: &Film, step: f64, words: bool, look: Option<&[crate::alive::Look]>
     let side = (film.w as f64).min(film.h as f64);
     let count = (film.dur / step).ceil() as usize;
     let mut all: BTreeMap<(usize, usize, i64), (String, Vec<Seen>)> = BTreeMap::new();
+    let mut known = Known::new();
     let (mut props, mut said): (Stage, Said) = (BTreeMap::new(), vec![]);
     let mut glides: Vec<usize> = vec![];
     draw::TELL.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -502,7 +524,7 @@ fn told(film: &Film, step: f64, words: bool, look: Option<&[crate::alive::Look]>
             }
         }
         for (key, seen) in placed(film, &shot, t) {
-            all.entry(key).or_insert_with(|| (titled(film, key, shot.facts.iter().any(|f| (f.scene, f.node) == (key.0, key.1) && f.ink.len() > 1)), vec![])).1.push(seen);
+            all.entry(key).or_insert_with(|| (titled(film, &mut known, key, shot.facts.iter().any(|f| (f.scene, f.node) == (key.0, key.1) && f.ink.len() > 1)), vec![])).1.push(seen);
         }
     }
     draw::TELL.store(false, std::sync::atomic::Ordering::Relaxed);
