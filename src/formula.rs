@@ -415,6 +415,13 @@ pub fn sentence(v: &str, names: &Names) -> Result<Vec<(String, Option<(Expr, Opt
         .collect()
 }
 
+fn holder(before: &str) -> String {
+    let Some(tag) = before.rfind('<').map(|i| &before[i + 1..]).filter(|t| !t.contains('>')) else { return String::new() };
+    let name = tag.split(char::is_whitespace).next().unwrap_or("");
+    let key = tag.rfind("=\"").and_then(|i| tag[..i].split(char::is_whitespace).next_back()).unwrap_or("");
+    format!("<{name}> {key}: ")
+}
+
 fn fill(body: &str, names: &Names) -> Result<String, String> {
     let mut out = String::with_capacity(body.len());
     let mut rest = body;
@@ -434,7 +441,7 @@ fn fill(body: &str, names: &Names) -> Result<String, String> {
                 known.entry(w).or_insert(Name::Slot(0));
             }
         }
-        let e = read(inner, &known, false)?;
+        let e = read(inner, &known, false).map_err(|m| format!("<repeat>: {m}, in {}{{{inner}}}", holder(&body[..body.len() - rest.len() + a])))?;
         if e.fixed() {
             out += &spoken(e.at(&Now { t: 0.0, u: 0.0, slots: &[] }), dec);
         } else {
