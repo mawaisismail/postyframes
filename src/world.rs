@@ -6285,6 +6285,33 @@ impl World {
         &self.rides
     }
 
+    pub fn hazed(&self, long: f64, w: usize, h: usize) -> Option<(f32, f32, f64, f64)> {
+        let mut worst: Option<(f32, f32, f64, f64)> = None;
+        let mut run: Option<(f32, f32, f64, f64)> = None;
+        let step = 0.25;
+        let n = (long / step).ceil().max(1.0) as usize;
+        for i in 0..=n {
+            let t = (i as f64 * step).min(long);
+            let air = self.air(t).0;
+            let hit = air.haze.and_then(|hz| {
+                let v = self.view(t, w, h);
+                let d = sub(v.focus, v.eye);
+                let dist = dot(d, d).sqrt();
+                (hz < dist).then_some((hz, dist))
+            });
+            if let Some((hz, dist)) = hit {
+                let end = (t + step).min(long);
+                run = Some(run.map_or((hz, dist, t, end), |r| (r.0.min(hz), r.1.max(dist), r.2, end)));
+                if let Some(r) = run.filter(|r| worst.is_none_or(|w| r.0 < w.0 || (r.0 == w.0 && r.3 - r.2 > w.3 - w.2))) {
+                    worst = Some(r);
+                }
+            } else {
+                run = None;
+            }
+        }
+        worst
+    }
+
     pub fn climbs(&self, times: &[f64]) -> Vec<(String, Vec<f64>, Vec<bool>)> {
         let along = |n: &Num| times.iter().map(|t| n.at(*t) as f64).collect::<Vec<f64>>();
         let on = |s: &Option<(f64, f64)>| times.iter().map(|t| s.is_none_or(|(a, b)| *t >= a && *t < b)).collect::<Vec<bool>>();

@@ -13903,3 +13903,16 @@ fn every_part_has_something_to_say_about_itself() {
         assert!(code == 0 && said.contains(&format!("<{name}")), "{name}: {said}");
     }
 }
+
+#[test]
+fn a_tiny_haze_warns_that_it_hides_the_shot() {
+    let d = temp("tiny-haze");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film width=\"1080\" height=\"1920\" fps=\"24\"><scene duration=\"2s\"><world light=\"day\" haze=\"0.01\" style=\"position:absolute;inset:0\"><mesh id=\"a\" shape=\"sphere\" pos=\"0 0.5 0\" color=\"#ff5a4a\"/><shot on=\"a\"/></world></scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code == 0 && text.contains("warning haze") && text.contains("haze=\"") && text.contains("distance"), "{code} {text}");
+    std::fs::write(&f, "<film width=\"1080\" height=\"1920\" fps=\"24\"><scene duration=\"2s\"><world light=\"day\" haze=\"40\" style=\"position:absolute;inset:0\"><mesh id=\"a\" shape=\"sphere\" pos=\"0 0.5 0\" color=\"#ff5a4a\"/><shot on=\"a\"/></world></scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code == 0 && !text.contains("warning haze"), "{code} {text}");
+    let _ = std::fs::remove_dir_all(d);
+}
