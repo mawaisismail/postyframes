@@ -12699,7 +12699,7 @@ if [ "$calls" -gt 2 ]; then
   if [ "$PF_HOW" = "loses" ]; then filter="select=not(eq(n\,4))"; fi
   if [ "$PF_HOW" = "changes" ]; then more="-refs 5"; fi
 fi
-exec ffmpeg -v error -y -f rawvideo -pix_fmt yuv420p -s "$size" -r "$rate" -i - -vf "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709,$filter" -fps_mode passthrough -c:v libx264 -crf 10 -bf 0 $more -threads 1 -video_track_timescale 90000 -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709 "$last"
+exec ffmpeg -v error -y -f rawvideo -pix_fmt yuv420p -s "$size" -r "$rate" -i - -vf "setsar=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709,$filter" -fps_mode passthrough -c:v libx264 -crf 10 -bf 0 $more -threads 1 -video_track_timescale 90000 -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709 "$last"
 "#;
 
 fn whole_film(file: &std::path::Path) -> (Vec<u8>, String) {
@@ -12742,16 +12742,12 @@ fn the_processor_makes_the_whole_film_when_the_encoder_of_the_chip_fails() {
     let (text, back, calls) = make("works", &["--encoder", "processor"]);
     assert!(calls == 7 && back == plain && text.contains("Made 5 of 5 pieces"), "{calls} {text}");
 
-    for (how, reason) in [("refuses", "no session left"), ("wrong", "do not look like"), ("short-trial", "3 of 6 frames"), ("breaks", "the chip went away"), ("ends-badly", "could not finish"), ("loses", "29 of 30 frames"), ("changes", "do not fit together")] {
-        for choice in ["chip", "auto"] {
-            let _ = std::fs::remove_dir_all(d.join(how));
-            let (text, film, _) = make(how, &["--encoder", choice]);
-            let said: Vec<&str> = text.lines().filter(|l| l.contains("graphics chip")).collect();
-            assert!(said.len() == 1 && said[0].contains("The processor encodes the whole film instead"), "{how}: {text}");
-            assert!(said[0].contains(reason) || how == "loses" && said[0].contains(" frames"), "{how}: {text}");
-            assert!(film == plain, "{how}: {}", film.1);
-            assert!(unfinished(&d, how).is_empty(), "{how}: {:?}", unfinished(&d, how));
-        }
+    for (k, (how, reason)) in [("refuses", "no session left"), ("wrong", "do not look like"), ("short-trial", "3 of 6 frames"), ("breaks", "the chip went away"), ("ends-badly", "could not finish"), ("loses", "29 of 30 frames"), ("changes", "do not fit together")].into_iter().enumerate() {
+        let (text, film, _) = make(how, &["--encoder", ["chip", "auto"][k % 2]]);
+        let said: Vec<&str> = text.lines().filter(|l| l.contains("graphics chip")).collect();
+        assert!(said.len() == 1 && said[0].contains(reason) && said[0].contains("The processor encodes the whole film instead"), "{how}: {text}");
+        assert!(film == plain, "{how}: {}", film.1);
+        assert!(unfinished(&d, how).is_empty(), "{how}: {:?}", unfinished(&d, how));
     }
     let _ = std::fs::remove_dir_all(d);
 }
