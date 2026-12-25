@@ -8609,6 +8609,22 @@ fn an_element_in_the_wrong_place_is_named_with_its_line() {
 }
 
 #[test]
+fn small_heading_and_page_part_blocks_are_read_one_below_the_other() {
+    let d = temp("more-blocks");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film width=\"1080\" height=\"1080\" fps=\"30\"><scene duration=\"2s\">\n<nav>Menu</nav>\n<h5>Opening hours</h5>\n<h6>Monday to Friday</h6>\n<address>12 Mill Lane</address>\n</scene></film>").unwrap();
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(!text.contains("element ["), "{text}");
+    let facts = run(&["facts", f.to_str().unwrap(), "--at", "1"]).1;
+    let tops: Vec<f64> = ["\"Menu\"", "\"Opening hours\"", "\"Monday to Friday\"", "\"12 Mill Lane\""].iter().map(|w| facts.lines().position(|l| l.contains(w)).unwrap_or_else(|| panic!("{w}: {facts}")) as f64).collect();
+    assert!(tops.windows(2).all(|p| p[0] < p[1]), "{tops:?} {facts}");
+    std::fs::write(&f, "<film width=\"1080\" height=\"1080\"><scene duration=\"2s\"><nva>Menu</nva></scene></film>").unwrap();
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(text.contains("<nva> is not a known element"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn font_size_on_an_ending_is_the_size_of_the_name() {
     let d = temp("ending-size");
     let f = d.join("f.html");
