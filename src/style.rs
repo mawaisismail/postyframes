@@ -925,7 +925,42 @@ fn layout<T: std::str::FromStr>(v: &str, u: &Units) -> Result<T, String> {
     })
 }
 
-pub const ANIMATED: &str = "opacity, transform, color, background-color, filter: blur(), clip-path and draw";
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Side {
+    v: f64,
+    share: bool,
+}
+
+impl Side {
+    pub fn read(v: &str, u: &Units) -> Result<Side, String> {
+        if crate::calc::has(v) || v.trim() == "auto" {
+            return Err(format!("\"{v}\" can't be reached step by step. Write a plain size, like 300px or 60%"));
+        }
+        layout::<Dimension>(v, u).map(|d| Side::of(d).unwrap_or(Side { v: 0.0, share: false }))
+    }
+
+    pub fn of(d: Dimension) -> Option<Side> {
+        let raw = d.into_raw();
+        (!d.is_auto() && raw.tag() != taffy::CompactLength::CALC_TAG).then(|| Side { v: raw.value() as f64, share: crate::calc::share(raw) })
+    }
+
+    pub fn amid(self, to: Side, k: f64) -> Option<Side> {
+        let share = if self.v == 0.0 { to.share } else { self.share };
+        (self.v == 0.0 || to.v == 0.0 || self.share == to.share).then(|| Side { v: (self.v + (to.v - self.v) * k).max(0.0), share })
+    }
+
+    pub fn made(self) -> Dimension {
+        if self.share { Dimension::percent(self.v as f32) } else { Dimension::length(self.v as f32) }
+    }
+}
+
+impl std::fmt::Display for Side {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        if self.share { write!(f, "{:.0}%", self.v * 100.0) } else { write!(f, "{:.0}px", self.v) }
+    }
+}
+
+pub const ANIMATED: &str = "opacity, transform, width, height, color, background-color, filter: blur(), clip-path and draw";
 
 pub fn filter(v: &str, u: &Units) -> Result<(f64, Vec<([f64; 3], Color)>), String> {
     let (mut blur, mut glow) = (0.0, vec![]);

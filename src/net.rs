@@ -233,7 +233,11 @@ impl Ask {
     }
 }
 
-pub fn answer(mut s: &TcpStream, code: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
+pub fn answer(s: &TcpStream, code: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
+    answer_with(s, code, kind, "", body)
+}
+
+pub fn answer_with(mut s: &TcpStream, code: u16, kind: &str, more: &str, body: &[u8]) -> std::io::Result<()> {
     let word = match code {
         200 => "OK",
         202 => "Accepted",
@@ -241,14 +245,16 @@ pub fn answer(mut s: &TcpStream, code: u16, kind: &str, body: &[u8]) -> std::io:
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
+        405 => "Method Not Allowed",
         409 => "Conflict",
         411 => "Length Required",
         413 => "Content Too Large",
+        415 => "Unsupported Media Type",
         429 => "Too Many Requests",
         507 => "Insufficient Storage",
         _ => "Error",
     };
-    write!(s, "HTTP/1.1 {code} {word}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n", body.len())?;
+    write!(s, "HTTP/1.1 {code} {word}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n{more}Connection: close\r\n\r\n", body.len())?;
     s.write_all(body)?;
     s.flush()
 }

@@ -14,18 +14,18 @@ enum Sort {
 
 #[derive(Clone)]
 pub struct Thing {
-    key: Key,
+    pub key: Key,
     pub name: String,
-    said: String,
+    pub said: String,
     sort: Sort,
-    named: bool,
+    pub named: bool,
     pub full: Rect,
     pub seen: Rect,
     ink: Vec<Rect>,
     base: Vec<f64>,
     pub shown: f64,
     pub size: f64,
-    tint: Option<[f64; 3]>,
+    pub tint: Option<[f64; 3]>,
     calm: bool,
 }
 
@@ -93,7 +93,7 @@ fn plain(c: [f32; 4]) -> [f64; 3] {
     [c[0] as f64, c[1] as f64, c[2] as f64]
 }
 
-fn sorted(film: &Film, shot: &Shot, t: f64) -> Vec<Thing> {
+pub fn sorted(film: &Film, shot: &Shot, t: f64) -> Vec<Thing> {
     let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let mut out = vec![];
     for f in &shot.facts {
@@ -384,7 +384,7 @@ fn ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-fn hex(c: [f64; 3]) -> String {
+pub fn hex(c: [f64; 3]) -> String {
     format!("#{}", c.map(|v| format!("{:02x}", (v * 255.0).round().clamp(0.0, 255.0) as u8)).concat())
 }
 
@@ -667,7 +667,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
             let cut: Vec<(f64, &str)> = [(-c.x0, "left"), (c.x1 - w, "right"), (-c.y0, "top"), (c.y1 - h, "bottom")].into_iter().filter(|p| p.0 > 1.0).collect();
             let mut say = vec![if area(x.seen) < 1.0 { "out of the picture".to_string() } else { format!("x {:.0} y {:.0}, {:.0}×{:.0}, {}", c.x0, c.y0, c.width(), c.height(), if part < 0.01 { "under 1%".into() } else { format!("{:.0}%", part * 100.0) }) }];
             if x.sort == Sort::Words {
-                say.push(format!("letters {:.0} px{}", x.size, on_lines(&x.base)));
+                say.push(format!("letters {:.0} px{}{}", x.size, on_lines(&x.base), if x.said.is_empty() || x.key.3 != 0 { String::new() } else { alone(film, x.key.0, x.key.1, x.size) }));
                 if x.size < side * 0.035 {
                     fix(&x.name, 0, m.t, side * 0.035 - x.size, format!("letters are {:.0} px, too small on a phone: font-size {:.0}px or more", x.size, (side * 0.04).ceil()));
                 }
@@ -979,6 +979,18 @@ pub fn rows(base: &[f64]) -> Vec<f64> {
     }
     out.sort_by(f64::total_cmp);
     out
+}
+
+pub fn alone(film: &Film, scene: usize, node: usize, size: f64) -> String {
+    let Kind::Text(x) = &film.scenes[scene].nodes[node].kind else { return String::new() };
+    let said: Vec<&str> = x.lines.iter().map(|r| x.words.get(r.clone()).unwrap_or("").trim()).filter(|l| !l.is_empty()).collect();
+    let (Some(last), n) = (said.last(), said.len()) else { return String::new() };
+    let single = |l: &str| l.split_whitespace().count() == 1;
+    if size < film.w.min(film.h) as f64 * 0.065 || n < 2 || !single(last) || said[..n - 1].iter().any(|l| single(l)) {
+        return String::new();
+    }
+    let cure = if x.fit { "text-wrap: balance shares the words out".to_string() } else { format!("fit=\"{}\" sets it on {}", n - 1, if n == 2 { "one line".to_string() } else { format!("{} lines", n - 1) }) };
+    format!(", its last line is the single word \"{last}\": {cure}")
 }
 
 fn on_lines(base: &[f64]) -> String {

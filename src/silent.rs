@@ -6,7 +6,7 @@ use crate::{
 use std::{collections::BTreeMap, path::Path};
 
 const EVERY: &str = "id class style title lang role tabindex translate spellcheck contenteditable draggable slot part is nonce itemprop itemscope itemtype";
-const HTML: &str = "at until sound depth decorative join path time ease arc turn loop motion split stagger fit count-from count-duration count-delay count-ease mirror becomes tips falls lands push hang solid bounce mass grip made soft moves goal volume";
+const HTML: &str = "at until sound depth decorative join path time ease arc turn tip loop motion split stagger fit count-from count-duration count-delay count-ease mirror becomes tips falls lands push hang solid bounce mass grip made soft moves goal volume";
 const PLAIN: &str = "alt loading decoding fetchpriority crossorigin referrerpolicy srcset sizes href target rel download type start value reversed cite datetime for name";
 pub const FLAT: &str = "at until join sound motion decorative tips falls lands push hang solid bounce mass grip made soft moves goal volume over-music stagger morph each hold level liquid level-time";
 const SVG: &str = "accumulate additive alignment-baseline amplitude attributename attributetype azimuth basefrequency baseline-shift baseprofile begin bias by calcmode clip clip-path clip-rule clippathunits color color-interpolation color-interpolation-filters color-rendering cursor cx cy d diffuseconstant direction display divisor dominant-baseline dur dx dy edgemode elevation end enable-background exponent fill fill-opacity fill-rule filter filterunits flood-color flood-opacity font font-family font-feature-settings font-size font-size-adjust font-stretch font-style font-variant font-variant-numeric font-weight fr from fx fy glyph-orientation-vertical gradienttransform gradientunits height href image-rendering in in2 intercept isolation k1 k2 k3 k4 kernelmatrix kerning keypoints keysplines keytimes lengthadjust letter-spacing lighting-color limitingconeangle marker marker-end marker-mid marker-start markerheight markerunits markerwidth mask mask-type maskcontentunits maskunits max media method min mix-blend-mode mode numoctaves offset opacity operator order orient origin overflow paint-order path pathlength patterncontentunits patterntransform patternunits pointer-events points pointsatx pointsaty pointsatz preservealpha preserveaspectratio primitiveunits r radius refx refy repeatcount repeatdur result rotate rx ry scale seed shape-rendering side slope spacing specularconstant specularexponent spreadmethod startoffset stddeviation stitchtiles stop-color stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width surfacescale systemlanguage tablevalues targetx targety text-anchor text-decoration text-rendering textlength to transform transform-box transform-origin type unicode-bidi values vector-effect version viewbox visibility white-space width word-spacing writing-mode x x1 x2 xchannelselector y y1 y2 ychannelselector z zoomandpan";
@@ -54,7 +54,7 @@ const OWN: [(&str, &str); 38] = [
     ("phone", ""),
     ("browser", "title"),
     ("backdrop", "look"),
-    ("ending", "name line icon"),
+    ("ending", "name line icon font"),
 ];
 
 const MEANT: [(&str, &str); 26] = [
@@ -232,10 +232,18 @@ fn bound(t: &Tag, name: &str, story: bool) -> Option<&'static str> {
     match name {
         "time" if !own("path") && !own("becomes") => Some("path= or becomes="),
         "volume" | "over-music" if !own("sound") => Some("sound="),
-        "ease" | "arc" | "turn" | "loop" if !own("path") => Some("path="),
+        "ease" | "arc" | "turn" | "tip" | "loop" if !own("path") => Some("path="),
         "count-duration" | "count-delay" | "count-ease" if !own("count-from") && !story => Some("count-from=, like count-from=\"0\""),
         _ => None,
     }
+}
+
+pub fn times(v: &str) -> Vec<(f64, f64)> {
+    v.match_indices("(t, ").filter_map(|(i, _)| {
+        let inner = &v[i + 4..i + v[i..].find(')')?];
+        let (a, b) = inner.split_once(", ")?;
+        Some((a.parse().ok()?, b.parse().ok()?))
+    }).collect()
 }
 
 pub fn read(src: &str, path: &Path) -> Vec<Problem> {
@@ -260,6 +268,19 @@ pub fn read(src: &str, path: &Path) -> Vec<Problem> {
         let words = |k: &str| t.attrs.iter().find(|a| a.name == k).map_or("", |a| &files[t.file].1[a.value.clone()]);
         if name == "link" && has(words("rel"), "stylesheet") {
             told.entry((t.file, format!("<link href=\"{}\"> loads nothing. Put its CSS into a <style> in the film", words("href")))).or_default().push((near, i));
+        }
+        if name == "let" {
+            let mut seen: Vec<&str> = vec![];
+            for a in &t.attrs {
+                let same: Vec<&str> = t.attrs.iter().filter(|o| o.name == a.name).map(|o| &files[t.file].1[o.value.clone()]).collect();
+                if same.len() < 2 || seen.contains(&a.name.as_str()) {
+                    continue;
+                }
+                seen.push(&a.name);
+                let span = |v: &str| times(v).into_iter().reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))).map_or(format!("\"{v}\""), |(a, b)| format!("{} to {} s", crate::cause::neat(a), crate::cause::neat(b)));
+                let lost = same[1..].iter().map(|v| span(v)).collect::<Vec<_>>().join(" and ");
+                told.entry((t.file, format!("<let> has the name {0} {1}. Only the first counts ({2}), the other is lost ({lost}). Give it a name of its own, like {0}2, or write one line with both moves: {0}=\"{3}\"", a.name, if same.len() == 2 { "twice".to_string() } else { format!("{} times", same.len()) }, span(same[0]), same.join(" + ")))).or_default().push((near, i));
+            }
         }
         if SKIP.contains(&name) || inside("world") || inside("note") || t.file == 0 && name != "film" && !inside("film") {
             continue;
@@ -328,7 +349,7 @@ pub fn read(src: &str, path: &Path) -> Vec<Problem> {
     let mut out: Vec<(usize, usize, Problem)> = told.into_iter().map(|((file, text), all)| {
         let more = if all.len() > 1 { format!(" ({} times)", all.len()) } else { String::new() };
         let place = if file == 0 { format!("line {}", all[0].0) } else { format!("line {} of {}", all[0].0, files[file].0) };
-        (file, all[0].1, Problem { error: false, code: "no-effect", text: text + &more, place, time: None })
+        (file, all[0].1, Problem { error: false, code: if text.starts_with("<let> has the name") { "let-twice" } else { "no-effect" }, text: text + &more, place, time: None })
     }).collect();
     out.sort_by_key(|o| (o.0, o.1));
     out.into_iter().map(|o| o.2).collect()

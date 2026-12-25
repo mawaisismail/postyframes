@@ -17,14 +17,34 @@ impl World {
         if who.is_empty() {
             who = p.who.clone();
         }
-        let mut out: Vec<Vec<[f64; 3]>> = vec![vec![]; who.len()];
         let pick: Vec<bool> = (0..self.things.len()).map(|k| who.contains(&k)).collect();
-        for l in self.any_of(t, true, Some(&pick), true).iter() {
-            let Some(i) = who.iter().position(|k| *k == l.who) else { continue };
-            let one = l.p[0] == l.p[1] && l.p[1] == l.p[2];
-            l.p.iter().take(if one { 1 } else { 3 }).for_each(|p| out[i].push(p.map(f64::from)));
+        let all = self.places_only(|| self.any_of(t, true, Some(&pick), true));
+        let mut part = vec![usize::MAX; self.things.len()];
+        who.iter().enumerate().rev().for_each(|(i, k)| part[*k] = i);
+        let many = |p: &[V3; 3]| if p[0] == p[1] && p[1] == p[2] { 1 } else { 3 };
+        let mut count = vec![0; who.len()];
+        all.of(|_| true).filter(|l| part[l.who] < who.len()).for_each(|l| count[part[l.who]] += many(&l.p));
+        let step: Vec<usize> = count.iter().map(|n| n / 1500 + 1).collect();
+        let mut out: Vec<Vec<[f64; 3]>> = count.iter().zip(&step).map(|(n, s)| Vec::with_capacity(n.div_ceil(*s))).collect();
+        let mut seen = vec![0; who.len()];
+        for l in all.of(|_| true).filter(|l| part[l.who] < who.len()) {
+            let i = part[l.who];
+            for p in &l.p[..many(&l.p)] {
+                if seen[i] % step[i] == 0 {
+                    out[i].push(p.map(f64::from));
+                }
+                seen[i] += 1;
+            }
         }
-        out.into_iter().filter(|c| !c.is_empty()).map(|c| { let step = c.len() / 1500 + 1; c.into_iter().step_by(step).collect() }).collect()
+        out.retain(|c| !c.is_empty());
+        out
+    }
+
+    pub(super) fn places_only<T>(&self, make: impl FnOnce() -> T) -> T {
+        super::PLAIN.set(true);
+        let out = make();
+        super::PLAIN.set(false);
+        out
     }
 
     pub fn strays(&self, w: usize, h: usize) -> Vec<Stray> {
@@ -38,8 +58,12 @@ impl World {
             for p in all.iter().filter(|p| !all.iter().any(|o| o.who.len() > p.who.len() && p.who.iter().all(|k| o.who.contains(k)))) {
                 let pick: Vec<bool> = (0..self.things.len()).map(|k| p.who.contains(&k)).collect();
                 let mut lost: Option<Stray> = None;
+                let down = self.landing(&p.who).unwrap_or(0.0);
                 for i in 0..((end - s.at).max(0.0) * RATE) as usize {
                     let t = s.at + i as f64 / RATE;
+                    if t < down {
+                        continue;
+                    }
                     let v = self.view(t, w, h);
                     let shown = |points: &mut dyn Iterator<Item = V3>| {
                         let (mut b, mut behind) = ([f32::MAX, f32::MAX, f32::MIN, f32::MIN], false);

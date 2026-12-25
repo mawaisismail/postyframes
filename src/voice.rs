@@ -144,28 +144,78 @@ pub fn summed(file: &Path) -> Result<String, String> {
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+fn begun(file: &Path, sum: &str, size: u64) -> Option<(PathBuf, String)> {
+    let name = format!("{}.{}", file.file_name()?.to_string_lossy(), &sum[..8]);
+    let own = file.with_file_name(format!("{name}.{}.part", std::process::id()));
+    let left = |p: &Path| p.extension().is_some_and(|e| e == "part") && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&name));
+    let idle = |p: &Path| p.ends_with(format!("{name}.part")) || fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 60));
+    let found = fs::read_dir(file.parent()?).ok()?.flatten().map(|e| e.path()).filter(|p| *p != own && left(p) && idle(p));
+    if let Some(p) = found.filter(|p| fs::metadata(p).is_ok_and(|m| m.len() <= size)).max_by_key(|p| fs::metadata(p).map_or(0, |m| m.len())) {
+        let _ = fs::rename(p, &own);
+    }
+    Some((own, name))
+}
+
 pub fn pull(file: &Path, url: &str, size: u64, sum: &str, kinds: &str, most: &str) -> Result<(), String> {
+    const TRIES: u64 = 3;
     let dir = file.parent().ok_or("no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("can't write to {}: {e}", dir.display()))?;
-    let part = file.with_extension(format!("part{}", std::process::id()));
-    let what = format!("Downloading {} ({}) into {}", file.file_name().unwrap_or_default().to_string_lossy(), if size < 1_000_000 { format!("{} KB", size.div_ceil(1000)) } else { format!("{:.1} MB", size as f64 / 1e6) }, dir.display());
+    let (part, name) = begun(file, sum, size).ok_or("no file name")?;
+    let here = || fs::metadata(&part).map_or(0, |m| m.len());
+    let had = here();
+    let much = |b: u64| if size < 1_000_000 { format!("{} KB", b.div_ceil(1000)) } else { format!("{:.1} MB", b as f64 / 1e6) };
+    let more = if had > 0 { format!(", {} of it are here from before", much(had)) } else { String::new() };
+    let what = format!("Downloading {} ({}{more}) into {}", file.file_name().unwrap_or_default().to_string_lossy(), much(size), dir.display());
     eprintln!("{what}");
     crate::beat::now(what);
-    let done = Command::new("curl").args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", most, "--proto", kinds, "-o"]).arg(&part).arg(url).stderr(Stdio::piped()).output();
-    let bad = |m: String| {
+    let _here = crate::beat::coming(&part, size, url);
+    let (since, most) = (std::time::Instant::now(), most.parse::<u64>().unwrap_or(1800));
+    let mut why = String::new();
+    for k in 1..=TRIES {
+        if k > 1 {
+            std::thread::sleep(std::time::Duration::from_secs(2 * (k - 1)));
+        }
+        let time = most.saturating_sub(since.elapsed().as_secs());
+        if time == 0 {
+            break;
+        }
+        let old = here();
+        if old < size {
+            let mut c = Command::new("curl");
+            c.args(["-fsSL", "--connect-timeout", "20", "--max-time", &time.to_string(), "--proto", kinds]);
+            if old > 0 {
+                c.args(["-C", "-"]);
+            }
+            let Ok(o) = c.arg("-o").arg(&part).arg(url).stderr(Stdio::piped()).output() else { return Err("curl was not found".into()) };
+            if !o.status.success() {
+                why = String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("the download failed").to_string();
+                let code = o.status.code().unwrap_or(0);
+                let later = ["429", "408", "500", "502", "503", "504"].iter().any(|c| why.contains(&format!("error: {c}")));
+                if old > 0 && (code == 33 || why.contains("error: 416")) {
+                    let _ = fs::remove_file(&part);
+                } else if !matches!(code, 18 | 28 | 52 | 55 | 56 | 92) && !(code == 22 && later) {
+                    break;
+                }
+                continue;
+            }
+        }
+        let got = summed(&part)?;
+        if got == sum {
+            return fs::rename(&part, file).map_err(|e| e.to_string());
+        }
         let _ = fs::remove_file(&part);
-        Err(m)
-    };
-    match done {
-        Err(_) => return bad("curl was not found".into()),
-        Ok(o) if !o.status.success() => return bad(String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("the download failed").to_string()),
-        Ok(_) => {}
+        why = format!("{url} is not the file that was tried (checksum {}… instead of {}…), so it was thrown away", &got[..12], &sum[..12]);
+        if old == 0 {
+            break;
+        }
     }
-    let got = summed(&part)?;
-    if got != sum {
-        return bad(format!("{url} is not the file that was tried (checksum {}… instead of {}…), so it was thrown away", &got[..12], &sum[..12]));
+    let kept = here();
+    if kept == 0 {
+        let _ = fs::remove_file(&part);
+        return Err(why);
     }
-    fs::rename(&part, file).map_err(|e| e.to_string())
+    let _ = fs::rename(&part, file.with_file_name(format!("{name}.part")));
+    Err(format!("{why}. {} of {} are kept: the same command carries on from there", much(kept), much(size)))
 }
 
 fn tongue(code: &str) -> Option<&'static Tongue> {
@@ -592,6 +642,57 @@ pub fn list() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shaky(data: Vec<u8>, breaks: usize, ranges: bool) -> (String, Arc<Mutex<Vec<String>>>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.bin", l.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(vec![]));
+        let told = seen.clone();
+        std::thread::spawn(move || {
+            for (k, s) in l.incoming().enumerate() {
+                let mut s = s.unwrap();
+                let (mut head, mut r) = (String::new(), BufReader::new(s.try_clone().unwrap()));
+                while r.read_line(&mut head).unwrap_or(0) > 2 {}
+                let from = head.to_lowercase().split("range: bytes=").nth(1).and_then(|v| v.split('-').next()?.parse::<usize>().ok());
+                told.lock().unwrap().push(from.map_or("whole".into(), |f| f.to_string()));
+                let at = from.filter(|_| ranges).unwrap_or(0);
+                let rest = &data[at..];
+                let first = if at > 0 { format!("206 Partial Content\r\nContent-Range: bytes {at}-{}/{}", data.len() - 1, data.len()) } else { "200 OK".into() };
+                let _ = s.write_all(format!("HTTP/1.1 {first}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", rest.len()).as_bytes());
+                let _ = s.write_all(if k < breaks { &rest[..rest.len() / 2] } else { rest });
+            }
+        });
+        (url, seen)
+    }
+
+    #[test]
+    fn a_download_that_breaks_off_is_carried_on() {
+        let dir = std::env::temp_dir().join(format!("pf-pull-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let data: Vec<u8> = (0..400_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        let (file, whole) = (dir.join("a.bin"), dir.join("whole"));
+        fs::write(&whole, &data).unwrap();
+        let (sum, size) = (summed(&whole).unwrap(), data.len() as u64);
+        let alone = || fs::read_dir(&dir).unwrap().count();
+        let (url, seen) = shaky(data.clone(), 1, true);
+        pull(&file, &url, size, &sum, "=http", "60").unwrap();
+        assert!(fs::read(&file).unwrap() == data && *seen.lock().unwrap() == ["whole", "200000"] && alone() == 2);
+        fs::remove_file(&file).unwrap();
+        let (url, seen) = shaky(data.clone(), 3, true);
+        let said = pull(&file, &url, size, &sum, "=http", "60").unwrap_err();
+        assert!(said.contains("350 KB of 400 KB are kept") && !file.exists() && seen.lock().unwrap().len() == 3, "{said}");
+        pull(&file, &url, size, &sum, "=http", "60").unwrap();
+        assert!(fs::read(&file).unwrap() == data && seen.lock().unwrap().last().unwrap() == "350000" && alone() == 2);
+        fs::remove_file(&file).unwrap();
+        let (url, _) = shaky(data.clone(), 1, false);
+        pull(&file, &url, size, &sum, "=http", "60").unwrap();
+        assert!(fs::read(&file).unwrap() == data);
+        fs::remove_file(&file).unwrap();
+        let (url, seen) = shaky(vec![7; 400_000], 0, true);
+        let said = pull(&file, &url, size, &sum, "=http", "60").unwrap_err();
+        assert!(said.contains("is not the file that was tried") && seen.lock().unwrap().len() == 1 && alone() == 1, "{said}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn lines() -> Vec<(&'static str, Vec<&'static str>)> {
         include_str!("../tests/spoken.txt").split("= ").filter(|b| !b.trim().is_empty()).map(|b| (&b[..2], b.lines().skip(1).filter(|l| !l.is_empty()).collect())).collect()

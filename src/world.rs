@@ -20,6 +20,9 @@ mod glass;
 mod wide;
 mod track;
 mod way;
+mod land;
+mod loft;
+pub use land::Field;
 
 fn add(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
@@ -635,7 +638,7 @@ impl Num {
             Num::Still(v) => *v,
             Num::Live(e) => e.at(&Now { t, u: 0.0, slots: &[] }) as f32,
             Num::Path(p, k) => fall::along(p, *k, t),
-            Num::Way(r, 5, by) => (r.along(5, t) * by) as f32,
+            Num::Way(r, k @ (5 | 6), by) => (r.along(*k, t) * by) as f32,
             Num::Way(r, k, more) => (r.along(*k, t) + more) as f32,
             Num::Gone(r, e) => e.at(&Now { t, u: 0.0, slots: &[r.along(4, t)] }) as f32,
         }
@@ -728,6 +731,8 @@ fn riding(c: scraper::ElementRef, long: f64) -> Result<Option<std::sync::Arc<Rid
     ask.map(|a| crate::travel::ride(a, name.clone(), long).map(|mut r| {
         r.unsure = unsure;
         r.pull = pull;
+        r.ground = g("ground").is_some();
+        r.lean = g("lean").map_or(0.0, |l| if l.trim().is_empty() { 1.0 } else { l.trim().parse::<f64>().unwrap_or(0.0).clamp(-3.0, 3.0) });
         std::sync::Arc::new(r)
     }).map_err(|m| format!("{name} {m}"))).transpose()
 }
@@ -765,8 +770,12 @@ fn faced(ride: &std::sync::Arc<Ride>, e: scraper::ElementRef) -> Option<Vec<Num>
         "-z" => -90.0,
         _ => 0.0,
     };
-    let lean = v.attr("lean").map_or(0.0, |l| if l.trim().is_empty() { 1.0 } else { l.trim().parse::<f64>().unwrap_or(0.0).clamp(-3.0, 3.0) });
-    let roll = |axis: char| if lean != 0.0 && front.ends_with(axis) { Num::Way(ride.clone(), 5, if front.starts_with('-') { lean } else { -lean }) } else { Num::Still(0.0) };
+    let back = if front.starts_with('-') { 1.0 } else { -1.0 };
+    let roll = |axis: char| match front.ends_with(axis) {
+        true if ride.lean != 0.0 || ride.ground => Num::Way(ride.clone(), 5, back),
+        false if ride.ground => Num::Way(ride.clone(), 6, if axis == 'z' { -back } else { back }),
+        _ => Num::Still(0.0),
+    };
     v.attr("turn").filter(|v| v.trim().is_empty()).map(|_| vec![roll('x'), Num::Way(ride.clone(), 3, more), roll('z')])
 }
 
@@ -1657,6 +1666,7 @@ struct Group {
     float: bool,
     scenery: bool,
     far: bool,
+    thing: Option<String>,
     ask: Option<crate::physics::Ask>,
     joints: Vec<(String, Num)>,
 }
@@ -1916,6 +1926,7 @@ pub struct World {
     keep: Option<keep::Keep>,
     said: Vec<keep::Said>,
     shy: Vec<bool>,
+    pieces: Vec<Option<String>>,
     gone: Vec<usize>,
     bulk: Vec<(V3, V3)>,
     wide: f32,
@@ -1934,6 +1945,8 @@ pub struct World {
 pub mod keep;
 pub mod carry;
 pub mod rest;
+pub mod lamps;
+pub mod brink;
 mod lens;
 mod liquid;
 pub(crate) mod window;
@@ -2196,7 +2209,7 @@ fn gather<'a>(e: scraper::ElementRef<'a>, inside: &[usize], long: f64, rides: &m
         let get = |k: &str, d: &str, want: usize, f: f32| nums(c.value().attr(k).unwrap_or(d), want, f).map_err(|m| format!("<group> {k}: {m}"));
         let loud = c.value().attr("sound").filter(|_| crate::physics::WORDS.iter().all(|k| c.value().attr(k).is_none_or(|v| *k == "solid" && v.trim() == "off"))).map(|v| (crate::sound::both(v, c.value().attr("volume")).0, crate::cues::hint(&|k| c.value().attr(k).map(str::to_string)), c.value().attr("id").map_or("<group>".into(), |i| format!("#{i}")), crate::sound::over(c.value().attr(crate::sound::OVER)).unwrap_or(false)));
         let joints = c.value().attrs().filter_map(|(k, v)| Some((k.strip_prefix("data-joint-")?.to_string(), nums(v, 1, 0.0).ok()?.remove(0)))).collect();
-        groups.push(Group { loud, id: c.value().attr("id").map(str::to_string), pos: ride.as_ref().map_or_else(|| get("pos", "0 0 0", 3, 0.0), |r| Ok(borne(r)))?, turn: ride.as_ref().and_then(|r| faced(r, c)).map_or_else(|| get("turn", "0 0 0", 3, 0.0), Ok)?, scale: get("scale", "1", 3, 1.0)?, fade: get("opacity", "1", 1, 1.0)?.remove(0), show: shown(c), float: c.value().attr("float").is_some(), scenery: c.value().attr("scenery").is_some(), far: c.value().attr("shadow") == Some("off"), ask: fall::ask(c)?, joints });
+        groups.push(Group { loud, id: c.value().attr("id").map(str::to_string), pos: ride.as_ref().map_or_else(|| get("pos", "0 0 0", 3, 0.0), |r| Ok(borne(r)))?, turn: ride.as_ref().and_then(|r| faced(r, c)).map_or_else(|| get("turn", "0 0 0", 3, 0.0), Ok)?, scale: get("scale", "1", 3, 1.0)?, fade: get("opacity", "1", 1, 1.0)?.remove(0), show: shown(c), float: c.value().attr("float").is_some(), scenery: c.value().attr("scenery").is_some(), far: c.value().attr("shadow") == Some("off"), thing: c.value().attr("data-ready").map(str::to_string), ask: fall::ask(c)?, joints });
         let mut chain = vec![groups.len() - 1];
         chain.extend_from_slice(inside);
         gather(c, &chain, long, rides, groups, out)?;
@@ -2806,6 +2819,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, (w, h, fps): (usize, 
         }
         crate::film::hash(text.as_bytes())
     });
+    made.settle_rides();
     made.plan(same);
     let kinds = crate::kinds::all(e)?;
     crate::memo::beside(dir, || fall::settle(&mut made, e.value().attr("gravity"), long, &kinds))?;
@@ -2825,6 +2839,7 @@ struct Tried {
 
 thread_local! {
     static TRIED: std::cell::RefCell<Option<Tried>> = const { std::cell::RefCell::new(None) };
+    static PLAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub fn trying(on: bool) {
@@ -3006,6 +3021,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
     let mut joins: Vec<carry::Join> = vec![];
     let mut floor: Option<f32> = None;
     let mut shy = vec![];
+    let mut pieces = vec![];
     let mut said = 0usize;
     let parts: Vec<(scraper::ElementRef, Vec<usize>, usize, Option<usize>)> = parts.into_iter().flat_map(|(c, inside)| {
         let n = said;
@@ -3157,6 +3173,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
                 }
                 m
             }
+            "sound" | "audio" | "voice" | "captions" | "camera" => return Err(format!("<{tag}> can't be inside <world>: put it after </world>, in the same scene")),
             other => return Err(format!("<{other}> can't be inside <world>. Use <mesh shape=\"box\"/>, <model src=\"chair.glb\"/>, <text>Halo</text>, <particles/>, <flame/>, <light pos=\"0 1 0\"/>, <shot/> or a <group> of them")),
         };
         let mut tint = None;
@@ -3409,6 +3426,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         let block = if tag == "mesh" && g("shape") == Some("box") { 1 + g("round").and_then(|v| v.parse::<f32>().ok()).is_some_and(|v| v > 0.0) as u8 } else { 0 };
         things.push(Thing { live, shows, grain, mesh, closed, block, outer, surface, remake, bend: curl, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: ride.as_ref().map_or_else(|| num3("pos", "0 0 0", 0.0), |r| Ok(borne(r)))?, turn: ride.as_ref().and_then(|r| faced(r, c)).map_or_else(|| num3("turn", "0 0 0", 0.0), Ok)?, scale: num3("scale", "1", 1.0)?, shine, pourable, liquid: false, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea" | "sweep")), endless, emit, show: shown(c), leafy: mirrored || g("shape").is_some_and(crate::scenery::leafy), slab: g("thin").is_some() && (closed || matches!(g("shape"), Some("cut" | "pressed"))), thin: g("thin").is_some() || g("shape").is_some_and(|s| s == "leaf" || crate::scenery::leafy(s)), shadow: !far && g("shadow") != Some("off") && air <= 0.0 && !night, oneside: g("oneside").is_some() || air > 0.0 || disc, soft, mirror: g("mirror").is_some(), coarse: scenery, sway, kind: named(c), tone: g("color").and_then(|v| v.split_whitespace().next()).map_or(String::new(), |v| format!(" {v}")), bulky: g("size").unwrap_or("").to_string(), line: line_of(c), head: c.value().attrs().filter(|a| !["data-line", "data-called"].contains(&a.0)).fold(tag.to_string(), |s, (k, v)| format!("{s} {k}=\"{v}\"")), ask: if weave.is_some() { None } else { fall::letter(fall::ask(c)?, c, letter.map(|k| (k, texts[text].1[k].0.as_str())))? }, weave, letters: letter.map(|_| 100_000 + text), lamps: (lit, lamps.len()), glass, pool, wet, air, night });
         shy.push(std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).any(|x| x.value().attr("avoid").is_some()));
+        pieces.push(std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).find_map(|x| x.value().attr("data-piece")).map(str::to_string));
     }
     RIDE.set(None);
     if things.is_empty() {
@@ -3525,6 +3543,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         keep: None,
         said: vec![],
         shy,
+        pieces,
         gone: vec![],
         bulk: vec![],
         wide,
@@ -4256,11 +4275,12 @@ impl World {
             let spin = Spin::new(turn);
             let mut p: Vec<V3> = bp.iter().map(|v| add(spin.turn([v[0] * sc[0], v[1] * sc[1], v[2] * sc[2]]), pos)).collect();
             let inv = sc.map(over);
-            let mut n: Vec<V3> = bn.iter().map(|v| norm(spin.turn([v[0] * inv[0], v[1] * inv[1], v[2] * inv[2]]))).collect();
+            let plain = PLAIN.get() && apart.is_some();
+            let mut n: Vec<V3> = bn.iter().take(if plain { 0 } else { bn.len() }).map(|v| norm(spin.turn([v[0] * inv[0], v[1] * inv[1], v[2] * inv[2]]))).collect();
             if let Some(list) = &mut apart
-                && m.tri.iter().flatten().all(|k| (*k as usize) < p.len() && (th.flat || (*k as usize) < n.len()))
+                && m.tri.iter().flatten().all(|k| (*k as usize) < p.len() && (th.flat || plain || (*k as usize) < n.len()))
             {
-                if th.flat {
+                if th.flat && !plain {
                     n = m.tri.iter().map(|i| norm(cross(sub(p[i[1] as usize], p[i[0] as usize]), sub(p[i[2] as usize], p[i[0] as usize])))).collect();
                 }
                 self.carry(who, &at, &mut p, &mut n);
@@ -4489,6 +4509,9 @@ impl World {
         let lamps_own: Vec<Bulb> = if under.is_some() { vec![] } else { self
             .lamps
             .iter()
+            .enumerate()
+            .filter(|(k, _)| !lamps::OFF.with_borrow(|o| o.contains(k)))
+            .map(|(_, l)| l)
             .filter(|l| l.show.is_none_or(|(a, b)| t >= a && t < b))
             .filter_map(|l| {
                 let mut p: V3 = [0, 1, 2].map(|i| l.pos[i].at(t));
@@ -6873,7 +6896,7 @@ pub fn schema() -> serde_json::Value {
         "thing": "<thing name=\"desk-lamp\" id=\"lamp\" pos turn scale colors=\"#main #second\"/> a ready object. phone, laptop: screen=\"app.mp4\" (or .png; screen-start screen-skip screen-loop screen-volume screen-glare screen-fit=contain) or a <skin> inside. Lists: postyframes things 3d [name]",
         "mesh": {"shape": {"box": "round=0.08", "torus": "tube=0.1 arc=180", "disc": "inner=0.6", "for places": "grass flowers ferns stones (n, tones, clear) leaves fir hills woods curtain sweep", "lathe": "profile=\"radius height, …\"", "pipe": "path=\"x y z, …\" tube sharp", "leaf": "bend", "cut": "d=\"M0 0 …\" round", "pressed": "d=outline, then shapes, deep=0.04 ink=#floor", "mountain": "seed snow", "cloth, rope, chain": "moves=\"flag\": guide falls", "flag": "wave wind", "sea": "length wind shore", "plain": "sphere cylinder capsule cone wedge pyramid plane"}, "size": "wide high deep", "detail": "8 to 256", "surface": surfaces, "wet": "on a plane", "grain": "pattern size", "texture": "label.png", "flat": "sharp faces", "thin": "light from behind shines through", "inside it": "<skin width=\"1024\" height=\"512\">HTML on it</skin>"},
         "mesh, model, text": {"color": "#a, or #a #b {ramp(t, 1, 2)}", "shine, metal, opacity": "0 to 1", "glass": "real; or =water", "glow": "bright; a small one lights what is near, light=off: not", "from, to": "seconds", "avoid": "words: keeps off them", "id": "its name"},
-        "path": "on thing, group, mesh, model, text: path=\"0 0 0, 3 0 1 2s, #id\" time at loop ease, turn: looks where it goes (front +x), lean: into curves. Slows in corners; same point twice waits. {travelled}: how far",
+        "path": "on thing, group, mesh, model, text: path=\"0 0 0, 3 0 1 2s, #id\" time at loop ease, turn: looks where it goes (front +x), lean: into curves, ground: over hills and ramps. Slows in corners; same point twice waits. {travelled}: how far",
         "model": "<model src=\"x.glb\" play=\"Run, Walk 6s\" speed=\"1\"/> 1 unit large; fit=\"none\": its own size",
         "text": "<text size=\"1\" fit=\"6 widest\" depth=\"0.2\" edge=\"#side\" round font weight>Halo</text>",
         "group": "<group id pos turn scale opacity from to> moves as one; float: rides the sea; join=\"#cup\": goes on from the last scene",

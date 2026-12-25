@@ -211,8 +211,37 @@ pub const MIDS: usize = 4;
 
 pub fn moments(film: &Film) -> Vec<f64> {
     let mut all: Vec<f64> = (0..LOOKS).map(|i| if i == 0 { 0.0 } else { film.dur * (i as f64 + 0.4) / LOOKS as f64 }).collect();
-    crate::midway::into(&mut all, &crate::midway::all(film, MIDS));
+    let mids = crate::midway::all(film, MIDS);
+    let mut turns = events(film);
+    turns.retain(|t| !mids.iter().any(|m| (m.t - t).abs() < 0.3));
+    let mut now = mids;
+    now.extend(turns.into_iter().take(LOOKS - 2 - MIDS).map(|t| crate::midway::Mid { t, why: String::new() }));
+    crate::midway::into(&mut all, &now);
     all
+}
+
+fn events(film: &Film) -> Vec<f64> {
+    let mut clicks: Vec<f64> = vec![];
+    let mut lands: Vec<f64> = vec![];
+    for s in &film.scenes {
+        let flights = s.nodes.iter().filter(|n| !n.quiet || n.flight.as_ref().is_some_and(|f| f.tip)).filter_map(|n| n.flight.as_ref()).filter(|f| !f.repeat);
+        flights.for_each(|f| if f.tip { &mut clicks } else { &mut lands }.push(s.start + f.at + f.time + 0.1));
+        clicks.extend(s.story.iter().filter(|e| e.line.starts_with("click") || e.line.starts_with("tap")).map(|e| s.start + (e.from + e.to) / 2.0));
+    }
+    let mut seen: Vec<&str> = vec![];
+    for m in film.moments.iter().filter(|m| m.what == crate::cause::What::Lands) {
+        if let Some(s) = film.scenes.get(m.scene).filter(|_| !seen.contains(&m.id.as_str())) {
+            seen.push(&m.id);
+            lands.push(s.start + m.at);
+        }
+    }
+    let mut out: Vec<f64> = vec![];
+    for t in clicks.into_iter().chain(lands).filter(|t| *t < film.dur - 0.05) {
+        if !out.iter().any(|o| (o - t).abs() < 0.3) {
+            out.push(t);
+        }
+    }
+    out
 }
 
 pub fn columns(film: &Film, n: usize) -> usize {

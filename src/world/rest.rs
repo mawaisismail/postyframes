@@ -9,6 +9,9 @@ pub struct Loose {
     pub to: f64,
     pub who: String,
     pub gap: Option<(f32, String)>,
+    pub seen: f32,
+    pub kind: String,
+    pub free: f64,
 }
 
 pub struct Inside {
@@ -133,6 +136,15 @@ impl World {
         out
     }
 
+    pub fn holds(&self, names: &[&str]) -> bool {
+        self.groups.iter().filter_map(|g| g.thing.as_deref()).any(|t| names.contains(&t))
+    }
+
+    fn kind_of(&self, who: &[usize]) -> String {
+        let all: Vec<&super::Group> = who.iter().flat_map(|k| &self.things[*k].inside).map(|g| &self.groups[*g]).collect();
+        if all.iter().any(|g| g.float) { String::new() } else { all.iter().find_map(|g| g.thing.clone()).unwrap_or_default() }
+    }
+
     pub fn twice(&self) -> Vec<String> {
         let of = |head: &str, k: &str| head.split_once(&format!(" {k}=\"")).and_then(|v| v.1.split_once('"')).map(|v| v.0.to_string());
         (0..self.things.len()).filter_map(|k| {
@@ -162,7 +174,7 @@ impl World {
                 by < size(&a) * 0.003 + 0.0005
             }))
         };
-        let mut loose: BTreeMap<usize, Vec<(usize, Option<(f32, usize)>)>> = BTreeMap::new();
+        let mut loose: BTreeMap<usize, Vec<(usize, Option<(f32, usize)>, f32)>> = BTreeMap::new();
         let mut inside: BTreeMap<(usize, usize), Vec<(usize, f32, V3)>> = BTreeMap::new();
         let mut memo: BTreeMap<usize, (Vec<(usize, Bounds)>, Found)> = BTreeMap::new();
         for (i, t) in times.iter().enumerate() {
@@ -244,6 +256,10 @@ impl World {
             }
             let (view, at) = (self.view_by(*t, 1000, (1000.0 / self.wide).round() as usize, &Default::default()), self.at_all(*t));
             let shown = |u: usize| units[u].who.iter().any(|k| World::frame_of(&view, &self.corners(*k, *t, &at)).is_some_and(|b| super::keep::meets(&b.0, &[0.0, 0.0, 1.0, 1.0]) && (b.0[2] - b.0[0]).max(b.0[3] - b.0[1]) > 0.02));
+            let large = |u: usize| {
+                let all = units[u].who.iter().filter_map(|k| World::frame_of(&view, &self.corners(*k, *t, &at))).map(|b| b.0).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+                all.map_or(0.0, |b| (b[2].min(1.0) - b[0].max(0.0)).max(0.0) * (b[3].min(1.0) - b[1].max(0.0)).max(0.0))
+            };
             let mut ties: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
             for u in &free {
                 let Some((_, f)) = memo.get(u) else { continue };
@@ -258,7 +274,7 @@ impl World {
             while let Some(u) = next.pop() {
                 next.extend(ties.get(&u).into_iter().flatten().filter(|v| firm.insert(**v)));
             }
-            free.iter().filter(|u| !firm.contains(u) && shown(**u)).for_each(|u| loose.entry(*u).or_default().push((i, memo.get(u).and_then(|m| m.1.under))));
+            free.iter().filter(|u| !firm.contains(u) && shown(**u)).for_each(|u| loose.entry(*u).or_default().push((i, memo.get(u).and_then(|m| m.1.under), large(*u))));
         }
         let runs = |at: &[usize]| {
             let mut out: Vec<(usize, usize)> = vec![];
@@ -275,7 +291,7 @@ impl World {
         for (u, found) in loose {
             for (x, y) in runs(&found.iter().map(|f| f.0).collect::<Vec<_>>()).into_iter().filter(|r| r.1 - r.0 >= 2) {
                 let gap = found.iter().find(|f| f.0 == (x + y) / 2).and_then(|f| f.1).map(|(g, v)| (g, units[v].name.clone()));
-                a.push(Loose { from: times[x] - 0.02, to: end(y), who: units[u].name.clone(), gap });
+                a.push(Loose { from: times[x] - 0.02, to: end(y), who: units[u].name.clone(), gap, seen: found.iter().filter(|f| (x..=y).contains(&f.0)).map(|f| f.2).fold(0.0, f32::max), kind: self.kind_of(&units[u].who), free: self.changed(&units[u].who) });
             }
         }
         let mut b = vec![];

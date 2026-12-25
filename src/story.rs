@@ -514,6 +514,10 @@ fn said(scene: ElementRef) -> Option<String> {
     scene.child_elements().find(|c| c.value().name() == "story").map(|s| s.text().collect())
 }
 
+pub fn press(r: Rect, side: f64) -> Point {
+    if r.width() > r.height() * 1.8 && r.width() > side * 0.2 { Point::new(r.x0 + r.width() * 0.74, r.y0 + r.height() * 0.6) } else { r.center() + Vec2::new(r.width() * 0.06, r.height() * 0.08) }
+}
+
 pub fn ready(d: &mut Html) {
     let scenes: Vec<NodeId> = d.tree.nodes().filter_map(ElementRef::wrap).filter(|e| e.value().name() == "scene").map(|e| e.id()).collect();
     for s in scenes {
@@ -863,7 +867,7 @@ impl Loader<'_> {
                 match a {
                     Act::Click(name, tap) => {
                         let r = Some(box_of(&was, name)).filter(|r| r.area() > 1.0).unwrap_or_else(|| box_of(&now, name));
-                        let to = if r.width() > r.height() * 1.8 && r.width() > side * 0.2 { Point::new(r.x0 + r.width() * 0.74, r.y0 + r.height() * 0.6) } else { r.center() + Vec2::new(r.width() * 0.06, r.height() * 0.08) };
+                        let to = press(r, side);
                         let press = if *tap {
                             start + 0.22
                         } else {

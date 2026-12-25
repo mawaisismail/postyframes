@@ -50,6 +50,42 @@ impl Drop for Aside {
     }
 }
 
+struct Coming {
+    file: std::path::PathBuf,
+    size: u64,
+    from: String,
+    since: Instant,
+    had: u64,
+}
+
+static COMING: Mutex<Option<Coming>> = Mutex::new(None);
+
+pub fn coming(file: &std::path::Path, size: u64, url: &str) -> Arriving {
+    if let Ok(mut c) = COMING.lock() {
+        let from = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("the network").to_string();
+        *c = Some(Coming { file: file.to_path_buf(), size, from, since: Instant::now(), had: std::fs::metadata(file).map_or(0, |m| m.len()) });
+    }
+    Arriving
+}
+
+pub struct Arriving;
+
+impl Drop for Arriving {
+    fn drop(&mut self) {
+        if let Ok(mut c) = COMING.lock() {
+            *c = None;
+        }
+    }
+}
+
+fn arrived(got: u64, had: u64, size: u64, spent: f64, from: &str) -> String {
+    if got <= had {
+        return if had == 0 { format!(". Nothing has arrived from {from} yet") } else { format!(". {:.1} of {:.1} MB were here already, nothing new has arrived from {from} yet", had as f64 / 1e6, size as f64 / 1e6) };
+    }
+    let pace = (got - had) as f64 / spent.max(0.1);
+    format!(". {:.1} of {:.1} MB have arrived from {from}, {:.0} KB a second, about {:.0} s left", got as f64 / 1e6, size as f64 / 1e6, pace / 1e3, (size.saturating_sub(got) as f64 / pace).ceil())
+}
+
 fn line() -> String {
     if let Some(a) = ASIDE.lock().ok().and_then(|a| *a) {
         return a.into();
@@ -57,7 +93,8 @@ fn line() -> String {
     let Some((what, since)) = DOING.lock().ok().and_then(|d| d.clone()) else { return "starting".into() };
     let (done, had, all) = (DONE.load(Ordering::Relaxed), HAD.load(Ordering::Relaxed), ALL.load(Ordering::Relaxed));
     if all == 0 {
-        return what;
+        let more = COMING.lock().ok().and_then(|c| c.as_ref().map(|c| arrived(std::fs::metadata(&c.file).map_or(0, |m| m.len()), c.had, c.size, c.since.elapsed().as_secs_f64(), &c.from)));
+        return what + &more.unwrap_or_default();
     }
     let left = if done > had && done < all { format!(", about {:.0} s left", (since.elapsed().as_secs_f64() / (done - had) as f64 * (all - done) as f64).ceil()) } else { String::new() };
     format!("{what}, {done} of {all} frames{left}")
@@ -84,4 +121,14 @@ pub fn start() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_download_tells_how_far_it_is() {
+        assert_eq!(super::arrived(2_000_000, 0, 6_600_000, 40.0, "archive.org"), ". 2.0 of 6.6 MB have arrived from archive.org, 50 KB a second, about 92 s left");
+        assert_eq!(super::arrived(0, 0, 6_600_000, 15.0, "archive.org"), ". Nothing has arrived from archive.org yet");
+        assert_eq!(super::arrived(3_000_000, 2_000_000, 6_600_000, 10.0, "archive.org"), ". 3.0 of 6.6 MB have arrived from archive.org, 100 KB a second, about 36 s left");
+    }
 }
