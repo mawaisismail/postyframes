@@ -10,7 +10,8 @@ This is a plan, not a promise. The order can change when films show us something
 |---|---|---|
 | ✅ | v0.9.34, out on 25 December 2026: click on a thing in the preview and say what should change; better first drafts; a repair for renders that stood still | [#103](https://github.com/xhusnain/postyframes/issues/103), [#102](https://github.com/xhusnain/postyframes/issues/102) |
 | 🔨 | Install with npm | [#104](https://github.com/xhusnain/postyframes/issues/104) |
-| 🔨 | v0.9.35: natural steam, better light on products, things that fall and rest correctly, better sound and music in drafts | |
+| 🔨 | v0.9.35, a small one: a date from a web page keeps its own label | [#129](https://github.com/xhusnain/postyframes/issues/129) |
+| 🔨 | v0.9.36: natural steam, better light on products, things that fall and rest correctly, better sound and music in drafts | |
 | 🔨 | The Linux program runs on older systems without a warning | [#106](https://github.com/xhusnain/postyframes/issues/106) |
 | 🔨 | HTML and CSS that agents write by habit: tables, `steps()`, ovals, `<nav>`, grid names | [#67](https://github.com/xhusnain/postyframes/issues/67), [#85](https://github.com/xhusnain/postyframes/issues/85), [#84](https://github.com/xhusnain/postyframes/issues/84), [#90](https://github.com/xhusnain/postyframes/issues/90), [#92](https://github.com/xhusnain/postyframes/issues/92) |
 | 🔨 | Encode video on the graphics chip | [#107](https://github.com/xhusnain/postyframes/issues/107), [#116](https://github.com/xhusnain/postyframes/issues/116) |
