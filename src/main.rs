@@ -976,6 +976,7 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
     if idle.len() > 5 {
         println!("And {} more like this. Run: postyframes check {file}", idle.len() - 5);
     }
+    film.notes.iter().filter(|p| p.code == "clear-lost").take(3).for_each(|p| println!("warning clear-lost [{}] {}", p.place, p.text));
     film.notes.iter().filter(|p| p.code == "no-sign").take(3).for_each(|p| println!("error no-sign [{}] {}", p.place, p.text));
     if errors > 0 {
         println!("This film has {errors} error{}. Run: postyframes check {file}", if errors == 1 { "" } else { "s" });

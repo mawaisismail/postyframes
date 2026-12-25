@@ -622,6 +622,47 @@ fn a_clip_with_a_clear_background_stands_over_the_words() {
     std::fs::write(&f, film("full.webm")).unwrap();
     let (_, text) = run(&["check", f.to_str().unwrap()]);
     assert!(text.contains("is never visible, because"), "{text}");
+    let ff = |args: &[&str], to: &str| assert!(Command::new("ffmpeg").args(["-v", "error", "-y"]).args(args).arg(d.join(to)).status().unwrap().success(), "{to}");
+    ff(&["-f", "lavfi", "-i", "color=c=0xc02020:s=640x360:r=10:d=1"], "full.gif");
+    ff(&["-c:v", "libvpx-vp9", "-i", d.join("person.webm").to_str().unwrap(), "-vf", "split[a][b];[a]palettegen[p];[b][p]paletteuse"], "clear.gif");
+    ff(&["-c:v", "libvpx-vp9", "-i", d.join("person.webm").to_str().unwrap(), "-c:v", "libvpx", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", "-b:v", "1M"], "eight.webm");
+    for (clip, covers) in [("full.gif", true), ("clear.gif", false), ("eight.webm", false)] {
+        std::fs::write(&f, film(clip)).unwrap();
+        let (_, text) = run(&["check", f.to_str().unwrap()]);
+        assert_eq!(text.contains("is never visible, because"), covers, "{clip}: {text}");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let all = std::env::var_os("PATH").unwrap();
+        let real = std::env::split_paths(&all).map(|p| p.join("ffmpeg")).find(|p| p.is_file()).unwrap();
+        let less = d.join("less");
+        std::fs::create_dir_all(&less).unwrap();
+        std::fs::write(less.join("ffmpeg"), format!("#!/bin/sh\nlast=\nfor a in \"$@\"; do\n[ \"$a\" = -decoders ] && {{ '{0}' \"$@\" | grep -v libvpx; exit 0; }}\n[ \"$a\" = -i ] && break\n[ \"$last\" = -c:v ] && case \"$a\" in libvpx*) echo \"Unknown decoder $a\" >&2; exit 1;; esac\nlast=$a\ndone\nexec '{0}' \"$@\"\n", real.display())).unwrap();
+        std::fs::set_permissions(less.join("ffmpeg"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::join_paths(std::iter::once(less).chain(std::env::split_paths(&all))).unwrap();
+        std::fs::write(&f, film("person.webm")).unwrap();
+        let c = d.join("c.png");
+        let look = |args: &[&str], small: bool| {
+            let mut p = Command::new(env!("CARGO_BIN_EXE_postyframes"));
+            if small {
+                p.env("PATH", &path);
+            }
+            let o = p.args(args).output().unwrap();
+            assert!(o.status.success() || args[0] == "check", "{}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8_lossy(&o.stdout).to_string()
+        };
+        let still = ["still", f.to_str().unwrap(), "--at", "0.5", "-o", c.to_str().unwrap()];
+        look(&still, true);
+        let full = image::open(&c).unwrap().to_rgb8();
+        assert!(full.get_pixel(320, 200).0[1] > 150 && full.get_pixel(20, 20).0.iter().all(|v| *v < 12), "{:?}", full.get_pixel(20, 20));
+        let text = look(&["check", f.to_str().unwrap()], true);
+        assert!(text.contains("clear-lost") && text.contains("it lacks libvpx-vp9") && text.contains("is never visible, because"), "{text}");
+        let text = look(&["render", f.to_str().unwrap(), "-o", d.join("c.mp4").to_str().unwrap()], true);
+        assert!(text.contains("warning clear-lost") && d.join("c.mp4").exists(), "{text}");
+        look(&still, false);
+        assert!(image::open(&c).unwrap().to_rgb8() == p, "the full ffmpeg has to make the clip again");
+    }
     let _ = std::fs::remove_dir_all(d);
 }
 

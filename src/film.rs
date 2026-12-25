@@ -1270,6 +1270,14 @@ impl Loader<'_> {
         }
     }
 
+    fn lost(&mut self, place: &str, src: &str, c: &Clip) {
+        let Some(d) = c.shot.as_ref().and_then(|s| s.lacks.as_ref()) else { return };
+        let text = format!("the video \"{src}\" has a clear background, and this ffmpeg can't read that: it lacks {d}. The clip is drawn with a full background and covers what is behind it. Install a full build of ffmpeg");
+        if !self.problems.iter().any(|p| p.text == text && p.place == place) {
+            self.problems.push(Problem { error: false, code: "clear-lost", text, place: place.to_string(), time: None });
+        }
+    }
+
     fn heed(&mut self, place: &str, text: String) {
         if !self.problems.iter().any(|p| p.text == text && p.place == place) {
             self.problems.push(Problem { error: false, code: "sound-words", text, place: place.to_string(), time: None });
@@ -2097,7 +2105,10 @@ impl Loader<'_> {
         for p in &x.plan.pieces {
             let wish = Wish { skip: p.from, start: 0.0, length: p.long, speed: Ramp::plain(1.0), repeat: false, most: (self.w as u32, self.h as u32), fps: self.fps };
             match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
-                Ok(c) => all.push(c),
+                Ok(c) => {
+                    self.lost(place, &x.src, &c);
+                    all.push(c);
+                }
                 Err(m) => {
                     self.fail("video", place, m);
                     return None;
@@ -2192,6 +2203,7 @@ impl Loader<'_> {
         let wish = Wish { skip, start, length, speed, repeat, most: (self.w as u32, self.h as u32), fps: self.fps * fine };
         match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
             Ok(mut c) => {
+                self.lost(place, src, &c);
                 let late = at > 0.05 && !repeat && e.value().attr("start").is_none() && self.scene.1 > at;
                 let begin = (at * 100.0).round() / 100.0;
                 let cured = late && c.runs_out(gone).is_some_and(|end| end + at >= gone - 0.15);
