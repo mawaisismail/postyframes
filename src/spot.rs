@@ -480,31 +480,76 @@ pub fn open(film: &Film, shot: &Shot, i: usize, r: Rect) -> f64 {
     window(film, shot, i).map_or(1.0, |w| overlap(r, w).area() / r.area().max(1e-6))
 }
 
-pub fn uncut(film: &Film, shot: &Shot, i: usize, x: &Text) -> String {
-    let Some(wall) = window(film, shot, i) else { return x.words.clone() };
+pub fn shares(film: &Film, shot: &Shot, i: usize, x: &Text) -> Option<Vec<(usize, usize, f64)>> {
+    let wall = window(film, shot, i)?;
     let f = &shot.facts[i];
     let n = &film.scenes[f.scene].nodes[f.node];
-    let some = f.ink.iter().any(|r| overlap(*r, wall).area() > r.area() * 0.5);
-    let (mut out, mut last, mut shows) = (String::new(), 0, some);
-    for (a, b) in split(&x.words) {
+    let some = f.ink.iter().map(|r| overlap(*r, wall).area() / r.area().max(1e-6)).fold(0.0, f64::max);
+    Some(split(&x.words).into_iter().map(|(a, b)| {
         let want = if changes(n) {
             Want::Said(f.node, vec![(mark(&x.words), a, b)])
         } else {
             let (a, b) = ends(x, (a as usize, b as usize));
             Want::Words(f.node, a, b)
         };
-        shows = find(film, f.scene, shot, (i, 0), &[want]).map_or(some, |s| s.share > 0.5);
-        if shows {
-            out += &x.words[last..b as usize];
+        (a as usize, b as usize, find(film, f.scene, shot, (i, 0), &[want]).map_or(some, |s| s.share))
+    }).collect())
+}
+
+pub fn kept(text: &str, words: impl Iterator<Item = (usize, usize, bool)>) -> String {
+    let (mut out, mut last, mut shows) = (String::new(), 0, false);
+    for (a, b, on) in words {
+        shows = on;
+        if on {
+            out += &text[last..b];
         } else {
             out.push(' ');
         }
-        last = b as usize;
+        last = b.max(a);
     }
     if shows {
-        out += &x.words[last..];
+        out += &text[last..];
     }
     out.trim().to_string()
+}
+
+pub fn stands(film: &Film, shot: &Shot, i: usize) -> bool {
+    let r = shot.facts[i].rect;
+    let r = window(film, shot, i).map_or(r, |w| overlap(r, w));
+    overlap(r, Rect::new(0.0, 0.0, film.w as f64, film.h as f64)).area() > r.area() * 0.5
+}
+
+#[derive(Default)]
+pub struct Passing {
+    pub text: String,
+    pub words: Vec<(usize, usize, Option<(f64, f64)>)>,
+}
+
+impl Passing {
+    pub fn add(&mut self, text: &str, t: f64, all: &[(usize, usize, f64)]) {
+        if self.text != text {
+            (self.text, self.words) = (text.to_string(), all.iter().map(|w| (w.0, w.1, None)).collect());
+        }
+        for (own, now) in self.words.iter_mut().zip(all).filter(|(_, n)| n.2 > 0.97) {
+            own.2 = Some((own.2.map_or(t, |o| o.0), t));
+        }
+    }
+
+    pub fn said(&self) -> String {
+        kept(&self.text, self.words.iter().map(|w| (w.0, w.1, w.2.is_some())))
+    }
+
+    pub fn phrase(&self, key: &str) -> Option<(f64, f64)> {
+        let words: Vec<(String, Option<(f64, f64)>)> = self.words.iter().flat_map(|w| crate::brief::plain(&self.text[w.0..w.1]).split_whitespace().map(|p| (p.to_string(), w.2)).collect::<Vec<_>>()).collect();
+        let want: Vec<&str> = key.split_whitespace().collect();
+        if want.is_empty() {
+            return None;
+        }
+        words.windows(want.len()).filter(|w| w.iter().zip(&want).all(|(a, b)| a.0 == *b)).find_map(|w| {
+            let times: Vec<(f64, f64)> = w.iter().map(|x| x.1).collect::<Option<_>>()?;
+            times.windows(2).all(|p| p[0].0 <= p[1].0).then(|| (times[0].0, times[times.len() - 1].1))
+        })
+    }
 }
 
 fn home(d: &crate::vector::Drawing, piece: usize) -> Rect {

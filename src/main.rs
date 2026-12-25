@@ -550,6 +550,7 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
     let mut lines: Vec<((usize, usize, usize), String, f64, f64, f64, f64)> = vec![];
     let mut plain: std::collections::HashSet<(usize, usize, usize)> = Default::default();
     let mut busy: Vec<(f64, usize, bool)> = vec![];
+    let mut passing: std::collections::BTreeMap<(usize, usize, usize), (f64, f64, spot::Passing)> = Default::default();
     let step = 0.1;
     let mut t = 0.0;
     while t < film.dur {
@@ -561,8 +562,15 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
                 plain.insert((f.scene, f.node, f.words.get(k).map_or(usize::MAX, |w| w.0)));
             }
             match &n.kind {
-                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => {
-                    let said = if spot::window(film, &shot, i).is_some() { spot::uncut(film, &shot, i, n.text(t - film.scenes[f.scene].start).unwrap_or(x)) } else { x.words.clone() };
+                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && spot::stands(film, &shot, i) => {
+                    let live = n.text(t - film.scenes[f.scene].start).unwrap_or(x);
+                    let part = spot::shares(film, &shot, i, live);
+                    if let Some(part) = part.as_ref().filter(|p| p.iter().any(|w| w.2 > 0.5)) {
+                        let own = passing.entry((f.scene, f.node, usize::MAX)).or_insert((t, 0.0, Default::default()));
+                        own.1 += step;
+                        own.2.add(&live.words, t, part);
+                    }
+                    let said = part.map_or(x.words.clone(), |p| spot::kept(&live.words, p.into_iter().map(|w| (w.0, w.1, w.2 > 0.5))));
                     now.push(((f.scene, f.node, usize::MAX), said, x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale, f.ink.iter().copied().reduce(|a, b| a.union(b)).map_or(0.0, |r| r.area())));
                 }
                 Kind::Drawing(d) => {
@@ -595,6 +603,17 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
     }
     let mut out = String::new();
     let mut fine = true;
+    let tidy = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut singly: std::collections::HashSet<(usize, usize, usize)> = Default::default();
+    for l in lines.iter_mut() {
+        if let Some((from, held, p)) = passing.get(&l.0) {
+            let all = tidy(&p.said());
+            if all.len() > l.1.len() {
+                (l.1, l.2, l.3) = (all, *from, *held);
+                singly.insert(l.0);
+            }
+        }
+    }
     for (key, said, at, held, size, _) in &lines {
         let count = said.split_whitespace().count() as f64;
         let need = if lang::foreign(&film.lang, said) { lang::time(&film.lang, said) } else { 0.3 + 0.25 * count }.max(0.8);
@@ -609,7 +628,7 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
             notes.push("its letters are pressed so thin that nobody can read them".to_string());
         }
         fine &= notes.is_empty();
-        out += &format!("{}  \"{}\" from {at:.1} s, on screen {held:.1} s, {size:.0} px{}\n", if notes.is_empty() { "ok     " } else { "warning" }, said.chars().take(48).collect::<String>(), if notes.is_empty() { String::new() } else { format!(": {}", notes.join("; ")) });
+        out += &format!("{}  \"{}\" from {at:.1} s, on screen {held:.1} s, {size:.0} px{}{}\n", if notes.is_empty() { "ok     " } else { "warning" }, said.chars().take(48).collect::<String>(), if singly.contains(key) { ", shown word by word in a moving box, never whole" } else { "" }, if notes.is_empty() { String::new() } else { format!(": {}", notes.join("; ")) });
     }
     if let Some((at, most, _)) = busy.iter().copied().max_by_key(|b| b.1).filter(|b| b.1 > 14) {
         fine = false;

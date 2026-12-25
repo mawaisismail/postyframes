@@ -82,6 +82,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let mut seen: Vec<(Option<f64>, f64)> = vec![(None, 0.0); words.len()];
     let keys: Vec<String> = words.iter().map(|w| plain(w)).collect();
+    let mut passing: std::collections::BTreeMap<(usize, usize), crate::spot::Passing> = Default::default();
     let mut t = 0.0;
     while t < film.dur {
         let shot = draw::shot(film, t);
@@ -89,8 +90,13 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         for (i, f) in shot.facts.iter().enumerate() {
             let n = &film.scenes[f.scene].nodes[f.node];
             match &n.kind {
-                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => {
-                    let said = plain(&crate::spot::uncut(film, &shot, i, n.text(t - film.scenes[f.scene].start).unwrap_or(x)));
+                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && crate::spot::stands(film, &shot, i) => {
+                    let x = n.text(t - film.scenes[f.scene].start).unwrap_or(x);
+                    let part = crate::spot::shares(film, &shot, i, x);
+                    if let Some(part) = &part {
+                        passing.entry((f.scene, f.node)).or_default().add(&x.words, t, part);
+                    }
+                    let said = plain(&part.map_or(x.words.clone(), |p| crate::spot::kept(&x.words, p.into_iter().map(|w| (w.0, w.1, w.2 > 0.5)))));
                     all.push((f.rect.y0, f.rect.x0, said.clone(), said));
                 }
                 Kind::Drawing(d) => {
@@ -130,6 +136,13 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         }
         t += step;
     }
+    let singly: Vec<bool> = keys.iter().zip(seen.iter_mut()).map(|(k, s)| {
+        let found = passing.values().filter(|_| s.0.is_none()).find_map(|p| p.phrase(k));
+        if let Some((from, to)) = found {
+            *s = (Some(from), to + step - from);
+        }
+        found.is_some()
+    }).collect();
     let kept = in_order(&seen.iter().map(|s| s.0).collect::<Vec<_>>());
     for (i, w) in words.iter().enumerate() {
         match seen[i].0 {
@@ -148,7 +161,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                 } else if i + 1 == words.len() && words.len() > 1 && seen[i].1 < 1.5 {
                     format!("  warning: these are the closing words and they are on screen for only {:.1} s. Hold the close at least 1.5 s, large and still", seen[i].1)
                 } else if seen[i].1 < need { format!("  warning: on screen for only {:.1} s, too short to read", seen[i].1) } else { String::new() };
-                out += &format!("ok     \"{w}\" from {at:.1} s, on screen {:.1} s{note}\n", seen[i].1);
+                out += &format!("ok     \"{w}\" from {at:.1} s, on screen {:.1} s{}{note}\n", seen[i].1, if singly[i] { ", shown word by word in a moving box, never whole" } else { "" });
             }
         }
     }

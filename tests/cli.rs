@@ -4219,7 +4219,21 @@ fn words_that_a_box_hides_do_not_count_as_seen() {
         let line = text.lines().find(|l| l.contains("\"Secret offer\" from")).unwrap_or_else(|| panic!("{text}"));
         let from: f64 = line.split(" from ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
         assert!((2.0..2.4).contains(&from), "{text}");
+        assert!(!text.contains("word by word"), "{text}");
     }
+    let ticker = |way: &str| {
+        std::fs::write(&f, format!(r##"<film width="600" height="600"><style>film {{ background: #fff }} @keyframes run {{ from {{ transform: translateX(300px) }} to {{ transform: translateX(-1300px) }} }}</style><scene duration="6s" style="padding: 0px"><div style="position: absolute; left: 100px; top: 100px; width: 260px; height: 90px; overflow: hidden"><p style="position: absolute; left: 0px; top: 10px; margin: 0px; font-size: 50px; white-space: nowrap; animation: run 5.5s linear {way}">Free delivery on every order today</p></div></scene></film>"##)).unwrap();
+        std::fs::write(&b, "# Film 1: T\nSquare, 6 seconds.\nWords in order: \"Free delivery on every order today\"\n").unwrap();
+        [run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]).1, run(&["read", f.to_str().unwrap()]).1]
+    };
+    for text in ticker("both") {
+        let line = text.lines().find(|l| l.contains("\"Free delivery on every order today\" from")).unwrap_or_else(|| panic!("{text}"));
+        assert!(line.starts_with("ok     ") && line.contains("shown word by word in a moving box, never whole"), "{text}");
+    }
+    let [brief, _] = ticker("reverse both");
+    assert!(brief.contains("error  \"Free delivery on every order today\" is never on screen"), "the words come in the wrong order: {brief}");
+    let [brief, read] = ticker("20s both");
+    assert!(brief.contains("error  \"Free delivery") && !read.contains("today"), "{brief}{read}");
     let _ = std::fs::remove_dir_all(d);
 }
 
