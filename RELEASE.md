@@ -1,4 +1,5 @@
 - v0.9.36: contributions.
+  Two renders in one folder no longer take each other's files away.
   Old films can look different when you render them again. In a `<draw js>`, a clip, a gradient, a `<use>` shape or a path for words that has the same `id` in every frame now follows its own frame; before, it stayed as in the first frame.
 - v0.9.34: say what should change by clicking on it, and better first drafts. `postyframes preview film.html` shows the film in the browser; stop it, click a thing, type what should change and press Enter. The note keeps the second, the thing and its values. The agent reads it with `postyframes check` or `postyframes review film.html`, changes the film and answers each note, and the answer stands in the preview. The notes lie in `film.review.json` beside the film and never become part of it.
   `start https://example.com` has more ways to stage a page: each line gets a scene that fits what it says, pictures stay whole, and leftovers of the website stay out. 3D drafts light their scene, put up what the brief means ("a pair of headphones" is one pair) and let things land where the brief says. It is still a first draft: read every line.
