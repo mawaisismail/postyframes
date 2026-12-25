@@ -15,8 +15,9 @@ cat > out/world.html <<'FILM'
 <film width="320" height="320" fps="10"><scene duration="1s" style="padding: 0px"><world light="day" style="position: absolute; inset: 0px"><mesh shape="box" size="1 1 1" color="#c8421f"/></world></scene></film>
 FILM
 for t in "$@"; do
-  build "$t"
   p=target/$t/release/postyframes$end
+  if [ "${RUNNER_OS:-}" = macOS ]; then
+  build "$t"
   say "-- $t, as shipped, $side"
   say "size: $(wc -c < $p | tr -d ' ') bytes, packed $(gzip -c $p | wc -c | tr -d ' ')"
   ls target/$t/release | grep -iE '^postyframes.*(pdb|dSYM)' | each
@@ -27,22 +28,20 @@ for t in "$@"; do
   esac
   say "\$ postyframes --version"; $p --version 2>&1 | each; say "exit ${PIPESTATUS[0]}"
   (cd out; for f in kite world; do say "\$ postyframes render $f.html"; ../$p render $f.html -o $f.mp4 2>&1 | grep -E "of film|rror|stopped" | each; say "exit ${PIPESTATUS[0]}"; done; rm -rf .postyframes ./*.mp4)
+  fi
   cp src/check.rs check.keep
   python3 - <<'PY' || python - <<'PY2'
-s=open("src/check.rs",encoding="utf-8",newline="").read();a="pub fn check(film: &Film) -> Vec<Problem> {";assert s.count(a)==1
+s=open("src/check.rs",encoding="utf-8",newline="").read();a="pub fn whole(film: &Film, keep: bool) -> Whole {";assert s.count(a)==1
 open("src/check.rs","w",encoding="utf-8",newline="").write(s.replace(a,a+' assert!(std::env::var_os("PF_PROOF").is_none(), "a crash made on purpose");'))
 PY
-s=open("src/check.rs",encoding="utf-8",newline="").read();a="pub fn check(film: &Film) -> Vec<Problem> {";assert s.count(a)==1
+s=open("src/check.rs",encoding="utf-8",newline="").read();a="pub fn whole(film: &Film, keep: bool) -> Whole {";assert s.count(a)==1
 open("src/check.rs","w",encoding="utf-8",newline="").write(s.replace(a,a+' assert!(std::env::var_os("PF_PROOF").is_none(), "a crash made on purpose");'))
 PY2
   build "$t"
+  mkdir -p alone && cp $p alone/ && p=alone/postyframes$end
   say "-- $t, $side, one line more that crashes: src/check.rs:$(grep -n 'a crash made on purpose' src/check.rs | cut -d: -f1)"
   say "\$ PF_PROOF=1 postyframes check kite.html"; PF_PROOF=1 $p check out/kite.html 2>&1 | tail -4 | each; say "exit ${PIPESTATUS[0]}"
   say "\$ the same with RUST_BACKTRACE=1"; PF_PROOF=1 RUST_BACKTRACE=1 $p check out/kite.html 2>&1 | head -40 | cut -c1-160 | each
   cp check.keep src/check.rs
 done
-if [ "${RUNNER_OS:-}" = Linux ]; then
-  rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
-  say "wasm: $(sha256sum < target/wasm32-unknown-unknown/release/postyframes_web.wasm | cut -c1-16) $(wc -c < target/wasm32-unknown-unknown/release/postyframes_web.wasm) bytes"
-fi
 exit 0
