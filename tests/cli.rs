@@ -5790,6 +5790,94 @@ fn old_pieces_make_room_and_other_files_stay() {
 }
 
 #[test]
+fn a_render_never_loses_a_second_to_another_one_in_the_same_folder() {
+    beside(false, false);
+}
+
+#[test]
+fn a_render_never_loses_its_clip_to_another_one_in_the_same_folder() {
+    beside(true, false);
+}
+
+#[test]
+fn seconds_and_clips_that_go_away_while_a_film_is_drawn_are_made_again() {
+    beside(true, true);
+}
+
+#[test]
+fn where_nobody_can_see_what_is_in_use_nothing_is_deleted_and_the_film_is_made() {
+    let d = temp("unsure");
+    let store = d.join(".postyframes");
+    std::fs::create_dir_all(store.join("using-9-0.lock")).unwrap();
+    std::fs::write(d.join("f.html"), timed_film(1)).unwrap();
+    let old = store.join("0123456789abcdef.mp4");
+    std::fs::write(&old, vec![0u8; 700_000]).unwrap();
+    std::fs::File::options().append(true).open(&old).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(90_000)).unwrap();
+    let go = || with(&["render", d.join("f.html").to_str().unwrap(), "-o", d.join("o.mp4").to_str().unwrap(), "--draft"], &[("PF_DISK", "0")]);
+    let (code, text) = go();
+    assert!(code == 0 && old.exists() && text.matches("The folder may grow").count() == 1, "{text}");
+    std::fs::remove_dir(store.join("using-9-0.lock")).unwrap();
+    let (code, text) = go();
+    assert!(code == 0 && !old.exists() && !text.contains("may grow"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+fn beside(clip: bool, gone: bool) {
+    let d = temp("side-by-side");
+    let films = |home: &std::path::Path| {
+        std::fs::create_dir_all(home).unwrap();
+        assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=30:d=6", "-pix_fmt", "yuv420p"]).arg(home.join("v.mp4")).status().unwrap().success());
+        let early: String = (0..4).map(|k| format!("<scene duration=\"1s\"><div style=\"position: absolute; inset: 0px; background: hsl({} 70% 45%)\"></div></scene>", k * 80)).collect();
+        let video = if clip { "<scene duration=\"6s\"><video src=\"v.mp4\" style=\"position: absolute; inset: 0px\"></video></scene>" } else { "<scene duration=\"6s\"><h1>No clip</h1></scene>" };
+        let late = "<scene duration=\"16s\"><div style=\"position: absolute; left: 20px; top: 200px; width: 500px; height: 700px; filter: blur(30px); background: linear-gradient(40deg, #e02020, #2040e0); animation: go 16s linear both\"></div></scene>";
+        let film = |body: &str| format!("<film width=\"720\" height=\"1280\" fps=\"30\"><style>@keyframes go {{ from {{ transform: rotate(0deg) }} to {{ transform: translateX(150px) rotate(90deg) }} }}</style>{body}</film>");
+        std::fs::write(home.join("before.html"), film(&early)).unwrap();
+        std::fs::write(home.join("long.html"), film(&(early + video + late))).unwrap();
+        std::fs::write(home.join("other.html"), film("<scene duration=\"1s\"><h1>Beside it</h1></scene>")).unwrap();
+    };
+    let start = |home: &std::path::Path, film: &str, room: &str| Command::new(env!("CARGO_BIN_EXE_postyframes")).current_dir(home).args(["render", &format!("{film}.html"), "-o", &format!("{film}.mp4"), "--draft"]).envs([("PF_DISK", room), ("PF_CORES", "1")]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let end = |who: &str, c: std::process::Child| {
+        let o = c.wait_with_output().unwrap();
+        assert!(o.status.success(), "{who}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    let (alone, both) = (d.join("alone"), d.join("both"));
+    films(&alone);
+    films(&both);
+    end("the long one alone", start(&alone, "long", "1000"));
+    end("the other one alone", start(&alone, "other", "1000"));
+    end("the one before", start(&both, "before", "1000"));
+    let store = both.join(".postyframes");
+    let done = || std::fs::read_dir(&store).unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "mp4") && !p.to_string_lossy().contains(".part.")).collect::<Vec<_>>();
+    let age = |p: &std::path::Path| std::fs::File::options().read(true).append(p.is_file()).open(p).and_then(|f| f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)));
+    assert_eq!(done().len(), 4);
+    done().iter().for_each(|p| age(p).unwrap());
+    let mut long = start(&both, "long", "1000");
+    let begun = std::time::Instant::now();
+    while done().len() < 7 {
+        assert!(begun.elapsed().as_secs() < 120 && long.try_wait().unwrap().is_none());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    done().iter().for_each(|p| age(p).unwrap());
+    std::fs::read_dir(store.join("clips")).into_iter().flatten().flatten().for_each(|c| drop(age(&c.path())));
+    if gone {
+        done().iter().for_each(|p| std::fs::remove_file(p).unwrap());
+        std::fs::remove_dir_all(store.join("clips")).unwrap();
+    }
+    end("the other one beside", start(&both, "other", "0"));
+    assert!(long.try_wait().unwrap().is_none(), "the long render was too short for this test");
+    let left = done().len();
+    let told = end("the long one beside", long);
+    assert!(gone || left >= 7, "{left} finished seconds were left beside a render that needs them");
+    assert!(gone || told.contains("of 26 pieces"), "{told}");
+    for film in ["long.mp4", "other.mp4"] {
+        assert!(std::fs::read(alone.join(film)).unwrap() == std::fs::read(both.join(film)).unwrap(), "{film} is not the same as when it is rendered alone");
+    }
+    end("the other one beside", start(&both, "other", "0"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn long_footage_is_read_in_windows_with_the_same_pictures() {
     let d = temp("windows");
     let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=50", "-pix_fmt", "yuv420p"]).arg(d.join("v.mp4")).status().unwrap();

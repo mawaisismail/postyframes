@@ -238,12 +238,17 @@ pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
             r
         }
     };
+    if let Ok(mut all) = RECIPES.lock() {
+        all.retain(|r| r.0 != dir);
+        all.push((dir.clone(), Arc::new(made.clone())));
+    }
     let _ = fs::File::open(&dir).and_then(|f| f.set_modified(std::time::SystemTime::now()));
     Ok(Clip { dir, tag, frames: made.frames, size: made.size, fps: w.fps as f64, start: w.start, speed: w.speed.clone(), repeat: w.repeat, spots: None, shot: Some(Arc::new(Shot { file: file.to_path_buf(), long: made.seen.long, turned: made.seen.turned, uneven: made.seen.uneven, light: made.seen.light.clone(), loud: made.seen.loud, skip: w.skip, ..Shot::default() })), cuts: vec![] })
 }
 
 const PART: usize = 10;
 
+#[derive(Clone)]
 struct Recipe {
     file: PathBuf,
     skip: f64,
@@ -431,6 +436,17 @@ fn cut(dir: &Path, r: &Recipe, k: usize) -> Result<usize, String> {
     Ok(count(&to))
 }
 
+fn mend(dir: &Path, r: &Recipe, k: usize, want: &Path) -> Result<usize, String> {
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    {
+        let _one = CUTTING.lock().unwrap_or_else(|e| e.into_inner());
+        if !want.exists() {
+            let _ = fs::remove_dir_all(dir.join(k.to_string()));
+        }
+    }
+    cut(dir, r, k)
+}
+
 static CUTS: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
 
 fn room_for(fresh: &Path) {
@@ -463,11 +479,16 @@ fn picture(dir: &Path, i: usize) -> Option<image::DynamicImage> {
         let own = c.remove(at);
         c.push(own);
     }
-    for _ in 0..3 {
-        if let Ok(p) = image::open(to.join(format!("{n:06}.{}", if r.clear { "png" } else { "jpg" }))) {
+    let want = to.join(format!("{n:06}.{}", if r.clear { "png" } else { "jpg" }));
+    for turn in 0..3 {
+        if let Ok(p) = image::open(&want) {
             return Some(p);
         }
-        cut(dir, &r, k).ok()?;
+        match turn {
+            0 => _ = cut(dir, &r, k).ok()?,
+            1 => _ = mend(dir, &r, k, &want).ok()?,
+            _ => {}
+        }
     }
     told("a video of this film changed or went away while the film was drawn. Render again");
     None
