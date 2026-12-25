@@ -3276,7 +3276,7 @@ fn nothing_in_3d_is_ignored_without_a_word() {
         (r#"<mesh glow="{t}"/>"#, "glow takes no formula"),
         (r#"<mesh glow="false"/>"#, "still switches glow on"),
         (r#"<mesh from="{t}"/>"#, "from takes a plain time"),
-        (r#"<mesh from="soon"/>"#, "not a time in seconds"),
+        (r#"<mesh from="soon"/>"#, "from=\"soon\" needs a <voice> in this scene, or a time like"),
         (r#"<mesh shadow="none"/>"#, "takes only shadow=\"off\""),
         (r#"<mesh size="1 wide 1"/>"#, "\"wide\" is not a number"),
         (r#"<mesh shape="sphere" detail="many"/>"#, "not a whole number"),
