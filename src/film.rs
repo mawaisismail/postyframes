@@ -1940,7 +1940,7 @@ impl Loader<'_> {
                 let listens = world.listens();
                 self.told(self.count, place, told);
                 crate::clear::wait(tag, crate::world::lend(world, tag, &html, self.dir, self.scene.1, texts), listens);
-                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: Ramp::plain(1.0), repeat: false, spots: None, shot: None, cuts: vec![] })
+                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: Ramp::plain(1.0), repeat: false, clear: false, spots: None, shot: None, cuts: vec![] })
             }
             Err(m) => {
                 self.fail("world", place, m);
