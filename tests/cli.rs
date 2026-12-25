@@ -9834,6 +9834,86 @@ fn footage_keeps_picture_and_sound_together_whatever_the_camera_wrote() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+fn numbered(d: &std::path::Path) {
+    let picture = "color=c=black:s=320x40:r=30:d=6,format=yuv420p,geq=lum='if(mod(floor(N/pow(2,floor(X/40))),2),235,16)':cb=128:cr=128,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv";
+    assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", picture, "-c:v", "libx264", "-crf", "8"]).arg(d.join("n.mp4")).status().unwrap().success());
+}
+
+fn counted(file: &std::path::Path) -> Vec<usize> {
+    let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(file).args(["-vf", "crop=320:40:0:0,scale=8:1:flags=area,format=gray", "-f", "rawvideo", "-"]).output().unwrap().stdout;
+    raw.chunks(8).map(|c| c.iter().enumerate().map(|(k, v)| ((*v > 128) as usize) << k).sum()).collect()
+}
+
+#[test]
+fn a_clip_slows_down_and_speeds_up_and_shows_the_right_picture() {
+    let d = temp("ramp");
+    numbered(&d);
+    let (f, o, p) = (d.join("f.html"), d.join("o.mp4"), d.join("p.png"));
+    let write = |more: &str, long: &str| std::fs::write(&f, format!("<film width=\"320\" height=\"320\" fps=\"30\"><scene id=\"a\" duration=\"{long}\"><video id=\"v\" src=\"n.mp4\" {more} style=\"position: absolute; left: 0px; top: 0px; width: 320px; height: 40px\"></video></scene></film>")).unwrap();
+    let path = f.to_str().unwrap();
+    for (more, want) in [
+        ("speed=\"1 0s, 3 1s\"", [7, 22, 43, 60, 105]),
+        ("speed=\"1 0s, 3 1s\" skip=\"1s\"", [37, 52, 73, 90, 135]),
+        ("speed=\"1 0s, 3 1s\" start=\"0.5s\"", [0, 0, 11, 22, 60]),
+        ("speed=\"1 0s, 3 1s\" skip=\"5s\" loop", [157, 172, 163, 150, 165]),
+        ("speed=\"2\"", [12, 30, 48, 60, 90]),
+    ] {
+        write(more, "2s");
+        for (t, want) in ["0.2", "0.5", "0.8", "1", "1.5"].iter().zip(want) {
+            let (code, text) = run(&["still", path, "--at", t, "-o", p.to_str().unwrap()]);
+            assert!(code == 0, "{more} {text}");
+            assert_eq!(counted(&p), [want], "{more} at {t} s");
+        }
+    }
+    write("speed=\"1 0s, 3 1s\"", "2s");
+    let (code, text) = run(&["render", path, "-o", o.to_str().unwrap()]);
+    assert!(code == 0, "{text}");
+    let place = |k: usize| { let t = k as f64 / 30.0; if t < 1.0 { t + t * t } else { 2.0 + 3.0 * (t - 1.0) } };
+    assert_eq!(counted(&o), (0..60).map(|k| (place(k) * 30.0 + 1e-6) as usize).collect::<Vec<_>>());
+    let text = run(&["facts", path, "--at", "0.5"]).1;
+    assert!(text.contains("speed 1 at 0.00 s (0.00 s of the file), 3 at 1.00 s (2.00 s of the file); at 0.50 s it runs at speed 2.00, 0.75 s of the file"), "{text}");
+    write("speed=\"1 0s, 3 1s\"", "4s");
+    let (code, text) = run(&["check", path]);
+    assert!(code == 1 && text.contains("the video ends after 2.3 s but the scene lasts 4.0 s"), "{text}");
+    write("speed=\"1 0s, 3 1s\"", "video");
+    let (code, text) = run(&["check", path]);
+    assert!(code == 0 && text.contains("2.3 s"), "{text}");
+    write("speed=\"1 0s, 3 1s, 1 2s, 3 2.5s\"", "2s");
+    let text = run(&["check", path]).1;
+    assert!(text.contains("the speed 3 at 2.5 s does nothing: the video is shown for only 2.00 s"), "{text}");
+    write("speed=\"1, 3 1s\"", "2s");
+    let (code, text) = run(&["check", path]);
+    assert!(code == 1 && text.contains("\"1\" needs a speed and the time it is reached"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_sound_of_a_clip_follows_its_speed() {
+    let d = temp("ramp-sound");
+    shot(&d, "", &[]);
+    let (f, o) = (d.join("f.html"), d.join("o.mp4"));
+    let write = |more: &str| std::fs::write(&f, format!("<film width=\"320\" height=\"320\" fps=\"30\"><scene duration=\"3s\"><video src=\"base.mp4\" volume=\"1\" {more} style=\"position: absolute; left: 0px; top: 0px; width: 320px; height: 320px\"></video></scene></film>")).unwrap();
+    for (more, want) in [("speed=\"1 0s, 2 2s\"", vec![0.8284, 1.4641, 2.0, 2.5]), ("speed=\"2 0s, 0.5 1s\"", vec![0.6667, 2.5]), ("speed=\"2\"", vec![0.5, 1.0, 1.5, 2.0, 2.5]), ("speed=\"0.5\"", vec![2.0])] {
+        write(more);
+        let (code, text) = run(&["render", f.to_str().unwrap(), "-o", o.to_str().unwrap(), "--draft"]);
+        assert!(code == 0, "{more} {text}");
+        let (flashes, beeps) = beats(&o);
+        for t in &want {
+            for (name, all, off) in [("picture", &flashes, 0.036), ("sound", &beeps, 0.02)] {
+                assert!(all.iter().any(|b| (b - t).abs() < off), "{more}: no {name} at {t} s; {flashes:?} {beeps:?}");
+            }
+        }
+        assert!(beeps.len() == want.len(), "{more}: {beeps:?}");
+    }
+    write("speed=\"1 0s, 2 2s\"");
+    let film = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(d.join("w.json"), "{\"words\": [[\"one\", 1, 1.5]], \"length\": 6}").unwrap();
+    std::fs::write(&f, film.replace("</scene>", "<captions src=\"base.mp4\" words=\"w.json\"></captions></scene>")).unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code == 1 && text.contains("can't follow a changed speed"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
 #[test]
 fn footage_has_its_own_colours_and_shape() {
     let d = temp("look");
@@ -9890,7 +9970,7 @@ fn a_video_that_would_be_silent_says_so_and_pieces_of_it_end_where_they_are_told
         assert!(code == 0 && !text.contains("silent-video"), "{body}\n{text}");
     }
     let fast = ask("check", "<video src=\"base.mp4\" speed=\"1.4\"></video>").1;
-    assert!(fast.contains("can't play at speed 1.4: to hear it take out speed"), "{fast}");
+    assert!(fast.contains("To hear it add volume=\"1\": it gets higher and lower with the speed"), "{fast}");
     let (code, text) = ask("check", "<video src=\"base.mp4\" volume=\"1\"></video><captions words=\"w.json\"></captions>");
     assert!(code == 0 && !text.contains("never-plays"), "{text}");
     let two = |start: &str| format!("<video src=\"base.mp4\" volume=\"1\" until=\"1.5s\"></video><video src=\"base.mp4\" volume=\"1\" at=\"1.5s\" {start} skip=\"3.2s\"></video><captions words=\"w.json\" until=\"1.5s\"></captions><captions words=\"w.json\" at=\"1.5s\" {start} skip=\"3.2s\"></captions>");

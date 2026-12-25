@@ -1,4 +1,4 @@
-use crate::film::hash;
+use crate::{film::hash, pace::Pace};
 use std::{
     collections::VecDeque,
     fs,
@@ -98,7 +98,7 @@ pub struct Clip {
     pub size: (u16, u16),
     pub fps: f64,
     pub start: f64,
-    pub speed: f64,
+    pub pace: Pace,
     pub repeat: bool,
     pub spots: Option<Arc<Spots>>,
     pub shot: Option<Arc<Shot>>,
@@ -139,7 +139,7 @@ pub struct Wish {
     pub skip: f64,
     pub start: f64,
     pub length: f64,
-    pub speed: f64,
+    pub pace: Pace,
     pub repeat: bool,
     pub most: (u32, u32),
     pub fps: u32,
@@ -221,7 +221,7 @@ static RECENT: Mutex<Seen> = Mutex::new(VecDeque::new());
 pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
     let meta = fs::metadata(file).map_err(|_| format!("the video \"{}\" was not found", file.display()))?;
     let age = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis());
-    let take = w.length * w.speed + 0.1;
+    let take = w.pace.place(w.length) + 0.1;
     let tag = hash(format!("3|{}|{}|{age}|{}|{take:.3}|{:?}|{}", file.display(), meta.len(), w.skip, w.most, w.fps).as_bytes());
     let dir = cache.join("clips").join(format!("{:016x}", hash(format!("{tag}|{}", crate::memo::seal()).as_bytes())));
     let about = dir.join("about.json");
@@ -237,8 +237,9 @@ pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
             r
         }
     };
+    let tag = if w.pace.plain().is_some() { tag } else { hash(format!("{tag}|{:?}", w.pace).as_bytes()) };
     let _ = fs::File::open(&dir).and_then(|f| f.set_modified(std::time::SystemTime::now()));
-    Ok(Clip { dir, tag, frames: made.frames, size: made.size, fps: w.fps as f64, start: w.start, speed: w.speed, repeat: w.repeat, spots: None, shot: Some(Arc::new(Shot { file: file.to_path_buf(), long: made.seen.long, turned: made.seen.turned, uneven: made.seen.uneven, light: made.seen.light.clone(), loud: made.seen.loud, skip: w.skip, ..Shot::default() })), cuts: vec![] })
+    Ok(Clip { dir, tag, frames: made.frames, size: made.size, fps: w.fps as f64, start: w.start, pace: w.pace.clone(), repeat: w.repeat, spots: None, shot: Some(Arc::new(Shot { file: file.to_path_buf(), long: made.seen.long, turned: made.seen.turned, uneven: made.seen.uneven, light: made.seen.light.clone(), loud: made.seen.loud, skip: w.skip, ..Shot::default() })), cuts: vec![] })
 }
 
 const PART: usize = 10;
@@ -467,7 +468,7 @@ fn picture(dir: &Path, i: usize) -> Option<image::DynamicImage> {
 
 impl Clip {
     pub fn index(&self, t: f64) -> usize {
-        let i = ((t - self.start).max(0.0) * self.speed * self.fps + 1e-6) as usize;
+        let i = (self.pace.place((t - self.start).max(0.0)) * self.fps + 1e-6) as usize;
         if self.repeat { i % self.frames } else { i.min(self.frames - 1) }
     }
 
@@ -479,8 +480,13 @@ impl Clip {
         }
     }
 
+    pub fn into(&self, t: f64) -> f64 {
+        let (at, all) = (self.pace.place((t - self.start).max(0.0)), self.frames as f64 / self.fps);
+        self.shot.as_ref().map_or(0.0, |s| s.skip) + if self.repeat { at % all } else { at.min(all) }
+    }
+
     pub fn runs_out(&self, dur: f64) -> Option<f64> {
-        let end = self.start + self.frames as f64 / self.fps / self.speed;
+        let end = self.start + self.pace.when(self.frames as f64 / self.fps);
         (!self.repeat && end < dur - 0.15).then_some(end)
     }
 }

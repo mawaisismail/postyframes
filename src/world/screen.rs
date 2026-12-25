@@ -147,7 +147,7 @@ pub(super) fn put(mesh: &mut Mesh, c: scraper::ElementRef, dir: &Path, long: f64
     let filled = |tag: &str, more: &str, w: f64, h: f64| format!("<{tag} src=\"{file}\"{more} style=\"position:absolute; left:0; top:0; width:{w}px; height:{h}px; object-fit:fill\">{}", if tag == "video" { "</video>" } else { "" });
     let (html, size, source, dur, ends) = if moving {
         let path = crate::film::inside(dir, file).map_err(|m| format!("{place} {m}"))?;
-        let wish = crate::clip::Wish { skip: 0.0, start: 0.0, length: 0.1, speed: 1.0, repeat: false, most: (4096, 4096), fps: 30 };
+        let wish = crate::clip::Wish { skip: 0.0, start: 0.0, length: 0.1, pace: crate::pace::Pace::flat(1.0), repeat: false, most: (4096, 4096), fps: 30 };
         let clip = crate::clip::open(&dir.join(".postyframes"), &path, &wish).map_err(|m| format!("{place} {m}"))?;
         let (w, h) = (clip.size.0 as f64, clip.size.1 as f64);
         let k = (LONG / w.max(h)).min(1.0).max(64.0 / w.min(h));

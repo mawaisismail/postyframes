@@ -575,7 +575,7 @@ fn beats(film: &Film, all: &[Tick]) -> String {
     if out.is_empty() { out } else { format!("Beat (counted from the start of the music; at=\"beat 3\" counts from the start of its scene):\n{out}") }
 }
 
-fn footage(film: &Film, all: &[Tick]) -> String {
+fn footage(film: &Film, all: &[Tick], own: &[f64]) -> String {
     let mut out = String::new();
     let mut talks = false;
     for s in &film.scenes {
@@ -587,8 +587,12 @@ fn footage(film: &Film, all: &[Tick]) -> String {
                 out += &trimmed(n, c, x, plan, loud, s.start + c.start);
                 continue;
             }
-            let into = |t: f64| x.skip + (t - c.start).max(0.0) * c.speed;
+            let into = |t: f64| x.skip + c.pace.place((t - c.start).max(0.0));
             let mut say = vec![format!("{:.2}–{:.2} s shows {:.2}–{:.2} s of its {:.2} s{}", s.start + from, s.start + x.shown.1, into(from), if c.repeat { into(x.shown.1).min(x.long) } else { into(x.shown.1) }, x.long, if c.repeat { ", then again from the start" } else { "" })];
+            if c.pace.plain() != Some(1.0) {
+                say.push(c.pace.told(s.start + c.start, |t| c.into(c.start + t)));
+                say.extend(own.iter().filter(|t| (s.start + from..=s.start + x.shown.1).contains(*t)).map(|t| format!("at {t:.2} s it runs at speed {:.2}, {:.2} s of the file", c.pace.at(t - s.start - c.start), c.into(t - s.start))));
+            }
             say.push(match (x.loud, x.volume) {
                 (None, _) => "the file has no sound".into(),
                 (Some(_), _) if !x.sounds() => "its sound is silence".into(),
@@ -622,7 +626,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     let (w, h) = (film.w as f64, film.h as f64);
     let (side, step) = (w.min(h), 1.0 / film.fps as f64);
     let mut canvas = Canvas::new(film);
-    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h) + &footage(film, &all) + &beats(film, &all) + &captions(film) + &crate::zones::facts(film);
+    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h) + &footage(film, &all, own) + &beats(film, &all) + &captions(film) + &crate::zones::facts(film);
     let mut seen = Seen { times: vec![], text: String::new(), notes: vec![], whys: vec![], shots: vec![] };
     let mut fixes: BTreeMap<(String, u8), (f64, f64, f64, usize, String)> = BTreeMap::new();
     let mut fix = |who: &str, kind: u8, t: f64, bad: f64, text: String| {

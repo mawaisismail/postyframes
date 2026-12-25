@@ -577,7 +577,7 @@ fn measured(film: &Film, deck: &mut Deck, gain: f64) -> Result<Vec<Part>, String
     let mut parts = vec![];
     for (c, m) in meters.into_iter().enumerate() {
         let (len, flat) = deck.known[c].unwrap_or((0, 0.0));
-        let more = if !cues[c].cuts.is_empty() { 0 } else if cues[c].repeat { usize::MAX } else { len.saturating_sub(deck.long(c).max(0) as usize) };
+        let more = if !cues[c].cuts.is_empty() { 0 } else if cues[c].repeat { usize::MAX } else { len.saturating_sub(cues[c].pace.as_ref().map_or(deck.long(c).max(0) as usize, |p| (p.place(deck.long(c).max(0) as f64 / RATE) * RATE) as usize)) };
         let (first, count) = (m.first - m.pad, m.count);
         let (p, from, pad) = part(&cues[c], called(&cues[c], &film.said), m, more, flat, film.dur);
         parts.push(p);

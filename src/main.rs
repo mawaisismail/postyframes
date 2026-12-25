@@ -16,6 +16,7 @@ mod asked;
 mod area;
 mod farm;
 mod net;
+mod pace;
 mod pack;
 mod serve;
 mod spread;

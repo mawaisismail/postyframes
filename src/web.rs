@@ -51,6 +51,7 @@ mod memo;
 mod midway;
 mod moves;
 mod note;
+mod pace;
 mod parts;
 mod outline;
 mod over;
