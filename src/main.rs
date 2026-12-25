@@ -978,6 +978,10 @@ fn beside(film: &Film, out: &str) -> Option<String> {
     std::fs::write(&to, film.credits.join("\n") + "\n").ok().map(|_| format!("The credits are also in {}: put them into the description of the video", to.display()))
 }
 
+fn quoted(v: &str) -> String {
+    if v.chars().all(|c| c.is_alphanumeric() || "=._-/:,+@%".contains(c)) { v.to_string() } else { format!("'{}'", v.replace('\'', "'\\''")) }
+}
+
 fn look(a: &Args) -> Result<bool, String> {
     if a.files.is_empty() {
         return Err("which films? Give one or more .html files".into());
@@ -1022,10 +1026,15 @@ fn look(a: &Args) -> Result<bool, String> {
         past::looked(&film, Path::new(f), &seen.times, a.at.is_empty());
         fit::end(&keep(f, "look"));
     }
+    let mut with = String::new();
+    a.set.iter().for_each(|(k, v)| with += &format!(" --set {}", quoted(&format!("{k}={v}"))));
+    if let Some(d) = &a.data {
+        with += &format!(" --data {} --row {}", quoted(d), a.row.unwrap_or(1));
+    }
     let next = if broken.is_empty() {
-        format!("No errors. If the pictures look right: postyframes render {} -o {}", a.files.join(" "), if let [one] = &a.files[..] { Path::new(one).with_extension("mp4").display().to_string() } else { "out".into() })
+        format!("No errors. If the pictures look right: postyframes render {}{with} -o {}", a.files.join(" "), if let [one] = &a.files[..] { Path::new(one).with_extension("mp4").display().to_string() } else { "out".into() })
     } else {
-        format!("Next: fix everything above in one edit, for all films at once. Then look only at what had errors: postyframes look {}", broken.join(" "))
+        format!("Next: fix everything above in one edit, for all films at once. Then look only at what had errors: postyframes look {}{with}", broken.join(" "))
     };
     if strips.is_empty() {
         let old = a.out.clone().unwrap_or("look.png".into());
@@ -1667,15 +1676,13 @@ fn run() -> Result<bool, String> {
     if a.languages.is_some() || a.language.is_some() {
         return spoken(&command, &a);
     }
-    if command == "look" {
-        return look(&a);
-    }
     if a.captions.is_some() && (command != "render" || a.on.is_some() || a.part.is_some()) {
         return Err("--captions goes with a whole render on this computer. The file alone: postyframes captions film.html -o film.srt".into());
     }
     if a.data.is_some() && a.row.is_none() && command == "check" {
         return check_rows(&a);
     }
+    *film::VALUES.write().map_err(|_| "values")? = a.set.clone();
     if a.files.len() > 1 && command == "check" {
         let mut fine = true;
         for f in &a.files {
@@ -1684,7 +1691,6 @@ fn run() -> Result<bool, String> {
         }
         return Ok(fine);
     }
-    *film::VALUES.write().map_err(|_| "values")? = a.set.clone();
     if let Some(data) = &a.data {
         let all = rows(data)?;
         if all.is_empty() {
@@ -1718,6 +1724,9 @@ fn run() -> Result<bool, String> {
             return Ok(fine);
         }
         pick(a.row.unwrap_or(1) - 1)?;
+    }
+    if command == "look" {
+        return look(&a);
     }
     if matches!(command.as_str(), "try" | "why" | "apply") {
         let (file, rest) = a.files.split_first().ok_or("which film? Give the .html file first")?;

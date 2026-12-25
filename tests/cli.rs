@@ -1926,6 +1926,30 @@ fn words_land_with_the_voice_and_leave_on_time() {
 }
 
 #[test]
+fn look_and_a_check_of_several_films_take_the_values_that_are_given() {
+    let d = temp("look-values");
+    let (one, two, rows, out) = (d.join("one.html"), d.join("two.html"), d.join("rows.csv"), d.join("o.png"));
+    let film = r#"<film width="640" height="360" fps="10"><scene duration="1s"><h1>For {{who | nobody}}</h1></scene></film>"#;
+    std::fs::write(&one, film).unwrap();
+    std::fs::write(&two, film.replace("For", "{{much | 1}}px").replace("<h1>", "<h1 style=\"color: {{ink | #111111}}\">")).unwrap();
+    std::fs::write(&rows, "who\nAda\nBoris\n").unwrap();
+    let (one, two, rows, out) = (one.to_str().unwrap(), two.to_str().unwrap(), rows.to_str().unwrap(), out.to_str().unwrap());
+    let (code, text) = run(&["look", one, "-o", out]);
+    assert!(code == 0 && text.contains("For nobody"), "{text}");
+    let plain = std::fs::read(out).unwrap();
+    let (code, text) = run(&["look", one, "--set", "who=Zed Lee", "-o", out]);
+    assert!(code == 0 && text.contains("For Zed Lee") && !text.contains("nobody") && text.contains("--set 'who=Zed Lee' -o"), "{text}");
+    assert!(plain != std::fs::read(out).unwrap());
+    let (code, text) = run(&["look", one, "--data", rows, "--row", "2", "-o", out]);
+    assert!(code == 0 && text.contains("For Boris") && text.contains("--row 2 -o"), "{text}");
+    assert!(run(&["look", one, "--data", rows, "-o", out]).1.contains("For Ada"));
+    assert_eq!(run(&["check", one, two]).0, 0);
+    let (code, text) = run(&["check", one, two, "--set", "ink=nocolour"]);
+    assert!(code != 0 && text.contains("nocolour"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn the_new_parts_fit_every_shape() {
     let d = temp("parts2");
     let f = d.join("f.html");
