@@ -12988,14 +12988,20 @@ fn sums_order_grids_and_boxes_before_and_after_are_laid_out_as_in_a_browser() {
         ("<div style=\"width: 200px; background: #cccccc\"><div style=\"height: 40px\"></div><div style=\"height: calc(50% + 10px); background: #cc3333\"></div></div>".into(), "Give the parent a fixed width or height"),
         (grid(two, "width: calc(100% - 10px)", ""), "Put a <div> into the cell"),
         (grid("grid-template-areas: 'a b' 'b a'", "", ""), "is not one rectangle"),
-        (grid(&format!("{two}; grid-template-areas: 'a a' '. b'"), "grid-area: nope", ""), "\"nope\" is not in grid-template-areas"),
-        (grid(&format!("{two}; grid-template-areas: 'a a' '. b'"), "grid-column: a-stat", ""), "\"a-stat\" is not in grid-template-areas"),
         (format!("<style>.k::before {{ content: counter(n) }}</style>{words}"), "Write the text itself"),
         (format!("<style>.k::before {{ content: attr(title) }}</style>{words}"), "Write the text itself"),
         (format!("<style>.k::after {{ content: \"\"; position: absolute }}</style>{}", words.replace("class", "split=\"words\" class")), "Put the split on"),
     ] {
         let (code, text) = said(&body);
         assert!(code == 1 && text.contains(way), "{body}: {text}");
+    }
+    for (css, a, way) in [
+        ("; grid-template-areas: 'a a' '. b'", "grid-area: nope", "\"nope\" is not in grid-template-areas (there are: a, b)"),
+        ("; grid-template-areas: 'a a' '. b'", "grid-column: a-stat", "\"a-stat\" is not in grid-template-areas (there are: a, b)"),
+        ("", "grid-area: nope", "\"nope\" is not in grid-template-areas (the grid has none)"),
+    ] {
+        let (code, text) = said(&grid(&format!("{two}{css}"), a, ""));
+        assert!(code == 0 && text.contains(way), "a film from before still runs, with a warning: {code} {text}");
     }
     let _ = std::fs::remove_dir_all(d);
 }
@@ -14549,22 +14555,24 @@ fn korean_keeps_its_words_and_one_element_can_run_from_the_right() {
         (*all.iter().min().unwrap(), *all.iter().max().unwrap())
     };
     let place = "position: absolute; left: 20px; top: 20px; font-size: 40px";
-    let line = |css: &str, text: &str| draw("lang=\"ko\"", &format!("<p style=\"{place}; width: 250px; {css}\">{text}</p>"));
     let words = "자유로우며 존엄과권리에";
+    let room = |tag: &str| words.split(' ').map(|w| ends(&draw("lang=\"ko\"", &format!("<{tag} style=\"{place}; width: 560px\">{w}</{tag}>")), false).1 - 20).max().unwrap() + 60;
+    let (wide, large) = (room("p"), room("h1"));
+    let line = |css: &str, text: &str| draw("lang=\"ko\"", &format!("<p style=\"{place}; width: {wide}px; {css}\">{text}</p>"));
     let (loose, kept, apart) = (line("", words), line("word-break: keep-all", words), line("", "자유로우며<br>존엄과권리에"));
     assert!(loose != apart, "the line did not break inside a word, so it proves nothing");
     assert!(kept == apart, "keep-all did not break between the words");
-    let head = |css: &str, text: &str| draw("lang=\"ko\"", &format!("<h1 style=\"{place}; width: 250px; {css}\">{text}</h1>"));
+    let head = |css: &str, text: &str| draw("lang=\"ko\"", &format!("<h1 style=\"{place}; width: {large}px; {css}\">{text}</h1>"));
     assert!(head("", words) == head("", "자유로우며<br>존엄과권리에"), "a headline breaks inside a word");
-    assert!(ends(&head("", "자유로우며존엄과권리에있어동등하다"), false).1 <= 272, "one long word runs out of its box");
+    assert!(ends(&head("", "자유로우며존엄과권리에있어동등하다"), false).1 <= large + 22, "one long word runs out of its box");
     let mixed = |film: &str, more: &str| ends(&draw(film, &format!("<p {more} style=\"{place}; width: 500px\"><span style=\"color: #f00\">Posty</span> مجاني للجميع</p>")), true);
     let (left, film, own) = (mixed("", ""), mixed("lang=\"ar\" dir=\"rtl\"", ""), mixed("", "dir=\"rtl\""));
     assert!(left.0 < 40 && film.1 > 505 && own == film, "without dir {left:?}, in the film {film:?}, on the line {own:?}");
     assert_eq!(mixed("lang=\"ar\" dir=\"rtl\"", "dir=\"ltr\""), left);
-    for (more, said) in [("dir=\"up\"", "dir=\"up\" must be ltr or rtl"), ("style=\"word-break: loose\"", "Use normal, keep-all")] {
+    for (more, stops, said) in [("dir=\"up\"", false, "dir=\"up\" must be ltr or rtl"), ("style=\"word-break: loose\"", true, "Use normal, keep-all")] {
         std::fs::write(&f, format!("<film width=\"600\" height=\"300\"><scene duration=\"1s\"><p {more}>A</p></scene></film>")).unwrap();
         let (code, text) = run(&["check", f.to_str().unwrap()]);
-        assert!(code != 0 && text.contains(said), "{text}");
+        assert!((code != 0) == stops && text.contains(said), "{text}");
     }
     std::fs::write(&f, "<film width=\"600\" height=\"300\"><scene duration=\"1s\"><p dir=\"auto\">A</p></scene></film>").unwrap();
     let (_, text) = run(&["check", f.to_str().unwrap()]);
