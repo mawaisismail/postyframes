@@ -2585,6 +2585,36 @@ mod quick {
     }
 
     #[test]
+    fn a_film_in_a_circle_meets_its_first_picture_with_blur_on() {
+        let card = r##"<div WORD style="position: absolute; left: 20px; top: 60px; width: 60px; height: 60px; background: #ff6600; animation: go 1s linear both"></div>"##;
+        let world = r##"<world WORD camera="0 0 8" look="0 0 0" background="#000000" style="position: absolute; left: 20px; top: 60px; width: 120px; height: 80px"><mesh shape="box" size="1.5 6 0.1" pos="{-1 + t*12} 0 0" color="#ffffff" glow/></world>"##;
+        let film = |whole: &str, one: &str, thing: &str, back: &str| {
+            let text = format!(r##"<film width="320" height="200" fps="20" {whole} {back}><style>film {{ background: #102040 }} @keyframes go {{ from {{ transform: translateX(0px) }} to {{ transform: translateX(600px) }} }}</style><scene duration="1.5s" style="padding: 0px">{}</scene><scene duration="1.5s" style="background: #f4efe6; padding: 0px"><div style="position: absolute; left: 200px; top: 60px; width: 60px; height: 60px; background: #111111"></div></scene></film>"##, thing.replace("WORD", one));
+            let (film, wrong) = crate::film::read(&text, std::path::Path::new("f.html")).unwrap();
+            assert!(wrong.iter().all(|p| !p.error), "{:?}", wrong.iter().map(|p| &p.text).collect::<Vec<_>>());
+            film
+        };
+        let picture = |film: &Film, f: usize| {
+            let (t, open) = (film.turned(f as f64 / 20.0), film.widest() / 20.0);
+            let n = samples(&shot(film, t), &closing(film, t, open));
+            (n, Canvas::new(film).average(film, t, n, open))
+        };
+        let far = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as u64).sum::<u64>();
+        let (off, on) = ("shutter=\"0\"", "shutter=\"1\"");
+        for (whole, one, thing, say) in [(on, "", card, "film"), ("", on, card, "element"), (off, on, card, "element in a sharp film"), ("", on, world, "world")] {
+            let (round, plain) = (film(whole, one, thing, "loop"), film(whole, one, thing, ""));
+            let total = (round.dur * 20.0).round() as usize;
+            let (n, first) = picture(&round, 0);
+            assert!(n > 1 && first != picture(&film(off, off, thing, "loop"), 0).1, "{say}: the first picture has no blur, {n} samples");
+            assert!(picture(&round, total - 1) == (n, first.clone()), "{say}: the last picture is not the first");
+            assert!(picture(&plain, 0).1 == first && picture(&plain, total - 1).1 != first, "{say}: loop changed the first picture, or nothing had to go back");
+            let way: Vec<u64> = (total - 8..total).map(|f| far(&picture(&round, f).1, &first)).collect();
+            assert!(way.windows(2).all(|w| w[1] <= w[0] + first.len() as u64 / 100) && way[0] > way[4] && way[4] > 0, "{say} {way:?}");
+            assert!(way[6] > 0 && way.windows(2).all(|w| w[0].saturating_sub(w[1]) <= way[0] * 2 / 5), "{say}: one of the last pictures jumps: {way:?}");
+        }
+    }
+
+    #[test]
     fn the_words_of_the_close_leave_before_those_of_the_opening_come() {
         let film = circle("grain=\"1\"", "loop=\"0.6s\"");
         let strong = |ops: &[Op]| ops.iter().filter_map(|o| if let Op::Draw(Shape2::Glyphs(g), _, _, a) = o { Some((g.glyphs.len(), *a)) } else { None }).fold((0f32, 0f32), |s, (n, a)| if n == 6 { (s.0.max(a), s.1) } else { (s.0, s.1.max(a)) });
