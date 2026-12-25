@@ -172,15 +172,17 @@ fn wait(mut child: Child, note: &Path) -> Option<ExitStatus> {
     }
 }
 
-fn clean(text: &str) {
-    for p in text.lines().filter_map(|l| l.strip_prefix(FILE)).map(Path::new) {
-        for _ in 0..20 {
-            if !p.exists() || fs::remove_file(p).is_ok() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
+pub fn remove(p: &Path) {
+    for _ in 0..20 {
+        if !p.exists() || fs::remove_file(p).is_ok() {
+            break;
         }
+        std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+fn clean(text: &str) {
+    text.lines().filter_map(|l| l.strip_prefix(FILE)).map(Path::new).for_each(remove);
 }
 
 fn run() -> Option<i32> {

@@ -9564,7 +9564,7 @@ fn an_attribute_that_does_nothing_is_named_with_the_right_one() {
     let said = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     assert!(o.status.success() && film.exists() && said.contains("warning no-effect [line 2] transition= on <scene> does nothing"), "{said}");
     for (body, told) in [
-        ("<h1 matte=\"person\">Hello there</h1>", "matte= on <h1> does nothing: PostyFrames cannot cut a person"),
+        ("<h1 matte=\"person\">Hello there</h1>", "matte= on <h1> does nothing: a film does not cut anything out itself. For a person in a clip: `postyframes cutout clip.mp4 -o person.webm`"),
         ("<h1 banana=\"1\">Hello there</h1>", "banana= on <h1> does nothing"),
         ("<h1 volume=\"1\">Hello there</h1>", "volume= on <h1> does nothing without sound="),
         ("<h1 in=\"pop\" at=\"0.5s\">Hello there</h1>", "in= on <h1> does nothing. Write style=\"animation: pop 0.5s both\""),

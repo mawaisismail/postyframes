@@ -652,7 +652,7 @@ pub fn cutout(files: &[String], out: Option<&str>) -> Result<String, String> {
     let part = to.with_file_name(format!("{}.{}.part.webm", to.file_stem().unwrap_or_default().to_string_lossy(), std::process::id()));
     let done = make(&file, clip, &to, &part, &work);
     let _ = fs::remove_dir_all(&work);
-    let _ = fs::remove_file(&part);
+    crate::guard::remove(&part);
     done
 }
 
