@@ -230,6 +230,25 @@ pub fn peak<T>(work: impl FnOnce() -> T) -> (T, usize) {
     (out, (TOP.get() - before).max(0) as usize)
 }
 
+pub fn apart<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    let Ok(hands) = rayon::ThreadPoolBuilder::new().num_threads(rayon::current_num_threads()).build() else { return work() };
+    let task = || {
+        let before = HERE.get();
+        let (out, most) = peak(work);
+        (out, HERE.get() - before, most as isize)
+    };
+    let blocked = || {
+        let done = hands.install(task);
+        hands.broadcast(|_| LIVE.fetch_add(OWN.take(), Ordering::Relaxed));
+        done
+    };
+    let done = std::thread::scope(|s| s.spawn(blocked).join());
+    let (out, left, most) = done.unwrap_or_else(|e| std::panic::resume_unwind(e));
+    TOP.set(TOP.get().max(HERE.get() + most));
+    HERE.set(HERE.get() + left);
+    out
+}
+
 type Slot = Arc<OnceLock<Arc<dyn Any + Send + Sync>>>;
 
 struct Store {

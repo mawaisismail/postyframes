@@ -369,6 +369,35 @@ mod tests {
     }
 
     #[test]
+    fn frames_that_all_need_a_dropped_world_do_not_wait_for_each_other_for_good() {
+        let src = r##"<film width="320" height="320" fps="30"><scene duration="40s" style="padding:0px"><world light="soft" camera="{4*t} 1.2 300" look="0 1.2 0" style="position:absolute; inset:0px"><mesh shape="sphere" size="0.4" pos="{t} 1 0" color="#e4572e"/><mesh shape="sphere" size="0.5" pos="0 {t} 0" color="#e4572e"/></world></scene></film>"##;
+        let film = quick(|| crate::film::read(src, Path::new("again.html")).unwrap().0);
+        let world = film.scenes[0].nodes.iter().find_map(|n| if let Kind::Clip(c) = &n.kind { c.spots.as_ref().map(|s| s.world.clone()) } else { None }).unwrap();
+        let (tell, end) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let hands = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+            for _ in 0..200 {
+                crate::room::shrink(0, 64 << 20);
+                let done = std::sync::atomic::AtomicBool::new(false);
+                hands.in_place_scope(|s| {
+                    s.spawn(|_| {
+                        assert!(world.get().is_some());
+                        done.store(true, std::sync::atomic::Ordering::Relaxed);
+                    });
+                    while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                        std::thread::sleep(std::time::Duration::from_micros(50));
+                        s.spawn(|_| assert!(world.get().is_some()));
+                    }
+                });
+            }
+            let _ = tell.send(());
+        });
+        let ended = end.recv_timeout(std::time::Duration::from_secs(60));
+        crate::room::shrink(144 << 20, 64 << 20);
+        assert!(ended.is_ok(), "the frames wait for each other");
+    }
+
+    #[test]
     fn a_world_that_was_dropped_comes_back_the_same_and_the_one_walk_hears_every_word() {
         let dir = std::env::temp_dir().join(format!("pf-lend-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

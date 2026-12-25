@@ -2972,7 +2972,7 @@ impl Lend {
     }
 
     pub fn get(&self) -> std::sync::Arc<Option<World>> {
-        self.held.clone().unwrap_or_else(|| crate::room::keep(self.tag, || (std::sync::Arc::new(self.again()), self.size)))
+        self.held.clone().unwrap_or_else(|| crate::room::keep(self.tag, || (std::sync::Arc::new(crate::room::apart(|| self.again())), self.size)))
     }
 
     pub fn settled(&self, tag: u64, said: Vec<keep::Said>) -> Option<std::sync::Arc<Lend>> {
