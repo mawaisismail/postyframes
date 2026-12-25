@@ -567,7 +567,10 @@ fn beside_it<'a>(h: &ElementRef, all: &'a [Picture]) -> Option<&'a Picture> {
         if matches!(e.value().name(), "body" | "main" | "html") {
             return None;
         }
-        let inside: Vec<_> = all.iter().filter(|p| holds(&e, p)).collect();
+        let mut inside: Vec<_> = all.iter().filter(|p| p.near.is_some_and(|n| e.descendants().any(|d| d.id() == n))).collect();
+        if inside.is_empty() {
+            inside = all.iter().filter(|p| holds(&e, p)).collect();
+        }
         if !inside.is_empty() {
             let heads = e.descendants().filter_map(ElementRef::wrap).filter(|x| matches!(x.value().name(), "h1" | "h2" | "h3")).count();
             return inside.first().copied().filter(|_| heads <= 2 && inside.len() <= 2);

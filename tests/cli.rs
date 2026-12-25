@@ -15541,7 +15541,7 @@ fn start_never_takes_a_paragraph_or_the_word_home_as_the_name() {
 #[test]
 fn start_gives_a_line_no_spare_picture_when_its_own_box_shows_another() {
     let d = temp("ownbox");
-    for (name, c) in [("one", [200u8, 90, 40]), ("two", [40, 90, 200]), ("three", [60, 160, 80])] {
+    for (name, c) in [("one", [200u8, 90, 40]), ("two", [40, 90, 200]), ("three", [60, 160, 80]), ("four", [180, 60, 160])] {
         image::RgbImage::from_fn(900, 700, |x, y| image::Rgb(if (x / 50 + y / 50) % 2 == 0 { c } else { [c[2], c[0], c[1]] })).save(d.join(format!("{name}.png"))).unwrap();
     }
     let line = |own: &str| {
@@ -15556,6 +15556,8 @@ fn start_gives_a_line_no_spare_picture_when_its_own_box_shows_another() {
     assert!(!other.contains("\"picture\""), "{other}");
     let small = line("two.png?width=400\" width=\"400\" height=\"311\"");
     assert!(small.contains("two.png"), "{small}");
+    let own = line("four.png\" width=\"900\" height=\"700\"><img src=\"one.png\" width=\"900\" height=\"700\"><img src=\"two.png\" width=\"900\" height=\"700\"");
+    assert!(own.contains("four.png"), "{own}");
     let _ = std::fs::remove_dir_all(d);
 }
 
