@@ -52,6 +52,7 @@ pub struct Ask {
     pub mass: f64,
     pub grip: Option<f64>,
     pub sound: Option<(String, f64)>,
+    pub over: bool,
     pub hint: String,
     pub gap: Option<f64>,
     pub made: Option<&'static str>,
@@ -199,6 +200,7 @@ impl Ask {
             let (v, bad) = crate::sound::both(&v, get("volume").as_deref());
             a.odd = bad;
             a.sound = Some(crate::sound::asked(&v));
+            a.over = crate::sound::over(get(crate::sound::OVER).as_deref())?;
         }
         if a.lands.is_some() && a.falls.is_some() {
             return Err("lands and falls can't be on one thing. lands: the place you give is where it comes to rest. falls: the place you give is where it starts".into());
@@ -784,7 +786,7 @@ impl Stage {
     fn knocks(&self, i: usize, (p, paths): (&Path, &[Option<Path>]), touched: &[(f64, usize, f64, f64)], told: &mut Told) {
         let it = &self.items[i];
         let words = it.ask.sound.as_ref().filter(|s| worded(&s.0));
-        let base = crate::cues::Knock { ids: it.ask.ids.clone(), label: it.ask.name(), words: words.map(|w| w.0.clone()), volume: words.map_or(0.5, |w| w.1), mine: format!("{} {}", it.ask.hint, it.ask.ids.first().map_or("", |i| i.trim_start_matches('#'))), mass: it.ask.mass, size: it.body.size, hollow: it.ask.hollow, ..Default::default() };
+        let base = crate::cues::Knock { ids: it.ask.ids.clone(), label: it.ask.name(), words: words.map(|w| w.0.clone()), volume: words.map_or(0.5, |w| w.1), mine: format!("{} {}", it.ask.hint, it.ask.ids.first().map_or("", |i| i.trim_start_matches('#'))), mass: it.ask.mass, size: it.body.size, hollow: it.ask.hollow, over: it.ask.over, ..Default::default() };
         let on = |mut k: crate::cues::Knock, other: usize| {
             match self.items.get(other) {
                 Some(o) => {
@@ -1090,7 +1092,7 @@ impl Stage {
                         last = t.0;
                         let force = (t.2 / 6.0).clamp(0.12, 1.0);
                         let name = own.as_ref().map_or_else(|| format!("{} {:.2} {force:.2}", it.ask.made.unwrap_or("wood"), (0.6 / size.max(0.02)).sqrt().clamp(0.55, 2.2)), |s| s.0.clone());
-                        list.push((name, t.0, gain * force, crate::sound::Written { before: format!("On {} write: ", it.ask.name()), text: format!("sound=\"{}\"", own.as_ref().map_or("auto", |s| s.0.as_str())), gain }));
+                        list.push((name, t.0, gain * force, crate::sound::Written { before: format!("On {} write: ", it.ask.name()), text: format!("sound=\"{}\"{}", own.as_ref().map_or("auto", |s| s.0.as_str()), crate::sound::tail(it.ask.over)), gain }));
                     }
                 }
             }
@@ -1109,7 +1111,7 @@ impl Stage {
                 for (s, f) in steps.iter().skip(1).zip(&far).filter(|s| *s.1 > 0.1 * long) {
                     if list.len() < 60 && it.ask.sound.as_ref().is_none_or(|s| !worded(&s.0)) {
                         let (name, gain) = it.ask.sound.clone().filter(|s| s.0 != "auto").unwrap_or((format!("{} {:.2} 0.30", it.ask.made.unwrap_or("rubber"), (0.6 / it.body.size.max(0.02)).sqrt().clamp(0.55, 2.2)), it.ask.sound.as_ref().map_or(0.5, |s| s.1)));
-                        list.push((name, s.0, gain * (0.35 * f / long).max(0.12), crate::sound::Written { before: format!("On {} write: ", it.ask.name()), text: format!("sound=\"{}\"", it.ask.sound.as_ref().map_or("auto", |s| s.0.as_str())), gain }));
+                        list.push((name, s.0, gain * (0.35 * f / long).max(0.12), crate::sound::Written { before: format!("On {} write: ", it.ask.name()), text: format!("sound=\"{}\"{}", it.ask.sound.as_ref().map_or("auto", |s| s.0.as_str()), crate::sound::tail(it.ask.over)), gain }));
                     }
                 }
                 said = vec![format!("takes {} steps, {} long at most, {} a second with both feet", far.iter().filter(|f| **f > 0.1 * long).count(), self.far(long), neat(*beat)), if slides < 1e-6 { "does not slide while it is down".into() } else { format!("slides {} while it is down", self.far(slides)) }];
@@ -1125,7 +1127,7 @@ impl Stage {
                     if to < self.long && it.ask.sound.as_ref().is_none_or(|s| !worded(&s.0)) {
                         let list = if it.ask.sound.is_some() { &mut told.sounds } else { &mut told.quiet };
                         let (name, gain) = it.ask.sound.clone().filter(|s| s.0 != "auto").unwrap_or((format!("{} {:.2} 0.60", it.ask.made.unwrap_or("rubber"), (0.6 / it.body.size.max(0.02)).sqrt().clamp(0.55, 2.2)), it.ask.sound.as_ref().map_or(0.5, |s| s.1)));
-                        list.push((name, to, gain * (0.14 * j.speed).clamp(0.2, 0.8), crate::sound::Written { before: format!("On {} write: ", it.ask.name()), text: format!("sound=\"{}\"", it.ask.sound.as_ref().map_or("auto", |s| s.0.as_str())), gain }));
+                        list.push((name, to, gain * (0.14 * j.speed).clamp(0.2, 0.8), crate::sound::Written { before: format!("On {} write: ", it.ask.name()), text: format!("sound=\"{}\"{}", it.ask.sound.as_ref().map_or("auto", |s| s.0.as_str()), crate::sound::tail(it.ask.over)), gain }));
                     }
                 }
             } else if let Some(way) = self.turned(i, ruled) {

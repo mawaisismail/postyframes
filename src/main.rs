@@ -102,8 +102,10 @@ mod stale;
 mod steps;
 mod stray;
 mod style;
+mod subs;
 mod tell;
 mod things;
+mod thoughts;
 mod track;
 mod pulse;
 mod travel;
@@ -114,6 +116,7 @@ mod tree;
 mod tongues;
 mod trial;
 mod truth;
+mod turn;
 mod vector;
 mod voice;
 mod music;
@@ -177,7 +180,7 @@ Find
   sounds  a.wav [b.wav]  know a sound without hearing it: loud, sharp, heavy, rough, attack, pitch, how it dies away, exact repeats; several are compared
           film.html \"#lid lands\"    what a good sound for that moment is like; with files or words after it: for and against each
           [words]                   any sound from words, made here: sounds \"heavy wooden lid on a table, close\" -o lid.wav. Alone: all that can be made
-  music   calm piano                free music (CC0) in measured words, at most three that fit. music get <name> puts it beside the film
+  music   calm piano                free music in measured words, at most three that fit. music get <name> puts it and its licence there
   schema                            the film format as JSON: every tag, attribute and allowed word
                                     schema 3d: the same for what goes inside <world>. schema mark: rings, arrows and labels on words and things
   palette #hex #hex #hex            which of the brief's colours can carry words on which ground
@@ -228,6 +231,8 @@ Finish
   refresh films/ -o new/            makes those videos again beside the old ones. Only changed seconds are drawn. Publishes nothing
   embed   film.html -o folder       the video with a small web player, ready to put on a website
                                     --live: no video file, the browser draws the film itself
+  captions film.html -o film.srt    the spoken words as a subtitle file for YouTube, LinkedIn or Vimeo. -o film.vtt for a website.
+                                    render film.html -o film.mp4 --captions srt writes it beside the video
 
 Several machines
   serve                             make this machine draw films for others: for this computer only, or with a secret token
@@ -256,7 +261,7 @@ look, check and render take several films. Then render's -o is a folder.
 check film.html --data rows.csv checks every row and names it.
 <source name=\"headline\" value=\"Ready\"/> at the top of a film writes a value once; --set and --data change it.
 <source name=\"price\" from=\"prices.json\" at=\"pro.monthly\" as=\"$0\"/> in a film takes {{price}} from a file, and stale watches it.
---languages words.csv (key,en,de,ar) with check, still or render: the same film in every language, with the room in letters. --language de: one.
+--languages words.csv (key,en,de,ar) with check, still, render or captions: the same film in every language, with the room in letters. --language de: one.
 check exits with 1 when it finds errors. A long answer is shortened, errors first, and names the file that holds all of it; --json is never shortened.
 Every command says every 15 seconds how far it is. A render that was stopped goes on when you run it again.";
 
@@ -290,6 +295,7 @@ struct Args {
     big: bool,
     draft: bool,
     small: bool,
+    captions: Option<String>,
     light: bool,
     blur: bool,
     tune: bool,
@@ -319,7 +325,7 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
+    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, captions: None, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
     let mut it: std::collections::VecDeque<String> = std::env::args().skip(2).collect();
     while let Some(raw) = it.pop_front() {
         let x = if raw.starts_with("--") {
@@ -355,6 +361,7 @@ fn args() -> Result<Args, String> {
             "--back" => a.back = true,
             "--draft" => a.draft = true,
             "--small" => a.small = true,
+            "--captions" => a.captions = Some(it.pop_front().filter(|v| v == "srt" || v == "vtt").ok_or("--captions needs the kind of subtitle file: render film.html -o film.mp4 --captions srt, or vtt")?),
             "--light" => a.light = true,
             "--no-blur" => a.blur = false,
             "--no-music" => a.tune = false,
@@ -852,6 +859,7 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, qui
 fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String> {
     let start = Instant::now();
     let home = Path::new(file).parent().unwrap_or(Path::new("")).join(".postyframes");
+    render::measure(film);
     beat::now(format!("checking {file}"));
     let errors = {
         let _small = clip::Small::on();
@@ -873,6 +881,9 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
     println!("{out}  {:.1}s of film in {:.2}s. Made {} of {} pieces, drew {} of {} frames{way}", film.dur, start.elapsed().as_secs_f64(), d.made, d.pieces, d.drawn, d.frames);
     if let Some(w) = if out.ends_with(".gif") { None } else { hear::kept(film) } {
         println!("Sound: {w}");
+    }
+    if let Some(kind) = &a.captions {
+        println!("{}", subs::told(film, Path::new(out), kind));
     }
     owed(film);
     beside(film, out).iter().for_each(|n| println!("{n}"));
@@ -1040,7 +1051,7 @@ fn moment(t: &str) -> Result<f64, String> {
 }
 
 fn way(a: &Args) -> stale::Way {
-    stale::Way { size: a.size, set: a.set.clone(), draft: a.draft, small: a.small, blur: a.blur, ..Default::default() }
+    stale::Way { size: a.size, set: a.set.clone(), draft: a.draft, small: a.small, blur: a.blur, captions: a.captions.clone(), ..Default::default() }
 }
 
 fn spoken(command: &str, a: &Args) -> Result<bool, String> {
@@ -1080,7 +1091,25 @@ fn spoken(command: &str, a: &Args) -> Result<bool, String> {
             left.iter().for_each(|l| println!("not made  {l}"));
             Ok(left.is_empty())
         }
-        _ => Err(format!("--languages works with check, still and render, not with {command}")),
+        "captions" => {
+            let mut left = 0;
+            for (l, row, out) in tongue_rows(a, file, "srt")? {
+                let way = stale::Way { file: Some(words.into()), language: Some(l.clone()), ..way(a) };
+                let made = stale::load(Path::new(file), &way, &row, &Default::default()).and_then(|(film, bad)| match bad.iter().find(|p| p.error) {
+                    Some(p) => Err(show(p)),
+                    None => subs::write(&film, &out),
+                });
+                match made {
+                    Ok(m) => println!("{m}"),
+                    Err(m) => {
+                        println!("not made  {l}: {m}");
+                        left += 1;
+                    }
+                }
+            }
+            Ok(left == 0)
+        }
+        _ => Err(format!("--languages works with check, still, render and captions, not with {command}")),
     }
 }
 
@@ -1400,7 +1429,7 @@ fn run() -> Result<bool, String> {
         let schema = json!({
             "film": {"width": "even, 64 to 4096", "height": "same", "fps": "10 to 120 (30)", "feel": style::FEELS, "lang": "voice: en fr de es it pt nl", "sound": "auto: at each entrance", "loud": "yes", "alive": "yes", "contains": ["style", "scene", "note", "source"]},
             "scene": {"id": "name", "duration": "2.5s, voice, video or story", "enter": "fade 0.5s, one of changes", "changes": changes, "camera": "1 to 2: push in", "contains": "HTML elements, svg, parts, camera, voice"},
-            "media": {"video": "src start skip until volume; cut by words: keep drop pauses punch", "audio": "src volume loop skip under", "captions": "src look fix", "use": "guide sound"},
+            "media": {"video": "src start skip until volume; cut by words: keep drop pauses punch", "audio": "src volume loop skip under", "sound": "name or make, at, volume, over-music: music steps back for it", "captions": "src look fix", "use": "guide sound"},
             "element": {"at": "it appears: 1.2s, spoken words or a cause: #lid starts|lands|ends|leaves + 0.3s, #a meets #b", "until": "it leaves, same", "join": "#cup: goes on at its speed", "motion": ["crumble", "fall", "stamp", "settle", "unfold", "hinge", "roll", "gather", "scatter"], "fit": "largest in 1 to 8 lines", "split": ["words", "letters", "voice"], "stagger": "seconds", "count-from": "number", "style": "CSS, with animation: <name> <seconds> <easing> <delay>"},
             "expect": {"use": "<expect what=\"#lid\" touches=\"#jar\"/>: check answers", "kinds": expect::KINDS},
             "story": "one event a line, timed: <story>add #a; type #a; click #b; #b becomes #c; mark #c on; remove #a; count #n; look #c; read #c; #c becomes the next scene</story>",
@@ -1604,6 +1633,9 @@ fn run() -> Result<bool, String> {
     if command == "look" {
         return look(&a);
     }
+    if a.captions.is_some() && (command != "render" || a.on.is_some() || a.part.is_some()) {
+        return Err("--captions goes with a whole render on this computer. The file alone: postyframes captions film.html -o film.srt".into());
+    }
     if a.data.is_some() && a.row.is_none() && command == "check" {
         return check_rows(&a);
     }
@@ -1776,6 +1808,11 @@ fn run() -> Result<bool, String> {
             print!("{}{}{}", tell::tell(&film), format!("{}{}", carry::tell(&film), alive::tell(&film)), cause::tell(&film));
             Ok(true)
         }
+        "captions" => {
+            let out = a.out.clone().unwrap_or_else(|| Path::new(file).with_extension("srt").to_string_lossy().to_string());
+            println!("{}", subs::write(&film, &out)?);
+            Ok(true)
+        }
         "embed" => {
             let dir = PathBuf::from(a.out.clone().unwrap_or("embed".into()));
             if dir.extension().is_some() {
@@ -1883,11 +1920,11 @@ fn run() -> Result<bool, String> {
                 let seen = see::facts(&film, if a.big { 24 } else { 12 }, &a.at)?;
                 if a.json {
                     let (floats, inside) = clear::resting(&film);
-                    println!("{}", json!({"moments": seen.times, "facts": seen.text, "nearer": clear::nearer(&film), "floats": floats, "inside": inside, "twice": clear::twice(&film), "screens": clear::screens(&film).into_iter().map(|s| s.1.text).collect::<Vec<_>>(), "causes": cause::tell(&film)}));
+                    println!("{}", json!({"moments": seen.times, "facts": seen.text, "nearer": clear::nearer(&film), "floats": floats, "inside": inside, "twice": clear::twice(&film), "turns": turn::told(&film), "screens": clear::screens(&film).into_iter().map(|s| s.1.text).collect::<Vec<_>>(), "causes": cause::tell(&film)}));
                 } else {
                     let (floats, inside) = clear::resting(&film);
                     let list = |title: &str, all: Vec<String>| if all.is_empty() { String::new() } else { format!("\n{title}:\n{}\n", all.join("\n")) };
-                    let near = list("Nearer the camera than what the shot is about", clear::nearer(&film)) + &list("Stands still and touches nothing", floats) + &list("One inside the other", inside) + &list("Sized twice", clear::twice(&film)) + &list("On a screen", clear::screens(&film).into_iter().map(|s| s.1.text).collect());
+                    let near = list("Cards that turn over", turn::told(&film)) + &list("Nearer the camera than what the shot is about", clear::nearer(&film)) + &list("Stands still and touches nothing", floats) + &list("One inside the other", inside) + &list("Sized twice", clear::twice(&film)) + &list("On a screen", clear::screens(&film).into_iter().map(|s| s.1.text).collect());
                     print!("{}{near}{}", seen.text, cause::tell(&film));
                 }
                 return Ok(true);

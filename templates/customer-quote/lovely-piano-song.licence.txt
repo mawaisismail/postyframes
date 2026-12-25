@@ -1,5 +1,5 @@
 "Lovely Piano Song" by Rafael Krux
-CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0
-Licence and author as stated on web.archive.org/web/20241128211244/https://freepd.com/romantic.php, read on 23 December 2026
+FreePD listed it as CC0; we found no such word by the composer. Give this credit to be safe: Lovely Piano Song Rafael Krux (orchestralis.net)
+Listed with this author and CC0 as stated on web.archive.org/web/20241128211244/https://freepd.com/romantic.php, read on 23 December 2026
 File: https://archive.org/download/freepd/romantic/Lovely%20Piano%20Song.mp3
 sha256 4c8e8fbda8f2e6cbfa22db6689faa4eb0fd1bb7f3163ade72aff37fdd0fb9388

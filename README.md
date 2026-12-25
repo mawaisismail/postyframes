@@ -209,7 +209,7 @@ A silence that falls inside a phrase, where a person would not stop, is shortene
 
 The speakers are computer voices. Let somebody who speaks the language listen before a film goes out.
 
-`postyframes music calm` finds free music (CC0) described in numbers, and `music get <name>` puts it beside the film with its licence.
+`postyframes music calm` finds free music described in numbers. `music get <name>` puts it beside the film with its licence: CC0, or the credit to give.
 
 For a machine without network, see [Closed machines](#closed-machines).
 

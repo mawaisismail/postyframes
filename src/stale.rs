@@ -24,6 +24,7 @@ pub struct Way {
     pub draft: bool,
     pub small: bool,
     pub blur: bool,
+    pub captions: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -137,7 +138,7 @@ fn today() -> String {
 }
 
 fn template(film: &Path) -> Result<String, String> {
-    let src = fs::read_to_string(film).map_err(|e| format!("can't read {}: {e}", film.display()))?.replace("\r\n", "\n");
+    let src = crate::film::film_text(film)?.replace("\r\n", "\n");
     Ok(crate::note::strip(&film::joined(&src, film)?))
 }
 
@@ -152,7 +153,7 @@ fn read(film: &Path) -> Vec<Video> {
         let w = &v["with"];
         let size = text(w, "size").and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))));
         let set = w["set"].as_object().map_or(vec![], |o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect());
-        let way = Way { size, set, file: text(w, "file"), row: text(w, "row"), language: text(w, "language"), draft: w["draft"] == true, small: w["small"] == true, blur: w["blur"] != false };
+        let way = Way { size, set, file: text(w, "file"), row: text(w, "row"), language: text(w, "language"), draft: w["draft"] == true, small: w["small"] == true, blur: w["blur"] != false, captions: text(w, "captions").filter(|c| c == "srt" || c == "vtt") };
         let said = v["values"].as_array()?.iter().filter_map(|x| Some(Said { name: text(x, "name")?, from: text(x, "from")?, at: text(x, "at")?, said: text(x, "said")? })).collect();
         let read = v["read"].as_array().map_or(vec![], |a| a.iter().filter_map(|x| Some(Script { file: text(x, "file")?, hash: text(x, "hash")?, text: text(x, "text") })).collect());
         Some(Video { video: text(v, "video")?, made: text(v, "made")?, film: text(v, "film")?, way, said, read })
@@ -174,6 +175,7 @@ fn write(film: &Path, all: &[Video]) -> Result<(), String> {
             put("language", w.language.as_ref().map(|f| json!(f)));
             put("draft", w.draft.then(|| json!(true)));
             put("small", w.small.then(|| json!(true)));
+            put("captions", w.captions.as_ref().map(|c| json!(c)));
             put("blur", (!w.blur).then(|| json!(false)));
             let mut one = json!({"video": v.video, "made": v.made, "film": v.film, "with": with, "values": v.said.iter().map(|s| json!({"name": s.name, "from": s.from, "at": s.at, "said": s.said})).collect::<Vec<_>>()});
             if !v.read.is_empty() {
@@ -694,6 +696,12 @@ impl Report {
         fs::read_to_string(&self.file).ok().and_then(|t| crate::film::joined(&t, &self.file).ok()).is_none_or(|t| truth::asks(&crate::note::strip(&t), name))
     }
 
+    fn subtitles(&self) -> Option<String> {
+        let v = self.video.as_ref()?;
+        let file = crate::subs::beside(Path::new(&v.video), v.way.captions.as_ref()?);
+        home(&self.file).join(&file).exists().then(|| file.to_string_lossy().to_string())
+    }
+
     fn state(&self) -> &'static str {
         if self.gone() { "source gone" } else if self.stale() { "out of date" } else { "true" }
     }
@@ -704,6 +712,9 @@ impl Report {
             out += &format!(". Video {}, made {}", v.video, v.made);
         }
         out.push('\n');
+        if let Some(f) = self.subtitles() {
+            out += &format!("  its subtitle file {f} is out of date with it: `refresh` writes it again beside the new video\n");
+        }
         for c in &self.changes {
             if c.script {
                 out += &match (&c.now, c.at.is_empty()) {
@@ -754,7 +765,7 @@ impl Report {
     fn json(&self, root: &Path) -> Value {
         let changes: Vec<Value> = self.changes.iter().map(|c| json!({"name": c.name, "was": c.was, "now": c.now.as_ref().ok(), "error": c.now.as_ref().err(), "from": c.from, "at": c.at, "on_screen": c.screen.iter().map(|s| [(s.0 * 100.0).round() / 100.0, (s.1 * 100.0).round() / 100.0]).collect::<Vec<_>>(), "spoken": c.spoken})).collect();
         let after = self.after.as_ref().map(|a| json!({"errors": a.problems.iter().filter(|p| p.error).map(|p| p.text.clone()).collect::<Vec<_>>(), "length": a.length, "frames_differ": a.differ, "frames": a.frames, "seconds_to_draw": a.again, "voice_lines": a.lines, "typed_by_hand": a.typed, "recording": a.recorded}));
-        json!({"film": self.name(root), "state": self.state(), "video": self.video.as_ref().map(|v| &v.video), "changes": changes, "error": self.broken, "after": after, "edited": self.edited, "ready": self.ready()})
+        json!({"film": self.name(root), "state": self.state(), "video": self.video.as_ref().map(|v| &v.video), "subtitles": self.subtitles(), "changes": changes, "error": self.broken, "after": after, "edited": self.edited, "ready": self.ready()})
     }
 }
 
@@ -905,7 +916,8 @@ pub fn refresh(places: &[String], out: Option<&str>) -> Result<bool, String> {
             let d = render::render(&film, &target, &home(&r.file).join(".postyframes"), &settings(&v.way))?;
             remember(&r.file.to_string_lossy(), &target.to_string_lossy(), &Way { file: v.way.file.as_ref().map(|f| home(&r.file).join(f).to_string_lossy().to_string()), ..v.way.clone() }, &row)?;
             let notes = crate::past::checked(&film, &r.file, v.way.size, "render", None, Some(&target.to_string_lossy())).notes.into_iter().chain(crate::owes(&film)).chain(crate::beside(&film, &target.to_string_lossy())).collect::<Vec<_>>();
-            Ok((film.dur, d, notes))
+            let subtitles = v.way.captions.as_ref().map(|c| crate::subs::told(&film, &target, c));
+            Ok((film.dur, d, subtitles.into_iter().chain(notes).collect::<Vec<_>>()))
         });
         match done {
             Ok((long, d, notes)) => {

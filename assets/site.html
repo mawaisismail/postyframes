@@ -31,47 +31,55 @@
   const on = g => apart("#ffffff", g) >= 3.6 ? "#ffffff" : dark;
   const mark = g => [second, brand, pale, dark].filter(c => c !== g && apart(c, g) >= 3).sort((a, b) => (a === second ? 0 : 1) - (b === second ? 0 : 1))[0] || on(g);
   const serif = page.font === "Instrument Serif", TIGHT = serif ? -0.015 : page.font === "Inter" ? -0.035 : -0.018, UP = serif ? 0.72 : 0.755, DOWN = 0.21, BASE = serif ? 0.84 : 0.862;
+  const back = s => /[\u0590-\u08ff]/.test(s), hung = s => /[\u0679\u067e\u0686\u0688\u0691\u06a9\u06af\u06ba\u06be\u06c1\u06cc\u06d2]/.test(s);
   const pen = document.createElement("canvas").getContext("2d");
-  const known = {}, unit = s => known[s] ??= (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).width / 100 + TIGHT * s.length + 0.05);
+  const known = {}, unit = s => known[s] ??= (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).width / 100 + (hung(s) ? 0.28 : back(s) ? 0.06 : TIGHT * s.length) + 0.05);
   const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
   const SMALL = /^(a|an|the|of|to|in|on|for|and|or|with|your|is|it|by|at|from)$/i;
-  const deep = s => /[gjpqy,;Q]/.test(s) ? DOWN : 0.015;
+  const deep = s => hung(s) ? 0.55 : /[\u0600-\u08ff]/.test(s) ? 0.45 : /[gjpqy,;Q]/.test(s) ? DOWN : /[\u3001-\u9fff]/.test(s) ? 0.1 : 0.015;
+  const rise = s => hung(s) ? 1.5 : /[\u0600-\u08ff]/.test(s) ? 1 : /[\u3001-\u9fff]/.test(s) ? 0.88 : UP;
+  const filler = s => !back(s) && !/[\u0e00-\u9fff]/.test(s) && !/[\p{L}\d]{4}/u.test(s);
+  const bits = t => t.match(/[^ \u200b]+[ \u200b]?/g) || [t], line = r => r.join("").replace(/\u200b/g, "").trim();
   function stack(text, w, h, most, one) {
-    const words = text.split(/\s+/), n = Math.min(words.length, 13);
+    const words = bits(text);
+    while (words.length > 13) { let k = 0; for (let i = 1; i < words.length - 1; i++) if (words[i].length + words[i + 1].length < words[k].length + words[k + 1].length) k = i; words.splice(k, 2, words[k] + words[k + 1]); }
+    const n = words.length;
     let best = null;
     for (let cut = 0; cut < (one ? 1 : 1 << (n - 1)); cut++) {
       const rows = [[words[0]]];
       for (let i = 1; i < words.length; i++) if (i < n && cut >> (i - 1) & 1) rows.push([words[i]]); else rows[rows.length - 1].push(words[i]);
-      const all = rows.map(r => r.join(" ")), sizes = all.map(s => Math.min(most || h * 0.5, w / unit(s)));
-      const place = k => { let y = 0; const at = all.map((s, i) => { const z = sizes[i] * k; if (i) y += deep(all[i - 1]) * sizes[i - 1] * k + 0.17 * (sizes[i - 1] + sizes[i]) / 2 * k; y += UP * z; return y; }); return { at, high: y + deep(all[all.length - 1]) * sizes[sizes.length - 1] * k }; };
+      const all = rows.map(line), sizes = all.map(s => Math.min(most || h * 0.5, w / unit(s)));
+      const place = k => { let y = 0; const at = all.map((s, i) => { const z = sizes[i] * k; if (i) y += deep(all[i - 1]) * sizes[i - 1] * k + 0.17 * (sizes[i - 1] + sizes[i]) / 2 * k; y += rise(s) * z; return y; }); return { at, high: y + deep(all[all.length - 1]) * sizes[sizes.length - 1] * k }; };
       const full = place(1), over = Math.min(1, h / full.high);
       const spread = Math.log(Math.max(...sizes) / Math.min(...sizes));
       let cost = Math.abs(Math.log(full.high / h)) * (over < 1 ? 1.6 : 0.8) + spread * 0.5;
       rows.forEach((r, i) => {
-        if (i < rows.length - 1 && SMALL.test(r[r.length - 1])) cost += 0.25;
-        if (i < rows.length - 1 && r.join(" ").length < 5) cost += 0.2;
-        if (i && /^(out|up|off|in|down)$/i.test(r[0]) && !/[.,]$/.test(rows[i - 1][rows[i - 1].length - 1])) cost += 0.2;
-        cost += r.slice(0, -1).filter(x => /[.,!?:;]$/.test(x)).length * 0.3;
+        if (i < rows.length - 1 && SMALL.test(r[r.length - 1].trim())) cost += 0.25;
+        if (i < rows.length - 1 && line(r).length < 5) cost += 0.2;
+        if (i && /^(out|up|off|in|down)$/i.test(r[0].trim()) && !/[.,]$/.test(rows[i - 1][rows[i - 1].length - 1].trim())) cost += 0.2;
+        if (i && /^[\u3041-\u309f]/.test(r[0])) cost += 0.3;
+        cost += r.slice(0, -1).filter(x => /[.,!?:;]$/.test(x.trim())).length * 0.3;
       });
       if (!best || cost < best.cost) best = { cost, all, sizes: sizes.map(s => s * over), ...place(over) };
     }
     return best;
   }
   function words(text, x, y, w, h, colour, from, o = {}) {
-    const s = stack(text, w, h, o.most, o.one), heavy = s.all.map((r, i) => /^(after|before|never|more|without|from|every|each|until|when|while|into|over|than|their|have|does|will|still)$|^\S{1,2}$/i.test(r) ? s.sizes[i] * 0.3 : s.sizes[i]), top = y + (o.low ? h - s.high : o.mid ? (h - s.high) / 2 : 0), key = heavy.indexOf(Math.max(...heavy));
+    const s = stack(text, w, h, o.most, o.one), heavy = s.all.map((r, i) => /^(after|before|never|more|without|from|every|each|until|when|while|into|over|than|their|have|does|will|still)$|^\S{1,2}$/i.test(r) || filler(r) ? s.sizes[i] * 0.3 : s.sizes[i]), top = y + (o.low ? h - s.high : o.mid ? (h - s.high) / 2 : 0), key = heavy.indexOf(Math.max(...heavy));
     const out = s.all.map((r, i) => {
       const size = s.sizes[i], move = o.moves ? o.moves[i % o.moves.length] : i % 2 ? "from-right" : "from-left";
-      return `<h1 class="row" style="left: ${(x + (o.centre ? (w - unit(r) * size) / 2 : 0)).toFixed(0)}px; top: ${(top + s.at[i] - size * BASE).toFixed(0)}px; font-size: ${size.toFixed(1)}px; color: ${o.turn && i === key ? o.turn : colour}; ${o.ink && i === key ? "animation: ink 0.25s 0.6s both" : move === "none" ? "" : `animation: ${move} 0.42s ${(from + i * 0.09).toFixed(2)}s both`}">${esc(r)}</h1>`;
+      return `<h1 class="row" style="${back(text) && !o.centre ? `right: ${(W - x - w + (hung(r) ? size * 0.22 : 0)).toFixed(0)}` : `left: ${(x + (o.centre ? (w - unit(r) * size) / 2 : 0)).toFixed(0)}`}px; top: ${(top + s.at[i] - size * BASE).toFixed(0)}px; font-size: ${size.toFixed(1)}px; color: ${o.turn && i === key ? o.turn : colour}; ${o.ink && i === key ? "animation: ink 0.25s 0.15s both" : move === "none" ? "" : `animation: ${move} 0.42s ${(from + i * 0.09).toFixed(2)}s both`}">${esc(r)}</h1>`;
     }).join("");
     return { ...s, out, top, key };
   }
   const cover = (p, x, y, w, h, move, long) => { const k = Math.max(w / p.w, h / p.h), pw = p.w * k, ph = p.h * k; return `<div style="position: absolute; left: ${x}px; top: ${y}px; width: ${w}px; height: ${h}px; overflow: hidden"><img src="${p.src}" style="position: absolute; left: ${((w - pw) * 0.5).toFixed(0)}px; top: ${((h - ph) * (p.flat && p.h > p.w * 1.5 ? 0 : 0.5)).toFixed(0)}px; width: ${pw.toFixed(0)}px; height: ${ph.toFixed(0)}px; animation: ${move} ${long}s linear both"/></div>`; };
-  const time = t => Math.max(2.3, 1.2 + t.split(/\s+/).length * 0.25);
+  const small = (t, x, w, colour, at) => { if (!t) return ""; const z = Math.min(54, w / unit(t)); return `<p class="row" style="${back(t) ? `right: ${(W - x - w).toFixed(0)}` : `left: ${x.toFixed(0)}`}px; top: ${at.toFixed(0)}px; font-size: ${z.toFixed(1)}px; color: ${colour}">${esc(t)}</p>`; };
+  const time = t => { const own = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3001-\u30ff\u3400-\u9fff]/g, close = (t.match(own) || []).length, rest = t.replace(own, " ").trim(); return Math.max(2.3, 1.2 + close * 0.13 + Math.max((rest.match(/\S+/g) || []).length * 0.25, rest.replace(/[\s.,!?]/g, "").length * 0.045)); };
   const scenes = [], add = (id, long, ground, enter, body, sound) => scenes.push(`<scene id="${id}" duration="${long.toFixed(2)}s" ${enter ? `enter="${enter}"` : ""} ${/^(open|close|price|command)$/.test(id) || body.includes("<img") ? "" : `camera="1.05"`} style="padding: 0px; display: block; background: ${ground}">${body}${sound || ""}</scene>`);
   const wide = p => p.w > p.h * 0.86;
   const box = (x, y, w, h, c, more, inner) => `<div style="position: absolute; left: ${x.toFixed(0)}px; top: ${y.toFixed(0)}px; width: ${w.toFixed(0)}px; height: ${h.toFixed(0)}px; background: ${c}; ${more || ""}">${inner || ""}</div>`;
   const initial = c => { const a = page.name[0].toUpperCase(), z = 1650; return `<h1 class="row" decorative style="left: ${(W - unit(a) * z * 0.72).toFixed(0)}px; top: ${(H - z * 0.93).toFixed(0)}px; font-size: ${z}px; color: ${c}; transform-origin: 100% 100%; animation: near 4s linear both">${esc(a)}</h1>`; };
-  const pair = r => { const a = r.match(/[^.!?]+[.!?]+/g); return a && a.length > 1 && a.length < 4 && a.join("").length >= r.length - 1 && a.every(x => x.trim().split(/\s+/).length < 7) ? a.map(x => x.trim()) : null; };
+  const pair = r => { const a = r.match(/(?:[^.!?]|[.!?](?=[^\s.!?]))+[.!?]+/g); return a && a.length > 1 && a.length < 4 && a.join("").length >= r.length - 1 && a.every(x => bits(x.trim()).length < 7) ? a.map(x => x.trim()) : null; };
   const list = r => {
     const m = r.replace(/[.!]$/, "").match(/^([^,]+), (.+?),? (?:and|or) ([^,]+)$/);
     if (!m) return null;
@@ -80,7 +88,7 @@
     const own = first.length <= 2 && first.length <= rest[0].split(" ").length ? first.length : rest[0].split(" ").length;
     return { lead: first.slice(0, -own).join(" "), items: [first.slice(-own).join(" "), ...rest] };
   };
-  const number = r => { const m = r.match(/^(\D*?)(\d[\d,.]*\d|\d)([%+kKmM]?)(?=[\s-]|$)(.*)$/); return m && !/[$€£¥]|\d\s*(to|and|until|x|×|-|–|\/|:)\s*\d|\d(st|nd|rd|th)\b|\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(january|february|march|april|june|july|august|september|october|november|december|jan|feb|aug|sept|oct|nov|dec|may \d|am|pm|o.clock)\b/i.test(r) && !/^(19|20)\d\d$/.test(m[2]) ? { before: m[1].trim(), n: m[2], unit: m[3], after: m[4].trim() } : null; };
+  const number = r => { const m = r.match(/^(\D*?)(\d[\d,.]*\d|\d)([%+kKmM]?)(?=[\s-]|$)(.*)$/); return m && !(m[1] && !/ $/.test(m[1])) && !(m[1] && /\./.test(m[2])) && !/\d\u00a0|\u00a0\d/.test(r) && !/[$€£¥]|\d\s*(to|and|until|x|×|-|–|\/|:)\s*\d|\d(st|nd|rd|th)\b|\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(january|february|march|april|june|july|august|september|october|november|december|jan|feb|aug|sept|oct|nov|dec|may \d|am|pm|o.clock)\b/i.test(r) && !/^(19|20)\d\d$/.test(m[2]) ? { before: m[1].trim(), n: m[2], unit: m[3], after: m[4].trim() } : null; };
   const grounds = [pale, second, dark, brand];
   let last = brand, turn = 0, ink = "";
   const next = () => { let g; do g = grounds[turn++ % grounds.length]; while (g === last); return last = g; };
@@ -89,15 +97,15 @@
   const arrive = what => { const e = comes[what].find(k => k.split(" ")[0] !== came); came = e.split(" ")[0]; return e; };
   const hum = `<sound name="whoosh" at="0s" volume="0.18"/>`;
   {
-    const long = time(page.promise) + 0.4, p = page.picture, still = { moves: ["none"], mid: true };
+    const when = page.when, long = time(page.promise + (when ? " " + when : "")) + 0.4, p = page.picture, gap = when ? 110 : 0, still = { moves: ["none"], mid: true };
     if (p) {
       const w = W - 40, h = wide(p) ? Math.min(940, Math.round(w * p.h / p.w)) : 1020, y = wide(p) ? H - h - 150 : H - h + 40;
-      add("open", long, brand, "", `<div class="card" style="left: 20px; top: ${y}px; width: ${w}px; height: ${h}px; animation: tilt ${long}s soft both">${cover(p, 0, 0, w, h, "near", long)}</div>` + words(page.promise, M, 120, W - 2 * M, y - 210, on(brand), 0, still).out, `<sound name="whoosh" at="0s" volume="0.3"/><sound name="pop" at="0.33s" volume="0.3"/>`);
+      add("open", long, brand, "", `<div class="card" style="left: 20px; top: ${y}px; width: ${w}px; height: ${h}px; animation: tilt ${long}s soft both">${cover(p, 0, 0, w, h, "near", long)}</div>` + (s => s.out + small(when, M, W - 2 * M, on(brand), s.top + s.high + 40))(words(page.promise, M, 120, W - 2 * M, y - 210 - gap, on(brand), 0, still)), `<sound name="whoosh" at="0s" volume="0.3"/><sound name="pop" at="0.33s" volume="0.3"/>`);
     } else {
-      const s = words(page.promise, M, 120, W - 2 * M, H - 260, on(brand), 0, { ...still, ink: true });
-      const k = s.key, x = M - 22, hi = s.sizes[k], quiet = [second, pale, dark].find(c => apart(c, on(brand)) >= 4.5 && apart(c, brand) >= 1.25), plate = quiet || mark(brand);
+      const s = words(page.promise, M, 120, W - 2 * M, H - 260 - gap, on(brand), 0, { ...still, ink: true });
+      const k = s.key, hi = s.sizes[k], x = (back(page.promise) ? W - M - unit(s.all[k]) * hi : M) - 22, quiet = [second, pale, dark].find(c => apart(c, on(brand)) >= 4.5 && apart(c, brand) >= 1.25), plate = quiet || mark(brand);
       ink = `@keyframes ink { from { color: ${on(brand)} } to { color: ${quiet ? on(brand) : on(plate)} } }`;
-      add("open", long, brand, "", initial(mix(brand, on(brand), 0.09)) + box(x, s.top + s.at[k] - hi * 0.8, unit(s.all[k]) * hi + 44, hi * 1.04, plate, "border-radius: 18px; transform-origin: 0% 50%; animation: sweep 0.45s 0.55s soft both") + s.out, `<sound name="hit" at="0s" volume="0.25"/><sound name="whoosh" at="0.5s" volume="0.3"/>`);
+      add("open", long, brand, "", initial(mix(brand, on(brand), 0.09)) + box(x, s.top + s.at[k] - hi * (rise(s.all[k]) + 0.05), unit(s.all[k]) * hi + 44, hi * (rise(s.all[k]) + deep(s.all[k]) + 0.1), plate, "border-radius: 18px; transform-origin: 0% 50%; animation: sweep 0.45s 0.1s soft both") + s.out + small(when, M, W - 2 * M, on(brand), s.top + s.high + 60), `<sound name="hit" at="0s" volume="0.25"/><sound name="whoosh" at="0.05s" volume="0.3"/>`);
     }
   }
   if (page.command) {
@@ -115,18 +123,18 @@
   }
   let plain = 0;
   page.reasons.forEach((reason, i) => {
-    const r = reason.words, p = reason.picture, long = time(r), id = "reason" + (i + 1), t = reason.thing, l = t ? null : list(r), n = t ? null : number(r), two = t ? null : pair(r), enter = arrive(p ? "picture" : n ? "number" : l || two ? "bands" : "words");
+    const r = reason.words, p = reason.picture, long = time(r), id = "reason" + (i + 1), d = reason.date, t = d ? null : reason.thing, l = t || d ? null : list(r), n = t || d ? null : number(r), two = t || d ? null : pair(r), room4 = d ? 80 : 0, told = (g, x, y, w, h, from, o) => { const s = words(r, x, y + room4, w, h - room4, on(g), from, o); return small(d, x, w, on(g), s.top - 80) + s.out; }, enter = arrive(p ? "picture" : n ? "number" : l || two ? "bands" : "words");
     if (p && wide(p)) {
       const g = next(), h = Math.round(W * p.h / p.w), low = i % 2 === 0, edge = h < 900 ? 170 : 0, y = low ? H - h - edge : edge, top = low ? 120 : y + h + 80, room = H - h - edge - 220;
-      return add(id, long, g, enter, `<div style="position: absolute; left: 0px; top: ${y}px; width: ${W}px; height: ${h}px; box-shadow: 0px 30px 80px #00000038">${cover(p, 0, 0, W, h, "near", long)}</div>` + words(r, M, top, W - 2 * M, room, on(g), 0.12, { mid: true, turn: mark(g) }).out, hum);
+      return add(id, long, g, enter, `<div style="position: absolute; left: 0px; top: ${y}px; width: ${W}px; height: ${h}px; box-shadow: 0px 30px 80px #00000038">${cover(p, 0, 0, W, h, "near", long)}</div>` + told(g, M, top, W - 2 * M, room, 0.12, { mid: true, turn: mark(g) }), hum);
     }
     if (p && p.flat) {
       const g = next(), w = 900, h = Math.round(w * p.h / p.w), y = 640;
-      return add(id, long, g, enter, words(r, M, 120, W - 2 * M, y - 220, on(g), 0.12, { mid: true, turn: mark(g), moves: ["none"] }).out + `<div class="card" style="left: 90px; top: ${y}px; width: ${w}px; height: ${h}px; animation: up 0.5s 0.05s soft both">${cover(p, 0, 0, w, h, "calm", long)}</div>`, hum);
+      return add(id, long, g, enter, told(g, M, 120, W - 2 * M, y - 220, 0.12, { mid: true, turn: mark(g), moves: ["none"] }) + `<div class="card" style="left: 90px; top: ${y}px; width: ${w}px; height: ${h}px; animation: up 0.5s 0.05s soft both">${cover(p, 0, 0, w, h, "calm", long)}</div>`, hum);
     }
     if (p) {
-      const g = next(), s = stack(r, W - 2 * M - 60, 560), plate = s.high + 130, low = i % 2 === 0, y = low ? H - plate - M : M;
-      return add(id, long, g, enter, cover(p, 0, 0, W, H, i % 2 ? "pass" : "near", long) + box(M - 20, y, W - 2 * M + 40, plate, g, `border-radius: 36px; animation: ${low ? "rise" : "drop"} 0.45s 0.3s both`) + words(r, M + 20, y + 65, W - 2 * M - 60, 560, on(g), 0.42, { moves: ["reveal"] }).out, hum);
+      const g = next(), s = stack(r, W - 2 * M - 60, 560), plate = s.high + 130 + room4, low = i % 2 === 0, y = low ? H - plate - M : M;
+      return add(id, long, g, enter, cover(p, 0, 0, W, H, i % 2 ? "pass" : "near", long) + box(M - 20, y, W - 2 * M + 40, plate, g, `border-radius: 36px; animation: ${low ? "rise" : "drop"} 0.45s 0.3s both`) + told(g, M + 20, y + 65, W - 2 * M - 60, 560 + room4, 0.42, { moves: ["reveal"] }), hum);
     }
     if (t) {
       const g = next(), body = [brand, second, pale].find(c => c !== g && apart(c, g) >= 1.8) || on(g), more = [second, pale, brand, dark].find(c => c !== g && c !== body) || body;
@@ -147,7 +155,7 @@
       return add(id, long + 0.3, cs[0], enter, two.map((x, k) => box(0, k * h, W, H - k * h, cs[k], k ? `animation: ${k % 2 ? "over-up" : "over-left"} 0.4s ${(0.1 + k * 0.6).toFixed(2)}s soft both` : "", words(x, M, 110, W - 2 * M, h - 220, on(cs[k]), k ? 0 : 0.1, { mid: true, moves: k ? ["none"] : undefined }).out)).join(""), hum + two.slice(1).map((x, k) => `<sound name="hit" at="${(0.95 + k * 0.6).toFixed(2)}s" volume="0.3"/>`).join(""));
     }
     const g = next(), o = [{ mid: true, turn: mark(g), moves: ["reveal"] }, { mid: true, turn: mark(g), moves: ["from-left"] }, { mid: true, turn: mark(g), moves: ["drop"] }][plain++ % 3];
-    add(id, long, g, enter, words(r, M, 150, W - 2 * M, H - 320, on(g), 0.12, o).out, hum);
+    add(id, long, g, enter, told(g, M, 150, W - 2 * M, H - 320, 0.12, o), hum);
   });
   if (page.price) {
     const g = last === brand ? dark : brand, w = page.price_words || ""; last = g;
@@ -158,14 +166,14 @@
   {
     const g = last === brand ? dark : brand, m = mark(g), p = page.close_picture, b = page.button, room = W - 2 * M;
     const s = stack(page.name, room, p ? 430 : 760, p ? 330 : 560), logo = page.logo ? 230 : 0;
-    const bs = b ? Math.min(110, 640 / unit(b)) : 0, bw = b ? unit(b) * bs + 260 : 0, bh = 250, ph = p ? Math.min(700, Math.round((W - 40) * p.h / p.w)) : 0;
+    const bs = b ? Math.min(hung(b) ? 76 : 110, 700 / unit(b)) : 0, bw = b ? unit(b) * bs + 260 : 0, bh = 250, ph = p ? Math.min(700, Math.round((W - 40) * p.h / p.w)) : 0;
     const sum = (logo ? logo + 60 : 0) + s.high + (b ? 90 + bh : 0) + (page.host ? 170 : 0) + (p ? 70 + ph : 0);
     let y = Math.max(100, (H - sum) / 2), body = p ? "" : initial(mix(g, on(g), 0.09)), hand = "";
     if (logo) { const lw = page.logo.w * Math.min(150 / page.logo.w, 150 / page.logo.h), lh = page.logo.h * lw / page.logo.w; body += box(540 - logo / 2, y, logo, logo, page.logo.pale ? (g === brand || apart("#ffffff", brand) < 2 ? mix(dark, "#ffffff", 0.08) : brand) : "#ffffff", "border-radius: 52px; animation: pop 0.5s both", `<img src="${page.logo.src}" style="position: absolute; left: ${((logo - lw) / 2).toFixed(0)}px; top: ${((logo - lh) / 2).toFixed(0)}px; width: ${lw.toFixed(0)}px; height: ${lh.toFixed(0)}px"/>`); y += logo + 60; }
     body += words(page.name, M, y, room, p ? 430 : 760, on(g), 0.05, { most: p ? 330 : 560, centre: true, moves: ["reveal"] }).out; y += s.high;
     if (b) {
       y += 90;
-      body += box(540 - bw / 2, y, bw, bh, "#00000000", "animation: press 0.4s 1.5s both", box(0, 0, bw, bh, m, `border-radius: ${bh / 2}px; animation: pop 0.45s 0.3s both`, `<div style="position: absolute; left: 0px; top: 0px; width: ${bw.toFixed(0)}px; height: ${bh}px; display: flex; align-items: center; justify-content: center"><p style="margin: 0px 0px 24px 0px; white-space: nowrap; font-size: ${bs.toFixed(0)}px; font-weight: ${page.weight}; letter-spacing: ${TIGHT}em; color: ${on(m)}">${esc(b)}</p></div>`)) + `<div decorative style="position: absolute; left: ${(540 - bw / 2).toFixed(0)}px; top: ${y.toFixed(0)}px; width: ${bw.toFixed(0)}px; height: ${bh}px; border-radius: ${bh / 2}px; border: 10px solid ${m}; animation: ripple 0.7s 1.62s both"></div>`;
+      body += box(540 - bw / 2, y, bw, bh, "#00000000", "animation: press 0.4s 1.5s both", box(0, 0, bw, bh, m, `border-radius: ${bh / 2}px; animation: pop 0.45s 0.3s both`, `<div style="position: absolute; left: 0px; top: 0px; width: ${bw.toFixed(0)}px; height: ${bh}px; display: flex; align-items: center; justify-content: center"><p style="margin: 0px 0px ${hung(b) ? 0 : 24}px 0px; white-space: nowrap; font-size: ${bs.toFixed(0)}px; font-weight: ${page.weight}; letter-spacing: ${TIGHT}em; color: ${on(m)}">${esc(b)}</p></div>`)) + `<div decorative style="position: absolute; left: ${(540 - bw / 2).toFixed(0)}px; top: ${y.toFixed(0)}px; width: ${bw.toFixed(0)}px; height: ${bh}px; border-radius: ${bh / 2}px; border: 10px solid ${m}; animation: ripple 0.7s 1.62s both"></div>`;
       hand = `<svg decorative viewBox="0 0 60 80" style="position: absolute; left: ${(540 + bw / 2 - 122).toFixed(0)}px; top: ${(y + bh * 0.4).toFixed(0)}px; width: 105px; height: 140px; animation: hand 1.9s 0.8s soft both"><path d="M4 2L4 58L18 46L28 70L38 66L28 42L46 42Z" fill="#ffffff" stroke="#16161a" stroke-width="4" stroke-linejoin="round"/></svg>`;
       y += bh;
     }

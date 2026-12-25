@@ -106,49 +106,82 @@ fn yuv_into(px: &[u8], w: usize, h: usize, out: &mut Vec<u8>) {
     crate::even::slopes(px, w, |off| planes(px, off, w, h, out));
 }
 
+fn luma_of(p: &[u8; 4]) -> i32 {
+    11966 * p[0] as i32 + 40254 * p[1] as i32 + 4064 * p[2] as i32 + (16 << 16)
+}
+
+fn light(px: &[u8], out: &mut [u8]) {
+    out.iter_mut().zip(px.as_chunks::<4>().0).for_each(|(y, p)| *y = ((luma_of(p) + 32768) >> 16) as u8);
+}
+
+fn tones(a: &[u8], b: &[u8], u: &mut [u8], v: &mut [u8]) {
+    for (((a, b), u), v) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0).zip(u).zip(v) {
+        let s = |k: usize| a[k] as i32 + a[k + 4] as i32 + b[k] as i32 + b[k + 4] as i32;
+        let (r, g, b) = (s(0), s(1), s(2));
+        *u = ((-6596 * r - 22189 * g + 28785 * b + (128 << 18) + 131072) >> 18) as u8;
+        *v = ((28785 * r - 26145 * g - 2640 * b + (128 << 18) + 131072) >> 18) as u8;
+    }
+}
+
 fn planes(px: &[u8], off: &crate::even::Slopes, w: usize, h: usize, out: &mut Vec<u8>) {
-    use crate::even::STEPS;
+    use crate::even::{BLOCK, STEPS};
     out.clear();
     out.resize(w * h * 3 / 2, 0);
     let (luma, chroma) = out.split_at_mut(w * h);
     for (n, (line, row)) in luma.chunks_exact_mut(w).zip(px.chunks_exact(w * 4)).enumerate() {
-        let plain = |p: &[u8; 4]| 11966 * p[0] as i32 + 40254 * p[1] as i32 + 4064 * p[2] as i32 + (16 << 16);
-        let Some(off) = off.row(n) else {
-            line.iter_mut().zip(row.as_chunks::<4>().0).for_each(|(y, p)| *y = ((plain(p) + 32768) >> 16) as u8);
+        let Some(line_off) = off.row(n) else {
+            light(row, line);
             continue;
         };
-        let step = STEPS[n & 1];
-        for (x, ((y, p), d)) in line.iter_mut().zip(row.as_chunks::<4>().0).zip(off.as_chunks::<4>().0).enumerate() {
-            let more = ((11966 * d[0] as i32 + 40254 * d[1] as i32 + 4064 * d[2] as i32) >> 8) + step[x & 1] * 256;
-            *y = ((plain(p) + if *d == [0; 4] { 32768 } else { more }) >> 16) as u8;
+        for (((line, row), d), spot) in line.chunks_mut(BLOCK / 4).zip(row.chunks(BLOCK)).zip(line_off.chunks(BLOCK)).zip(off.spots(n)) {
+            if *spot {
+                bent(row, d, STEPS[n & 1], line);
+            } else {
+                light(row, line);
+            }
         }
     }
     let (u, v) = chroma.split_at_mut(w * h / 4);
-    let mut none: Vec<i8> = vec![];
+    let (none, calm) = (vec![0i8; w * 4], vec![false; (w * 4).div_ceil(BLOCK)]);
     for (n, ((pair, u), v)) in px.chunks_exact(w * 8).zip(u.chunks_exact_mut(w / 2)).zip(v.chunks_exact_mut(w / 2)).enumerate() {
         let (a, b) = pair.split_at(w * 4);
-        let (a, b) = (a.as_chunks::<8>().0, b.as_chunks::<8>().0);
         let (c, d) = (off.row(n * 2), off.row(n * 2 + 1));
         if c.is_none() && d.is_none() {
-            for (((a, b), u), v) in a.iter().zip(b).zip(u).zip(v) {
-                let s = |k: usize| a[k] as i32 + a[k + 4] as i32 + b[k] as i32 + b[k + 4] as i32;
-                let (r, g, b) = (s(0), s(1), s(2));
-                *u = ((-6596 * r - 22189 * g + 28785 * b + (128 << 18) + 131072) >> 18) as u8;
-                *v = ((28785 * r - 26145 * g - 2640 * b + (128 << 18) + 131072) >> 18) as u8;
-            }
+            tones(a, b, u, v);
             continue;
         }
-        none.resize(w * 4, 0);
-        let [c, d] = [c, d].map(|x| x.unwrap_or(&none).as_chunks::<8>().0);
-        let step = STEPS[n & 1];
-        for (x, ((((a, b), (c, d)), u), v)) in a.iter().zip(b).zip(c.iter().zip(d)).zip(u).zip(v).enumerate() {
-            let s = |k: usize| a[k] as i32 + a[k + 4] as i32 + b[k] as i32 + b[k + 4] as i32;
-            let m = |k: usize| c[k] as i32 + c[k + 4] as i32 + d[k] as i32 + d[k + 4] as i32;
-            let half = if u64::from_ne_bytes(c.map(|v| v as u8)) | u64::from_ne_bytes(d.map(|v| v as u8)) == 0 { 128 } else { step[x & 1] };
-            let mix = |i: i32, j: i32, k: i32| ((i * s(0) + j * s(1) + k * s(2) + (128 << 18) + ((i * m(0) + j * m(1) + k * m(2) + (half << 18)) >> 8)) >> 18) as u8;
-            *u = mix(-6596, -22189, 28785);
-            *v = mix(28785, -26145, -2640);
+        let spots = [n * 2, n * 2 + 1].map(|y| off.row(y).map_or(&calm[..], |_| off.spots(y)));
+        let [c, d] = [c, d].map(|x| x.unwrap_or(&none));
+        let blocks = a.chunks(BLOCK).zip(b.chunks(BLOCK)).zip(c.chunks(BLOCK).zip(d.chunks(BLOCK)));
+        for ((((a, b), (c, d)), (u, v)), (up, low)) in blocks.zip(u.chunks_mut(BLOCK / 8).zip(v.chunks_mut(BLOCK / 8))).zip(spots[0].iter().zip(spots[1])) {
+            if *up || *low {
+                bent_tones([a, b], [c, d], STEPS[n & 1], u, v);
+            } else {
+                tones(a, b, u, v);
+            }
         }
+    }
+}
+
+fn bent(px: &[u8], off: &[i8], step: [i32; 2], out: &mut [u8]) {
+    for ((y, p), d) in out.chunks_mut(2).zip(px.chunks(8)).zip(off.chunks(8)) {
+        for (((y, p), d), step) in y.iter_mut().zip(p.as_chunks::<4>().0).zip(d.as_chunks::<4>().0).zip(step) {
+            let more = ((11966 * d[0] as i32 + 40254 * d[1] as i32 + 4064 * d[2] as i32) >> 8) + step * 256;
+            let none = (u32::from_ne_bytes(d.map(|v| v as u8)) == 0) as i32;
+            *y = ((luma_of(p) + more + (32768 - more) * none) >> 16) as u8;
+        }
+    }
+}
+
+fn bent_tones([a, b]: [&[u8]; 2], [c, d]: [&[i8]; 2], step: [i32; 2], u: &mut [u8], v: &mut [u8]) {
+    let ([a, b], [c, d]) = ([a, b].map(|x| x.as_chunks::<8>().0), [c, d].map(|x| x.as_chunks::<8>().0));
+    for (x, ((((a, b), (c, d)), u), v)) in a.iter().zip(b).zip(c.iter().zip(d)).zip(u).zip(v).enumerate() {
+        let s = |k: usize| a[k] as i32 + a[k + 4] as i32 + b[k] as i32 + b[k + 4] as i32;
+        let m = |k: usize| c[k] as i32 + c[k + 4] as i32 + d[k] as i32 + d[k + 4] as i32;
+        let half = if u64::from_ne_bytes(c.map(|v| v as u8)) | u64::from_ne_bytes(d.map(|v| v as u8)) == 0 { 128 } else { step[x & 1] };
+        let mix = |i: i32, j: i32, k: i32| ((i * s(0) + j * s(1) + k * s(2) + (128 << 18) + ((i * m(0) + j * m(1) + k * m(2) + (half << 18)) >> 8)) >> 18) as u8;
+        *u = mix(-6596, -22189, 28785);
+        *v = mix(28785, -26145, -2640);
     }
 }
 
@@ -382,6 +415,18 @@ pub fn suit(film: &Film) {
     chip::suit(worlds(film).any(|w| w.glass || w.live));
 }
 
+const LONG: f64 = 60.0 * 1920.0 * 1080.0;
+
+pub fn measure(film: &Film) {
+    let everyday: Vec<_> = film.scenes.iter().flat_map(|s| s.nodes.iter().map(move |n| (s.dur, n))).filter_map(|(dur, n)| if let Kind::Clip(c) = &n.kind { c.spots.as_ref().map(|x| (dur, x)) } else { None }).filter(|x| x.1.world.everyday).collect();
+    let size = everyday.iter().map(|x| x.0).sum::<f64>() * film.fps as f64 * film.w as f64 * film.h as f64;
+    let own = !everyday.is_empty() && std::env::var("PF_FIX").map_or(size >= LONG, |v| v == "1");
+    everyday.iter().for_each(|x| x.1.world.own.store(own, Ordering::Relaxed));
+    if own && !glass(film) {
+        chip::prepare();
+    }
+}
+
 pub fn glass(film: &Film) -> bool {
     worlds(film).any(|w| !chip::draws(w.glass, w.live))
 }
@@ -558,6 +603,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let solid = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
     if solid {
         chip::choose(chip);
+        measure(film);
     }
     let able = chip && chip::able();
     let (made, drawn) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -902,6 +948,52 @@ mod tests {
             let y = super::yuv(&px, 2, 2);
             assert!([y[0], y[4], y[5]].iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1), "{rgb:?} {y:?}");
         }
+    }
+
+    #[test]
+    fn every_colour_goes_into_the_video_as_the_plain_formula_says() {
+        let mut s = 0x2545_f491_4f6c_dd1du64;
+        let mut dice = |n: u64| {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s % n
+        };
+        let mut sloped = 0;
+        for (w, h) in [(320usize, 180usize), (66, 50), (180, 320), (32, 32), (130, 90), (320, 180)].into_iter().cycle().take(18) {
+            let (turned, long, base) = (dice(2) == 0, 6 + dice(20), dice(60) as u8);
+            let px: Vec<u8> = (0..w * h).flat_map(|i| {
+                let (x, y) = ((i % w) as u64, (i / w) as u64);
+                let k = if turned { y } else { x };
+                let noise = if (x / 24 + y / 24) % 3 == 0 { dice(3) as u8 } else { 0 };
+                [base + (k / long % 40) as u8, base + noise, base.saturating_sub((k / (long + 3) % 20) as u8), 255]
+            }).collect();
+            let plain = crate::even::slopes(&px, w, |off| {
+                let at = |x: usize, y: usize| off.row(y).map_or([0i32; 4], |r| [0, 1, 2, 3].map(|c| r[x * 4 + c] as i32));
+                let rgb = |x: usize, y: usize| [0, 1, 2].map(|c| px[(y * w + x) * 4 + c] as i32);
+                let step = |x: usize, y: usize| crate::even::STEPS[y & 1][x & 1];
+                sloped += (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|(x, y)| at(*x, *y) != [0; 4]).count();
+                let mut out: Vec<u8> = (0..w * h).map(|i| {
+                    let (x, y) = (i % w, i / w);
+                    let ([r, g, b], d) = (rgb(x, y), at(x, y));
+                    let more = if d == [0; 4] { 32768 } else { ((11966 * d[0] + 40254 * d[1] + 4064 * d[2]) >> 8) + step(x, y) * 256 };
+                    ((11966 * r + 40254 * g + 4064 * b + (16 << 16) + more) >> 16) as u8
+                }).collect();
+                for [i, j, k] in [[-6596, -22189, 28785], [28785, -26145, -2640]] {
+                    out.extend((0..w * h / 4).map(|n| {
+                        let (x, y) = (n % (w / 2), n / (w / 2));
+                        let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| (x * 2 + a, y * 2 + b));
+                        let sum = |c: usize| four.iter().map(|(x, y)| rgb(*x, *y)[c]).sum::<i32>();
+                        let off = |c: usize| four.iter().map(|(x, y)| at(*x, *y)[c]).sum::<i32>();
+                        let half = if four.iter().all(|(x, y)| at(*x, *y) == [0; 4]) { 128 } else { step(x, y) };
+                        ((i * sum(0) + j * sum(1) + k * sum(2) + (128 << 18) + ((i * off(0) + j * off(1) + k * off(2) + (half << 18)) >> 8)) >> 18) as u8
+                    }));
+                }
+                out
+            });
+            assert!(super::yuv(&px, w, h) == plain, "{w}x{h}");
+        }
+        assert!(sloped > 10_000, "only {sloped} points had a slope");
     }
 
     #[test]

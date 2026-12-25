@@ -42,7 +42,7 @@ const HANDED: [&str; 11] = ["color", "font-size", "font-family", "font-weight", 
 const INSIDE: [&str; 11] = ["mesh", "thing", "group", "model", "light", "shot", "mood", "morph", "coat", "particles", "text"];
 
 pub fn gather(path: &Path) -> Result<Files, String> {
-    let main = std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    let main = crate::film::film_text(path)?;
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mut out = vec![(String::new(), main.clone())];
     for (i, _) in main.match_indices("<scene src=\"") {

@@ -1,6 +1,6 @@
 "Trip Up North" by Bryan Teoh
-CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0
-Licence and author as stated on web.archive.org/web/20241216000928/https://freepd.com/misc.php, read on 23 December 2026
+FreePD listed it as CC0; we found no such word by the composer. Give this credit to be safe: "Trip Up North" by Bryan Teoh (sleepfacingwest.com)
+Listed with this author and CC0 as stated on web.archive.org/web/20241216000928/https://freepd.com/misc.php, read on 23 December 2026
 File: https://archive.org/download/freepd/misc/Trip%20Up%20North.mp3
 sha256 63236bb0ea47287aca97c98aeeeb8a0364fc83d341a50f375831a5fe31be89b1
 This file is a cut of the original: from 104.31 s, 20 s long.

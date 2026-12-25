@@ -40,6 +40,8 @@ pub struct Knock {
     pub free: bool,
     pub far: Option<f64>,
     pub side: f64,
+    pub joint: Option<f64>,
+    pub over: bool,
 }
 
 pub fn hint(get: &dyn Fn(&str) -> Option<String>) -> String {
@@ -207,6 +209,7 @@ pub fn build(all: &[Knock]) -> (Vec<Made>, Vec<(bool, String, String)>) {
             }
             let from = k.way[0].0;
             r.curve = k.way.iter().zip(&k.sides).map(|(w, s)| [w.0 - from, w.1 * size.sqrt() * r.hard, r.side.unwrap_or(*s)]).collect();
+            r.joint = k.joint.map(|j| j * size.sqrt());
             r.long = None;
             if by_itself {
                 let slip: Vec<f64> = k.slip.iter().map(|s| ((s - 0.12) / 0.76).clamp(0.0, 1.0)).collect();
@@ -218,7 +221,7 @@ pub fn build(all: &[Knock]) -> (Vec<Made>, Vec<(bool, String, String)>) {
             once.push(&k.label);
         }
         place(k, &mut r, size);
-        out.push(Made { from: crate::sound::Written { before: format!("On {} write: ", k.label), text: format!("sound=\"{}\"", k.words.as_deref().unwrap_or("")), gain: k.volume }, at: (k.at - r.tread.map_or(0.0, |t| t.flat)).max(0.0), recipe: r, volume: k.volume });
+        out.push(Made { from: crate::sound::Written { before: format!("On {} write: ", k.label), text: format!("sound=\"{}\"{}", k.words.as_deref().unwrap_or(""), crate::sound::tail(k.over)), gain: k.volume }, at: (k.at - r.tread.map_or(0.0, |t| t.flat)).max(0.0), recipe: r, volume: k.volume });
     }
     (out, said)
 }
@@ -579,6 +582,25 @@ mod tests {
         let power = |r: &super::Recipe| sound(r).iter().map(|s| (s[0] as f64).powi(2)).sum::<f64>();
         assert!(power(&all[2]) > 2.0 * power(&soft));
     }
+    #[test]
+    fn tyres_meet_the_stones_that_are_drawn() {
+        let met = |set: &str, on: &str, way: &str| {
+            let src = format!(r##"<film width="320" height="180" fps="24"><scene id="a" duration="3s"><world camera="0 3 6" look="0 0 0" style="position:absolute; inset:0px">{set}<group id="cart" pos="{way}" sound="tyres rolling on {on}"><mesh shape="box" size="0.6 0.4 0.6" pos="0 0.4 0" color="#c98f55"/></group></world></scene></film>"##);
+            let film = crate::film::read(&src, std::path::Path::new("")).unwrap().0;
+            let r = film.cues.iter().find_map(|c| match &c.source { crate::sound::Source::Made(r) if crate::foley::tyre(&r.said) => Some(r.clone()), _ => None }).expect("a rolling sound");
+            (r.joint, crate::foley::stones(&r))
+        };
+        let near = |got: Option<f64>, want: f64| got.is_some_and(|g| (g / want - 1.0).abs() < 0.03);
+        let street = r##"<set name="street"/>"##;
+        let (joint, used) = met(street, "paving stones", "0 0 {-9 + 3*t}");
+        assert!(near(joint, 2.6 / 7.0) && used == joint, "{joint:?} {used:?}");
+        assert!(near(met(street, "paving stones", "{-2 + 1.3*t} 0 -3").0, 2.6 / 3.0));
+        let plain = |more: &str| format!(r##"<mesh shape="plane" size="40 1 40" color="#a9a49b" {more}/>"##);
+        assert!(near(met(&plain(r#"surface="brick" turn="0 90 0""#), "paving stones", "0 0 {-9 + 3*t}").0, 1.0 / 3.0));
+        assert_eq!(met(&plain(""), "paving stones", "0 0 {-9 + 3*t}"), (None, Some(0.12)));
+        assert_eq!(met(street, "asphalt", "0 0 {-9 + 3*t}").1, Some(0.0));
+    }
+
     #[test]
     fn a_step_tells_its_foot_its_load_and_how_it_comes_down() {
         let foot = |n: &str, z: f64, more: &str| format!("<mesh id=\"foot{n}\" shape=\"box\" size=\"0.36 0.12 0.2\" pos=\"-3.93 0.06 {z}\" sound=\"leather shoe\" moves=\"foot on=#hero {more}\"/>");

@@ -1,6 +1,7 @@
 use std::sync::{Mutex, PoisonError};
 
 const LEAST: usize = 12;
+pub const BLOCK: usize = 64;
 const REACH: usize = LEAST / 4;
 const BRIGHT: u16 = 110 << 8;
 const CLEAR: u128 = 0x80000000_80000000_80000000_80000000;
@@ -12,6 +13,8 @@ pub struct Slopes {
     off: Vec<i8>,
     long: Vec<u8>,
     rows: Vec<bool>,
+    spots: Vec<bool>,
+    wide: usize,
     open: Vec<u128>,
     same: Vec<bool>,
     since: Vec<[u16; 16]>,
@@ -51,6 +54,11 @@ fn still(v: u128) -> u128 {
     !((v & ONES) + ONES | v) & !ONES
 }
 
+fn calm(diff: u128) -> u32 {
+    let two = diff as u64 | (diff >> 64) as u64;
+    still((two as u32 | (two >> 32) as u32) as u128) as u32
+}
+
 fn bright(p: &[u8]) -> bool {
     54 * p[0] as u16 + 183 * p[1] as u16 + 19 * p[2] as u16 >= BRIGHT
 }
@@ -77,13 +85,24 @@ impl Slopes {
         (self.any && self.rows[y]).then(|| &self.off[y * self.line..(y + 1) * self.line])
     }
 
+    pub fn spots(&self, y: usize) -> &[bool] {
+        &self.spots[y * self.wide..(y + 1) * self.wide]
+    }
+
     fn find(&mut self, px: &[u8], w: usize) {
-        for y in (0..self.rows.len()).filter(|y| self.any && self.rows[*y]) {
-            self.off[y * self.line..(y + 1) * self.line].fill(0);
-            self.long[y * self.line..(y + 1) * self.line].fill(0);
+        if self.any {
+            for y in (0..self.rows.len()).filter(|y| self.rows[*y]) {
+                for k in (0..self.wide).filter(|k| self.spots[y * self.wide + k]) {
+                    let to = y * self.line + k * BLOCK..y * self.line + ((k + 1) * BLOCK).min(self.line);
+                    self.off[to.clone()].fill(0);
+                    self.long[to].fill(0);
+                }
+                self.spots[y * self.wide..(y + 1) * self.wide].fill(false);
+            }
         }
         self.rows.fill(false);
         self.line = w * 4;
+        self.wide = self.line.div_ceil(BLOCK);
         self.any = false;
         self.shade(px);
         if self.dark.contains(&true) {
@@ -106,6 +125,7 @@ impl Slopes {
                 (self.off, self.long) = (vec![], vec![]);
                 (self.off, self.long) = (vec![0; px.len()], vec![0; px.len()]);
                 self.rows = vec![false; px.len() / self.line];
+                self.spots = vec![false; self.rows.len() * self.wide];
             }
         }
         let far = long(n);
@@ -118,13 +138,16 @@ impl Slopes {
         let to = at..at + (n - 1) * step + 1;
         let cells = self.off[to.clone()].iter_mut().step_by(step).zip(self.long[to].iter_mut().step_by(step)).zip(&self.parts[n]);
         if second {
-            for (((off, long), part), row) in cells.zip(&mut self.rows[at / self.line..]) {
+            let spots = self.spots[at / self.line * self.wide + at % self.line / BLOCK..].iter_mut().step_by(self.wide);
+            for ((((off, long), part), row), spot) in cells.zip(&mut self.rows[at / self.line..]).zip(spots) {
                 if *long == 0 || far < *long {
-                    (*off, *row) = (way * part, true);
+                    (*off, *row, *spot) = (way * part, true, true);
                 }
             }
         } else {
-            self.rows[at / self.line] = true;
+            let (y, x) = (at / self.line, at % self.line);
+            self.rows[y] = true;
+            self.spots[y * self.wide + x / BLOCK..=y * self.wide + (x + (n - 1) * 4) / BLOCK].fill(true);
             for ((off, long), part) in cells {
                 (*off, *long) = (way * part, far);
             }
@@ -157,10 +180,11 @@ impl Slopes {
         if !self.any {
             return;
         }
-        for ((px, off), _) in px.chunks_exact(self.line).zip(self.off.chunks_exact_mut(self.line)).zip(&self.rows).filter(|r| *r.1) {
-            for (p, d) in px.as_chunks::<4>().0.iter().zip(off.as_chunks_mut::<4>().0) {
-                if bright(p) {
-                    *d = [0; 4];
+        for y in (0..self.rows.len()).filter(|y| self.rows[*y]) {
+            for k in (0..self.wide).filter(|k| self.spots[y * self.wide + k]) {
+                let to = y * self.line + k * BLOCK..y * self.line + ((k + 1) * BLOCK).min(self.line);
+                for (p, d) in px[to.clone()].as_chunks::<4>().0.iter().zip(self.off[to].as_chunks_mut::<4>().0) {
+                    *d = if bright(p) { [0; 4] } else { *d };
                 }
             }
         }
@@ -238,6 +262,20 @@ impl Slopes {
                 if fresh != 0 {
                     since.iter_mut().zip(fresh.to_le_bytes()).for_each(|(s, f)| *s = if f != 0 { b as u16 } else { *s });
                 }
+                if ended != 0 {
+                    let one = (b as u16).wrapping_sub(1);
+                    let bits: [u8; 16] = std::array::from_fn(|c| if since[c] == one { 0x80 } else { 0 });
+                    let short = u128::from_le_bytes(bits) & ended;
+                    if short != 0 {
+                        ended &= !short | if b < 3 { 0 } else {
+                            let v: [u128; 5] = std::array::from_fn(|k| {
+                                let r = (y + k - 9) * line;
+                                word(&px[r + x..r + end])
+                            });
+                            still((v[0] ^ v[1]) | (v[1] ^ v[2]) | (v[2] ^ v[3]) | (v[3] ^ v[4]))
+                        };
+                    }
+                }
                 while ended != 0 {
                     let c = ended.trailing_zeros() as usize / 8;
                     let k = x + c;
@@ -288,13 +326,18 @@ fn search(row: &[u8], near: &[bool], solid: bool, runs: &mut Vec<(usize, i8, usi
         if end - x < 16 {
             diff &= (1 << ((end - x) * 8)) - 1;
         }
-        let two = diff as u64 | (diff >> 64) as u64;
-        let quiet = still((two as u32 | (two >> 32) as u32) as u128) as u32 & !skip;
+        let quiet = calm(diff) & !skip;
         let mut ended = open & !quiet;
         let fresh = quiet & !open;
         open = quiet;
         if fresh != 0 {
             since.iter_mut().enumerate().filter(|(c, _)| fresh >> (c * 8) & 0x80 != 0).for_each(|(_, s)| *s = x);
+        }
+        if ended != 0 {
+            let short = since.iter().enumerate().fold(0u32, |a, (c, s)| a | ((s + 16 == x) as u32) << (c * 8 + 7)) & ended;
+            if short != 0 {
+                ended &= !short | if x < 36 { 0 } else { calm(word(&row[x - 32..x - 16]) ^ word(&row[x - 36..x - 20])) };
+            }
         }
         while ended != 0 {
             let c = ended.trailing_zeros() as usize / 8;

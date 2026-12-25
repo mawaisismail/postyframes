@@ -104,9 +104,38 @@ impl World {
 }
 
 impl World {
+    pub fn joint(&self, way: &[(f64, f64, V)]) -> Option<f64> {
+        let (first, last) = (way.first()?, way.last()?);
+        let low = way.iter().map(|w| w.2[1]).fold(f64::MAX, f64::min);
+        let mut best: Option<(f64, usize, Seat)> = None;
+        for (i, th) in self.things.iter().enumerate() {
+            let (s, then) = (self.seat(i, first.0), self.seat(i, last.0));
+            if len(less(s.1, then.1)) > 1e-4 || (0..3).any(|k| len(less(s.0[k], then.0[k])) > 1e-4) {
+                continue;
+            }
+            let (lo, hi) = th.mesh.pos.iter().map(|p| set(&s, *p)).fold(([f64::MAX; 3], [f64::MIN; 3]), |(l, h), p| ([0, 1, 2].map(|k| l[k].min(p[k])), [0, 1, 2].map(|k| h[k].max(p[k]))));
+            let over = way.iter().filter(|w| [0, 2].iter().all(|k| (lo[*k]..=hi[*k]).contains(&w.2[*k]))).count();
+            if over * 2 > way.len() && hi[1] <= low + 0.01 && best.as_ref().is_none_or(|b| hi[1] > b.0) {
+                best = Some((hi[1], i, s));
+            }
+        }
+        let (_, i, ([x, _, z], _)) = best?;
+        let (across, along) = self.things[i].surface.as_ref()?.joints()?;
+        let whole = x[0] * z[2] - x[2] * z[0];
+        if whole.abs() < 1e-6 {
+            return None;
+        }
+        let (long, met) = way.windows(2).fold((0.0, 0.0), |(long, met), w| {
+            let d = less(w[1].2, w[0].2);
+            let (a, b) = ((d[0] * z[2] - d[2] * z[0]) / whole, (x[0] * d[2] - x[2] * d[0]) / whole);
+            (long + d[0].hypot(d[2]), met + a.abs() / across + b.abs() / along)
+        });
+        (met > 0.0 && long > 0.05).then(|| long / met)
+    }
+
     pub fn sounding(&self, long: f64) -> Vec<crate::cues::Knock> {
         let mut out = vec![];
-        let mut add = |words: &str, hint: String, label: String, who: &[usize]| {
+        let mut add = |words: &str, over: bool, hint: String, label: String, who: &[usize]| {
             let Some(first) = who.first() else { return };
             let (words, volume) = crate::sound::asked(words);
             let reach = |i: &usize| {
@@ -116,7 +145,7 @@ impl World {
             let (lo, hi) = who.iter().map(reach).fold(([f64::MAX; 3], [f64::MIN; 3]), |a, b| ([0, 1, 2].map(|k| a.0[k].min(b.0[k])), [0, 1, 2].map(|k| a.1[k].max(b.1[k]))));
             let s = less(hi, lo);
             let hint = if crate::matter::guess(&hint).0.is_some() { hint } else { format!("{hint} {}", who.iter().map(|i| crate::cues::heads(&self.things[*i].head)).find(|h| crate::matter::guess(h).0.is_some()).unwrap_or_default()) };
-            let k = crate::cues::Knock { ids: vec![label.clone()], label, words: Some(words), volume, mine: hint, mass: 1.0, size: ((s[0] + s[1] + s[2]) / 3.0).max(1e-3), ..Default::default() };
+            let k = crate::cues::Knock { ids: vec![label.clone()], label, words: Some(words), volume, mine: hint, mass: 1.0, size: ((s[0] + s[1] + s[2]) / 3.0).max(1e-3), over, ..Default::default() };
             let base = self.seat(*first, 0.0);
             let mid = by(plus(lo, hi), 0.5);
             let local = less(mid, base.1);
@@ -130,16 +159,16 @@ impl World {
             out.extend(crate::cues::free(&k, &way));
         };
         for (g, x) in self.groups.iter().enumerate() {
-            if let Some((words, hint, label)) = &x.loud {
+            if let Some((words, hint, label, over)) = &x.loud {
                 let who: Vec<usize> = (0..self.things.len()).filter(|i| self.things[*i].inside.contains(&g)).collect();
-                add(words, hint.clone(), label.clone(), &who);
+                add(words, *over, hint.clone(), label.clone(), &who);
             }
         }
         for (i, th) in self.things.iter().enumerate().filter(|t| crate::physics::WORDS.iter().all(|k| crate::things::value(&t.1.head, k).is_none_or(|v| *k == "solid" && v.trim() == "off") || t.1.ask.is_none())) {
             if let Some(words) = crate::things::value(&th.head, "sound") {
                 let words = &crate::sound::both(words, crate::things::value(&th.head, "volume")).0;
                 let label = crate::things::value(&th.head, "id").map_or("<mesh>".into(), |i| format!("#{i}"));
-                add(words, crate::cues::heads(&th.head), label, &[i]);
+                add(words, crate::sound::Written { text: th.head.clone(), ..Default::default() }.over(), crate::cues::heads(&th.head), label, &[i]);
             }
         }
         out
@@ -544,7 +573,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
         let path = Arc::new(Path { here: 0.0, com: [0.0; 3], steps: dip.iter().map(|d| (*d, [0.0, 0.0, 0.0, 1.0])).collect(), give: vec![] });
         let new = w.groups.len();
         let same = |v: f32| vec![Num::Still(v), Num::Still(v), Num::Still(v)];
-        w.groups.push(Group { loud: None, id: None, pos: (0..3).map(|i| Num::Path(path.clone(), i)).collect(), turn: same(0.0), scale: same(1.0), fade: Num::Still(1.0), show: None, float: false, scenery: false, far: false, ask: None });
+        w.groups.push(Group { loud: None, id: None, pos: (0..3).map(|i| Num::Path(path.clone(), i)).collect(), turn: same(0.0), scale: same(1.0), fade: Num::Still(1.0), show: None, float: false, scenery: false, far: false, ask: None, joints: vec![] });
         let who: Vec<usize> = w.props.iter().filter(|p| p.named && p.name == id).flat_map(|p| p.who.clone()).filter(|i| !taken[*i]).collect();
         who.into_iter().for_each(|i| w.things[i].inside.push(new));
     }
@@ -556,13 +585,13 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
         let new = w.groups.len();
         let part = |i: usize| Num::Path(path.clone(), i);
         let one = || Num::Still(1.0);
-        let fall = Group { loud: None, id: None, pos: vec![part(0), part(1), part(2)], turn: vec![part(3), part(4), part(5)], scale: vec![one(), one(), one()], fade: part(6), show: None, float: false, scenery: false, far: false, ask: None };
+        let fall = Group { loud: None, id: None, pos: vec![part(0), part(1), part(2)], turn: vec![part(3), part(4), part(5)], scale: vec![one(), one(), one()], fade: part(6), show: None, float: false, scenery: false, far: false, ask: None, joints: vec![] };
         w.groups.push(fall);
         if !path.give.is_empty() {
             for k in [7, 13] {
                 let scale = if k == 7 { vec![one(), one(), one()] } else { (13..16).map(part).collect() };
                 let (turn, pos) = if k == 7 { (10, 7) } else { (16, 19) };
-                w.groups.push(Group { loud: None, id: None, pos: (pos..pos + 3).map(part).collect(), turn: (turn..turn + 3).map(part).collect(), scale, fade: one(), show: None, float: false, scenery: false, far: false, ask: None });
+                w.groups.push(Group { loud: None, id: None, pos: (pos..pos + 3).map(part).collect(), turn: (turn..turn + 3).map(part).collect(), scale, fade: one(), show: None, float: false, scenery: false, far: false, ask: None, joints: vec![] });
             }
         }
         let joined = if grouped { &w.groups[k].ask } else { &w.things[k].ask }.as_ref().is_some_and(|a| a.kind.is_some());
@@ -581,7 +610,7 @@ pub fn settle(w: &mut World, gravity: Option<&str>, long: f64, kinds: &[Kind]) -
                     w.things[i].inside[j] = stood.iter().find(|s| s.0 == g).map(|s| s.1).unwrap_or_else(|| {
                         let [pos, turn, scale] = w.group(g, 0.0).map(|v| v.map(Num::Still).into_iter().collect::<Vec<Num>>());
                         let o = &w.groups[g];
-                        let new = Group { loud: None, id: None, pos, turn, scale, fade: o.fade.clone(), show: o.show, float: false, scenery: o.scenery, far: o.far, ask: o.ask.clone() };
+                        let new = Group { loud: None, id: None, pos, turn, scale, fade: o.fade.clone(), show: o.show, float: false, scenery: o.scenery, far: o.far, ask: o.ask.clone(), joints: vec![] };
                         w.groups.push(new);
                         stood.push((g, w.groups.len() - 1));
                         w.groups.len() - 1

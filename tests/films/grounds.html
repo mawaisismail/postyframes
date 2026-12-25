@@ -1,0 +1,16 @@
+<film width="600" height="800" fps="30">
+  <style>
+    :root { --pad: 40px }
+    scene { padding: 0px; display: block; background-image: linear-gradient(90deg, #cc333300 50%, #cc3333 50%); background-color: #3333cc }
+    div { position: absolute }
+    .dots { left: 0px; top: 0px; width: 200px; height: 200px; background-color: #ffffff; background-image: radial-gradient(#111111 9px, transparent 10px); background-size: 40px 40px }
+    .check { left: 200px; top: 0px; width: 200px; height: 200px; background: conic-gradient(#111111 25%, #ffffff 0 50%, #111111 0 75%, #ffffff 0); background-size: 100px 100px }
+    .band { left: 400px; top: 0px; width: 200px; height: 200px; background: linear-gradient(#33aa33, #33aa33) no-repeat right 20px bottom 20px / 60px 60px, #ffffff }
+    .row { left: 0px; top: 200px; width: 600px; height: 200px; background: #ffffff linear-gradient(90deg, #ff8800 50%, #ffffff 50%) }
+    .strip { left: 0px; top: 400px; width: calc(100% - 2 * var(--pad)); height: calc(25% - 40px); margin: 20px var(--pad); background: #ffffff }
+    .strip::before { content: ""; position: absolute; left: 0px; top: 0px; width: clamp(20px, 25%, 100px); height: 100%; background: #33aa33 }
+  </style>
+  <scene id="grounds" duration="2s">
+    <div class="dots"></div><div class="check"></div><div class="band"></div><div class="row"></div><div class="strip"></div>
+  </scene>
+</film>

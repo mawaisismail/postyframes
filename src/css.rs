@@ -22,14 +22,49 @@ pub struct Sheet {
     pub keyframes: HashMap<String, Vec<(f64, Vec<Decl>)>>,
 }
 
+fn words(s: &str) -> Option<usize> {
+    let q = s.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let mut skip = false;
+    for (i, c) in s.char_indices().skip(1) {
+        match c {
+            '\n' => return None,
+            _ if skip => skip = false,
+            '\\' => skip = true,
+            c if c == q => return Some(i + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
 fn blank_comments(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut rest = src;
-    while let Some(a) = rest.find("/*") {
+    while let Some(a) = rest.find(['/', '"', '\'']) {
         out.push_str(&rest[..a]);
-        let end = rest[a..].find("*/").map_or(rest.len(), |b| a + b + 2);
-        out.extend(rest[a..end].chars().map(|c| if c == '\n' { '\n' } else { ' ' }));
+        rest = &rest[a..];
+        let end = if rest.starts_with("/*") {
+            let end = rest.find("*/").map_or(rest.len(), |b| b + 2);
+            out.extend(rest[..end].chars().map(|c| if c == '\n' { '\n' } else { ' ' }));
+            end
+        } else {
+            let end = words(rest).unwrap_or(1);
+            out.push_str(&rest[..end]);
+            end
+        };
         rest = &rest[end..];
+    }
+    out + rest
+}
+
+pub fn bare(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut rest = src;
+    while let Some(a) = rest.find(['"', '\'']) {
+        out.push_str(&rest[..a]);
+        let end = words(&rest[a..]);
+        out.push_str(&"_".repeat(end.unwrap_or(1)));
+        rest = &rest[a + end.unwrap_or(1)..];
     }
     out + rest
 }
@@ -62,7 +97,8 @@ pub fn split_top(s: &str, sep: char) -> Vec<String> {
 pub fn decls(body: &str, first: usize) -> Result<Vec<Decl>, (usize, String)> {
     let (mut out, mut line) = (Vec::new(), first);
     let (mut depth, mut start) = (0, 0);
-    let bytes = body.as_bytes();
+    let plain = bare(body);
+    let bytes = plain.as_bytes();
     for i in 0..=bytes.len() {
         let c = bytes.get(i).copied().unwrap_or(b';');
         match c {
@@ -122,14 +158,15 @@ fn unsupported_at(head: &str) -> String {
 
 pub fn parse(src: &str, first: usize, sheet: &mut Sheet) -> Result<(), (usize, String)> {
     let src = blank_comments(src);
+    let plain = bare(&src);
     let (mut rest, mut line) = (src.as_str(), first);
-    while let Some(open) = rest.find('{') {
+    while let Some(open) = plain[src.len() - rest.len()..].find('{') {
         let raw = &rest[..open];
         let head = raw.trim();
         let at = line + lines(&raw[..raw.len() - raw.trim_start().len()]);
         let body_line = line + lines(raw);
         let (mut depth, mut close) = (0, None);
-        for (i, c) in rest[open..].char_indices() {
+        for (i, c) in plain[src.len() - rest.len() + open..].char_indices() {
             match c {
                 '{' => depth += 1,
                 '}' => depth -= 1,
@@ -144,8 +181,9 @@ pub fn parse(src: &str, first: usize, sheet: &mut Sheet) -> Result<(), (usize, S
         let body = &rest[open + 1..close];
         if let Some(name) = head.strip_prefix("@keyframes") {
             let (mut frames, mut r, mut l) = (Vec::new(), body, body_line);
-            while let Some(a) = r.find('{') {
-                let b = r[a..].find('}').ok_or((l, "keyframe is missing its closing brace".to_string()))? + a;
+            let held = &plain[src.len() - rest.len() + open + 1..][..body.len()];
+            while let Some(a) = held[body.len() - r.len()..].find('{') {
+                let b = held[body.len() - r.len() + a..].find('}').ok_or((l, "keyframe is missing its closing brace".to_string()))? + a;
                 let d = decls(&r[a + 1..b], l + lines(&r[..a]))?;
                 for stop in r[..a].split(',') {
                     let p = match stop.trim() {

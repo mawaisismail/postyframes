@@ -56,8 +56,12 @@ pub fn dress(film: &mut Film, (i, j): (usize, usize), lent: Arc<Lend>, mark: u64
         let k = crate::clip::small(w, h);
         let (w, h) = ((w as f64 / k).round() as usize, (h as f64 / k).round() as usize);
         let held = stage.get();
+        let own = stage.own.load(std::sync::atomic::Ordering::Relaxed);
         let Some(stage) = held.as_ref() else { return vec![] };
-        if crate::clip::rough() { stage.sketch(i as f64 / fps, w, h) } else { stage.frame(i as f64 / fps, w, h) }
+        crate::world::OWN.set(own);
+        let made = if crate::clip::rough() { stage.sketch(i as f64 / fps, w, h) } else { stage.frame(i as f64 / fps, w, h) };
+        crate::world::OWN.set(false);
+        made
     });
     (c.tag, c.dir) = (mark, crate::world::folder(cache, mark));
     let quick = quick || QUICK.get() || crate::cause::draft();
@@ -327,6 +331,42 @@ mod tests {
 
     const FILM: &str = r##"<film width="320" height="320" fps="30"><scene id="a" duration="2.1s" style="padding:0px"><world light="soft" clear="words" camera="0 1.2 6" look="0 1.2 0" style="position:absolute; inset:0px"><mesh shape="plane" size="30 1 30"/><mesh id="low" shape="box" size="1.2 0.7 1" pos="0 0.35 0" color="#c98f55" lands="0.7s"/><mesh shape="sphere" size="0.3" pos="{-1 + t} 2.4 0" color="#e4572e" avoid="words"/></world><h1 style="position:absolute; left:30px; top:20px; width:260px; margin:0px; font-size:40px">Lift it</h1></scene>
 <scene id="b" duration="1.3s" style="padding:0px"><world light="soft" camera="0 1.2 6" look="0 1.2 0" style="position:absolute; inset:0px"><mesh id="pole" shape="cylinder" size="0.3 3 0.3" pos="{-1 + 2*t} 1.5 0" color="#20262b"/></world><h1 style="position:absolute; left:30px; top:20px; width:260px; margin:0px; font-size:40px">Lift it</h1></scene></film>"##;
+
+    #[test]
+    fn a_film_says_before_its_first_picture_which_shader_draws_it_and_both_draw_the_same() {
+        let film = |inside: &str| {
+            let src = format!(r##"<film width="320" height="180" fps="30"><scene duration="1s" style="padding:0px">{inside}</scene></film>"##);
+            crate::film::read(&src, Path::new("shader.html")).unwrap_or_else(|m| panic!("{inside}: {m}")).0
+        };
+        let world = |more: &str, inside: &str| format!(r##"<world light="soft" camera="{{0.4*t}} 1.6 5" look="0 0.8 0" style="position:absolute; inset:0px" {more}><mesh shape="plane" size="20 1 20" color="#b9b2a4"/><mesh shape="box" size="1 1 1" pos="0 0.5 0" color="#c98f55"/>{inside}</world>"##);
+        let spots = |f: &Film| f.scenes[0].nodes.iter().find_map(|n| if let Kind::Clip(c) = &n.kind { c.spots.clone() } else { None }).unwrap();
+        let usual = ["", r##"<mesh shape="sphere" size="0.8" pos="1 0.6 0.8" color="#4aa3e8" opacity="0.4" shine="0.9"/>"##, r##"<light pos="1 2 1" color="#ffd08a" power="2"/>"##, r##"<particles pos="-1 0.4 0.5" rate="20" life="1" speed="0 1 0" size="0.3" color="#ffffff" opacity="0.3"/>"##, r##"<mesh shape="box" size="1 1 1" pos="-1.4 0.5 0" surface="wood"/>"##];
+        for inside in usual {
+            let f = film(&world("", inside));
+            let s = spots(&f);
+            assert!(s.world.everyday, "{inside}");
+            let draw = |own: bool| {
+                s.world.own.store(own, std::sync::atomic::Ordering::Relaxed);
+                [3, 24].map(|i| (s.draw)(i))
+            };
+            assert!(draw(true) == draw(false), "the two shaders differ: {inside}");
+        }
+        let rare = [
+            ("", r##"<light pos="0 2 0" to="0 0 0" cone="50" color="#ffd08a" power="3"/>"##),
+            (r##"background="sky #4aa3e8 #cfeaf8""##, ""),
+            ("", r##"<mood at="0.3s" over="0.3s" background="sky #4a82cf"/>"##),
+            ("", r##"<mesh shape="sea" size="20 0.4 12" length="3" pos="0 0.05 -6" color="#1f8fa6"/>"##),
+            ("", r##"<flame pos="0 1.1 0" size="0.4"/>"##),
+            ("", r##"<mesh shape="sphere" size="0.6" pos="1 0.4 1" color="#c98f55 #4aa3e8 {t}"/>"##),
+            ("", r##"<mesh shape="box" size="1 1 1" pos="-1.4 0.5 0" surface="stone" snow="0.6"/>"##),
+            ("", r##"<mesh shape="plane" size="6 1 6" pos="0 0.01 0" wet="0.8"/>"##),
+            ("", r##"<mesh shape="sphere" size="0.6" pos="1 0.4 1" color="#ffffff" opacity="0.4" soft/>"##),
+            ("", r##"<mesh shape="sphere" size="0.6" pos="1 0.4 1" color="#ffd08a" night/>"##),
+        ];
+        for (more, inside) in rare {
+            assert!(!spots(&film(&world(more, inside))).world.everyday, "{more} {inside}");
+        }
+    }
 
     #[test]
     fn a_world_that_was_dropped_comes_back_the_same_and_the_one_walk_hears_every_word() {

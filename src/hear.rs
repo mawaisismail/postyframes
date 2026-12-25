@@ -38,6 +38,8 @@ pub struct Part {
     pub volume: f64,
     pub tone: String,
     pub under: bool,
+    pub behind: bool,
+    pub needs: Option<f64>,
     pub made: Option<crate::matter::Recipe>,
     pub late: Option<(String, String)>,
     pub written: sound::Written,
@@ -74,6 +76,8 @@ pub struct Ears {
     pub picture: bool,
     pub mono: bool,
     pub held: Option<Held>,
+    pub dips: Vec<sound::Dip>,
+    pub falls: Vec<(f64, f64, f64)>,
     energy: Vec<f32>,
     wave: Vec<f32>,
 }
@@ -231,6 +235,7 @@ struct Press {
 }
 
 const AHEAD: usize = 4800;
+const FALL: f64 = 6.0;
 
 fn turned(turn: &mut dyn Iterator<Item = &mut f32>, (mut held, mut slope): (f32, f32), time: f64) -> (f32, f32) {
     for t in turn {
@@ -555,7 +560,7 @@ fn part(cue: &Cue, name: String, m: Meter, more: usize, flat: f64, seconds: f64)
     let tail = m.tail.iter().flatten().fold(0f32, |a, b| a.max(b.abs())) as f64;
     let cut = (end >= seconds - 0.02 && more > 2400 && m.count > 0 && cue.fade.1 <= 0.0 && db(tail) > -35.0 && tail > high as f64 * 0.1).then(|| db(tail));
     let from = stretch(((top - start) * RATE) as usize, m.count);
-    let part = Part { sort, name, from: cue.start, to: if sort == Sort::Effect { last } else { end }, onset: onset.max(cue.start), top, peak: db(high as f64), level: lufs(mean(&live)), over: None, cut, flat, volume: cue.volume, tone: String::new(), under: false, made: if let Source::Made(r) = &cue.source { Some((**r).clone()) } else { None }, late: None, written: cue.from.clone(), first: m.first / BLOCK, energy };
+    let part = Part { sort, name, from: cue.start, to: if sort == Sort::Effect { last } else { end }, onset: onset.max(cue.start), top, peak: db(high as f64), level: lufs(mean(&live)), over: None, cut, flat, volume: cue.volume, tone: String::new(), under: false, behind: false, needs: None, made: if let Source::Made(r) = &cue.source { Some((**r).clone()) } else { None }, late: None, written: cue.from.clone(), first: m.first / BLOCK, energy };
     (part, from, m.pad)
 }
 
@@ -630,6 +635,9 @@ pub fn film(film: &Film, name: &str, events: bool) -> Result<Ears, String> {
         blamed(film, &parts, h)?;
     }
     parts.iter_mut().for_each(|p| p.late = late(p, film));
+    let dips = deck.dips()?;
+    dips.iter().flat_map(|d| &d.asks).for_each(|(n, need)| parts[*n].needs = Some(*need));
+    let falls = if dips.is_empty() { vec![] } else { fallen(&parts, &deck, &dips) };
     drop(deck);
     let Mixed { energy, need, peak, wave } = mixed;
     let blocks = energy.len();
@@ -640,14 +648,17 @@ pub fn film(film: &Film, name: &str, events: bool) -> Result<Ears, String> {
         }
         let rest = lay(&parts, blocks, |k| k != i);
         let talk = lay(&parts, blocks, |k| k != i && parts[k].sort == Sort::Voice);
+        let song = lay(&parts, blocks, |k| k != i && lasts(&parts[k]));
         let most = p.energy.iter().copied().fold(0.0, f32::max);
-        let (mut a, mut b, mut v) = (0.0, 0.0, 0.0);
+        let (mut a, mut b, mut v, mut m) = (0.0, 0.0, 0.0, 0.0);
         for (k, e) in p.energy.iter().enumerate().filter(|x| *x.1 > most * 0.05) {
             a += *e as f64;
             b += rest.get(p.first + k).copied().unwrap_or(0.0) as f64;
             v += talk.get(p.first + k).copied().unwrap_or(0.0) as f64;
+            m += song.get(p.first + k).copied().unwrap_or(0.0) as f64;
         }
         parts[i].under = v > b * 0.5;
+        parts[i].behind = m > b * 0.5 && !lasts(&parts[i]) && !parts[i].written.over() && !parts[i].written.text.is_empty();
         parts[i].over = Some(10.0 * (a / b.max(a * 1e-6)).log10()).filter(|v| v.is_finite());
     }
     let speaks = parts.iter().any(|p| p.sort == Sort::Voice);
@@ -685,7 +696,7 @@ pub fn film(film: &Film, name: &str, events: bool) -> Result<Ears, String> {
     }
     let scenes = film.scenes.iter().skip(1).map(|s| (s.start, s.id.clone())).collect();
     let events = if events { tell::events(film) } else { vec![] };
-    let mut ears = Ears { name: name.into(), seconds, film: true, parts, words: film.said.clone(), loud: loudness(&energy), peak, top: highest(&energy), silent: quiet(&energy, seconds), voice, hard, pressed, flat: 0.0, sides: 0.0, events, scenes, last: film.scenes.last().map_or((String::new(), 0.0), |s| (s.id.clone(), s.dur)), ending: None, picture: true, mono: false, held, energy, wave };
+    let mut ears = Ears { name: name.into(), seconds, film: true, parts, words: film.said.clone(), loud: loudness(&energy), peak, top: highest(&energy), silent: quiet(&energy, seconds), voice, hard, pressed, flat: 0.0, sides: 0.0, events, scenes, last: film.scenes.last().map_or((String::new(), 0.0), |s| (s.id.clone(), s.dur)), ending: None, picture: true, mono: false, held, dips, falls, energy, wave };
     ears.parts.sort_by(|a, b| a.from.total_cmp(&b.from));
     ears.pressed.sort_by(|a, b| a.0.total_cmp(&b.0));
     Ok(ears)
@@ -800,7 +811,7 @@ pub fn file(path: &Path, words: Vec<(String, f64, f64)>) -> Result<Ears, String>
             let at = *k as f64 / 100.0;
             let end = (*k..energy.len()).find(|j| energy[*j] < energy[*k..(*k + 5).min(energy.len())].iter().copied().fold(0.0, f32::max) * 0.01).unwrap_or(energy.len());
             let bit = &crest[(*k).min(crest.len())..(k + 12).min(crest.len())];
-            Part { sort: Sort::Onset, name: "sound begins".into(), from: at, to: end as f64 / 100.0, onset: at, top: at, peak: db(bit.iter().copied().fold(0f32, f32::max) as f64), level: lufs(mean(&energy[*k..end.max(k + 1)])), over: Some(*rise), cut: None, flat: 0.0, volume: 1.0, tone: tone(held), under: false, made: None, late: None, written: Default::default(), first: *k, energy: vec![] }
+            Part { sort: Sort::Onset, name: "sound begins".into(), from: at, to: end as f64 / 100.0, onset: at, top: at, peak: db(bit.iter().copied().fold(0f32, f32::max) as f64), level: lufs(mean(&energy[*k..end.max(k + 1)])), over: Some(*rise), cut: None, flat: 0.0, volume: 1.0, tone: tone(held), under: false, behind: false, needs: None, made: None, late: None, written: Default::default(), first: *k, energy: vec![] }
         })
         .collect();
     let mut voice = vec![];
@@ -820,7 +831,7 @@ pub fn file(path: &Path, words: Vec<(String, f64, f64)>) -> Result<Ears, String>
     let (tail, before) = (back(9, 6), back(45, 30));
     let ending = (energy.len() > 60 && tail > lufs(most as f64) - 22.0 && tail > -40.0 && tail > before - 7.0).then_some(tail);
     let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
-    Ok(Ears { name, seconds, film: false, last: Default::default(), parts, words, loud: loudness(&energy), peak: peak.done(), top: highest(&energy), silent: quiet(&energy, seconds), voice, hard: vec![], pressed: vec![], flat: flat.share(), sides: if mono { 0.0 } else { 10.0 * (power(0).max(1e-12) / power(1).max(1e-12)).log10() }, events: if picture { watched(path) } else { vec![] }, scenes: vec![], ending, picture, mono, held: None, energy: if mono { energy.iter().map(|e| e * 2.0).collect() } else { energy }, wave: wave.high })
+    Ok(Ears { name, seconds, film: false, last: Default::default(), parts, words, loud: loudness(&energy), peak: peak.done(), top: highest(&energy), silent: quiet(&energy, seconds), voice, hard: vec![], pressed: vec![], flat: flat.share(), sides: if mono { 0.0 } else { 10.0 * (power(0).max(1e-12) / power(1).max(1e-12)).log10() }, events: if picture { watched(path) } else { vec![] }, scenes: vec![], ending, picture, mono, held: None, dips: vec![], falls: vec![], energy: if mono { energy.iter().map(|e| e * 2.0).collect() } else { energy }, wave: wave.high })
 }
 
 fn short(s: &str) -> String {
@@ -917,6 +928,70 @@ impl Part {
     }
 }
 
+fn way(ears: &Ears) -> Option<String> {
+    let all: Vec<&Part> = ears.parts.iter().filter(|p| ears.film && p.behind && !p.under && p.over.is_some_and(|o| o < 0.0)).collect();
+    let p = all.iter().min_by(|a, b| a.over.partial_cmp(&b.over).unwrap_or(std::cmp::Ordering::Equal))?;
+    Some(format!("If {} at {:.1} s is seen and matters, the music can step back for it: {}", p.name, p.onset, p.written.ahead()))
+}
+
+fn fallen(parts: &[Part], deck: &Deck, dips: &[sound::Dip]) -> Vec<(f64, f64, f64)> {
+    let n = parts.iter().map(|p| p.first + p.energy.len()).max().unwrap_or(0);
+    let now = lay(parts, n, |_| true);
+    let mut was = now.clone();
+    for (i, p) in parts.iter().enumerate() {
+        for (k, e) in p.energy.iter().enumerate() {
+            was[p.first + k] += e * (deck.given(i, (p.first + k) as f64 / 100.0) - 1.0) as f32;
+        }
+    }
+    let near = |v: &[f32], k: usize| v[k.saturating_sub(5)..(k + 5).min(n)].iter().map(|e| *e as f64).sum::<f64>();
+    let mut out: Vec<(f64, f64, f64)> = vec![];
+    let mut from = None;
+    for k in 0..=n {
+        let deep = if k < n { 10.0 * (near(&was, k) / near(&now, k).max(1e-12)).max(1.0).log10() } else { 0.0 };
+        match from {
+            None if deep > FALL => from = Some((k, deep)),
+            Some((f, most)) if deep > FALL => from = Some((f, deep.max(most))),
+            Some((f, most)) => {
+                let row = dips.iter().any(|d| d.asks.len() > 1 && d.on * 100.0 < k as f64 && (d.off + sound::BACK) * 100.0 > f as f64);
+                if k - f > if row { 50 } else { 30 } {
+                    out.push((f as f64 / 100.0, k as f64 / 100.0, most));
+                }
+                from = None;
+            }
+            None => {}
+        }
+    }
+    out
+}
+
+fn louder(ears: &Ears) -> Vec<(&Part, String, String)> {
+    let mut seen: Vec<String> = vec![];
+    let mut out = vec![];
+    let mut all: Vec<(&Part, f64)> = ears.parts.iter().filter_map(|p| Some((p, p.needs?))).collect();
+    all.sort_by(|a, b| b.1.total_cmp(&a.1));
+    for (p, need) in all {
+        let short = need > sound::DEEPEST + 0.5;
+        let gap = need > FALL + 0.5 && ears.falls.iter().any(|f| p.onset < f.1 && p.to + sound::BACK > f.0);
+        let to = p.written.gain * 10f64.powf((need - FALL) / 20.0);
+        let text = p.written.with(&[]);
+        if !(short || gap) || to > 4.0 || seen.contains(&text) {
+            continue;
+        }
+        seen.push(text);
+        let cure = p.turned(p.volume * 10f64.powf((need - FALL) / 20.0));
+        out.push((p, cure.clone(), format!("{} at {:.1} s is quiet: to stand {:.0} dB over the music it needs a dip of {need:.0} dB{}. With volume {} instead of {} a dip of {FALL:.0} dB is enough: {}", p.name, p.onset, sound::AHEAD, if short { format!(", and {:.0} is the most", sound::DEEPEST) } else { String::new() }, number(to), number(p.written.gain), cure)));
+    }
+    out
+}
+
+fn number(v: f64) -> String {
+    if v < 0.095 { format!("{v:.3}").trim_end_matches('0').to_string() } else { format!("{v:.2}") }
+}
+
+fn lasts(p: &Part) -> bool {
+    p.sort == Sort::Music
+}
+
 fn lower(ears: &Ears, a: f64, b: f64, over: f64, aim: f64, but: Option<&Part>) -> String {
     let loud = |p: &&Part| {
         let at = |t: f64| ((t * 100.0) as usize).saturating_sub(p.first).min(p.energy.len());
@@ -996,6 +1071,7 @@ fn spoken(words: &[(String, f64, f64)], a: f64, b: f64) -> String {
 
 pub fn text(ears: &Ears) -> String {
     let mut out = String::new();
+    let loud = louder(ears);
     if ears.film && ears.parts.is_empty() {
         out += &format!("{}  {:.1} s, no sound. A film without sound is fine.\n", ears.name, ears.seconds);
         let marks = unheard(ears);
@@ -1021,10 +1097,12 @@ pub fn text(ears: &Ears) -> String {
         out += "\nWhat sounds when (peak or loudness in the finished film; \"over the rest\" is how far it stands above everything else at that moment):\n";
         for p in ears.parts.iter().take(60) {
             let mut said = vec![];
+            let cure = loud.iter().find(|l| std::ptr::eq(l.0, p));
             let raise = |o: f64| {
                 let need = p.volume * 10f64.powf((6.0 - o) / 20.0);
                 match p.sort {
                     Sort::Voice => String::new(),
+                    _ if cure.is_some() => format!(". To need a dip of only {FALL:.0} dB: {}", cure.map_or("", |c| &c.1)),
                     _ if need > 1.0 && need > p.volume => format!(". To stand 6 dB over: {}", lower(ears, p.onset, p.to, o, 6.0, Some(p))),
                     _ => format!(". To stand 6 dB over: {}", p.turned(need)),
                 }
@@ -1075,6 +1153,16 @@ pub fn text(ears: &Ears) -> String {
             let near = if ears.picture { format!("; {}", meets(p, &ears.events)) } else { String::new() };
             out += &format!("{:6.2}  peak {:.0} dB, {}, {:.0} dB louder than just before{}{near}\n", p.from, p.peak, p.tone, p.over.unwrap_or(0.0), spoken(&ears.words, p.from, p.from + 0.1));
         }
+    }
+    if let Some(w) = way(ears) {
+        out += &format!("\n{w}\n");
+    }
+    if !ears.dips.is_empty() {
+        out += &format!("\nThe music steps back: {}.\n", ears.dips.iter().map(|d| format!("{:.0} dB at {:.2}-{:.2} s", d.deep, d.on, d.off)).collect::<Vec<_>>().join(", "));
+        for (from, to, deep) in &ears.falls {
+            out += &format!("The whole sound drops by up to {deep:.0} dB at {from:.2}-{to:.2} s because the music steps back: that can be heard as a gap.\n");
+        }
+        loud.iter().take(3).for_each(|l| out += &format!("{}\n", l.2));
     }
     let marks = if ears.picture { unheard(ears) } else { vec![] };
     if !marks.is_empty() {
@@ -1146,6 +1234,17 @@ pub fn mistakes(ears: &Ears) -> Vec<(&'static str, String, Option<(f64, f64)>)> 
             out.push(("sound-cut", format!("{} is still at {c:.0} dB when the film ends, so it is cut off. {how}", p.name), Some((p.from, ears.seconds))));
         }
     }
+    let ahead: Vec<&Part> = ears.parts.iter().filter(|p| p.written.over()).collect();
+    let mut asked: Vec<String> = ahead.iter().map(|p| p.written.with(&[])).collect();
+    asked.dedup();
+    let away: f64 = ears.dips.iter().map(|d| (d.off + sound::BACK).min(ears.seconds) - (d.on - sound::DOWN).max(0.0)).sum();
+    if let Some(p) = ahead.first().filter(|_| !ears.parts.iter().any(|p| lasts(p) && !p.written.over())) {
+        out.push(("over-music", format!("over-music on {} does nothing: there is no music and no lasting sound that could step back. Take it out", p.name), None));
+    } else if asked.len() >= 3 && away > ears.seconds / 3.0 {
+        let deep = ears.dips.iter().map(|d| d.deep).sum::<f64>() / ears.dips.len().max(1) as f64;
+        let turn = ears.parts.iter().filter(|p| lasts(p) && !p.written.text.is_empty()).max_by(|a, b| a.level.total_cmp(&b.level)).map_or(String::new(), |p| format!(" {}", p.turned(p.volume * 10f64.powf(-deep / 20.0))));
+        out.push(("over-music", format!("the music steps back for {:.0}% of the film: it is too loud. Turn it down instead and keep over-music for the one or two sounds that matter.{turn}", away / ears.seconds * 100.0), None));
+    }
     if ears.film {
         for p in ears.parts.iter().filter(|p| !p.energy.is_empty()) {
             let Some(r) = &p.made else { continue };
@@ -1214,7 +1313,8 @@ fn verdict(ears: &Ears, name: &str) -> String {
     let effect = |p: &&Part| matches!(p.sort, Sort::Effect | Sort::File) && !p.energy.is_empty();
     let hidden: Vec<String> = ears.parts.iter().filter(effect).filter(|p| !p.under && p.over.is_some_and(|o| o < 0.0)).map(|p| format!("{} at {:.1} s", p.name, p.onset)).collect();
     if !hidden.is_empty() {
-        out.push(format!("Covered by other sound: {}", list(&hidden, 3)));
+        let lead = way(ears).map_or(String::new(), |w| format!(". {w}"));
+        out.push(format!("Covered by other sound: {}{lead}", list(&hidden, 3)));
     }
     let mute = unheard(ears);
     if let Some(first) = mute.first() {

@@ -39,7 +39,7 @@ struct Scene {
     panes: array<vec4f, 6>,
 }
 
-const LEAFY = 1u; const GROUND = 2u; const ENDLESS = 4u; const EMIT = 8u; const SOFT = 16u; const MIRROR = 32u; const FLAME = 64u; const SKIN = 128u; const SEA = 256u; const TINT = 512u; const SHINE = 1024u; const SNOW = 2048u; const POOL = 4096u; const BLOCK = 8192u; const BEVEL = 16384u; const NIGHT = 32768u; const LIQUID = 65536u;
+const LEAFY = 1u; const GROUND = 2u; const ENDLESS = 4u; const EMIT = 8u; const SOFT = 16u; const MIRROR = 32u; const FLAME = 64u; const SKIN = 128u; const SEA = 256u; const TINT = 512u; const SHINE = 1024u; const SNOW = 2048u; const POOL = 4096u; const BLOCK = 8192u; const BEVEL = 16384u; const NIGHT = 32768u; const LIQUID = 65536u; const THIN = 131072u; const WOOD = 262144u;
 const BLEND = 1u; const GLOW = 2u; const CUT = 4u; const TEX = 8u; const HOLES = 16u; const SMALL = 32u; const WORN = 64u; const SCREEN = 128u;
 const BACK = 1u; const ZENITH = 2u;
 const FLOOR = 1u; const NOOK = 2u; const SHADE = 4u; const HAZE = 8u; const SPOT = 16u; const SIDES = 32u; const GLOWING = 64u; const BEAMS = 128u; const LENSES = 256u; const SHADOWS = 512u; const NOOK_FLOOR = 1024u; const CLEAR = 2048u; const SOIL = 4096u; const DEEP = 8192u; const WINDOW = 16384u;
@@ -182,6 +182,18 @@ fn weave(q: vec3f, n: vec3f) -> vec2f {
     return vec2f(q.x + q.z, q.y);
 }
 
+fn pore(q: vec3f, b: f32) -> f32 {
+    let k = clamp(1.0 - b * 180.0, 0.0, 1.0);
+    if (k > 0.0) { return ease(0.1, 0.55, noise(q * vec3f(5.0, 150.0, 150.0))) * k * k; }
+    return 0.0;
+}
+fn close(q: vec3f, b: f32) -> f32 {
+    let k = clamp(1.0 - b * 456.0, 0.0, 1.0);
+    var fibre = 0.0;
+    if (k > 0.0) { fibre = noise(q * vec3f(12.0, 380.0, 380.0)) * k * k; }
+    return fibre * 0.05 - pore(q, b) * 0.19;
+}
+
 fn tinted(who: u32, p: vec3f, n: vec3f, blur: f32) -> vec3f {
     let grain = things[who].grain;
     let along = things[who].along;
@@ -194,7 +206,7 @@ fn tinted(who: u32, p: vec3f, n: vec3f, blur: f32) -> vec3f {
         case 0u: {
             let warp = cloud(vec3f(l * 0.7, a * 2.2, c * 2.2), 3, b * 2.2);
             let ring = sin((a * 1.7 + c * 2.3 + warp * 1.6) * 9.0) * fine(b, 4.0);
-            let v = 0.9 + ring * 0.11 + warp * 0.22 + hair(vec3f(l * 3.0, a * 55.0, c * 55.0), b, 55.0) * 0.09;
+            let v = 0.9 + ring * 0.11 + warp * 0.22 + hair(vec3f(l * 3.0, a * 55.0, c * 55.0), b, 55.0) * 0.09 + close(vec3f(l, a, c), b);
             return vec3f(v, v * (0.985 + ring * 0.02), v * (0.96 + ring * 0.03));
         }
         case 1u: {
@@ -202,7 +214,7 @@ fn tinted(who: u32, p: vec3f, n: vec3f, blur: f32) -> vec3f {
             let way = q.z * 0.9 + e.z * 17.0;
             let warp = cloud(vec3f(q.x * 5.0 + e.z * 9.0, e.z * 3.0, way), 3, b * 5.0);
             let ring = sin((q.x * 6.0 + warp * 1.3) * 7.0) * fine(b, 7.0);
-            let v = (0.95 + e.y * 0.13 + ring * 0.045 + warp * 0.1 + hair(vec3f(q.x * 70.0, e.z, way * 3.0), b, 70.0) * 0.06) * (0.62 + 0.38 * e.x);
+            let v = (0.95 + e.y * 0.13 + ring * 0.045 + warp * 0.1 + hair(vec3f(q.x * 70.0, e.z, way * 3.0), b, 70.0) * 0.06 + close(vec3f(way, q.x, e.z), b)) * (0.62 + 0.38 * e.x);
             return vec3f(v, v * (0.985 + ring * 0.01), v * (0.96 + e.y * 0.03));
         }
         case 2u: {
@@ -267,8 +279,11 @@ fn high(who: u32, p: vec3f, n: vec3f, blur: f32) -> f32 {
     let a = q[(along + 1u) % 3u];
     let c = q[(along + 2u) % 3u];
     switch (things[who].skin) {
-        case 0u: { return hair(vec3f(l * 3.0, a * 55.0, c * 55.0), b, 55.0) * 0.0014; }
-        case 1u: { return plank(q, b).x * 0.008; }
+        case 0u: { return hair(vec3f(l * 3.0, a * 55.0, c * 55.0), b, 55.0) * 0.0014 - pore(vec3f(l, a, c), b) * 0.0005; }
+        case 1u: {
+            let e = plank(q, b);
+            return e.x * 0.008 - pore(vec3f(q.z * 0.9 + e.z * 17.0, q.x, e.z), b) * 0.0005;
+        }
         case 2u: { return cloud(q * 24.0, 2, b * 24.0) * 0.004; }
         case 4u: { return hair(vec3f(l * 1.4, a * 90.0, c * 90.0), b, 90.0) * 0.0012; }
         case 5u: { return cloud(q * 3.0, 3, b * 3.0) * 0.03 + cloud(q * 19.0, 2, b * 19.0) * 0.014; }
@@ -979,6 +994,7 @@ fn shade(id: u32, k: vec3f) -> Shaded {
         base = tex_seen(m, uv, 0.75 * sqrt(many) * 2.0 * away / (s.f * f32(s.h)) / sqrt(max(abs(dot(n, view)), 0.12)));
     }
     let smooth_n = n;
+    var across = vec3f(0.0);
     if (has(bits, SKIN)) {
         let q = mixed(tris[id].rest, k);
         let r0 = v3(tris[id].rest[0]);
@@ -1007,6 +1023,10 @@ fn shade(id: u32, k: vec3f) -> Shaded {
             base += (vec3f(0.9, 0.93, 0.97) - base) * c;
         }
         n = unit(n - (t1 * s1 + t2 * s2));
+        if (has(bits, WOOD)) {
+            let i = select(2u, things[who].along, things[who].skin == 0u);
+            across = cross(n, t1 * o1[i] + t2 * o2[i]);
+        }
     }
     let mist = has(bits, EMIT) && uv.x > 0.5;
     let pooled = has(bits, POOL) && smooth_n.y > 0.7;
@@ -1062,7 +1082,7 @@ fn shade(id: u32, k: vec3f) -> Shaded {
     let open = around_here.w;
     var lit = 1.0;
     if (has(s.flags, SHADE) && !mist) {
-        lit = sunny(wp, smooth_n);
+        lit = sunny(wp, select(smooth_n, -smooth_n, has(bits, THIN) && dot(smooth_n, s.airs[air].sun) < 0.0));
         lit += (1.0 - lit) * s.faint;
     }
     let near_tone = around_here.xyz;
@@ -1085,7 +1105,12 @@ fn shade(id: u32, k: vec3f) -> Shaded {
     var diff = raw * (0.55 + 0.45 * open);
     let gleam = 8.0 + 120.0 * shine;
     var spec = 0.0;
-    if (beam * shine > 0.0) { spec = power(max(dot(n, unit(sun + view)), 0.0), gleam) * shine * 0.6 * beam; }
+    if (beam * shine > 0.0) {
+        let mid = unit(sun + view);
+        if (has(bits, WOOD)) {
+            spec = power(max(dot(n, unit(mid - across * (dot(mid, across) * 0.8))), 0.0), gleam) * shine * 0.6 * beam * (1.0 - 0.3 * dot(across, across));
+        } else { spec = power(max(dot(n, mid), 0.0), gleam) * shine * 0.6 * beam; }
+    }
     let away = 1.0 - facing;
     let rim = away * away * away * 0.12;
     var pool = 1.0;
@@ -1122,6 +1147,10 @@ fn shade(id: u32, k: vec3f) -> Shaded {
         col = plain + (shiny - plain) * metal + (env * coat + rim * amb) * own;
     } else {
         col = base * (amb * 0.42 + diff * 0.95 * sl) + rim * amb;
+    }
+    if (has(bits, THIN)) {
+        let leaf = base + vec3f(max(base.y - max(base.x, base.z), 0.0) * 0.3, 0.0, 0.0);
+        col += leaf * (0.42 + 0.4 * leaf / max(max(base.x, max(base.y, base.z)), 1e-4)) * (max(-dot(n, sun), 0.0) * beam * (0.55 + 0.45 * open) * pool) * sl;
     }
     var gloss = spec * sl * (1.0 + (base - 1.0) * metal);
     if (foam >= 0.0) {

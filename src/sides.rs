@@ -17,13 +17,14 @@ pub fn said(v: &str) -> Result<Option<String>, String> {
         return Ok(None);
     }
     let way = |what: &str| Err(format!("content: {v} is not supported{what}. Write the text itself in quotes: content: \"1\""));
-    if v.contains("counter") {
+    let plain = crate::css::bare(v);
+    if plain.contains("counter") {
         return way(": counters are not counted here");
     }
-    if v.contains("attr(") {
+    if plain.contains("attr(") {
         return way(": attr() is not read here");
     }
-    if v.contains("url(") {
+    if plain.contains("url(") {
         return Err("content: url() is not supported. Write content: \"\" with a size and background: url(a.png) center / cover".into());
     }
     let (mut out, mut rest) = (String::new(), v.trim());

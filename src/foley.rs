@@ -443,13 +443,16 @@ fn whoosh(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
     }).collect()
 }
 
+pub fn tyre(words: &str) -> bool {
+    words.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| ["tyre", "tyres", "tire", "tires"].contains(&w))
+}
+
 pub fn stones(r: &Recipe) -> Option<f64> {
-    let tyre = r.said.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| ["tyre", "tyres", "tire", "tires"].contains(&w));
-    if r.act != Act::Roll || !tyre || stuffs()[r.a.stuff].name != "rubber" { return None }
+    if r.act != Act::Roll || !tyre(&r.said) || stuffs()[r.a.stuff].name != "rubber" { return None }
     match stuffs()[r.under().stuff].name {
         "concrete" => Some(0.0),
-        "stone" => Some(0.12),
-        "brick" => Some(0.2),
+        "stone" => Some(r.joint.unwrap_or(0.12)),
+        "brick" => Some(r.joint.unwrap_or(0.2)),
         _ => None,
     }
 }
@@ -1412,6 +1415,13 @@ mod tests {
                 let (_, x) = heard(&format!("tyres rolling on {on}"), vec![[0.0, v, 0.0], [3.0, v, 0.0]]);
                 let under = 20.0 * (loud(&hit) / loud(&x)).log10();
                 assert!(under > 10.0, "{on} at {v} m/s: only {under:.1} dB under the hit");
+            }
+            for joint in [0.37, 0.87] {
+                let mut r = matter::read("tyres rolling on paving stones").unwrap().0;
+                (r.curve, r.joint) = (vec![[0.0, v, 0.0], [3.0, v, 0.0]], Some(joint));
+                let x: Vec<f64> = render(&r).iter().map(|s| (s[0] + s[1]) as f64 / 2.0).collect();
+                let under = 20.0 * (loud(&hit) / loud(&x)).log10();
+                assert!(under > 10.0, "stones of {joint} m at {v} m/s: only {under:.1} dB under the hit");
             }
         }
     }

@@ -75,6 +75,22 @@ pub(super) fn pill(size: [f32; 3], n: usize) -> Mesh {
     m
 }
 
+fn lean(half: [V3; 3], v: &View, way: V3) -> f32 {
+    let far = norm(way);
+    let right = norm(cross(far, v.up));
+    let up = cross(right, far);
+    let (mut xx, mut yy, mut xy) = (0.0f32, 0.0f32, 0.0f32);
+    for h in half {
+        let (x, y) = (dot(h, right), dot(h, up));
+        (xx, yy, xy) = (xx + x * x, yy + y * y, xy + x * y);
+    }
+    let (mid, off) = ((xx + yy) / 2.0, (((xx - yy) / 2.0).powi(2) + xy * xy).sqrt());
+    let (a, b) = ((mid + off).sqrt(), (mid - off).max(0.0).sqrt());
+    let round = 3.0 * (a + b) - ((3.0 * a + b) * (a + 3.0 * b)).sqrt();
+    let most = half.iter().map(|h| dot(*h, *h).sqrt()).fold(0.0, f32::max);
+    if round > 0.0 && most > 0.0 { (2.0 * a * b / round / most).clamp(0.001, 1.0) } else { 1.0 }
+}
+
 fn seen(v: &View, tall: f32, c: V3, r: f32, bound: f32) -> f32 {
     let d = sub(c, v.eye);
     let z = dot(d, v.fwd);
@@ -169,11 +185,20 @@ impl World {
             let c = (0..3).fold(*o, |p, k| add(p, mul(a[k], (from[k] + to[k]) / 2.0)));
             let r = if g.kind == "sphere" { half[0].max(half[1]).max(half[2]) } else { half[0].max(half[2]) };
             let bound = dot(half, half).sqrt();
-            let mut most = seen(&v, reel.tall, c, r, bound);
+            let faint = g.kind == "sphere" && fades[i] < 1.0;
+            let shown = |c: V3, up: f32| {
+                let wide = seen(&v, reel.tall, c, r, bound);
+                if !faint || wide == 0.0 || wide.is_infinite() {
+                    return wide;
+                }
+                let axes = [0, 1, 2].map(|k| mul([a[k][0], a[k][1] * up, a[k][2]], (to[k] - from[k]) / 2.0));
+                wide * fades[i] * lean(axes, &v, sub(c, v.eye))
+            };
+            let mut most = shown(c, 1.0);
             for y in &grounds {
-                most = most.max(seen(&v, reel.tall, [c[0], 2.0 * y - c[1], c[2]], r, bound));
+                most = most.max(shown([c[0], 2.0 * y - c[1], c[2]], -1.0));
             }
-            if !self.shadows || !th.shadow {
+            if faint || !self.shadows || !th.shadow {
                 return most;
             }
             let mut thrown = |way: V3, long: f32, grow: &dyn Fn(f32) -> f32| {

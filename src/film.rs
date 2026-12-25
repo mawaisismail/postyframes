@@ -348,6 +348,7 @@ pub struct Film {
     pub cues: Vec<Cue>,
     pub songs: Vec<crate::pulse::Song>,
     pub said: Vec<(String, f64, f64)>,
+    pub captioned: Vec<(String, f64, f64)>,
     pub grain: f64,
     pub clear: bool,
     pub notes: Vec<Problem>,
@@ -442,6 +443,7 @@ pub struct Loader<'a> {
     called: String,
     here: usize,
     pub said: Vec<(String, f64, f64)>,
+    captioned: Vec<(String, f64, f64)>,
     names: Names,
     scene: (f64, f64),
     cues: Vec<Cue>,
@@ -503,8 +505,8 @@ impl Text {
     }
 }
 
-fn kin(s: &Style) -> (String, [f64; 5], [bool; 6], u8) {
-    (s.family.clone(), [s.size, s.weight as f64, s.line as f64, s.spacing as f64, s.lift], [s.italic, s.nowrap, s.balance, s.tabular, s.underline, s.struck], s.case * 4 + s.align as u8)
+fn kin(s: &Style) -> (String, [f64; 5], [bool; 6], u8, Option<style::Sit>) {
+    (s.family.clone(), [s.size, s.weight as f64, s.line as f64, s.spacing as f64, s.lift], [s.italic, s.nowrap, s.balance, s.tabular, s.underline, s.struck], s.case * 4 + s.align as u8, s.sits)
 }
 
 pub fn attr_seconds(e: ElementRef, name: &str) -> Result<Option<f64>, String> {
@@ -584,7 +586,7 @@ impl Loader<'_> {
     }
 
     fn vars(&self, v: &str, vars: &HashMap<String, String>, depth: u8) -> Result<String, String> {
-        let Some(a) = v.find("var(") else { return Ok(v.into()) };
+        let Some(a) = css::bare(v).find("var(") else { return Ok(v.into()) };
         let mut level = 0;
         let end = v[a..].char_indices().find(|(_, c)| {
             level += (*c == '(') as i32 - (*c == ')') as i32;
@@ -802,8 +804,9 @@ impl Loader<'_> {
             if let Some(m) = bad {
                 self.heed(place, m);
             }
+            let over = sound::over(e.value().attr(sound::OVER)).unwrap_or_else(|m| { self.fail("attribute", place, m); false });
             let (name, volume) = sound::asked(&v);
-            self.wrote = if clip { sound::Written { before: format!("In {} add: ", self.around()), text: format!("<sound name=\"{name}\" start=\"{}s\"/>", tidy(start - self.scene.0)), gain: volume } } else { sound::Written { before: format!("On {} write: ", named(e)), text: format!("sound=\"{name}\""), gain: volume } };
+            self.wrote = if clip { sound::Written { before: format!("In {} add: ", self.around()), text: format!("<sound name=\"{name}\" start=\"{}s\"{}/>", tidy(start - self.scene.0), sound::tail(over)), gain: volume } } else { sound::Written { before: format!("On {} write: ", named(e)), text: format!("sound=\"{name}\"{}", sound::tail(over)), gain: volume } };
             self.sounding = (!self.strange && !self.ghost).then(|| vec![crate::spot::Want::Node(self.nodes.len())]);
             self.effect(&name, start, volume, place);
             self.sounding = None;
@@ -1098,6 +1101,9 @@ impl Loader<'_> {
                 d
             }
         };
+        if let Err(m) = sound::over(e.value().attr(sound::OVER)) {
+            self.fail("attribute", &place, m);
+        }
         self.wrote = sound::Written { before: "Write: ".into(), text: written(e), gain: gain(self, if e.value().name() == "sound" { 0.5 } else { 0.35 }) };
         if e.value().name() == "sound" {
             if let Some(w) = e.value().attr("start").filter(|w| seconds(w).is_err() && sound::find(&self.said, w).is_some()) {
@@ -1691,6 +1697,7 @@ impl Loader<'_> {
                 let mut told = std::mem::take(&mut world.told);
                 told.knocks.extend(world.sounding(self.scene.1));
                 crate::cues::round(&mut told.knocks, &|t| world.eye(t));
+                told.knocks.iter_mut().filter(|k| k.words.as_deref().is_some_and(crate::foley::tyre)).for_each(|k| k.joint = world.joint(&k.way));
                 let listens = world.listens();
                 self.told(self.count, place, told);
                 crate::clear::wait(tag, crate::world::lend(world, tag, &html, self.dir, self.scene.1, texts), listens);
@@ -2582,10 +2589,12 @@ impl Loader<'_> {
                     let parent = d.spans[span].style.clone();
                     let (mut style, lay) = self.style(k, &parent, &place);
                     style.lift += match name {
+                        _ if style.sits.is_some() => 0.0,
                         "sup" => parent.size * 0.35,
                         "sub" => parent.size * -0.16,
                         _ => 0.0,
                     };
+                    style.holder = span;
                     if let Some(side) = k.value().attr(crate::sides::MARK) {
                         let px = |l: taffy::style::CompactLength| if l.tag() == taffy::style::CompactLength::LENGTH_TAG { l.value() } else { 0.0 };
                         let (m, p) = (&lay.margin, &lay.padding);
@@ -2779,6 +2788,12 @@ impl Loader<'_> {
             self.fail("captions", place, "there are no words to show. Put a <voice> in this scene, or use <captions src=\"clip.mp4\"/> or <captions words=\"me.json\"/>");
             return None;
         }
+        for w in &words {
+            let (a, b) = (w.1 + self.scene.0, w.2 + self.scene.0);
+            if !self.captioned.iter().any(|x| x.1 < (b - 0.02).max(a + 0.001) && x.2 > a + 0.02) {
+                self.captioned.push((w.0.clone(), a, b));
+            }
+        }
         let most = match (look, self.w > self.h) {
             ("word", _) => 1,
             (_, true) => 42,
@@ -2920,6 +2935,9 @@ impl Loader<'_> {
             return None;
         }
         let (mut style, mut lay) = self.style(e, parent, &label);
+        if style.sits.is_some_and(|v| v != style::Sit::Line) && !matches!(tag, "img" | "svg" | "video" | "lottie" | "world") {
+            self.idle(&label, "vertical-align does nothing on a box of its own: it raises words inside a line, like <span style=\"vertical-align: super\">. To centre this beside others write align-items: center on the row around it, or align-self: center here".into());
+        }
         if tag == "button" {
             self.snug(up, &mut lay);
         }
@@ -2929,6 +2947,23 @@ impl Loader<'_> {
             return None;
         }
         let moves = self.moves(&style, &label);
+        let card = up.is_some_and(|u| self.nodes[u].style.solid);
+        if !card && !style.solid && steep(&style, &moves) > 80.0 {
+            self.fail("style", &label, "rotateX and rotateY go up to 80deg on a box of its own. For a card that turns over write transform-style: preserve-3d on the card, backface-visibility: hidden on its two faces, and rotateY(180deg) on the back");
+        }
+        if style.solid {
+            let flat = [("overflow: hidden", style.clip), ("filter", style.blur > 0.0 || !style.glow.is_empty()), ("mask-image", !style.mask.is_empty()), ("clip-path", style.cut.is_some()), ("mix-blend-mode", style.blend.is_some()), ("backdrop-filter", style.frost > 0.0)];
+            let look = !style.fills.is_empty() || style.border.0 > 0.0 || style.edges.iter().any(|e| e.0 > 0.0) || !style.shadows.is_empty() || !style.wells.is_empty() || style.ring.0 > 0.0;
+            if card {
+                self.fail("style", &label, "a card with transform-style: preserve-3d can't stand inside another one. For things with real depth use <world>");
+            } else if let Some((name, _)) = flat.iter().find(|x| x.1) {
+                self.fail("style", &label, format!("{name} makes a card with transform-style: preserve-3d flat, so it can't turn over. Put {name} on the two faces inside it"));
+            } else if look {
+                self.fail("style", &label, "a card with transform-style: preserve-3d only turns. Put its background, border and shadow on the two faces inside it");
+            } else if style.far.is_some() {
+                self.fail("style", &label, "perspective belongs on the parent of the card, not on the card that turns");
+            }
+        }
         let flex = lay.display != taffy::Display::Block;
         let blocky = |c: ElementRef| self.lifted(c) || BLOCK.contains(&c.value().name()) || c.value().attr("style").is_some_and(|s| s.contains("position") || s.contains("display:"));
         let has_text = e.children().any(|c| c.value().as_text().is_some_and(|t| !t.trim().is_empty()));
@@ -3354,13 +3389,12 @@ impl Fonts {
         let Some(info) = self.cx.collection.family_by_name(name) else { return false };
         info.default_font().is_some_and(|f| {
             f.load(Some(&mut self.cx.source_cache)).is_some_and(|data| {
-                skrifa::FontRef::from_index(data.data(), f.index()).is_ok_and(|r| r.charmap().map(sign).is_some_and(|g| g.to_u32() != 0 && r.outline_glyphs().get(g).is_some())) && ONLY.with_borrow(|o| o.as_ref().is_none_or(|(names, sum)| names.contains(&sum(data.data()))))
+                skrifa::FontRef::from_index(data.data(), f.index()).is_ok_and(|r| r.charmap().map(sign).is_some_and(|g| g.to_u32() != 0 && r.outline_glyphs().get(g).is_some())) && ONLY.with_borrow(|o| o.as_ref().is_none_or(|(names, sum, _)| names.contains(&sum(data.data()))))
             })
         })
     }
 
     fn build(&mut self, text: &str, d: &Draft, base: &Style, k: f32, more: &[(std::ops::Range<usize>, String)]) -> parley::Layout<[u32; 2]> {
-        let mut b = self.lx.ranged_builder(&mut self.cx, text, 1.0, false);
         let put = |s: &Style| {
             vec![
                 StyleProperty::FontFamily(FontFamily::Source(s.family.clone().into())),
@@ -3373,6 +3407,57 @@ impl Fonts {
                 StyleProperty::FontFeatures(FontFeatures::Source(if s.tabular { "\"tnum\" 1" } else { "" }.into())),
             ]
         };
+        let mut wider = vec![];
+        for (i, x) in d.spans.iter().enumerate().filter(|x| x.1.style.room != (0.0, 0.0)) {
+            let mine = || d.runs.iter().filter(|r| r.1 == i).map(|r| r.0.clone());
+            let (Some(from), Some(to)) = (mine().map(|r| r.start).min(), mine().map(|r| r.end.min(text.len())).max()) else { continue };
+            for (end, more) in [(from, x.style.room.0), (to, x.style.room.1)] {
+                let Some(c) = text[..end].chars().next_back().filter(|_| more != 0.0) else { continue };
+                let at = end - c.len_utf8();
+                let own = d.runs.iter().find(|r| r.0.contains(&at)).map_or(base, |r| &d.spans[r.1].style);
+                wider.push((at..end, (own.spacing * own.size as f32 + more) * k));
+            }
+        }
+        if !text.is_empty() && d.spans.iter().skip(1).any(|s| s.style.sits.is_some()) {
+            let mut b = self.lx.style_run_builder(&mut self.cx, 1.0, false);
+            b.push_style(
+                parley::TextStyle {
+                    font_family: FontFamily::Source(base.family.clone().into()),
+                    font_size: base.size as f32 * k,
+                    font_weight: FontWeight::new(base.weight),
+                    font_style: if base.italic { FontStyle::Italic } else { FontStyle::Normal },
+                    line_height: LineHeight::FontSizeRelative(base.line),
+                    letter_spacing: base.spacing * base.size as f32 * k,
+                    has_underline: base.underline,
+                    font_features: FontFeatures::Source(if base.tabular { "\"tnum\" 1" } else { "" }.into()),
+                    text_wrap_mode: if base.nowrap { TextWrapMode::NoWrap } else { TextWrapMode::Wrap },
+                    locale: self.lang,
+                    ..Default::default()
+                },
+                None,
+            );
+            let mut made = vec![0u16];
+            for (i, x) in d.spans.iter().enumerate().skip(1) {
+                let up = made[x.style.holder.min(i - 1)];
+                let sits = StyleProperty::VerticalAlign(x.style.sits.unwrap_or(style::Sit::Line).align(&x.style, k));
+                made.push(b.push_modified_style(0, Some(up), put(&x.style).into_iter().chain([sits])));
+            }
+            let ends = |r: &std::ops::Range<usize>| [r.start.min(text.len()), r.end.min(text.len())];
+            let mut cuts: Vec<usize> = d.runs.iter().flat_map(|r| ends(&r.0)).chain(wider.iter().flat_map(|r| ends(&r.0))).chain(more.iter().flat_map(|r| ends(&r.0))).chain([0, text.len()]).collect();
+            cuts.sort_unstable();
+            cuts.dedup();
+            for (from, to) in cuts.iter().copied().zip(cuts.iter().copied().skip(1)) {
+                let (span, part) = d.runs.iter().rfind(|r| r.0.contains(&from)).map_or((0, 0), |r| (r.1, r.2));
+                let up = if span == 0 { 0 } else { made[d.spans[span].style.holder.min(span - 1)] };
+                let mut own = vec![StyleProperty::Brush([span as u32, part as u32])];
+                own.extend(wider.iter().rfind(|r| r.0.contains(&from)).map(|r| StyleProperty::LetterSpacing(r.1)));
+                own.extend(more.iter().rfind(|r| r.0.contains(&from)).map(|r| StyleProperty::FontFamily(FontFamily::Source(r.1.clone().into()))));
+                let look = b.push_modified_style(made[span], Some(up), own);
+                b.push_style_run(look, from..to);
+            }
+            return b.build(text);
+        }
+        let mut b = self.lx.ranged_builder(&mut self.cx, text, 1.0, false);
         put(base).into_iter().for_each(|p| b.push_default(p));
         if base.nowrap {
             b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
@@ -3390,15 +3475,8 @@ impl Fonts {
             }
             b.push(StyleProperty::Brush([*s as u32, *part as u32]), r);
         }
-        for (i, x) in d.spans.iter().enumerate().filter(|x| x.1.style.room != (0.0, 0.0)) {
-            let mine = || d.runs.iter().filter(|r| r.1 == i).map(|r| r.0.clone());
-            let (Some(from), Some(to)) = (mine().map(|r| r.start).min(), mine().map(|r| r.end.min(text.len())).max()) else { continue };
-            for (end, more) in [(from, x.style.room.0), (to, x.style.room.1)] {
-                let Some(c) = text[..end].chars().next_back().filter(|_| more != 0.0) else { continue };
-                let at = end - c.len_utf8();
-                let own = d.runs.iter().find(|r| r.0.contains(&at)).map_or(base, |r| &d.spans[r.1].style);
-                b.push(StyleProperty::LetterSpacing((own.spacing * own.size as f32 + more) * k), at..end);
-            }
+        for (r, more) in wider {
+            b.push(StyleProperty::LetterSpacing(more), r);
         }
         for (r, family) in more {
             b.push(StyleProperty::FontFamily(FontFamily::Source(family.clone().into())), r.clone());
@@ -3873,7 +3951,14 @@ thread_local! {
     pub static ONLY: std::cell::RefCell<Option<Named>> = const { std::cell::RefCell::new(None) };
 }
 
-pub type Named = (Vec<String>, fn(&[u8]) -> String);
+pub type Named = (Vec<String>, fn(&[u8]) -> String, Vec<Asked>);
+
+pub type Asked = (String, String, Vec<(String, String)>);
+
+pub fn script_of(a: &Asked) -> Option<parley::fontique::FallbackKey> {
+    let script = a.0.strip_prefix('#').filter(|s| s.len() == 4).and_then(|s| parley::fontique::Script::parse(s).ok())?;
+    Some(parley::fontique::FallbackKey::new(script, parley::Language::parse(&a.1).ok().as_ref()))
+}
 
 pub fn took(name: String) {
     TAKEN.with_borrow_mut(|t| {
@@ -3909,8 +3994,12 @@ pub fn fetch(dir: &Path, src: &str) -> Result<Vec<u8>, String> {
     Ok(data)
 }
 
+pub fn film_text(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| if e.kind() == std::io::ErrorKind::InvalidData { crate::sound::no_film(path) } else { format!("can't read {}: {e}", path.display()) })
+}
+
 pub fn source(path: &Path, shape: Option<(u32, u32)>) -> Result<String, String> {
-    let src = std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    let src = film_text(path)?;
     ours(path);
     shaped(&src, path, shape)
 }
@@ -3938,6 +4027,22 @@ pub fn brand(text: &str) -> Result<Vec<(String, String)>, String> {
         out.push((k, v.trim().to_string()));
     }
     Ok(out)
+}
+
+fn steep(s: &Style, moves: &[Move]) -> f64 {
+    let turn = |t: &Tf| if let Tf::Tilt(x, y) = t { x.abs().max(y.abs()) } else { 0.0 };
+    s.tf.iter().chain(moves.iter().flat_map(|m| m.frames.0.iter().filter_map(|f| f.tf.as_ref()).flatten())).map(turn).fold(0.0, f64::max)
+}
+
+fn mirrored(film: &Film) -> Option<Problem> {
+    let mut all = film.scenes.iter().flat_map(|s| s.nodes.iter().map(move |n| (s, n))).filter(|(s, n)| !n.style.hide && !n.style.solid && n.parents.last().is_some_and(|p| s.nodes[*p].style.solid && steep(&s.nodes[*p].style, &s.nodes[*p].moves).max(steep(&n.style, &n.moves)) > 90.0));
+    let (scene, face) = all.next()?;
+    let more = match all.count() {
+        0 => String::new(),
+        n => format!(" (and {n} more in this film)"),
+    };
+    let text = format!("{}{more} is drawn mirrored while its back is to the viewer, as in a browser. Write backface-visibility: hidden on both faces of the card", face.label);
+    Some(Problem { error: false, code: "mirrored", text, place: scene.id.clone(), time: None })
 }
 
 fn pills(film: &Film) -> Option<Problem> {
@@ -4032,7 +4137,7 @@ fn pieced(src: &str, path: &Path, each: &dyn Fn(&str, &str) -> String) -> Result
     Ok(out + rest)
 }
 
-fn typefaces(dir: &Path) -> Result<FontContext, String> {
+pub fn typefaces(dir: &Path) -> Result<FontContext, String> {
     static BASE: std::sync::OnceLock<std::sync::Mutex<FontContext>> = std::sync::OnceLock::new();
     let base = BASE.get_or_init(|| {
         let mut cx = FontContext::new();
@@ -4045,6 +4150,8 @@ fn typefaces(dir: &Path) -> Result<FontContext, String> {
         std::sync::Mutex::new(cx)
     });
     let mut cx = base.lock().map_err(|e| e.to_string())?.clone();
+    let only = ONLY.with_borrow(|o| o.clone());
+    let mut brought: Vec<(String, FamilyId)> = vec![];
     if let Ok(files) = std::fs::read_dir(dir.join("fonts")) {
         let mut files: Vec<_> = files.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "ttf" || e == "otf" || e == "ttc")).collect();
         files.sort();
@@ -4052,7 +4159,22 @@ fn typefaces(dir: &Path) -> Result<FontContext, String> {
             let data = std::fs::read(&f).map_err(|e| format!("can't read {}: {e}", f.display()))?;
             ours(&f);
             f.file_name().into_iter().for_each(|n| took(format!("fonts/{}", n.to_string_lossy())));
-            let _: Vec<(FamilyId, _)> = cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
+            let sum = only.as_ref().map(|o| o.1(&data));
+            let new: Vec<(FamilyId, _)> = cx.collection.register_fonts(Blob::new(Arc::new(data)), None);
+            brought.extend(sum.into_iter().flat_map(|s| new.iter().map(move |f| (s.clone(), f.0))));
+        }
+    }
+    for a in only.iter().flat_map(|o| &o.2) {
+        let first: Vec<FamilyId> = a.2.iter().filter_map(|(sum, name)| {
+            let of: Vec<FamilyId> = brought.iter().filter(|b| b.0 == *sum).map(|b| b.1).collect();
+            of.iter().find(|f| cx.collection.family_name(**f) == Some(name.as_str())).or(of.first()).copied().or_else(|| cx.collection.family_id(name))
+        }).collect();
+        if let Some(key) = script_of(a) {
+            let rest: Vec<FamilyId> = cx.collection.fallback_families(key).filter(|f| !first.contains(f)).collect();
+            cx.collection.set_fallbacks(key, first.into_iter().chain(rest));
+        } else if let Some(word) = parley::fontique::GenericFamily::parse(&a.0) {
+            let rest: Vec<FamilyId> = cx.collection.generic_families(word).filter(|f| !first.contains(f)).collect();
+            cx.collection.set_generic_families(word, first.into_iter().chain(rest));
         }
     }
     let mut own: Vec<(String, Vec<u8>)> = GIVEN.with_borrow(|g| g.iter().flatten().filter(|f| f.0.starts_with("fonts/")).map(|f| (f.0.clone(), f.1.clone())).collect());
@@ -4149,7 +4271,7 @@ impl Film {
     }
 
     fn none() -> Film {
-        Film { loud: false, w: 1080, h: 1920, fps: 30, dur: 0.0, scenes: vec![], cues: vec![], songs: vec![], said: vec![], grain: 0.0, clear: false, notes: vec![], moments: vec![], falls: vec![], causes: vec![], pledges: vec![], credits: vec![], lang: String::new(), name: None, posts: vec![] }
+        Film { loud: false, w: 1080, h: 1920, fps: 30, dur: 0.0, scenes: vec![], cues: vec![], songs: vec![], said: vec![], captioned: vec![], grain: 0.0, clear: false, notes: vec![], moments: vec![], falls: vec![], causes: vec![], pledges: vec![], credits: vec![], lang: String::new(), name: None, posts: vec![] }
     }
 }
 
@@ -4269,6 +4391,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         images: HashMap::new(),
         total: 0.0,
         said: vec![],
+        captioned: vec![],
         waits: vec![],
         sounding: None,
         wrote: Default::default(),
@@ -4564,7 +4687,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         }
         songs.extend(l.songs(e, opens, opens + scenes.get(i).map_or(0.0, |s| s.dur)));
     }
-    let mut film = Film { loud, songs, w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, grain, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), lang: root.value().attr("lang").unwrap_or("").to_string(), name: None, posts };
+    let mut film = Film { loud, songs, w: w as u16, h: h as u16, fps, dur: l.total, scenes, cues: l.cues, said: spoken, captioned: std::mem::take(&mut l.captioned), grain, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), lang: root.value().attr("lang").unwrap_or("").to_string(), name: None, posts };
     if !draft {
         film.credits.extend(crate::objects::owed(path.parent().unwrap_or(Path::new("")), &src));
     }
@@ -4645,6 +4768,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
             l.problems.push(Problem { error, code: if error { "value" } else { "no-effect" }, text, place, time: None });
         }
         l.problems.extend(pills(&film));
+        l.problems.extend(mirrored(&film));
         crate::marks::finish(&mut film, &mut l.problems, &later);
     }
     for (error, place, text) in crate::cues::finish(&mut film, std::mem::take(&mut l.waits)) {

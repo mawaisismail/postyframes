@@ -230,7 +230,7 @@ pub fn page(net: &dyn Net, text: &str, shelf: &Path) -> Result<(String, Links, S
     if !(a.kind.contains("html") || a.kind.is_empty()) || !html.contains('<') {
         return Err(no(format!("it is not a web page but {}", if a.kind.is_empty() { "something else" } else { &a.kind })));
     }
-    let wants = crate::site::wants(&html);
+    let wants = crate::site::wants(&html, &base.host);
     let base = wants.base.as_ref().and_then(|b| joined(&base, b)).unwrap_or(base);
     std::fs::create_dir_all(shelf).map_err(|e| format!("can't make {}: {e}", shelf.display()))?;
     let write = |name: &str, b: &[u8]| std::fs::write(shelf.join(name), b).map_err(|e| format!("can't write {name}: {e}"));

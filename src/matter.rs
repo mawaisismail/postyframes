@@ -232,6 +232,7 @@ pub struct Recipe {
     pub curve: Vec<[f64; 3]>,
     pub slip: Vec<f64>,
     pub tread: Option<Tread>,
+    pub joint: Option<f64>,
     pub seed: u64,
     pub made: u8,
 }
@@ -240,7 +241,7 @@ pub const MADE: u8 = 1;
 
 pub fn plain(act: Act) -> Recipe {
     let part = Part { stuff: stuff("wood").unwrap_or(0), build: Build::Plate, size: 0.25, thick: 0.012, name: None };
-    Recipe { act, said: String::new(), a: part, b: None, sure: (false, false), mass: None, speed: None, far: None, side: None, room: None, long: None, heavy: 1.0, grow: 1.0, hard: 1.0, bright: 0.0, loud: 0.0, count: None, sign: Sign::Tap, voice: None, root: 440.0, minor: false, pitch: 0.0, quick: false, sized: false, curve: vec![], slip: vec![], tread: None, seed: 1, made: MADE }
+    Recipe { act, said: String::new(), a: part, b: None, sure: (false, false), mass: None, speed: None, far: None, side: None, room: None, long: None, heavy: 1.0, grow: 1.0, hard: 1.0, bright: 0.0, loud: 0.0, count: None, sign: Sign::Tap, voice: None, root: 440.0, minor: false, pitch: 0.0, quick: false, sized: false, curve: vec![], slip: vec![], tread: None, joint: None, seed: 1, made: MADE }
 }
 
 const IDLE: &str = "a an the of and its is it sound sounds effect noise very one from to by as with that this some quite rather onto over up down out through real realistic short-lived away feel like for old new thing per each when while mouse frying computer light-switch glasses";

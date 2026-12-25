@@ -157,7 +157,7 @@ pub fn write((paths, told): &Found) -> Vec<u8> {
             o.0.push(s.left as u8);
             [s.load, s.down, s.along, s.turn, s.flat].into_iter().for_each(|v| o.num(v));
         });
-        o.0.extend([k.rolls as u8, k.free as u8]);
+        o.0.extend([k.rolls as u8, k.free as u8 | (k.over as u8) << 1]);
     });
     o.list(&told.limbs, |o, l| [&l.0, &l.1].into_iter().for_each(|t| o.text(t)));
     o.list(&told.nets, |o, n| {
@@ -206,7 +206,7 @@ pub fn read(data: &[u8]) -> Option<Found> {
         let (far, hollow) = (i.maybe(|i| i.num())?, i.maybe(|i| Some(i.take(1)?[0] != 0))?);
         let step = i.maybe(|i| Some(Step { nth: i.whole()? as usize, left: i.take(1)?[0] != 0, load: i.num()?, down: i.num()?, along: i.num()?, turn: i.num()?, flat: i.num()? }))?;
         let last = i.take(2)?;
-        Some(Knock { ids, label, words, volume, mine, on, on_ids, on_words, at, speed, mass, size, spot, way, sides, slip, hollow, rolls: last[0] != 0, step, free: last[1] != 0, far, side })
+        Some(Knock { ids, label, words, volume, mine, on, on_ids, on_words, at, speed, mass, size, spot, way, sides, slip, hollow, rolls: last[0] != 0, step, free: last[1] & 1 != 0, far, side, joint: None, over: last[1] & 2 != 0 })
     })?;
     let limbs = i.list(|i| Some((i.text()?, i.text()?)))?;
     let nets = i.list(|i| {

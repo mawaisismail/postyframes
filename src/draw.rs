@@ -275,6 +275,7 @@ pub struct Pose {
     pub draw: f64,
     pub held: bool,
     pub tilt: (f64, f64),
+    pub outer: bool,
 }
 
 fn lean(tf: &[Tf]) -> (f64, f64) {
@@ -339,10 +340,14 @@ fn cut_path(c: Cut, r: Rect) -> BezPath {
     }
 }
 
+fn outer(tf: &[Tf]) -> bool {
+    tf.iter().find(|x| !matches!(x, Tf::Move(..))).is_some_and(|x| matches!(x, Tf::Tilt(..)))
+}
+
 pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
     let size = (area.width(), area.height());
     let (mut o, mut m): (Option<f64>, Option<Affine>) = (None, None);
-    let mut out = Pose { opacity: 1.0, at: Affine::IDENTITY, color: s.color, ground: None, blur: s.blur, cut: None, draw: s.draw, held: false, tilt: lean(&s.tf) };
+    let mut out = Pose { opacity: 1.0, at: Affine::IDENTITY, color: s.color, ground: None, blur: s.blur, cut: None, draw: s.draw, held: false, tilt: lean(&s.tf), outer: outer(&s.tf) };
     let mut cut = s.cut.clone();
     let mut own = true;
     let mut lead = s.own.map(|x| x.map(|x| matrix(&[x], size)));
@@ -366,6 +371,7 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
             let (from, to, k2) = (lean(&x), lean(&y), a.ease.at(k));
             if from != to || from != (0.0, 0.0) {
                 out.tilt = (from.0 + (to.0 - from.0) * k2, from.1 + (to.1 - from.1) * k2);
+                out.outer = outer(if to == (0.0, 0.0) { &x } else { &y });
             }
             m = Some(m.unwrap_or(Affine::IDENTITY) * between(&x, &y, a.ease.at(k), size));
         }
@@ -711,11 +717,13 @@ struct Walk<'a> {
     lens: Option<(f64, Point)>,
     base: Affine,
     size: (f64, f64),
+    space: Option<crate::turn::Space>,
 }
 
 impl Walk<'_> {
     fn node(&mut self, i: usize, up: Affine, seen: f64) {
         let n: &Node = &self.scene.nodes[i];
+        let around = self.space.take();
         if !n.here(self.t) {
             return;
         }
@@ -741,12 +749,29 @@ impl Walk<'_> {
         if now.cut.as_ref().is_some_and(|p| p.bounding_box().area() < 1.0) {
             return;
         }
+        let hinge = m * (own.origin() + Vec2::new(s.origin.0.of(own.width()), s.origin.1.of(own.height())));
+        let lies = if now.outer { up * carried(n, self.t) } else { m };
+        let space = (around.is_some() || s.solid).then(|| around.unwrap_or(crate::turn::Space::new(None, 1.0, hinge)).turned(now.tilt, lies, hinge));
+        let mut seen = seen;
+        if let Some(x) = space.filter(|_| !s.solid) {
+            let flat = m.transform_rect_bbox(own);
+            if x.thin(flat) || s.hide && x.away(flat.center()) {
+                return;
+            }
+            if x.card && x.facing() < crate::turn::READ {
+                seen = 0.0;
+            }
+        }
         let (from, order) = (self.shot.ops.len(), self.shot.facts.len());
         let mut wraps = 0;
-        let tilt = (now.tilt.0.abs() + now.tilt.1.abs() > 0.02).then(|| {
-            let o = own.origin() + Vec2::new(s.origin.0.of(own.width()), s.origin.1.of(own.height()));
-            plane(now.tilt, m * o, self.far)
-        });
+        let tilt = match space {
+            Some(x) => (!s.solid && !x.level()).then(|| x.plane()),
+            None => (now.tilt.0.abs() + now.tilt.1.abs() > 0.02).then(|| crate::turn::leaned(now.tilt, lies, hinge, self.far).unwrap_or_else(|| plane(now.tilt, hinge, self.far))),
+        };
+        let inside = match space.filter(|_| s.solid) {
+            Some(x) => Some(x.held()),
+            None => s.far.map(|d| crate::turn::Space::new(Some(d), scale, m * (own.origin() + Vec2::new(s.eye.0.of(own.width()), s.eye.1.of(own.height()))))),
+        };
         if let Some(t) = tilt {
             self.shot.ops.push(Op::Tilt(t));
             wraps += 1;
@@ -1218,8 +1243,10 @@ impl Walk<'_> {
         }
         self.cuts += (now.cut.is_some() || !s.mask.is_empty() || now.held || tilt.is_some()) as usize;
         for k in &n.kids {
+            self.space = inside;
             self.node(*k, m, seen * o);
         }
+        self.space = None;
         (self.view, self.cuts) = before;
         if s.clip {
             self.shot.ops.push(Op::Pop);
@@ -1277,7 +1304,7 @@ pub fn alone(film: &Film, k: usize, t: f64) -> Shot {
     let (w, h) = (film.w as f64, film.h as f64);
     let lens = lens(x, t, (w, h));
     out.lens = lens;
-    Walk { scene: x, index: k, t, held: t, far: w.max(h) * 1.1, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: Affine::IDENTITY, size: (w, h) }.node(0, through(lens, 1.0, (w, h)), 1.0);
+    Walk { scene: x, index: k, t, held: t, far: w.max(h) * 1.1, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: Affine::IDENTITY, size: (w, h), space: None }.node(0, through(lens, 1.0, (w, h)), 1.0);
     out.bury();
     out
 }
@@ -1289,7 +1316,7 @@ pub fn placed(film: &Film, t: f64, at: Affine, (w, h): (f64, f64)) -> Shot {
     let lens = lens(x, t, size);
     out.lens = lens;
     let k = at.as_coeffs()[0];
-    Walk { scene: x, index: 0, t, held: t, far: size.0.max(size.1) * 1.1 * k, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: at, size }.node(0, at * through(lens, 1.0, size), 1.0);
+    Walk { scene: x, index: 0, t, held: t, far: size.0.max(size.1) * 1.1 * k, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: at, size, space: None }.node(0, at * through(lens, 1.0, size), 1.0);
     out.bury();
     out
 }
@@ -1420,7 +1447,7 @@ fn shot_at(film: &Film, t: f64, frame: f64) -> Shot {
         if main {
             out.lens = lens;
         }
-        Walk { scene: x, index: k, t: t - x.start, held: frame - x.start, far: w.max(h) * 1.1, shot: out, view: full, cuts: 0, lens, base: set.0, size: (w, h) }.node(0, set.0 * through(lens, 1.0, (w, h)), set.1);
+        Walk { scene: x, index: k, t: t - x.start, held: frame - x.start, far: w.max(h) * 1.1, shot: out, view: full, cuts: 0, lens, base: set.0, size: (w, h), space: None }.node(0, set.0 * through(lens, 1.0, (w, h)), set.1);
         if !x.marks.is_empty() {
             crate::marks::draw(film, k, t - x.start, out, first, start);
         }

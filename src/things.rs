@@ -169,6 +169,17 @@ impl Solid {
     }
 }
 
+const FREE: [&str; 21] = ["arm", "elbow", "head", "hour", "minute", "wheel", "steer", "propeller", "spin", "face", "brush", "pan", "wag", "look", "nod", "drum", "bob", "day", "sweep", "stitch", "swing"];
+
+pub fn zero_to_one(thing: &str, joint: &str) -> bool {
+    match joint {
+        "tilt" => thing == "watering-can",
+        "open" => thing != "scissors",
+        "tip" => thing != "bird-feeder",
+        _ => !FREE.contains(&joint),
+    }
+}
+
 fn solid(name: &str, attrs: &str, skin: Option<&str>, bad: &mut Vec<(String, String)>) -> Result<String, String> {
     let found = solids().into_iter().find(|s| s.name == name);
     let screen = shown(name, found.as_ref().and_then(|s| s.screen), attrs, skin)?;
@@ -200,6 +211,7 @@ fn solid(name: &str, attrs: &str, skin: Option<&str>, bad: &mut Vec<(String, Str
         let v = value(attrs, joint).unwrap_or(usual).trim().trim_start_matches('{').trim_end_matches('}');
         body = body.replace(&format!("@{joint}"), &format!("({v})"));
     }
+    let far: String = s.joints.iter().filter(|j| zero_to_one(name, j.0)).filter_map(|j| Some((j.0, value(attrs, j.0)?))).filter(|j| !j.1.trim().parse::<f64>().is_ok_and(|v| (-0.25..=1.25).contains(&v))).map(|j| format!(" data-joint-{}=\"{}\"", j.0, j.1)).collect();
     if let Some(id) = value(attrs, "id") {
         body = body.replace("id=\"", &format!("id=\"{id}-"));
     } else {
@@ -211,7 +223,7 @@ fn solid(name: &str, attrs: &str, skin: Option<&str>, bad: &mut Vec<(String, Str
     let body = screen.map_or(body.clone(), |m| body.replacen("<screen>", &m, 1));
     let made = crate::stuff::of_thing(name).map_or(String::new(), |m| format!(" data-made=\"{m}\""));
     let front = if value(attrs, "path").is_some() && s.front != "+x" { format!(" data-front=\"{}\"", s.front) } else { String::new() };
-    Ok(format!("<group{kept}{made}{front}{shows}>{body}</group>"))
+    Ok(format!("<group{kept}{made}{front}{shows}{far}>{body}</group>"))
 }
 
 pub fn list(all: &'static str) -> Vec<(&'static str, &'static str, &'static str)> {
@@ -347,6 +359,22 @@ mod tests {
             let head = out[before.len()..].split('>').next().unwrap();
             crate::parts::attrs(head.split_once(' ').unwrap().1).get(key).is_none() && !bad.iter().any(|b| b.1.contains(&format!(" {key}=")))
         })
+    }
+
+    #[test]
+    fn the_note_of_every_object_says_which_joints_run_from_0_to_1() {
+        for s in super::solids() {
+            for (j, usual) in &s.joints {
+                let clauses: Vec<&str> = s.note.split(['.', ';']).filter(|c| c.split(|c: char| !c.is_alphanumeric()).any(|w| w == *j)).collect();
+                assert!(!clauses.is_empty(), "{} {j}", s.name);
+                let usual: f64 = usual.parse().unwrap();
+                if super::zero_to_one(s.name, j) {
+                    assert!((0.0..=1.0).contains(&usual) && (s.note.contains("0 to 1") || s.note.contains("(1)")), "{} {j}", s.name);
+                } else {
+                    assert!(!s.note.contains(&format!("{j} 0 to 1")) && (s.note.contains("degrees") || s.note.contains("turns it") || ["day", "stitch"].contains(j)), "{} {j}", s.name);
+                }
+            }
+        }
     }
 
     #[test]

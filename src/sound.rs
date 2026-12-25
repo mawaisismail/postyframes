@@ -51,12 +51,40 @@ impl Default for Written {
 }
 
 impl std::fmt::Debug for Written {
-    fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        if self.over() {
+            f.write_str(OVER)?;
+        }
         Ok(())
     }
 }
 
+pub const OVER: &str = "over-music";
+
+pub fn over(v: Option<&str>) -> Result<bool, String> {
+    match v {
+        None | Some("no" | "off") => Ok(false),
+        Some("" | "yes" | "on") => Ok(true),
+        Some(v) => Err(format!("{OVER}=\"{v}\": it is yes or no. With yes the music steps back for a moment while this sounds. Write only: {OVER}")),
+    }
+}
+
+pub fn tail(over: bool) -> &'static str {
+    if over { " over-music" } else { "" }
+}
+
 impl Written {
+    pub fn over(&self) -> bool {
+        let quoted = |k: usize| self.text.split('"').nth(k);
+        self.text.split('"').enumerate().step_by(2).any(|(k, bare)| bare.split([' ', '\n', '/', '>']).any(|w| w == OVER || w.strip_suffix('=') == Some(OVER) && !matches!(quoted(k + 1), Some("no" | "off"))))
+    }
+
+    pub fn ahead(&self) -> String {
+        let t = self.with(&[(OVER, "")]);
+        let end = if t.ends_with("/>") { t.len() - 2 } else { t.len() };
+        format!("{} {OVER}{}", t[..end].trim_end(), &t[end..])
+    }
+
     pub fn with(&self, all: &[(&str, &str)]) -> String {
         let mut t = self.text.clone();
         for (name, value) in all {
@@ -237,6 +265,44 @@ pub fn no_probe() -> &'static str {
     } else {
         "ffmpeg was not found on this machine. Install ffmpeg (ffprobe comes with it)"
     }
+}
+
+pub fn no_film(path: &Path) -> String {
+    let file = path.display();
+    let kind = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let Ok(o) = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", MEDIA, "-show_entries", "format=duration:stream=codec_type,width,height,sample_aspect_ratio:stream_tags=rotate:stream_side_data=rotation:stream_disposition=attached_pic", "-of", "json"]).arg(path).output() else {
+        return format!("{file} is not a film: a film is an HTML file. {}", no_probe());
+    };
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap_or_default();
+    let all = v["streams"].as_array().cloned().unwrap_or_default();
+    let long = v["format"]["duration"].as_str().and_then(|d| d.parse::<f64>().ok()).map_or(0.0, |d| (d * 100.0).floor() / 100.0);
+    let picture = all.iter().find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1);
+    if long <= 0.0 || picture.is_none() && !all.iter().any(|s| s["codec_type"] == "audio") {
+        return format!("{file} is not a film: a film is an HTML file, and this one holds no text{}", if ["png", "jpg", "jpeg", "webp", "gif", "avif", "heic"].contains(&kind.as_str()) { ". A picture goes into a film as <img src>" } else { "" });
+    }
+    let number = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+    let size = picture.map_or((1080.0, 1080.0), |s| {
+        let turned = s["side_data_list"].as_array().and_then(|l| l.iter().find_map(|d| number(&d["rotation"]))).or_else(|| number(&s["tags"]["rotate"])).unwrap_or(0.0);
+        let dots = s["sample_aspect_ratio"].as_str().and_then(|r| r.split_once(':')).and_then(|(a, b)| Some(a.parse::<f64>().ok()? / b.parse::<f64>().ok()?)).filter(|r| r.is_finite() && *r > 0.0).unwrap_or(1.0);
+        let (w, h) = (number(&s["width"]).unwrap_or(1920.0) * dots, number(&s["height"]).unwrap_or(1080.0));
+        if (turned / 90.0).round() as i64 % 2 == 0 { (w, h) } else { (h, w) }
+    });
+    let (w, h) = (((size.0 / 2.0).round() * 2.0).max(2.0), ((size.1 / 2.0).round() * 2.0).max(2.0));
+    let name = path.file_name().map(|n| n.to_string_lossy().replace('&', "&amp;").replace('"', "&quot;")).unwrap_or_default();
+    let shown = if picture.is_some() { format!("<video src=\"{name}\" volume=\"1\" style=\"position: absolute; inset: 0px; object-fit: cover\"/>") } else { format!("<audio src=\"{name}\"/>") };
+    let heard = all.iter().any(|s| s["codec_type"] == "audio");
+    let words = if heard { format!("\n    <captions src=\"{name}\"/>") } else { String::new() };
+    let base = path.with_extension("");
+    let free = ["", "-film", "-film-2", "-film-3"].iter().map(|e| format!("{}{e}", base.display())).find(|b| [".html", ".srt", "-new.mp4"].iter().all(|e| !Path::new(&format!("{b}{e}")).exists())).unwrap_or(format!("{}-film-4", base.display()));
+    let typed = |f: String| if f.chars().all(|c| c.is_alphanumeric() || "/\\:._-".contains(c)) { f } else { format!("\"{f}\"") };
+    let (film, srt, new) = (typed(format!("{free}.html")), typed(format!("{free}.srt")), typed(format!("{free}-new.mp4")));
+    let what = if picture.is_some() { "a video" } else { "a sound" };
+    let then = if heard {
+        format!("postyframes captions {film} -o {srt}   what is said, as a subtitle file\n  postyframes render {film} -o {new}   a video with the words in the picture")
+    } else {
+        format!("postyframes render {film} -o {new}\nThis video has no sound, so there is nothing to write down as captions.")
+    };
+    format!("{file} is {what}. captions, check, look and render read a film: an HTML file that {} it. Save this as {film}, beside {name}:\n\n<film width=\"{w}\" height=\"{h}\">\n  <scene duration=\"{long}s\">\n    {shown}{words}\n  </scene>\n</film>\n\nThen:\n  {then}", if picture.is_some() { "shows" } else { "plays" })
 }
 
 pub fn measure(path: &Path) -> Result<f64, String> {
@@ -808,18 +874,118 @@ pub struct Deck<'a> {
     low: Vec<Option<f64>>,
     pub known: Vec<Option<(usize, f64)>>,
     most: usize,
+    dips: Option<Vec<Dip>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Dip {
+    pub on: f64,
+    pub off: f64,
+    pub deep: f64,
+    pub asks: Vec<(usize, f64)>,
+}
+
+impl Dip {
+    pub fn at(&self, t: f64) -> f64 {
+        let part = if t < self.on { (t - self.on) / DOWN + 1.0 } else if t > self.off { 1.0 - (t - self.off) / BACK } else { 1.0 };
+        self.deep * (0.5 - 0.5 * (part.clamp(0.0, 1.0) * std::f64::consts::PI).cos())
+    }
 }
 
 type Give<'a> = dyn FnMut(usize, usize, &[Piece]) -> Result<(), String> + 'a;
 
 const SOFT: f64 = 0.005;
 pub const UNDER: f64 = 14.0;
+pub const DOWN: f64 = 0.15;
+pub const BACK: f64 = 0.3;
+pub const AHEAD: f64 = 6.0;
+pub const DEEPEST: f64 = 12.0;
+const HELD: f64 = 1.5;
+const APART: f64 = 1.0;
 const BLOCK: usize = 480;
 pub const TAKE: usize = 480_000;
 
 impl<'a> Deck<'a> {
     pub fn new(cues: &'a [Cue], seconds: f64, most: usize) -> Deck<'a> {
-        Deck { cues, seconds, talk: speech_curve(cues, (seconds * RATE).round() as usize), open: cues.iter().map(|_| None).collect(), known: vec![None; cues.len()], voice: None, low: vec![None; cues.len()], most }
+        Deck { cues, seconds, talk: speech_curve(cues, (seconds * RATE).round() as usize), open: cues.iter().map(|_| None).collect(), known: vec![None; cues.len()], voice: None, low: vec![None; cues.len()], most, dips: None }
+    }
+
+    fn lasts(&self, n: usize) -> bool {
+        let c = &self.cues[n];
+        match &c.source {
+            _ if c.speech || c.from.over() => false,
+            Source::File(..) => c.repeat || c.end.min(self.seconds) - c.start >= (self.seconds * 0.5).min(5.0),
+            Source::Made(r) => crate::matter::bed(r.act),
+            Source::Effect(_) => false,
+        }
+    }
+
+    pub fn dips(&mut self) -> Result<Vec<Dip>, String> {
+        if let Some(d) = &self.dips {
+            return Ok(d.clone());
+        }
+        let ahead: Vec<usize> = (0..self.cues.len()).filter(|n| self.cues[*n].from.over() && !self.cues[*n].speech).collect();
+        let back: Vec<usize> = (0..self.cues.len()).filter(|n| self.lasts(*n)).collect();
+        let mut out: Vec<Dip> = vec![];
+        if !ahead.is_empty() && !back.is_empty() {
+            let near = |from: usize, to: usize| ahead.iter().any(|n| self.first(*n) < to as i64 && self.first(*n) + self.long(*n) > from as i64);
+            let mut plain = Deck::new(self.cues, self.seconds, self.most);
+            plain.dips = Some(vec![]);
+            plain.talk.fill(0.0);
+            let blocks = (self.seconds * RATE).round() as usize / BLOCK + 1;
+            let mut under = vec![0f64; blocks];
+            let mut own: Vec<Vec<f64>> = ahead.iter().map(|_| vec![0.0; blocks]).collect();
+            plain.play(&|n, from, to| near(from, to) && (ahead.contains(&n) || back.contains(&n)), &mut |_, _, all| {
+                for p in all {
+                    let mut w = Weigher::new(false);
+                    let mut data = vec![[0f32; 2]; p.at % BLOCK];
+                    data.extend(&p.data);
+                    w.feed(&data);
+                    let into = match ahead.iter().position(|n| *n == p.cue) { Some(k) => &mut own[k], None => &mut under };
+                    into[p.at / BLOCK..].iter_mut().zip(w.done()).for_each(|(o, e)| *o += e as f64);
+                }
+                Ok(())
+            })?;
+            let tops: Vec<f64> = own.iter().map(|e| e.iter().copied().fold(0.0, f64::max)).collect();
+            let same = |a: usize, b: usize| { let (a, b) = (&self.cues[a].from, &self.cues[b].from); a.before == b.before && a.text == b.text };
+            for (k, e) in own.iter().enumerate() {
+                let loudest = (0..own.len()).filter(|j| same(ahead[*j], ahead[k])).map(|j| tops[j]).fold(0.0, f64::max);
+                if tops[k] <= 1e-10 || tops[k] < loudest * 0.1 {
+                    continue;
+                }
+                let heard = |b: &usize| e[*b] > tops[k] * 0.05;
+                let Some(first) = (0..blocks).find(heard) else { continue };
+                let most = first + (HELD * RATE) as usize / BLOCK;
+                let live: Vec<usize> = (first..blocks.min(most)).filter(|b| e[*b] > tops[k] * 0.1).collect();
+                let (a, b) = live.iter().fold((0.0, 0.0), |(a, b), i| (a + e[*i], b + under[*i]));
+                let need = if b <= 1e-12 { 0.0 } else { AHEAD - 10.0 * (a / b).log10() };
+                let deep = need.clamp(0.0, DEEPEST);
+                let step = BLOCK as f64 / RATE;
+                if deep > 0.5 {
+                    out.push(Dip { on: first as f64 * step, off: (live[live.len() - 1] + 1) as f64 * step, deep, asks: vec![(ahead[k], need)] });
+                }
+            }
+            out.sort_by(|a, b| a.on.total_cmp(&b.on));
+            out.dedup_by(|b, a| {
+                let one = b.on - a.off < APART;
+                if one {
+                    (a.off, a.deep) = (a.off.max(b.off), a.deep.max(b.deep));
+                    a.asks.append(&mut b.asks);
+                }
+                one
+            });
+        }
+        self.dips = Some(out.clone());
+        Ok(out)
+    }
+
+    pub fn given(&self, n: usize, t: f64) -> f64 {
+        let deep = self.dips.iter().flatten().find(|d| t > d.on - DOWN && t < d.off + BACK).map_or(0.0, |d| d.at(t));
+        if deep <= 0.0 || !self.lasts(n) {
+            return 1.0;
+        }
+        let talk = 1.0 + (self.low[n].unwrap_or(0.34) as f64 - 1.0) * self.talk.get((t * 100.0) as usize).copied().unwrap_or(0.0) as f64;
+        (talk / talk.min(10f64.powf(-deep / 20.0))).powi(2)
     }
 
     pub fn first(&self, cue: usize) -> i64 {
@@ -910,6 +1076,7 @@ impl<'a> Deck<'a> {
             }
             None => 0.34,
         };
+        let dips = if self.lasts(n) { self.dips()? } else { vec![] };
         let turn = c.round.map_or(usize::MAX, |r| (r * RATE).round() as usize);
         let mut out = Vec::with_capacity((b - a) as usize);
         let Some(data) = &mut self.open[n] else { return Ok(None) };
@@ -937,7 +1104,10 @@ impl<'a> Deck<'a> {
                 g *= (left / c.fade.1).min(1.0);
             }
             if song {
-                g *= 1.0 + (low - 1.0) * self.talk[(first + i) as usize / (RATE / 100.0) as usize] as f64;
+                let talk = 1.0 + (low - 1.0) * self.talk[(first + i) as usize / (RATE / 100.0) as usize] as f64;
+                let now = (first + i) as f64 / RATE;
+                let deep = dips.iter().find(|d| now > d.on - DOWN && now < d.off + BACK).map_or(0.0, |d| d.at(now));
+                g *= if deep > 0.0 { talk.min(10f64.powf(-deep / 20.0)) } else { talk };
             }
             out.push([s[0] * g as f32, s[1] * g as f32]);
         }
@@ -1174,20 +1344,80 @@ mod tests {
         assert_eq!(find(&w, "ten"), None);
     }
 
-    #[test]
-    fn a_long_sound_is_mixed_in_blocks_like_a_whole_one() {
-        let file = std::env::temp_dir().join(format!("postyframes-{}-long.wav", std::process::id()));
-        let n = 25 * 48000 + 777;
-        let tone: Vec<[i16; 2]> = (0..n).map(|i| [((i as f64 * 0.03).sin() * 9000.0) as i16, ((i as f64 * 0.007).sin() * 5000.0) as i16]).collect();
+    fn wav(name: &str, tone: &[[i16; 2]]) -> PathBuf {
+        let file = std::env::temp_dir().join(format!("postyframes-{}-{name}.wav", std::process::id()));
         let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0".to_vec();
         [48000u32, 192000].iter().for_each(|v| wav.extend(v.to_le_bytes()));
         wav.extend([4, 0, 16, 0]);
         wav.extend(b"data");
-        wav.extend((n as u32 * 4).to_le_bytes());
+        wav.extend((tone.len() as u32 * 4).to_le_bytes());
         tone.iter().flatten().for_each(|v| wav.extend(v.to_le_bytes()));
         let size = wav.len() as u32 - 8;
         wav[4..8].copy_from_slice(&size.to_le_bytes());
         fs::write(&file, wav).unwrap();
+        file
+    }
+
+    fn over(name: &str, at: f64, volume: f64, word: bool) -> Cue {
+        Cue { source: Source::Effect(name.into()), start: at, end: at + 2.0, from: Written { before: "Write: ".into(), text: format!("<sound name=\"{name}\" at=\"{at}s\"{}/>", tail(word)), gain: volume }, ..made(crate::matter::read("wind").unwrap().0, at, volume) }
+    }
+
+    #[test]
+    fn music_steps_back_for_a_sound_that_asks_and_for_nothing_else() {
+        let n = 12 * 48000;
+        let tone: Vec<[i16; 2]> = (0..n).map(|i| [((i as f64 * 0.05).cos() * 9000.0) as i16, ((i as f64 * 0.05).sin() * 9000.0) as i16]).collect();
+        let file = wav("steps", &tone);
+        let song = Cue { source: Source::File(file.clone(), 1), start: 0.0, end: 12.0, skip: 0.0, volume: 0.5, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], under: Some(14.0), from: Written::default() };
+        let voice = |at: f64| Cue { start: at, end: at + 1.0, speech: true, under: None, volume: 1.0, ..song.clone() };
+        let run = |more: Vec<Cue>| {
+            let cues: Vec<Cue> = std::iter::once(song.clone()).chain(more).collect();
+            let mut deck = Deck::new(&cues, 12.0, 0);
+            let mut out: Vec<f64> = vec![];
+            deck.play(&|c, _, _| c == 0, &mut |_, _, all| { out.extend(all.iter().flat_map(|p| &p.data).map(|s| (s[0] as f64).hypot(s[1] as f64))); Ok(()) }).unwrap();
+            (deck.dips().unwrap(), out)
+        };
+        let (none, flat) = run(vec![over("tick", 5.0, 0.05, false)]);
+        assert!(none.is_empty() && flat.iter().all(|v| (v / flat[0] - 1.0).abs() < 1e-3));
+        let shape = |v: &[f64]| -> Vec<f64> { v.iter().map(|v| 20.0 * (v / flat[0]).log10()).collect() };
+        let smooth = |v: &[f64]| v.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+        let (one, down) = run(vec![over("tick", 5.0, 0.05, true)]);
+        let db = shape(&down);
+        assert!(one.len() == 1 && (one[0].on - 5.0).abs() < 0.02 && one[0].deep == 12.0, "{one:?}");
+        assert!((db[(5.01 * RATE) as usize] + 12.0).abs() < 0.05 && db[(4.84 * RATE) as usize].abs() < 0.01 && db[((one[0].off + 0.31) * RATE) as usize].abs() < 0.01);
+        assert!(smooth(&db) < 0.01, "a step of {} dB", smooth(&db));
+        let row = |gap: f64| run((0..4).map(|k| over("tick", 5.0 + gap * k as f64, 0.05, true)).collect());
+        assert!(row(0.3).0.len() == 1 && row(1.3).0.len() == 4, "{:?} {:?}", row(0.3).0, row(1.3).0);
+        let (four, held) = row(0.7);
+        let db = shape(&held);
+        assert!(four.len() == 1 && db[(5.02 * RATE) as usize..(7.1 * RATE) as usize].iter().all(|v| (v + 12.0).abs() < 0.05), "{four:?}");
+        assert_eq!(run(vec![over("tick", 3.0, 0.05, true), over("tick", 6.0, 0.05, true)]).0.len(), 2);
+        assert!(run(vec![over("hit", 5.0, 4.0, true)]).0.is_empty(), "what is loud enough needs nothing");
+        let talk = shape(&run(vec![voice(5.0)]).1);
+        let (dip, both) = run(vec![voice(5.0), over("tick", 5.5, 0.05, true)]);
+        let both = shape(&both);
+        for (i, v) in both.iter().enumerate() {
+            let own = dip.iter().map(|d| if i as f64 / RATE > d.on - DOWN && (i as f64 / RATE) < d.off + BACK { d.at(i as f64 / RATE) } else { 0.0 }).fold(0.0, f64::max);
+            assert!((v - talk[i].min(-own)).abs() < 0.02, "{} s: {v} beside voice {} and sound {own}", i as f64 / RATE, talk[i]);
+        }
+        let _ = fs::remove_file(&file);
+    }
+
+    #[test]
+    fn the_word_is_read_only_where_it_is_written() {
+        let has = |t: &str| Written { before: String::new(), text: t.into(), gain: 1.0 }.over();
+        assert!(has("<sound name=\"hit\" over-music/>") && has("<sound over-music=\"\" name=\"hit\"/>") && has("sound=\"wood\" over-music") && has("over-music=\"yes\""));
+        assert!(!has("<sound make=\"over-music hum\"/>") && !has("<sound over-music=\"no\" name=\"hit\"/>") && !has("<audio src=\"a over-music b.mp3\"/>"));
+        let w = Written { before: "Write: ".into(), text: "<sound name=\"hit\"/>".into(), gain: 1.0 };
+        assert_eq!(w.ahead(), "Write: <sound name=\"hit\" over-music/>");
+        assert_eq!(Written { before: "On #a write: ".into(), text: "sound=\"wood\"".into(), gain: 1.0 }.ahead(), "On #a write: sound=\"wood\" over-music");
+        assert_eq!(format!("{w:?}"), "");
+    }
+
+    #[test]
+    fn a_long_sound_is_mixed_in_blocks_like_a_whole_one() {
+        let n = 25 * 48000 + 777;
+        let tone: Vec<[i16; 2]> = (0..n).map(|i| [((i as f64 * 0.03).sin() * 9000.0) as i16, ((i as f64 * 0.007).sin() * 5000.0) as i16]).collect();
+        let file = wav("long", &tone);
         let cue = Cue { source: Source::File(file.clone(), 1), start: 1.5, end: 60.0, skip: 0.0, volume: 0.5, fade: (0.0, 0.0), speech: true, repeat: true, round: None, cuts: vec![], under: None, from: Written::default() };
         let mut out = vec![];
         mix(&[cue], 61.0, |b| {

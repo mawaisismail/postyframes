@@ -330,7 +330,7 @@ fn tint<S: Simd>(s: S, sf: &Surface, p: V<S>, n: V<S>, blur: F<S>) -> V<S> {
             let warp = fog([l * 0.7, a * 2.2, c * 2.2], 3, b * 2.2);
             let ring = wave(s, (a * 1.7 + c * 2.3 + warp * 1.6) * 9.0) * fine(4.0);
             let hair = hair([l * 3.0, a * 55.0, c * 55.0], 55.0);
-            let v = 0.9 + ring * 0.11 + warp * 0.22 + hair * 0.09;
+            let v = 0.9 + ring * 0.11 + warp * 0.22 + hair * 0.09 + close(s, [l, a, c], b);
             [v, v * (0.985 + ring * 0.02), v * (0.96 + ring * 0.03)]
         }
         Skin::Planks => {
@@ -339,7 +339,7 @@ fn tint<S: Simd>(s: S, sf: &Surface, p: V<S>, n: V<S>, blur: F<S>) -> V<S> {
             let warp = fog([q[0] * 5.0 + id * 9.0, id * 3.0, along], 3, b * 5.0);
             let ring = wave(s, (q[0] * 6.0 + warp * 1.3) * 7.0) * fine(7.0);
             let hair = hair([q[0] * 70.0, id, along * 3.0], 70.0);
-            let v = (0.95 + tone * 0.13 + ring * 0.045 + warp * 0.1 + hair * 0.06) * (0.62 + 0.38 * edge);
+            let v = (0.95 + tone * 0.13 + ring * 0.045 + warp * 0.1 + hair * 0.06 + close(s, [along, q[0], id], b)) * (0.62 + 0.38 * edge);
             [v, v * (0.985 + ring * 0.01), v * (0.96 + tone * 0.03)]
         }
         Skin::Stone => {
@@ -392,6 +392,17 @@ fn tint<S: Simd>(s: S, sf: &Surface, p: V<S>, n: V<S>, blur: F<S>) -> V<S> {
 }
 
 #[inline(always)]
+fn pore<S: Simd>(s: S, q: V<S>, b: F<S>, held: &mut Option<Cube<S>>) -> F<S> {
+    let k = hold(1.0 - b * 180.0, 0.0, 1.0);
+    if k.simd_le(0.0).all_true() { all(s, 0.0) } else { ramp(s, 0.1, 0.55, noise(s, [q[0] * 5.0, q[1] * 150.0, q[2] * 150.0], held)) * k * k }
+}
+
+fn close<S: Simd>(s: S, q: V<S>, b: F<S>) -> F<S> {
+    let k = hold(1.0 - b * 456.0, 0.0, 1.0);
+    let fibre = if k.simd_le(0.0).all_true() { all(s, 0.0) } else { noise(s, [q[0] * 12.0, q[1] * 380.0, q[2] * 380.0], &mut None) * k * k };
+    fibre * 0.05 - pore(s, q, b, &mut None) * 0.19
+}
+
 fn high<S: Simd>(s: S, sf: &Surface, p: V<S>, n: V<S>, blur: F<S>, held: &mut Cubes<S>) -> F<S> {
     let q = [p[0] / sf.grain, p[1] / sf.grain, p[2] / sf.grain];
     let b = blur / sf.grain;
@@ -402,8 +413,11 @@ fn high<S: Simd>(s: S, sf: &Surface, p: V<S>, n: V<S>, blur: F<S>, held: &mut Cu
         if fine.simd_le(0.0).all_true() { all(s, 0.0) } else { noise(s, p, &mut held[0]) * fine * k }
     });
     match sf.skin {
-        Skin::Wood => hair([l * 3.0, a * 55.0, c * 55.0], 55.0, 0.0014),
-        Skin::Planks => plank(s, q, b)[0] * 0.008,
+        Skin::Wood => hair([l * 3.0, a * 55.0, c * 55.0], 55.0, 0.0014) - pore(s, [l, a, c], b, &mut held[1]) * 0.0005,
+        Skin::Planks => {
+            let [edge, _, id] = plank(s, q, b);
+            edge * 0.008 - pore(s, [q[2] * 0.9 + id * 17.0, q[0], id], b, &mut held[1]) * 0.0005
+        }
         Skin::Marble => all(s, 0.0),
         Skin::Stone => cloud(s, times(q, [24.0; 3]), 2, b * 24.0, held) * 0.004,
         Skin::Brushed => hair([l * 1.4, a * 90.0, c * 90.0], 90.0, 0.0012),
@@ -820,6 +834,7 @@ fn eight<S: Simd>(s: S, d: &Desk, wants: &[Want]) -> [V3; N] {
     };
     let smooth_n = n;
     let mut n = n;
+    let mut across = None;
     if let Some(sf) = &th.surface {
         let rest = [corner(#[inline(always)] |l| &l.rest, 0), corner(#[inline(always)] |l| &l.rest, 1), corner(#[inline(always)] |l| &l.rest, 2)];
         let q = blend(&rest);
@@ -849,6 +864,7 @@ fn eight<S: Simd>(s: S, d: &Desk, wants: &[Want]) -> [V3; N] {
             let (s1, s2) = (slope(o1), slope(o2));
             let bent = norm(s, sub(n, add(mul(t1, s1), mul(t2, s2))));
             n = bent;
+            across = sf.along().map(|i| cross(n, add(mul(t1, o1[i]), mul(t2, o2[i]))));
         }
     }
     let pooled = d.job.pond.filter(|p| p.on[sb.who as usize]).map(|p| (p, smooth_n[1].simd_gt(0.7))).filter(|p| p.1.any_true());
@@ -913,7 +929,8 @@ fn eight<S: Simd>(s: S, d: &Desk, wants: &[Want]) -> [V3; N] {
     let diff = diff * (0.55 + 0.45 * open);
     let spec = if shine > 0.0 {
         let half = norm(s, add(sun, toward));
-        power(s, dot(n, half).max(0.0), 8.0 + 120.0 * shine) * shine * 0.6 * beam
+        let (half, thin) = across.map_or((half, all(s, 1.0)), |c| (norm(s, sub(half, mul(c, dot(half, c) * 0.8))), 1.0 - 0.3 * dot(c, c)));
+        power(s, dot(n, half).max(0.0), 8.0 + 120.0 * shine) * shine * 0.6 * beam * thin
     } else {
         all(s, 0.0)
     };
@@ -977,6 +994,13 @@ fn eight<S: Simd>(s: S, d: &Desk, wants: &[Want]) -> [V3; N] {
         let k = (all(s, (shine - 0.55).max(0.0) * 1.6) * (0.3 + 0.7 * low)).max(wet * (0.1 + 0.4 * low)).max(still * (0.36 + 0.45 * low)) * p[3];
         let grey = (0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]) * wet * 0.5;
         col = three!(c, col[c] + (p[c] * (1.0 - wet * 0.5) + grey - col[c]) * k);
+    }
+    if th.thin {
+        let top = base[0].max(base[1]).max(base[2]).max(1e-4);
+        let back = (-dot(n, sun)).max(0.0) * beam * (0.55 + 0.45 * open) * pool;
+        let warm = (base[1] - base[0].max(base[2])).max(0.0) * 0.3;
+        let leaf = [base[0] + warm, base[1], base[2]];
+        col = three!(c, col[c] + leaf[c] * (0.42 + 0.4 * leaf[c] / top) * back * sl[c]);
     }
     let mut gloss = three!(c, spec * sl[c] * (1.0 + (base[c] - 1.0) * metal));
     for (at, lamp) in lamps.iter().enumerate() {

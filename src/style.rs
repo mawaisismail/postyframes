@@ -163,6 +163,8 @@ pub struct Style {
     pub underline: bool,
     pub struck: bool,
     pub lift: f64,
+    pub sits: Option<Sit>,
+    pub holder: usize,
     pub line: f32,
     pub spacing: f32,
     pub align: Align,
@@ -178,6 +180,10 @@ pub struct Style {
     pub hidden: bool,
     pub order: i32,
     pub room: (f32, f32),
+    pub solid: bool,
+    pub hide: bool,
+    pub far: Option<f64>,
+    pub eye: (Len, Len),
     pub anchor: Option<f64>,
     pub hinge: u8,
     pub hinged: bool,
@@ -225,6 +231,8 @@ impl Style {
             underline: false,
             struck: false,
             lift: 0.0,
+            sits: None,
+            holder: 0,
             line: 1.3,
             spacing: 0.0,
             align: Align::Start,
@@ -239,6 +247,10 @@ impl Style {
             own: [None; 3],
             order: 0,
             room: (0.0, 0.0),
+            solid: false,
+            hide: false,
+            far: None,
+            eye: (Len::Pct(0.5), Len::Pct(0.5)),
             hidden: false,
             anchor: None,
             hinge: 0,
@@ -284,12 +296,70 @@ impl Style {
             own: [None; 3],
             order: 0,
             room: (0.0, 0.0),
+            sits: None,
+            solid: false,
+            hide: false,
+            far: None,
+            eye: (Len::Pct(0.5), Len::Pct(0.5)),
             hinge: 0,
             hinged: false,
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
             anims: vec![],
             flip: false,
             ..self.clone()
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sit {
+    Line,
+    Sub,
+    Super,
+    Middle,
+    Top,
+    Bottom,
+    TextTop,
+    TextBottom,
+    By(Len),
+}
+
+impl Sit {
+    fn read(v: &str, u: &Units) -> Result<Sit, String> {
+        Ok(match v {
+            "baseline" => Sit::Line,
+            "sub" => Sit::Sub,
+            "super" => Sit::Super,
+            "middle" => Sit::Middle,
+            "top" => Sit::Top,
+            "bottom" => Sit::Bottom,
+            "text-top" => Sit::TextTop,
+            "text-bottom" => Sit::TextBottom,
+            _ => Sit::By(u.len(v).map_err(|_| format!("{v} is not supported. Use super, sub, middle, top, bottom, text-top, text-bottom, baseline or a length: 0.3em raises, -0.1em lowers"))?),
+        })
+    }
+
+    pub fn rise(self) -> f64 {
+        match self {
+            Sit::Line => 0.0,
+            Sit::Sub | Sit::Bottom | Sit::TextBottom => -1.0,
+            Sit::Super | Sit::Middle | Sit::Top | Sit::TextTop => 1.0,
+            Sit::By(l) => l.of(1.0),
+        }
+    }
+
+    pub fn align(self, s: &Style, k: f32) -> parley::VerticalAlign {
+        use parley::VerticalAlign as V;
+        match self {
+            Sit::Line => V::BASELINE,
+            Sit::Sub => V::SUB,
+            Sit::Super => V::SUPER,
+            Sit::Middle => V::MIDDLE,
+            Sit::Top => V::TOP,
+            Sit::Bottom => V::BOTTOM,
+            Sit::TextTop => V::TEXT_TOP,
+            Sit::TextBottom => V::TEXT_BOTTOM,
+            Sit::By(l) => V::length(l.of(s.line as f64 * s.size) as f32 * k),
         }
     }
 }
@@ -481,6 +551,11 @@ fn stops(parts: &[String]) -> Result<Vec<(f32, Color)>, String> {
     let last = out.len() - 1;
     out[0].0.get_or_insert(0.0);
     out[last].0.get_or_insert(1.0);
+    let mut top = f32::MIN;
+    for v in out.iter_mut().filter_map(|x| x.0.as_mut()) {
+        top = top.max(*v);
+        *v = top;
+    }
     let mut i = 0;
     while i < last {
         let j = (i + 1..=last).find(|&j| out[j].0.is_some()).unwrap_or(last);
@@ -490,7 +565,30 @@ fn stops(parts: &[String]) -> Result<Vec<(f32, Color)>, String> {
         }
         i = j;
     }
-    Ok(out.into_iter().map(|(p, c)| (p.unwrap_or(0.0), c)).collect())
+    Ok(shown(out.into_iter().map(|(p, c)| (p.unwrap_or(0.0), c)).collect()))
+}
+
+fn shown(all: Vec<(f32, Color)>) -> Vec<(f32, Color)> {
+    if all.iter().all(|x| (0.0..=1.0).contains(&x.0)) {
+        return all;
+    }
+    let at = |p: f32| {
+        let k = all.iter().rposition(|x| x.0 <= p);
+        match (k, k.map_or(all.first(), |k| all.get(k + 1))) {
+            (Some(k), Some(b)) => all[k].1.premultiply().lerp_rect(b.1.premultiply(), (p - all[k].0) / (b.0 - all[k].0)).un_premultiply(),
+            (Some(k), None) => all[k].1,
+            (None, _) => all[0].1,
+        }
+    };
+    let mut out = vec![];
+    if all[0].0 < 0.0 || all[0].0 > 1.0 {
+        out.push((0.0, at(0.0)));
+    }
+    out.extend(all.iter().filter(|x| (0.0..=1.0).contains(&x.0)).copied());
+    if all[all.len() - 1].0 > 1.0 || out.len() < 2 {
+        out.push((1.0, at(1.0)));
+    }
+    out
 }
 
 pub fn seat(own: vello_cpu::kurbo::Rect, (w, h): (f64, f64), s: &Style) -> vello_cpu::kurbo::Affine {
@@ -535,7 +633,8 @@ pub fn fill(s: &str, u: &Units) -> Result<Fill, String> {
                 return Err(format!("in a repeating gradient every colour needs its place in px: {} 0px 20px", bits[0]));
             }
             for b in &bits[own..] {
-                out.push((u.px(b).map_err(|_| format!("repeating gradient stop \"{b}\" must be in px"))?, c));
+                let v = u.px(b).map_err(|_| format!("repeating gradient stop \"{b}\" must be in px"))?;
+                out.push((out.last().map_or(v, |x| x.0.max(v)), c));
             }
         }
         let period = out.last().map_or(0.0, |x| x.0);
@@ -690,15 +789,13 @@ pub fn transform(v: &str, u: &Units) -> Result<Vec<Tf>, String> {
             "rotate" | "rotateZ" => Tf::Rotate(degrees(first)?),
             "rotateX" | "rotateY" => {
                 let d = degrees(first)?;
-                if d.abs() > 80.0 {
-                    return Err(format!("{f} is too far. Tilt by up to 80deg"));
-                }
                 if name.trim() == "rotateX" { Tf::Tilt(d, 0.0) } else { Tf::Tilt(0.0, d) }
             }
             "skewX" => Tf::Skew(slant(first)?, 0.0),
             "skewY" => Tf::Skew(0.0, slant(first)?),
             "skew" => Tf::Skew(slant(first)?, a.get(1).map_or(Ok(0.0), |s| slant(s))?),
             "perspective" => continue,
+            n @ ("translateZ" | "translate3d" | "rotate3d" | "scale3d" | "scaleZ" | "matrix3d") => return Err(format!("{n}() is not supported: boxes have no depth here. A card turns over with rotateY and transform-style: preserve-3d. For things with real depth use <world>")),
             n => return Err(format!("{n}() is not supported. Use translate, scale, rotate, skewX, skewY, rotateX or rotateY")),
         });
     }
@@ -1122,6 +1219,7 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
                 Err(_) => (u.len(v)?.of(s.size) / s.size) as f32,
             }
         }
+        "vertical-align" => s.sits = Some(Sit::read(v, u)?),
         "letter-spacing" => s.spacing = if v == "normal" { 0.0 } else { (u.px(v)? / s.size) as f32 },
         "text-align" => {
             s.align = match v {
@@ -1187,6 +1285,24 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
             s.spot = position(&words, u).map_err(|_| wrong())?;
         }
         "transform" => s.tf = transform(v, u)?,
+        "transform-style" => s.solid = match v {
+            "preserve-3d" => true,
+            "flat" => false,
+            _ => return Err(format!("transform-style: {v} is not known. Use preserve-3d on a card that flips, or flat")),
+        },
+        "backface-visibility" | "-webkit-backface-visibility" => s.hide = match v {
+            "hidden" => true,
+            "visible" => false,
+            _ => return Err(format!("backface-visibility: {v} is not known. Use hidden or visible")),
+        },
+        "perspective" => s.far = match v {
+            "none" => None,
+            _ => match u.len(v)? {
+                Len::Px(d) if d >= 1.0 => Some(d),
+                _ => return Err(format!("perspective: {v} is not a distance. Write one like perspective: 1200px")),
+            },
+        },
+        "perspective-origin" => s.eye = position(&split_top(v, ' '), u)?,
         "transform-origin" => (s.origin, s.hinged) = (position(&split_top(v, ' '), u)?, true),
         "transform-box" => s.hinge = match v {
             "fill-box" | "content-box" => 1,

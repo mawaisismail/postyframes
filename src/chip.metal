@@ -22,11 +22,12 @@ struct Scene {
     packed_float4 panes[6];
 };
 
-constant uint LEAFY = 1, GROUND = 2, ENDLESS = 4, EMIT = 8, SOFT = 16, MIRROR = 32, FLAME = 64, SKIN = 128, SEA = 256, TINT = 512, SHINE = 1024, SNOW = 2048, POOL = 4096, BLOCK = 8192, BEVEL = 16384, NIGHT = 32768, LIQUID = 65536;
+constant bool EVERYDAY [[function_constant(0)]];
+constant uint LEAFY = 1, GROUND = 2, ENDLESS = 4, EMIT = 8, SOFT = (EVERYDAY ? 0 : 16), MIRROR = (EVERYDAY ? 0 : 32), FLAME = (EVERYDAY ? 0 : 64), SKIN = 128, SEA = (EVERYDAY ? 0 : 256), TINT = (EVERYDAY ? 0 : 512), SHINE = 1024, SNOW = (EVERYDAY ? 0 : 2048), POOL = (EVERYDAY ? 0 : 4096), BLOCK = 8192, BEVEL = 16384, NIGHT = (EVERYDAY ? 0 : 32768), LIQUID = 65536, THIN = 131072, WOOD = 262144;
 constant uint BLEND = 1, GLOW = 2, CUT = 4, TEX = 8, HOLES = 16, SMALL = 32, SCREEN = 128;
-constant uint BACK = 1, ZENITH = 2;
+constant uint BACK = 1, ZENITH = (EVERYDAY ? 0 : 2);
 constant uint FLOOR = 1, NOOK = 2, SHADE = 4, HAZE = 8, SPOT = 16, SIDES = 32, GLOWING = 64, BEAMS = 128, LENSES = 256, SHADOWS = 512, NOOK_FLOOR = 1024, CLEAR = 2048, DEEP = 4096, WINDOW = 16384;
-constant uint AIMED = 1, SHADED = 2;
+constant uint AIMED = (EVERYDAY ? 0 : 1), SHADED = (EVERYDAY ? 0 : 2);
 constant uint NONE = 0xFFFFFFFF;
 
 struct Kit {
@@ -117,6 +118,16 @@ static float2 bricks(float3 q, float3 n) {
 static float fine(float b, float f) { return clamp(1.0f - b * f * 1.2f, 0.0f, 1.0f); }
 static float hair(float3 p, float b, float f) { float k = fine(b, f); return k > 0.0f ? noise(p) * k : 0.0f; }
 
+static float pore(float3 q, float b) {
+    float k = clamp(1.0f - b * 180.0f, 0.0f, 1.0f);
+    return k > 0.0f ? smooth(0.1f, 0.55f, noise(q * float3(5.0f, 150.0f, 150.0f))) * k * k : 0.0f;
+}
+static float close(float3 q, float b) {
+    float k = clamp(1.0f - b * 456.0f, 0.0f, 1.0f);
+    float fibre = k > 0.0f ? noise(q * float3(12.0f, 380.0f, 380.0f)) * k * k : 0.0f;
+    return fibre * 0.05f - pore(q, b) * 0.19f;
+}
+
 static float3 tinted(const device Thing &th, float3 p, float3 n, float blur) {
     float3 q = p / th.grain;
     float b = blur / th.grain;
@@ -125,7 +136,7 @@ static float3 tinted(const device Thing &th, float3 p, float3 n, float blur) {
         case 0: {
             float warp = cloud(float3(l * 0.7f, a * 2.2f, c * 2.2f), 3, b * 2.2f);
             float ring = sin((a * 1.7f + c * 2.3f + warp * 1.6f) * 9.0f) * fine(b, 4.0f);
-            float v = 0.9f + ring * 0.11f + warp * 0.22f + hair(float3(l * 3.0f, a * 55.0f, c * 55.0f), b, 55.0f) * 0.09f;
+            float v = 0.9f + ring * 0.11f + warp * 0.22f + hair(float3(l * 3.0f, a * 55.0f, c * 55.0f), b, 55.0f) * 0.09f + close(float3(l, a, c), b);
             return float3(v, v * (0.985f + ring * 0.02f), v * (0.96f + ring * 0.03f));
         }
         case 1: {
@@ -133,7 +144,7 @@ static float3 tinted(const device Thing &th, float3 p, float3 n, float blur) {
             float along = q.z * 0.9f + e.z * 17.0f;
             float warp = cloud(float3(q.x * 5.0f + e.z * 9.0f, e.z * 3.0f, along), 3, b * 5.0f);
             float ring = sin((q.x * 6.0f + warp * 1.3f) * 7.0f) * fine(b, 7.0f);
-            float v = (0.95f + e.y * 0.13f + ring * 0.045f + warp * 0.1f + hair(float3(q.x * 70.0f, e.z, along * 3.0f), b, 70.0f) * 0.06f) * (0.62f + 0.38f * e.x);
+            float v = (0.95f + e.y * 0.13f + ring * 0.045f + warp * 0.1f + hair(float3(q.x * 70.0f, e.z, along * 3.0f), b, 70.0f) * 0.06f + close(float3(along, q.x, e.z), b)) * (0.62f + 0.38f * e.x);
             return float3(v, v * (0.985f + ring * 0.01f), v * (0.96f + e.y * 0.03f));
         }
         case 2: {
@@ -190,8 +201,11 @@ static float high(const device Thing &th, float3 p, float3 n, float blur) {
     float b = blur / th.grain;
     float l = q[th.along], a = q[(th.along + 1) % 3], c = q[(th.along + 2) % 3];
     switch (th.skin) {
-        case 0: return hair(float3(l * 3.0f, a * 55.0f, c * 55.0f), b, 55.0f) * 0.0014f;
-        case 1: return plank(q, b).x * 0.008f;
+        case 0: return hair(float3(l * 3.0f, a * 55.0f, c * 55.0f), b, 55.0f) * 0.0014f - pore(float3(l, a, c), b) * 0.0005f;
+        case 1: {
+            float3 e = plank(q, b);
+            return e.x * 0.008f - pore(float3(q.z * 0.9f + e.z * 17.0f, q.x, e.z), b) * 0.0005f;
+        }
         case 2: return cloud(q * 24.0f, 2, b * 24.0f) * 0.004f;
         case 4: return hair(float3(l * 1.4f, a * 90.0f, c * 90.0f), b, 90.0f) * 0.0012f;
         case 5: return cloud(q * 3.0f, 3, b * 3.0f) * 0.03f + cloud(q * 19.0f, 2, b * 19.0f) * 0.014f;
@@ -730,7 +744,7 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
         float away = max(dot(wp - eye, float3(s.fwd)), 0.05f);
         base = tex_seen(kit, mat, uv, 0.75f * sqrt(many) * 2.0f * away / (s.f * float(s.h)) / sqrt(max(abs(dot(n, view)), 0.12f)));
     }
-    float3 smooth_n = n;
+    float3 smooth_n = n, across = 0.0f;
     if (th.flags & SKIN) {
         float3 q = mixed(fl.rest, k), r1 = float3(fl.rest[1]) - float3(fl.rest[0]), r2 = float3(fl.rest[2]) - float3(fl.rest[0]);
         float away = max(dot(wp - eye, float3(s.fwd)), 0.05f);
@@ -750,6 +764,10 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
             base += (float3(0.9f, 0.93f, 0.97f) - base) * c;
         }
         n = unit(n - (t1 * s1 + t2 * s2));
+        if (th.flags & WOOD) {
+            uint i = th.skin == 0 ? th.along : 2;
+            across = cross(n, t1 * o1[i] + t2 * o2[i]);
+        }
     }
     bool mist = (th.flags & EMIT) && uv.x > 0.5f, pooled = (th.flags & POOL) && smooth_n.y > 0.7f;
     float wet = 0.0f, still = 0.0f;
@@ -793,7 +811,7 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
     float4 around_here = mist ? float4(0, 0, 0, 1) : around(kit, wp, smooth_n);
     float open = around_here.w, lit = 1.0f;
     if ((s.flags & SHADE) && !mist) {
-        lit = sunny(kit, wp, smooth_n);
+        lit = sunny(kit, wp, (th.flags & THIN) && dot(smooth_n, float3(s.air.sun)) < 0.0f ? -smooth_n : smooth_n);
         lit += (1.0f - lit) * s.faint;
     }
     float3 near_tone = around_here.xyz, sun = s.air.sun, sl = s.air.sunlight, sky = s.air.sky, under = s.air.ground;
@@ -810,7 +828,13 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
     float3 amb = (under + (sky - under) * hemi) * (open + (1.0f - open) * near_tone * 0.45f) + sky * (0.72f * to_fill * (1.0f - 0.75f * raw) * open * (1.0f - 0.5f * s.dim));
     float diff = raw * (0.55f + 0.45f * open);
     float gleam = 8.0f + 120.0f * shine;
-    float spec = beam * shine > 0.0f ? power(max(dot(n, unit(sun + view)), 0.0f), gleam) * shine * 0.6f * beam : 0.0f;
+    float3 mid = unit(sun + view);
+    float slim = 1.0f;
+    if (th.flags & WOOD) {
+        mid = unit(mid - across * (dot(mid, across) * 0.8f));
+        slim = 1.0f - 0.3f * dot(across, across);
+    }
+    float spec = beam * shine > 0.0f ? power(max(dot(n, mid), 0.0f), gleam) * shine * 0.6f * beam * slim : 0.0f;
     float away = 1.0f - facing, rim = away * away * away * 0.12f, pool = 1.0f;
     float edge5 = sq(sq(away)) * away;
     if (s.flags & SPOT) {
@@ -841,6 +865,10 @@ static Shaded shade(thread const Kit &kit, uint id, float3 k) {
         col = plain + (shiny - plain) * metal + (env * coat + rim * amb) * tinge;
     } else {
         col = base * (amb * 0.42f + diff * 0.95f * sl) + rim * amb;
+    }
+    if (th.flags & THIN) {
+        float3 leaf = base + float3(max(base.y - max(base.x, base.z), 0.0f) * 0.3f, 0.0f, 0.0f);
+        col += leaf * (0.42f + 0.4f * leaf / max(max(base.x, max(base.y, base.z)), 1e-4f)) * (max(-dot(n, sun), 0.0f) * beam * (0.55f + 0.45f * open) * pool) * sl;
     }
     float3 gloss = spec * sl * (1.0f + (base - 1.0f) * metal);
     if (foam >= 0.0f) {

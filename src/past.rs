@@ -67,7 +67,7 @@ fn mark(t: &Text) -> String {
 }
 
 pub fn text(file: &Path) -> Result<Text, String> {
-    let main = std::fs::read_to_string(file).map_err(|e| format!("can't read {}: {e}", file.display()))?;
+    let main = crate::film::film_text(file)?;
     let home = file.parent().unwrap_or(Path::new(""));
     let mut names: std::collections::BTreeSet<String> = film::TAKEN.with_borrow(|t| t.iter().filter(|f| [".html", ".brand", ".js", ".json", ".svg", ".csv"].iter().any(|e| f.to_ascii_lowercase().ends_with(e))).cloned().collect());
     names.extend(truth::files().iter().map(|f| plain(&f.from)));

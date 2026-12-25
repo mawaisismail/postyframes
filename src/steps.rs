@@ -1,6 +1,6 @@
-pub const COMMANDS: [&str; 50] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "render", "stale", "refresh", "embed", "serve", "machines", "pack", "part", "join", "mcp", "codec", "version", "voices", "music", "sounds", "fetch", "chip"];
-const OPTIONS: [&str; 36] = ["--no-music", "--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell"];
-const MEANT: [(&str, &str); 26] = [
+pub const COMMANDS: [&str; 51] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "render", "stale", "refresh", "embed", "captions", "serve", "machines", "pack", "part", "join", "mcp", "codec", "version", "voices", "music", "sounds", "fetch", "chip"];
+const OPTIONS: [&str; 37] = ["--no-music", "--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell", "--captions"];
+const MEANT: [(&str, &str); 27] = [
     ("outdated", "stale"),
     ("update", "refresh"),
     ("init", "start"),
@@ -27,6 +27,7 @@ const MEANT: [(&str, &str); 26] = [
     ("transcribe", "hear"),
     ("export", "render"),
     ("build", "render"),
+    ("subtitles", "captions"),
 ];
 
 pub fn nearest<'a>(name: &str, known: &[&'a str]) -> Option<&'a str> {
@@ -153,7 +154,7 @@ fn call(command: &str, args: &[String]) -> Option<String> {
         "schema" => Some(Call::new("schema").with("part", one(0)).say()),
         "start" => Some(rest(Call::new("start").with("brief", one(0)), &[])),
         "brief" => Some(rest(Call::new("brief").with("brief", one(0)).with("film", one(1)), &[])),
-        "check" | "facts" | "read" | "glance" | "motion" | "embed" | "state" => Some(rest(Call::new(COMMANDS.iter().find(|c| **c == command)?).with("film", one(0)), &[])),
+        "check" | "facts" | "read" | "glance" | "motion" | "embed" | "captions" | "state" => Some(rest(Call::new(COMMANDS.iter().find(|c| **c == command)?).with("film", one(0)), &[])),
         "why" => Some(rest(Call::new("why").with("film", one(0)).with("what", plain.get(1..).unwrap_or(&[]).join(" ")), &[])),
         "try" => Some(rest(Call::new("try").with("film", one(0)).with("changes", if plain.len() > 1 { format!("{:?}", &plain[1..]) } else { String::new() }), &[])),
         "apply" => Some(rest(Call::new("apply").with("film", one(0)).with("change", plain.get(1..).unwrap_or(&[]).join(" ")), &[])),

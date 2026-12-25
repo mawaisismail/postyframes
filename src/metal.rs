@@ -75,6 +75,31 @@ pub fn share(slots: usize) {
     SHARE.store(slots, Ordering::Relaxed);
 }
 
+struct Sent(Vec<(Id, Given)>);
+impl Sent {
+    fn all(&mut self) -> bool {
+        let mut good = true;
+        for (cmd, _given) in self.0.drain(..) {
+            unsafe {
+                send!((), cmd, c"waitUntilCompleted");
+                if send!(usize, cmd, c"status") != 4 {
+                    let e = send!(Id, cmd, c"error");
+                    if good {
+                        because(stopped(if e.is_null() { 0 } else { send!(isize, e, c"code") }));
+                    }
+                    good = false;
+                }
+            }
+        }
+        good
+    }
+}
+impl Drop for Sent {
+    fn drop(&mut self) {
+        self.all();
+    }
+}
+
 struct Pool(Id);
 impl Pool {
     fn new() -> Pool {
@@ -312,14 +337,65 @@ struct Slot {
     nook: Option<Arc<Nook>>,
 }
 
+struct Parts<'a>(&'a Own, Own);
+
+impl Parts<'_> {
+    fn new(library: &Own, everyday: bool) -> Option<Parts<'_>> {
+        unsafe {
+            let set = own(send!(Id, objc_getClass(c"MTLFunctionConstantValues".as_ptr()), c"new"))?;
+            send!((), set.0, c"setConstantValue:type:atIndex:", *const c_void = (&raw const everyday).cast(), usize = 53, usize = 0);
+            Some(Parts(library, set))
+        }
+    }
+
+    fn get(&self, name: &CStr) -> Option<Own> {
+        unsafe { own(send!(Id, self.0.0, c"newFunctionWithName:constantValues:error:", Id = text(name), Id = self.1.0, *mut Id = std::ptr::null_mut())) }
+    }
+}
+
+fn kernel(device: &Own, parts: &Parts, name: &CStr) -> Option<Own> {
+    unsafe { own(send!(Id, device.0, c"newComputePipelineStateWithFunction:error:", Id = parts.get(name)?.0, *mut Id = std::ptr::null_mut())) }
+}
+
+fn drawer(device: &Own, parts: &Parts, name: &CStr, colours: &[usize]) -> Option<Own> {
+    unsafe {
+        let d = own(send!(Id, objc_getClass(c"MTLRenderPipelineDescriptor".as_ptr()), c"new"))?;
+        send!((), d.0, c"setVertexFunction:", Id = parts.get(c"corner")?.0);
+        send!((), d.0, c"setFragmentFunction:", Id = parts.get(name)?.0);
+        send!((), d.0, c"setDepthAttachmentPixelFormat:", usize = DEEP);
+        let all = send!(Id, d.0, c"colorAttachments");
+        for (i, c) in colours.iter().enumerate() {
+            send!((), send!(Id, all, c"objectAtIndexedSubscript:", usize = i), c"setPixelFormat:", usize = *c);
+        }
+        own(send!(Id, device.0, c"newRenderPipelineStateWithDescriptor:error:", Id = d.0, *mut Id = std::ptr::null_mut()))
+    }
+}
+
+struct Passes {
+    clear: Own,
+    paint: Own,
+    rest: Own,
+}
+
+fn passes(device: &Own, parts: &Parts) -> Option<Passes> {
+    let one = |name: &CStr| {
+        let _pool = Pool::new();
+        if name == c"see_through" { drawer(device, parts, name, &[HALF, HALF, HALF]) } else { kernel(device, parts, name) }
+    };
+    let (clear, paint, rest) = std::thread::scope(|s| {
+        let (paint, rest) = (s.spawn(|| one(c"paint")), s.spawn(|| one(c"rest")));
+        (one(c"see_through"), paint.join().ok().flatten(), rest.join().ok().flatten())
+    });
+    Some(Passes { clear: clear?, paint: paint?, rest: rest? })
+}
+
 struct Chip {
     device: Own,
     queue: Own,
     solid: Own,
     holed: Own,
-    clear: Own,
-    paint: Own,
-    rest: Own,
+    usual: Passes,
+    everyday: OnceLock<Option<Passes>>,
     finish: Own,
     shine: Own,
     deeper: Own,
@@ -328,6 +404,7 @@ struct Chip {
     slots: Mutex<Vec<Slot>>,
     sheets: Mutex<Vec<Arc<Sheets>>>,
     free: Condvar,
+    library: Own,
 }
 
 pub struct Skins(OnceLock<Option<Fixed>>);
@@ -354,6 +431,12 @@ fn stopped(code: isize) -> String {
         8 => FULL.into(),
         11 => "the driver lost it".into(),
         n => format!("its driver reported error {n}"),
+    }
+}
+
+pub fn prepare() {
+    if let Some(Some(chip)) = CHIP.get() {
+        chip.everyday();
     }
 }
 
@@ -393,20 +476,7 @@ impl Chip {
                 }
             }
             let library = library?;
-            let part = |name: &CStr| own(send!(Id, library.0, c"newFunctionWithName:", Id = text(name)));
-            let kernel = |name: &CStr| own(send!(Id, device.0, c"newComputePipelineStateWithFunction:error:", Id = part(name)?.0, *mut Id = std::ptr::null_mut()));
-            let corner = part(c"corner")?;
-            let drawer = |name: &CStr, colours: &[usize]| {
-                let d = own(send!(Id, objc_getClass(c"MTLRenderPipelineDescriptor".as_ptr()), c"new"))?;
-                send!((), d.0, c"setVertexFunction:", Id = corner.0);
-                send!((), d.0, c"setFragmentFunction:", Id = part(name)?.0);
-                send!((), d.0, c"setDepthAttachmentPixelFormat:", usize = DEEP);
-                let all = send!(Id, d.0, c"colorAttachments");
-                for (i, c) in colours.iter().enumerate() {
-                    send!((), send!(Id, all, c"objectAtIndexedSubscript:", usize = i), c"setPixelFormat:", usize = *c);
-                }
-                own(send!(Id, device.0, c"newRenderPipelineStateWithDescriptor:error:", Id = d.0, *mut Id = std::ptr::null_mut()))
-            };
+            let general = Parts::new(&library, false)?;
             let test = |write: bool| {
                 let d = own(send!(Id, objc_getClass(c"MTLDepthStencilDescriptor".as_ptr()), c"new"))?;
                 send!((), d.0, c"setDepthCompareFunction:", usize = 4);
@@ -416,19 +486,19 @@ impl Chip {
             let blank = || Slot { buffers: [const { Buffer::new() }; KINDS], shadow: None, nook: None };
             let mut chip = Chip {
                 queue: own(send!(Id, device.0, c"newCommandQueue"))?,
-                solid: drawer(c"solid", &[ID])?,
-                holed: drawer(c"holed", &[ID])?,
-                clear: drawer(c"see_through", &[HALF, HALF, HALF])?,
-                paint: kernel(c"paint")?,
-                rest: kernel(c"rest")?,
-                finish: kernel(c"finish")?,
-                shine: kernel(c"shine_out")?,
+                solid: drawer(&device, &general, c"solid", &[ID])?,
+                holed: drawer(&device, &general, c"holed", &[ID])?,
+                usual: passes(&device, &general)?,
+                everyday: OnceLock::new(),
+                finish: kernel(&device, &general, c"finish")?,
+                shine: kernel(&device, &general, c"shine_out")?,
                 deeper: test(true)?,
                 seen: test(false)?,
                 table: Buffer::new(),
                 slots: Mutex::new((0..SLOTS).map(|_| blank()).collect()),
                 sheets: Mutex::new(vec![]),
                 free: Condvar::new(),
+                library,
                 device,
             };
             let mut table = Buffer::new();
@@ -468,6 +538,13 @@ impl Chip {
         let made = Arc::new(Sheets { size, vis: self.sheet(ID, size)?, depth: self.sheet(DEEP, size)?, px: half()?, lens, more });
         all.push(made.clone());
         Some(made)
+    }
+
+    fn everyday(&self) -> Option<&Passes> {
+        self.everyday.get_or_init(|| {
+            let _pool = Pool::new();
+            passes(&self.device, &Parts::new(&self.library, true)?)
+        }).as_ref()
     }
 
     fn take(&self) -> Option<Slot> {
@@ -594,7 +671,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
     }
     let things: Vec<GThing> = world.things.iter().enumerate().map(|(i, th)| {
         let (sf, sea) = (th.surface.as_ref(), th.sea.as_ref());
-        let flags = [th.leafy, th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i]), th.block == 1, th.block == 2, th.night, th.liquid];
+        let flags = [th.leafy, th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i]), th.block == 1, th.block == 2, th.night, th.liquid, th.thin, sf.is_some_and(|s| s.along().is_some())];
         GThing {
             flags: flags.iter().enumerate().map(|(k, on)| (*on as u32) << k).sum(),
             shine: th.shine.unwrap_or(0.0),
@@ -657,7 +734,9 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
     let kept = slot.buffers[KEPT].hold(chip, if job.glowing { w * h } else { 256 })?;
     let halo = slot.buffers[HALO].hold(chip, if job.glowing { hw * hh * 12 } else { 256 })?;
     let deep = slot.buffers[FAR_AWAY].hold(chip, if job.deep { w * h * 4 } else { 256 })?;
-    let left = slot.buffers[LEFT].hold(chip, 16 + w * tall * (ss * ss - 1) * 4)?.cast::<u32>();
+    let room = 16 + w * tall * (ss * ss - 1) * 4;
+    let left = slot.buffers[LEFT].hold(chip, room + 16)?.cast::<u32>();
+    unsafe { left.byte_add(room).copy_from_nonoverlapping([0u32, 1, 1, 0].as_ptr(), 4) };
     let air = GAir::new(job.air);
     let (floor, shadow, nook) = (job.floor, job.shadow, job.nook);
     let flags = [floor.is_some(), nook.is_some(), shadow.is_some(), job.air.haze.is_some(), job.air.spot.is_some(), job.sides.is_some(), job.glowing, job.beams, job.lenses, world.shadows, nook.is_some_and(|n| n.floor.is_some()), clears > 0, job.deep, false, job.pane.is_some()];
@@ -718,14 +797,21 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
         pond_h: job.pond.map_or(1, |p| p.h as u32),
         panes: job.pane.map_or([[0.0; 4]; 6], |p| p.packed()),
     };
+    let airs = scene.air.has | scene.was.has | scene.next.has;
+    let shown = [things.iter().fold(0, |a, x| a | x.flags), airs, lamps.iter().fold(0, |a, x| a | x.flags)];
+    let rare = shown.iter().zip(super::RARE).any(|(on, rare)| on & rare != 0);
+    #[cfg(test)]
+    assert!(!super::super::OWN.get() || !rare, "a rare thing was drawn that the film did not declare: {shown:?}");
+    let passes = if super::super::OWN.get() && !rare { chip.everyday() } else { None }.unwrap_or(&chip.usual);
     let b = &slot.buffers;
     let bound = [b[TRIS].id(), b[THINGS].id(), skins.mats.id(), skins.tex.id(), skins.holes.id(), b[NEAR].id(), b[MID].id(), b[FAR].id(), b[DEPTH].id(), b[FINE].id(), b[ROUGH].id(), b[LEAST].id(), b[LAMPS].id(), b[CONES].id()];
     let more = [sheets.lens.as_ref(), sheets.more.as_ref().map(|m| &m[0]), sheets.more.as_ref().map(|m| &m[1])].map(|x| x.map_or(std::ptr::null_mut(), |x| x.0));
+    let mut sent = Sent(vec![]);
     for (top, from) in (0..h).step_by(span).flat_map(|top| (top..(top + span).min(h)).step_by(tall).map(move |from| (top, from))) {
         scene.top = top as u32;
         scene.from = from as u32;
         let rows = tall.min((top + span).min(h) - from);
-        let ok = unsafe {
+        unsafe {
             let cmd = send!(Id, chip.queue.0, c"commandBuffer");
             if cmd.is_null() {
                 return None;
@@ -800,10 +886,12 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
             run(e, chip.holed.0, plain, holes);
             send!((), e, c"endEncoding");
             let grid = Size3(w, rows, 1);
-            left.copy_from_nonoverlapping([0u32, 1, 1, 0].as_ptr(), 4);
-            work(chip.paint.0, &[vis, px], grid, b[OUT].id());
+            let e = send!(Id, cmd, c"blitCommandEncoder");
+            send!((), e, c"copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:", Id = b[LEFT].id(), usize = room, Id = b[LEFT].id(), usize = 0, usize = 16);
+            send!((), e, c"endEncoding");
+            work(passes.paint.0, &[vis, px], grid, b[OUT].id());
             if ss > 1 {
-                let e = set(chip.rest.0, &[vis, px], b[OUT].id());
+                let e = set(passes.rest.0, &[vis, px], b[OUT].id());
                 send!((), e, c"dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:", Id = b[LEFT].id(), usize = 0, Size3 = Size3(32, 1, 1));
                 send!((), e, c"endEncoding");
             }
@@ -820,26 +908,19 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
                 depths(d, 1);
                 let e = begin(d, chip.seen.0);
                 send!((), e, c"setFragmentTexture:atIndex:", Id = more[0], usize = 0);
-                run(e, chip.clear.0, solids.len(), clears);
+                run(e, passes.clear.0, solids.len(), clears);
                 send!((), e, c"endEncoding");
             }
             work(chip.finish.0, &[vis, px, depth, if clears > 0 { more[2] } else { px }], grid, b[OUT].id());
             if job.glowing {
                 work(chip.shine.0, &[vis, px, if clears > 0 { more[2] } else { px }], Size3(hw, rows.div_ceil(8), 1), b[HALO].id());
             }
-            let _given = given(job.t);
+            sent.0.push((cmd, given(job.t)));
             send!((), cmd, c"commit");
-            send!((), cmd, c"waitUntilCompleted");
-            let good = send!(usize, cmd, c"status") == 4;
-            if !good {
-                let e = send!(Id, cmd, c"error");
-                because(stopped(if e.is_null() { 0 } else { send!(isize, e, c"code") }));
-            }
-            good
-        };
-        if !ok {
-            return None;
         }
+    }
+    if !sent.all() {
+        return None;
     }
     let own = |p: *mut u8, n: usize| unsafe { std::slice::from_raw_parts(p, n) }.to_vec();
     let kept = if job.glowing { own(kept, w * h) } else { vec![] };

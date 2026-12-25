@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, path::Path};
 const EVERY: &str = "id class style title lang role tabindex translate spellcheck contenteditable draggable slot part is nonce itemprop itemscope itemtype";
 const HTML: &str = "at until sound depth decorative join path time ease arc turn loop motion split stagger fit count-from count-duration count-delay count-ease mirror becomes tips falls lands push hang solid bounce mass grip made soft moves goal volume";
 const PLAIN: &str = "alt loading decoding fetchpriority crossorigin referrerpolicy srcset sizes href target rel download type start value reversed cite datetime for name";
-pub const FLAT: &str = "at until join sound motion decorative tips falls lands push hang solid bounce mass grip made soft moves goal volume stagger morph each hold level liquid level-time";
+pub const FLAT: &str = "at until join sound motion decorative tips falls lands push hang solid bounce mass grip made soft moves goal volume over-music stagger morph each hold level liquid level-time";
 const SVG: &str = "accumulate additive alignment-baseline amplitude attributename attributetype azimuth basefrequency baseline-shift baseprofile begin bias by calcmode clip clip-path clip-rule clippathunits color color-interpolation color-interpolation-filters color-rendering cursor cx cy d diffuseconstant direction display divisor dominant-baseline dur dx dy edgemode elevation end enable-background exponent fill fill-opacity fill-rule filter filterunits flood-color flood-opacity font font-family font-feature-settings font-size font-size-adjust font-stretch font-style font-variant font-variant-numeric font-weight fr from fx fy glyph-orientation-vertical gradienttransform gradientunits height href image-rendering in in2 intercept isolation k1 k2 k3 k4 kernelmatrix kerning keypoints keysplines keytimes lengthadjust letter-spacing lighting-color limitingconeangle marker marker-end marker-mid marker-start markerheight markerunits markerwidth mask mask-type maskcontentunits maskunits max media method min mix-blend-mode mode numoctaves offset opacity operator order orient origin overflow paint-order path pathlength patterncontentunits patterntransform patternunits pointer-events points pointsatx pointsaty pointsatz preservealpha preserveaspectratio primitiveunits r radius refx refy repeatcount repeatdur result rotate rx ry scale seed shape-rendering side slope spacing specularconstant specularexponent spreadmethod startoffset stddeviation stitchtiles stop-color stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width surfacescale systemlanguage tablevalues targetx targety text-anchor text-decoration text-rendering textlength to transform transform-box transform-origin type unicode-bidi values vector-effect version viewbox visibility white-space width word-spacing writing-mode x x1 x2 xchannelselector y y1 y2 ychannelselector z zoomandpan";
 const SHAPES: [(&str, &str); 7] = [("circle", "cx cy r"), ("ellipse", "cx cy rx ry"), ("rect", "x y width height rx ry"), ("line", "x1 y1 x2 y2"), ("path", "d"), ("polyline", "points"), ("polygon", "points")];
 const SIZES: &str = "cx cy r rx ry x y width height x1 y1 x2 y2 d points";
@@ -25,7 +25,7 @@ const OWN: [(&str, &str); 38] = [
     ("captions", "look start words src skip fix"),
     ("voice", "start src words speaker speed"),
     ("audio", "src start skip fade-in fade-out loop volume under tempo autoplay controls preload"),
-    ("sound", "name make at start volume"),
+    ("sound", "name make at start volume over-music"),
     ("repeat", "n as"),
     ("draw", "js for opacity transform"),
     ("icon", "name"),
@@ -231,7 +231,7 @@ fn bound(t: &Tag, name: &str, story: bool) -> Option<&'static str> {
     let own = |k: &str| t.attrs.iter().any(|a| a.name == k);
     match name {
         "time" if !own("path") && !own("becomes") => Some("path= or becomes="),
-        "volume" if !own("sound") => Some("sound="),
+        "volume" | "over-music" if !own("sound") => Some("sound="),
         "ease" | "arc" | "turn" | "loop" if !own("path") => Some("path="),
         "count-duration" | "count-delay" | "count-ease" if !own("count-from") && !story => Some("count-from=, like count-from=\"0\""),
         _ => None,

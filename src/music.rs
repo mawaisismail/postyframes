@@ -14,6 +14,7 @@ struct Tune {
     feel: &'static str,
     facts: Vec<&'static str>,
     skip: &'static str,
+    credit: &'static str,
 }
 
 impl Tune {
@@ -22,8 +23,20 @@ impl Tune {
         whole - self.skip.trim_end_matches('s').parse::<f64>().unwrap_or(0.0)
     }
 
+    fn proven(&self) -> bool {
+        self.credit.is_empty()
+    }
+
+    fn owed(&self) -> Option<String> {
+        match self.credit.split_once(": ")? {
+            ("asks", line) => Some(format!("FreePD listed it as CC0, but the composer's own page asks for a credit: {line}")),
+            (_, line) => Some(format!("FreePD listed it as CC0; we found no such word by the composer. Give this credit to be safe: {line}")),
+        }
+    }
+
     fn proof(&self) -> String {
-        format!("\"{}\" by {}\nCC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0\nLicence and author as stated on {}, {SEEN}\nFile: {}\nsha256 {}\n", self.title, self.author, self.page, self.file, self.sum)
+        let (terms, stated) = self.owed().map_or(("CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0".to_string(), "Licence and author"), |o| (o, "Listed with this author and CC0"));
+        format!("\"{}\" by {}\n{terms}\n{stated} as stated on {}, {SEEN}\nFile: {}\nsha256 {}\n", self.title, self.author, self.page, self.file, self.sum)
     }
 }
 
@@ -32,18 +45,18 @@ fn all() -> Vec<Tune> {
         .split("\n= ")
         .filter_map(|block| {
             let mut lines = block.trim_start_matches("= ").lines();
-            let head: Vec<&str> = lines.next()?.split(" | ").collect();
-            let [name, title, author, page, file, size, sum] = head[..] else { return None };
+            let head: Vec<&str> = lines.next()?.split(" |").map(str::trim).collect();
+            let [name, title, author, page, file, size, sum, credit] = head[..] else { return None };
             let feel = lines.next()?;
             let facts: Vec<&str> = lines.filter(|l| !l.trim().is_empty()).collect();
             let skip = facts.iter().find_map(|f| f.split("Best 10 s: skip=\"").nth(1)).and_then(|s| s.split('"').next()).unwrap_or("0s");
-            Some(Tune { name, title, author, page, file, size: size.parse().ok()?, sum, feel, facts, skip })
+            Some(Tune { name, title, author, page, file, size: size.parse().ok()?, sum, feel, facts, skip, credit })
         })
         .collect()
 }
 
 fn show(t: &Tune) -> String {
-    let lines: Vec<String> = t.facts.iter().map(|f| f.to_string()).chain([format!("CC0: free in any film, no credit needed. \"{}\" by {}, {} ({SEEN})", t.title, t.author, t.page)]).collect();
+    let lines: Vec<String> = t.facts.iter().map(|f| f.to_string()).chain([format!("{} \"{}\" by {}, {} ({SEEN})", t.owed().map_or("CC0: free in any film, no credit needed.".to_string(), |o| o + "."), t.title, t.author, t.page)]).collect();
     format!("{:<22} {}\n{}", t.name, t.feel, lines.iter().map(|l| format!("{:<22} {l}\n", "")).collect::<String>())
 }
 
@@ -76,8 +89,8 @@ pub fn music(words: &[String], out: Option<&str>) -> Result<String, String> {
         return Ok(format!("{to}, with its licence in {}\n{}Use it: <audio src=\"{src}\" skip=\"{}\" volume=\"0.35\" fade-out=\"1.5s\"/>\nThen `postyframes hear film.html` tells how far the voice stands above it.\n", proof.display(), show(t), t.skip));
     }
     if words.is_empty() {
-        let list: String = shelf.iter().map(|t| format!("  {:<22} {}\n", t.name, t.feel)).collect();
-        return Ok(format!("{} pieces of music, free in any film (CC0). Ask by feeling, use or instrument: `postyframes music calm piano`. Then: `postyframes music get <name>`\n\n{list}", shelf.len()));
+        let list: String = shelf.iter().map(|t| format!("  {:<22} {}{}\n", t.name, t.feel, if t.proven() { "" } else { " (give a credit)" })).collect();
+        return Ok(format!("{} pieces of free music, {} of them CC0 without a credit, each with its licence. Ask by feeling, use or instrument: `postyframes music calm piano`. Then: `postyframes music get <name>`\n\n{list}", shelf.len(), shelf.iter().filter(|t| t.proven()).count()));
     }
     if let [one] = words
         && let Some(t) = shelf.iter().find(|t| t.name == one)
@@ -93,7 +106,7 @@ pub fn music(words: &[String], out: Option<&str>) -> Result<String, String> {
         })
         .filter(|x| x.0 > 0)
         .collect();
-    found.sort_by_key(|x| std::cmp::Reverse(x.0));
+    found.sort_by_key(|x| std::cmp::Reverse((x.0, x.1.proven())));
     if found.is_empty() {
         let mut feels: Vec<&str> = shelf.iter().flat_map(|t| t.feel.split(", ")).collect();
         feels.sort();
@@ -157,7 +170,7 @@ fn chosen<'a>(shelf: &'a [Tune], text: &str, secs: f64, scenes: usize) -> Option
     }
     let most = want.values().copied().max().unwrap_or(1).max(1);
     let quick = secs / (scenes.max(1) as f64) < 2.6;
-    let marked: Vec<(i32, &Tune)> = shelf.iter().filter(|t| t.lasts() >= secs + 2.0).map(|t| {
+    let marked: Vec<(i32, &Tune)> = shelf.iter().filter(|t| t.proven() && t.lasts() >= secs + 2.0).map(|t| {
         let feels: Vec<&str> = t.feel.split(", ").collect();
         let mood: i32 = feels.iter().map(|f| want.get(f).copied().unwrap_or(0) * 100 / most).sum();
         let pace = if ["energetic", "driving"].iter().any(|f| feels.contains(f)) == quick { 20 } else { 0 };
@@ -218,7 +231,7 @@ mod tests {
     }
 
     fn tune(file: String, size: usize, sum: &'static str) -> Tune {
-        Tune { name: "a", title: "A Song", author: "Ada", page: "example.org/songs", file: file.leak(), size: size as u64, sum, feel: "positive", facts: vec![], skip: "3s" }
+        Tune { name: "a", title: "A Song", author: "Ada", page: "example.org/songs", file: file.leak(), size: size as u64, sum, feel: "positive", facts: vec![], skip: "3s", credit: "" }
     }
 
     #[test]
@@ -232,6 +245,26 @@ mod tests {
         assert!(pick(pages[0]).feel.contains("food") || pick(pages[0]).feel.contains("warm"));
         assert!(!["energetic", "driving", "kids", "dark"].iter().any(|f| pick(pages[1]).feel.contains(f)), "{}", names[1]);
         assert!(all.iter().all(|t| t.lasts() > 10.0) && chosen(&all, "x", 100_000.0, 5).is_none());
+    }
+
+    #[test]
+    fn an_automatic_choice_never_takes_a_piece_with_a_credit_line() {
+        let all = all();
+        assert_eq!((all.iter().filter(|t| t.proven()).count(), all.iter().filter(|t| t.credit.starts_with("asks: ")).count(), all.iter().filter(|t| t.credit.starts_with("safe: ")).count()), (12, 4, 13));
+        for words in MOODS.iter().flat_map(|m| m.0).chain(&["", "x"]) {
+            for (secs, scenes) in [(5.0, 1), (14.0, 5), (14.0, 9), (60.0, 9)] {
+                assert!(chosen(&all, words, secs, scenes).unwrap().proven(), "{words}");
+            }
+        }
+        for t in &all {
+            assert_eq!(t.proof().contains("CC0 1.0, public domain dedication"), t.proven(), "{}", t.name);
+            assert_eq!(show(t).contains("no credit needed"), t.proven(), "{}", t.name);
+            assert!(t.owed().is_none_or(|o| o.ends_with(t.credit.split_once(": ").unwrap().1) && t.proof().contains(&o) && show(t).contains(&o) && t.credit.contains(t.author)), "{}", t.name);
+        }
+        for f in fs::read_dir("templates").unwrap().filter_map(|d| fs::read_dir(d.ok()?.path()).ok()).flatten().map(|f| f.unwrap().path()) {
+            let Some(t) = f.file_name().and_then(|n| n.to_str()?.strip_suffix(".licence.txt")).and_then(|n| all.iter().find(|t| t.name == n)) else { continue };
+            assert!(fs::read_to_string(&f).unwrap().starts_with(&t.proof()), "{}", f.display());
+        }
     }
 
     #[test]

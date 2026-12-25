@@ -397,7 +397,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     out.extend(crate::judge::check(film));
     let mut hits: BTreeMap<(u8, Id, Id), Seen> = BTreeMap::new();
     let mut shown: BTreeMap<Id, (f64, f64, f64, f64, usize)> = BTreeMap::new();
-    let mut raised: BTreeMap<Id, (f64, String, bool)> = BTreeMap::new();
+    let mut raised: BTreeMap<Id, (f64, String, Option<&str>)> = BTreeMap::new();
     let mut rests: BTreeMap<Id, Vec<f64>> = BTreeMap::new();
     let mut free: BTreeMap<Id, std::collections::BTreeSet<u64>> = BTreeMap::new();
     let mut hit = |kind: u8, a: Id, b: Id, t: f64, size: f64| {
@@ -1011,8 +1011,8 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         if size.is_finite() && *size < w.min(h) * least {
             let text = format!("{} is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", name(*id), (w.min(h) * (least + 0.004)).ceil());
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
-        } else if let Some((size, said, up)) = raised.get(id).filter(|r| r.0 < w.min(h) * least * 0.65) {
-            let text = format!("the {} \"{said}\" in {} is only {size:.0} px tall on a {w:.0} px wide film. Give its <{}> at least {:.0} px", if *up { "raised" } else { "lowered" }, name(*id), if *up { "sup" } else { "sub" }, (w.min(h) * (least + 0.004) * 0.65).ceil());
+        } else if let Some((size, said, tag)) = raised.get(id).filter(|r| r.0 < w.min(h) * least * 0.65) {
+            let text = format!("the {} \"{said}\" in {} is only {size:.0} px tall on a {w:.0} px wide film. Give {} at least {:.0} px", match *tag { Some("sub") => "lowered", Some(_) => "raised", None => "small" }, name(*id), tag.map_or("these words".into(), |t| format!("its <{t}>")), (w.min(h) * (least + 0.004) * 0.65).ceil());
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
         }
     }
@@ -1104,6 +1104,11 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 let text = format!("{} {state} for {:.1} s, because it moved and the camera did not: <shot at=\"{}s\" on=\"{id}\"> aims at the place where it was before it fell. move=\"follow\" on that shot keeps it in the picture", l.name, l.long, (l.at * 100.0).round() / 100.0);
                 out.push(Problem { error: false, code: "cut-3d", text, place: scene.id.clone(), time: Some((scene.start + l.from, scene.start + l.to)) });
                 strayed.push(((i, j), l.name));
+            }
+            for (id, joint, v, a, b) in held.as_ref().as_ref().map_or(vec![], |x| x.strained(film.scenes.get(i + 1).map_or(film.dur, |n| n.start) - scene.start, film.fps as f64)) {
+                let who = id.map_or("a <thing>".to_string(), |i| format!("#{i}"));
+                let text = format!("{joint} of {who} goes to {} for {:.1} s. It is made for 0 to 1; a bounce may go a little past that. This far out its parts can go through each other or hang in the air: look at it at {:.1} s. If you did not mean that, keep it in with {joint}=\"{{clamp(…, 0, 1)}}\"", (v * 100.0).round() / 100.0, b - a, scene.start + (a + b) / 2.0);
+                out.push(Problem { error: false, code: "joint", text, place: scene.id.clone(), time: Some((scene.start + a, scene.start + b)) });
             }
         }
     }
@@ -1255,16 +1260,24 @@ fn ground(film: &Film, id: Id, facts: &[Fact]) -> Vec<(usize, u64, [i64; 4])> {
     std::iter::once((0, 0, tint(own))).chain(under.map(|f| (f.node + 1, flat(f), [(f.opacity * 8.0).round() as i64, f.scene as i64, 0, 0]))).collect()
 }
 
-fn heights(x: &crate::film::Text) -> (f64, Option<(f64, String, bool)>) {
-    let lift = |g: &crate::film::Glyphs| x.spans.get(g.span).map_or(0.0, |s| s.style.lift);
+fn heights(x: &crate::film::Text) -> (f64, Option<(f64, String, Option<&'static str>)>) {
+    let lift = |g: &crate::film::Glyphs| {
+        let mut sum = x.spans.get(g.span).map_or(0.0, |s| s.style.lift);
+        let mut i = g.span;
+        while let Some(s) = x.spans.get(i).filter(|_| i > 0) {
+            sum += s.style.sits.map_or(0.0, |v| v.rise());
+            i = s.style.holder.min(i - 1);
+        }
+        sum
+    };
     let least = |all: &mut dyn Iterator<Item = &crate::film::Glyphs>| all.map(|g| g.size as f64).fold(f64::INFINITY, f64::min);
     let line = least(&mut x.glyphs.iter().filter(|g| lift(g) == 0.0));
     if !line.is_finite() {
         return (least(&mut x.glyphs.iter()), None);
     }
-    let mut words: BTreeMap<usize, (f64, String, bool)> = BTreeMap::new();
+    let mut words: BTreeMap<usize, (f64, String, Option<&'static str>)> = BTreeMap::new();
     for g in x.glyphs.iter().filter(|g| lift(g) != 0.0) {
-        let w = words.entry(g.span).or_insert((f64::INFINITY, String::new(), lift(g) > 0.0));
+        let w = words.entry(g.span).or_insert((f64::INFINITY, String::new(), x.spans.get(g.span).filter(|s| s.style.lift != 0.0).map(|_| if lift(g) > 0.0 { "sup" } else { "sub" })));
         w.0 = w.0.min(g.size as f64);
         g.at.iter().for_each(|c| w.1 += x.words.get(c.0 as usize..c.1 as usize).unwrap_or(""));
     }

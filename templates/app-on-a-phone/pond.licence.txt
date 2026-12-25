@@ -1,5 +1,5 @@
 "Pond" by Rafael Krux
-CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0
-Licence and author as stated on web.archive.org/web/20241128211244/https://freepd.com/romantic.php, read on 23 December 2026
+FreePD listed it as CC0; we found no such word by the composer. Give this credit to be safe: Pond Rafael Krux (orchestralis.net)
+Listed with this author and CC0 as stated on web.archive.org/web/20241128211244/https://freepd.com/romantic.php, read on 23 December 2026
 File: https://archive.org/download/freepd/romantic/Pond.mp3
 sha256 68bf0d67ca7c3304bfecad346547dda5a5d95c7d2f5631d6e4e8bd3d3b87fb8c

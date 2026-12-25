@@ -22,12 +22,12 @@ use Want::*;
 type Row = (&'static str, Want);
 
 const ALWAYS: [&str; 5] = ["id", "class", "style", "at", "title"];
-const PAGE: [&str; 18] = ["until", "sound", "depth", "decorative", "join", "path", "time", "ease", "arc", "turn", "loop", "motion", "split", "stagger", "volume", "enter", "hidden", "lang"];
+const PAGE: [&str; 19] = ["until", "sound", "over-music", "depth", "decorative", "join", "path", "time", "ease", "arc", "turn", "loop", "motion", "split", "stagger", "volume", "enter", "hidden", "lang"];
 const AIR: [Row; 8] = [("sun", Live), ("sunlight", Colour), ("sky", Colour), ("ground", Colour), ("background", Colour), ("haze", Live), ("spot", Live), ("stars", Live)];
 const WORLD: [Row; 16] = [("window", Free), ("window-on", Free), ("window-size", Plain), ("window-soft", Plain), ("wet", Plain), ("focus", Free), ("drift", Number), ("clear", Free), ("light", Free), ("camera", Live), ("look", Live), ("fov", Live), ("orbit", Plain), ("shadows", Off), ("aa", Plain), ("gravity", Plain)];
 const PLACED: [Row; 8] = [("join", Free), ("avoid", Free), ("pos", Live), ("turn", Live), ("scale", Live), ("opacity", Live), ("from", Time), ("to", Time)];
-const LOOKS: [Row; 17] = [("color", Mixed), ("glass", Free), ("shine", Plain), ("metal", Plain), ("texture", Free), ("surface", Free), ("grain", Plain), ("snow", Plain), ("glow", Flag), ("light", Off), ("shadow", Off), ("flat", Flag), ("soft", Free), ("sway", Live), ("oneside", Flag), ("mirror", Flag), ("wet", Plain)];
-const BODY: [Row; 15] = [("volume", Plain), ("moves", Free), ("goal", Free), ("soft", Free), ("tips", Free), ("made", Free), ("falls", Moment), ("lands", Moment), ("push", Free), ("hang", Free), ("solid", Off), ("bounce", Plain), ("mass", Plain), ("grip", Plain), ("sound", Free)];
+const LOOKS: [Row; 18] = [("color", Mixed), ("glass", Free), ("shine", Plain), ("metal", Plain), ("texture", Free), ("surface", Free), ("grain", Plain), ("snow", Plain), ("glow", Flag), ("light", Off), ("shadow", Off), ("flat", Flag), ("soft", Free), ("sway", Live), ("oneside", Flag), ("thin", Flag), ("mirror", Flag), ("wet", Plain)];
+const BODY: [Row; 16] = [("volume", Plain), ("over-music", Flag), ("moves", Free), ("goal", Free), ("soft", Free), ("tips", Free), ("made", Free), ("falls", Moment), ("lands", Moment), ("push", Free), ("hang", Free), ("solid", Off), ("bounce", Plain), ("mass", Plain), ("grip", Plain), ("sound", Free)];
 const WAY: [Row; 5] = [("lean", Plain), ("path", Free), ("time", Time), ("ease", Free), ("loop", Flag)];
 const GROUP: [Row; 3] = [("float", Flag), ("shadow", Off), ("scenery", Flag)];
 const LIGHT: [Row; 8] = [("pos", Live), ("color", Colour), ("power", Live), ("reach", Live), ("to", Live), ("cone", Live), ("beam", Live), ("from", Time)];
@@ -40,7 +40,7 @@ const MOOD: [Row; 3] = [("at", Plain), ("over", Plain), ("light", Free)];
 const MORPH: [Row; 4] = [("on", Free), ("to", Free), ("at", Plain), ("over", Plain)];
 const COAT: [Row; 12] = [("on", Free), ("color", Colour), ("surface", Free), ("metal", Plain), ("shine", Plain), ("glow", Flag), ("at", Plain), ("over", Plain), ("way", Free), ("point", Free), ("edge", Colour), ("ragged", Plain)];
 const SKIN: [Row; 2] = [("width", Whole), ("height", Whole)];
-pub const THING: [&str; 40] = ["screen", "screen-start", "screen-skip", "screen-loop", "screen-volume", "screen-fit", "screen-glare", "name", "colors", "id", "join", "path", "lean", "at", "time", "ease", "loop", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "moves", "goal", "solid", "bounce", "mass", "grip", "made", "tips", "soft", "sound", "volume", "avoid"];
+pub const THING: [&str; 41] = ["screen", "screen-start", "screen-skip", "screen-loop", "screen-volume", "screen-fit", "screen-glare", "name", "colors", "id", "join", "path", "lean", "at", "time", "ease", "loop", "pos", "turn", "scale", "opacity", "from", "to", "float", "falls", "lands", "push", "hang", "moves", "goal", "solid", "bounce", "mass", "grip", "made", "tips", "soft", "sound", "volume", "over-music", "avoid"];
 const READY: [Row; 3] = [("name", Free), ("colors", Free), ("float", Flag)];
 const MESH: [Row; 3] = [("shape", Free), ("size", Size), ("night", Flag)];
 const MOVES: [Row; 2] = [("name", Free), ("values", Free)];
@@ -333,6 +333,13 @@ fn look(tag: &str, place: &str, attrs: &[(&str, &str)], out: &mut Vec<Said>) {
             for k in ["grain", "snow"] {
                 if own(k).is_some() && own("surface").is_none_or(|s| s == "water") && shape != "mountain" {
                     say(false, format!("{k} does nothing without a surface, like surface=\"stone\""));
+                }
+            }
+            if own("thin").is_some() && matches!(shape, "box" | "sphere" | "cylinder" | "capsule" | "cone" | "torus" | "wedge" | "pyramid") {
+                let size: Option<Vec<f32>> = own("size").unwrap_or("1").split_whitespace().map(|v| v.parse().ok()).collect();
+                let (least, most) = size.filter(|v| !v.is_empty()).map_or((0.0, 1.0), |v| (v.iter().copied().fold(f32::MAX, f32::min), v.iter().copied().fold(0.0, f32::max)));
+                if least > most * 0.2 {
+                    say(false, format!("thin lets light from behind shine through, like a leaf, paper or cloth, and this {shape} is a thick body. Leave thin out, or make it flat, like size=\"1 1 0.02\""));
                 }
             }
             if matches!(tag, "mesh" | "model" | "text") && own("light").is_some() && own("glow").is_none() {

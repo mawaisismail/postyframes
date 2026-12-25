@@ -801,6 +801,8 @@ fn twin(th: &Thing, mats: Vec<Mat>, shine: Option<f32>, surface: Option<Surface>
         show: th.show,
         sway: None,
         leafy: false,
+        thin: th.thin,
+        slab: false,
         shadow: th.shadow,
         oneside: th.oneside,
         soft: false,

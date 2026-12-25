@@ -73,6 +73,7 @@ mod metal {
         (0, 0)
     }
     pub fn share(_: usize) {}
+    pub fn prepare() {}
     pub(in super::super) fn draw(_: &World, _: &Job) -> Option<Drawn> {
         None
     }
@@ -358,6 +359,20 @@ fn linger(t: f64) {
     static ONCE: AtomicBool = AtomicBool::new(true);
     if t > 1.5 && forced("-slow") && ONCE.swap(false, Ordering::SeqCst) {
         std::thread::sleep(Duration::from_secs(33));
+    }
+}
+
+pub(super) const RARE: [u32; 3] = [16 | 32 | 64 | 256 | 512 | 2048 | 4096 | 32768, 2, 1 | 2];
+
+pub fn everyday(world: &World) -> bool {
+    let thing = |th: &super::Thing| th.soft || th.mirror || th.flame.is_some() || th.sea.is_some() || th.tint.is_some() || th.surface.as_ref().is_some_and(|s| s.snow.is_some()) || th.pool > 0 || th.night;
+    let sky = world.air.air.zenith.is_some() || world.moods.iter().any(|m| m.2.air.zenith.is_some());
+    !sky && !world.things.iter().any(thing) && world.lamps.iter().all(|l| l.cone.is_none())
+}
+
+pub fn prepare() {
+    if USED.load(Ordering::Relaxed) && tag() == "chip" && able() && !by_shared() {
+        std::thread::spawn(metal::prepare);
     }
 }
 

@@ -428,6 +428,70 @@ fn a_machine_without_the_font_draws_nothing() {
 }
 
 #[test]
+fn a_machine_asks_the_fonts_of_the_pack_before_its_own() {
+    use sha2::Digest;
+    let sum = |b: &[u8]| sha2::Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let d = temp("first");
+    let (f, pack, other, part) = (d.join("f.html"), d.join("f.pack"), d.join("other.pack"), d.join("1.part"));
+    std::fs::write(&f, "<film width=\"320\" height=\"320\" fps=\"10\"><style>film { background: #fff; color: #111; font-family: sans-serif } h1 { font-size: 40px }</style><scene id=\"a\" duration=\"1s\"><h1>Hello world</h1></scene></film>").unwrap();
+    let (code, text) = run(&["pack", s(&f), "-o", s(&pack)]);
+    assert_eq!(code, 0, "{text}");
+    let mut old = zip::ZipArchive::new(std::fs::File::open(&pack).unwrap()).unwrap();
+    let mut files: Vec<(String, Vec<u8>)> = vec![];
+    for i in 0..old.len() {
+        let mut e = old.by_index(i).unwrap();
+        let mut b = vec![];
+        e.read_to_end(&mut b).unwrap();
+        files.push((e.name().to_string(), b));
+    }
+    let list = String::from_utf8(files.iter().find(|f| f.0 == "postyframes-pack.json").unwrap().1.clone()).unwrap();
+    let noted: serde_json::Value = serde_json::from_str(&list).unwrap();
+    for font in noted["asked"].as_array().unwrap().iter().flat_map(|a| a[2].as_array().unwrap()) {
+        let (sum, name) = (font[0].as_str().unwrap(), font[1].as_str().unwrap());
+        assert!(font.as_array().unwrap().len() == 2 && sum.len() == 64 && sum.chars().all(|c| c.is_ascii_hexdigit()) && !name.contains(['/', '\\']), "{font}");
+    }
+    for home in ["HOME", "USERPROFILE"].iter().filter_map(|k| std::env::var(k).ok()).filter(|h| h.len() > 3).chain([s(&d).to_string()]) {
+        assert!(!list.contains(&home) && !list.contains(&home.replace('\\', "\\\\")), "{home} in {list}");
+    }
+    if let Some(mine) = files.iter().position(|f| f.0.starts_with("fonts/this-computer-")) {
+        let theirs = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/BricolageGrotesque.ttf")).unwrap();
+        let (was, now, size) = (sum(&files[mine].1), sum(&theirs), files[mine].1.len());
+        for named in [true, false] {
+            let mut new = zip::ZipWriter::new(std::fs::File::create(&other).unwrap());
+            for (i, (name, b)) in files.iter().enumerate() {
+                let b = if i == mine {
+                    theirs.clone()
+                } else if name == "postyframes-pack.json" {
+                    let mut v: serde_json::Value = serde_json::from_slice(b).unwrap();
+                    assert!(v["asked"].as_array().unwrap().iter().any(|a| a[0] == "sans-serif" && a[2][0][0] == was.as_str()), "{}", v["asked"]);
+                    let row = v["files"].as_array_mut().unwrap().iter_mut().find(|f| f[2] == was.as_str()).unwrap();
+                    assert_eq!(row[1], size);
+                    row[1] = theirs.len().into();
+                    v["from"] = "another-computer".into();
+                    if !named {
+                        v["asked"] = serde_json::json!([]);
+                    }
+                    v.to_string().replace(&was, &now).into_bytes()
+                } else {
+                    b.clone()
+                };
+                new.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+                new.write_all(&b).unwrap();
+            }
+            new.finish().unwrap();
+            let (code, text) = run(&["part", s(&other), "--part", "1/1", "-o", s(&part)]);
+            if named {
+                assert!(code == 0 && part.exists(), "{text}");
+                std::fs::remove_file(&part).unwrap();
+            } else {
+                assert!(code == 2 && text.contains("a font that this machine does not have") && !part.exists(), "{text}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn joining_many_films_never_clears_the_pieces_of_the_next_one() {
     let d = temp("hold");
     for (n, word) in [("a", "One"), ("b", "Two"), ("c", "Three")] {

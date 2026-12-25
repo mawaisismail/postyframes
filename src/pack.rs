@@ -62,6 +62,7 @@ pub struct About {
     pub from: String,
     pub keys: Vec<String>,
     pub faces: Vec<String>,
+    pub asked: Vec<film::Asked>,
     pub files: Vec<(String, u64, String)>,
 }
 
@@ -150,7 +151,7 @@ pub fn unspan(s: &str) -> Result<Vec<usize>, String> {
 
 impl About {
     fn json(&self) -> Value {
-        json!({"pack": 1, "postyframes": VERSION, "build": BUILD, "kind": self.kind, "encoder": self.encoder, "blur": self.blur, "draft": self.draft, "fps": self.fps, "frames": self.frames, "loose": self.loose, "from": self.from, "keys": self.keys, "faces": self.faces, "files": self.files})
+        json!({"pack": 1, "postyframes": VERSION, "build": BUILD, "kind": self.kind, "encoder": self.encoder, "blur": self.blur, "draft": self.draft, "fps": self.fps, "frames": self.frames, "loose": self.loose, "from": self.from, "keys": self.keys, "faces": self.faces, "asked": self.asked, "files": self.files})
     }
 
     pub fn read(text: &[u8]) -> Result<About, String> {
@@ -168,7 +169,7 @@ impl About {
         let files = v["files"].as_array().ok_or_else(|| bad("files"))?.iter().map(|f| Some((f[0].as_str()?.to_string(), f[1].as_u64()?, f[2].as_str()?.to_string()))).collect::<Option<Vec<_>>>().ok_or_else(|| bad("files"))?;
         let words = |k: &str| v[k].as_array().and_then(|a| a.iter().map(|x| x.as_str().map(str::to_string)).collect::<Option<Vec<_>>>()).ok_or_else(|| bad(k));
         let (keys, faces) = (words("keys")?, words("faces")?);
-        let a = About { name: "film".into(), kind: s("kind")?, encoder: s("encoder")?, blur: v["blur"] == true, draft: v["draft"] == true, fps: n("fps")?, frames: n("frames")?, loose: v["loose"] == true, from: s("from")?, keys, faces, files };
+        let a = About { name: "film".into(), kind: s("kind")?, encoder: s("encoder")?, blur: v["blur"] == true, draft: v["draft"] == true, fps: n("fps")?, frames: n("frames")?, loose: v["loose"] == true, from: s("from")?, keys, faces, asked: serde_json::from_value(v["asked"].clone()).unwrap_or_default(), files };
         let mut seen = HashSet::new();
         if let Some(f) = a.files.iter().find(|f| !safe(&f.0) || !is_sum(&f.2) || f.0 == LIST || !seen.insert(f.0.to_lowercase())) {
             return Err(bad(&format!("the file name \"{}\" is not allowed", f.0.chars().take(80).collect::<String>())));
@@ -238,6 +239,46 @@ fn fonts() -> Vec<String> {
     all.sort();
     all.dedup();
     all
+}
+
+fn asked(dir: &Path, lang: &str) -> Vec<film::Asked> {
+    use parley::fontique::{FamilyId, GenericFamily, Script, ScriptExt};
+    use skrifa::MetadataProvider;
+    let own: Vec<parley::FontData> = film::FACES.with_borrow(|f| f.iter().filter(|f| !film::PACKED.iter().any(|p| *p == f.data.data())).cloned().collect());
+    if own.is_empty() {
+        return vec![];
+    }
+    let Ok(mut cx) = film::typefaces(dir) else { return vec![] };
+    let shown = |sample: &str| own.iter().any(|f| skrifa::FontRef::from_index(f.data.data(), f.index).is_ok_and(|r| !sample.contains(char::is_alphabetic) || sample.chars().filter(|c| c.is_alphabetic()).any(|c| r.charmap().map(c).is_some())));
+    let mut held: HashMap<FamilyId, Option<(String, String)>> = Default::default();
+    let mut names = |cx: &mut parley::FontContext, ids: Vec<FamilyId>| -> Vec<(String, String)> {
+        ids.into_iter()
+            .filter_map(|id| {
+                held.entry(id)
+                    .or_insert_with(|| {
+                        let family = cx.collection.family(id)?;
+                        family.fonts().iter().find_map(|f| f.load(Some(&mut cx.source_cache)).filter(|d| own.iter().any(|o| o.data.data() == d.data()))).map(|d| (digest(d.data()), family.name().to_string()))
+                    })
+                    .clone()
+            })
+            .collect()
+    };
+    let mut out = vec![];
+    for word in GenericFamily::all() {
+        let ids = cx.collection.generic_families(*word).collect();
+        out.push((word.to_string(), String::new(), names(&mut cx, ids)));
+    }
+    let common = [*b"Zyyy", *b"Zinh", *b"Latn"].map(Script::from_bytes);
+    for script in common.into_iter().chain(Script::all_samples().iter().filter(|s| !common.contains(&s.0) && shown(s.1)).map(|s| s.0)) {
+        for lang in ["", lang].iter().take(if lang.is_empty() { 1 } else { 2 }) {
+            let mut one = (format!("#{}", script.as_str()), lang.to_string(), vec![]);
+            let ids = film::script_of(&one).map_or(vec![], |k| cx.collection.fallback_families(k).collect());
+            one.2 = names(&mut cx, ids);
+            out.push(one);
+        }
+    }
+    out.retain(|a: &film::Asked| !a.2.is_empty());
+    out
 }
 
 fn loose(film: &Film) -> bool {
@@ -340,6 +381,7 @@ pub fn make(film: &Film, file: &str, size: Option<(u32, u32)>, name: &str, kind:
         from: machine(),
         keys: keys(film, &plan),
         faces: fonts(),
+        asked: asked(dir, &film.lang),
         files: items.iter().map(|i| (i.name.clone(), i.bytes, i.sum.clone())).collect(),
     };
     let list = about.json().to_string();
@@ -435,7 +477,7 @@ pub fn draw(dir: &Path, about: &About, only: &[usize], told: impl FnOnce(&[Made]
     if let Some(i) = only.iter().find(|i| **i >= about.keys.len()) {
         return Err(format!("there is no piece {i}. This film has the pieces 0-{}", about.keys.len() - 1));
     }
-    film::ONLY.set(Some((about.faces.clone(), digest)));
+    film::ONLY.set(Some((about.faces.clone(), digest, about.asked.clone())));
     let film = load(dir);
     film::ONLY.set(None);
     let film = film?;
