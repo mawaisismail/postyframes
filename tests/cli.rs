@@ -4196,6 +4196,38 @@ fn brief_counts_a_movement_only_for_the_thing_it_names() {
 }
 
 #[test]
+fn brief_names_every_movement_it_does_not_understand() {
+    let d = temp("brief-not-checked");
+    let (f, b) = (d.join("f.html"), d.join("brief.md"));
+    std::fs::write(&f, r##"<film width="400" height="400"><style>film { background: #fff }</style><scene duration="4s" style="padding: 0px"><h1 style="position: absolute; left: 40px; top: 10px; font-size: 40px">$25</h1><div id="receipt" style="position: absolute; left: 40px; top: 100px; width: 90px; height: 90px; background: #333"></div><div id="lid" motion="fall" style="position: absolute; left: 200px; top: 100px; width: 90px; height: 90px; background: #333"></div></scene></film>"##).unwrap();
+    let told = |moves: &str| {
+        std::fs::write(&b, format!("# Film 1: T\nVertical, 4 seconds.\nWords in order: \"$25\"\n{moves}\n").replace("Vertical", "Square")).unwrap();
+        let (code, text) = run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        text
+    };
+    let clear = "The film does what the brief names.";
+    let text = told("Movement: the receipt unfolds; the lid opens.");
+    assert!(text.contains("not checked  \"the receipt unfolds\"") && text.contains("not checked  \"the lid opens\""), "{text}");
+    assert!(text.contains("1 of 1 words found, 2 movements not checked, because") && !text.contains(clear), "{text}");
+    for verb in ["unfolds", "settles", "stamps on", "is stamped on", "folds", "opens", "lights up", "turns orange", "changes colour", "tears apart", "splits", "spins", "fills", "flies away", "zooms", "yodels"] {
+        let text = told(&format!("Movement: the lid falls and the receipt {verb}."));
+        assert!(text.contains("ok     falls or drops"), "{verb}: {text}");
+        assert!(text.contains(&format!("not checked  \"the receipt {verb}\"")) && !text.contains(clear), "{verb}: {text}");
+    }
+    let text = told("Movement: the lid falls, and the receipt falls.");
+    assert!(text.contains("not checked  \"the receipt falls\"") && !text.contains(clear), "a second thing with the same verb: {text}");
+    let text = told("Movement: a quiet picture of paper.");
+    assert!(text.contains("not checked  \"a quiet picture of paper") && !text.contains(clear), "{text}");
+    for fine in ["the lid falls.", "the lid falls from the top, slowly.", "the lid falls. The receipt stands still on the table."] {
+        let text = told(&format!("Movement: {fine}"));
+        assert!(text.contains(clear) && !text.contains("not checked"), "{fine}: {text}");
+    }
+    assert!(!told("").contains(clear));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn the_guide_comes_in_chapters_and_loses_nothing() {
     let whole = |name: &str| {
         let (mut text, mut next) = (String::new(), name.to_string());
