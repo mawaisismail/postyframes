@@ -4089,12 +4089,18 @@ fn a_scene_change_is_no_reason_to_move_words() {
     };
     for (enter, seen) in [("push left", "cut right by"), ("wipe", "contrast 1.0")] {
         let text = ask("facts", enter, 60);
-        assert!(text.contains(seen) && text.contains("No number is outside the usual range"), "{enter}: {text}");
+        assert!(text.contains(seen) && text.ends_with("\nMoments in the middle of a scene change are shown, not judged. No other number is outside the usual range.\n"), "{enter}: {text}");
         let sheet = ask("sheet", enter, 60);
         assert!(sheet.contains("scene 2 (b) arrives") && !sheet.contains("at the weakest") && !sheet.contains("shows"), "{enter}: {sheet}");
         let text = ask("facts", enter, 320);
-        assert!(text.split("Outside the usual range").nth(1).is_some_and(|t| t.contains("Other words") && t.contains("cut right by")), "{enter}: {text}");
+        assert!(text.split("Outside the usual range").nth(1).is_some_and(|t| t.contains("Other words") && t.contains("cut right by") && t.ends_with("\nMoments in the middle of a scene change are shown, not judged.\n")), "{enter}: {text}");
     }
+    std::fs::write(&f, film("cut", 60).replace("cut 0.8s", "cut")).unwrap();
+    let calm = run(&["facts", f.to_str().unwrap()]).1;
+    assert!(calm.ends_with("\nNo number is outside the usual range.\n"), "{calm}");
+    std::fs::write(&f, film("cut", 320).replace("cut 0.8s", "cut")).unwrap();
+    let cut = run(&["facts", f.to_str().unwrap()]).1;
+    assert!(cut.contains("Outside the usual range") && !cut.contains("not judged"), "{cut}");
     let _ = std::fs::remove_dir_all(d);
 }
 
