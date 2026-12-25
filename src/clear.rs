@@ -59,7 +59,7 @@ pub fn dress(film: &mut Film, (i, j): (usize, usize), lent: Arc<Lend>, mark: u64
         let own = stage.own.load(std::sync::atomic::Ordering::Relaxed);
         let Some(stage) = held.as_ref() else { return vec![] };
         crate::world::OWN.set(own);
-        let made = if crate::clip::rough() { stage.sketch(i as f64 / fps, w, h) } else { stage.frame(i as f64 / fps, w, h) };
+        let made = if crate::clip::rough() { stage.sketch(crate::clip::moment(i) / fps, w, h) } else { stage.frame(crate::clip::moment(i) / fps, w, h) };
         crate::world::OWN.set(false);
         made
     });
