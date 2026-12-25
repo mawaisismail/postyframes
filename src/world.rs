@@ -7093,6 +7093,7 @@ mod tests {
 
     #[test]
     fn a_dropped_world_made_again_by_many_at_once_still_hears_the_sound_and_tells_of_a_lost_file() {
+        let _alone = crate::room::ALONE.lock().unwrap_or_else(|e| e.into_inner());
         use std::sync::{Arc, OnceLock};
         let dir = std::env::temp_dir().join(format!("pf-heard-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

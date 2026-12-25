@@ -471,6 +471,7 @@ mod tests {
 
     #[test]
     fn a_world_that_was_dropped_comes_back_the_same_and_the_one_walk_hears_every_word() {
+        let _alone = crate::room::ALONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("pf-lend-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let film = crate::film::read(FILM, &dir.join("f.html")).unwrap().0;
