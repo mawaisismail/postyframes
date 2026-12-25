@@ -7,7 +7,7 @@ State on 25 December 2026: prepared, nothing published. The switch for publishin
 - `npm/postyframes` is the package people install: a starter, `render()` for Node, the MCP server through `postyframes mcp`. No dependency besides the four program packages, no install script.
 - `@postyframes/darwin-arm64`, `darwin-x64`, `linux-x64` and `win32-x64` hold the program, `postyframes.wasm`, LICENSE, NOTICE, `THIRD-PARTY.txt` and the licences of the icons and fonts. npm installs only the one that fits.
 - `node npm/fill.mjs --archives FOLDER --out NEW_FOLDER` makes the packages from the archives of a release. It checks every sha256 before it writes anything, and takes the version from `Cargo.toml`. An archive of another version is an error. So is one from v0.9.34 or later without `THIRD-PARTY.txt`; for older ones it gives a warning, and those packages are only for trying. It runs on macOS and Linux.
-- `node npm/test.mjs NEW_FOLDER` installs them from a small registry on this computer, with its own home folder and npm cache, and tries them. It needs `ffmpeg`.
+- `node npm/test.mjs NEW_FOLDER` installs them from a small registry on this computer, with its own home folder and npm cache, and tries them. Without `ffmpeg` it fetches the small encoder with `postyframes codec get` first.
 - `.github/workflows/npm.yml` does both on Linux, macOS (Apple and Intel), Windows, Debian 12, Alpine and Linux on ARM. The last two must be refused with a clear message.
 
 ## Licences of the libraries
@@ -39,14 +39,13 @@ What others do, read from the registry: esbuild 0.28.2 and Biome 2.6.12 have one
 
 Size: the npm pages named here give no limit for a package. Ours are 25 to 28 MB packed and 55 to 65 MB unpacked. `@biomejs/cli-win32-x64` 2.6.12 has 36 MB and 105 MB, Codex 0.180.0 for Linux has 163 MB and 436 MB.
 
-Linux: the program of v0.9.33 needs glibc 2.35 or later, `libgcc_s` and `libfontconfig`. This was read from the file: it also names glibc 2.39, but only for two functions it can do without. Debian 12 has glibc [2.36](https://packages.debian.org/bookworm/libc6).
+Linux: the program of v0.9.33 needs glibc 2.35 or later, `libgcc_s` and `libfontconfig`. This was read from the file: it also names glibc 2.39, but only for two functions it can do without. Debian 12 has glibc [2.36](https://packages.debian.org/bookworm/libc6): the program works there (tried on GitHub with v0.9.33), but the system writes "weak version `GLIBC_2.39' not found" to stderr at every start. It does no harm. A build on Ubuntu 22.04 should end it; that was not tried.
 
 ## Assumptions
 
 - npm accepts the name `postyframes`. It answers 404 today, which proves only that nobody uses it.
 - The scope `postyframes` is free. The registry cannot be asked for that; the page for a new organisation says it.
 - `npm stage publish` takes a path to a `.tgz` as `npm publish` does. Its help shows `<package-spec>`; it was not tried.
-- Debian 12 runs the program. Follows from the numbers above; the workflow tests it.
 
 ## First publish, by the owner
 

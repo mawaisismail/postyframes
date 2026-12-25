@@ -46,6 +46,7 @@ jobs:
           - os: ubuntu-24.04
             node: 18
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,7 +60,7 @@ jobs:
           path: out
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1
-      - if: runner.os == 'macOS'
+      - if: matrix.os == 'macos-latest'
         run: brew install ffmpeg
       - if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress

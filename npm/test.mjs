@@ -115,6 +115,11 @@ async function works() {
   assert.equal(bad.code, direct.status, bad.text);
   passed(`exit codes pass through: 0 and ${bad.code}`);
 
+  if (spawnSync("ffmpeg", ["-version"], { env }).error) {
+    const got = await run("npx", ["postyframes", "codec", "get"], folder);
+    assert.equal(got.code, 0, got.text);
+    passed("there is no ffmpeg here: postyframes codec get brings the small encoder");
+  }
   const made = await run("npx", ["postyframes", "render", "my films/my film.html", "-o", "my films/my film.mp4"], folder);
   assert.equal(made.code, 0, made.text);
   assert.ok(fs.statSync(path.join(films, "my film.mp4")).size > 1000);
