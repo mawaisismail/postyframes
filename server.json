@@ -3,10 +3,27 @@
   "name": "io.github.xhusnain/postyframes",
   "title": "PostyFrames",
   "description": "Make videos from HTML and CSS: write, check, look at and render a film. Runs on your computer.",
-  "version": "0.9.33",
+  "version": "0.9.34",
   "websiteUrl": "https://postyframes.inposty.com",
   "repository": {
     "url": "https://github.com/xhusnain/postyframes",
     "source": "github"
-  }
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "postyframes",
+      "version": "0.9.34",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
 }

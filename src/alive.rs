@@ -12,6 +12,9 @@ use vello_cpu::kurbo::Rect;
 const STEP: f64 = 0.25;
 const SIDE: usize = 135;
 const SEEN: i32 = 18;
+const STILL: f64 = 0.004;
+const STIR: f64 = 0.0005;
+const GAPS: usize = 4;
 const DRIFT: f64 = 4.0;
 const GOAL: f64 = 0.2;
 const QUIET: f64 = 0.05;
@@ -32,12 +35,12 @@ fn tags(src: &str, name: &str) -> Vec<(usize, usize)> {
         .collect()
 }
 
-fn value<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+pub fn value<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let inner = tag.trim_start_matches('<').split_once(char::is_whitespace)?.1.trim_end_matches(['>', '/']);
     attrs(inner).get(name).copied()
 }
 
-fn put(tag: &str, name: &str, to: &str) -> String {
+pub fn put(tag: &str, name: &str, to: &str) -> String {
     let had = value(tag, name).and_then(|v| [format!(" {name}=\"{v}\""), format!(" {name}='{v}'")].into_iter().find(|h| tag.contains(h.as_str())));
     match had {
         Some(h) => tag.replacen(&h, &format!(" {name}=\"{to}\""), 1),
@@ -48,7 +51,7 @@ fn put(tag: &str, name: &str, to: &str) -> String {
     }
 }
 
-fn swap(src: &str, (a, b): (usize, usize), tag: &str) -> String {
+pub fn swap(src: &str, (a, b): (usize, usize), tag: &str) -> String {
     format!("{}{tag}{}", &src[..a], &src[b..])
 }
 
@@ -110,8 +113,60 @@ fn steps(all: &[Vec<[u8; 3]>]) -> Vec<f64> {
     all.windows(2).map(|w| apart(&w[0], &w[1])).collect()
 }
 
-pub fn change(film: &Film) -> Vec<f64> {
-    steps(&quarters(film, 0))
+pub fn looks(film: &Film) -> Vec<Look> {
+    quarters(film, 0)
+}
+
+pub type Look = Vec<[u8; 3]>;
+
+pub fn stirs(film: &Film, runs: &[(f64, f64)], seen: &[Look]) -> Vec<(f64, f64)> {
+    let cuts: Vec<f64> = film.scenes.iter().skip(1).map(|s| s.start).collect();
+    let short: Vec<usize> = (0..runs.len()).filter(|i| runs[*i].1 - runs[*i].0 < 2.0 * STEP).collect();
+    let few = short.len().min(GAPS);
+    let asked: Vec<usize> = (0..few).map(|k| short[(2 * k + 1) * short.len() / (2 * few)]).collect();
+    let crosses = |a: f64, b: f64| cuts.iter().any(|c| a < c - 1e-6 && b >= c - 1e-6);
+    let (mut times, mut pairs, mut out) = (vec![], vec![], vec![]);
+    for (i, (a, b)) in runs.iter().enumerate().filter(|r| r.1.1 > r.1.0) {
+        let brief = b - a < 2.0 * STEP;
+        if brief && !asked.contains(&i) {
+            continue;
+        }
+        if !brief && !seen.is_empty() {
+            let (first, last) = ((a / STEP - 1e-6).ceil() as usize, ((b / STEP + 1e-6) as usize).min(seen.len() - 1));
+            for k in first..last {
+                let (from, end) = (k as f64 * STEP, (k + 1) as f64 * STEP);
+                if !crosses(from, end) && apart(&seen[k], &seen[k + 1]) > STIR {
+                    out.push((if k == first { *a } else { from }, if k + 1 == last { *b } else { end }));
+                }
+            }
+            continue;
+        }
+        let n = if brief { 1 } else { ((b - a) / (2.0 * STEP) - 1e-6).ceil() as usize };
+        let at = times.len();
+        times.extend((0..=n).map(|k| a + (b - a) * k as f64 / n as f64));
+        pairs.extend((at..at + n).filter(|k| !crosses(times[*k], times[k + 1])).map(|k| (i, k)));
+    }
+    let all = drawn(film, &times);
+    let live: Vec<(usize, usize)> = pairs.into_iter().filter(|p| apart(&all[p.1], &all[p.1 + 1]) > STIR).collect();
+    out.extend(live.iter().map(|p| (times[p.1], times[p.1 + 1])));
+    out.extend(short.iter().filter(|i| !asked.contains(i)).filter(|i| asked.iter().min_by_key(|a| a.abs_diff(**i)).is_some_and(|a| live.iter().any(|p| p.0 == *a))).map(|i| runs[*i]));
+    out
+}
+
+fn rests(all: &[f64], dur: f64) -> String {
+    let still = all.iter().filter(|v| **v < STILL).count();
+    let mut runs: Vec<(usize, usize)> = vec![];
+    for i in (0..all.len()).filter(|i| all[*i] < STILL) {
+        match runs.last_mut() {
+            Some(r) if r.1 == i => r.1 = i + 1,
+            _ => runs.push((i, i + 1)),
+        }
+    }
+    let list: Vec<String> = runs.iter().filter(|r| r.1 - r.0 > 1).map(|r| format!("{:.1}–{:.1} s", r.0 as f64 * STEP, (r.1 as f64 * STEP).min(dur))).collect();
+    if list.is_empty() {
+        return String::new();
+    }
+    format!("  For {:.0}% of the film a viewer sees almost nothing change (under 0.4% of the picture): {}.\n", still as f64 * 100.0 / all.len() as f64, list.join(", "))
 }
 
 fn opening(film: &Film) -> f64 {
@@ -160,8 +215,8 @@ fn share(v: f64) -> String {
     if v < 0.01 { "under 1%".into() } else { format!("{:.0}%", v * 100.0) }
 }
 
-pub fn tell(film: &Film) -> String {
-    let all = change(film);
+pub fn tell(film: &Film, seen: &[Look]) -> String {
+    let all = steps(seen);
     if all.is_empty() {
         return String::new();
     }
@@ -173,7 +228,7 @@ pub fn tell(film: &Film) -> String {
         let camera = turned(film, from, to).map_or(String::new(), |d| format!(", the 3D camera turns {d:.1}° a second"));
         out += &format!("  {from:.1}–{to:.1} s  {}{spread}{camera}\n", share(v));
     }
-    out + &format!("  The first quarter second: {}.\n", share(all[0]))
+    out + &rests(&all, film.dur) + &format!("  The first quarter second: {}.\n", share(all[0]))
 }
 
 fn boxes(film: &Film, i: usize, j: usize, t: f64) -> (Vec<Rect>, Vec<Rect>) {

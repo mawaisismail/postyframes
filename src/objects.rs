@@ -345,7 +345,42 @@ pub fn named(brief: &str, film: &str) -> Vec<String> {
                 false => format!("\"{w}\" is not built in. There is a real one by NVIDIA: `postyframes fetch object {}`, then {} {now}", o.name, o.tag()),
             }
         })
+        .chain(nearer(brief, film))
         .collect()
+}
+
+fn special(word: &str) -> Option<(&'static str, &'static Object)> {
+    let solids = crate::things::solids();
+    let mut ours = solids.iter().filter(|s| s.also.split_whitespace().any(|a| a == word) || s.name.split('-').any(|n| n == word));
+    let own = ours.next().filter(|s| ours.next().is_none() && !s.name.split('-').any(|n| n == word))?;
+    let real = SHELF.all.iter().find(|o| o.real() && o.name.split('-').any(|n| n == word))?;
+    Some((own.name, real))
+}
+
+fn longest(own: &str) -> f32 {
+    crate::things::solids().iter().find(|s| s.name == own).map_or(1.0, |s| {
+        let note: Vec<&str> = s.note.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).collect();
+        note.windows(2).filter(|w| matches!(w[1].trim_end_matches('.'), "high" | "wide" | "long" | "deep")).filter_map(|w| w[0].parse::<f32>().ok()).fold(0.0, f32::max)
+    }).max(0.1)
+}
+
+fn nearer(brief: &str, film: &str) -> Vec<String> {
+    let mut seen: Vec<&str> = vec![];
+    terms(brief).iter().filter_map(|w| {
+        let word = one(w);
+        let (own, o) = special(&word)?;
+        let tag = film.split("<thing ").skip(1).filter_map(|t| t.split('>').next()).find(|t| t.contains(&format!("name=\"{own}\"")))?;
+        if film.contains(&format!("name=\"{}\"", o.name)) || seen.contains(&own) {
+            return None;
+        }
+        seen.push(own);
+        let long = longest(own);
+        let now = crate::things::value(tag, "id").map_or(format!("in place of the {own}"), |id| format!("in place of #{id}"));
+        Some(match o.here() {
+            true => format!("The brief says \"{word}\", the draft has the drawn {own}. A real one by NVIDIA is on this computer: {} {now}", o.sized(long)),
+            false => format!("The brief says \"{word}\", the draft has the drawn {own}. There is a real one by NVIDIA: `postyframes fetch object {}`, then {} {now}", o.name, o.sized(long)),
+        })
+    }).collect()
 }
 
 pub fn closer(word: &str) -> Option<&'static Object> {
@@ -600,5 +635,19 @@ mod tests {
         assert!(exact("forklift-blue-a01").unwrap().about().contains("The picture shows: pallet stacker"));
         assert!(!find("forklift").iter().any(|o| o.name == "forklift-blue-a01"));
         assert!(exact("trolley-a01").unwrap().about().contains("147131 triangles, heavy"));
+    }
+
+    #[test]
+    fn a_real_object_is_named_when_the_brief_says_what_the_drawn_one_is_not() {
+        let film = r#"<thing name="loaf" id="bread" pos="0 0 0"/>"#;
+        let said = super::named("Our first sourdough class", film);
+        assert!(said.len() == 1 && said[0].contains("sourdough") && said[0].contains("in place of #bread"), "{said:?}");
+        assert!(super::named("A loaf of bread", film).is_empty());
+        let words: std::collections::BTreeSet<String> = super::SHELF.all.iter().filter(|o| o.real()).flat_map(|o| o.name.split('-').map(str::to_string)).collect();
+        for w in words {
+            if let Some((own, o)) = super::special(&w) {
+                println!("special {w}: {own} -> {}", o.name);
+            }
+        }
     }
 }

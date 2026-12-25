@@ -51,6 +51,7 @@ postyframes render film.html -o film.mp4
 postyframes embed  film.html -o folder
 postyframes embed  film.html --live -o folder
 postyframes preview film.html
+postyframes review film.html
 ```
 
 There is no browser inside. `render` needs `ffmpeg`, or, for a silent `.mp4`, the small encoder that `postyframes codec get` downloads (see "Without ffmpeg"). `embed` writes the video with a small web player (play, scrub, repeat, sound, full screen, keyboard) and prints the `<iframe>` line for your site. With `--live` there is no video file at all: the folder holds the film's source and the engine as one WebAssembly file (about 3 MB over the wire, fetched on the first play), and the browser draws every frame itself, sharp at any size. A 1080 × 1080 frame takes about 5 ms in Chrome on a laptop. Sound plays from one small track beside it. Live films have no video clips yet.
@@ -224,7 +225,7 @@ docker run --rm -v "$PWD:/films" postyframes render film.html -o film.mp4
 
 Nothing else is needed: no browser, no Node. [compose.yml](recipes/compose.yml) runs it as a render machine for others (see "On several machines"). Machines that see the same folder can also use `render --part 1/4` to `--part 4/4`, then the same command without `--part` joins it. The voice and the listening need the internet once, and keep what they download in `/cache`.
 
-**Cores.** `render` draws with all but one of the machine's cores. Set `PF_CORES=4` to use fewer and keep the machine free for other work, and `PF_LANES` for how many parts of the film are drawn side by side (2 is usually the fastest). `--light` uses few cores and little memory.
+**Cores.** `render` draws with all but one of the machine's cores. Write `--threads 4` (or set `PF_CORES=4`) to use fewer and keep the machine free for other work, and `PF_LANES` for how many parts of the film are drawn side by side (2 is usually the fastest). `--light` uses few cores and little memory.
 
 **Memory and disk.** `PF_MEMORY=800` sets how many megabytes a render may use; without it, `render` plans with 70% of the free memory. Less memory means fewer frames at a time, not more work: a one-minute film needed 373 MB at 700 and 278 MB at 400, with the same processor time. `.postyframes` keeps the pieces of the film you render and up to 1,000 MB of older ones; the oldest go first. `PF_DISK=5000` keeps more.
 

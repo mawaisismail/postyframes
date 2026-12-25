@@ -51,6 +51,7 @@ mod lang;
 mod jobs;
 mod lens;
 mod light;
+mod loft;
 mod lottie;
 mod memo;
 mod midway;
@@ -60,6 +61,7 @@ mod mcp;
 mod named;
 mod note;
 mod page;
+mod shown;
 mod site;
 mod fetch;
 mod parts;
@@ -70,6 +72,7 @@ mod matter;
 mod past;
 mod plot;
 mod preview;
+mod review;
 mod render;
 mod retell;
 mod room;
@@ -223,7 +226,9 @@ See
   doubts  film.html -o doubts.png   the places in this film that numbers do not answer, each with its question, in one picture
   retell  film.html                 pictures of the large drawn things without names or words, and the question for a fresh copy of you
                                     that knows nothing. --answers a.json: what each is meant as, and what it was seen as. A hint
-  preview film.html                 watch it in the browser while you edit
+  preview film.html                 watch it in the browser while you edit. Stop, click a thing, type what should change
+  review film.html                  what the person who watched wants changed. --done 3 --reason 'now 72 px' answers note 3,
+                                    --not-done 3 --reason '...' too. --all shows the closed ones
 
 Finish
   render  film.html -o film.mp4     make the video. Only changed seconds are drawn again
@@ -253,7 +258,7 @@ Set up
   chip                              which graphics chip draws the 3D here, how much faster it is, and how close its pictures are
   version                           which version this is
 
-Options: --json for check, facts, diff, why and try. --draft and --no-blur for render. --small makes the .mp4 of render or embed 40 to 70% smaller, for a web page. --light renders with about 220 to 350 MB of memory, ffmpeg included, and more slowly. --big for a larger sheet.
+Options: --json for check, facts, diff, why and try. --draft and --no-blur for render. --small makes the .mp4 of render or embed 40 to 70% smaller, for a web page. --light renders with about 220 to 350 MB of memory, ffmpeg included, and more slowly. --big for a larger sheet. --threads 2 lets render, look, check, sheet, still and preview work with two threads, the same picture and more slowly; without it they take nearly all cores.
 A film with background: transparent becomes a see-through video with -o film.webm (web) or film.mov (editors).
 --format webm does that for several films. --part 1/4 draws a quarter of a film, to share it between machines.
 --size 1080x1080 makes the same film in another shape.
@@ -297,6 +302,8 @@ struct Args {
     draft: bool,
     small: bool,
     captions: Option<String>,
+    close: Option<(u64, bool)>,
+    reason: Option<String>,
     light: bool,
     blur: bool,
     tune: bool,
@@ -326,7 +333,7 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, captions: None, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
+    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, captions: None, close: None, reason: None, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
     let mut it: std::collections::VecDeque<String> = std::env::args().skip(2).collect();
     while let Some(raw) = it.pop_front() {
         let x = if raw.starts_with("--") {
@@ -363,7 +370,18 @@ fn args() -> Result<Args, String> {
             "--draft" => a.draft = true,
             "--small" => a.small = true,
             "--captions" => a.captions = Some(it.pop_front().filter(|v| v == "srt" || v == "vtt").ok_or("--captions needs the kind of subtitle file: render film.html -o film.mp4 --captions srt, or vtt")?),
+            "--done" | "--not-done" => {
+                let n = it.pop_front().and_then(|v| v.parse().ok()).ok_or(format!("{x} needs the number of a note, like {x} 3"))?;
+                if a.close.is_some() {
+                    return Err("one note at a time, with its own --reason".into());
+                }
+                a.close = Some((n, x == "--done"));
+            }
+            "--reason" => a.reason = Some(it.pop_front().ok_or("--reason needs words, like --reason \"now 72 px\"")?),
             "--light" => a.light = true,
+            "--threads" => {
+                it.pop_front().and_then(|v| threads(&v)).ok_or(THREADS)?;
+            }
             "--no-blur" => a.blur = false,
             "--no-music" => a.tune = false,
             "--at" => {
@@ -820,7 +838,11 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, qui
         after.notes.iter().for_each(|n| println!("{n}"));
         return Ok(Some((film, fine, list)));
     }
-    report(&list, json, &head, &[("notes", &after.notes), ("not_measured", &doubts), ("kept", &kept)]);
+    let asked = review::open(Path::new(file), &film);
+    if !json {
+        asked.iter().for_each(|n| println!("{n}"));
+    }
+    report(&list, json, &head, &[("asked_by_the_person", &asked), ("notes", &after.notes), ("not_measured", &doubts), ("kept", &kept)]);
     if !json {
         after.notes.iter().for_each(|n| println!("{n}"));
     }
@@ -829,7 +851,7 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, qui
         if promised > 0 {
             println!("Promises: {} of {promised} kept", kept.len());
         }
-        let told = tell::tell(&film);
+        let told = tell::tell(&film, &[]);
         let mut hops = false;
         let end: Vec<&str> = told.lines().skip_while(|l| !l.is_empty()).filter(|l| {
             hops = (hops || l.starts_with("Up and down again")) && !l.is_empty();
@@ -1007,6 +1029,10 @@ fn look(a: &Args) -> Result<bool, String> {
         format!("Next: fix everything above in one edit, for all films at once. Then look only at what had errors: postyframes look {}", broken.join(" "))
     };
     if strips.is_empty() {
+        let old = a.out.clone().unwrap_or("look.png".into());
+        if Path::new(&old).exists() {
+            println!("No picture was drawn: {old} is from a run before this one");
+        }
         println!("{next}");
         return Ok(false);
     }
@@ -1193,11 +1219,16 @@ fn drafted(text: &str, pick: Option<usize>, out: &Path) -> Result<Drafted, Strin
     let part = brief::section(text, pick)?;
     cause::keep(true);
     world::trying(true);
+    let mut done = vec![];
+    let film = loft::raise(film, &plot.deeds, &mut done, out);
     let film = plot::settle(film, &plot, out);
     let (film, wishes) = wish::first(&film, &asked::around(text, pick)?, &part);
-    let film = clear::mend(alive::swings(&film, out), out);
+    let film = loft::seen_at_rest(alive::swings(&film, out), out, clear::mend);
     let (film, lively) = alive::start(&film, out);
+    let (film, lost) = loft::prove(film, &plot.deeds, done, out);
+    let film = clear::firm(film, out);
     let (film, more) = plot::renew(film, out);
+    let more = lost + &more;
     world::trying(false);
     cause::keep(false);
     Ok(Drafted { film, said, lively, more, wishes })
@@ -1266,7 +1297,7 @@ fn run() -> Result<bool, String> {
                 }
                 let screens = found.iter().any(|s| s.screen.is_some());
                 for s in found {
-                    println!("{}\n  {} Front {}.", s.tag(s.name), s.note, s.front);
+                    println!("{}\n  {} {}", s.tag(s.name), s.note, s.faces());
                 }
                 if screens {
                     println!("On the screen of the {}: screen=\"app.mp4\" or screen=\"app.png\" instead of the sample app, or your own HTML in a <skin> inside the <thing>. It fills the screen from the middle (screen-fit=\"contain\" keeps all of it) and shines by itself. For a video: screen-start (when it runs), screen-skip, screen-loop, screen-volume (silent without it). screen-glare=\"0.3\" adds a reflection. The plain words loop, volume and sound mean the thing itself. HTML has 390 x 838 px on the phone and 1280 x 780 on the laptop. What moves in it moves on the screen: animations, formulas in an <svg>, a <story> with tap, type and mark. Ready to copy, an app that is tapped and scrolls:\n{}", things::with_screens(), things::APP);
@@ -1274,7 +1305,7 @@ fn run() -> Result<bool, String> {
                 more.iter().for_each(|m| print!("{m}"));
                 return Ok(true);
             }
-            println!("Ready 3D objects for inside a <world>: <thing name=\"cup\" id=\"cup\" pos=\"1 0 0\" turn=\"0 30 0\" colors=\"#c8714a\"/>. They stand on y 0 and face the camera. Joints are attributes that take formulas, like steer=\"{{20*sin(t)}}\".");
+            println!("Ready 3D objects for inside a <world>: <thing name=\"cup\" id=\"cup\" pos=\"1 0 0\" turn=\"0 30 0\" colors=\"#c8714a\"/>. They stand on y 0 and face the camera; what drives, flies or walks points its nose to the right (+x). Joints are attributes that take formulas, like steer=\"{{20*sin(t)}}\".");
             println!("{}\n`postyframes things 3d scooter` shows one with its size, colours and joints; words like coffee or travel also work. `postyframes sets` lists ready places to put them in.\n{}", all.iter().map(|s| if s.joints.is_empty() { s.name.to_string() } else { format!("{} ({})", s.name, s.joints.iter().map(|j| j.0).collect::<Vec<_>>().join(", ")) }).collect::<Vec<_>>().join(", "), objects::counts());
             return Ok(true);
         }
@@ -1454,6 +1485,12 @@ fn run() -> Result<bool, String> {
     }
     if command == "preview" {
         return preview::serve(a.files.first().ok_or("which film? Give the .html file")?, a.size);
+    }
+    if command == "review" {
+        return review::run(a.files.first().ok_or("which film? Give the .html file")?, a.size, a.close, a.reason.as_deref(), a.all, a.json);
+    }
+    if a.close.is_some() || a.reason.is_some() {
+        return Err("--done, --not-done and --reason go with review: postyframes review film.html --done 3 --reason \"now 72 px\"".into());
     }
     if command == "icons" {
         if a.files.is_empty() {
@@ -1772,6 +1809,7 @@ fn run() -> Result<bool, String> {
                 },
             };
             print!("{}", state::tell(&film, Path::new(file), a.size, &list)?);
+            review::count(Path::new(file)).iter().for_each(|n| println!("{n}"));
             Ok(true)
         }
         "retell" => {
@@ -1803,10 +1841,11 @@ fn run() -> Result<bool, String> {
             if a.out.as_ref().is_some_and(|o| !o.to_ascii_lowercase().ends_with(".png")) {
                 return Err("for a film, hear writes a picture of its sound: -o sound.png. The words themselves are printed".into());
             }
-            tell_sound(&hear::film(&film, file, true)?, a.out.as_deref())
+            tell_sound(&hear::film(&film, file, hear::Ask::All)?, a.out.as_deref())
         }
         "motion" => {
-            print!("{}{}{}", tell::tell(&film), format!("{}{}", carry::tell(&film), alive::tell(&film)), cause::tell(&film));
+            let seen = alive::looks(&film);
+            print!("{}{}{}", tell::tell(&film, &seen), format!("{}{}", carry::tell(&film), alive::tell(&film, &seen)), cause::tell(&film));
             Ok(true)
         }
         "captions" => {
@@ -1921,11 +1960,11 @@ fn run() -> Result<bool, String> {
                 let seen = see::facts(&film, if a.big { 24 } else { 12 }, &a.at)?;
                 if a.json {
                     let (floats, inside) = clear::resting(&film);
-                    println!("{}", json!({"moments": seen.times, "facts": seen.text, "nearer": clear::nearer(&film), "floats": floats, "inside": inside, "twice": clear::twice(&film), "turns": turn::told(&film), "screens": clear::screens(&film).into_iter().map(|s| s.1.text).collect::<Vec<_>>(), "causes": cause::tell(&film)}));
+                    println!("{}", json!({"moments": seen.times, "facts": seen.text, "nearer": clear::nearer(&film), "floats": floats, "inside": inside, "twice": clear::twice(&film), "turns": turn::told(&film), "lights": clear::lights(&film), "brinks": clear::brinks(&film), "screens": clear::screens(&film).into_iter().map(|s| s.1.text).collect::<Vec<_>>(), "causes": cause::tell(&film)}));
                 } else {
                     let (floats, inside) = clear::resting(&film);
                     let list = |title: &str, all: Vec<String>| if all.is_empty() { String::new() } else { format!("\n{title}:\n{}\n", all.join("\n")) };
-                    let near = list("Cards that turn over", turn::told(&film)) + &list("Nearer the camera than what the shot is about", clear::nearer(&film)) + &list("Stands still and touches nothing", floats) + &list("One inside the other", inside) + &list("Sized twice", clear::twice(&film)) + &list("On a screen", clear::screens(&film).into_iter().map(|s| s.1.text).collect());
+                    let near = list("Cards that turn over", turn::told(&film)) + &list("Nearer the camera than what the shot is about", clear::nearer(&film)) + &list("Stands still and touches nothing", floats) + &list("One inside the other", inside) + &list("Sized twice", clear::twice(&film)) + &list("A light goes on", clear::lights(&film)) + &list("The ground ends", clear::brinks(&film)) + &list("On a screen", clear::screens(&film).into_iter().map(|s| s.1.text).collect());
                     print!("{}{near}{}", seen.text, cause::tell(&film));
                 }
                 return Ok(true);
@@ -1958,7 +1997,7 @@ fn run() -> Result<bool, String> {
                         last["pressed"] = json!({"times": (times * 10.0).round() / 10.0, "how": how});
                     }
                 } else {
-                    let text = if size > 0.0 { format!("  text {size:.0}px{}{}", squeeze(f.letters.first()), see::baselines(&f.base)) } else { String::new() };
+                    let text = if size > 0.0 { format!("  text {size:.0}px{}{}{}", squeeze(f.letters.first()), see::baselines(&f.base), see::alone(&film, f.scene, f.node, size)) } else { String::new() };
                     let moving = if speed > 1.0 { format!("  moving {speed:.0}px/s") } else { String::new() };
                     let fade = if f.opacity < 0.995 { format!("  opacity {:.2}", f.opacity) } else { String::new() };
                     println!("{}{}  x {:.0}  y {:.0}  {:.0}×{:.0}{text}{fade}{moving}{}", "  ".repeat(n.parents.len()), n.title(here), r.x0, r.y0, r.width(), r.height(), cause::of(&film, f.scene, &n.label));
@@ -2107,7 +2146,17 @@ fn run() -> Result<bool, String> {
     }
 }
 
+const THREADS: &str = "--threads needs a whole number from 1 to 512, like --threads 2";
+
+fn threads(v: &str) -> Option<usize> {
+    v.parse().ok().filter(|n| (1..=512).contains(n))
+}
+
 fn main() -> ExitCode {
+    let given: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().replacen("--threads=", "--threads ", 1)).collect();
+    if let Some(n) = given.join(" ").split(' ').skip_while(|a| *a != "--threads").nth(1).and_then(threads) {
+        unsafe { std::env::set_var("PF_CORES", n.to_string()) };
+    }
     if std::env::var_os("PF_CHIP_TRIAL").is_none()
         && let Some(code) = guard::stand()
     {
@@ -2159,6 +2208,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         let made = made.unwrap_or_else(|m| panic!("{m}"));
         assert!(made.film.contains(" ends + "), "{}", made.film);
+        assert!(!made.more.contains("does not come to rest"), "{}", made.more);
         assert!(runs > 0 && runs <= 60 && seconds < 600.0, "the physics ran {runs} times over {seconds:.0} s of falling");
     }
 }

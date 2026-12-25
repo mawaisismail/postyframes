@@ -256,8 +256,12 @@ fn stage(film: &Film, props: &Stage, said: &Said, step: f64) -> String {
     }
 }
 
-pub fn tell(film: &Film) -> String {
-    told(film, (2.0 / film.fps as f64).max(1.0 / 20.0), true).0
+pub fn tell(film: &Film, seen: &[crate::alive::Look]) -> String {
+    told(film, (2.0 / film.fps as f64).max(1.0 / 20.0), true, Some(seen)).0
+}
+
+pub fn note(film: &Film) {
+    told(film, (2.0 / film.fps as f64).max(1.0 / 20.0), true, None);
 }
 
 fn solid(film: &Film) -> Vec<Event> {
@@ -327,7 +331,7 @@ fn travel(film: &Film) -> Vec<Event> {
 }
 
 pub fn events(film: &Film) -> Vec<Event> {
-    let mut out = told(film, 1.0 / film.fps as f64, false).1;
+    let mut out = told(film, 1.0 / film.fps as f64, false, None).1;
     out.extend(solid(film));
     out.sort_by(|a, b| a.from.total_cmp(&b.from));
     out
@@ -464,7 +468,7 @@ fn creeps(film: &Film, &(scene, node, _): &Key, who: &str, seen: &[Seen], runs: 
     }).collect()
 }
 
-fn told(film: &Film, step: f64, words: bool) -> (String, Vec<Event>) {
+fn told(film: &Film, step: f64, words: bool, look: Option<&[crate::alive::Look]>) -> (String, Vec<Event>) {
     let side = (film.w as f64).min(film.h as f64);
     let count = (film.dur / step).ceil() as usize;
     let mut all: BTreeMap<(usize, usize, i64), (String, Vec<Seen>)> = BTreeMap::new();
@@ -635,6 +639,19 @@ fn told(film: &Film, step: f64, words: bool) -> (String, Vec<Event>) {
     }
     let quiet = hushed(film, step, count, &mut busy);
     let events = lines.iter().map(|l| Event { from: l.from, rest: l.rest, to: l.to, who: l.who.clone(), what: l.what.clone(), weight: if l.enter || l.who.starts_with("scene ") { 0.0 } else if l.what.starts_with("changes") { 0.12 } else { 0.05 } }).collect();
+    let mut swaps: BTreeMap<String, (Vec<f64>, Vec<f64>)> = BTreeMap::new();
+    for l in &lines {
+        if l.what.starts_with("appears at once") {
+            swaps.entry(l.who.clone()).or_default().0.push(l.from);
+        } else if l.what.starts_with("is gone at once") {
+            swaps.entry(l.who.clone()).or_default().1.push(l.from);
+        }
+    }
+    let near = |all: &[f64], t: f64| all.iter().any(|x| (x - t).abs() < step * 2.5);
+    lines.retain(|l| {
+        let Some((came, went)) = swaps.get(&l.who) else { return true };
+        !(l.what.starts_with("appears at once") && near(went, l.from) || l.what.starts_with("is gone at once") && near(came, l.from))
+    });
     let enters = lines.iter().filter(|l| l.enter).count();
     let fades = lines.iter().filter(|l| l.enter && l.fade).count();
     let cuts = lines.iter().filter(|l| l.what.starts_with("appears at once")).count();
@@ -689,6 +706,25 @@ fn told(film: &Film, step: f64, words: bool) -> (String, Vec<Event>) {
     if shown == 90 && lines.len() > 90 {
         out += "… more movements follow, the list stops at 90 lines\n";
     }
+    let drifts = |(a, b): &(f64, f64)| film.scenes.iter().any(|s| {
+        let (a, b) = (a.max(s.start) + 0.05, b.min(s.start + s.dur) - 0.05);
+        let eye = |t: f64| crate::draw::lens(s, t - s.start, (film.w as f64, film.h as f64)).unwrap_or((1.0, vello_cpu::kurbo::Point::new(film.w as f64 / 2.0, film.h as f64 / 2.0)));
+        b - a > 0.5 && { let (x, y) = (eye(a), eye(b)); (x.0 - y.0).abs() > 0.002 || (x.1 - y.1).hypot() > 1.0 }
+    });
+    if let Some(seen) = look {
+        let mut rest: Vec<(f64, f64)> = vec![];
+        for k in (0..count).filter(|k| !busy[*k]) {
+            let (a, b) = (k as f64 * step, ((k + 1) as f64 * step).min(film.dur));
+            match rest.last_mut() {
+                Some(r) if (r.1 - a).abs() < step * 0.5 => r.1 = b,
+                _ => rest.push((a, b)),
+            }
+        }
+        rest.retain(|r| !drifts(r));
+        for (a, b) in crate::alive::stirs(film, &rest, seen) {
+            (0..count).filter(|k| (*k as f64 + 0.5) * step > a && (*k as f64 + 0.5) * step < b).for_each(|k| busy[k] = true);
+        }
+    }
     let mut still: Vec<(f64, f64)> = vec![];
     let mut k = 0;
     while k < count {
@@ -709,11 +745,6 @@ fn told(film: &Film, step: f64, words: bool) -> (String, Vec<Event>) {
     if still.is_empty() {
         out += "No stretch of a second or more without movement.\n";
     } else {
-        let drifts = |(a, b): &(f64, f64)| film.scenes.iter().any(|s| {
-            let (a, b) = (a.max(s.start) + 0.05, b.min(s.start + s.dur) - 0.05);
-            let eye = |t: f64| crate::draw::lens(s, t - s.start, (film.w as f64, film.h as f64)).unwrap_or((1.0, vello_cpu::kurbo::Point::new(film.w as f64 / 2.0, film.h as f64 / 2.0)));
-            b - a > 0.5 && { let (x, y) = (eye(a), eye(b)); (x.0 - y.0).abs() > 0.002 || (x.1 - y.1).hypot() > 1.0 }
-        });
         let (slow, still): (Vec<_>, Vec<_>) = still.into_iter().partition(drifts);
         let list = |all: &[(f64, f64)]| all.iter().map(|s| format!("{:.1}–{:.1} s", s.0, s.1)).collect::<Vec<_>>().join(", ");
         if !still.is_empty() {

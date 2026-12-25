@@ -237,6 +237,29 @@ fn meet(a: &[vello_cpu::kurbo::Point; 4], b: &[vello_cpu::kurbo::Point; 4]) -> (
     (size(&now).abs(), size(a).abs(), size(b).abs())
 }
 
+fn in_rows(s: &crate::film::Scene, me: usize, seen: impl Fn(usize) -> bool) -> bool {
+    let short = |k: usize| {
+        let n = &s.nodes[k];
+        let Kind::Text(x) = &n.kind else { return None };
+        let head = n.head || n.parents.iter().any(|p| s.nodes[*p].head);
+        (!head && x.words.split_whitespace().count() <= 4).then_some(n.style.weight as f64).zip(x.glyphs.iter().map(|g| g.size as f64).reduce(f64::max))
+    };
+    let Some(own) = short(me) else { return false };
+    for (deep, up) in s.nodes[me].parents.iter().rev().take(4).enumerate() {
+        if s.nodes[*up].parents.is_empty() {
+            return false;
+        }
+        let alike = |k: usize| {
+            let below = (0..deep).fold(vec![k], |all, _| all.iter().flat_map(|k| s.nodes[*k].kids.iter().copied()).collect());
+            below.into_iter().filter(|k| *k == me || seen(*k)).filter_map(short).any(|o| o.0 == own.0 && (o.1 - own.1).abs() < own.1 * 0.02)
+        };
+        if s.nodes[*up].kids.iter().filter(|k| alike(**k)).count() >= 3 {
+            return true;
+        }
+    }
+    false
+}
+
 fn gone(n: &crate::film::Node, end: f64) -> String {
     let comes = n.moves.iter().map(|m| &m.anim).filter(|a| !["leave", "pf-out"].contains(&a.name.as_str())).map(|a| a.delay).reduce(f64::min);
     let leaves = n.moves.iter().map(|m| &m.anim).filter(|a| a.name == "leave").min_by(|a, b| a.delay.total_cmp(&b.delay));
@@ -295,7 +318,7 @@ struct Seen {
     size: f64,
 }
 
-fn luminance(c: [f64; 3]) -> f64 {
+pub fn luminance(c: [f64; 3]) -> f64 {
     let f = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
     0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
 }
@@ -1006,7 +1029,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             let text = format!("{} has {} but is readable for only {:.1} s. It needs about {need:.1} s", name(*id), if crate::lang::foreign("", &x.words) { crate::lang::size(&x.words) } else { format!("{words} words") }, to - from);
             out.push(Problem { error: false, code: "too-fast", text, place: place.clone(), time: Some((*from, *to)) });
         }
-        let least = if words > 1 && x.words.chars().any(char::is_lowercase) && to - from < film.dur * 0.9 && !caption { 0.043 } else { 0.033 };
+        let least = if words > 1 && x.words.chars().any(char::is_lowercase) && to - from < film.dur * 0.9 && !caption && !in_rows(scene, id.1, |k| shown.get(&(id.0, k)).is_some_and(|s| s.0 < *to && s.1 > *from)) { 0.043 } else { 0.033 };
         if size.is_finite() && *size < w.min(h) * least {
             let text = format!("{} is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", name(*id), (w.min(h) * (least + 0.004)).ceil());
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });

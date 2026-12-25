@@ -200,6 +200,20 @@ impl Reader<'_> {
         hit
     }
 
+    fn word(&mut self, w: &str) -> bool {
+        self.space();
+        let n = w.len();
+        let hit = self.s.len() >= self.i + n && self.s[self.i..self.i + n].iter().copied().eq(w.chars()) && !self.s.get(self.i + n).is_some_and(|c| c.is_alphanumeric() || *c == '_');
+        if hit {
+            self.i += n;
+        }
+        hit
+    }
+
+    fn off(a: Expr) -> Expr {
+        Expr::Two('=', Box::new(a), Box::new(Expr::Num(0.0)))
+    }
+
     fn pick(&mut self) -> Result<Expr, String> {
         self.deep += 1;
         if self.deep > 60 {
@@ -220,24 +234,36 @@ impl Reader<'_> {
     }
 
     fn rank(&mut self, k: usize) -> Result<Expr, String> {
-        const RANKS: [&[(&str, char)]; 5] = [&[("||", '|')], &[("&&", '&')], &[("<=", 'l'), (">=", 'g'), ("==", '='), ("<", '<'), (">", '>')], &[("+", '+'), ("-", '-')], &[("*", '*'), ("/", '/'), ("%", '%')]];
+        const RANKS: [&[(&str, char)]; 5] = [&[("||", '|'), ("or", '|')], &[("&&", '&'), ("and", '&')], &[("!=", '!'), ("<=", 'l'), (">=", 'g'), ("==", '='), ("<", '<'), (">", '>')], &[("+", '+'), ("-", '-')], &[("*", '*'), ("/", '/'), ("%", '%')]];
         if k == RANKS.len() {
             return self.minus();
         }
+        if k == 2 && !self.names.contains_key("not") && self.word("not") {
+            self.deep += 1;
+            if self.deep > 60 {
+                return Err("the formula has too many signs".into());
+            }
+            let e = Self::off(self.rank(2)?);
+            self.deep -= 1;
+            return Ok(e);
+        }
         let mut a = self.rank(k + 1)?;
-        while let Some((_, o)) = RANKS[k].iter().find(|(w, _)| self.take(w)) {
-            a = Expr::Two(*o, Box::new(a), Box::new(self.rank(k + 1)?));
+        while let Some((_, o)) = RANKS[k].iter().find(|(w, _)| if w.starts_with(char::is_alphabetic) { self.word(w) } else { self.take(w) }) {
+            let b = self.rank(k + 1)?;
+            a = if *o == '!' { Self::off(Expr::Two('=', Box::new(a), Box::new(b))) } else { Expr::Two(*o, Box::new(a), Box::new(b)) };
         }
         Ok(a)
     }
 
     fn minus(&mut self) -> Result<Expr, String> {
-        if self.take("-") {
+        let flips = self.take("!");
+        if flips || self.take("-") {
             self.deep += 1;
             if self.deep > 60 {
                 return Err("the formula has too many signs".into());
             }
-            let e = Expr::Neg(Box::new(self.minus()?));
+            let e = self.minus()?;
+            let e = if flips { Self::off(e) } else { Expr::Neg(Box::new(e)) };
             self.deep -= 1;
             return Ok(e);
         }
@@ -404,7 +430,7 @@ fn fill(body: &str, names: &Names) -> Result<String, String> {
                 continue;
             }
             let w = std::mem::take(&mut word).to_ascii_lowercase();
-            if !w.is_empty() && !w.starts_with(|c: char| c.is_ascii_digit()) && w != "pi" && !CALLS.iter().any(|c| c.0 == w) {
+            if !w.is_empty() && !w.starts_with(|c: char| c.is_ascii_digit()) && !["pi", "and", "or", "not"].contains(&w.as_str()) && !CALLS.iter().any(|c| c.0 == w) {
                 known.entry(w).or_insert(Name::Slot(0));
             }
         }
@@ -519,10 +545,10 @@ mod tests {
 
     #[test]
     fn sums_follow_the_usual_order() {
-        for (s, want) in [("1 + 2 * 3", 7.0), ("-2 ^ 2", -4.0), ("(1 + 2) * i", 9.0), ("t > 1 ? 5 : 6", 5.0), ("10 - 3 - 2", 5.0), ("ramp(t, 1, 3)", 0.5), ("mix(10, 20, line(t, 0, 4))", 15.0), ("min(4, i, 9) % 2", 1.0), ("t >= 2 && i < 3", 0.0)] {
+        for (s, want) in [("1 + 2 * 3", 7.0), ("-2 ^ 2", -4.0), ("(1 + 2) * i", 9.0), ("t > 1 ? 5 : 6", 5.0), ("10 - 3 - 2", 5.0), ("ramp(t, 1, 3)", 0.5), ("mix(10, 20, line(t, 0, 4))", 15.0), ("min(4, i, 9) % 2", 1.0), ("t >= 2 && i < 3", 0.0), ("t > 0.7 and t < 2.5 ? 120 : 0", 120.0), ("t > 5 or i == 3", 1.0), ("not t > 5 and i != 4", 1.0), ("!(t > 5) && !0", 1.0), ("not (t > 1 or i > 1)", 0.0), ("(t>1)and(i>1)", 1.0)] {
             assert!((sum(s) - want).abs() < 1e-9, "{s} {}", sum(s));
         }
-        for s in ["1 +", "foo(2)", "(1", "bar", "sin(1, 2)"] {
+        for s in ["1 +", "foo(2)", "(1", "bar", "sin(1, 2)", "t andy 2", "and 2", "not"] {
             assert!(read(s, &Names::new(), false).is_err(), "{s}");
         }
         assert!(read(&"(".repeat(900), &Names::new(), false).is_err());

@@ -293,7 +293,7 @@ impl Track {
         up.sort();
         up.dedup();
         t.up = up;
-        t.key = if t.sort == Sort::Words && t.who.starts_with('#') { format!("{} words", bare(&t.who)) } else { t.who.clone() };
+        t.key = if t.sort == Sort::Words && t.who.starts_with('#') { format!("{} words", bare(&t.who)) } else { crate::tree::unlined(&t.who) };
         t
     }
 }
@@ -311,61 +311,7 @@ fn later(d: f64) -> String {
     format!("{:.1} s {}", d.abs(), if d > 0.0 { "later" } else { "earlier" })
 }
 
-fn luminance(c: [f64; 3]) -> f64 {
-    let f = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-    0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
-}
-
-pub struct Read {
-    pub mean: f64,
-    pub low: f64,
-    pub lost: f64,
-    pub weak: Rect,
-}
-
-pub fn contrast(film: &Film, canvas: &mut Canvas, t: f64, scene: usize, node: usize) -> Option<Read> {
-    let s = draw::shot(film, t);
-    let f = s.facts.iter().find(|f| (f.scene, f.node) == (scene, node))?;
-    let n = &film.scenes[scene].nodes[node];
-    if !matches!(n.kind, Kind::Text(_)) || n.style.clip_text {
-        return None;
-    }
-    let (w, h) = (film.w as usize, film.h as usize);
-    let ink = [0, 1, 2].map(|i| f.color.components[i] as f64);
-    let a = f.color.components[3] as f64 * f.opacity;
-    let px = canvas.draw(&s.ops, false);
-    let mut each: Vec<(f64, f64, Rect)> = vec![];
-    let (mut all, mut n) = ([0.0; 3], 0.0);
-    let ratio = |back: [f64; 3]| {
-        let (x, y) = (luminance([0, 1, 2].map(|i| ink[i] * a + back[i] * (1.0 - a))), luminance(back));
-        (x.max(y) + 0.05) / (x.min(y) + 0.05)
-    };
-    for r in &f.ink {
-        let cells = ((r.width() / r.height().max(1.0)).ceil() as usize).clamp(1, 16);
-        for c in 0..cells {
-            let cell = Rect::new(r.x0 + r.width() * c as f64 / cells as f64, r.y0, r.x0 + r.width() * (c + 1) as f64 / cells as f64, r.y1);
-            let (mut sum, mut k, mut gone) = ([0.0; 3], 0.0, 0.0);
-            for (i, j) in (0..6).flat_map(|i| (0..6).map(move |j| (i, j))) {
-                let (x, y) = (cell.x0 + cell.width() * (i as f64 + 0.5) / 6.0, cell.y0 + cell.height() * (j as f64 + 0.5) / 6.0);
-                if x < 0.0 || y < 0.0 || x >= w as f64 || y >= h as f64 {
-                    continue;
-                }
-                let o = (y as usize * w + x as usize) * 4;
-                (0..3).for_each(|i| sum[i] += px[o + i] as f64 / 255.0);
-                k += 1.0;
-                gone += f64::from(ratio([0, 1, 2].map(|i| px[o + i] as f64 / 255.0)) < 1.35);
-            }
-            if k > 0.0 {
-                (0..3).for_each(|i| all[i] += sum[i]);
-                n += k;
-                each.push((ratio(sum.map(|v| v / k)), gone / k, cell));
-            }
-        }
-    }
-    let (low, _, weak) = *each.iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
-    let (_, lost, spot) = *each.iter().max_by(|a, b| a.1.total_cmp(&b.1))?;
-    Some(Read { mean: ratio(all.map(|v| v / n)), low, lost, weak: if lost > 0.12 { spot } else { weak } })
-}
+pub use crate::clear::{Read, contrast};
 
 fn light(tree: &Tree, i: usize) -> tree::Facts {
     let mut out = tree::Facts::new();

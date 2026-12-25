@@ -497,7 +497,7 @@ impl Main {
         (format!("{}\n  <note for=\"#{}\">{safe}</note>{}", &film[..at], now.id, &film[at..]), opened(&said, &line))
     }
 
-    pub fn others(&self, seen: &str) -> String {
+    pub fn others(&self, seen: &str, film: &str) -> String {
         let all = split(seen);
         let mut out: Vec<String> = vec![];
         for i in 0..all.len() {
@@ -510,12 +510,28 @@ impl Main {
             let n = (1..=3.min(i + 1)).rev().find(|n| find(&all[i + 1 - n..=i].join("-")).is_some());
             let Some(n) = n.filter(|n| matches!(find(&all[i + 1 - n..=i].join("-")), Some(Means::Form(_) | Means::Like(..)))) else { continue };
             let word = all[i + 1 - n..=i].join(" ");
-            if crate::stage::one(&word) != self.word && word != self.word && sense(&all[i]).is_none() && !out.contains(&word) {
+            if crate::stage::one(&word) != self.word && word != self.word && sense(&all[i]).is_none() && !out.contains(&word) && !film.contains(&format!("id=\"{word}\"")) {
                 out.push(word);
             }
         }
-        if out.is_empty() { String::new() } else { format!("  Also in the brief and not in the draft, because the library has no such object: {}\n", out.join(", ")) }
+        let more = if out.is_empty() { String::new() } else { format!("  Also in the brief and not in the draft, because the library has no such object: {}\n", out.join(", ")) };
+        more + &rain(&all, film)
     }
+}
+
+fn rain(all: &[String], film: &str) -> String {
+    let falls = (0..all.len()).any(|i| {
+        ["rain", "rains", "raining", "rainy", "raindrops"].contains(&all[i].as_str())
+            && !all[i.saturating_sub(3)..i].iter().any(|w| ["no", "not", "without", "after", "before", "stops", "stopped", "until"].contains(&w.as_str()))
+            && !all.get(i + 1).is_some_and(|n| ["stops", "stopped", "ends", "boot", "boots", "coat", "jacket", "barrel", "forest"].contains(&n.as_str()))
+    });
+    if !falls || film.contains("id=\"rain\"") {
+        return String::new();
+    }
+    let on = film.split("<shot ").nth(1).and_then(|s| s.split("on=\"").nth(1)?.split(['"', ' ']).next()).unwrap_or("");
+    let at = film.split(&format!(" id=\"{on}\"")).nth(1).and_then(|t| t.split('>').next()?.split(" pos=\"").nth(1)?.split('"').next()).filter(|p| p.contains('{')).unwrap_or("0 0 0");
+    let wet = if film.contains(" wet=\"") { " (the ground is wet, that is all)" } else { "" };
+    format!("  Also in the brief and not in the draft: falling rain{wet}. One way, inside <world>, going along with what the camera follows: <group id=\"rain\" pos=\"{at}\"><repeat n=\"200\" as=\"i\"><mesh shape=\"cylinder\" size=\"0.014 0.55 0.014\" pos=\"{{9*random(i) - 4.5}} {{6 - (t*9 + 6*random(i + 200)) % 6}} {{6*random(i + 400) - 3.5}}\" color=\"#cfdcf2\" glow light=\"off\" shadow=\"off\" opacity=\"0.45\"/></repeat></group>\n")
 }
 
 pub fn problems(film: &crate::film::Film, src: &str) -> Vec<crate::film::Problem> {

@@ -6,30 +6,64 @@
 <style>
   :root { color-scheme: light dark; --body: light-dark(#f3f3f1, #131316); --card: light-dark(#fff, #1c1c21); --ink: light-dark(#17181c, #f2f2f3); --quiet: light-dark(#63656d, #a0a2ab); --line: light-dark(#e2e2df, #303037); --bad: light-dark(#b3261e, #ff8a80); --warn: light-dark(#8a5a00, #f0bd5a) }
   * { box-sizing: border-box; margin: 0 }
-  body { height: 100dvh; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 340px; background: var(--body); color: var(--ink); font: 14px/20px system-ui, sans-serif }
-  main { display: grid; place-items: center; padding: 24px; min-height: 0 }
-  img { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 8px; box-shadow: 0 8px 32px #0003 }
+  body { height: 100dvh; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 360px; background: var(--body); color: var(--ink); font: 14px/20px system-ui, sans-serif }
+  main { display: grid; place-items: center; padding: 24px; min-height: 0; position: relative; overflow: hidden }
+  img { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 8px; box-shadow: 0 8px 32px #0003; cursor: pointer }
+  #ring { position: absolute; border: 2px solid #fff; border-radius: 6px; box-shadow: 0 0 0 2px #17181c; pointer-events: none }
   aside { grid-row: 1 / 3; grid-column: 2; background: var(--card); border-left: 1px solid var(--line); padding: 20px; overflow: auto }
-  h1 { font-size: 14px; font-weight: 600; margin-bottom: 12px }
-  li { list-style: none; padding: 12px 0; border-top: 1px solid var(--line) }
+  h1, h2 { font-size: 14px; line-height: 20px; font-weight: 600; margin-bottom: 12px }
+  li { list-style: none; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
   ul { padding: 0 }
-  li button { all: unset; cursor: pointer; display: block }
-  li button:focus-visible, footer button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px }
+  ul:not(:empty) { margin-bottom: 24px }
+  button { font: 600 14px system-ui; cursor: pointer }
+  .jump { all: unset; cursor: pointer; display: block; width: 100% }
+  button:focus-visible, .jump:focus-visible, textarea:focus-visible { outline: 2px solid currentColor; outline-offset: 2px }
   .where { font-size: 12px; line-height: 16px; color: var(--quiet) }
   .error .where { color: var(--bad) } .warning .where { color: var(--warn) }
+  .words { white-space: pre-wrap } .closed .words { color: var(--quiet) }
+  .answer { margin-top: 4px; white-space: pre-wrap }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+  form { margin-bottom: 24px } form .main { min-width: 64px }
+  label { display: block; font-weight: 600; margin-bottom: 8px }
+  textarea { display: block; width: 100%; min-height: 76px; resize: vertical; padding: 10px 12px; border: 1px solid var(--quiet); border-radius: 8px; background: var(--body); color: inherit; font: 16px/22px system-ui, sans-serif }
+  #about { margin: 8px 0; color: var(--quiet); overflow-wrap: anywhere }
+  #said:not(:empty) { margin-top: 8px } #said.bad { color: var(--bad) }
+  .main { height: 36px; min-width: 76px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--ink); color: var(--body) }
+  .plain { height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit }
+  .small { min-height: 32px; padding: 0 12px 0 0; border: 0; background: none; color: var(--quiet); font-weight: 400; text-decoration: underline; text-underline-offset: 3px }
   footer { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 12px 24px 20px }
-  footer button { height: 36px; min-width: 76px; border: 0; border-radius: 8px; background: var(--ink); color: var(--body); font: 600 14px system-ui; cursor: pointer }
   input { width: 100%; accent-color: var(--ink) }
   output { font-variant-numeric: tabular-nums; color: var(--quiet) }
-  @media (max-width: 760px) { body { grid-template: minmax(0, 1fr) auto auto / 1fr } aside { grid-row: 3; grid-column: 1; max-height: 34dvh; border-left: 0; border-top: 1px solid var(--line) } }
+  [hidden] { display: none !important }
+  @media (max-width: 760px) {
+    body { grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr) }
+    main { padding: 12px }
+    footer { padding: 8px 16px }
+    aside { grid-row: 3; grid-column: 1; max-height: 46dvh; padding: 16px; border-left: 0; border-top: 1px solid var(--line) }
+    textarea { min-height: 54px }
+    .main, .plain, .small { min-height: 44px }
+    .jump { padding: 4px 0 }
+    input { height: 44px }
+  }
 </style>
-<main><img id="picture" alt="The film at the chosen time"></main>
-<footer><button id="play">Play</button><input id="time" type="range" min="0" max="1" step="0.01" value="0" aria-label="Time"><output id="clock">0.00 s</output></footer>
-<aside><h1 id="title">Reading the film</h1><ul id="list"></ul></aside>
+<main><img id="picture" alt="The film at the chosen time. Click a thing to say something about it"><div id="ring" hidden></div></main>
+<footer><button id="play" class="main">Play</button><input id="time" type="range" min="0" max="1" step="0.01" value="0" aria-label="Time"><output id="clock">0.00 s</output></footer>
+<aside>
+  <form id="form">
+    <label for="text">What should change?</label>
+    <textarea id="text" maxlength="1000" placeholder="Bigger, or: too slow here" aria-describedby="about"></textarea>
+    <p id="about" aria-live="polite"></p>
+    <div class="row"><button class="main">Save</button><button type="button" id="next" class="plain" title="T">Next thing</button><button type="button" id="drop" class="plain" title="Esc" hidden>The whole picture</button></div>
+    <p id="said" role="status"></p>
+  </form>
+  <h2 id="notes-title" hidden>Notes</h2><ul id="notes"></ul>
+  <h1 id="title">Reading the film</h1><ul id="list"></ul>
+</aside>
 <audio id="audio"></audio>
-<script>
-  const $ = id => document.getElementById(id)
+<script nonce="PAGE_NONCE">
+  const $ = id => document.getElementById(id), token = 'PAGE_TOKEN'
   let info = {}, playing = false, from = 0, at = 0, busy = false, want = null
+  let whole = false, first = true, picked = null, stack = [], step = 0, spot = null, asked = 0, last = '', saving = false
   const draw = async t => {
     if (busy) return void (want = t)
     busy = true
@@ -39,11 +73,12 @@
       $('picture').src = url
       await $('picture').decode().catch(() => {})
       if (old.startsWith('blob:')) URL.revokeObjectURL(old)
+      ring()
     }
     busy = false
     if (want !== null) { const t = want; want = null; draw(t) }
   }
-  const show = t => { $('time').value = t; $('clock').textContent = `${t.toFixed(2)} of ${(info.duration || 0).toFixed(2)} s`; draw(t) }
+  const show = t => { $('time').value = t; $('clock').textContent = `${t.toFixed(2)} of ${(info.duration || 0).toFixed(2)} s`; about(); draw(t) }
   const now = () => info.sound && !$('audio').paused ? $('audio').currentTime : at + (performance.now() - from) / 1000
   const tick = () => {
     if (!playing) return
@@ -54,33 +89,150 @@
   }
   const stop = t => { at = t ?? now(); playing = false; $('audio').pause(); $('play').textContent = 'Play'; show(at) }
   const play = async () => {
+    drop()
     at = +$('time').value; playing = true; $('play').textContent = 'Pause'
     if (info.sound) { $('audio').currentTime = at; await $('audio').play().catch(() => {}) }
     from = performance.now(); tick()
   }
+  const go = t => { drop(); t = Math.max(0, Math.min(t, info.duration || 0)); if (playing) stop(t); else show(t) }
+  const ring = () => {
+    const p = $('picture'), r = $('ring')
+    r.hidden = !picked?.box
+    if (r.hidden) return
+    const k = p.clientWidth / info.width, [x, y, w, h] = picked.box
+    const l = Math.max(0, x * k), t = Math.max(0, y * k), e = Math.min(p.clientWidth, (x + w) * k), b = Math.min(p.clientHeight, (y + h) * k)
+    r.style.left = `${p.offsetLeft + l - 8}px`; r.style.top = `${p.offsetTop + t - 8}px`
+    r.style.width = `${Math.max(e - l, 4) + 16}px`; r.style.height = `${Math.max(b - t, 4) + 16}px`
+  }
+  const about = () => {
+    $('about').textContent = playing || !picked && !whole && !$('text').value.trim() ? 'Click something in the film, or just type.' : `At ${(+$('time').value).toFixed(2)} s, about ${picked ? picked.name : 'the whole picture'}`
+    $('drop').hidden = !picked
+  }
+  const take = p => { picked = p; ring(); about() }
+  const drop = () => { whole = false; stack = []; spot = null; asked++; take(null) }
+  const things = async more => fetch(`/at?t=${(+$('time').value).toFixed(3)}${more}`).then(r => r.json()).catch(() => [])
+  const say = (text, bad) => { $('said').textContent = text; $('said').className = bad ? 'bad' : '' }
+  $('picture').onclick = async e => {
+    if (playing) stop()
+    if (!info.width) return
+    const r = $('picture').getBoundingClientRect(), k = info.width / r.width
+    const p = { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }
+    say('')
+    if (spot && stack.length > 1 && Math.hypot(spot.x - p.x, spot.y - p.y) < 12 * k) {
+      step = (step + 1) % stack.length
+      return take(stack[step])
+    }
+    const mine = ++asked, found = await things(`&x=${p.x.toFixed(1)}&y=${p.y.toFixed(1)}`)
+    if (mine !== asked) return
+    stack = found; step = 0; spot = p
+    take(stack[0] || null)
+    if (matchMedia('(pointer: fine)').matches) $('text').focus()
+  }
+  const walk = async back => {
+    if (playing) stop()
+    const mine = ++asked, found = await things('')
+    if (mine !== asked) return
+    const named = found.filter(x => !x.name.startsWith('something in ')), all = named.length ? named : found
+    if (!all.length) return say('Nothing to choose at this second')
+    const i = all.findIndex(x => x.key === picked?.key)
+    stack = []; spot = null
+    take(all[i < 0 ? (back ? all.length - 1 : 0) : (i + (back ? all.length - 1 : 1)) % all.length])
+  }
+  $('next').onclick = () => walk(false)
+  $('drop').onclick = () => { drop(); whole = true; about(); $('text').focus() }
+  const send = body => fetch('/note', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PostyFrames-Token': token }, body: JSON.stringify(body) }).then(async r => ({ ok: r.ok, code: r.status, ...await r.json() })).catch(() => ({ ok: false, error: 'The preview does not answer. Is it still running? Your text is kept' }))
+  const save = async () => {
+    const text = $('text').value
+    if (saving) return
+    if (!text.trim()) { say('Type what should change first', true); return $('text').focus() }
+    saving = true
+    if (playing) stop()
+    const r = await send({ text, t: +$('time').value, key: picked?.key, x: spot?.x, y: spot?.y })
+    saving = false
+    if (!r.ok) {
+      if (r.code === 409 && picked) drop()
+      return say(r.error, true)
+    }
+    if ($('text').value === text) $('text').value = ''
+    drop()
+    say(first ? 'Saved. Tell your agent to read the notes.' : `Saved as note ${r.n}`)
+    first = false
+    told()
+  }
+  $('form').onsubmit = e => { e.preventDefault(); save() }
+  $('text').oninput = () => { if (playing) stop(); say(''); about() }
+  $('text').onkeydown = e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); save() }
+  }
   $('play').onclick = () => playing ? stop() : play()
-  $('time').oninput = e => { if (playing) stop(+e.target.value); else show(+e.target.value) }
+  $('time').oninput = e => go(+e.target.value)
   document.onkeydown = e => {
-    if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('play').click() }
+    if (e.isComposing) return
+    if (e.key === 'Escape') { drop(); return void (e.target === $('text') && $('text').blur()) }
+    if (e.target === $('text') || e.ctrlKey || e.metaKey || e.altKey) return
+    const key = e.key.toLowerCase(), far = e.shiftKey ? 1 : 1 / (info.fps || 30)
+    if (key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('play').click() }
+    else if (key === 'arrowleft' || key === 'arrowright') { e.preventDefault(); go((playing ? now() : +$('time').value) + (key === 'arrowleft' ? -far : far)) }
+    else if (key === 'n') { e.preventDefault(); $('text').focus() }
+    else if (key === 't') { e.preventDefault(); walk(e.shiftKey) }
+  }
+  new ResizeObserver(ring).observe($('picture'))
+  addEventListener('resize', ring)
+  const el = (tag, kind, text) => { const x = document.createElement(tag); x.className = kind; if (text != null) x.textContent = text; return x }
+  const told = async () => {
+    const text = await fetch('/notes').then(r => r.ok ? r.text() : null).catch(() => null)
+    if (text === null || text === last) return
+    last = text
+    const { notes, error } = JSON.parse(text), open = notes.filter(n => n.state === 'open')
+    $('notes-title').hidden = !notes.length && !error
+    $('notes-title').textContent = error || `${open.length} open note${open.length === 1 ? '' : 's'}${notes.length > open.length ? `, ${notes.length - open.length} answered` : ''}`
+    $('notes').replaceChildren(...open.concat(notes.filter(n => n.state !== 'open')).map(n => {
+      const li = el('li', n.state === 'open' ? '' : 'closed'), b = el('button', 'jump'), row = el('div', 'row')
+      const state = { open: '', done: 'Done. ', 'not done': 'Not done. ' }[n.state]
+      b.append(el('div', 'where', `${state}Note ${n.n}, ${n.at.toFixed(2)} s${n.name ? `, ${n.name}` : ''}`), el('div', 'words', n.text))
+      b.onclick = () => go(n.at)
+      li.append(b)
+      if (n.gone) li.append(el('div', 'where', n.gone))
+      if (n.reason) li.append(el('div', 'answer', `${n.state === 'open' ? 'Answer before: ' : 'Answer: '}${n.reason}`))
+      const act = (name, body) => { const x = el('button', 'small', name); x.setAttribute('aria-label', `${name} note ${n.n}`); x.onclick = async () => { const r = await send(body); if (!r.ok) say(r.error, true); told() }; row.append(x) }
+      if (n.state !== 'open') act('Open again', { reopen: n.n })
+      const gone = el('button', 'small', 'Remove')
+      gone.setAttribute('aria-label', `Remove note ${n.n}`)
+      gone.onblur = () => { gone.textContent = 'Remove'; gone.setAttribute('aria-label', `Remove note ${n.n}`) }
+      gone.onclick = async () => {
+        if (gone.textContent === 'Remove') { gone.textContent = 'Remove for good?'; gone.setAttribute('aria-label', `Remove note ${n.n} for good?`); return gone.focus() }
+        const r = await send({ remove: n.n })
+        if (!r.ok) say(r.error, true)
+        told()
+      }
+      row.append(gone)
+      li.append(row)
+      return li
+    }))
   }
   const read = async () => {
     const next = await fetch('/info').then(r => r.json()).catch(() => null)
     if (!next || next.version === info.version) return
     info = next
     $('time').max = info.duration || 1
+    $('time').step = 1 / (info.fps || 100)
     if (info.sound) $('audio').src = `/sound?v=${info.version}`
     const bad = info.problems.filter(p => p.error).length, n = info.problems.length
     $('title').textContent = n ? `${bad} error${bad === 1 ? '' : 's'}, ${n - bad} warning${n - bad === 1 ? '' : 's'}` : 'No mistakes found'
     $('list').replaceChildren(...info.problems.map(p => {
-      const li = document.createElement('li'), b = document.createElement('button'), w = document.createElement('div'), t = document.createElement('div')
-      li.className = p.error ? 'error' : 'warning'
-      w.className = 'where'; w.textContent = p.place + (p.at == null ? '' : `, ${p.at.toFixed(2)} s`); t.textContent = p.text
-      b.append(w, t); li.append(b)
-      if (p.at != null) b.onclick = () => { if (playing) stop(p.at); else show(p.at) }
+      const li = el('li', p.error ? 'error' : 'warning'), b = el('button', 'jump')
+      b.append(el('div', 'where', p.place + (p.at == null ? '' : `, ${p.at.toFixed(2)} s`)), el('div', '', p.text)); li.append(b)
+      if (p.at != null) b.onclick = () => go(p.at)
       return li
     }))
     if (info.duration) show(Math.min(+$('time').value, info.duration))
+    if (picked) {
+      const mine = asked, all = await things('')
+      const same = all.find(x => x.key === picked?.key)
+      if (mine === asked && picked) take(same || { ...picked, box: null })
+    }
   }
-  read(); setInterval(read, 700)
+  const look = async () => { await read(); await told(); setTimeout(look, 700) }
+  about(); look()
 </script>
 </html>

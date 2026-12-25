@@ -86,7 +86,7 @@ fn no(code: u16, text: impl Into<String>) -> Say {
     (code, json!({"error": text.into()}))
 }
 
-fn equal(a: &str, b: &str) -> bool {
+pub fn equal(a: &str, b: &str) -> bool {
     let (a, b) = (Sha256::digest(a), Sha256::digest(b));
     a.iter().zip(b.iter()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }

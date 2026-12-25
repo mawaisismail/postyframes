@@ -438,7 +438,6 @@ impl Plan<'_> {
 
     fn all(&self, long: f64, pushed: bool) -> (Run, rules::Told) {
         let all: Vec<Body> = (0..self.s.items.len()).map(|i| self.launch(i, pushed)).collect();
-        #[cfg(test)]
         WORK.with_borrow_mut(|w| (w.0, w.1) = (w.0 + 1, w.1 + long));
         let some = !self.s.rules.is_empty() || !self.s.strands.is_empty();
         let rules = some.then(|| Rules { nets: self.s.strands.iter().zip(&self.far).filter(|n| !n.1).map(|n| n.0.net.clone()).collect(), rules: self.s.rules.iter().zip(&self.force).map(|(r, k)| { let mut r = r.clone(); r.motor.iter_mut().for_each(|m| m.force *= k); r }).collect(), apart: self.s.apart.clone() });
@@ -510,7 +509,6 @@ pub fn neat(v: f64) -> String {
 
 const BEYOND: f64 = 30.0;
 
-#[cfg(test)]
 thread_local! {
     pub static WORK: std::cell::RefCell<(usize, f64)> = const { std::cell::RefCell::new((0, 0.0)) };
 }
@@ -1250,7 +1248,7 @@ impl Stage {
         all.into_iter().filter(|i| self.items[*i].body.fixed).min_by(|a, b| low(*a).total_cmp(&low(*b)).then(a.cmp(b)))
     }
 
-    pub fn tie(&mut self, own: &[Preset]) -> Result<(), String> {
+    pub fn tie(&mut self, own: &[Preset], ground: kinds::Ground) -> Result<(), String> {
         let mut bodies: Vec<Body> = self.items.iter().map(|i| i.body.clone()).collect();
         for i in 0..self.items.len() {
             let Some(spec) = &self.items[i].ask.kind else { continue };
@@ -1267,7 +1265,7 @@ impl Stage {
             jumps.dedup_by(|a, b| a.0 == b.0);
             let find = |id: &str| self.named(id);
             let site = kinds::Site { flat: self.flat, unit: if self.flat { self.unit } else { 1.0 }, find: &find, bodies: &bodies, long: self.long };
-            let w = kinds::walk(l, i, &site, &jumps, self.gravity).map_err(|m| format!("{name} {m}"))?;
+            let w = kinds::walk(l, i, &site, &jumps, self.gravity, ground).map_err(|m| format!("{name} {m}"))?;
             bodies[i].drive = Some(w.drive.clone());
             self.items[i].body.drive = Some(w.drive.clone());
             let made = self.items[i].ask.made.unwrap_or("rubber");
@@ -1389,8 +1387,9 @@ impl Stage {
         let wide = (j + 1 - before).max(1) as f64 / RATE;
         let later = (((at + 0.1) * RATE) as usize).min(end);
         let feet: Vec<V> = self.walks.iter().filter(|o| o.1.on == w.on && o.0 != i).filter_map(|o| {
-            let (p, rest) = (o.1.drive[later.min(o.1.drive.len() - 1)].0, self.items[o.0].body.rest);
-            (p[1] - rest[1] < 1e-6).then_some(level(p))
+            let later = later.min(o.1.drive.len() - 1);
+            let p = o.1.drive[later].0;
+            (p[1] - o.1.base[later] < 1e-6).then_some(level(p))
         }).collect();
         let hips = self.named(&w.on).and_then(|h| Some((self.items[h].body.drive.as_ref()?, bounds(&self.items[h].body)))).map(|(d, (lo, hi))| {
             let p = d[later.min(d.len() - 1)];
@@ -2248,7 +2247,7 @@ pub fn flat(nodes: &mut [Node], wishes: Vec<Wish>, scene: &dyn Fn(&str) -> Optio
         drawn.push((node, k, m.inverse() * Affine::scale_non_uniform(unit, -unit)));
         stage.strands.push(Strand { net, name, ids: ask.ids.clone() });
     }
-    stage.tie(own)?;
+    stage.tie(own, &|_, _| None)?;
     let (paths, mut told) = stage.solve();
     crate::cues::flat(&mut told.knocks, w / unit);
     for ((node, k, back), spun) in drawn.into_iter().zip(&told.nets) {

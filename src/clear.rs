@@ -10,6 +10,7 @@ use vello_cpu::kurbo::Rect;
 thread_local! {
     pub static QUICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub static BARE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static PASSED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     static WAITING: std::cell::RefCell<Vec<(u64, Arc<Lend>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -168,8 +169,77 @@ pub fn listen(film: &Film, ears: &mut [Ear], until: f64, mut known: std::collect
     }
 }
 
+pub fn passed() -> Vec<String> {
+    PASSED.take()
+}
+
+pub struct Read {
+    pub mean: f64,
+    pub low: f64,
+    pub lost: f64,
+    pub weak: Rect,
+}
+
+pub fn contrast(film: &Film, canvas: &mut crate::draw::Canvas, t: f64, scene: usize, node: usize) -> Option<Read> {
+    let s = shot(film, t);
+    let f = s.facts.iter().find(|f| (f.scene, f.node) == (scene, node))?;
+    let n = &film.scenes[scene].nodes[node];
+    if !matches!(n.kind, Kind::Text(_)) || n.style.clip_text {
+        return None;
+    }
+    let (w, h) = (film.w as usize, film.h as usize);
+    let ink = [0, 1, 2].map(|i| f.color.components[i] as f64);
+    let a = f.color.components[3] as f64 * f.opacity;
+    let px = canvas.draw(&s.ops, false);
+    let mut each: Vec<(f64, f64, Rect)> = vec![];
+    let (mut all, mut n) = ([0.0; 3], 0.0);
+    let ratio = |back: [f64; 3]| {
+        let (x, y) = (crate::check::luminance([0, 1, 2].map(|i| ink[i] * a + back[i] * (1.0 - a))), crate::check::luminance(back));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    };
+    for r in &f.ink {
+        let cells = ((r.width() / r.height().max(1.0)).ceil() as usize).clamp(1, 16);
+        for c in 0..cells {
+            let cell = Rect::new(r.x0 + r.width() * c as f64 / cells as f64, r.y0, r.x0 + r.width() * (c + 1) as f64 / cells as f64, r.y1);
+            let (mut sum, mut k, mut gone) = ([0.0; 3], 0.0, 0.0);
+            for (i, j) in (0..6).flat_map(|i| (0..6).map(move |j| (i, j))) {
+                let (x, y) = (cell.x0 + cell.width() * (i as f64 + 0.5) / 6.0, cell.y0 + cell.height() * (j as f64 + 0.5) / 6.0);
+                if x < 0.0 || y < 0.0 || x >= w as f64 || y >= h as f64 {
+                    continue;
+                }
+                let o = (y as usize * w + x as usize) * 4;
+                (0..3).for_each(|i| sum[i] += px[o + i] as f64 / 255.0);
+                k += 1.0;
+                gone += f64::from(ratio([0, 1, 2].map(|i| px[o + i] as f64 / 255.0)) < 1.35);
+            }
+            if k > 0.0 {
+                (0..3).for_each(|i| all[i] += sum[i]);
+                n += k;
+                each.push((ratio(sum.map(|v| v / k)), gone / k, cell));
+            }
+        }
+    }
+    let (low, _, weak) = *each.iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let (_, lost, spot) = *each.iter().max_by(|a, b| a.1.total_cmp(&b.1))?;
+    Some(Read { mean: ratio(all.map(|v| v / n)), low, lost, weak: if lost > 0.12 { spot } else { weak } })
+}
+
+fn readable(film: &Film, (i, node): (usize, usize), at: &[(f64, f32)], left: f64) -> Option<f64> {
+    let Kind::Text(x) = &film.scenes[i].nodes[node].kind else { return None };
+    let count = x.words.split_whitespace().count() as f64;
+    let need = if crate::lang::foreign(&film.lang, &x.words) { crate::lang::time(&film.lang, &x.words) } else { 0.3 + 0.25 * count }.max(0.8);
+    if at.is_empty() || left + 0.05 < need {
+        return None;
+    }
+    at.par_iter().map(|(t, size)| {
+        let read = contrast(film, &mut crate::draw::Canvas::new(film), film.scenes[i].start + t, i, node)?;
+        (read.low >= if *size > 0.05 { 3.0 } else { 4.5 } && read.lost <= 0.12).then_some(read.low)
+    }).collect::<Option<Vec<f64>>>().map(|all| all.into_iter().fold(f64::MAX, f64::min))
+}
+
 pub fn problems(film: &Film, ears: Vec<Ear>) -> Vec<Problem> {
     let step = PACE;
+    PASSED.take();
     let mut out: Vec<Problem> = vec![];
     for Ear { at: (i, j), found } in ears {
         let s = &film.scenes[i];
@@ -181,6 +251,14 @@ pub fn problems(film: &Film, ears: Vec<Ear>) -> Vec<Problem> {
             }
             let held = spots.world.get();
             let Some(world) = held.as_ref() else { continue };
+            for part in world.unseen() {
+                for line in film.falls.iter().filter(|f| f.0 == i).flat_map(|f| &f.1.lines).filter(|l| l.contains(&format!(" on {part}"))) {
+                    let (who, at) = (line.split_whitespace().next().unwrap_or("a thing").trim_start_matches('#'), line.split(&part).next().and_then(|l| l.rsplit(" at ").next()).and_then(|l| l.split(' ').next()).unwrap_or(""));
+                    let name = part.trim_start_matches("the ").trim_end_matches(" of the place");
+                    let text = format!("#{who} hits {part} at {at} s, and nobody sees it: it is left out of the picture because it stands behind the words. Take it away for good with without=\"{name}\" on the <set>, or let #{who} land somewhere else");
+                    out.push(Problem { error: false, code: "physics", text, place: s.id.clone(), time: None });
+                }
+            }
             let info: Vec<Info> = who.iter().map(|k| {
                 let n = &s.nodes[*k];
                 Info { label: n.label.clone(), place: [n.rect.x0, n.rect.y0, n.rect.width(), n.rect.height()], fit: matches!(&n.kind, Kind::Text(x) if x.fit), free: n.parents.len() <= 1 }
@@ -188,6 +266,16 @@ pub fn problems(film: &Film, ears: Vec<Ear>) -> Vec<Problem> {
             let faults: Vec<_> = world.faults(&said, step, &Default::default()).into_iter().filter(|f| world.shows(f, &said)).collect();
             let kept = std::cell::OnceCell::new();
             for f in &faults {
+                let quick = f.secs < 0.5 && !f.veil && f.things.iter().all(|k| world.lands_later(*k, f.from));
+                if quick {
+                    let own = || said.iter().filter(|s| s.who == f.who);
+                    let at: Vec<(f64, f32)> = own().filter(|s| s.t >= f.from - 1e-6 && s.t < f.to).map(|s| (s.t, s.size)).collect();
+                    let left = (own().count() - at.len()) as f64 * step;
+                    if let Some(low) = readable(film, (i, who[f.who]), &at, left) {
+                        PASSED.with_borrow_mut(|p| p.push(format!("{} passes behind the words {} for {:.1} s at {:.1} s, on the way down. The words stay in front and readable (contrast {low:.1} at least)", f.named, info[f.who].label, f.secs, s.start + f.from)));
+                        continue;
+                    }
+                }
                 let offers = if BARE.get() { vec![] } else { world.offers(f, faults.len(), &said, step, &info, s.dur, (film.w as f64, film.h as f64), &kept) };
                 let much = if f.letters >= 1.5 { format!("{:.0} letters", f.letters) } else if f.letters >= 0.75 { "a whole letter".to_string() } else { "part of a letter".to_string() };
                 let fix = match offers.len() {
@@ -218,12 +306,13 @@ pub fn offered(p: &Problem) -> Vec<String> {
     two.split(". 2) ").map(str::to_string).collect()
 }
 
-fn trouble(src: &str, path: &Path) -> Option<Vec<(f64, f64, f64)>> {
+fn trouble(src: &str, path: &Path, limit: f64) -> Option<Vec<(f64, f64, f64)>> {
     QUICK.set(true);
     let film = crate::film::read(src, path);
     QUICK.set(false);
     let film = film.ok()?.0;
     let mut out = vec![];
+    let mut whole = 0.0;
     for (i, s) in film.scenes.iter().enumerate() {
         for (j, n) in s.nodes.iter().enumerate() {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
@@ -231,7 +320,18 @@ fn trouble(src: &str, path: &Path) -> Option<Vec<(f64, f64, f64)>> {
             let held = spots.world.get();
             let Some(world) = held.as_ref() else { continue };
             let found = world.faults(&said, 0.125, &Default::default());
-            out.extend(found.into_iter().filter(|f| world.shows(f, &said)).map(|f| (f.from, f.to, f.secs * (0.5 + f.letters as f64))));
+            let weigh = |f: &crate::world::keep::Fault| f.secs * (0.5 + f.letters as f64);
+            let mut order: Vec<usize> = (0..found.len()).collect();
+            order.sort_by(|a, b| weigh(&found[*b]).total_cmp(&weigh(&found[*a])));
+            let mut seen = vec![false; found.len()];
+            for k in order {
+                seen[k] = world.shows(&found[k], &said);
+                whole += if seen[k] { weigh(&found[k]) } else { 0.0 };
+                if whole > limit {
+                    return None;
+                }
+            }
+            out.extend(found.iter().zip(seen).filter(|f| f.1).map(|(f, _)| (f.from, f.to, weigh(f))));
         }
     }
     Some(out)
@@ -245,11 +345,12 @@ fn with(line: &str, key: &str, value: &str) -> String {
 }
 
 const TRIES: usize = 32;
+const ENOUGH: f64 = 0.15;
 
 pub fn mend(src: String, path: &Path) -> String {
     let sum = |t: &[(f64, f64, f64)]| t.iter().map(|f| f.2).sum::<f64>();
     let get = |line: &str, key: &str| crate::things::value(line, key).map(str::to_string);
-    let (mut best, Some(mut left)) = (src.clone(), if src.contains("<shot") { trouble(&src, path) } else { None }) else { return src };
+    let (mut best, Some(mut left)) = (src.clone(), if src.contains("<shot") { trouble(&src, path, f64::MAX) } else { None }) else { return src };
     let mut spent = 0;
     for _ in 0..3 {
         let Some(worst) = left.iter().max_by(|a, b| a.2.total_cmp(&b.2)).copied() else { break };
@@ -291,7 +392,7 @@ pub fn mend(src: String, path: &Path) -> String {
             let mut now = lines.clone();
             now[i] = l.clone();
             let t = now.join("\n") + "\n";
-            let Some(f) = trouble(&t, path) else { continue };
+            let Some(f) = trouble(&t, path, sum(&left) * 1.0001) else { continue };
             if sum(&f) < sum(&left) {
                 match good.iter_mut().find(|g| g.0 == i) {
                     Some(g) if g.2 <= sum(&f) => {}
@@ -299,7 +400,7 @@ pub fn mend(src: String, path: &Path) -> String {
                     None => good.push((i, l, sum(&f))),
                 }
             }
-            let done = f.is_empty();
+            let done = f.is_empty() || sum(&f) < sum(&left) * ENOUGH;
             if found.as_ref().is_none_or(|x| sum(&f) < sum(&x.1)) {
                 found = Some((t, f));
             }
@@ -312,7 +413,7 @@ pub fn mend(src: String, path: &Path) -> String {
             let mut now = lines.clone();
             good.into_iter().for_each(|(i, l, _)| now[i] = l);
             let t = now.join("\n") + "\n";
-            if let Some(f) = trouble(&t, path).filter(|f| found.as_ref().is_some_and(|x| sum(f) < sum(&x.1))) {
+            if let Some(f) = trouble(&t, path, sum(&left) * 1.0001).filter(|f| found.as_ref().is_some_and(|x| sum(f) < sum(&x.1))) {
                 found = Some((t, f));
             }
         }
@@ -434,6 +535,110 @@ pub fn twice(film: &Film) -> Vec<String> {
         for l in spots.world.get().as_ref().as_ref().map_or(vec![], |w| w.twice()) {
             if !out.contains(&l) && out.len() < MOST {
                 out.push(l);
+            }
+        }
+    }
+    out
+}
+
+pub fn lamps(film: &Film) -> Vec<(usize, crate::world::lamps::Lit)> {
+    let mut out = vec![];
+    for (i, s) in film.scenes.iter().enumerate() {
+        for n in &s.nodes {
+            let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
+            out.extend(spots.world.get().as_ref().as_ref().map_or(vec![], |w| w.lit(s.dur, n.rect.width(), n.rect.height())).into_iter().map(|x| (i, x)));
+        }
+    }
+    out
+}
+
+pub fn lights(film: &Film) -> Vec<String> {
+    lamps(film).into_iter().map(|(i, l)| l.tell(film.scenes[i].start)).collect()
+}
+
+const FRONTS: [(&str, &str, &str); 3] = [
+    ("street", "0", "color=\"#a9a49b\" surface=\"brick\" grain=\"2.6\""),
+    ("terrace", "4", "color=\"{0}\" surface=\"planks\" shine=\"0.4\""),
+    ("living-room", "8", "color=\"{2}\" surface=\"planks\" shine=\"0.45\""),
+];
+
+fn past(src: &str, path: &Path) -> f32 {
+    QUICK.set(true);
+    let film = crate::film::read(src, path);
+    QUICK.set(false);
+    film.map_or(0.0, |f| ends(&f.0).iter().map(|e| e.2).sum())
+}
+
+pub fn firm(src: String, path: &Path) -> String {
+    if !src.contains("<set ") || !src.contains("<shot") {
+        return src;
+    }
+    let mut left = past(&src, path);
+    if left == 0.0 {
+        return src;
+    }
+    let mut best = src;
+    let line = best.lines().find(|l| l.trim_start().starts_with("<set ")).unwrap_or("").to_string();
+    let name = crate::things::value(&line, "name").unwrap_or("");
+    if let Some(front) = FRONTS.iter().find(|f| f.0 == name) {
+        let own: Vec<String> = crate::things::value(&line, "colors").map(|c| c.split_whitespace().map(str::to_string).collect()).or(crate::sets::all().into_iter().find(|p| p.name == name).map(|p| p.colors.iter().map(|c| c.to_string()).collect())).unwrap_or_default();
+        let look = own.iter().enumerate().fold(front.2.to_string(), |s, (i, c)| s.replace(&format!("{{{i}}}"), c));
+        let now = best.replacen(&line, &format!("{line}\n    <mesh shape=\"plane\" size=\"160 1 70\" pos=\"0 -0.02 {}\" {look} shadow=\"off\"/>", front.1.parse::<f64>().unwrap_or(0.0) + 34.0), 1);
+        let rest = past(&now, path);
+        if rest < left {
+            (best, left) = (now, rest);
+        }
+    }
+    if left == 0.0 {
+        return best;
+    }
+    let hero = best.lines().find(|l| l.trim_start().starts_with("<shot")).and_then(|l| crate::things::value(l, "on")).and_then(|v| v.split_whitespace().next()).map(str::to_string);
+    if let Some(hero) = hero {
+        let lines: Vec<String> = best.lines().map(str::to_string).collect();
+        for i in (0..lines.len()).filter(|i| lines[*i].trim_start().starts_with("<shot")) {
+            let mut now: Vec<String> = best.lines().map(str::to_string).collect();
+            now[i] = with(&now[i], "on", &hero);
+            let now = now.join("\n") + "\n";
+            let rest = if now == best { left } else { past(&now, path) };
+            if rest < left {
+                (best, left) = (now, rest);
+            }
+        }
+    }
+    best
+}
+
+fn ends(film: &Film) -> Vec<(f64, f64, f32)> {
+    let mut out = vec![];
+    for s in &film.scenes {
+        for n in &s.nodes {
+            let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
+            out.extend(spots.world.get().as_ref().as_ref().map_or(vec![], |w| w.brinks(s.dur, n.rect.width(), n.rect.height())).into_iter().map(|(a, b, part)| (s.start + a, s.start + b, part)));
+        }
+    }
+    out
+}
+
+pub fn brinks(film: &Film) -> Vec<String> {
+    ends(film).into_iter().map(|(a, b, part)| format!("{a:.1} to {b:.1} s: {:.0}% of the picture looks past the end of the ground into nothing. Bring the camera nearer (a <shot> on fewer things), or make the ground larger", (part * 100.0).max(1.0))).collect()
+}
+
+const STANDS: [&str; 52] = ["cup", "desk-lamp", "plant", "pot", "succulent", "cardboard-box", "chair", "armchair", "table", "stool", "bed", "vase", "candle", "clock", "gift", "suitcase", "kettle", "scooter", "car", "van", "truck", "bus", "bicycle", "tree", "pine", "palm", "bush", "house", "shop", "tower", "street-lamp", "traffic-light", "bench", "parasol", "deck-chair", "tent", "trophy", "bowl", "jar", "telescope", "campfire", "wineglass", "birthday-cake", "washing-machine", "espresso-machine", "sofa", "piggy-bank", "watering-can", "lighthouse", "brick-oven", "loaf", "food-truck"];
+const HANGS: f64 = 0.8;
+const GAP: f32 = 0.05;
+const LARGE: f32 = 0.15;
+
+pub fn hanging(film: &Film) -> Vec<Problem> {
+    let mut out = vec![];
+    for s in &film.scenes {
+        for n in &s.nodes {
+            let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
+            let held = spots.world.get();
+            let Some(world) = held.as_ref().as_ref().filter(|w| w.holds(&STANDS)) else { continue };
+            for l in world.resting(s.dur).0.into_iter().filter(|l| l.to - l.from.max(l.free) > HANGS && l.seen >= LARGE && STANDS.contains(&l.kind.as_str())) {
+                let Some((gap, on)) = l.gap.filter(|g| g.0 >= GAP) else { continue };
+                let text = format!("{} hangs in the air for {:.1} s: it stands still {gap:.2} above {on} and touches nothing. Set it down with {gap:.2} less in pos y. If it is meant to float, let it move a little: pos y {{{gap:.2} + 0.04*sin(t*2)}}", l.who, l.to - l.from);
+                out.push(Problem { error: false, code: "hangs-3d", text, place: s.id.clone(), time: Some((s.start + l.from, s.start + l.to)) });
             }
         }
     }
