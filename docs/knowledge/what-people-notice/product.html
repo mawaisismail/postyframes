@@ -1,0 +1,59 @@
+<film width="1080" height="1920" fps="30" sound="auto" feel="playful">
+  <style>
+    film { background: #f7f1e1; color: #1f4d36; --accent: #ff6b4a }
+    .end { position: absolute; left: 0px; width: 1080px; text-align: center; line-height: 1 }
+    .word { position: absolute; left: 80px; top: 120px; width: 920px; height: 520px; font-weight: 800; line-height: 1; letter-spacing: -0.03em }
+    #stage { position: absolute; left: 0px; top: 520px; width: 1080px; height: 1400px }
+  </style>
+  <scene id="main" duration="9.2s" style="padding: 0px">
+    <svg id="stage" viewBox="0 0 1080 1400">
+      <let d="ramp(t, 0.6, 2.2) - ramp(t, 6.9, 8.4)" g="ramp(t, 4.7, 5.0) - ramp(t, 7.4, 7.7)" w="ramp(t, 6.7, 7.0) - ramp(t, 8.0, 8.3)"/>
+      <rect id="table" x="0" y="1230" width="1080" height="170" fill="#1f4d36" decorative="yes"/>
+      <g id="leaves">
+        <repeat n="9" as="i">
+          <let a="(i - 4) * 0.33" s="(i - 4) / 4"/>
+          <curve u="0 1" x="540 + 430*sin(a)*u + 60*s*d*u" y="830 - 560*cos(a*0.8)*u + 260*u*u*abs(s) + d*u*u*(420 + 40*sin(i*2))" thick="{8 + 74*sin(3.14*u)}" fill="#1f4d36"/><curve u="0 1" x="540 + 430*sin(a)*u + 60*s*d*u" y="830 - 560*cos(a*0.8)*u + 260*u*u*abs(s) + d*u*u*(420 + 40*sin(i*2))" fill="none" stroke="#5fae7c" stroke-width="7"/>
+        </repeat>
+      </g>
+      <g id="sensor" at="2.7s" motion="fall 0.8s">
+        <rect x="690" y="640" width="34" height="240" rx="10" fill="#d8cdb2"/>
+        <circle cx="707" cy="600" r="{110 + 14*sin(t*7)}" fill="#ff6b4a" opacity="{0.28*g}"/>
+        <circle cx="707" cy="600" r="74" fill="#fffaf0" stroke="#1f4d36" stroke-width="10"/>
+        <circle id="light" cx="707" cy="600" r="40" fill="#1f4d36"/>
+        <circle cx="707" cy="600" r="40" fill="#ff6b4a" opacity="{g}"/>
+      </g>
+      <g id="pot">
+        <rect x="300" y="820" width="480" height="96" rx="20" fill="#ff6b4a"/>
+        <path d="M334 916H746L700 1230H380Z" fill="#ff6b4a"/>
+        <path d="M334 916H746L740 956H340Z" fill="#d94e30"/>
+        <circle cx="480" cy="1050" r="14" fill="#1f4d36"/><circle cx="600" cy="1050" r="14" fill="#1f4d36"/>
+        <curve id="mouth" u="0 1" x="490 + 100*u" y="1096 + 60*(1 - 2*d)*u*(1 - u)*2 + 14*d" fill="none" stroke="#1f4d36" stroke-width="12" stroke-linecap="round"/>
+      </g>
+      <g id="water" opacity="{w}"><repeat n="7" as="i"><circle cx="{330 + 22*i}" cy="{420 + (t*620 + i*97) % 400}" r="13" fill="#5aa9c9"/></repeat></g>
+      <g id="can" at="6.4s" style="animation: from-left 0.5s both" transform="translate(150 330) rotate({34*w})">
+        <rect x="-110" y="-90" width="200" height="190" rx="24" fill="#1f4d36"/>
+        <path d="M80 60L210 -60L232 -34L88 98Z" fill="#1f4d36"/>
+      </g>
+    </svg>
+    <h1 id="words1" class="word" fit="2" until="2.6s">Your fern can't text you.</h1>
+    <h1 id="words2" class="word" fit="2" at="2.6s" until="4.6s" style="color: #d1431f; animation: pop 0.4s both">Sprig<br/>can.</h1>
+    <h1 id="words3" class="word" fit="2" at="4.6s" until="6.6s">Thirsty? It glows.</h1>
+    <h1 id="words4" class="word" fit="2" at="6.6s">Water it. It stops.</h1>
+  </scene>
+  <scene id="close" duration="3.3s" camera="1.03" enter="open 65% 58% 0.5s" style="background: #1f4d36; color: #f7f1e1; --accent: #ff6b4a">
+          <svg viewBox="90 240 900 1000" style="position: absolute; left: 40px; top: 110px; width: 1000px">
+        <repeat n="9" as="i">
+          <let a="(i - 4) * 0.33" s="(i - 4) / 4"/>
+          <curve u="0 1" x="540 + 430*sin(a)*u" y="830 - 560*cos(a*0.8)*u + 260*u*u*abs(s) + 12*sin(t*2 + i)*u" thick="{8 + 74*sin(3.14*u)}" fill="#5fae7c"/>
+        </repeat>
+        <rect x="690" y="640" width="34" height="240" rx="10" fill="#d8cdb2"/>
+        <circle cx="707" cy="600" r="74" fill="#fffaf0"/><circle cx="707" cy="600" r="40" fill="#1f4d36"/>
+        <rect x="300" y="820" width="480" height="96" rx="20" fill="#ff6b4a"/>
+        <path d="M334 916H746L700 1230H380Z" fill="#ff6b4a"/><path d="M334 916H746L740 956H340Z" fill="#d94e30"/>
+        <circle cx="480" cy="1050" r="14" fill="#1f4d36"/><circle cx="600" cy="1050" r="14" fill="#1f4d36"/>
+        <path d="M490 1096Q540 1150 590 1096" fill="none" stroke="#1f4d36" stroke-width="12" stroke-linecap="round"/>
+      </svg>
+    <h1 class="end" style="top: 1230px; font-size: 330px; font-weight: 800; letter-spacing: -0.04em">Sprig</h1>
+    <p class="end" at="0.5s" style="top: 1660px; font-size: 92px; font-weight: 700; color: #ffb3a0">$19. One for each pot.</p>
+  </scene>
+</film>
