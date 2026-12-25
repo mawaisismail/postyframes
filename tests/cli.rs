@@ -2101,6 +2101,70 @@ fn a_shot_and_a_mood_start_on_spoken_words() {
 }
 
 #[test]
+fn a_formula_and_the_life_of_a_thing_follow_spoken_words() {
+    let d = temp("spoken-moment");
+    let f = d.join("f.html");
+    for x in ["voice.wav", "voice.json"] {
+        std::fs::copy(format!("tests/films/sound/{x}"), d.join(x)).unwrap();
+    }
+    let film = |start: &str, inside: &str| {
+        let voice = if start.is_empty() { String::new() } else { format!(r#"<voice src="voice.wav" words="voice.json" start="{start}"/>"#) };
+        std::fs::write(&f, format!(r#"<film width="160" height="160" fps="10"><scene duration="4s" style="padding: 0px">{voice}{inside}</scene></film>"#)).unwrap();
+    };
+    let world = |inside: &str| format!(r#"<world light="day" camera="0 1 5" look="0 1 0" style="position: absolute; inset: 0px">{inside}</world>"#);
+    let see = |at: &[&str]| at.iter().map(|at| {
+        let o = d.join("o.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "-o", o.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&o).unwrap().to_rgb8()
+    }).collect::<Vec<_>>();
+    let refused = |want: &str| {
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert!(code != 0 && text.contains(want), "{want}\n{text}");
+    };
+    let ball = |jump: &str| world(&format!(r##"<let jump="{jump}" up="ramp(t, jump, jump + 0.4)"/><mesh shape="sphere" pos="0 {{0.5 + up}} 0" color="#ff5a4a"/>"##));
+    let times = ["1.4", "1.7", "2.5"];
+    film("0.5s", &ball("1.5"));
+    let seconds = see(&times);
+    film("0.5s", &ball("said skip the"));
+    let words = see(&times);
+    assert!(words == seconds && words[0] != words[1] && words[1] != words[2]);
+    film("1.5s", &ball("said skip the"));
+    let later = see(&["2.4", "2.7", "3.5"]);
+    assert!(later == words, "the jump follows the voice");
+
+    let flat = |jump: &str| format!(r##"<svg viewBox="0 0 160 160" style="position: absolute; inset: 0px"><let up="ramp(t, jump, jump + 0.4)" jump="{jump}"/><circle cx="80" cy="{{120 - 80*up}}" r="20" fill="#ff5a4a"/></svg>"##);
+    film("0.5s", &flat("1.5"));
+    let seconds = see(&times);
+    film("0.5s", &flat("said skip the"));
+    let words = see(&times);
+    assert!(words == seconds && words[0] != words[1] && words[1] != words[2]);
+
+    let things = |from: &str, to: &str| world(&format!(r##"<mesh shape="box" pos="0 1 0" color="#2040ff" from="{from}" to="{to}"/>"##));
+    let times = ["1.3", "1.5", "1.9", "2.1"];
+    film("0.5s", &things("1.4s", "2s"));
+    let seconds = see(&times);
+    film("0.5s", &things("Skip the", "line"));
+    let words = see(&times);
+    let blue = |i: &image::RgbImage| { let p = i.get_pixel(80, 80).0; p[2] as i32 > p[0] as i32 + 60 };
+    assert!(words == seconds);
+    assert_eq!(words.iter().map(blue).collect::<Vec<_>>(), [false, true, true, false]);
+
+    for (inside, never, silent) in [
+        (ball("said never this"), r#"jump="said never this": the voice in this scene never says that"#, r#"jump="said never this" needs a <voice> in this scene"#),
+        (flat("said never this"), r#"jump="said never this": the voice in this scene never says that"#, r#"jump="said never this" needs a <voice> in this scene"#),
+        (things("never this", "3s"), r#"from="never this": the voice in this scene never says that"#, r#"from="never this" needs a <voice> in this scene"#),
+        (things("1s", "never this"), r#"to="never this": the voice in this scene never says that"#, r#"to="never this" needs a <voice> in this scene"#),
+    ] {
+        film("0.5s", &inside);
+        refused(never);
+        film("", &inside);
+        refused(silent);
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn the_new_parts_fit_every_shape() {
     let d = temp("parts2");
     let f = d.join("f.html");
@@ -3479,7 +3543,7 @@ fn nothing_in_3d_is_ignored_without_a_word() {
         (r#"<mesh glow="{t}"/>"#, "glow takes no formula"),
         (r#"<mesh glow="false"/>"#, "still switches glow on"),
         (r#"<mesh from="{t}"/>"#, "from takes a plain time"),
-        (r#"<mesh from="soon"/>"#, "not a time in seconds"),
+        (r#"<mesh from="soon"/>"#, "from=\"soon\" needs a <voice> in this scene, or a time like"),
         (r#"<mesh shadow="none"/>"#, "takes only shadow=\"off\""),
         (r#"<mesh size="1 wide 1"/>"#, "\"wide\" is not a number"),
         (r#"<mesh shape="sphere" detail="many"/>"#, "not a whole number"),

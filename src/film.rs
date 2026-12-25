@@ -852,12 +852,16 @@ impl Loader<'_> {
     }
 
     fn when_said(&mut self, words: &str, place: &str) -> Option<f64> {
-        let found = style::timed(words).or_else(|| sound::find(&self.said, words).map(|t| (t - 0.1).max(0.0)));
+        self.heard("at", words, words, 0.1, place)
+    }
+
+    fn heard(&mut self, key: &str, written: &str, words: &str, early: f64, place: &str) -> Option<f64> {
+        let found = style::timed(words).or_else(|| sound::find(&self.said, words).map(|t| (t - early).max(0.0)));
         match found {
             Some(_) => {}
             None if self.problems.iter().any(|p| p.error && p.code == "voice") => {}
-            None if self.said.is_empty() => self.fail("timing", place, format!("at=\"{words}\" needs a <voice> in this scene, or a time like at=\"1.2s\"")),
-            None => self.fail("timing", place, format!("at=\"{words}\": the voice in this scene never says that")),
+            None if self.said.is_empty() => self.fail("timing", place, format!("{key}=\"{written}\" needs a <voice> in this scene, or a time like {key}=\"1.2{}\"", if written == words { "s" } else { "" })),
+            None => self.fail("timing", place, format!("{key}=\"{written}\": the voice in this scene never says that")),
         }
         found
     }
@@ -1879,8 +1883,11 @@ impl Loader<'_> {
                 (whole, each)
             })
             .collect();
+        let (html, lost) = self.on_words(e, place);
+        let page = (html != e.html()).then(|| Html::parse_fragment(&html));
+        let e = page.as_ref().and_then(|p| p.root_element().descendants().filter_map(ElementRef::wrap).find(|x| x.value().name() == "world")).unwrap_or(e);
         let said = crate::known::world(e);
-        let wrong = said.iter().any(|s| s.error);
+        let wrong = lost || said.iter().any(|s| s.error);
         for s in said {
             if s.error {
                 self.fail("world", place, s.text);
@@ -1895,9 +1902,6 @@ impl Loader<'_> {
         let fps = self.fps as f64;
         let frames = ((self.scene.1 * fps).round() as usize).max(1);
         let cache = self.dir.join(".postyframes");
-        let html = self.on_words(e, place)?;
-        let page = (html != e.html()).then(|| Html::parse_fragment(&html));
-        let e = page.as_ref().and_then(|p| p.root_element().descendants().filter_map(ElementRef::wrap).find(|x| x.value().name() == "world")).unwrap_or(e);
         let tag = crate::world::tag(&format!("{}|{:x}", crate::tags::unlined(&html), used(self.dir, &html)), w, h, fps, frames);
         let dir = crate::world::folder(&cache, tag);
         match crate::world::read(e, self.dir, self.scene.1, (w, h, fps), &texts) {
@@ -1918,22 +1922,44 @@ impl Loader<'_> {
         }
     }
 
-    fn on_words(&mut self, e: ElementRef, place: &str) -> Option<String> {
+    fn on_words(&mut self, e: ElementRef, place: &str) -> (String, bool) {
+        const THINGS: [&str; 7] = ["mesh", "model", "text", "flame", "particles", "group", "thing"];
         let mut html = e.html();
         let mut tags = vec![];
         crate::tags::scan(&html, 0, &mut tags, &mut vec![], &mut vec![]);
         let mut times = vec![];
-        for t in tags.iter().filter(|t| ["shot", "mood", "morph", "coat"].contains(&t.name.as_str())) {
-            let Some(at) = t.attrs.iter().find(|a| a.name == "at").map(|a| a.value.clone()) else { continue };
-            let words = crate::tree::plain(&html[at.clone()]);
-            if words.trim().trim_end_matches('s').parse::<f64>().is_err() {
-                times.push((at, self.when_said(&words, &format!("{place} <{}>", t.name))));
+        for t in &tags {
+            let name = t.name.as_str();
+            for a in &t.attrs {
+                let key = a.name.as_str();
+                let words = crate::tree::plain(&html[a.value.clone()]);
+                let on = format!("{place} <{name}>");
+                if name == "let" {
+                    if let Some(phrase) = formula::moment(&words) {
+                        times.push((a.value.clone(), self.heard(key, &words, phrase, 0.0, &on).map(|t| format!("{t:.3}"))));
+                    }
+                    continue;
+                }
+                let takes = match key {
+                    "at" => ["shot", "mood", "morph", "coat"].contains(&name),
+                    "from" => name == "light" || THINGS.contains(&name),
+                    "to" => THINGS.contains(&name),
+                    _ => false,
+                };
+                let plain = words.trim().trim_end_matches('s').parse::<f64>().is_ok();
+                if !takes || plain || key != "at" && (words.trim().is_empty() || words.contains('{') || words.trim().starts_with('#')) {
+                    continue;
+                }
+                let early = if key == "to" { 0.0 } else { 0.1 };
+                times.push((a.value.clone(), self.heard(key, &words, &words, early, &on).map(|t| format!("{t:.3}s"))));
             }
         }
+        times.sort_by_key(|x| x.0.start);
+        let lost = times.iter().any(|x| x.1.is_none());
         for (at, from) in times.into_iter().rev() {
-            html.replace_range(at, &format!("{:.3}s", from?));
+            html.replace_range(at, from.as_deref().unwrap_or("0"));
         }
-        Some(html)
+        (html, lost)
     }
 
     fn songs(&self, up: ElementRef, start: f64, end: f64) -> Vec<crate::pulse::Song> {
@@ -2450,7 +2476,16 @@ impl Loader<'_> {
     }
 
     fn known(&mut self, e: ElementRef, out: &mut Drawing, place: &str) {
-        let mut left: Vec<(String, String)> = e.value().attrs().map(|(k, v)| (k.to_string(), v.trim().trim_start_matches('{').trim_end_matches('}').to_string())).collect();
+        let mut left: Vec<(String, String)> = vec![];
+        for (k, v) in e.value().attrs() {
+            left.push((k.to_string(), match formula::moment(v) {
+                Some(phrase) => match self.heard(k, v, phrase, 0.0, &format!("{place} <let>")) {
+                    Some(t) => format!("{t:.3}"),
+                    None => return,
+                },
+                None => v.trim().trim_start_matches('{').trim_end_matches('}').to_string(),
+            }));
+        }
         while !left.is_empty() {
             let names: Vec<String> = left.iter().map(|x| x.0.clone()).collect();
             let word = |v: &str, n: &str| v.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|w| w == n);

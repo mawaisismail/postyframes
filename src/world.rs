@@ -6922,7 +6922,7 @@ pub fn schema() -> serde_json::Value {
         "set": "<set name=\"meadow\" colors seed without light=\"0 to 1\" wind/> a ready place. Lists: postyframes sets [name]",
         "thing": "<thing name=\"desk-lamp\" id=\"lamp\" pos turn scale colors=\"#main #second\"/> a ready object. phone, laptop: screen=\"app.mp4\" (or .png; screen-start screen-skip screen-loop screen-volume screen-glare screen-fit=contain) or a <skin> inside. Lists: postyframes things 3d [name]",
         "mesh": {"shape": {"box": "round=0.08", "torus": "tube=0.1 arc=180", "disc": "inner=0.6", "for places": "grass flowers ferns stones (n, tones, clear) leaves fir hills woods curtain sweep", "lathe": "profile=\"radius height, …\"", "pipe": "path=\"x y z, …\" tube sharp", "leaf": "bend", "cut": "d=\"M0 0 …\" round", "pressed": "d=outline, then shapes, deep=0.04 ink=#floor", "mountain": "seed snow", "cloth, rope, chain": "moves=\"flag\": guide falls", "flag": "wave wind", "sea": "length wind shore", "plain": "sphere cylinder capsule cone wedge pyramid plane"}, "size": "wide high deep", "detail": "8 to 256", "surface": surfaces, "wet": "on a plane", "grain": "pattern size", "texture": "label.png", "flat": "sharp faces", "thin": "light from behind shines through", "inside it": "<skin width=\"1024\" height=\"512\">HTML on it</skin>"},
-        "mesh, model, text": {"color": "#a, or #a #b {ramp(t, 1, 2)}", "shine, metal, opacity": "0 to 1", "glass": "real; or =water", "glow": "bright; a small one lights what is near, light=off: not", "from, to": "seconds", "avoid": "words: keeps off them", "id": "its name"},
+        "mesh, model, text": {"color": "#a, or #a #b {ramp(t, 1, 2)}", "shine, metal, opacity": "0 to 1", "glass": "real; or =water", "glow": "bright; a small one lights what is near, light=off: not", "from, to": "seconds or words", "avoid": "words: keeps off them", "id": "its name"},
         "path": "on thing, group, mesh, model, text: path=\"0 0 0, 3 0 1 2s, #id\" time at loop ease, turn: looks where it goes (front +x), lean: into curves, ground: over hills and ramps. Slows in corners; same point twice waits. {travelled}: how far",
         "model": "<model src=\"x.glb\" play=\"Run, Walk 6s\" speed=\"1\"/> 1 unit large; fit=\"none\": its own size",
         "text": "<text size=\"1\" fit=\"6 widest\" depth=\"0.2\" edge=\"#side\" round font weight>Halo</text>",
@@ -6931,7 +6931,7 @@ pub fn schema() -> serde_json::Value {
         "flame": "<flame pos size power light=\"off\"/>",
         "particles": "<particles pos rate life speed spread size grow gravity color opacity shine glow seed from to/>",
         "falling": "lands=\"1.8s\" falls tips push hang made=\"wood\" soft bounce mass grip solid: guide falls",
-        "let": "<let open=\"ramp(t, 1, 2)\"/> names a formula; touch=\"#ball meets #cup\" a moment"
+        "let": "<let open=\"ramp(t, 1, 2)\"/> names a formula; touch=\"#ball meets #cup\" or \"said now it\" a moment"
     })
 }
 
