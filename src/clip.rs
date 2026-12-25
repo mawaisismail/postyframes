@@ -328,6 +328,45 @@ impl Known {
     }
 }
 
+pub struct Plain {
+    pub filter: String,
+    pub decoder: Option<String>,
+    pub size: (usize, usize),
+    pub long: f64,
+}
+
+pub fn plain(file: &Path, work: &Path) -> Result<Plain, String> {
+    let seen = Known::of(file, 0.0, 0.1);
+    let square = if seen.wide { "scale=w='trunc(iw*sar/2)*2':h=ih:flags=lanczos,setsar=1," } else { "" };
+    let colour = match &seen.light {
+        Some(l) => {
+            let cube = format!("{}.cube", l.to_lowercase());
+            fs::write(work.join(&cube), dimmed(l)).map_err(|e| e.to_string())?;
+            format!("scale=in_color_matrix=bt2020:out_range=pc,format=gbrp16le,lut3d=file={cube}:interp=tetrahedral,format=rgb24")
+        }
+        None => format!("scale=in_color_matrix={},format=rgb24", seen.matrix),
+    };
+    let filter = format!("{square}{colour}");
+    let o = Command::new("ffmpeg").current_dir(work).args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-format_whitelist", crate::sound::MEDIA, "-i"]).arg(file).args(["-an", "-frames:v", "1", "-vf", &filter, "-c:v", "png", "-f", "image2pipe", "-"]).output().map_err(|_| "ffmpeg was not found")?;
+    let first = image::load_from_memory(&o.stdout).map_err(|_| format!("the video \"{}\" can't be read", file.display()))?;
+    Ok(Plain { filter, decoder: seen.layer, size: (first.width() as usize, first.height() as usize), long: seen.long })
+}
+
+pub fn pace(file: &Path) -> Option<(String, f64)> {
+    let o = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", crate::sound::MEDIA, "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate,avg_frame_rate", "-of", "json"]).arg(file).output().ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).ok()?;
+    let get = |k: &str| {
+        let said = v["streams"][0][k].as_str()?;
+        let (a, b) = said.split_once('/')?;
+        let r = a.parse::<f64>().ok()? / b.parse::<f64>().ok()?;
+        (r.is_finite() && r > 0.0).then(|| (said.to_string(), r))
+    };
+    match (get("r_frame_rate"), get("avg_frame_rate")) {
+        (Some(r), Some(a)) if r.1 > 120.0 || r.1 > a.1 * 1.5 => Some(a),
+        (r, a) => r.or(a),
+    }
+}
+
 pub fn rate(file: &Path) -> Option<f64> {
     let o = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", &format!("{},gif,apng", crate::sound::MEDIA), "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0"]).arg(file).output().ok()?;
     let said = String::from_utf8_lossy(&o.stdout).into_owned();

@@ -93,6 +93,7 @@ mod place;
 mod judge;
 mod sound;
 mod cues;
+mod cutout;
 mod stuff;
 mod foley;
 mod heard;
@@ -199,6 +200,8 @@ Find
                                     and --width 920 gives the size that fills that width
   where   photo.jpg -o grid.png     where things are inside a picture or video (--at 2.5): text-like areas, plain areas, edges, in % of it,
                                     and a labelled grid. --cell C4-E6 or C4:b3-e6: exact numbers of what you see there, for a mark
+  cutout  clip.mp4 -o person.webm   only the person of a clip, on a clear background, same size and length: words can stand between the two.
+                                    Tells where the person is and where the outline jumps. fetch cutout first, once
   brand   harbor.brand              what a brand file holds (colours, font, feel, name, notes). A film that names it starts on-brand
   hear    talk.mp4 -o talk.json     write down the spoken words and when each is said
 
@@ -257,9 +260,10 @@ Several machines
   join    film.pack *.part -o film.mp4      put the parts together. It names what is missing; --fill draws that here
 
 Set up
-  fetch   voice fr | music | object forklift
+  fetch   voice fr | music | object forklift | cutout
                                     download once what voices, music or a 3D object need, for films made later without
-                                    network. fetch voice en: English; without a name, all. object with -o assets: into the film's folder.
+                                    network. fetch voice en: English; without a name, all. cutout: about 60 MB, and what is not settled
+                                    about the model's training pictures. object with -o assets: into the film's folder.
                                     PF_STORE sets the folder
   mcp                               let an AI agent use all of this over MCP
   codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
@@ -1477,9 +1481,14 @@ fn run() -> Result<bool, String> {
             Some("voice" | "voices") => voice::fetch(&a.files[1..])?,
             Some("music") => music::fetch(&a.files[1..])?,
             Some("object" | "objects") => objects::fetch(&a.files[1..], a.out.as_deref())?,
-            _ => return Err("fetch what? postyframes fetch voice (all), postyframes fetch voice fr de, postyframes fetch music, or postyframes fetch object forklift. PF_STORE sets the folder".into()),
+            Some("cutout") => cutout::fetch()?,
+            _ => return Err("fetch what? postyframes fetch voice (all), postyframes fetch voice fr de, postyframes fetch music, postyframes fetch cutout, or postyframes fetch object forklift. PF_STORE sets the folder".into()),
         };
         println!("{said}");
+        return Ok(true);
+    }
+    if command == "cutout" {
+        println!("{}", cutout::cutout(&a.files, a.out.as_deref())?);
         return Ok(true);
     }
     if command == "sounds" {
