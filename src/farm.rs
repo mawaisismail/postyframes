@@ -59,6 +59,7 @@ fn spread_out(a: &Args, tasks: &[Task], on: &str) -> Result<bool, String> {
     let set = settings(a);
     let (mut works, mut taken, mut known): (Vec<Work>, HashSet<PathBuf>, HashMap<(String, usize), Vec<f64>>) = Default::default();
     let mut homes: HashMap<PathBuf, HashSet<PathBuf>> = HashMap::new();
+    let mut using = vec![];
     let (mut fine, mut kept, mut twice, mut good) = (true, 0, 0, vec![]);
     for t in tasks {
         fill(t)?;
@@ -71,6 +72,7 @@ fn spread_out(a: &Args, tasks: &[Task], on: &str) -> Result<bool, String> {
         let cache = pack::home(&t.file);
         std::fs::create_dir_all(&cache).map_err(|e| format!("can't use {}: {e}", cache.display()))?;
         let plan = render::plan(&film, &cache, &set, render::coder(&kind)?.1).1;
+        using.push(render::using(&film, &plan, &cache));
         let need: Vec<usize> = (0..plan.len()).filter(|i| !render::there(&plan[*i].1) && taken.insert(plan[*i].1.clone())).collect();
         let old = plan.iter().filter(|p| render::there(&p.1)).count();
         kept += old;
@@ -122,6 +124,7 @@ fn spread_out(a: &Args, tasks: &[Task], on: &str) -> Result<bool, String> {
         }
     }
     render::HOLD.store(false, Ordering::Relaxed);
+    drop(using);
     homes.iter().for_each(|(cache, used)| render::tidy(cache, used, render::disk(), render::CALM));
     if a.json {
         println!("{}", json!({"seconds": (begun.elapsed().as_secs_f64() * 10.0).round() / 10.0, "films": made, "machines": machines}));

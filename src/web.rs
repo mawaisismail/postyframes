@@ -58,6 +58,7 @@ mod physics;
 mod matter;
 mod render;
 mod room;
+mod using;
 mod reuse;
 mod sets;
 mod spot;
