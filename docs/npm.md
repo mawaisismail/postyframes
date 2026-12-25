@@ -2,12 +2,24 @@
 
 State on 25 December 2026: prepared, nothing published. The switch for publishing is off.
 
+## How people install it
+
+These work once the packages are on npm.
+
+| Command | What it does |
+|---|---|
+| `npx -y postyframes check film.html` | runs it without an install; npm keeps the download in its cache |
+| `npm install -g postyframes` | installs it for every folder, then `postyframes check film.html` |
+| `npm install postyframes` | puts it into one project, then `npx postyframes check film.html`, or `render()` in Node |
+
+When `npm install -g` ends with `EACCES`, the global folder of npm belongs to the system, as with the Node of many Linux distributions. Use `npx`, or [a folder of your own](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally), rather than `sudo`.
+
 ## How it is built
 
 - `npm/postyframes` is the package people install: a starter, `render()` for Node, the MCP server through `postyframes mcp`. No dependency besides the four program packages, no install script.
 - `@postyframes/darwin-arm64`, `darwin-x64`, `linux-x64` and `win32-x64` hold the program, `postyframes.wasm`, LICENSE, NOTICE, `THIRD-PARTY.txt` and the licences of the icons and fonts. npm installs only the one that fits.
 - `node npm/fill.mjs --archives FOLDER --out NEW_FOLDER` makes the packages from the archives of a release. It checks every sha256 before it writes anything, and takes the version from `Cargo.toml`. An archive of another version is an error. So is one from v0.9.34 or later without `THIRD-PARTY.txt`; for older ones it gives a warning, and those packages are only for trying. It runs on macOS and Linux.
-- `node npm/test.mjs NEW_FOLDER` installs them from a small registry on this computer, with its own home folder and npm cache, and tries them. Without `ffmpeg` it fetches the small encoder with `postyframes codec get` first.
+- `node npm/test.mjs NEW_FOLDER` installs them from a small registry on this computer, with its own home folder and npm cache, and tries them: in a project, with `npx -y`, and with `npm install -g` into a prefix folder of its own, so the global one of the computer stays as it is. Without `ffmpeg` it fetches the small encoder with `postyframes codec get` first.
 - `.github/workflows/npm.yml` does both on Linux, macOS (Apple and Intel), Windows, Debian 12, Alpine and Linux on ARM. The last two must be refused with a clear message.
 
 ## Licences of the libraries

@@ -116,6 +116,8 @@ async function works() {
   assert.equal(bad.code, direct.status, bad.text);
   passed(`exit codes pass through: 0 and ${bad.code}`);
 
+  await everywhere(films, direct.status);
+
   if (spawnSync("ffmpeg", ["-version"], { env }).error) {
     const got = await run("npx", ["postyframes", "codec", "get"], folder);
     assert.equal(got.code, 0, got.text);
@@ -176,6 +178,26 @@ async function works() {
     assert.deepEqual((await project(`for ${name}`, ...flags)).found, wanted, name);
   }
   passed("npm chooses the right package for each system");
+}
+
+async function everywhere(films, broken) {
+  const prefix = path.join(base, "global folder");
+  fs.mkdirSync(prefix);
+  const bin = windows ? prefix : path.join(prefix, "bin");
+  const key = Object.keys(env).find((name) => name.toUpperCase() === "PATH");
+  const more = { npm_config_prefix: prefix, [key]: `${bin}${path.delimiter}${env[key]}` };
+  const made = await run("npm", ["install", "-g", "postyframes"], base, more);
+  assert.equal(made.code, 0, made.text);
+  assert.ok(fs.existsSync(path.join(bin, windows ? "postyframes.cmd" : "postyframes")), fs.readdirSync(prefix).join(" "));
+  for (const word of ["--version", "version"]) {
+    const said = await run("postyframes", [word], base, more);
+    assert.ok(said.code === 0 && said.text.includes(version), said.text);
+  }
+  const good = await run("postyframes", ["check", "my film.html"], films, more);
+  assert.equal(good.code, 0, good.text);
+  const bad = await run("postyframes", ["check", "broken.html"], films, more);
+  assert.equal(bad.code, broken, bad.text);
+  passed("npm install -g postyframes: the program starts by its name, version and check work");
 }
 
 function members(group) {
