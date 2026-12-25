@@ -465,6 +465,17 @@ fn picture(dir: &Path, i: usize) -> Option<image::DynamicImage> {
     None
 }
 
+const BETWEEN: usize = 1 << 24;
+pub const FINE: usize = 16;
+
+pub fn between(i: usize, part: f64) -> usize {
+    i % BETWEEN + ((part * FINE as f64 + 1e-6) as usize).min(FINE - 1) * BETWEEN
+}
+
+pub fn moment(i: usize) -> f64 {
+    (i % BETWEEN) as f64 + (i / BETWEEN) as f64 / FINE as f64
+}
+
 impl Clip {
     pub fn index(&self, t: f64) -> usize {
         let i = ((t - self.start).max(0.0) * self.speed * self.fps + 1e-6) as usize;

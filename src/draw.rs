@@ -712,6 +712,11 @@ impl Film {
         self.shutter.is_some() || self.scenes.iter().flat_map(|s| &s.nodes).any(|n| n.shutter.is_some())
     }
 
+    pub fn asked(&self, (s, n): (usize, usize)) -> Option<f64> {
+        let nodes = &self.scenes[s].nodes;
+        nodes[n].shutter.or_else(|| nodes[n].parents.iter().rev().find_map(|p| nodes[*p].shutter)).or(self.shutter)
+    }
+
     pub fn widest(&self) -> f64 {
         self.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| n.shutter).fold(self.shutter.unwrap_or(SHUTTER), f64::max)
     }
@@ -720,6 +725,7 @@ impl Film {
 struct Walk<'a> {
     open: f64,
     span: f64,
+    asked: bool,
     scene: &'a Scene,
     index: usize,
     t: f64,
@@ -736,13 +742,20 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn node(&mut self, i: usize, up: Affine, seen: f64) {
-        let Some(open) = self.scene.nodes[i].shutter.filter(|o| *o != self.open) else { return self.shown(i, up, seen) };
+        let Some(open) = self.scene.nodes[i].shutter else { return self.shown(i, up, seen) };
+        let asked = std::mem::replace(&mut self.asked, true);
+        if open == self.open {
+            self.shown(i, up, seen);
+            self.asked = asked;
+            return;
+        }
         let before = (self.t, self.open, self.lens);
         (self.t, self.open) = (self.held + self.span * open, open);
         self.lens = lens(self.scene, self.t, self.size);
         let up = self.above(i);
         self.shown(i, up, seen);
         (self.t, self.open, self.lens) = before;
+        self.asked = asked;
     }
 
     fn above(&self, i: usize) -> Affine {
@@ -1097,6 +1110,7 @@ impl Walk<'_> {
                     Kind::Image(p, tag) => Shape2::Image(p.clone(), *tag, path, place),
                     Kind::Clip(c) => {
                         let (dir, tag, i, _) = c.pick(self.t);
+                        let i = if self.asked && c.spots.is_some() { crate::clip::between(c.index(self.held), (self.t - self.held) * c.fps) } else { i };
                         Shape2::Clip(dir.to_path_buf(), tag, i, path, place)
                     }
                     _ => return,
@@ -1345,7 +1359,7 @@ pub fn alone(film: &Film, k: usize, t: f64) -> Shot {
     let (w, h) = (film.w as f64, film.h as f64);
     let lens = lens(x, t, (w, h));
     out.lens = lens;
-    Walk { open: SHUTTER, span: 0.0, scene: x, index: k, t, held: t, far: w.max(h) * 1.1, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: Affine::IDENTITY, size: (w, h), space: None }.node(0, through(lens, 1.0, (w, h)), 1.0);
+    Walk { open: SHUTTER, span: 0.0, asked: false, scene: x, index: k, t, held: t, far: w.max(h) * 1.1, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: Affine::IDENTITY, size: (w, h), space: None }.node(0, through(lens, 1.0, (w, h)), 1.0);
     out.bury();
     out
 }
@@ -1357,7 +1371,7 @@ pub fn placed(film: &Film, t: f64, at: Affine, (w, h): (f64, f64)) -> Shot {
     let lens = lens(x, t, size);
     out.lens = lens;
     let k = at.as_coeffs()[0];
-    Walk { open: SHUTTER, span: 0.0, scene: x, index: 0, t, held: t, far: size.0.max(size.1) * 1.1 * k, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: at, size, space: None }.node(0, at * through(lens, 1.0, size), 1.0);
+    Walk { open: SHUTTER, span: 0.0, asked: false, scene: x, index: 0, t, held: t, far: size.0.max(size.1) * 1.1 * k, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: at, size, space: None }.node(0, at * through(lens, 1.0, size), 1.0);
     out.bury();
     out
 }
@@ -1495,7 +1509,7 @@ fn shot_at(film: &Film, t: f64, frame: f64) -> Shot {
         if main {
             out.lens = lens;
         }
-        Walk { open: own, span, scene: x, index: k, t: t - x.start, held: frame - x.start, far: w.max(h) * 1.1, shot: out, view: full, cuts: 0, lens, base: set.0, size: (w, h), space: None }.node(0, set.0 * through(lens, 1.0, (w, h)), set.1);
+        Walk { open: own, span, asked: film.shutter.is_some(), scene: x, index: k, t: t - x.start, held: frame - x.start, far: w.max(h) * 1.1, shot: out, view: full, cuts: 0, lens, base: set.0, size: (w, h), space: None }.node(0, set.0 * through(lens, 1.0, (w, h)), set.1);
         if !x.marks.is_empty() {
             crate::marks::draw(film, k, t - x.start, out, first, start);
         }
@@ -2426,7 +2440,9 @@ pub fn samples(a: &Shot, b: &Shot) -> usize {
             far = x.ink.iter().zip(&y.ink).fold(far, |f, (p, q)| f.max(gap(*p, *q)));
         }
     }
-    if far < 0.6 { 1 } else { (far / 1.5).ceil().clamp(4.0, 32.0) as usize }
+    let stage = |s: &Shot| s.ops.iter().filter_map(|o| if let Op::Draw(Shape2::Clip(_, tag, i, ..), ..) = o { Some((*tag, *i)) } else { None }).collect::<Vec<_>>();
+    let least = if stage(b).iter().any(|c| crate::clip::moment(c.1).fract() > 0.0) { crate::clip::FINE / 2 } else { 1 };
+    if far < 0.6 { least } else { ((far / 1.5).ceil().clamp(4.0, 32.0) as usize).max(least) }
 }
 
 #[cfg(test)]
