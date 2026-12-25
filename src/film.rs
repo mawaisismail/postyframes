@@ -2964,6 +2964,21 @@ impl Loader<'_> {
                 self.fail("style", &label, "perspective belongs on the parent of the card, not on the card that turns");
             }
         }
+        if let Some(u) = up && let Ok(parent_lay) = self.tree.style(self.ids[u]) && parent_lay.display == taffy::Display::Grid {
+            for p in [&lay.grid_row.start, &lay.grid_row.end, &lay.grid_column.start, &lay.grid_column.end] {
+                if let taffy::GridPlacement::NamedLine(name, _) = p {
+                    let missing = match &parent_lay.grid_template_areas {
+                        None => Some(format!("grid-area: \"{name}\" is not in grid-template-areas (the grid has none)")),
+                        Some(areas) if !areas.areas.iter().any(|a| a.name == *name) => Some(format!("grid-area: \"{name}\" is not in grid-template-areas (there are: {})", areas.areas.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "))),
+                        _ => None,
+                    };
+                    if let Some(msg) = missing {
+                        self.fail("style", &label, msg);
+                        break;
+                    }
+                }
+            }
+        }
         let flex = lay.display != taffy::Display::Block;
         let blocky = |c: ElementRef| self.lifted(c) || BLOCK.contains(&c.value().name()) || c.value().attr("style").is_some_and(|s| s.contains("position") || s.contains("display:"));
         let has_text = e.children().any(|c| c.value().as_text().is_some_and(|t| !t.trim().is_empty()));
