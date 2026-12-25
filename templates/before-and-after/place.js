@@ -91,7 +91,7 @@ function after(t, since, late) {
   s += grow(60, 1690, spring(since(60)), shape("M-78 -72H78L62 60H-62Z", look.pot) + rect(-88, -90, 176, 38, tone(look.pot, "#ffffff", 0.16), 8));
   const bench = spring((since(470) - 0.02) * 1.1);
   s += grow(470, 1730, bench, rect(-290, -290, 580, 44, look.wood, 8) + rect(-290, -226, 580, 44, look.wood, 8) + rect(-262, -290, 26, 280, wood) + rect(236, -290, 26, 280, wood));
-  const sit = (x, late, who) => { const p = spring(since(560) - late); return p <= 0 ? "" : `<g transform="translate(${x} ${f(1580 + 60 * (1 - p))}) scale(1 ${f(Math.max(0.05, p))})">${who}</g>`; };
+  const sit = (x, late, who) => { const q = spring(since(560) - late), p = q > 1 ? 1 + (q - 1) * 0.25 : q; return p <= 0 ? "" : `<g transform="translate(${x} ${f(1580 + 60 * (1 - p))}) scale(1 ${f(Math.max(0.05, p))})">${who}</g>`; };
   s += sit(356, 0.2, person("#a8643f", "#2b1a22", look.bloom2, tone(ink, look.leaf, 0.3), t, 0, true)) + sit(590, 0.45, person("#f1bf9a", "#b4532a", look.leaf, tone(ink, wall, 0.25), t, 2, false));
   s += grow(470, 1730, bench, rect(-304, -140, 608, 40, look.wood, 8) + rect(-304, -112, 608, 14, wood, 6));
   const petals = [look.bloom, look.bloom2, cream, look.sun];
