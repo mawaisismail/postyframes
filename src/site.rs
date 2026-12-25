@@ -434,6 +434,14 @@ fn of_the_site(e: &ElementRef, all: &Html, host: &str) -> bool {
     named && sign || first && !house && (named || top && (sign || !icon))
 }
 
+fn address(host: &str, url: &str) -> String {
+    let path = url.split("//").nth(1).and_then(|u| u.split_once('/')).map_or("", |x| x.1).split(['?', '#']).next().unwrap_or("").trim_matches('/');
+    let language = path.split(['-', '_']).all(|b| b.len() == 2 && b.chars().all(|c| c.is_ascii_alphabetic()));
+    let index = path.rsplit('/').next().is_some_and(|f| f.starts_with("index.") || f.starts_with("default."));
+    let path = if index { path.rsplit_once('/').map_or("", |x| x.0) } else { path };
+    if path.is_empty() || matches!(path.to_lowercase().as_str(), "home" | "homepage" | "start" | "startseite" | "accueil" | "inicio") || language || path.contains('%') || host.len() + path.len() > 40 { host.to_string() } else { format!("{host}/{path}") }
+}
+
 fn marks(all: &Html, ld: &[Value], host: &str) -> Vec<String> {
     let mark = every(all, "img").into_iter().filter(|i| of_the_site(i, all, host)).find_map(|i| sources(&i).into_iter().next());
     let own = letters(host.rsplit_once('.').and_then(|h| h.0.split('.').max_by_key(|l| l.len())).unwrap_or(""));
@@ -511,6 +519,22 @@ fn pictures(all: &Html, find: &dyn Fn(&str) -> Option<(String, PathBuf)>, away: 
         }
     }
     out
+}
+
+fn shows_another(h: &ElementRef, all: &[Picture]) -> bool {
+    let mut held = h.parent().and_then(ElementRef::wrap);
+    for _ in 0..3 {
+        let Some(e) = held.filter(|e| !matches!(e.value().name(), "body" | "main" | "html")) else { return false };
+        let inside: Vec<ElementRef> = e.descendants().filter_map(ElementRef::wrap).collect();
+        let small = |x: &ElementRef| x.value().attr("width").and_then(|w| w.trim_end_matches("px").parse::<f64>().ok()).is_some_and(|w| w <= 200.0) || x.value().attr("src").is_some_and(|s| s.split(['?', '#']).next().unwrap_or("").ends_with(".svg") || s.starts_with("data:"));
+        let own: Vec<&ElementRef> = inside.iter().filter(|x| x.value().name() == "img" && !small(x)).collect();
+        if !own.is_empty() {
+            let heads = inside.iter().filter(|x| matches!(x.value().name(), "h1" | "h2" | "h3")).count();
+            return heads <= 1 && own.len() <= 2 && !all.iter().any(|p| p.near.is_some_and(|n| own.iter().any(|x| x.id() == n)));
+        }
+        held = e.parent().and_then(ElementRef::wrap);
+    }
+    false
 }
 
 fn beside_it<'a>(h: &ElementRef, all: &'a [Picture]) -> Option<&'a Picture> {
@@ -612,7 +636,9 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let told = |e: &ElementRef| words(e);
     let is = |e: &ElementRef, tags: &[&str]| tags.contains(&e.value().name());
     let about = meta("description").or(meta("og:description"));
-    let host = every(&all, "link[rel=canonical]").first().and_then(|l| l.value().attr("href").map(str::to_string)).or(meta("og:url")).or(links.get("").cloned()).and_then(|u| u.split("//").nth(1).map(|h| h.split(['/', '?', ':']).next().unwrap_or("").trim_start_matches("www.").to_string())).filter(|h| h.contains('.') && !h.ends_with(".local") && !h.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let from = every(&all, "link[rel=canonical]").first().and_then(|l| l.value().attr("href").map(str::to_string)).or(meta("og:url")).or(links.get("").cloned());
+    let host = from.as_ref().and_then(|u| u.split("//").nth(1).map(|h| h.split(['/', '?', ':']).next().unwrap_or("").trim_start_matches("www.").to_string())).filter(|h| h.contains('.') && !h.ends_with(".local") && !h.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let address_of = host.as_ref().map(|h| address(h, from.as_deref().unwrap_or("")));
     let head = parts.iter().find(|e| is(e, &["h1"])).map(told).unwrap_or_default();
     let top = format!("{title} {head}").to_lowercase();
     let gate = ["no existe", "no encontrada", "nicht gefunden", "introuvable", "non trovata", "não encontrada", "niet gevonden", "見つかりません", "نہیں ملا", "غير موجودة"].iter().any(|k| top.contains(k));
@@ -628,7 +654,14 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let bits: Vec<&str> = [" | ", "｜", " – ", " — ", " -- ", " - ", " · ", ": "].iter().fold(vec![title.as_str()], |b, s| b.into_iter().flat_map(|x| x.split(*s)).collect()).into_iter().map(str::trim).filter(|b| !b.is_empty()).collect();
     let company = ld.iter().find(|v| kind(v, &["Organization", "LocalBusiness", "Restaurant", "Store", "SoftwareApplication", "WebSite", "Person", "Event", "School", "Dentist", "Physician", "MedicalClinic", "CafeOrCoffeeShop", "MobileApplication", "Brand"]));
     let plain = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
-    let (name, name_from) = meta("og:site_name").map(|n| (n, "og:site_name")).or(meta("application-name").map(|n| (n, "application-name"))).or(company.and_then(|v| v["name"].as_str()).filter(|n| long(n) <= 5).map(|n| (n.to_string(), "its schema.org data")))
+    let told_name = |key: &str| every(&all, "meta").into_iter().filter(|m| m.value().attr("name").or(m.value().attr("property")).is_some_and(|n| n.eq_ignore_ascii_case(key))).filter_map(|m| m.value().attr("content")).map(|v| decoded(clean(v)).split_whitespace().collect::<Vec<_>>().join(" ")).find(|n| thoughts::named(n));
+    let bits: Vec<&str> = if bits.iter().any(|b| thoughts::named(b)) { bits.into_iter().filter(|b| thoughts::named(b) || long(b) > 4).collect() } else { bits };
+    let (name, name_from) = told_name("og:site_name").map(|n| (n, "og:site_name")).or(told_name("application-name").map(|n| (n, "application-name"))).or(company.and_then(|v| v["name"].as_str()).filter(|n| long(n) <= 5 && thoughts::named(n)).map(|n| (n.to_string(), "its schema.org data")))
+        .or(bits.first().filter(|b| {
+            let own = host.as_deref().map(plain).unwrap_or_default();
+            let words: Vec<String> = b.split(' ').map(plain).filter(|w| w.chars().count() > 3).collect();
+            bits.len() == 1 && title != full_title && long(b) <= 6 && thoughts::named(b) && !words.is_empty() && words.iter().filter(|w| own.contains(w.as_str())).count() * 2 > words.len()
+        }).map(|b| (b.to_string(), "the title")))
         .or(bits.iter().filter(|b| long(b) <= 3 && (bits.len() > 1 || long(b) <= 2 || title != full_title)).min_by_key(|b| long(b)).map(|b| (b.to_string(), "the title")))
         .or(host.as_ref().and_then(|h| { let own = plain(h); bits.iter().filter_map(|b| b.split(',').next()).find(|b| long(b) <= 4 && plain(b).len() > 3 && own.contains(&plain(b))).map(|b| (b.trim().to_string(), "the title")) }))
         .or(host.as_ref().map(|h| (h.rsplit_once('.').map_or(h.as_str(), |x| x.0).split('.').max_by_key(|l| l.len()).unwrap_or(h).to_string(), "the address"))).unwrap_or_default();
@@ -866,7 +899,11 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         Some((bits[from..=to].join(" "), [&bits[..from], &bits[to + 1..]].concat().join(" ")))
     };
     let span = |s: &str| long(s) < 4 && ["a ", "per ", "/", "each ", "every "].iter().any(|k| s.to_lowercase().starts_with(k));
-    let single = if costs.len() == 1 { costs.first().and_then(|(w, e)| {
+    let pressed = |e: &ElementRef| {
+        let button = |x: &ElementRef| x.value().name() == "button" || x.value().attr("role") == Some("button");
+        e.ancestors().chain([**e]).filter_map(ElementRef::wrap).any(|x| button(&x)) || e.descendants().filter_map(ElementRef::wrap).any(|x| button(&x) && price(&words(&x)))
+    };
+    let single = if costs.len() == 1 { costs.first().filter(|c| !pressed(&c.1)).and_then(|(w, e)| {
         let (n, mut about) = token(w)?;
         let sum = n.to_lowercase();
         if ["bn", "m", "mn", "k", "million", "billion", "mio", "mrd"].iter().any(|k| sum.trim_end_matches('.').strip_suffix(k).is_some_and(|b| b.trim_end().ends_with(|c: char| c.is_ascii_digit()))) || ["of ", "million", "billion", "bn "].iter().any(|k| about.to_lowercase().starts_with(k)) { return None }
@@ -980,9 +1017,10 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let mut used: Vec<PathBuf> = first.iter().map(|p| p.path.clone()).collect();
     let mut reasons = vec![];
     let mut days = vec![];
-    for (_, says, near, day) in &lines {
+    let foreign: Vec<usize> = page.list.iter().filter(|s| all.tree.get(s.node).and_then(ElementRef::wrap).is_some_and(|e| shows_another(&e, &shots))).map(|s| s.at).collect();
+    for (at, says, near, day) in &lines {
         days.push(day.clone());
-        let pick = near.clone().filter(|p| !used.contains(&p.path)).or_else(|| if near.is_some() || fresh.as_ref() == Some(says) || thoughts::model(says) { None } else { shots.iter().find(|p| !used.contains(&p.path) && !owned.contains(&p.path)).cloned() });
+        let pick = near.clone().filter(|p| !used.contains(&p.path)).or_else(|| if near.is_some() || foreign.contains(at) || fresh.as_ref() == Some(says) || thoughts::model(says) { None } else { shots.iter().find(|p| !used.contains(&p.path) && !owned.contains(&p.path)).cloned() });
         pick.iter().for_each(|p| used.push(p.path.clone()));
         reasons.push((says.clone(), pick));
     }
@@ -1014,7 +1052,7 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         }).collect::<Vec<_>>(),
         "command": code.as_ref().map(|c| &c.0), "answer": code.as_ref().map(|c| c.1.clone()).unwrap_or_default(),
         "price": single.as_ref().map(|p| &p.0), "price_words": single.as_ref().map(|p| &p.1),
-        "button": call, "host": host, "close_picture": shot(&last),
+        "button": call, "host": address_of, "close_picture": shot(&last),
         "logo": logo.as_ref().map(|(l, _, s)| json!({"src": l, "w": s.0, "h": s.1, "pale": logo_pale})),
         "music": null, "colours": colours, "dark": dark, "pale": pale, "font": font, "weight": weight,
     });

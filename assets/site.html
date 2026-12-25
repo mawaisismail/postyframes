@@ -15,6 +15,7 @@
     @keyframes falls { from { transform: translateY(-780px) } to { transform: translateY(0px) } }
     @keyframes tuck { from { transform: translateX(0px) } to { transform: translateX(55px) } }
     @keyframes calm { from { transform: scale(1) } to { transform: scale(1.1) } }
+    @keyframes turns { from { transform: perspective(1800px) rotateX(-78deg) } to { transform: perspective(1800px) rotateX(0deg) } }
     @keyframes grows { from { transform: scaleY(0.04) } to { transform: scaleY(1) } }
     @keyframes sweep { from { transform: scaleX(0) } to { transform: scaleX(1) } }
     @keyframes press { 0% { transform: scale(1) } 45% { transform: scale(0.92) } 100% { transform: scale(1) } }
@@ -300,10 +301,10 @@
       let y = at.y + (at.h - total) / 2, out = at.out;
       if (over) { out += lines(r.before, M, y, W - 2 * M, over.high + 1, on(g), { most: over.size, still: true }).out; y += over.high + 50; }
       const x = back(r.words) ? W - M - unit(f) * z : M;
-      out += `<h1 class="row" style="left: ${x.toFixed(0)}px; top: ${(y + z * UP - z * BASE).toFixed(0)}px; font-size: ${z.toFixed(0)}px; color: ${mark(g)}" ${v >= 5 && !/[:/x×-]/.test(f) ? `count-from="0" count-duration="${(long * 0.55).toFixed(2)}s"` : ""}>${esc(f)}</h1>`; y += z * UP + 56;
+      out += `<h1 class="row" style="left: ${x.toFixed(0)}px; top: ${(y + z * UP - z * BASE).toFixed(0)}px; font-size: ${z.toFixed(0)}px; color: ${mark(g)}; animation: drop 0.45s both">${esc(f)}</h1>`; y += z * UP + 56;
       name.forEach((t, i) => { out += lines(t, M, y, W - 2 * M, sizes[i].high + 1, on(g), { most: sizes[i].size, from: 0.25 + i * 0.25 }).out; y += sizes[i].high + 56; });
       if (part) { out += box(M, y + 10, W - 2 * M, 64, soft(g), "border-radius: 32px") + box(M, y + 10, Math.max(64, (W - 2 * M) * v / 100), 64, mark(g), `border-radius: 32px; transform-origin: 0% 50%; animation: sweep ${(long * 0.55).toFixed(2)}s soft both`); }
-      return [g, out, long * 0.55];
+      return [g, out, part ? long * 0.55 : 0.3];
     },
     date(r, g, long) {
       const t = r.date.replace(/\u00a0/g, " "), year = (t.match(/\b\d{4}\b/) || [""])[0], days = t.replace(/\b\d{4}\b/, " ").match(/\d{1,2}/g) || [], months = (t.match(/\p{L}{3,}/gu) || []).filter(w => !/^(and|until|from|bis|und|the|mon|tue|wed|thu|fri|sat|sun|\p{L}+day)$/iu.test(w));
@@ -312,17 +313,17 @@
       leafs++;
       if (days.length === 2 && !r.picture) {
         const c = w => (W - 2 * M - 50) / 2, w = c(), h = 620, s = even(r.words, W - 2 * M, 460, 170), tag = [months[0], year].filter(Boolean).join(" "), ts = Math.min(150, (W - 2 * M) / unit(tag)), y = (H - 60 - h - 70 - ts - 70 - s.high) / 2, band = g === brand || apart(brand, "#ffffff") < 2.2 ? dark : brand, z = Math.min(400, (w - 60) / Math.max(...days.map(unit)));
-        return [g, days.map((d, i) => box(M + i * (w + 50), y, w, h, mix(pale, "#ffffff", 0.8), `border-radius: 48px; overflow: hidden; box-shadow: 0px 40px 90px #00000038; animation: drop 0.45s ${(i * long * 0.3).toFixed(2)}s both`, box(0, 0, w, 130, band) + `<h1 class="row" style="left: ${((w - unit(d) * z) / 2).toFixed(0)}px; top: ${(130 + (h - 130 - z * UP) / 2 + z * UP - z * BASE).toFixed(0)}px; font-size: ${z.toFixed(0)}px; color: ${dark}">${d}</h1>`)).join("") + lines(tag, M, y + h + 70, W - 2 * M, ts + 1, mark(g), { most: ts, centre: true, from: 0.2 }).out + lines(r.words, M, y + h + 140 + ts, W - 2 * M, s.high + 1, on(g), { most: s.size, centre: true, from: 0.35 }).out, long * 0.3];
+        return [g, days.map((d, i) => box(M + i * (w + 50), y, w, h, mix(pale, "#ffffff", 0.8), `border-radius: 48px; overflow: hidden; box-shadow: 0px 40px 90px #00000038; animation: drop 0.45s both`, box(0, 0, w, 130, band) + `<h1 class="row" style="left: ${((w - unit(d) * z) / 2).toFixed(0)}px; top: ${(130 + (h - 130 - z * UP) / 2 + z * UP - z * BASE).toFixed(0)}px; font-size: ${z.toFixed(0)}px; color: ${dark}">${d}</h1>`)).join("") + lines(tag, M, y + h + 70, W - 2 * M, ts + 1, mark(g), { most: ts, centre: true, from: 0.2 }).out + lines(r.words, M, y + h + 140 + ts, W - 2 * M, s.high + 1, on(g), { most: s.size, centre: true, from: 0.35 }).out, 0.3];
       }
       if (leafs === 2 && days.length === 1 && own && first >= 0 && !r.picture) {
         const lead = (new Date(own, first, 1).getDay() + 6) % 7, all = new Date(own, first + 1, 0).getDate(), cell = (W - 2 * M) / 7, d = Number(days[0]), tag = `${months[0]} ${year}`, ts = Math.min(150, (W - 2 * M) / unit(tag)), s = even(r.words, W - 2 * M, 420, 170), rows = Math.ceil((lead + all) / 7), high = s.high + 90 + ts + 60 + rows * cell, y = (H - 60 - high) / 2, top = y + s.high + 150 + ts, at = long * 0.4, spot = k => [M + (k + lead - 1) % 7 * cell, top + Math.floor((k + lead - 1) / 7) * cell], [cx, cy] = spot(d), c = mark(g);
         return [g, lines(r.words, M, y, W - 2 * M, s.high + 1, on(g), { most: s.size }).out + lines(tag, M, y + s.high + 90, W - 2 * M, ts + 1, c, { most: ts, from: 0.15 }).out + box(cx - 14, cy - 14, cell + 28, cell + 28, c, `border-radius: 50%; animation: pop 0.45s ${at.toFixed(2)}s both`).replace("<div", "<div decorative") + Array.from({ length: all }, (_, i) => { const [x, yy] = spot(i + 1), t = String(i + 1), z = i + 1 === d ? 88 : 62; return `<h1 class="row" style="left: ${(x + (cell - unit(t) * z) / 2).toFixed(0)}px; top: ${(yy + cell / 2 + z * UP / 2 - z * BASE).toFixed(0)}px; font-size: ${z}px; color: ${i + 1 === d ? on(g) : mix(g, on(g), 0.72)}${i + 1 === d ? `; animation: dye${scenes.length} 0.2s ${at.toFixed(2)}s both` : ""}">${t}</h1>`; }).join(""), (frames.push(`@keyframes dye${scenes.length} { from { color: ${on(g)} } to { color: ${on(c)} } }`), at)];
       }
       const at = beside(r.picture, long), day = days.join("–"), h = Math.min(at.h * 0.6, 940), w = days.length > 1 ? W - 2 * M : Math.min(W - 2 * M, h * 0.92), x = (W - w) / 2, top = h * 0.24, white = "#ffffff", band = g === brand || apart(brand, white) < 2.2 ? dark : brand;
-      const z = Math.min(h * 0.55, (w - 90) / unit(day)), said = even(r.words, W - 2 * M, at.h - h - 100, 150), y = at.y + (at.h - h - 80 - said.high) / 2, n = Number(day);
+      const z = Math.min(h * 0.55, (w - 90) / unit(day)), said = even(r.words, W - 2 * M, at.h - h - 100, 150), y = at.y + (at.h - h - 80 - said.high) / 2;
       const under = leafs % 2 === 0, ly = under ? y + said.high + 80 : y, wy = under ? y : y + h + 80, paper = mix(pale, "#ffffff", 0.8), leaf = box(x, ly, w, h, paper, "border-radius: 52px; overflow: hidden; box-shadow: 0px 40px 90px #00000038; animation: drop 0.45s both", box(0, 0, w, top, band) + lines(months[0], 40, 0, w - 80, top, on(band), { most: h * 0.15, mid: true, centre: true, still: true }).out
-        + `<h1 class="row" style="left: ${((w - unit(day) * z) / 2).toFixed(0)}px; top: ${(top + (h - top - (year ? h * 0.14 : 0) - z * UP) / 2 + z * UP - z * BASE).toFixed(0)}px; font-size: ${z.toFixed(0)}px; color: ${dark}" ${days.length === 1 && n > 3 ? `count-from="${Math.max(1, n - 7)}" count-duration="${(long * 0.55).toFixed(2)}s" count-ease="linear"` : ""}>${day}</h1>` + (year ? lines(year, 40, h * 0.83, w - 80, h * 0.12, dark, { most: h * 0.11, centre: true, still: true }).out : ""));
-      return [g, at.out + leaf + lines(r.words, M, wy, W - 2 * M, said.high + 1, on(g), { most: said.size, centre: true, from: 0.3 }).out, long * 0.55];
+        + box(0, top, w, h - top, paper, "transform-origin: 50% 0%; animation: turns 0.5s 0.15s soft both", `<h1 class="row" style="left: ${((w - unit(day) * z) / 2).toFixed(0)}px; top: ${((h - top - (year ? h * 0.14 : 0) - z * UP) / 2 + z * UP - z * BASE).toFixed(0)}px; font-size: ${z.toFixed(0)}px; color: ${dark}">${day}</h1>` + (year ? lines(year, 40, h * 0.83 - top, w - 80, h * 0.12, dark, { most: h * 0.11, centre: true, still: true }).out : "")));
+      return [g, at.out + leaf + lines(r.words, M, wy, W - 2 * M, said.high + 1, on(g), { most: said.size, centre: true, from: 0.3 }).out, 0.5];
     },
     quote(r, g, long) {
       const z = 560, s = even(r.words.replace(/^["“„«]|["”“»]$/g, ""), W - 2 * M, 960, 170), high = 260 + s.high + (r.by ? 200 : 0), y = Math.max(130, (H - 60 - high) / 2), pace = Math.min(0.5, long * 0.5 / s.all.length), end = y + 260 + s.high;
