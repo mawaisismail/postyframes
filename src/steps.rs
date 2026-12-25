@@ -1,5 +1,5 @@
 pub const COMMANDS: [&str; 52] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "review", "render", "stale", "refresh", "embed", "captions", "serve", "machines", "pack", "part", "join", "mcp", "codec", "version", "voices", "music", "sounds", "fetch", "chip"];
-const OPTIONS: [&str; 41] = ["--threads", "--no-music", "--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell", "--captions", "--done", "--not-done", "--reason"];
+const OPTIONS: [&str; 42] = ["--threads", "--no-music", "--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell", "--captions", "--done", "--not-done", "--reason", "--state"];
 const MEANT: [(&str, &str); 27] = [
     ("outdated", "stale"),
     ("update", "refresh"),
@@ -83,7 +83,7 @@ impl Call {
     }
 }
 
-pub const SWITCHES: [&str; 12] = ["--no-music", "--draft", "--small", "--light", "--big", "--live", "--json", "--no-blur", "--marks", "--all", "--back", "--fill"];
+pub const SWITCHES: [&str; 13] = ["--no-music", "--draft", "--small", "--light", "--big", "--live", "--json", "--no-blur", "--marks", "--all", "--back", "--fill", "--state"];
 
 fn tokens(text: &str, all: bool) -> (Vec<String>, usize) {
     let mut out = vec![];

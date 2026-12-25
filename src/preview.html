@@ -63,7 +63,8 @@
 <script nonce="PAGE_NONCE">
   const $ = id => document.getElementById(id), token = 'PAGE_TOKEN'
   let info = {}, playing = false, from = 0, at = 0, busy = false, want = null
-  let whole = false, first = true, picked = null, stack = [], step = 0, spot = null, asked = 0, last = '', saving = false
+  let whole = false, first = true, picked = null, stack = [], step = 0, spot = null, asked = 0, last = '', saving = false, place = '', heard = 0, telling = false
+  const page = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
   const draw = async t => {
     if (busy) return void (want = t)
     busy = true
@@ -140,7 +141,16 @@
   }
   $('next').onclick = () => walk(false)
   $('drop').onclick = () => { drop(); whole = true; about(); $('text').focus() }
-  const send = body => fetch('/note', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PostyFrames-Token': token }, body: JSON.stringify(body) }).then(async r => ({ ok: r.ok, code: r.status, ...await r.json() })).catch(() => ({ ok: false, error: 'The preview does not answer. Is it still running? Your text is kept' }))
+  const post = (path, body, more) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PostyFrames-Token': token }, body: JSON.stringify(body), ...more })
+  const here = async () => {
+    if (telling || !info.version) return
+    const body = { page, t: +$('time').value, plays: playing, key: picked?.key ?? null }, is = JSON.stringify(body)
+    if (is === place && performance.now() - heard < 3000) return
+    telling = true; place = is; heard = performance.now()
+    await post('/here', body).catch(() => {})
+    telling = false
+  }
+  const send = body => post('/note', body).then(async r => ({ ok: r.ok, code: r.status, ...await r.json() })).catch(() => ({ ok: false, error: 'The preview does not answer. Is it still running? Your text is kept' }))
   const save = async () => {
     const text = $('text').value
     if (saving) return
@@ -178,6 +188,8 @@
   }
   new ResizeObserver(ring).observe($('picture'))
   addEventListener('resize', ring)
+  addEventListener('pagehide', () => post('/here', { page, gone: true }, { keepalive: true }).catch(() => {}))
+  addEventListener('pageshow', () => { heard = -3000 })
   const el = (tag, kind, text) => { const x = document.createElement(tag); x.className = kind; if (text != null) x.textContent = text; return x }
   const told = async () => {
     const text = await fetch('/notes').then(r => r.ok ? r.text() : null).catch(() => null)
@@ -233,6 +245,6 @@
     }
   }
   const look = async () => { await read(); await told(); setTimeout(look, 700) }
-  about(); look()
+  about(); look(); setInterval(here, 340)
 </script>
 </html>
