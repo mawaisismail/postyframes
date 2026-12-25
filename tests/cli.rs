@@ -12673,12 +12673,45 @@ fn vertical_align_raises_words_and_makes_the_line_as_tall_as_a_browser_does() {
 }
 
 fn numbered(file: &std::path::Path, rate: u32, long: u32) {
-    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", &format!("color=black:s=400x80:r={rate}:d={long}"), "-vf", "geq=lum='16+219*mod(floor(N/pow(2,floor(X/40))),2)':cb=128:cr=128", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "15"]).arg(file).status().unwrap();
-    assert!(made.success());
+    let picture = format!("color=c=black:s=400x40:r={rate}:d={long},format=yuv420p,geq=lum='if(mod(floor(N/pow(2,floor(X/40))),2),235,16)':cb=128:cr=128,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv");
+    assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", &picture, "-c:v", "libx264", "-crf", "8", "-g", "15"]).arg(file).status().unwrap().success());
 }
 
-fn number(p: &image::RgbImage) -> usize {
-    (0..10).filter(|k| p.get_pixel(k * 40 + 20, 40).0[1] > 128).map(|k| 1 << k).sum()
+fn counted(file: &std::path::Path) -> Vec<usize> {
+    let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(file).args(["-vf", "crop=400:40:0:0,scale=10:1:flags=area,format=gray", "-f", "rawvideo", "-"]).output().unwrap().stdout;
+    raw.chunks(10).map(|c| c.iter().enumerate().map(|(k, v)| ((*v > 128) as usize) << k).sum()).collect()
+}
+
+#[test]
+fn a_clip_slows_down_and_speeds_up_and_shows_the_right_picture() {
+    let d = temp("ramp");
+    numbered(&d.join("n.mp4"), 30, 6);
+    let (f, o, p) = (d.join("f.html"), d.join("o.mp4"), d.join("p.png"));
+    let write = |more: &str, long: &str| std::fs::write(&f, format!("<film width=\"400\" height=\"320\" fps=\"30\"><scene id=\"a\" duration=\"{long}\"><video id=\"v\" src=\"n.mp4\" {more} style=\"position: absolute; left: 0px; top: 0px; width: 400px; height: 40px\"></video></scene></film>")).unwrap();
+    let path = f.to_str().unwrap();
+    for (more, want) in [
+        ("speed=\"1 0s, 3 1s\"", [6, 20, 42, 60, 105]),
+        ("speed=\"1 0s, 3 1s\" skip=\"1s\"", [36, 50, 72, 90, 135]),
+        ("speed=\"1 0s, 3 1s\" start=\"0.5s\"", [0, 0, 10, 20, 60]),
+        ("speed=\"1 0s, 3 1s\" skip=\"5s\" loop", [156, 170, 162, 150, 165]),
+        ("speed=\"2\"", [12, 30, 48, 60, 90]),
+    ] {
+        write(more, "2s");
+        for (t, want) in ["0.2", "0.5", "0.8", "1", "1.5"].iter().zip(want) {
+            let (code, text) = run(&["still", path, "--at", t, "-o", p.to_str().unwrap()]);
+            assert!(code == 0, "{more} {text}");
+            assert_eq!(counted(&p), [want], "{more} at {t} s");
+        }
+    }
+    write("speed=\"1 0s, 3 1s\"", "2s");
+    let (code, text) = run(&["render", path, "-o", o.to_str().unwrap()]);
+    assert!(code == 0, "{text}");
+    let place = |k: usize| { let t = k as f64 / 30.0; if t < 1.0 { t + 2.0 * t.powi(3) - t.powi(4) } else { 2.0 + 3.0 * (t - 1.0) } };
+    assert_eq!(counted(&o), (0..60).map(|k| (place(k) * 30.0 + 1e-6) as usize).collect::<Vec<_>>());
+    write("speed=\"1 0s, 3 1s, 1 2s, 3 2.5s\"", "2s");
+    let text = run(&["check", path]).1;
+    assert!(text.contains("the speed 3 at 2.5 s does nothing: the video is shown for only 2.00 s"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
 }
 
 fn summed(points: &[(f64, f64)], t: f64) -> f64 {
@@ -12692,18 +12725,18 @@ fn summed(points: &[(f64, f64)], t: f64) -> f64 {
 }
 
 #[test]
-fn a_clip_slows_down_and_speeds_up_and_every_frame_is_the_right_one() {
-    let d = temp("ramp");
+fn a_clip_that_stops_jumps_or_has_more_pictures_shows_the_right_ones() {
+    let d = temp("ramps");
     numbered(&d.join("c.mp4"), 30, 8);
     numbered(&d.join("fast.mp4"), 120, 5);
     let f = d.join("f.html");
-    let write = |attrs: &str, long: &str| std::fs::write(&f, format!("<film width=\"400\" height=\"80\" fps=\"30\"><scene id=\"a\" duration=\"{long}\" style=\"padding: 0px\"><video id=\"v\" {attrs} style=\"position: absolute; left: 0px; top: 0px; width: 400px; height: 80px\"></video></scene></film>")).unwrap();
+    let write = |attrs: &str, long: &str| std::fs::write(&f, format!("<film width=\"400\" height=\"64\" fps=\"30\"><scene id=\"a\" duration=\"{long}\" style=\"padding: 0px\"><video id=\"v\" {attrs} style=\"position: absolute; left: 0px; top: 0px; width: 400px; height: 40px\"></video></scene></film>")).unwrap();
     let ask = |command: &str, more: &[&str]| run(&[&[command, f.to_str().unwrap()], more].concat());
     let still = |t: f64| {
         let p = d.join("p.png");
         let (code, text) = ask("still", &["--at", &format!("{t}"), "-o", p.to_str().unwrap()]);
         assert!(code == 0, "{text}");
-        number(&image::open(&p).unwrap().to_rgb8())
+        counted(&p)[0]
     };
     let one = [(0.0, 1.0), (1.0, 3.0)];
     let two = [(0.0, 1.0), (0.5, 1.0), (1.0, 0.2), (1.5, 0.2), (2.0, 2.0)];
@@ -12723,8 +12756,7 @@ fn a_clip_slows_down_and_speeds_up_and_every_frame_is_the_right_one() {
         let o = d.join("o.mp4");
         let (code, text) = ask("render", &["-o", o.to_str().unwrap()]);
         assert!(code == 0, "{text}");
-        let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&o).args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).output().unwrap().stdout;
-        let shown: Vec<usize> = raw.chunks_exact(400 * 80 * 3).map(|c| number(&image::RgbImage::from_raw(400, 80, c.to_vec()).unwrap())).collect();
+        let shown = counted(&o);
         assert_eq!(shown.len(), 75);
         let wrong: Vec<_> = shown.iter().enumerate().map(|(k, n)| (k, *n, want(k as f64 / 30.0))).filter(|x| x.1.abs_diff(x.2) > usize::from(rate > 30.0)).collect();
         assert!(wrong.is_empty(), "{attrs}: frame, shown, wanted {wrong:?}");

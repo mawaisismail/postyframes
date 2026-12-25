@@ -1904,6 +1904,9 @@ impl Loader<'_> {
                 return None;
             }
         };
+        if let Some((t, v)) = speed.marks().find(|m| m.0 > length + 1e-6).filter(|_| speed.changes()) {
+            self.idle(place, format!("the speed {v} at {t} s does nothing: the video is shown for only {length:.2} s, and the seconds count from its start"));
+        }
         let rate = speed.changes().then(|| clip::rate(&file)).flatten();
         let fine = rate.map_or(1, |r| ((r.min(self.fps as f64 / speed.slowest().max(0.1)) / self.fps as f64 - 0.01).ceil() as u32).clamp(1, 8));
         let wish = Wish { skip, start, length, speed, repeat, most: (self.w as u32, self.h as u32), fps: self.fps * fine };
@@ -1916,7 +1919,7 @@ impl Loader<'_> {
                     self.fail("video", place, format!("the video ends after {end:.1} s but is shown until {gone:.1} s, because it runs from the start of the scene and not from its at. Add start=\"{begin}s\": then it begins at {skip:.2} s of the file when it appears"));
                 } else if let Some(end) = c.runs_out(gone) {
                     let (what, less) = if gone < self.scene.1 { ("it is shown until", format!("until=\"{end:.1}s\"")) } else { ("the scene lasts", "make the scene shorter".to_string()) };
-                    self.fail("video", place, format!("the video ends after {end:.1} s but {what} {gone:.1} s. Add loop, or {less}"));
+                    self.fail("video", place, format!("the video ends after {end:.0$} s but {what} {gone:.1} s. Add loop, or {less}", if wish.speed.changes() { 2 } else { 1 }));
                 }
                 let volume = match e.value().attr("volume").map(str::parse::<f64>) {
                     None => None,
