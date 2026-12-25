@@ -326,7 +326,7 @@ fn an_agent_can_use_it_over_mcp() {
     let out = String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap();
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 38);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 40);
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("off-screen") && lines[2]["result"]["isError"] == false);
     assert!(lines[3]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR"));
     assert!(lines[4]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR") && lines[4]["result"]["content"][0]["text"].as_str().unwrap().contains("2 films"));
@@ -719,7 +719,7 @@ fn a_person_cut_out_of_a_clip_lies_exactly_on_it() {
     };
     assert_eq!(facts(&clip), facts(&person));
     assert!(facts(&person).starts_with("480,270,24000/1001,"), "{}", facts(&person));
-    assert!(text.contains("480 x 270 px") && text.contains("No jumps") && !text.contains("several ") && text.contains("PF_CUTOUT is set") && text.contains("do not allow commercial use"), "{text}");
+    assert!(text.contains("480 x 270 px") && text.contains("No jumps") && !text.contains("separate shapes") && text.contains("PF_CUTOUT is set") && text.contains("do not allow commercial use"), "{text}");
     let share: f64 = text.split("usually ").nth(1).unwrap().split('%').next().unwrap().parse().unwrap();
     assert!((share - 100.0 * 120.0 * 200.0 / (480.0 * 270.0)).abs() < 1.6, "{text}");
     let left: f64 = text.lines().find(|l| l.starts_with("place")).unwrap().split("left ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
@@ -926,7 +926,11 @@ impl Drop for Page {
 
 impl Page {
     fn open(film: &std::path::Path) -> Page {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_postyframes")).arg("preview").arg(film).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        Page::open_with(film, &[])
+    }
+
+    fn open_with(film: &std::path::Path, env: &[(&str, &str)]) -> Page {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_postyframes")).arg("preview").arg(film).envs(env.iter().copied()).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let mut line = String::new();
         std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
         let port = line.split("127.0.0.1:").nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
@@ -5778,6 +5782,67 @@ fn at_home(args: &[&str], store: &std::path::Path, path: Option<&str>) -> (i32, 
 
 fn has_uv() -> bool {
     Command::new("uv").arg("--version").output().is_ok()
+}
+
+#[test]
+fn a_fetched_font_is_used_by_the_next_render() {
+    let d = temp("fetchedfont");
+    let (bare, full) = (d.join("bare"), d.join("full"));
+    let kept = full.join("fonts");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/films/fonts/NotoSansDevanagari.ttf"), kept.join("NotoSansDevanagari.ttf")).unwrap();
+    let film = |name: &str, family: &str| {
+        let f = d.join(name);
+        std::fs::write(&f, format!(r##"<film width="400" height="200" fps="10"><style>film {{ background: #fff; color: #000 }}</style><scene duration="1s"><h1 lang="hi" style="font-family: {family}; font-size: 50px">नमस्ते दुनिया</h1></scene></film>"##)).unwrap();
+        f.display().to_string()
+    };
+    let by_name = film("name.html", "'Noto Sans Devanagari'");
+    let (code, text) = at_home(&["still", &by_name, "--at", "0.5s", "-o", d.join("a.png").to_str().unwrap()], &bare, None);
+    assert!(code == 0 || text.contains("Run `postyframes fetch fonts hi`"), "{text}");
+    let (code, text) = at_home(&["still", &by_name, "--at", "0.5s", "-o", d.join("b.png").to_str().unwrap()], &full, None);
+    assert!(code == 0 && !text.contains("was not found") && !text.contains("no-sign"), "{text}");
+    let (second, fresh) = (film("second.html", "Inter, 'Noto Sans Devanagari'"), film("fresh.html", "Inter, 'Noto Sans Devanagari'"));
+    let out = |n: &str| d.join(n).display().to_string();
+    at_home(&["render", &second, "-o", &out("two.mp4")], &bare, None);
+    for (f, o) in [(&second, "two.mp4"), (&fresh, "new.mp4")] {
+        let (code, text) = at_home(&["render", f, "-o", &out(o)], &full, None);
+        assert!(code == 0, "{text}");
+    }
+    let frame = |n: &str| Command::new("ffmpeg").args(["-v", "error", "-i", &out(n), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"]).output().unwrap().stdout;
+    let (two, new) = (frame("two.mp4"), frame("new.mp4"));
+    assert!(!new.is_empty() && two == new, "the font that came later is not in the second render");
+    let (code, text) = at_home(&["fetch", "fonts", "fr"], &bare, None);
+    assert!(code != 0 && text.contains("ja (Japanese"), "{text}");
+    let mut host = Host::start(env!("CARGO_BIN_EXE_postyframes"), &["mcp"], &d, &[("PF_STORE", bare.to_str().unwrap())]);
+    let told = host.call("fonts", serde_json::json!({"languages": ["fr"]})).to_string();
+    assert!(told.contains("ja (Japanese"), "{told}");
+    drop(host);
+    let (code, text) = at_home(&["fetch", "fonts", "ko"], &bare, None);
+    assert!(code != 0 && text.contains("the Korean font could not be fetched"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn an_open_preview_sees_a_font_that_is_fetched_later() {
+    let d = temp("previewfont");
+    let (f, kept) = (d.join("f.html"), d.join("store/fonts"));
+    std::fs::write(&f, r##"<film width="400" height="200" fps="10"><style>film { background: #fff; color: #000 }</style><scene duration="1s"><h1 style="font-family: Inter, 'Noto Sans Devanagari'; font-size: 50px">नमस्ते दुनिया</h1></scene></film>"##).unwrap();
+    let page = Page::open_with(&f, &[("PF_STORE", d.join("store").to_str().unwrap())]);
+    let before = page.json("/info");
+    let old = page.ask("GET", "/frame?t=0.5", &[], "").1;
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/films/fonts/NotoSansDevanagari.ttf"), kept.join("NotoSansDevanagari.ttf")).unwrap();
+    let after = page.json("/info");
+    assert!(before["version"] != after["version"] && !after.to_string().contains("U+0928"), "{before}\n{after}");
+    let (code, new) = page.ask("GET", "/frame?t=0.5", &[], "");
+    assert!(code == 200 && new != old, "the picture is still drawn without the font");
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+    std::fs::write(&f, std::fs::read_to_string(&f).unwrap().replace("duration=\"1s\"", "duration=\"3s\"")).unwrap();
+    std::fs::File::options().write(true).open(&f).unwrap().set_modified(earlier).unwrap();
+    let older = page.json("/info");
+    assert!(older["duration"] == 3.0 && older["version"] != after["version"], "a film with an older time is not seen: {older}");
+    drop(page);
+    let _ = std::fs::remove_dir_all(d);
 }
 
 const NEEDS_UV: &str = "this needs \"uv\" (astral.sh/uv). Or use your own recording";
@@ -16292,14 +16357,16 @@ fn a_tall_draft_keeps_two_small_things_large_and_whole() {
     assert!(at[2] > at[0] && at[0] > 0.0, "the second pizza lies in front, the lid opens to the back: {film}");
     assert!(film.lines().find(|l| l.contains(" id=\"pizza2\"")).unwrap().contains(" push=\"-"), "it comes in from the side with its top to the camera: {film}");
     assert!(shots(&film).iter().all(|s| s.contains("pizzabox")), "every shot holds the whole box: {film}");
+    let many = write("1920x1080", "Five boxes land on the floor. A lamp switches on.");
     let film = write("1920x1080", "Box after box lands on the floor. A lamp switches on.");
-    let lamp = pos(&film, "lamp");
-    let boxes: Vec<Vec<f64>> = film.lines().filter(|l| l.contains("name=\"cardboard-box\"")).map(|l| l.split(" pos=\"").nth(1).unwrap().split('"').next().unwrap().split(' ').map(|v| v.parse().unwrap()).collect()).collect();
-    assert!(boxes.len() > 1 && boxes.iter().all(|b| lamp[2] <= b[2] + 0.4 || (lamp[0] - b[0]).abs() > 0.9), "the lamp stands in front of no box: {film}");
-    assert!(lamp[2] < -0.5 && shots(&film).iter().all(|s| !s.contains("lamp")), "the lamp stands behind and the camera frames the boxes: {film}");
-    let (first, second) = (pos(&film, "box"), pos(&film, "box2"));
-    let large: f64 = film.lines().find(|l| l.contains(" id=\"lamp\"")).unwrap().split(" scale=\"").nth(1).unwrap().split('"').next().unwrap().parse().unwrap();
-    assert!(lamp[0] > first[0] + 0.5 && lamp[0] < second[0] - 0.5 && large > 1.0, "the lamp looks over the gap between two boxes, so that it is seen: {film}");
+    for film in [&many, &film] {
+        let lamp = pos(film, "lamp");
+        let boxes: Vec<Vec<f64>> = film.lines().filter(|l| l.contains("name=\"cardboard-box\"")).map(|l| l.split(" pos=\"").nth(1).unwrap().split('"').next().unwrap().split(' ').map(|v| v.parse().unwrap()).collect()).collect();
+        let before = |b: &[f64]| lamp[2] > b[2] + 0.5 || (lamp[0] - b[0]).abs() > 0.9 && lamp[2] > b[2] - 0.5;
+        assert!(boxes.len() > 1 && boxes.iter().all(|b| before(b)), "the lamp stands before or beside the boxes and lights the sides the camera sees: {film}");
+        assert!(boxes.iter().all(|b| (lamp[0] - b[0]).hypot(lamp[2] - b[2]) > 1.2), "the lamp touches no box: {film}");
+        assert!(shots(film).iter().all(|s| !s.contains("lamp")), "the camera frames the boxes: {film}");
+    }
     assert!(shots(&film)[0] == "box" && shots(&film)[1].contains("box2") && when(&film, 1) < lands(&film, "box2"), "the film opens on the first box: {film}");
     std::fs::remove_dir_all(d).unwrap();
 }

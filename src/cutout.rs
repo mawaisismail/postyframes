@@ -718,7 +718,8 @@ fn make(file: &Path, clip: &str, to: &Path, part: &Path, work: &Path) -> Result<
     let facts = told(&seen, full, rate).ok_or(format!("no person was found in {clip}, so nothing was written"))?;
     fs::rename(part, to).map_err(|e| format!("can't write to {}: {e}", to.display()))?;
     let name = to.file_name().unwrap_or_default().to_string_lossy();
-    Ok(format!("{}  {} x {} px, {} pictures, {} a second, {:.2} s: like {clip}, so both lie exactly on each other. Without sound\n{facts}\nuse      <video src=\"{clip}\"/> then the words, then <video src=\"{name}\"/>, both clips with the same place, size, skip, speed and until\n{LIMITS}\n{}", to.display(), full.0, full.1, seen.len(), (rate * 1000.0).round() / 1000.0, seen.len() as f64 / rate, terms()))
+    let blind = if crate::clip::decoders().iter().any(|d| d == "libvpx-vp9") { "" } else { "\nwarning  this ffmpeg lacks the decoder libvpx-vp9, so a film here shows the person on a full background that covers the words (check says clear-lost). Install a full build of ffmpeg" };
+    Ok(format!("{}  {} x {} px, {} pictures, {} a second, {:.2} s: like {clip}, so both lie exactly on each other. Without sound\n{facts}{blind}\nuse      <video src=\"{clip}\"/> then the words, then <video src=\"{name}\"/>, both clips with the same place, size, skip, speed and until\n{LIMITS}\n{}", to.display(), full.0, full.1, seen.len(), (rate * 1000.0).round() / 1000.0, seen.len() as f64 / rate, terms()))
 }
 
 #[cfg(test)]

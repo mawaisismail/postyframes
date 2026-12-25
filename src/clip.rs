@@ -424,7 +424,7 @@ fn recipe(dir: &Path) -> Option<Recipe> {
     })
 }
 
-fn decoders() -> Vec<String> {
+pub fn decoders() -> Vec<String> {
     static KNOWN: Mutex<Option<(std::time::Instant, Vec<String>)>> = Mutex::new(None);
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, all)) = known.as_ref().filter(|k| k.0.elapsed().as_secs() < 10) {

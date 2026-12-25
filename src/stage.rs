@@ -751,29 +751,18 @@ impl Stage<'_> {
             }
         }
         let aside = self.aside();
-        let [x, _, z] = self.cast[self.hero].at;
-        let next = self.cast.iter().filter(|a| a.fall.is_some() && a.at[0] > x + 0.5).min_by(|a, b| a.at[0].total_cmp(&b.at[0])).map(|a| [a.at[0], a.at[2]]);
-        let between = aside.zip(next);
-        if let Some((j, to)) = between {
-            self.cast[j].k = 1.15;
-            let taken: Vec<([f64; 2], f64)> = self.cast.iter().enumerate().filter(|(i, a)| *i != j && apart(a, &self.cast[j])).map(|(_, a)| ([a.at[0], a.at[2]], need(a, &self.cast[j]))).collect();
-            let (mid, back) = ((x + to[0]) / 2.0, z.min(to[1]) - 1.25);
-            let back = (0..12).map(|k| back - k as f64 * 0.2).find(|b| taken.iter().all(|(at, r)| (mid - at[0]).hypot(b - at[1]) >= *r)).unwrap_or(back);
-            (self.cast[j].at[0], self.cast[j].at[2]) = ((mid * 100.0).round() / 100.0, (back * 100.0).round() / 100.0);
-        }
-        for j in (0..self.cast.len()).filter(|j| *j != self.hero && between.is_none_or(|b| b.0 != *j)) {
+        for j in (0..self.cast.len()).filter(|j| *j != self.hero) {
             let b = &self.cast[j];
             let taken: Vec<([f64; 2], f64)> = self.cast.iter().enumerate().filter(|(i, a)| *i != j && apart(a, b)).map(|(_, a)| ([a.at[0], a.at[2]], need(a, b))).collect();
             let gap = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
             let free = |p: [f64; 2]| taken.iter().all(|(at, r)| gap(p, *at) >= r - 0.01);
             let here = [b.at[0], b.at[2]];
-            let front = if aside == Some(j) { self.cast[self.hero].at[2] - 0.9 } else if b.fall.is_none() { self.cast[self.hero].at[2] + 0.2 } else { f64::MAX };
-            let cost = |p: [f64; 2]| gap(p, here) + (p[1] - front).max(0.0) * 3.0;
-            let right = self.cast.iter().filter(|a| a.fall.is_some()).map(|a| a.at[0]).fold(f64::MIN, f64::max);
-            let set = aside == Some(j) && !self.props.contains(" cone=\"120\"");
-            if !free(here) || set {
-                let round = taken.iter().flat_map(|(at, r)| (if aside == Some(j) { -3 } else { 0 }..=12).map(move |k| (k as f64 * 15.0).to_radians()).map(move |a| [at[0] + r * a.cos(), at[1] + r * a.sin()]));
-                if let Some(p) = round.filter(|p| free(*p) && (aside != Some(j) || p[0] > right)).min_by(|p, q| cost(*p).total_cmp(&cost(*q))) {
+            let main = self.cast[self.hero].at[2];
+            let (least, most) = if aside == Some(j) { (main + 0.5, f64::MAX) } else if b.fall.is_none() { (f64::MIN, main + 0.2) } else { (f64::MIN, f64::MAX) };
+            let cost = |p: [f64; 2]| gap(p, here) + (p[1] - most).max(least - p[1]).max(0.0) * 3.0;
+            if !free(here) {
+                let round = taken.iter().flat_map(|(at, r)| (0..=12).map(move |k| (k as f64 * 15.0).to_radians()).map(move |a| [at[0] + r * a.cos(), at[1] + r * a.sin()]));
+                if let Some(p) = round.filter(|p| free(*p)).min_by(|p, q| cost(*p).total_cmp(&cost(*q))) {
                     (self.cast[j].at[0], self.cast[j].at[2]) = ((p[0] * 100.0).round() / 100.0, (p[1] * 100.0).round() / 100.0);
                 }
             }
@@ -1813,9 +1802,6 @@ pub fn build(ask: &Ask) -> Made {
     let (outside, day) = (matches!(place, Place::Hill | Place::Forest | Place::Terrace | Place::Street | Place::Beach), lit::insists(&low));
     let hour = if lamp.is_some() && hour == Hour::Bright && !day { if outside { Hour::Dusk } else { Hour::Dim } } else { hour };
     s.hour = hour;
-    if s.aside().is_some() {
-        s.spread(None);
-    }
     if let Some(i) = lamp {
         s.light_up(&low, i, hour == Hour::Bright);
     }

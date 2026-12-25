@@ -15,6 +15,7 @@ mod draw;
 mod even;
 mod expect;
 mod film;
+mod fonts;
 mod formula;
 mod gauge;
 mod guard;

@@ -12,7 +12,7 @@ This is a plan, not a promise. The order can change when films show us something
 | 🔨 | Install with npm | [#104](https://github.com/xhusnain/postyframes/issues/104) |
 | ✅ | v0.9.35, a small one: a date from a web page keeps its own label | [#129](https://github.com/xhusnain/postyframes/issues/129) |
 | ✅ | v0.9.36: natural steam, tables, motion blur you can set, films that run in a circle, much of it from pull requests | |
-| 🔨 | v0.9.37: better light on products, things that fall and rest correctly, better sound and music in drafts | |
+| ✅ | v0.9.37: 3D drafts that stand from the first picture, sharp glass under `focus`, letters of seven languages to fetch, better sound and music in drafts | |
 | ✅ | The Linux program runs on older systems without a warning | [#106](https://github.com/xhusnain/postyframes/issues/106) |
 | ✅ | HTML and CSS that agents write by habit: tables, `steps()`, ovals, `<nav>`, grid names | [#67](https://github.com/xhusnain/postyframes/issues/67), [#85](https://github.com/xhusnain/postyframes/issues/85), [#84](https://github.com/xhusnain/postyframes/issues/84), [#90](https://github.com/xhusnain/postyframes/issues/90), [#92](https://github.com/xhusnain/postyframes/issues/92) |
 | ✅ | Encode video on the graphics chip: [measured, not built](docs/knowledge/encode-on-the-chip.md), by mawaisismail | [#107](https://github.com/xhusnain/postyframes/issues/107), [#116](https://github.com/xhusnain/postyframes/issues/116) |
