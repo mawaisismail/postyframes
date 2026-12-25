@@ -12671,3 +12671,132 @@ fn vertical_align_raises_words_and_makes_the_line_as_tall_as_a_browser_does() {
     assert!(tiny.contains("the small \"fresh\"") && tiny.contains("Give these words at least") && !tiny.contains("<sup>"), "{tiny}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+const SOUNDING: &str = r##"<film width="320" height="568" fps="30"><style>film { background: #123; color: #fff }</style>
+<scene id="a" duration="2s"><h1 id="t" style="animation: rise 0.5s">Hello there</h1><p>One</p><sound make="wooden knock" at="0.5s"/></scene>
+<scene id="b" duration="2.2s"><h1 id="u" split="words" style="animation: rise 0.5s">See you soon</h1></scene></film>"##;
+
+#[cfg(unix)]
+const PRETEND: &str = r#"#!/bin/sh
+PATH="$PF_REAL_PATH"
+chip=""; size=""; rate=""; last=""
+for x in "$@"; do
+  case "$x" in h264_videotoolbox|h264_nvenc|h264_qsv|h264_amf|h264_vaapi) chip="$x";; esac
+  [ "$last" = "-s" ] && size="$x"
+  [ "$last" = "-r" ] && rate="$x"
+  last="$x"
+done
+[ -z "$chip" ] && exec ffmpeg "$@"
+mktemp "$PF_PRETEND/call-XXXXXX" >/dev/null
+calls=$(ls "$PF_PRETEND" | wc -l)
+filter="null"
+if [ "$PF_HOW" = "refuses" ]; then echo "[$chip @ 0x1] no session left" >&2; exit 1; fi
+if [ "$PF_HOW" = "wrong" ]; then filter="negate"; fi
+if [ "$PF_HOW" = "short-trial" ]; then filter="trim=end_frame=3"; fi
+if [ "$calls" -gt 2 ]; then
+  if [ "$PF_HOW" = "breaks" ]; then head -c 900000 >/dev/null; echo "[$chip @ 0x1] the chip went away" >&2; exit 1; fi
+  if [ "$PF_HOW" = "ends-badly" ]; then cat >/dev/null; echo "[$chip @ 0x1] could not finish" >&2; exit 1; fi
+  if [ "$PF_HOW" = "loses" ]; then filter="select=not(eq(n\,4))"; fi
+  if [ "$PF_HOW" = "changes" ]; then more="-refs 5"; fi
+fi
+exec ffmpeg -v error -y -f rawvideo -pix_fmt yuv420p -s "$size" -r "$rate" -i - -vf "$filter" -fps_mode passthrough -c:v libx264 -crf 10 -bf 0 $more -threads 1 -video_track_timescale 90000 -color_range tv -color_primaries bt709 -color_trc bt709 -colorspace bt709 "$last"
+"#;
+
+fn whole_film(file: &std::path::Path) -> (Vec<u8>, String) {
+    let all = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(file).args(["-map", "0", "-f", "framemd5", "-"]).output().unwrap().stdout;
+    let shape = Command::new("ffprobe").args(["-v", "error", "-count_frames", "-show_entries", "stream=codec_name,width,height,pix_fmt,color_range,color_space,color_transfer,color_primaries,sample_aspect_ratio,time_base,r_frame_rate,start_pts,nb_read_frames,duration", "-of", "compact"]).arg(file).output().unwrap().stdout;
+    (all, String::from_utf8(shape).unwrap())
+}
+
+#[cfg(unix)]
+#[test]
+fn the_processor_makes_the_whole_film_when_the_encoder_of_the_chip_fails() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = temp("chip-encoder");
+    let bin = d.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("ffmpeg"), PRETEND).unwrap();
+    std::fs::set_permissions(bin.join("ffmpeg"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let real = std::env::var("PATH").unwrap();
+    let make = |how: &str, more: &[&str]| {
+        let home = d.join(how);
+        let calls = home.join("calls");
+        std::fs::create_dir_all(&calls).unwrap();
+        std::fs::write(home.join("f.html"), SOUNDING).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).current_dir(&home).args(["render", "f.html", "-o", "o.mp4"]).args(more)
+            .env("PATH", format!("{}:{real}", bin.display())).env("PF_REAL_PATH", &real).env("PF_PRETEND", &calls).env("PF_HOW", how).output().unwrap();
+        let text = String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap();
+        assert!(o.status.success(), "{how}: {text}");
+        (text, whole_film(&home.join("o.mp4")), std::fs::read_dir(calls).unwrap().count())
+    };
+    let (text, plain, calls) = make("plain", &[]);
+    assert!(calls == 0 && !text.contains("encode"), "{text}");
+    assert!(plain.1.contains("nb_read_frames=126") && plain.1.contains("codec_name=aac"), "{}", plain.1);
+
+    let (text, by_chip, calls) = make("works", &["--encoder", "chip"]);
+    assert!(calls == 6 && text.contains("encoded by the graphics chip (h264_") && !text.contains("warning"), "{calls} {text}");
+    assert_eq!(by_chip.1, plain.1);
+    assert!(by_chip.0 != plain.0);
+    let (text, again, calls) = make("works", &["--encoder", "auto"]);
+    assert!(calls == 7 && again == by_chip && text.contains("Made 0 of 5 pieces"), "{calls} {text}");
+    let (text, back, calls) = make("works", &["--encoder", "processor"]);
+    assert!(calls == 7 && back == plain && text.contains("Made 5 of 5 pieces"), "{calls} {text}");
+
+    for (how, reason) in [("refuses", "no session left"), ("wrong", "do not look like"), ("short-trial", "3 of 6 frames"), ("breaks", "the chip went away"), ("ends-badly", "could not finish"), ("loses", "29 of 30 frames"), ("changes", "do not fit together")] {
+        for choice in ["chip", "auto"] {
+            let _ = std::fs::remove_dir_all(d.join(how));
+            let (text, film, _) = make(how, &["--encoder", choice]);
+            let said: Vec<&str> = text.lines().filter(|l| l.contains("graphics chip")).collect();
+            assert!(said.len() == 1 && said[0].contains("The processor encodes the whole film instead"), "{how}: {text}");
+            assert!(said[0].contains(reason) || how == "loses" && said[0].contains(" frames"), "{how}: {text}");
+            assert!(film == plain, "{how}: {}", film.1);
+            assert!(unfinished(&d, how).is_empty(), "{how}: {:?}", unfinished(&d, how));
+        }
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_encoder_is_chosen_in_words_and_where_it_does_nothing_it_is_refused() {
+    let d = temp("chip-encoder-words");
+    let f = d.join("f.html");
+    std::fs::write(&f, FILM).unwrap();
+    let go = |args: &[&str]| run(&[&[args[0], f.to_str().unwrap()], &args[1..]].concat());
+    for (args, said) in [
+        (&["render", "--encoder", "gpu"][..], "--encoder needs auto, chip or processor"),
+        (&["check", "--encoder", "chip"], "--encoder goes with render on this computer"),
+        (&["render", "--on", "here", "--encoder", "auto"], "--encoder goes with render on this computer"),
+        (&["render", "-o", "x.gif", "--encoder", "chip"], "a .gif is always made by the processor"),
+        (&["render", "-o", "x.webm", "--encoder", "chip"], "always encoded by the processor"),
+        (&["render", "-o", "x.mp4", "--small", "--encoder", "chip"], "--small is always encoded by the processor"),
+    ] {
+        let (code, text) = go(args);
+        assert!(code != 0 && text.contains(said), "{args:?}: {text}");
+    }
+    let small = d.join("s.mp4");
+    let (code, text) = go(&["render", "-o", small.to_str().unwrap(), "--small", "--encoder", "auto"]);
+    assert!(code == 0 && text.contains("Encoded by the processor: --small"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_film_from_the_encoder_of_this_computers_chip_is_the_same_film() {
+    let d = temp("chip-encoder-real");
+    let f = d.join("f.html");
+    std::fs::write(&f, SOUNDING).unwrap();
+    let make = |name: &str, more: &[&str]| {
+        let o = d.join(name);
+        let (code, text) = run(&[&["render", f.to_str().unwrap(), "-o", o.to_str().unwrap()], more].concat());
+        assert_eq!(code, 0, "{text}");
+        let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&o).args(["-map", "0:v", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"]).output().unwrap().stdout;
+        let sound = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&o).args(["-map", "0:a", "-f", "md5", "-"]).output().unwrap().stdout;
+        (text, whole_film(&o).1, raw, sound)
+    };
+    let (_, shape, px, sound) = make("a.mp4", &[]);
+    let (text, chip_shape, chip_px, chip_sound) = make("b.mp4", &["--encoder", "chip"]);
+    assert!(text.contains("encoded by the graphics chip (h264_") != text.contains("The processor encodes the whole film instead"), "{text}");
+    assert_eq!((&shape, &sound, px.len()), (&chip_shape, &chip_sound, chip_px.len()));
+    let off = px.iter().zip(&chip_px).map(|(a, b)| (*a as f64 - *b as f64).powi(2)).sum::<f64>() / px.len() as f64;
+    assert!(off < 6.5, "mean squared difference {off}");
+    let _ = std::fs::remove_dir_all(d);
+}

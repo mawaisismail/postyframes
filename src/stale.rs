@@ -1,5 +1,6 @@
 use crate::{
     check, draw,
+    encode::Encoder,
     film::{self, Film, Kind, Problem},
     render, sound, truth,
 };
@@ -500,7 +501,7 @@ fn pair(was: &str, now: &str) -> (String, String) {
 }
 
 fn settings(way: &Way) -> render::Set {
-    render::Set { blur: way.blur, draft: way.draft, small: way.small, light: false, part: None, only: None, plain: false }
+    render::Set { encoder: Encoder::Processor, blur: way.blur, draft: way.draft, small: way.small, light: false, part: None, only: None, plain: false }
 }
 
 fn study(file: &Path, v: &Video) -> Report {

@@ -58,6 +58,7 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/music.rs`, `assets/music.txt` | the shelf of free music, each piece with checksum, licence page and measured facts |
 | `src/hear.rs` | the sound of a film in numbers: loudness, peak, gap to the picture, voice over music |
 | `src/render.rs`, `src/h264.rs` | frames to video |
+| `src/encode.rs` | `--encoder`: which encoder of the graphics chip works here, found by encoding a few frames and looking at them |
 | `src/pack.rs`, `src/farm.rs` | a film in one file, parts of it, joining them |
 | `src/serve.rs`, `src/spread.rs`, `src/net.rs` | the render server, sharing a film over machines, HTTP |
 | `src/mcp.rs`, `src/main.rs` | the MCP server and the commands |

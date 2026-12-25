@@ -1,5 +1,7 @@
 use crate::{
-    Args, film, net,
+    Args,
+    encode::Encoder,
+    film, net,
     pack::{self, Made, Open},
     render::{self, Set},
     serve,
@@ -23,7 +25,7 @@ pub struct Task {
 }
 
 fn settings(a: &Args) -> Set {
-    Set { blur: a.blur, draft: a.draft, small: a.small, light: false, part: None, only: None, plain: true }
+    Set { encoder: Encoder::Processor, blur: a.blur, draft: a.draft, small: a.small, light: false, part: None, only: None, plain: true }
 }
 
 fn ending(out: &str) -> Result<String, String> {

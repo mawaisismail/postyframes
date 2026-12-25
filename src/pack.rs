@@ -1,6 +1,7 @@
 use crate::{
     bare::Bare,
     draw::Canvas,
+    encode::Encoder,
     film::{self, Film, Kind},
     render::{self, Set},
     sound,
@@ -181,7 +182,7 @@ impl About {
     }
 
     pub fn set(&self, only: Option<Vec<usize>>) -> Set {
-        Set { blur: self.blur, draft: self.draft, small: false, light: false, part: None, only, plain: true }
+        Set { encoder: Encoder::Processor, blur: self.blur, draft: self.draft, small: false, light: false, part: None, only, plain: true }
     }
 
     pub fn saved(&self) -> &str {

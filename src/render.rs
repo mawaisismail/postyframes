@@ -1,5 +1,6 @@
 use crate::{
     draw::{Canvas, fingerprint, samples, shot},
+    encode::{self, Encoder},
     film::{Film, Kind},
     room::{self, Gate, MB},
     world::chip,
@@ -17,7 +18,9 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+#[derive(Clone)]
 pub struct Set {
+    pub encoder: Encoder,
     pub blur: bool,
     pub draft: bool,
     pub small: bool,
@@ -33,6 +36,7 @@ pub struct Done {
     pub frames: usize,
     pub drawn: usize,
     pub chip: Option<bool>,
+    pub encoder: Option<&'static str>,
     pub times: String,
     pub looks: Vec<(f64, Look)>,
 }
@@ -518,6 +522,10 @@ pub fn coder(kind: &str) -> Result<(Option<std::path::PathBuf>, &str), String> {
 }
 
 pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
+    planned(film, cache, set, saved, None)
+}
+
+fn planned(film: &Film, cache: &Path, set: &Set, saved: &str, way: Option<&encode::Way>) -> Seconds {
     let fps = film.fps as usize;
     let total = (film.dur * film.fps as f64).round() as usize;
     let open = SHUTTER / film.fps as f64;
@@ -548,6 +556,7 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
                 if chip {
                     chip::tag().hash(&mut h);
                 }
+                way.iter().for_each(|w| w.hash(&mut h));
                 frames.iter().for_each(|x| x.hash(&mut h));
                 cache.join(format!("{:016x}.{saved}", h.finish()))
             })
@@ -566,6 +575,36 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
         };
     let plan = keys.into_iter().zip(if chip { other } else { ours }).collect();
     (pieces, plan, chip)
+}
+
+const TAKES_OVER: &str = "The processor encodes the whole film instead";
+
+fn encoder(film: &Film, cache: &Path, set: &Set, kind: &str, own: bool) -> Result<Option<encode::Way>, String> {
+    if set.encoder == Encoder::Processor {
+        return Ok(None);
+    }
+    let bar = match kind {
+        "gif" => Some("a .gif is always made by the processor"),
+        "webm" | "mov" => Some("a see-through .webm or .mov is always encoded by the processor"),
+        _ if set.small => Some("--small is always encoded by the processor"),
+        _ if own => Some("the chip is reached through ffmpeg, and this render uses the OpenH264 encoder"),
+        _ => None,
+    };
+    if let Some(why) = bar {
+        if set.encoder == Encoder::Chip && !own {
+            return Err(format!("{why}. Leave --encoder chip out, or use it with -o film.mp4 alone"));
+        }
+        eprintln!("Encoded by the processor: {why}");
+        return Ok(None);
+    }
+    crate::beat::now("trying the encoder of the graphics chip".into());
+    match encode::find(film.w as usize, film.h as usize, film.fps, set.draft, cache) {
+        Ok(way) => Ok(Some(way)),
+        Err(why) => {
+            eprintln!("warning: the graphics chip can't encode this film here ({why}). {TAKES_OVER}");
+            Ok(None)
+        }
+    }
 }
 
 pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, String> {
@@ -596,10 +635,11 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     if set.small && own.is_some() {
         return Err("--small needs ffmpeg. Install it, or leave --small out".into());
     }
+    let way = encoder(film, cache, set, if gif { "gif" } else { kind }, own.is_some())?;
     let fps = film.fps as usize;
     let total = (film.dur * film.fps as f64).round() as usize;
     let open = SHUTTER / film.fps as f64;
-    let (pieces, plan, chip) = plan(film, cache, set, saved);
+    let (pieces, plan, chip) = planned(film, cache, set, saved, way.as_ref());
     let solid = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
     if solid {
         chip::choose(chip);
@@ -678,6 +718,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let caught: std::sync::Mutex<HashMap<(usize, usize), RgbaImage>> = std::sync::Mutex::new(HashMap::new());
     let next = AtomicUsize::new(0);
     let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let broke: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     let one = |lane: usize, i: usize| -> Result<(), String> {
         {
             {
@@ -695,6 +736,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                 };
                 let mut enc = match cisco {
                     Some(_) => None,
+                    None if way.is_some() => way.as_ref().map(|w| w.command(&size, &rate, &part).spawn()).transpose().map_err(|_| "ffmpeg was not found. Install it to make video files".to_string())?,
                     None => Some(
                         ffmpeg(&["-filter_threads", "1", "-f", "rawvideo", "-pix_fmt", input, "-s", &size, "-r", &rate, "-i", "-"])
                             .args(&coding)
@@ -708,6 +750,14 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                     Some(e) => Some(e.stdin.take().ok_or("ffmpeg did not start")?),
                     None => None,
                 };
+                let heard = enc.as_mut().and_then(|e| e.stderr.take()).map(|mut e| {
+                    std::thread::spawn(move || {
+                        let mut text = vec![];
+                        let _ = e.read_to_end(&mut text);
+                        String::from_utf8_lossy(&text).into_owned()
+                    })
+                });
+                let torn = AtomicBool::new(false);
                 let jobs: Vec<(usize, usize)> = frames.iter().enumerate().filter(|(k, key)| *k == 0 || frames[k - 1] != **key).map(|(k, key)| (k, key.1)).collect();
                 let picture = |k: usize, n: usize| -> Vec<u8> {
                     let t = (a + k) as f64 / fps as f64;
@@ -745,7 +795,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                     })
                 };
                 let (stop, _place) = (AtomicBool::new(false), Place(&row, lane));
-                hands.in_place_scope(|s| {
+                let wrote = hands.in_place_scope(|s| {
                     let mut write = || -> Result<(), String> {
                         let (mut started, mut written) = (0, 0);
                         while written < jobs.len() {
@@ -771,7 +821,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                                     c.frame(&image)?;
                                 }
                                 if let Some(pipe) = &mut pipe {
-                                    image.chunks(32768).try_for_each(|part| pipe.write_all(part)).map_err(|_| "ffmpeg stopped early. Is the disk full, or did the machine run out of memory? The finished seconds are kept: run the same command again and it goes on from there".to_string())?;
+                                    image.chunks(32768).try_for_each(|part| pipe.write_all(part)).inspect_err(|_| torn.store(true, Ordering::Relaxed)).map_err(|_| "ffmpeg stopped early. Is the disk full, or did the machine run out of memory? The finished seconds are kept: run the same command again and it goes on from there".to_string())?;
                                 }
                             }
                             drawn.fetch_add(1, Ordering::Relaxed);
@@ -788,8 +838,22 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
                     let end = write();
                     stop.store(end.is_err(), Ordering::Relaxed);
                     end
-                })?;
+                });
                 drop(pipe);
+                if let Some(way) = &way
+                    && (wrote.is_ok() || torn.load(Ordering::Relaxed))
+                {
+                    let fine = enc.take().is_some_and(|mut e| e.wait().is_ok_and(|s| s.success())) && wrote.is_ok();
+                    let errors = heard.and_then(|h| h.join().ok()).unwrap_or_default();
+                    if let Some(why) = if fine { way.flaw(&part, frames.len()) } else { Some(encode::said(&errors)) } {
+                        let _ = fs::remove_file(&part);
+                        if let Ok(mut b) = broke.lock() {
+                            b.get_or_insert(format!("{}: {why}", way.name));
+                        }
+                        return Err(String::new());
+                    }
+                }
+                wrote?;
                 if let Some(c) = cisco {
                     c.finish(&part)?;
                 }
@@ -840,11 +904,17 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         drop(hands);
         return render(film, out, cache, set);
     }
+    if let Some(why) = broke.into_inner().ok().flatten() {
+        CANVAS.take();
+        drop(hands);
+        eprintln!("warning: the graphics chip stopped encoding ({why}). {TAKES_OVER}");
+        return render(film, out, cache, &Set { encoder: Encoder::Processor, ..set.clone() });
+    }
     if let Some(e) = failed.into_inner().ok().flatten() {
         return Err(e);
     }
     if set.part.is_some() || set.only.is_some() {
-        return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), times: times(), looks: vec![] });
+        return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), encoder: way.as_ref().map(|w| w.name), times: times(), looks: vec![] });
     }
     crate::beat::now(format!("putting {title} together"));
     CANVAS.take();
@@ -853,7 +923,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     crate::reuse::shrink(0);
     let caught = caught.into_inner().unwrap_or_default();
     let looks = spots.iter().map(|&(i, k)| ((i * fps + k) as f64 / fps as f64, caught.get(&source(i, k)).map_or_else(|| Look::Kept(plan[i].1.clone(), k), |x| Look::Drawn(x.clone())))).collect();
-    let done = Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), times: times(), looks };
+    let done = Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), encoder: way.as_ref().map(|w| w.name), times: times(), looks };
     let ending = if gif { "gif".into() } else { out.extension().map_or("mp4".into(), |e| e.to_string_lossy().to_string()) };
     let fresh = out.with_file_name(format!(".{}-{}.{ending}", out.file_stem().map_or("film".into(), |s| s.to_string_lossy().to_string()), std::process::id()));
     let mp4 = gif.then(|| cache.join(format!("gif-{}.mp4", std::process::id())));
@@ -1000,7 +1070,7 @@ mod tests {
     fn a_piece_made_with_other_encoder_settings_has_another_name() {
         use super::*;
         let film = crate::film::read("<film width=\"64\" height=\"64\" fps=\"30\"><scene duration=\"1s\"><h1>Hi</h1></scene></film>", Path::new("f.html")).unwrap().0;
-        let set = Set { blur: true, draft: false, small: false, light: false, part: None, only: None, plain: false };
+        let set = Set { encoder: Encoder::Processor, blur: true, draft: false, small: false, light: false, part: None, only: None, plain: false };
         let (_, made, _) = plan(&film, Path::new(""), &set, "mp4");
         let name = |threads: Option<&str>| {
             let mut h = DefaultHasher::new();

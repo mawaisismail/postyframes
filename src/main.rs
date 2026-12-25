@@ -91,6 +91,7 @@ mod foley;
 mod heard;
 mod wave;
 mod ear;
+mod encode;
 mod aim;
 mod source;
 mod mist;
@@ -252,7 +253,7 @@ Set up
   chip                              which graphics chip draws the 3D here, how much faster it is, and how close its pictures are
   version                           which version this is
 
-Options: --json for check, facts, diff, why and try. --draft and --no-blur for render. --small makes the .mp4 of render or embed 40 to 70% smaller, for a web page. --light renders with about 220 to 350 MB of memory, ffmpeg included, and more slowly. --big for a larger sheet.
+Options: --json for check, facts, diff, why and try. --draft and --no-blur for render. --small makes the .mp4 of render or embed 40 to 70% smaller, for a web page. --encoder chip lets the graphics chip encode the .mp4 of render; if it can't, the processor does it and one line says so. --encoder auto takes the chip where it can and never refuses, --encoder processor is the default. --light renders with about 220 to 350 MB of memory, ffmpeg included, and more slowly. --big for a larger sheet.
 A film with background: transparent becomes a see-through video with -o film.webm (web) or film.mov (editors).
 --format webm does that for several films. --part 1/4 draws a quarter of a film, to share it between machines.
 --size 1080x1080 makes the same film in another shape.
@@ -295,6 +296,7 @@ struct Args {
     big: bool,
     draft: bool,
     small: bool,
+    encoder: Option<encode::Encoder>,
     captions: Option<String>,
     light: bool,
     blur: bool,
@@ -325,7 +327,7 @@ struct Args {
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, captions: None, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
+    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, encoder: None, captions: None, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
     let mut it: std::collections::VecDeque<String> = std::env::args().skip(2).collect();
     while let Some(raw) = it.pop_front() {
         let x = if raw.starts_with("--") {
@@ -361,6 +363,7 @@ fn args() -> Result<Args, String> {
             "--back" => a.back = true,
             "--draft" => a.draft = true,
             "--small" => a.small = true,
+            "--encoder" => a.encoder = Some(it.pop_front().as_deref().and_then(encode::Encoder::read).ok_or("--encoder needs auto, chip or processor, like --encoder chip")?),
             "--captions" => a.captions = Some(it.pop_front().filter(|v| v == "srt" || v == "vtt").ok_or("--captions needs the kind of subtitle file: render film.html -o film.mp4 --captions srt, or vtt")?),
             "--light" => a.light = true,
             "--no-blur" => a.blur = false,
@@ -865,7 +868,7 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
         let _small = clip::Small::on();
         check::check(film).into_iter().filter(|p| p.error).count()
     };
-    let d = render::render(film, Path::new(out), &home, &render::Set { blur: a.blur, draft: a.draft, small: a.small, light: a.light, part: a.part, only: None, plain: false })?;
+    let d = render::render(film, Path::new(out), &home, &render::Set { encoder: a.encoder.unwrap_or(encode::Encoder::Processor), blur: a.blur, draft: a.draft, small: a.small, light: a.light, part: a.part, only: None, plain: false })?;
     let why = world::chip::why();
     let way = match d.chip {
         Some(true) => ", 3D by the graphics chip".to_string(),
@@ -873,6 +876,7 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
         Some(false) => ", 3D by the processor".into(),
         None => String::new(),
     };
+    let way = way + &d.encoder.map_or(String::new(), |name| format!(", encoded by the graphics chip ({name})"));
     if let Some((k, n)) = a.part {
         println!("part {k} of {n} is in {}: made {} pieces{way}. When all parts are there, run the same command without --part", home.display(), d.made);
         return Ok(());
@@ -1327,6 +1331,9 @@ fn run() -> Result<bool, String> {
         return farm::here(&std::env::args().nth(2).unwrap_or_default(), &std::env::args().nth(3).unwrap_or_default());
     }
     let mut a = args()?;
+    if a.encoder.is_some() && (command != "render" || a.on.is_some()) {
+        return Err("--encoder goes with render on this computer: postyframes render film.html -o film.mp4 --encoder chip".into());
+    }
     a.files.iter().chain(&a.data).chain(&a.languages).for_each(|f| film::ours(Path::new(f)));
     if !a.json && matches!(command.as_str(), "check" | "look" | "brief") {
         fit::begin(if command == "look" { fit::FAILS - fit::TAIL } else { fit::FAILS }, if command == "brief" { 1 } else { a.files.len() });
