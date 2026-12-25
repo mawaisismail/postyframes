@@ -8568,6 +8568,21 @@ fn a_glass_block_is_read_by_its_edges_and_shines_alike_over_a_floor_and_over_not
 }
 
 #[test]
+fn why_knows_words_that_grow_too_little_from_words_that_no_change_reached() {
+    let d = temp("small-grows");
+    let f = d.join("f.html");
+    let ask = |fit: &str| {
+        std::fs::write(&f, format!(r##"<film width="1920" height="1080" fps="10"><scene id="s" duration="3s"><div style="position: absolute; left: 0px; top: 300px; width: 1920px; height: 780px; background: #d9542b"></div>{fit}</scene></film>"##)).unwrap();
+        run(&["why", f.to_str().unwrap(), "too-small"]).1
+    };
+    let grows = ask(r#"<p id="n" fit="1" style="position: absolute; left: 100px; top: 60px; width: 420px; height: 60px; margin: 0px">Invented numbers for a long illustration of nothing</p>"#);
+    assert!(grows.contains("is only 18 px tall") && grows.contains("nearest    #n fit 2") && grows.contains("no room to grow") && !grows.contains("nothing that was tried reached it"), "{grows}");
+    let script = ask(r#"<script>emit(`<svg viewBox="0 0 1920 1080" style="position: absolute; inset: 0px"><text x="900" y="200" font-size="30">Jan</text></svg>`)</script>"#);
+    assert!(script.contains("\"Jan\"") && script.contains("nothing that was tried reached it") && !script.contains("no room to grow"), "{script}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn why_finds_a_larger_size_for_words_that_a_camera_brings_near() {
     let d = temp("small-near");
     let f = d.join("f.html");

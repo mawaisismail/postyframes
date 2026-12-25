@@ -49,6 +49,7 @@ struct Answer {
     good: Vec<Row>,
     near: Option<String>,
     tried: usize,
+    reached: bool,
     hand: Vec<String>,
 }
 
@@ -1045,7 +1046,7 @@ impl<'a> Case<'a> {
             ("too-small", Some(w)) => {
                 let need: f64 = self.p.text.split("at least ").nth(1).and_then(|v| v.split(' ').next()).and_then(|v| v.parse().ok()).unwrap_or(side * 0.045);
                 let mut list = vec![];
-                let now = self.p.text.split(" is only ").nth(1).and_then(|v| v.split(' ').next()).and_then(|v| v.parse::<f64>().ok()).unwrap_or(self.life(w).size).max(1.0);
+                let now = tall(self.p).unwrap_or(self.life(w).size).max(1.0);
                 self.sized(w, &[need / now * 1.03, need / now * 1.003], &mut list);
                 out.extend(list);
             }
@@ -1407,11 +1408,12 @@ impl<'a> Case<'a> {
         let (cause, sure) = self.cause();
         let hand = crate::clear::offered(self.p);
         if !hand.is_empty() {
-            return Answer { p: self.p.clone(), cause, sure, good: vec![], near: None, tried: 0, late: false, same: 0, hand };
+            return Answer { p: self.p.clone(), cause, sure, good: vec![], near: None, tried: 0, reached: false, late: false, same: 0, hand };
         }
         let mut good: Vec<(Row, &'static str)> = vec![];
         let mut near: Option<(usize, String)> = None;
         let mut tried = 0;
+        let mut reached = false;
         let mut late = false;
         let mut spare = 0;
         let mut spot: Option<(Row, &'static str)> = None;
@@ -1437,6 +1439,9 @@ impl<'a> Case<'a> {
                 continue;
             }
             let away = row.gone.iter().any(|p| subject(p) == want);
+            let stays = row.other.iter().chain(&row.worse).find(|w| subject(&w.0) == want).map(|w| &w.1);
+            let resized = stays.is_some_and(|p| tall(p) != tall(self.p));
+            reached |= away || resized;
             let harm = if row.clean() && away { self.harm(&row) } else { None };
             if away && row.clean() && harm.is_none() {
                 let alike = |r: &Row| r.gone.iter().filter(|p| p.code == self.p.code).count();
@@ -1455,7 +1460,7 @@ impl<'a> Case<'a> {
                 let bad = row.new.iter().chain(row.worse.iter().map(|w| &w.1)).map(|p| format!("{}{}", p.code, when(p))).collect::<Vec<_>>().join(", ");
                 (row.new.len() + row.worse.len(), harm.unwrap_or(format!("it brings {bad}")))
             } else {
-                (100, row.other.iter().find(|w| subject(&w.0) == want).map_or("the finding stays".into(), |w| format!("the finding stays: {}", brief(&w.1))))
+                (100 - (stays.and_then(tall) > tall(self.p)) as usize, stays.map_or("the finding stays".into(), |p| format!("the finding stays: {}", brief(p))))
             };
             if near.as_ref().is_none_or(|n| rank < n.0) {
                 near = Some((rank, format!("{}: {why}", o.spec)));
@@ -1465,7 +1470,7 @@ impl<'a> Case<'a> {
             good.extend(spot);
             late = late && good.is_empty();
         }
-        Answer { p: self.p.clone(), cause, sure, good: good.into_iter().map(|g| g.0).collect(), near: near.map(|n| n.1), tried, late, same: 0, hand: vec![] }
+        Answer { p: self.p.clone(), cause, sure, good: good.into_iter().map(|g| g.0).collect(), near: near.map(|n| n.1), tried, reached, late, same: 0, hand: vec![] }
     }
 }
 
@@ -1638,8 +1643,11 @@ fn effect(base: &Base, row: &Row, p: &Problem) -> String {
     format!("{own}{}{}", if row.shown.is_empty() { "" } else { ". check will then also tell the finding it held back: empty" }, if gone > 0 { format!(". {gone} more finding{} with it", if gone == 1 { " goes" } else { "s go" }) } else { String::new() })
 }
 
+fn tall(p: &Problem) -> Option<f64> {
+    p.text.split(" is only ").nth(1)?.split(' ').next()?.parse().ok()
+}
+
 fn decide(a: &Answer) -> &'static str {
-    let reached = a.near.as_ref().is_some_and(|n| !n.contains("the finding stays"));
     match a.p.code {
         "words-over-3d" | "bar-over-3d" => "which gives way, the words or the camera: give the words a calm part of the frame, or show them before or after this moment",
         "cut-3d" | "cut-start" | "cut-close" => "is the cut meant? If so leave it. If not, stand further back, or show less at once",
@@ -1648,7 +1656,7 @@ fn decide(a: &Answer) -> &'static str {
         "small-3d" => "what the shot is about: go near that one thing, or give it a shot of its own",
         "still-camera" | "still-start" => "what should live here: the camera, or one thing in the scene",
         "hollow" | "empty" | "sparse" | "lopsided" | "small" => "what belongs in the empty part: make the main thing larger, or bring in one thing the brief names. Moving what is there does not fill it",
-        "too-small" if !reached => "where its size is written: nothing that was tried reached it, so whether it has room is not known. Give it the size that check names and look again",
+        "too-small" if !a.reached => "where its size is written: nothing that was tried reached it, so whether it has room is not known. Give it the size that check names and look again",
         "too-small" => "what to give up: this text has no room to grow. Say it in fewer words, take a neighbour away, or give it a scene of its own",
         "squeezed" => "how the words are set: fewer in the line, more lines, or letters that keep more of their own shape",
         "small-open" | "small-close" => "how the film opens or closes: fewer words, on more lines, with the picture moved or made smaller to make room",
