@@ -1,0 +1,22 @@
+{
+  "title": "Explain one idea",
+  "for": "A question, a drawing that is built while it is explained, and one sentence to remember. Here: how a boat gets up a hill, lock by lock.",
+  "shape": "wide 1920x1080",
+  "seconds": "19.4 with these words; each part lasts long enough to read its line, at least the times in `least` in drawing.js. Long words, about 70 letters a line, make 26 s; the music lasts 30 s",
+  "engine": "0.9.33",
+  "change": {
+    "question": "\"How does a boat climb a hill?\" (best to 40 letters, to 65). It stands from the first frame",
+    "step1, step2, step3, step4": "one short line for each part of the drawing (best to 40 letters, to 75)",
+    "remember": "the one sentence that stays, best two halves: \"The boat never climbs. The water lifts it.\" (to 85 letters)",
+    "name": "who explains it (to 34 letters)",
+    "rise, unit, higher": "how much one lock lifts, \"m\" or \"ft\", and the words under the total (to 48 letters). The film counts by itself: 4 locks of 3 m are 12 m",
+    "locks": "2 to 6",
+    "sky, words, earth, on_earth, brick, water, boat, second_boat, cabin": "colours as #rrggbb. words stand on sky, on_earth on earth",
+    "drawing.js": "another idea: write another drawing.js with the same four names. `least`: the seconds each of the six parts needs. `drawing(t, at)`: the svg shapes of second t, 1920x1080, where part k begins at at[k] (0 question, 1 to 4 steps, 5 the sentence). Keep the top 400 px free on the left. `metres(t, at)`: the number that counts, shown in parts 3, 4 and 5, or null for no number. `noises(at)`: [second, sound in words, volume]"
+  },
+  "credits": [
+    "Drawing: made in code for this template",
+    "Music: Pickled Pink by Kevin MacLeod, CC0",
+    "Every name is invented"
+  ]
+}
