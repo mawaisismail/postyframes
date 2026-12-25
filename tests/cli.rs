@@ -4895,9 +4895,9 @@ fn a_drawing_made_for_every_frame_is_one_moving_shape() {
 }
 
 #[test]
-fn a_clip_a_gradient_and_a_shape_follow_the_frame_that_draws_them() {
+fn what_a_drawn_frame_points_to_by_id_is_its_own() {
     let svg = r##"<svg viewBox="0 0 320 240" style="position: absolute; inset: 0px"><defs><clipPath id="still"><rect x="0" y="200" width="50" height="40"/></clipPath></defs><draw js="bars"/></svg>"##;
-    let bars = r##"<script>function bars(t) { const w = 100 + 100 * t; return `<defs><clipPath id="a"><rect width="${w}" height="50"/></clipPath><linearGradient id="b"><stop offset="0" stop-color="${t < 1 ? "#00ff00" : "#0000ff"}"/><stop offset="1" stop-color="${t < 1 ? "#00ff00" : "#0000ff"}"/></linearGradient><rect id="c" y="100" width="${w}" height="50"/></defs><rect width="320" height="50" fill="#ff0000" clip-path="url(#a)"/><rect y="50" width="${w}" height="50" fill="url(#b)"/><use href="#c" fill="#ff0000"/><rect y="200" width="320" height="40" fill="#ff0000" clip-path="url(#still)"/>`; }</script>"##;
+    let bars = r##"<script>function bars(t) { const w = 100 + 100 * t; return `<defs><clipPath id="a"><rect width="${w}" height="50"/></clipPath><linearGradient id="b"><stop offset="0" stop-color="${t < 1 ? "#00ff00" : "#0000ff"}"/><stop offset="1" stop-color="${t < 1 ? "#00ff00" : "#0000ff"}"/></linearGradient><rect id="c" y="100" width="${w}" height="50"/></defs><rect width="320" height="50" fill="#ff0000" clip-path="url(#a)"/><rect y="50" width="${w}" height="50" fill="url(#b)"/><use href="#c" fill="#ff0000"/><rect y="200" width="320" height="40" fill="#ff0000" clip-path="url(#still)"/><path id="way" d="M ${100 * t} 190 h 140" fill="none"/><text font-size="30" fill="#ff0000"><textPath href="#way">MMM</textPath></text>`; }</script>"##;
     let (d, f) = page_film("clip-each-frame", &format!("{bars}<scene duration=\"2s\" style=\"padding: 0px\">{svg}</scene>"));
     let shot = |t: &str| {
         let png = d.join(format!("s{t}.png"));
@@ -4915,7 +4915,34 @@ fn a_clip_a_gradient_and_a_shape_follow_the_frame_that_draws_them() {
     }
     assert!(is(&early, 60, 75, [0, 255, 0]) && is(&late, 60, 75, [0, 0, 255]), "the gradient follows its frame");
     assert!(is(&late, 30, 220, red) && is(&late, 100, 220, white), "a clip outside of the frame still works");
+    let words = |p: &image::RgbaImage| (0..320).filter(|x| (160..190).any(|y| is(p, *x, y, red))).min().unwrap();
+    assert!(words(&early) < 40 && words(&late) > 170, "the words follow the path of their frame: {} {}", words(&early), words(&late));
     let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn an_id_that_stands_once_in_a_film_is_found_as_before() {
+    let defs = r##"<clipPath id="a"><rect width="150" height="50"/></clipPath><linearGradient id="b"><stop offset="0" stop-color="#00ff00"/><stop offset="1" stop-color="#0000ff"/></linearGradient><rect id="c" y="100" width="90" height="50"/><path id="way" d="M 20 190 q 80 -40 160 0" fill="none"/>"##;
+    let film = |outside: &str, inside: &str| {
+        let script = format!(r##"<script>function bars(t, k) {{ return `<defs>{inside}</defs><g transform="translate(${{20 * t}} 0)"><rect width="320" height="50" fill="#ff0000" clip-path="url(#a)"/><rect y="50" width="200" height="50" fill="url(#b)"/><use href="#c" fill="#ff0000"/><text font-size="30" fill="#ff0000"><textPath href="#way">Open</textPath></text></g>`; }}</script>"##);
+        format!("{script}<scene duration=\"1s\" style=\"padding: 0px\"><svg viewBox=\"0 0 320 240\" style=\"position: absolute; inset: 0px\"><defs>{outside}</defs><draw js=\"bars\"/></svg></scene>")
+    };
+    let shots = |name: &str, body: &str| {
+        let (d, f) = page_film(name, body);
+        let all: Vec<Vec<u8>> = ["0", "0.5", "0.9"].iter().map(|t| {
+            let png = d.join("s.png");
+            let (code, text) = run(&["still", f.to_str().unwrap(), "--at", t, "--big", "-o", png.to_str().unwrap()]);
+            assert_eq!(code, 0, "{text}");
+            image::open(&png).unwrap().to_rgba8().into_raw()
+        }).collect();
+        let _ = std::fs::remove_dir_all(d);
+        all
+    };
+    let once = shots("id-once", &film(defs, ""));
+    assert!(once[0] != once[1], "the drawing moves");
+    assert!(once == shots("id-in-each-frame", &film("", defs)), "the same thing in every frame gives the same picture");
+    let own = film("", defs).replace("id=\"", "id=\"n${k}").replace("(#", "(#n${k}").replace("href=\"#", "href=\"#n${k}");
+    assert!(once == shots("id-of-its-own", &own), "a new name in every frame gives the same picture");
 }
 
 #[test]
