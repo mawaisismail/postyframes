@@ -21,7 +21,7 @@ const MOST: u64 = 8192;
 struct State {
     path: PathBuf,
     size: Option<(u32, u32)>,
-    seen: Mutex<Option<(SystemTime, Arc<Loaded>)>>,
+    seen: Mutex<Option<([SystemTime; 2], Arc<Loaded>)>>,
     told: Mutex<Option<(u64, Arc<String>)>>,
     token: String,
     nonce: String,
@@ -33,13 +33,13 @@ struct Loaded {
 }
 
 fn load(s: &State) -> Arc<Loaded> {
-    let when = std::fs::metadata(&s.path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH).max(crate::fonts::when());
+    let when = [std::fs::metadata(&s.path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH), crate::fonts::when()];
     let mut seen = s.seen.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((t, l)) = seen.as_ref()
         && *t == when {
             return l.clone();
         }
-    let version = when.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let version: u64 = when.iter().map(|w| w.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)).sum();
     let list = |p: &[film::Problem]| p.iter().map(|p| json!({"error": p.error, "place": p.place, "text": p.text, "at": p.time.map(|t| t.0)})).collect::<Vec<_>>();
     let made = match film::load(&s.path, s.size) {
         Err(m) => Loaded { film: None, info: json!({"version": version, "problems": [{"error": true, "place": "film", "text": m}]}).to_string() },

@@ -5040,6 +5040,11 @@ fn an_open_preview_sees_a_font_that_is_fetched_later() {
     assert!(before["version"] != after["version"] && !after.to_string().contains("U+0928"), "{before}\n{after}");
     let (code, new) = page.ask("GET", "/frame?t=0.5", &[], "");
     assert!(code == 200 && new != old, "the picture is still drawn without the font");
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+    std::fs::write(&f, std::fs::read_to_string(&f).unwrap().replace("duration=\"1s\"", "duration=\"3s\"")).unwrap();
+    std::fs::File::options().write(true).open(&f).unwrap().set_modified(earlier).unwrap();
+    let older = page.json("/info");
+    assert!(older["duration"] == 3.0 && older["version"] != after["version"], "a film with an older time is not seen: {older}");
     drop(page);
     let _ = std::fs::remove_dir_all(d);
 }
