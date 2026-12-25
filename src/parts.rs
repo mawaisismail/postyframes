@@ -33,6 +33,26 @@ Colours come from variables on film or scene: --accent, --on (text on the accent
 
 pub const NAMES: [&str; 25] = ["solid", "burst", "meter", "funnel", "dial", "share", "goal", "swarm", "bars", "levels", "ring", "trend", "crowd", "steps", "ticks", "reorder", "chat", "price", "stars", "week", "phone", "browser", "backdrop", "ending", "row"];
 
+pub fn about(asked: &[String]) -> Result<String, String> {
+    if asked.is_empty() {
+        return Ok(LIST.to_string());
+    }
+    let mut said = String::new();
+    for word in asked {
+        let name = word.to_lowercase();
+        if !NAMES.contains(&name.as_str()) {
+            return Err(format!("no part is called \"{word}\". There are: {}", NAMES.join(", ")));
+        }
+        for line in LIST.lines().filter(|l| l.split('<').skip(1).any(|t| t.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with([' ', '>', '/'])))) {
+            if !said.lines().any(|s| s == line) {
+                said += line;
+                said.push('\n');
+            }
+        }
+    }
+    Ok(said)
+}
+
 const ACCENT: &str = "var(--accent, currentColor)";
 const ON: &str = "var(--on, #ffffff)";
 const CARD: &str = "var(--card, #ffffff)";

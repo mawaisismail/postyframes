@@ -12671,3 +12671,30 @@ fn vertical_align_raises_words_and_makes_the_line_as_tall_as_a_browser_does() {
     assert!(tiny.contains("the small \"fresh\"") && tiny.contains("Give these words at least") && !tiny.contains("<sup>"), "{tiny}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn parts_shows_only_what_was_asked_for() {
+    let (code, all) = run(&["parts"]);
+    assert!(code == 0 && all.contains("<bars ") && all.contains("<ring "), "{all}");
+    let (code, said) = run(&["parts", "bars"]);
+    assert!(code == 0 && said.lines().count() == 1 && said.contains("<bars "), "{said}");
+    let (code, said) = run(&["parts", "Bars", "ring", "bars"]);
+    assert!(code == 0 && said.lines().count() == 2 && said.contains("<bars ") && said.contains("<ring "), "{said}");
+    let (code, said) = run(&["parts", "bars", "nope"]);
+    assert!(code == 2 && said.contains("no part is called \"nope\"") && said.contains("bars, levels") && !said.contains("<bars "), "{said}");
+    let d = temp("onepart");
+    let got = mcp(&d, &[serde_json::json!({"name": "library", "arguments": {"kind": "parts", "name": "ring"}})]);
+    let answer = said(&got[0]);
+    assert!(answer.contains("<ring ") && !answer.contains("<bars "), "{answer}");
+}
+
+#[test]
+fn every_part_has_something_to_say_about_itself() {
+    let names = ["solid", "burst", "meter", "funnel", "dial", "share", "goal", "swarm", "bars", "levels", "ring", "trend", "crowd", "steps", "ticks", "reorder", "chat", "price", "stars", "week", "phone", "browser", "backdrop", "ending", "row"];
+    let (_, told) = run(&["parts", "nope"]);
+    assert!(told.trim_end().ends_with(&names.join(", ")), "{told}");
+    for name in names {
+        let (code, said) = run(&["parts", name]);
+        assert!(code == 0 && said.contains(&format!("<{name}")), "{name}: {said}");
+    }
+}
