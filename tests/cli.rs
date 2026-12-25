@@ -7688,12 +7688,15 @@ fn the_overview_uses_finished_frames_and_every_step_after_the_last_frame_has_a_n
     let sheet = image::open(d.join(".postyframes/o-sheet.png")).unwrap().to_rgb8();
     let first = sheet.get_pixel(150, 150).0;
     assert!(first[2] > 200 && first[0] < 60, "the overview was drawn again and not read from the finished frames: {first:?}");
-    let busy = colour("linear-gradient(40deg, #e02020, #2040e0)").replace("1s", "90s");
-    std::fs::write(&f, format!("<film width=\"2160\" height=\"2160\" fps=\"1\">{}<scene duration=\"1s\"><sound make=\"rain on a tin roof, far\"/></scene></film>", busy.replace("</scene>", "<sound make=\"rain on a tin roof, far\"/></scene>"))).unwrap();
+    let rain = "<sound make=\"rain on a tin roof, far\"/></scene>";
+    std::fs::write(&f, format!("<film width=\"320\" height=\"320\" fps=\"10\">{}</film>", colour("#e02020").replace("1s", "90s").replace("</scene>", rain))).unwrap();
     let text = render("0.1");
     for step in ["mixing the sound", "writing the sound at the right loudness, try 1", "listening to the sound of o.mp4"] {
         assert!(text.contains(&format!("Still working: {step}")), "{step}: {text}");
     }
+    let large: String = (0..12).map(|k| colour(&format!("hsl({} 70% 50%)", k * 30))).collect();
+    std::fs::write(&f, format!("<film width=\"2160\" height=\"2160\" fps=\"10\">{large}</film>")).unwrap();
+    render("15");
     let text = render("0.1");
     assert!(text.lines().any(|l| l.starts_with("Still working: making the overview picture of o.mp4 from finished frames, ") && l.contains(" of 12 frames")), "{text}");
     let _ = std::fs::remove_dir_all(d);
