@@ -12413,6 +12413,8 @@ fn sums_order_grids_and_boxes_before_and_after_are_laid_out_as_in_a_browser() {
     let grid = |css: &str, a: &str, b: &str| format!("<div style=\"display: grid; width: 300px; height: 200px; {css}\"><div style=\"background: #cc3333; {a}\"></div><div style=\"background: #3333cc; {b}\"></div></div>");
     let two = "grid-template-columns: 100px 200px; grid-template-rows: 50px 150px";
     same(&grid(&format!("{two}; grid-template-areas: 'a a' '. b'"), "grid-area: a", "grid-area: b"), &grid(two, "grid-row: 1; grid-column: 1 / 3", "grid-row: 2; grid-column: 2"));
+    let named = format!("{two}; grid-template-areas: 'a b' 'c c'");
+    same(&grid(&named, "grid-column: b-start", "grid-column: b-start / b-end; grid-row: c-start"), &grid(two, "grid-column: 2; grid-row: 1", "grid-column: 2; grid-row: 2"));
     same(&grid(two, "grid-area: 1 / 1 / 2 / 3", "grid-area: 2 / 2"), &grid(two, "grid-row: 1; grid-column: 1 / 3", "grid-row: 2; grid-column: 2"));
     same(&grid("grid-template-columns: minmax(100px, 1fr) 200px; grid-auto-rows: 40px", "", ""), &grid("grid-template-columns: 100px 200px; grid-template-rows: 40px", "", ""));
     same(&grid("grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); grid-auto-rows: 40px", "", ""), &grid("grid-template-columns: 150px 150px; grid-template-rows: 40px", "", ""));
@@ -12440,6 +12442,7 @@ fn sums_order_grids_and_boxes_before_and_after_are_laid_out_as_in_a_browser() {
         (grid(two, "width: calc(100% - 10px)", ""), "Put a <div> into the cell"),
         (grid("grid-template-areas: 'a b' 'b a'", "", ""), "is not one rectangle"),
         (grid(&format!("{two}; grid-template-areas: 'a a' '. b'"), "grid-area: nope", ""), "\"nope\" is not in grid-template-areas"),
+        (grid(&format!("{two}; grid-template-areas: 'a a' '. b'"), "grid-column: a-stat", ""), "\"a-stat\" is not in grid-template-areas"),
         (format!("<style>.k::before {{ content: counter(n) }}</style>{words}"), "Write the text itself"),
         (format!("<style>.k::before {{ content: attr(title) }}</style>{words}"), "Write the text itself"),
         (format!("<style>.k::after {{ content: \"\"; position: absolute }}</style>{}", words.replace("class", "split=\"words\" class")), "Put the split on"),

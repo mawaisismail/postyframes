@@ -3136,7 +3136,7 @@ impl Loader<'_> {
                 if let taffy::GridPlacement::NamedLine(name, _) = p {
                     let missing = match &parent_lay.grid_template_areas {
                         None => Some(format!("grid-area: \"{name}\" is not in grid-template-areas (the grid has none)")),
-                        Some(areas) if !areas.areas.iter().any(|a| a.name == *name) => Some(format!("grid-area: \"{name}\" is not in grid-template-areas (there are: {})", areas.areas.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "))),
+                        Some(areas) if !areas.areas.iter().any(|a| name.strip_prefix(a.name.as_str()).is_some_and(|edge| matches!(edge, "" | "-start" | "-end"))) => Some(format!("grid-area: \"{name}\" is not in grid-template-areas (there are: {})", areas.areas.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "))),
                         _ => None,
                     };
                     if let Some(msg) = missing {
