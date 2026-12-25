@@ -10489,6 +10489,27 @@ fn object_position_chooses_the_part_that_stays() {
 }
 
 #[test]
+fn await_in_a_plain_script_names_the_module() {
+    let d = temp("await-plain");
+    let f = d.join("f.html");
+    std::fs::write(d.join("a.csv"), "k,v\na,1\n").unwrap();
+    let film = |kind: &str, code: &str| format!("<film width=\"320\" height=\"180\" fps=\"10\"><scene duration=\"1s\"><script{kind}>\n{code}\nemit(`<h1>Hi</h1>`);\n</script></scene></film>");
+    let check = |kind: &str, code: &str| {
+        std::fs::write(&f, film(kind, code)).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    let named = "await outside an async function needs <script type=\"module\">";
+    for code in ["const x = await (await fetch(\"a.csv\")).text();", "await fetch(\"a.csv\");", "const r = await fetch(\"a.csv\");"] {
+        let text = check("", code);
+        assert!(text.contains(named), "{code} {text}");
+        assert!(!check(" type=\"module\"", code).contains("line 2"), "{code}");
+    }
+    assert!(!check("", "const x = ;").contains(named));
+    assert!(!check(" type=\"module\"", "const x = await ;").contains(named));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_script_that_reads_data_can_also_make_a_video() {
     let d = temp("data-video");
     let f = d.join("f.html");
