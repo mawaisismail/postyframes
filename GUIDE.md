@@ -304,7 +304,7 @@ A time can be an event of something else. It works wherever a time does: `at`, `
 - `starts`, `lands` (first contact, before a bounce settles), `ends` (at rest, the last bit of a soft stop too), `leaves` (gone), `#a meets #b` (they touch). `#ball lands 2` is the second one. Add or take time: `#steam ends + 0.3s`.
 - What falls (`falls`, `lands=`) gives its exact contacts, and `#all ends` is when everything that fell is still.
 - `<scene duration="#name ends + 2s">` grows with what is in it.
-- In a formula, name the moment: `<let touch="#ball meets #cup" tip="ramp(t, touch, touch + 0.5)"/>`.
+- In a formula, name the moment: `<let touch="#ball meets #cup" tip="ramp(t, touch, touch + 0.5)"/>`. `<let jump="said now it"/>` is the second the `<voice>` says "now it". In a `<world>`, `from` and `to` take spoken words too.
 - `motion` and `facts` print each second with its cause.
 
 `<expect>` lines, in the scene they are about, say what must stay true. They draw nothing. `check` answers each with `kept` or `broken`, the numbers and what would fix it:
