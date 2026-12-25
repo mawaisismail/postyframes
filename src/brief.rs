@@ -22,13 +22,23 @@ const NOUN: &[&str] = &["the", "a", "an", "of", "its", "their", "his", "her", "o
 const STILL: &[&str] = &["is", "was", "has", "this", "its", "his", "as", "us", "yes", "plus", "less", "always", "across", "towards", "upwards", "downwards", "sideways", "backwards", "forwards", "besides", "perhaps", "stands", "sits", "stays", "shows", "holds", "rests", "waits", "lies", "looks", "remains", "keeps", "seconds", "nothing", "something", "everything", "during", "evening", "morning", "standing"];
 const DEEDS: &[&str] = &["open", "close", "shut", "fold", "unfold", "settle", "stamp", "turn", "change", "tear", "split", "spin", "fill", "empty", "fly", "zoom", "blink", "flash", "glow", "fade", "appear", "vanish", "disappear", "melt", "burn", "crack", "stretch", "bend", "twist", "wave", "jump", "hop", "run", "walk", "push", "pull", "press", "type", "draw", "write", "peel", "wrap", "unwrap", "cut", "slice", "stack", "spread", "wipe", "reveal", "shine", "flicker", "explode", "dissolve", "blow", "hit", "crash", "meet", "leave", "enter", "arrive", "move", "shift", "orbit", "circle", "pan", "drip", "flow", "splash", "shatter", "snap", "click", "toss", "throw", "catch"];
 
+const KINDS: &[&str] = &["large", "big", "small", "tiny", "huge", "tall", "short", "long", "wide", "thin", "thick", "bold", "warm", "cool", "cold", "hot", "bright", "dark", "pale", "deep", "soft", "hard", "flat", "round", "square", "clean", "clear", "simple", "plain", "strong", "calm", "quiet", "loud", "fresh", "new", "old", "real", "fine", "sharp", "smooth", "rough", "fast", "slow", "high", "low", "red", "blue", "green", "yellow", "orange", "pink", "purple", "black", "white", "grey", "gray", "brown", "navy", "gold", "silver", "pastel", "modern", "neon", "main", "other", "more", "few", "several", "different", "same"];
+
+fn describes(w: &str, before: &str, known: bool) -> bool {
+    let ends = |all: &[&str]| w.len() > 4 && !w.ends_with("ly") && all.iter().any(|e| w.ends_with(e));
+    let first = !["the", "a", "an"].contains(&before);
+    KINDS.contains(&w) && (first || !known) || first && !known && (w.contains('-') || ends(&["ed", "y", "ful", "ish", "ic", "ive", "ous", "al"]))
+}
+
 fn deed(part: &str) -> bool {
-    let words: Vec<&str> = part.split(|c: char| !c.is_alphanumeric() && !"'’@".contains(c)).filter(|w| !w.is_empty()).collect();
+    let words: Vec<&str> = part.split(|c: char| !c.is_alphanumeric() && !"'’@-".contains(c)).filter(|w| w.contains(char::is_alphanumeric)).collect();
     words.iter().enumerate().any(|(i, w)| {
-        let before = if i > 0 { words[i - 1] } else { "" };
+        let back = |n: usize| i.checked_sub(n).map_or("", |k| words[k]);
+        let before = back(1);
         let ends = |e: &str, most: usize| w.len() > most && w.ends_with(e);
-        let form = DEEDS.contains(w) || ends("s", 3) && !w.ends_with("ss") && !w.ends_with("us") && !w.ends_with("'s") && !w.ends_with("’s") || ends("ing", 5) || ends("ed", 3) && ["is", "are", "gets", "get", "be"].contains(&before);
-        form && !w.starts_with('@') && !STILL.contains(w) && !NOUN.contains(&before)
+        let known = DEEDS.contains(w) || w.strip_suffix('s').is_some_and(|w| DEEDS.contains(&w));
+        let form = known || i > 0 && ends("s", 3) && !w.ends_with("ss") && !w.ends_with("us") && !w.ends_with("'s") && !w.ends_with("’s") || ends("ing", 5) || ends("ed", 3) && ["is", "are", "gets", "get", "be"].contains(&before);
+        form && !w.starts_with('@') && !STILL.contains(w) && !NOUN.contains(&before) && (w.ends_with("ing") || w.ends_with("ed") || !describes(before, back(2), known))
     })
 }
 

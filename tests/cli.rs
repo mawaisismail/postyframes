@@ -4284,9 +4284,13 @@ fn brief_names_every_movement_it_does_not_understand() {
     assert!(text.contains("not checked  \"the receipt falls\"") && !text.contains(clear), "a second thing with the same verb: {text}");
     let text = told("Movement: a quiet picture of paper.");
     assert!(text.contains("not checked  \"a quiet picture of paper") && !text.contains(clear), "{text}");
-    for fine in ["the lid falls.", "the lid falls from the top, slowly.", "the lid falls. The receipt stands still on the table."] {
+    for fine in ["the lid falls.", "the lid falls from the top, slowly.", "the lid falls. The receipt stands still on the table.", "the lid falls, large letters, warm colours.", "the lid falls, rounded corners, hand-drawn icons, letters in white.", "the lid falls, soft waves in the back."] {
         let text = told(&format!("Movement: {fine}"));
         assert!(text.contains(clear) && !text.contains("not checked"), "{fine}: {text}");
+    }
+    for (more, said) in [("paper crinkles", "paper crinkles"), ("the baby giggles", "the baby giggles"), ("the lid slowly wiggles", "the lid slowly wiggles"), ("the light fades", "the light fades"), ("the story unfolds", "the story unfolds"), ("the small receipt crumples", "the small receipt crumples")] {
+        let text = told(&format!("Movement: the lid falls, {more}."));
+        assert!(text.contains(&format!("not checked  \"{said}\"")) && !text.contains(clear), "{more}: {text}");
     }
     assert!(!told("").contains(clear));
     told("Movement: the lid falls and the receipt unfolds; the paper settles.");
