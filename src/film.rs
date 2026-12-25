@@ -868,7 +868,7 @@ impl Loader<'_> {
     fn family(&mut self, list: &str, place: &str) {
         let first = list.split(',').next().unwrap_or("").trim().trim_matches(['"', '\'']).to_string();
         if !self.has(&first) && !self.problems.iter().any(|p| p.code == "font" && p.text.contains(&format!("\"{first}\""))) {
-            self.fail("font", place, format!("the font \"{first}\" was not found. Put its .ttf or .otf file in a \"fonts\" folder beside the film"));
+            self.fail("font", place, format!("the font \"{first}\" was not found. {}ut its .ttf or .otf file in a \"fonts\" folder beside the film", crate::fonts::named(&first).map_or("P".into(), |c| format!("{c}, or p"))));
         }
     }
 
@@ -4594,7 +4594,7 @@ pub fn typefaces(dir: &Path) -> Result<FontContext, String> {
         }
         std::sync::Mutex::new(cx)
     });
-    let mut cx = base.lock().map_err(|e| e.to_string())?.clone();
+    let mut cx = crate::fonts::with(base)?;
     let only = ONLY.with_borrow(|o| o.clone());
     let mut brought: Vec<(String, FamilyId)> = vec![];
     if let Ok(files) = std::fs::read_dir(dir.join("fonts")) {
@@ -4644,7 +4644,8 @@ fn boxed(all: Vec<(char, String, String, String)>) -> Vec<Problem> {
         .map(|(who, place, signs)| {
             let more = if signs.len() > 6 { format!(" and {} more", signs.len() - 6) } else { String::new() };
             let named = signs.iter().take(6).map(|c| format!("{c} (U+{:04X})", *c as u32)).collect::<Vec<_>>().join(", ");
-            let cure = if signs.iter().any(|c| c.is_alphabetic()) { "Put a font that has them in fonts/ beside the film and name it in font-family" } else { "Leave it out, draw it with <icon name=\"star\"/> (`postyframes icons star check arrow` finds names), or put a font that has it in fonts/ beside the film and name it in font-family" };
+            let fetched = crate::fonts::cure(&signs);
+            let cure = if let Some(c) = &fetched { c.as_str() } else if signs.iter().any(|c| c.is_alphabetic()) { "Put a font that has them in fonts/ beside the film and name it in font-family" } else { "Leave it out, draw it with <icon name=\"star\"/> (`postyframes icons star check arrow` finds names), or put a font that has it in fonts/ beside the film and name it in font-family" };
             Problem { error: true, code: "no-sign", text: format!("no font on this computer has {named}{more} in {who}: an empty box is drawn. {cure}"), place, time: None }
         })
         .collect()
