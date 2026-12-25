@@ -34,11 +34,13 @@
   const serif = page.font === "Instrument Serif", TIGHT = serif ? -0.015 : page.font === "Inter" ? -0.035 : -0.018, UP = serif ? 0.72 : 0.755, DOWN = 0.21, BASE = serif ? 0.84 : 0.862;
   const back = s => /[\u0590-\u08ff]/.test(s), hung = s => /[\u0679\u067e\u0686\u0688\u0691\u06a9\u06af\u06ba\u06be\u06c1\u06cc\u06d2]/.test(s);
   const pen = document.createElement("canvas").getContext("2d");
+  pen.lang = document.querySelector("film").getAttribute("lang") || "en";
   const known = {}, unit = s => known[s] ??= (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).width / 100 + (hung(s) ? 0.28 : back(s) ? 0.06 : TIGHT * s.length) + 0.05);
   const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
   const SMALL = /^(a|an|the|of|to|in|on|for|and|or|with|your|is|it|by|at|from)$/i;
-  const deep = s => hung(s) ? 0.55 : /[\u0600-\u08ff]/.test(s) ? 0.45 : /[gjpqy,;Q]/.test(s) ? DOWN : /[\u3001-\u9fff]/.test(s) ? 0.1 : 0.015;
-  const rise = s => hung(s) ? 1.5 : /[\u0600-\u08ff]/.test(s) ? 1 : /[\u3001-\u9fff]/.test(s) ? 0.88 : UP;
+  const thai = s => /[\u0e00-\u0eff]/.test(s), tiers = s => /[\u0900-\u0dff\u1000-\u109f\u1780-\u17ff]/.test(s), topped = s => /[\u1ea0-\u1ef9]/.test(s), capped = s => /[\u00c0-\u00de\u0100-\u017f]/.test(s) && /(?=\p{Lu})[\u00c0-\u017f]/u.test(s) && /[gjpqy,;Q]/.test(s);
+  const deep = s => hung(s) ? 0.55 : tiers(s) ? 0.5 : thai(s) ? /[\u0e0e-\u0e10\u0e24\u0e26\u0e38-\u0e3a\u0eb0-\u0ebd]/.test(s) ? 0.34 : 0.02 : /[\u0600-\u08ff]/.test(s) ? 0.45 : /[gjpqy,;Q]/.test(s) ? DOWN : /[\u3001-\u9fff]/.test(s) ? 0.1 : 0.015;
+  const rise = s => hung(s) ? 1.5 : thai(s) ? 1.24 : tiers(s) ? 1.1 : topped(s) ? 1.15 : /[\u0600-\u08ff]/.test(s) ? 1 : /[\u3001-\u9fff]/.test(s) ? 0.88 : UP;
   const filler = s => !back(s) && !/[\u0e00-\u9fff]/.test(s) && !/[\p{L}\d]{4}/u.test(s);
   const bits = t => t.match(/[^ \u200b]+[ \u200b]?/g) || [t], line = r => r.join("").replace(/\u200b/g, "").trim();
   function stack(text, w, h, most, one) {
@@ -65,13 +67,16 @@
     }
     return best;
   }
+  const rule = (text, x, base, size, side, at, long, c) => { const k = unit(text) * size; return marker(x - k * side, base + size * (deep(text) + 0.1), k, Math.max(8, size * 0.06), c, `border-radius: 8px; transform-origin: ${side === 1 ? 100 : 0}% 50%; animation: sweep ${(long - at - 0.5).toFixed(2)}s ${at.toFixed(2)}s soft both`); };
+  const SLOW = 3.05;
   function words(text, x, y, w, h, colour, from, o = {}) {
     const s = stack(text, w, h, o.most, o.one), heavy = s.all.map((r, i) => /^(after|before|never|more|without|from|every|each|until|when|while|into|over|than|their|have|does|will|still)$|^\S{1,2}$/i.test(r) || filler(r) ? s.sizes[i] * 0.3 : s.sizes[i]), top = y + (o.low ? h - s.high : o.mid ? (h - s.high) / 2 : 0), key = heavy.indexOf(Math.max(...heavy));
     const out = s.all.map((r, i) => {
       const size = s.sizes[i], move = o.moves ? o.moves[i % o.moves.length] : i % 2 ? "from-right" : "from-left";
       return `<h1 class="row" style="${back(text) && !o.centre ? `right: ${(W - x - w + (hung(r) ? size * 0.22 : 0)).toFixed(0)}` : `left: ${(x + (o.centre ? (w - unit(r) * size) / 2 : 0)).toFixed(0)}`}px; top: ${(top + s.at[i] - size * BASE).toFixed(0)}px; font-size: ${size.toFixed(1)}px; color: ${o.turn && i === key ? o.turn : colour}; ${o.ink && i === key ? "animation: ink 0.25s 0.15s both" : move === "none" ? "" : `animation: ${move} 0.42s ${(from + i * 0.09).toFixed(2)}s both`}">${esc(r)}</h1>`;
     }).join("");
-    return { ...s, out, top, key };
+    const last = s.all.length - 1, bar = (at, long, c) => rule(s.all[last], back(text) && !o.centre ? x + w : x + (o.centre ? w / 2 : 0), top + s.at[last], s.sizes[last], back(text) && !o.centre ? 1 : o.centre ? 0.5 : 0, at, long, c);
+    return { ...s, out, top, key, bar };
   }
   const cover = (p, x, y, w, h, move, long) => { const k = Math.max(w / p.w, h / p.h), pw = p.w * k, ph = p.h * k; return `<div style="position: absolute; left: ${x}px; top: ${y}px; width: ${w}px; height: ${h}px; overflow: hidden"><img src="${p.src}" style="position: absolute; left: ${((w - pw) * 0.5).toFixed(0)}px; top: ${((h - ph) * (p.flat && p.h > p.w * 1.5 ? 0 : p.h > p.w ? 0.24 : 0.5)).toFixed(0)}px; width: ${pw.toFixed(0)}px; height: ${ph.toFixed(0)}px; animation: ${move} ${long}s linear both"/></div>`; };
   const time = t => { const own = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3001-\u30ff\u3400-\u9fff]/g, close = (t.match(own) || []).length, rest = t.replace(own, " ").trim(); return Math.max(LIVELY ? 2.1 : 2.3, (LIVELY ? 0.95 : 1.2) + close * 0.13 + Math.max((rest.match(/\S+/g) || []).length * 0.25, rest.replace(/[\s.,!?]/g, "").length * 0.045)); };
@@ -83,7 +88,7 @@
   const crown = (at, main) => { if (!main && crowned) return pop(at); crowned = true; hear("ding", at, 0.26, true); };
   const sweep = (at, lands) => scenes.length - swept > 2 ? (swept = scenes.length, hear("whoosh", at, 0.14)) : pop(lands);
   const scenes = [], frames = [], add = (id, long, ground, enter, body) => scenes.push(`<scene id="${id}" duration="${long.toFixed(2)}s" ${enter ? `enter="${enter}"` : ""} style="padding: 0px; display: block; background: ${ground}">${body}${cues.splice(0).join("")}</scene>`);
-  const PITCH = s => hung(s) ? 2.25 : back(s) ? 1.6 : /[\u0e00-\u9fff]/.test(s) ? 1.24 : 1.08;
+  const PITCH = s => hung(s) ? 2.25 : back(s) || thai(s) || tiers(s) ? 1.62 : topped(s) ? 1.4 : /[\u0e00-\u9fff]/.test(s) ? 1.24 : capped(s) ? 1.2 : 1.08;
   function even(text, w, h, most, open) {
     const words = bits(text.trim()), n = words.length, wide = [], pitch = open || PITCH(text);
     for (let i = 0; i < n; i++) { wide.push([]); for (let j = i; j < n; j++) wide[i][j] = unit(line(words.slice(i, j + 1))); }
@@ -114,12 +119,13 @@
     const s = even(text, w, h, o.most || 220, o.pitch), top = y + (o.low ? h - s.high : o.mid ? (h - s.high) / 2 : 0), move = o.move || "rise", from = o.from ?? 0.12, step = o.step ?? 0.1;
     const at = i => top + s.size * (rise(s.all[0]) + i * s.pitch);
     const out = s.all.map((r, i) => `<h1 class="row" style="${back(text) && !o.centre ? `right: ${((o.frame || W) - x - w + (hung(r) ? s.size * 0.22 : 0)).toFixed(0)}` : `left: ${(x + (o.centre ? (w - unit(r) * s.size) / 2 : 0)).toFixed(0)}`}px; top: ${(at(i) - s.size * BASE).toFixed(0)}px; font-size: ${s.size.toFixed(1)}px; color: ${colour}; ${o.still ? "" : `animation: ${move} 0.4s ${(from + i * step).toFixed(2)}s both`}">${esc(r)}</h1>`).join("");
-    return { ...s, out, top, at };
+    const last = s.all.length - 1, side = o.centre ? 0.5 : back(text) ? 1 : 0, bar = (from, long, c) => rule(s.all[last], x + w * side, at(last), s.size, side, from, long, c);
+    return { ...s, out, top, at, bar };
   }
   const calmly = s => { const k = s.sizes.indexOf(Math.max(...s.sizes)), big = s.all[k].replace(/[^\p{L}\d ]/gu, "").split(" "); return Math.max(...s.sizes) / Math.min(...s.sizes) < 2.3 && !big.every(w => SMALL.test(w)) && (big.join("").length > 3 || s.all.length < 3 || /\d/.test(big[0])); };
   const point = (text, at, c) => {
     if (!LIVELY || back(text) || /[\u0e00-\u9fff]/.test(text)) return "";
-    const all = bits(text).map(w => w.trim().replace(/^[^\p{L}\d]+|[^\p{L}\d%+]+$/gu, "")), own = page.name.toLowerCase(), key = all.find(w => /^\d/.test(w) && !own.includes(w)) || all.slice().reverse().find(w => w.length > 3 && !own.includes(w.toLowerCase()) && !SMALL.test(w) && !/^(like|that|this|them|they|than|then|have|has|about|into|over|more|yours|here|there|when|what|will|been|were|also|only|just)$/i.test(w));
+    const all = bits(text).map(w => w.trim().replace(/^[^\p{L}\d]+|[^\p{L}\p{M}\d%+]+$/gu, "")), own = page.name.toLowerCase(), key = all.find(w => /^\d/.test(w) && !own.includes(w)) || all.slice().reverse().find(w => w.length > 3 && !own.includes(w.toLowerCase()) && !SMALL.test(w) && !/^(like|that|this|them|they|than|then|have|has|about|into|over|more|yours|here|there|when|what|will|been|were|also|only|just)$/i.test(w));
     return key && all.length > 1 && all.filter(w => w.includes(key)).length === 1 && !/['"<&]/.test(key) ? (tick(at), `<mark on="'${key}'" look="underline" color="${c}" at="${at.toFixed(2)}s"/>`) : "";
   };
   const roomy = (p, text, wide, most, take, enough) => { const least = Math.min(most, Math.max(620, W * p.h / p.w * 0.82)), fit = h => even(text, wide, take(h), 220).size, goal = Math.min(enough, fit(least)) * 0.97; let h = most; while (h - 40 > least && fit(h) < goal) h -= 40; return h; };
@@ -159,7 +165,7 @@
   const entire = (p, y, h, long, from, move) => { const k = Math.min((p.clear ? W - 150 : W) / p.w, h / p.h), w = p.w * k, high = p.h * k; return `<div style="position: absolute; left: ${((W - w) / 2).toFixed(0)}px; top: ${(y + (h - high) / 2).toFixed(0)}px; width: ${w.toFixed(0)}px; height: ${high.toFixed(0)}px; ${p.clear || w > W - 2 ? "" : "border-radius: 36px; overflow: hidden; "}${move === "none" ? "" : `animation: ${move || "from-right"} 0.5s ${(from || 0).toFixed(2)}s soft both`}"><img src="${p.src}" style="position: absolute; left: 0px; top: 0px; width: ${w.toFixed(0)}px; height: ${high.toFixed(0)}px; animation: ${LIVELY ? "nudge" : "calm"} ${long.toFixed(2)}s linear both"/></div>`; };
   const print = (p, y, h, long, c) => { const k = Math.min(820 / p.w, (h - 60) / p.h), w = p.w * k, high = p.h * k; return box((W - w) / 2 - 30, y, w + 60, high + 60, c || "#ffffff", `box-shadow: 0px 30px 80px #00000038; animation: drop 0.45s both`, cover(p, 30, 30, w, high, eye(), long.toFixed(2))); };
   const strips = (p, most) => Math.min(most, Math.max(620, Math.round(W * p.h / p.w * 1.15)));
-  const plain = t => !back(t) && !/[\u0e00-\u9fff]/.test(t);
+  const plain = t => !back(t) && !/[\u0900-\u109f\u1780-\u17ff\u3001-\u9fff]/.test(t);
   const halve = t => {
     const w = bits(t).map(x => x.trim()), n = w.length;
     let best = null;
@@ -216,7 +222,7 @@
         frames.push(`@keyframes reads${i} { 0% { opacity: ${i ? 0 : 1} } ${i ? `${(a - 0.02).toFixed(2)}% { opacity: 0 } ${a.toFixed(2)}% { opacity: 1 } ` : ""}${i < n - 1 ? `${(b - 0.02).toFixed(2)}% { opacity: 1 } ${b.toFixed(2)}% { opacity: 0 } ` : ""}100% { opacity: ${i < n - 1 ? 0 : 1} } }`);
         return marker(back(page.promise) ? W - M + 22 - w : quiet ? M - 22 : 14, y, w, h, quiet || mark(brand), `animation: reads${i} ${long.toFixed(2)}s linear both`);
       }).join("");
-      add("open", long, brand, "", (n > 1 ? stops : "") + (named ? "" : whose(M, Math.max(90, s.top - own - 10), brand)) + s.out + (when ? lines(when, M, s.top + s.high + 60, W - 2 * M, 90, on(brand), { most: 84, still: true }).out : ""));
+      add("open", long, brand, "", (n > 1 ? stops : "") + (named ? "" : whose(M, Math.max(90, s.top - own - 10), brand)) + s.out + ((8 + part) * long / 100 > 2 ? s.bar(0.4, long, on(brand)) : "") + (when ? lines(when, M, s.top + s.high + 60, W - 2 * M, 90, on(brand), { most: 84, still: true }).out : ""));
       loud = 1; shouted = true;
     }
   }
@@ -235,11 +241,11 @@
       + answer.map((l, i) => `<p style="position: absolute; left: 70px; top: ${(below + i * az * 1.6).toFixed(0)}px; margin: 0px; white-space: nowrap; font-family: 'JetBrains Mono'; font-size: ${az.toFixed(1)}px; line-height: 1.2; color: ${mix(dark, "#ffffff", 0.82)}; animation: fade 0.1s ${(end + 0.2 + i * 0.3).toFixed(2)}s both">${esc(l)}</p>`).join(""));
   }
   const claims = {
-    big: (r, g, long) => (pop(0.05), s => s.out + point(r.words, Math.min(0.95 + s.all.length * 0.09, long - 1.15), mark(g)))(words(r.words, M, 170, W - 2 * M, H - 380, on(g), 0.1, { mid: true, moves: ["reveal"] })),
+    big: (r, g, long) => (pop(0.05), s => s.out + (point(r.words, Math.min(0.95 + s.all.length * 0.09, long - 1.15), mark(g)) || (long > SLOW ? s.bar(1.1, long, mark(g)) : "")))(words(r.words, M, 170, W - 2 * M, H - 380, on(g), 0.1, { mid: true, moves: ["reveal"] })),
     note: (r, g, long) => {
       pop(0.03);
       const c = [second, "#ffffff", pale, brand, dark].find(c => c !== g && apart(c, g) >= 1.6) || on(g), s = even(r.words, W - 240, 1000, 190), h = s.high + 260, y = (H - 60 - h) / 2;
-      return box(56, y, W - 112, h, c, "border-radius: 56px; box-shadow: 0px 40px 90px #00000030; animation: drop 0.45s both") + lines(r.words, 120, y + 130, W - 240, s.high + 1, on(c), { most: s.size, centre: true, from: 0.2 }).out + point(r.words, long * 0.45, mark(c));
+      return box(56, y, W - 112, h, c, "border-radius: 56px; box-shadow: 0px 40px 90px #00000030; animation: drop 0.45s both") + (t => t.out + (point(r.words, long * 0.45, mark(c)) || (long > SLOW ? t.bar(1.1, long, mark(c)) : "")))(lines(r.words, 120, y + 130, W - 240, s.high + 1, on(c), { most: s.size, centre: true, from: 0.2 }));
     },
     halves: (r, g, long, [a, b]) => {
       const c = [brand, second, pale, dark].find(c => c !== g && apart(c, g) >= 1.7) || on(g), at = late(Math.min(long * 0.3, 0.9)), most = Math.min(even(a, W - 2 * M, 660, 230).size, even(b, W - 2 * M, 660, 230).size) * 1.25;
@@ -321,7 +327,7 @@
       if (over) { out += lines(r.before, M, y, W - 2 * M, over.high + 1, on(g), { most: over.size, still: true }).out; y += over.high + 50; }
       const x = back(r.words) ? W - M - unit(f) * z : M;
       out += `<h1 class="row" style="left: ${x.toFixed(0)}px; top: ${(y + z * UP - z * BASE).toFixed(0)}px; font-size: ${z.toFixed(0)}px; color: ${mark(g)}; animation: drop 0.45s both">${esc(f)}</h1>`; y += z * UP + under + 56;
-      name.forEach((t, i) => { out += lines(t, M, y, W - 2 * M, sizes[i].high + 1, on(g), { most: sizes[i].size, from: 0.25 + i * 0.25 }).out; y += sizes[i].high + 56; });
+      name.forEach((t, i) => { const s = lines(t, M, y, W - 2 * M, sizes[i].high + 1, on(g), { most: sizes[i].size, from: 0.25 + i * 0.25 }); out += s.out + (long > SLOW && !part && !r.picture && i === name.length - 1 ? s.bar(1.1, long, mark(g)) : ""); y += sizes[i].high + 56; });
       if (part) { out += box(M, y + 10, W - 2 * M, 64, soft(g), "border-radius: 32px") + box(M, y + 10, Math.max(64, (W - 2 * M) * v / 100), 64, mark(g), `border-radius: 32px; transform-origin: 0% 50%; animation: sweep ${(long * 0.55).toFixed(2)}s soft both`); }
       return [g, out];
     },
@@ -333,7 +339,7 @@
       if (days.length === 2 && !r.picture) {
         const c = w => (W - 2 * M - 50) / 2, w = c(), h = 620, s = even(r.words, W - 2 * M, 460, 170), tag = [months[0], year].filter(Boolean).join(" "), ts = Math.min(150, (W - 2 * M) / unit(tag)), y = (H - 60 - h - 70 - ts - 70 - s.high) / 2, band = g === brand || apart(brand, "#ffffff") < 2.2 ? dark : brand, z = Math.min(400, (w - 60) / Math.max(...days.map(unit)));
         crown(0.3);
-        return [g, days.map((d, i) => box(M + i * (w + 50), y, w, h, mix(pale, "#ffffff", 0.8), `border-radius: 48px; overflow: hidden; box-shadow: 0px 40px 90px #00000038; animation: drop 0.45s both`, box(0, 0, w, 130, band) + `<h1 class="row" style="left: ${((w - unit(d) * z) / 2).toFixed(0)}px; top: ${(130 + (h - 130 - z * UP) / 2 + z * UP - z * BASE).toFixed(0)}px; font-size: ${z.toFixed(0)}px; color: ${dark}">${d}</h1>`)).join("") + lines(tag, M, y + h + 70, W - 2 * M, ts + 1, mark(g), { most: ts, centre: true, from: 0.2 }).out + lines(r.words, M, y + h + 140 + ts, W - 2 * M, s.high + 1, on(g), { most: s.size, centre: true, from: 0.35 }).out];
+        return [g, days.map((d, i) => box(M + i * (w + 50), y, w, h, mix(pale, "#ffffff", 0.8), `border-radius: 48px; overflow: hidden; box-shadow: 0px 40px 90px #00000038; animation: drop 0.45s both`, box(0, 0, w, 130, band) + `<h1 class="row" style="left: ${((w - unit(d) * z) / 2).toFixed(0)}px; top: ${(130 + (h - 130 - z * UP) / 2 + z * UP - z * BASE).toFixed(0)}px; font-size: ${z.toFixed(0)}px; color: ${dark}">${d}</h1>`)).join("") + lines(tag, M, y + h + 70, W - 2 * M, ts + 1, mark(g), { most: ts, centre: true, from: 0.2 }).out + (t => t.out + (long > SLOW ? t.bar(1.1, long, mark(g)) : ""))(lines(r.words, M, y + h + 140 + ts, W - 2 * M, s.high + 1, on(g), { most: s.size, centre: true, from: 0.35 }))];
       }
       if (leafs === 2 && days.length === 1 && own && first >= 0 && !r.picture) {
         const lead = (new Date(own, first, 1).getDay() + 6) % 7, all = new Date(own, first + 1, 0).getDate(), cell = (W - 2 * M) / 7, d = Number(days[0]), tag = `${months[0]} ${year}`, ts = Math.min(150, (W - 2 * M) / unit(tag)), s = even(r.words, W - 2 * M, 420, 170), rows = Math.ceil((lead + all) / 7), high = s.high + 90 + ts + 60 + rows * cell, y = (H - 60 - high) / 2, top = y + s.high + 150 + ts, at = long * 0.4, spot = k => [M + (k + lead - 1) % 7 * cell, top + Math.floor((k + lead - 1) / 7) * cell], [cx, cy] = spot(d), c = mark(g);
@@ -345,7 +351,7 @@
       const under = leafs % 2 === 0, ly = under ? y + said.high + 80 : y, wy = under ? y : y + h + 80, paper = mix(pale, "#ffffff", 0.8), leaf = box(x, ly, w, h, paper, "border-radius: 52px; overflow: hidden; box-shadow: 0px 40px 90px #00000038; animation: drop 0.45s both", box(0, 0, w, top, band) + lines(months[0], 40, 0, w - 80, top, on(band), { most: h * 0.15, mid: true, centre: true, still: true }).out
         + box(0, top, w, h - top, paper, "transform-origin: 50% 0%; animation: turns 0.5s 0.15s soft both", `<h1 class="row" style="left: ${((w - unit(day) * z) / 2).toFixed(0)}px; top: ${((h - top - (year ? h * 0.14 : 0) - z * UP) / 2 + z * UP - z * BASE).toFixed(0)}px; font-size: ${z.toFixed(0)}px; color: ${dark}">${day}</h1>` + (year ? lines(year, 40, h * 0.83 - top, w - 80, h * 0.12, dark, { most: h * 0.11, centre: true, still: true }).out : "")));
       crown(0.5);
-      return [g, at.out + leaf + lines(r.words, M, wy, W - 2 * M, said.high + 1, on(g), { most: said.size, centre: true, from: 0.3 }).out];
+      return [g, at.out + leaf + (t => t.out + (long > SLOW && !r.picture ? t.bar(1.1, long, mark(g)) : ""))(lines(r.words, M, wy, W - 2 * M, said.high + 1, on(g), { most: said.size, centre: true, from: 0.3 }))];
     },
     quote(r, g, long) {
       const z = 560, s = even(r.words.replace(/^["“„«]|["”“»]$/g, ""), W - 2 * M, 960, 170), high = 260 + s.high + (r.by ? 200 : 0), y = Math.max(130, (H - 60 - high) / 2), pace = Math.min(0.5, long * 0.5 / s.all.length), end = y + 260 + s.high;
@@ -434,7 +440,7 @@
       name: g => {
         g = ground(brand);
         const pic = p && p.clear ? Math.min(620, wide(p)) : 0, s = even(page.name, W - 2 * M, pic ? 420 : 900, pic ? 300 : 460), f = foot(M, 0, W - 2 * M, g, true).high, tile = l && !pic ? 260 : 0, all = (pic ? pic + 60 : tile ? tile + 80 : 0) + s.high + 100 + f, y = (H - 60 - all) / 2, ty = y + (pic ? pic + 60 : tile ? tile + 80 : 0);
-        return [g, (pic ? entire(p, y, pic, long, 0.1, "drop") : tile ? sign((W - tile) / 2, y, tile, g) : "") + lines(page.name, M, ty, W - 2 * M, s.high + 1, on(g), { most: s.size, centre: true, move: "reveal", from: 0.05 }).out + foot(M, ty + s.high + 100, W - 2 * M, g, true).out];
+        return [g, (pic ? entire(p, y, pic, long, 0.1, "drop") : tile ? sign((W - tile) / 2, y, tile, g) : "") + (t => t.out + (host || b ? "" : t.bar(0.9, long, mark(g))))(lines(page.name, M, ty, W - 2 * M, s.high + 1, on(g), { most: s.size, centre: true, move: "reveal", from: 0.05 })) + foot(M, ty + s.high + 100, W - 2 * M, g, true).out];
       },
     };
     const pick = p && !p.clear ? (tall(p) ? "full" : "band") : !p && l && l.w >= l.h * 1.4 ? "panel" : "name";

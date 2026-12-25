@@ -15491,12 +15491,18 @@ fn start_gives_a_line_no_spare_picture_when_its_own_box_shows_another() {
     for (name, c) in [("one", [200u8, 90, 40]), ("two", [40, 90, 200]), ("three", [60, 160, 80])] {
         image::RgbImage::from_fn(900, 700, |x, y| image::Rgb(if (x / 50 + y / 50) % 2 == 0 { c } else { [c[2], c[0], c[1]] })).save(d.join(format!("{name}.png"))).unwrap();
     }
-    std::fs::write(d.join("page.html"), "<html lang=\"en\"><head><title>Lumen Workshop</title><meta name=\"description\" content=\"Lumen Workshop is a place for people who build small lamps.\"></head><body><main><h1>Lumen Workshop</h1><img src=\"one.png\" width=\"900\" height=\"700\"><p>All about lamps.</p><img src=\"two.png\" width=\"900\" height=\"700\"><p>More about lamps.</p><img src=\"three.png\" width=\"900\" height=\"700\"><div><a href=\"/dress\"><img src=\"lost.png\" width=\"900\" height=\"700\"><h3>The harbour lamp with a green shade</h3></a></div></main></body></html>").unwrap();
-    let (code, said) = run(&["start", d.join("page.html").to_str().unwrap(), "-o", d.join("film.html").to_str().unwrap()]);
-    assert_eq!(code, 0, "{said}");
-    let film = std::fs::read_to_string(d.join("film.html")).unwrap().replace('\u{a0}', " ");
-    let line = film.lines().find(|l| l.contains("The harbour lamp with a green shade") && l.contains("\"words\"")).unwrap_or_else(|| panic!("{said}"));
-    assert!(!line.contains("\"picture\""), "{line}");
+    let line = |own: &str| {
+        let _ = std::fs::remove_file(d.join("film.html"));
+        std::fs::write(d.join("page.html"), "<html lang=\"en\"><head><title>Lumen Workshop</title><meta name=\"description\" content=\"Lumen Workshop is a place for people who build small lamps.\"></head><body><main><h1>Lumen Workshop</h1><img src=\"one.png\" width=\"900\" height=\"700\"><p>All about lamps.</p><img src=\"two.png\" width=\"900\" height=\"700\"><p>More about lamps.</p><img src=\"three.png\" width=\"900\" height=\"700\"><div><a href=\"/dress\"><img src=\"lost.png\" width=\"900\" height=\"700\"><h3>The harbour lamp with a green shade</h3></a></div></main></body></html>".replace("lost.png\" width=\"900\" height=\"700\"", own)).unwrap();
+        let (code, said) = run(&["start", d.join("page.html").to_str().unwrap(), "-o", d.join("film.html").to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        let film = std::fs::read_to_string(d.join("film.html")).unwrap().replace('\u{a0}', " ");
+        film.lines().find(|l| l.contains("The harbour lamp with a green shade") && l.contains("\"words\"")).unwrap_or_else(|| panic!("{said}")).to_string()
+    };
+    let other = line("lost.png\" width=\"900\" height=\"700\"");
+    assert!(!other.contains("\"picture\""), "{other}");
+    let small = line("two.png?width=400\" width=\"400\" height=\"311\"");
+    assert!(small.contains("two.png"), "{small}");
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -15746,5 +15752,56 @@ fn a_thin_thing_that_turns_never_shows_only_its_edge() {
         let first = film.lines().find(|l| l.trim_start().starts_with("<shot")).unwrap();
         assert_eq!(first.contains(" move=\"orbit\"") && first.contains(" fill=\"0.82\""), ["surfboard", "phone"].contains(&id), "{first}");
     }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn start_lists_the_short_headings_of_a_page_and_reads_the_date_on_its_logo() {
+    let d = temp("rows");
+    let page = |year: u32, top: &str| {
+        let parts: String = ["Lamps", "Old radios", "Clocks"].iter().map(|p| format!("<h3>{p}</h3><p>Bring it along and we look at it together.</p>")).collect();
+        std::fs::write(d.join("page.html"), format!("<html lang=\"en\"><head><title>Lumen Fair 2098</title><meta name=\"description\" content=\"Lumen Fair is a weekend where neighbours repair things together.\"></head><body><header><a href=\"/\" class=\"logo\"><svg viewBox=\"0 0 200 60\"><title>Lumen Fair 19th – 22nd August {year}</title><path d=\"M0 0H200V60H0z\"/></svg></a></header><main><h1>Lumen Fair</h1><h2>{top}</h2>{parts}</main></body></html>")).unwrap();
+        let _ = std::fs::remove_file(d.join("film.html"));
+        let (code, said) = run(&["start", d.join("page.html").to_str().unwrap(), "-o", d.join("film.html").to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        (std::fs::read_to_string(d.join("film.html")).unwrap().replace('\u{a0}', " "), said)
+    };
+    let (film, said) = page(2098, "What we repair");
+    assert!(film.contains(r#""items":["Lamps","Old radios","Clocks"]"#) && film.contains(r#""lead":"What we repair:""#), "{said}");
+    assert!(film.contains("name: \"Lumen Fair\"") && film.contains("19th – 22nd August 2098") && said.contains("they come from the title of the logo"), "{said}");
+    let (film, said) = page(2097, "Who are we?");
+    assert!(!film.contains(r#""items":["Lamps""#) && !film.contains("August 2097"), "{said}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_first_draft_of_a_web_page_never_fails_check() {
+    let d = temp("clean");
+    let photo = |name: &str, w: u32, h: u32| image::RgbImage::from_fn(w, h, |x, y| { let v = ((x * 7919 + y * 104729) % 23) as f64 + 120.0 + 80.0 * ((x as f64 / 61.0).sin() + (y as f64 / 83.0).cos()) / 2.0; image::Rgb([v as u8, (v * 0.8) as u8, (v * 0.6) as u8]) }).save(d.join(name)).unwrap();
+    photo("hall.png", 1200, 800);
+    photo("band.png", 1600, 640);
+    let page = |name: &str, lang: &str, title: &str, body: &str| {
+        let (f, out) = (d.join(format!("{name}.html")), d.join(format!("{name}-film.html")));
+        std::fs::write(&f, format!("<!DOCTYPE html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><title>{title}</title></head><body><main>{body}</main></body></html>")).unwrap();
+        let (code, said) = run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap(), "--no-music"]);
+        assert_eq!(code, 0, "{name}: {said}");
+        let (_, said) = run(&["check", out.to_str().unwrap()]);
+        let bad: Vec<&str> = said.lines().filter(|l| l.starts_with("error") && !l.contains("no-sign") || l.contains("dead-time")).collect();
+        assert!(said.contains(" frames checked ") && bad.is_empty(), "{name}: {said}");
+        std::fs::read_to_string(&out).unwrap()
+    };
+    let says = |lines: &[&str]| lines.iter().map(|l| format!("<section><p>{l}</p></section>")).collect::<String>();
+    page("ja", "ja", "灯りの店", &format!("<h1>古い灯りを直して長く使う</h1>{}", says(&["職人が一つずつ手で直して家へ届けます。", "町の工房で古い灯りを直しています。", "毎週土曜日は子どもと一緒に小さな灯りを作ります。"])));
+    page("zh", "zh", "灯匠铺", &format!("<h1>让旧灯再亮一百年</h1>{}", says(&["每一盏灯都由老师傅亲手修好再送到您的家里。", "我们的小作坊修理一百年前的灯。", "每个星期六孩子们和我们一起做小灯。"])));
+    page("th", "th", "ร้านโคมไฟ", &format!("<h1>ซ่อมโคมไฟเก่าให้สว่างอีกครั้ง</h1>{}", says(&["ช่างของเราซ่อมโคมไฟทุกดวงด้วยมืออย่างตั้งใจ", "อย่าทิ้งโคมไฟที่เสียแล้วนำมาให้เราดูก่อน", "ทุกวันเสาร์เด็กๆมาทำโคมไฟดวงเล็กกับเรา"])));
+    let film = page("ar", "ar", "دار المصباح", &format!("<h1>دار المصباح: آخر أعمال اليوم حول العالم</h1>{}", says(&["نصلح كل مصباح قديم باليد ونعيده إلى بيتك", "لا ترم المصباح المكسور بل أحضره إلينا اليوم"])));
+    assert!(film.contains("lang=\"ar\""));
+    page("he", "he", "בית המנורה", &format!("<h1>מתקנים מנורות ישנות באהבה</h1>{}", says(&["כל מנורה מתוקנת ביד וחוזרת אליכם הביתה"])));
+    page("hi", "hi", "दीप घर", &format!("<h1>पुराने दीपों को फिर से रोशनी</h1>{}", says(&["हम हर पुराना दीपक हाथ से ठीक करते हैं।"])));
+    page("vi", "vi", "Nhà Đèn", &format!("<h1>Ấm áp Ở MỖI ngọn đèn cũ được sửa lại</h1>{}", says(&["Chúng tôi sửa từng ngọn đèn bằng tay."])));
+    page("de", "de", "Lampenhaus", &format!("<h1>Geprüfte Lampen für Ärzte, Köche, Öfen</h1>{}", says(&["Wir prüfen jede Öllampe gründlich von Hand."])));
+    page("fair", "en", "Lumen Fair", "<h1>A weekend where neighbours repair lamps</h1><img src=\"hall.png\"><section><p>59,916 total festival admissions.</p><img src=\"band.png\"></section><section><p>1,204,350 lamps repaired by hand in our hall.</p></section>");
+    page("days", "en", "Lumen Days", "<h1>Every lamp gets a second life</h1><article><time datetime=\"2098-08-14\">14 August 2098</time><h3>The long evening of the lamps with music and soup for all neighbours</h3></article>");
+    page("plain", "en", "Lumen", "<h1>We fix it</h1><section><p>We do it for you and you do it with us as it is.</p></section>");
     let _ = std::fs::remove_dir_all(d);
 }

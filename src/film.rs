@@ -4656,7 +4656,8 @@ impl Ruler {
         Ruler(Fonts { cx: typefaces(dir).unwrap_or_default(), lx: LayoutContext::new(), tags: HashMap::new(), known: HashMap::new(), rows: vec![], lost: vec![], signs: HashMap::new(), needs: Default::default(), rtl: false, lang: None })
     }
 
-    pub fn wide(&mut self, text: &str, size: f64, family: &str, weight: &str, italic: bool) -> f64 {
+    pub fn wide(&mut self, text: &str, size: f64, family: &str, weight: &str, italic: bool, lang: &str) -> f64 {
+        self.0.lang = Some(lang).filter(|l| !l.is_empty() && !l.starts_with("en")).and_then(|l| parley::Language::parse(l).ok());
         let weight = match weight {
             "bold" => 700.0,
             w => w.parse().unwrap_or(400.0),

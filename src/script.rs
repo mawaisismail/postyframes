@@ -355,7 +355,7 @@ fn native(op: &str, a: &str, b: &str, dir: &std::path::Path, ruler: &std::cell::
             let mut held = ruler.borrow_mut();
             let r = held.get_or_insert_with(|| crate::film::Ruler::new(dir));
             let v: serde_json::Value = serde_json::from_str(b).unwrap_or_default();
-            Ok(r.wide(a, v[0].as_f64().unwrap_or(16.0), v[1].as_str().unwrap_or("Inter"), v[2].as_str().unwrap_or("400"), v[3].as_bool().unwrap_or(false)).to_string())
+            Ok(r.wide(a, v[0].as_f64().unwrap_or(16.0), v[1].as_str().unwrap_or("Inter"), v[2].as_str().unwrap_or("400"), v[3].as_bool().unwrap_or(false), v[4].as_str().unwrap_or("")).to_string())
         }
         "layout" => {
             let (src, dir) = (a.to_string(), dir.to_path_buf());

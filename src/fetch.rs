@@ -10,6 +10,8 @@ const TOTAL: usize = 40 << 20;
 const PICTURES: usize = 12;
 const STYLES: usize = 8;
 const TIME: Duration = Duration::from_secs(75);
+const AGAIN: &str = "Run the same command again in a few minutes. If it stays so: save the page in your browser (Save as, web page complete) and start that file, or give screenshots and your words in a brief.md";
+const WORDS: &str = "Give screenshots and your words in a brief.md, and start that file";
 const INSTEAD: &str = "Save the page in your browser (Save as, web page complete) and start that file, or give screenshots and your words in a brief.md";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -202,9 +204,30 @@ fn lettered(body: &[u8], kind: &str) -> Result<String, String> {
     }
 }
 
+fn reason(m: &str) -> (String, &'static str) {
+    if m == "it took too long" {
+        return (m.into(), AGAIN);
+    }
+    if m.contains(" was not found. Is the address right") {
+        return (m.into(), "Open it in your browser: if it opens there, run the same command again");
+    }
+    let Some((code, _)) = m.strip_prefix('(').and_then(|r| r.split_once(')')) else { return (m.into(), INSTEAD) };
+    let say = match code {
+        "6" => "its name was not found",
+        "7" => "it did not take the connection",
+        "28" if m.contains("bytes received") && !m.contains(" 0 bytes") => "it sent only a part of the page in the time start waits",
+        "28" => "it did not answer in the time start waits",
+        "35" | "51" | "60" => return (format!("no safe connection to it was possible (curl: {m})"), INSTEAD),
+        "18" | "52" | "55" | "56" | "92" => "it broke off the connection",
+        _ => return (m.into(), INSTEAD),
+    };
+    (format!("{say} (curl: {m})"), AGAIN)
+}
+
 pub fn page(net: &dyn Net, text: &str, shelf: &Path) -> Result<(String, Links, String), String> {
     let end = Instant::now() + TIME;
-    let no = |m: String| format!("{text} was not read: {m}. {INSTEAD}");
+    let told = |m: String, next: &str| format!("{text} was not read: {m}{} {next}", if m.ends_with('?') { "" } else { "." });
+    let no = |m: String| { let (m, next) = reason(&m); told(m, next) };
     let at = address(text).map_err(no)?;
     let asks = |at: &Address| match one(net, &Address { path: "/robots.txt".into(), ..at.clone() }, 512 << 10, end) {
         Err(m) if m.contains("private network") => Err(no(m)),
@@ -219,8 +242,9 @@ pub fn page(net: &dyn Net, text: &str, shelf: &Path) -> Result<(String, Links, S
     match a.code {
         200 => {}
         401 | 403 | 407 | 451 => return Err(no(format!("it does not let programs in, or needs a login (answer {})", a.code))),
-        404 | 410 => return Err(no(format!("there is no page at this address (answer {})", a.code))),
-        429 => return Err(no("it says too many have asked. Try later (answer 429)".into())),
+        404 | 410 => return Err(told(format!("there is no page at this address (answer {})", a.code), "Open it in your browser and copy the address from there")),
+        429 => return Err(told("it says too many have asked (answer 429)".into(), AGAIN)),
+        c @ 500..600 => return Err(told(format!("its server has a fault at the moment (answer {c})"), AGAIN)),
         c => return Err(no(format!("it answered with {c}"))),
     }
     if a.cut {
@@ -228,7 +252,7 @@ pub fn page(net: &dyn Net, text: &str, shelf: &Path) -> Result<(String, Links, S
     }
     let html = lettered(&a.body, &a.kind).map_err(no)?;
     if !(a.kind.contains("html") || a.kind.is_empty()) || !html.contains('<') {
-        return Err(no(format!("it is not a web page but {}", if a.kind.is_empty() { "something else" } else { &a.kind })));
+        return Err(told(format!("it is not a web page but {}", if a.kind.is_empty() { "something else" } else { &a.kind }), WORDS));
     }
     let wants = crate::site::wants(&html, &base.host);
     let base = wants.base.as_ref().and_then(|b| joined(&base, b)).unwrap_or(base);
@@ -406,9 +430,28 @@ mod tests {
         f.pages.insert("https://a.example/old", (200, "", "text/html; charset=iso-8859-1", b"<h1>Caf\xe9 bread</h1>".to_vec()));
         f.pages.insert("https://a.example/kana", (200, "", "text/html; charset=shift_jis", b"<h1>\x83\x4a</h1>".to_vec()));
         assert!(try_it(&f, "https://a.example/old").unwrap().0.contains("Café bread"));
-        for (at, word) in [("on", "robots.txt"), ("kana", "shift_jis"), ("no", "robots.txt"), ("in", "login"), ("gone", "no page at this address"), ("pdf", "not a web page"), ("huge", "larger than 5 MB")] {
+        for (at, word) in [("on", "robots.txt"), ("kana", "shift_jis"), ("no", "robots.txt"), ("in", "login"), ("huge", "larger than 5 MB")] {
             let m = try_it(&f, &format!("https://a.example/{at}")).unwrap_err();
             assert!(m.contains(word) && m.contains("Save the page in your browser"), "{m}");
+        }
+    }
+
+    #[test]
+    fn a_page_that_was_not_read_says_what_helps() {
+        let mut f = Fake::default();
+        f.names = HashMap::from([("a.example", vec!["1.1.1.1"])]);
+        f.pages = HashMap::from([("https://a.example/pdf", (200, "", "application/pdf", b"%PDF <".to_vec())), ("https://a.example/many", (429, "", "text/html", vec![])), ("https://a.example/ill", (503, "", "text/html", vec![]))]);
+        for (at, word, next) in [("gone", "no page at this address", "copy the address from there"), ("pdf", "not a web page", "your words in a brief.md"), ("many", "too many have asked", "Run the same command again"), ("ill", "a fault at the moment (answer 503)", "Run the same command again")] {
+            let m = try_it(&f, &format!("https://a.example/{at}")).unwrap_err();
+            assert!(m.contains(word) && m.contains(next), "{m}");
+        }
+        assert!(!try_it(&f, "https://a.example/gone").unwrap_err().contains("Save the page"));
+        for (m, word, next) in [
+            ("(28) SSL connection timeout", "did not answer", AGAIN), ("(28) Operation timed out after 20007 milliseconds with 65536 bytes received", "only a part", AGAIN), ("(28) Operation timed out after 20007 milliseconds with 0 bytes received", "did not answer", AGAIN),
+            ("(7) Failed to connect", "did not take the connection", AGAIN), ("(60) SSL certificate problem", "no safe connection", INSTEAD), ("it took too long", "too long", AGAIN), ("(3) URL rejected", "rejected", INSTEAD),
+        ] {
+            let (said, then) = reason(m);
+            assert!(said.contains(word) && said.contains(m) && then == next, "{m}: {said} {then}");
         }
     }
 

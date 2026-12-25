@@ -61,7 +61,7 @@ globalThis.__canvas = ({ HTMLElement, call, no, short, quoted, mark, wide, matri
       return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${short(a)}" y1="${short(b)}" x2="${short(c)}" y2="${short(d)}" gradientTransform="matrix(${m.map(short).join(" ")})">${stops.map(([o, v]) => `<stop offset="${short(o)}" stop-color="${quoted(v)}"/>`).join("")}</linearGradient>`;
     }
   }
-  const START = { fillStyle: "#000000", strokeStyle: "#000000", lineWidth: 1, lineCap: "butt", lineJoin: "miter", miterLimit: 10, lineDashOffset: 0, globalAlpha: 1, globalCompositeOperation: "source-over", font: "10px sans-serif", textAlign: "start", textBaseline: "alphabetic", direction: "ltr", shadowBlur: 0, shadowColor: "rgba(0, 0, 0, 0)", shadowOffsetX: 0, shadowOffsetY: 0, filter: "none", imageSmoothingEnabled: true, imageSmoothingQuality: "low", letterSpacing: "0px", fontKerning: "auto" };
+  const START = { fillStyle: "#000000", strokeStyle: "#000000", lineWidth: 1, lineCap: "butt", lineJoin: "miter", miterLimit: 10, lineDashOffset: 0, globalAlpha: 1, globalCompositeOperation: "source-over", font: "10px sans-serif", lang: "inherit", textAlign: "start", textBaseline: "alphabetic", direction: "ltr", shadowBlur: 0, shadowColor: "rgba(0, 0, 0, 0)", shadowOffsetX: 0, shadowOffsetY: 0, filter: "none", imageSmoothingEnabled: true, imageSmoothingQuality: "low", letterSpacing: "0px", fontKerning: "auto" };
   const fonts = new Map();
   const fontOf = (v) => {
     let f = fonts.get(v);
@@ -154,7 +154,7 @@ globalThis.__canvas = ({ HTMLElement, call, no, short, quoted, mark, wide, matri
     _word(v, x, y, most, kind) {
       v = String(v).replace(/\s+/g, " ");
       if (!v.trim() || !Number.isFinite(x + y)) return;
-      const f = fontOf(this.font), w = wide(v.trim(), f), a = { center: "middle", right: "end", end: "end" }[this.textAlign] || "start";
+      const f = this._face(), w = wide(v.trim(), f), a = { center: "middle", right: "end", end: "end" }[this.textAlign] || "start";
       const down = { top: 0.73, hanging: 0.73, bottom: -0.2, ideographic: -0.2 }[this.textBaseline] || 0, k = most && w > most ? most / w : 1;
       let m = mul(this._m, [k, 0, 0, 1, x, y + down * f.size]);
       const ink = this._ink(kind, kind === "fill" ? this.fillStyle : this.strokeStyle);
@@ -164,7 +164,8 @@ globalThis.__canvas = ({ HTMLElement, call, no, short, quoted, mark, wide, matri
     }
     fillText(v, x, y, most) { this._word(v, x, y, most, "fill"); }
     strokeText(v, x, y, most) { this._word(v, x, y, most, "stroke"); }
-    measureText(v) { const f = fontOf(this.font), w = wide(String(v), f), up = { top: 0, hanging: 0, middle: 0.5, bottom: 0.93 }[this.textBaseline] ?? 0.73, a = { center: 0.5, right: 1, end: 1 }[this.textAlign] ?? 0; return { width: w, actualBoundingBoxLeft: w * a, actualBoundingBoxRight: w * (1 - a), actualBoundingBoxAscent: f.size * up, actualBoundingBoxDescent: f.size * (0.93 - up), fontBoundingBoxAscent: f.size * 0.93, fontBoundingBoxDescent: f.size * 0.24, emHeightAscent: f.size * 0.8, emHeightDescent: f.size * 0.2 }; }
+    _face() { return { ...fontOf(this.font), lang: this.lang === "inherit" ? "" : String(this.lang) }; }
+    measureText(v) { const f = this._face(), w = wide(String(v), f), up = { top: 0, hanging: 0, middle: 0.5, bottom: 0.93 }[this.textBaseline] ?? 0.73, a = { center: 0.5, right: 1, end: 1 }[this.textAlign] ?? 0; return { width: w, actualBoundingBoxLeft: w * a, actualBoundingBoxRight: w * (1 - a), actualBoundingBoxAscent: f.size * up, actualBoundingBoxDescent: f.size * (0.93 - up), fontBoundingBoxAscent: f.size * 0.93, fontBoundingBoxDescent: f.size * 0.24, emHeightAscent: f.size * 0.8, emHeightDescent: f.size * 0.2 }; }
     drawImage(src, ...n) {
       const from = src?.getContext && src._2d;
       if (!from || n.length === 8) no("drawImage()", "Put an <img> beside the canvas and move it with a transform. drawImage works with another canvas, whole");
