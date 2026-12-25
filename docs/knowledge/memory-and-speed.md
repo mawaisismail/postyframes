@@ -33,11 +33,20 @@ The cheaper settings made whole films slower, likely because a one-thread encode
 
 ## Hardware encoding (run here: `render --encoder chip`)
 
-One Apple M1 Max, macOS 27.2.1, ffmpeg 9.1, `h264_videotoolbox -q:v 75`, `PF_CORES=3`, 4 films of 10 to 13 s, 3 rounds in turns, medians, other work on the machine.
+One Apple M1 Max, macOS 27.2.1, ffmpeg 9.1, `h264_videotoolbox`, `PF_CORES=3`. Whole films in turns after one warm-up, 5 rounds, medians, load 5 to 10 at the start of each run (10 cores). Clock seconds / processor seconds, size of the file:
 
-- 17 to 36% less processor time, and 4 to 26% more wall time. libx264 veryfast is the faster encoder on this processor: 0.14 s for one second of 1080p against 0.33 s.
-- At the same file size SSIM and VMAF are about level: VMAF 0.1 to 1.3 higher, SSIM over all planes slightly lower in every film. The 5 times larger files reported elsewhere were not seen.
-- **What the scores hide:** it flattens the dither of soft gradients into 16-pixel blocks, one level apart. Only `-q:v 90` kept it, at more than twice the size. Look at dark gradients with the contrast raised.
+| Film | Processor (x264) | Chip, `-q:v 75` | Chip, `-q:v 90` (used) |
+|---|---|---|---|
+| `release-notes`, 12 s | 4.5 / 13.9, 2.3 MB | 5.6 / 10.2, 2.5 MB | 5.9 / 10.9, 5.4 MB |
+| `kite.html`, 10 s | 2.5 / 12.7, 3.7 MB | 3.5 / 8.3, 2.9 MB | 3.8 / 8.4, 16.2 MB |
+| `article-highlight`, 11.8 s | 11.6 / 38.7, 5.7 MB | 12.7 / 32.8, 9.5 MB | 12.6 / 33.2, 21.0 MB |
+| `product-demo-3d`, 12.8 s | 19.0 / 59.4, 7.4 MB | 19.2 / 47.8, 4.9 MB | 19.2 / 48.3, 19.9 MB |
+
+- **No film got faster.** The chip saves 14 to 33% of the processor time and takes 1 to 52% more clock time. One second of 1080p alone: 0.14 s with x264, 0.33 s on the chip.
+- **SSIM and VMAF hide a fault that people see.** At `-q:v 75` both are about level with x264, yet the dither of soft gradients falls into flat 16-pixel blocks. Count them instead: of the blocks that are not one single tone in a lossless render, how many are one after encoding? On a soft dark gradient: x264 6%, `-q:v` 75 81%, 85 23%, 88 20%, 90 2%.
+- **No setting gave clean gradients at up to 1.5 times the size of x264.** Tried on five films: `-q:v` 80, 82, 85 and 88, a target bit rate with and without `-spatial_aq`, `-qmin`, `-qmax`. `-q:v 85` was 1.3 to 2.5 times as large and still left 19 to 35% flat blocks where x264 left 6 to 15%.
+- `--draft` stays at `-q:v 65`: a draft is for a quick look, and x264 with the draft setting also flattens 41% of these blocks.
+- The same film gave files of different size in two runs: the chip does not write the same bytes twice.
 - ffmpeg 9 converts the colours of untagged raw frames when the output asks for BT.709. The trial that decodes its six frames and compares them caught this in a test.
 
 NVENC, Quick Sync, AMF and VA-API are tried at run time but were never run by us.
