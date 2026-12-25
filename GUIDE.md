@@ -409,6 +409,7 @@ A product shot that judges rate well: a light mood, a floor for the shadow, a pr
   <shot on="king" height="low" angle="{30 - t*3}" clear="top 30%"/>            the king, words above
   <shot at="2.4s" on="queen king" angle="10" clear="left 45%"/>                 glides over in 1.2 s to hold both, words on the left
   <shot at="6s" time="0" on="king" height="high" push="1.1"/>                   a cut, looking down, slowly closer
+  <shot at="now it falls" time="0" on="king"/>                                  a cut when the `<voice>` says these words; `<mood>`, `<morph>` and `<coat>` take them too
   ```
 
   `on` lists the ids of meshes, models or groups (leave it out for everything but the floor). `angle` is where the camera stands in degrees around them (0 in front, 90 on the right), `height` is `low`, `eye`, `high`, `top` or degrees; both take formulas, for a slow turn. `clear` keeps a side free for words (`top 30%`, or two sides: `top 20% left 40%`). `clear="top"` without a number measures the words itself, `clear="words"` also finds their side. Where something large still comes into the words (an arm that swings up, a tower the camera passes, the glide to the next shot), the camera keeps back just as far as needed and comes closer again after it. `fill` (default 0.95) is how much of the free part they take, above 1 crops in for a close-up. `time` is the travel from the shot before, `push` the zoom by the end, `still` holds one place instead of following. With a `<shot>` the world's `camera`, `look` and `orbit` are not used.

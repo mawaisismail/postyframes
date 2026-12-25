@@ -843,16 +843,21 @@ impl Loader<'_> {
         e.prev_siblings().chain(e.next_siblings()).filter_map(ElementRef::wrap).any(|x| x.value().name() == "video" && time(x, other).is_some_and(|o| (o - t).abs() < 0.5 / self.fps as f64))
     }
 
+    fn when_said(&mut self, words: &str, place: &str) -> Option<f64> {
+        let found = style::timed(words).or_else(|| sound::find(&self.said, words).map(|t| (t - 0.1).max(0.0)));
+        match found {
+            Some(_) => {}
+            None if self.problems.iter().any(|p| p.error && p.code == "voice") => {}
+            None if self.said.is_empty() => self.fail("timing", place, format!("at=\"{words}\" needs a <voice> in this scene, or a time like at=\"1.2s\"")),
+            None => self.fail("timing", place, format!("at=\"{words}\": the voice in this scene never says that")),
+        }
+        found
+    }
+
     fn timing(&mut self, e: ElementRef, s: &mut Style, place: &str) -> f64 {
         let mut at = 0.0;
         if let Some(words) = e.value().attr("at") {
-            let found = style::timed(words).or_else(|| sound::find(&self.said, words).map(|t| (t - 0.1).max(0.0)));
-            match found {
-                Some(t) => at = t,
-                None if self.problems.iter().any(|p| p.error && p.code == "voice") => {}
-                None if self.said.is_empty() => self.fail("timing", place, format!("at=\"{words}\" needs a <voice> in this scene, or a time like at=\"1.2s\"")),
-                None => self.fail("timing", place, format!("at=\"{words}\": the voice in this scene never says that")),
-            }
+            at = self.when_said(words, place).unwrap_or(at);
             if s.anims.iter().all(|a| a.name == "leave") && e.value().attr("count-from").is_none() && e.value().attr("level").is_none() && e.value().attr("morph").is_none() && e.value().attr("path").is_none() {
                 let u = Units { em: s.size, w: self.w, h: self.h };
                 let leaves = std::mem::take(&mut s.anims);
@@ -1882,7 +1887,9 @@ impl Loader<'_> {
         let fps = self.fps as f64;
         let frames = ((self.scene.1 * fps).round() as usize).max(1);
         let cache = self.dir.join(".postyframes");
-        let html = e.html();
+        let html = self.on_words(e, place)?;
+        let page = (html != e.html()).then(|| Html::parse_fragment(&html));
+        let e = page.as_ref().and_then(|p| p.root_element().descendants().filter_map(ElementRef::wrap).find(|x| x.value().name() == "world")).unwrap_or(e);
         let tag = crate::world::tag(&format!("{}|{:x}", crate::tags::unlined(&html), used(self.dir, &html)), w, h, fps, frames);
         let dir = crate::world::folder(&cache, tag);
         match crate::world::read(e, self.dir, self.scene.1, (w, h, fps), &texts) {
@@ -1901,6 +1908,24 @@ impl Loader<'_> {
                 None
             }
         }
+    }
+
+    fn on_words(&mut self, e: ElementRef, place: &str) -> Option<String> {
+        let mut html = e.html();
+        let mut tags = vec![];
+        crate::tags::scan(&html, 0, &mut tags, &mut vec![], &mut vec![]);
+        let mut times = vec![];
+        for t in tags.iter().filter(|t| ["shot", "mood", "morph", "coat"].contains(&t.name.as_str())) {
+            let Some(at) = t.attrs.iter().find(|a| a.name == "at").map(|a| a.value.clone()) else { continue };
+            let words = crate::tree::plain(&html[at.clone()]);
+            if words.trim().trim_end_matches('s').parse::<f64>().is_err() {
+                times.push((at, self.when_said(&words, &format!("{place} <{}>", t.name))));
+            }
+        }
+        for (at, from) in times.into_iter().rev() {
+            html.replace_range(at, &format!("{:.3}s", from?));
+        }
+        Some(html)
     }
 
     fn songs(&self, up: ElementRef, start: f64, end: f64) -> Vec<crate::pulse::Song> {
