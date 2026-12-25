@@ -550,7 +550,7 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
     let mut lines: Vec<((usize, usize, usize), String, f64, f64, f64, f64)> = vec![];
     let mut plain: std::collections::HashSet<(usize, usize, usize)> = Default::default();
     let mut busy: Vec<(f64, usize, bool)> = vec![];
-    let mut passing: std::collections::BTreeMap<(usize, usize, usize), (f64, f64, spot::Passing)> = Default::default();
+    let mut passing: std::collections::BTreeMap<(usize, usize, usize), (f64, f64, brief::Passing)> = Default::default();
     let step = 0.1;
     let mut t = 0.0;
     while t < film.dur {

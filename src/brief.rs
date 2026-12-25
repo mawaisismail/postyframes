@@ -64,6 +64,39 @@ pub fn section(brief: &str, pick: Option<usize>) -> Result<String, String> {
     crate::asked::one(brief, pick).map(|a| a.text)
 }
 
+#[derive(Default)]
+pub struct Passing {
+    pub text: String,
+    pub words: Vec<(usize, usize, Option<(f64, f64)>)>,
+}
+
+impl Passing {
+    pub fn add(&mut self, text: &str, t: f64, all: &[(usize, usize, f64)]) {
+        if self.text != text {
+            (self.text, self.words) = (text.to_string(), all.iter().map(|w| (w.0, w.1, None)).collect());
+        }
+        for (own, now) in self.words.iter_mut().zip(all).filter(|(_, n)| n.2 > 0.97) {
+            own.2 = Some((own.2.map_or(t, |o| o.0), t));
+        }
+    }
+
+    pub fn said(&self) -> String {
+        crate::spot::kept(&self.text, self.words.iter().map(|w| (w.0, w.1, w.2.is_some())))
+    }
+
+    pub fn phrase(&self, key: &str) -> Option<(f64, f64)> {
+        let words: Vec<(String, Option<(f64, f64)>)> = self.words.iter().flat_map(|w| plain(&self.text[w.0..w.1]).split_whitespace().map(|p| (p.to_string(), w.2)).collect::<Vec<_>>()).collect();
+        let want: Vec<&str> = key.split_whitespace().collect();
+        if want.is_empty() {
+            return None;
+        }
+        words.windows(want.len()).filter(|w| w.iter().zip(&want).all(|(a, b)| a.0 == *b)).find_map(|w| {
+            let times: Vec<(f64, f64)> = w.iter().map(|x| x.1).collect::<Option<_>>()?;
+            times.windows(2).all(|p| p[0].0 <= p[1].0).then(|| (times[0].0, times[times.len() - 1].1))
+        })
+    }
+}
+
 pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<(String, bool), String> {
     let asked = crate::asked::one(text, pick)?;
     let part = asked.text;
@@ -82,7 +115,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let mut seen: Vec<(Option<f64>, f64)> = vec![(None, 0.0); words.len()];
     let keys: Vec<String> = words.iter().map(|w| plain(w)).collect();
-    let mut passing: std::collections::BTreeMap<(usize, usize), crate::spot::Passing> = Default::default();
+    let mut passing: std::collections::BTreeMap<(usize, usize), Passing> = Default::default();
     let mut t = 0.0;
     while t < film.dur {
         let shot = draw::shot(film, t);
