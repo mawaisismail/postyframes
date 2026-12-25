@@ -12410,6 +12410,7 @@ fn sums_order_grids_and_boxes_before_and_after_are_laid_out_as_in_a_browser() {
         ("<div style=\"width: 200px; background: #cccccc\"><div style=\"height: 40px\"></div><div style=\"height: calc(50% + 10px); background: #cc3333\"></div></div>".into(), "Give the parent a fixed width or height"),
         (grid(two, "width: calc(100% - 10px)", ""), "Put a <div> into the cell"),
         (grid("grid-template-areas: 'a b' 'b a'", "", ""), "is not one rectangle"),
+        (grid(&format!("{two}; grid-template-areas: 'a a' '. b'"), "grid-area: nope", ""), "\"nope\" is not in grid-template-areas"),
         (format!("<style>.k::before {{ content: counter(n) }}</style>{words}"), "Write the text itself"),
         (format!("<style>.k::before {{ content: attr(title) }}</style>{words}"), "Write the text itself"),
         (format!("<style>.k::after {{ content: \"\"; position: absolute }}</style>{}", words.replace("class", "split=\"words\" class")), "Put the split on"),
