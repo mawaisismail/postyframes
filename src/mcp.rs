@@ -329,7 +329,7 @@ fn call(p: &Value) -> Result<Ask, String> {
             }
             v
         }
-        "parts" => vec!["parts".into()],
+        "parts" => ["parts".to_string()].into_iter().chain(s("name").split_whitespace().map(String::from)).collect(),
         "style" => with(vec!["style".into()]).into_iter().take(1).chain((!s("name").is_empty()).then(|| s("name"))).collect(),
         "object" => ["fetch".to_string(), "object".into()].into_iter().chain(s("name").split_whitespace().map(String::from)).chain((!s("out").is_empty()).then(|| ["-o".to_string(), s("out")]).into_iter().flatten()).collect(),
         "voices" => a["fetch"].as_array().map_or(vec!["voices".into()], |l| ["fetch".to_string(), "voice".into()].into_iter().chain(l.iter().filter_map(|v| v.as_str().map(String::from))).collect()),

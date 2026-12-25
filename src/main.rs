@@ -1664,7 +1664,7 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     if command == "parts" {
-        print!("{}", parts::LIST);
+        print!("{}", parts::about(&a.files)?);
         return Ok(true);
     }
     if command == "stale" {

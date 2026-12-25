@@ -13867,3 +13867,30 @@ fn motion_counts_the_picture_where_a_script_draws_a_new_picture_each_frame() {
     assert!(share(&text) >= 97.0 && !text.contains("\"Friday\"  appears at once"), "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn parts_shows_only_what_was_asked_for() {
+    let (code, all) = run(&["parts"]);
+    assert!(code == 0 && all.contains("<bars ") && all.contains("<ring "), "{all}");
+    let (code, out) = run(&["parts", "bars"]);
+    assert!(code == 0 && out.lines().count() == 1 && out.contains("<bars "), "{out}");
+    let (code, out) = run(&["parts", "Bars", "ring", "bars"]);
+    assert!(code == 0 && out.lines().count() == 2 && out.contains("<bars ") && out.contains("<ring "), "{out}");
+    let (code, out) = run(&["parts", "bars", "nope"]);
+    assert!(code == 2 && out.contains("no part is called \"nope\"") && out.contains("bars, levels") && !out.contains("<bars "), "{out}");
+    let d = temp("onepart");
+    let got = mcp(&d, &[serde_json::json!({"name": "library", "arguments": {"kind": "parts", "name": "ring"}})]);
+    let answer = said(&got[0]);
+    assert!(answer.contains("<ring ") && !answer.contains("<bars "), "{answer}");
+}
+
+#[test]
+fn every_part_has_something_to_say_about_itself() {
+    let names = ["solid", "burst", "meter", "funnel", "dial", "share", "goal", "swarm", "bars", "levels", "ring", "trend", "crowd", "steps", "ticks", "reorder", "chat", "price", "stars", "week", "phone", "browser", "backdrop", "ending", "row"];
+    let (_, told) = run(&["parts", "nope"]);
+    assert!(told.trim_end().ends_with(&names.join(", ")), "{told}");
+    for name in names {
+        let (code, said) = run(&["parts", name]);
+        assert!(code == 0 && said.contains(&format!("<{name}")), "{name}: {said}");
+    }
+}

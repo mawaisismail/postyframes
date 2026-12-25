@@ -201,7 +201,7 @@ fn call(command: &str, args: &[String]) -> Option<String> {
         "things" if one(0) == "sets" => library("sets", plain[1..].join(" ")),
         "things" => library("things", words),
         "sets" | "set" => library("sets", words),
-        "parts" => library("parts", String::new()),
+        "parts" => library("parts", words),
         "scene" => library("scene", words),
         "style" => library("style", words),
         "icons" => library("icons", words),
