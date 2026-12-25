@@ -25,6 +25,7 @@ You do not need to build here. Push your branch, then:
 ```
 gh workflow run near.yml --ref YOUR_BRANCH -f tests="ramp a_clip_slows"
 gh workflow run near.yml --ref YOUR_BRANCH -f film=examples/kite.html
+gh workflow run near.yml --ref YOUR_BRANCH -f browser=yes    # also builds the version for the browser
 gh run list --workflow near.yml --limit 3
 ```
 
