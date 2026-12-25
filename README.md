@@ -227,7 +227,7 @@ Nothing else is needed: no browser, no Node. [compose.yml](recipes/compose.yml) 
 
 **Cores.** `render` draws with all but one of the machine's cores. Write `--threads 4` (or set `PF_CORES=4`) to use fewer and keep the machine free for other work, and `PF_LANES` for how many parts of the film are drawn side by side (2 is usually the fastest). `--light` uses few cores and little memory.
 
-**Memory and disk.** `PF_MEMORY=800` sets how many megabytes a render may use; without it, `render` plans with 70% of the free memory. Less memory means fewer frames at a time, not more work: a one-minute film needed 373 MB at 700 and 278 MB at 400, with the same processor time. `.postyframes` keeps the pieces of the film you render and up to 1,000 MB of older ones; the oldest go first, and never what another running render needs. `PF_DISK=5000` keeps more.
+**Memory and disk.** `PF_MEMORY=800` sets how many megabytes a render may use; without it, `render` plans with 70% of the free memory. Less memory means fewer frames at a time, not more work: a one-minute film needed 373 MB at 700 and 278 MB at 400, with the same processor time. `.postyframes` keeps the pieces of the film you render and up to 1,000 MB of older ones; the oldest go first, cut-out video pictures before finished seconds, and never what another running render needs. In a busy hour, when nothing is old yet, it can reach one and a half times that. `PF_DISK=5000` keeps more. `postyframes tidy` shows what takes the space, there and in `~/.postyframes`, and what getting it back costs; `postyframes tidy --yes` deletes what the next render can make again. Spoken lines, opened packs, saved web pages and earlier versions of a film always stay.
 
 ## Without ffmpeg
 

@@ -77,6 +77,7 @@ mod render;
 mod retell;
 mod room;
 mod using;
+mod tidy;
 mod same;
 mod reuse;
 mod scenery;
@@ -256,6 +257,8 @@ Set up
                                     PF_STORE sets the folder
   mcp                               let an AI agent use all of this over MCP
   codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
+  tidy    [folder] [--yes]          how much disk the working files of your films take, what is largest and what getting it back
+                                    costs. --yes deletes what the next render can make again, never a film or a finished video
   chip                              which graphics chip draws the 3D here, how much faster it is, and how close its pictures are
   version                           which version this is
 
@@ -1368,6 +1371,9 @@ fn run() -> Result<bool, String> {
     }
     if let Some(done) = farm::command(&command, &a)? {
         return Ok(done);
+    }
+    if command == "tidy" {
+        return tidy::run(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     if command == "codec" {
         let said = match a.files.first().map(String::as_str) {

@@ -113,6 +113,10 @@ impl Held {
         self.names.contains(name)
     }
 
+    pub fn any(&self) -> bool {
+        !self.who.is_empty()
+    }
+
     pub fn makes(&self, name: &str) -> bool {
         name.split(['.', '-']).skip(1).any(|p| self.who.contains(p))
     }
@@ -199,7 +203,7 @@ mod tests {
         let old = d.join("0123456789abcdef.mp4");
         fs::write(&old, "old").unwrap();
         fs::File::options().append(true).open(&old).unwrap().set_modified(SystemTime::now() - Duration::from_secs(9000)).unwrap();
-        let tidy = || crate::render::tidy(&d, &HashSet::new(), 0, Duration::from_secs(600));
+        let tidy = || crate::tidy::limit(&d, &HashSet::new(), 0, Duration::from_secs(600));
         let shut = open(&d.join("using.lock")).unwrap();
         shut.lock().unwrap();
         let begun = Instant::now();
