@@ -5421,6 +5421,64 @@ fn tidy_shows_first_and_deletes_only_when_told() {
 }
 
 #[test]
+fn tidy_disturbs_no_preview_and_no_look_that_is_open() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let d = temp("tidy-beside");
+    let (calm, busy) = (d.join("calm"), d.join("busy"));
+    for home in [&calm, &busy] {
+        std::fs::create_dir_all(home).unwrap();
+        assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=30:d=8", "-pix_fmt", "yuv420p"]).arg(home.join("v.mp4")).args(["-f", "lavfi", "-i", "sine=f=330:d=6"]).args(["-map", "1:a"]).arg(home.join("m.wav")).status().unwrap().success());
+        std::fs::write(home.join("f.html"), "<film></film>").unwrap();
+    }
+    let write = |home: &std::path::Path, k: usize| std::fs::write(home.join("f.html"), format!("<film width=\"360\" height=\"640\" fps=\"10\"><audio src=\"m.wav\" volume=\"0.{}\"/><scene id=\"a\" duration=\"3s\"><video src=\"v.mp4\" skip=\"0.{k}s\" style=\"position: absolute; inset: 0px\"></video></scene><scene id=\"b\" duration=\"2s\"><world camera=\"0 1 4\" look=\"0 0.5 0\" style=\"position: absolute; inset: 0px\"><mesh shape=\"box\" pos=\"0 0.5 0\" turn=\"0 {{40*t}} 0\" color=\"#0e4d52\"/></world></scene></film>", k + 2)).unwrap();
+    let (stop, rounds) = (AtomicBool::new(false), AtomicUsize::new(0));
+    let (quiet, open) = (Page::open(&calm.join("f.html")), Page::open(&busy.join("f.html")));
+    let see = |home: &std::path::Path, page: &Page, k: usize| -> Vec<String> {
+        write(home, k);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let (look, stage) = std::thread::scope(|s| {
+            let look = s.spawn(|| run(&["look", home.join("f.html").to_str().unwrap(), "-o", home.join("l.png").to_str().unwrap()]));
+            let info = page.json("/info");
+            let mut out = vec![info["problems"].to_string(), info["duration"].to_string()];
+            out.extend(["/frame?t=0.5", "/frame?t=2.5", "/frame?t=4", "/sound"].iter().map(|p| {
+                let (code, text) = page.ask("GET", p, &[], "");
+                assert_eq!(code, 200, "{p} of round {k}: {}", info["problems"]);
+                text
+            }));
+            (look.join().unwrap(), out)
+        });
+        assert!(!look.1.contains("went away") && !look.1.contains("os error"), "{}", look.1);
+        stage.into_iter().chain([look.0.to_string(), format!("{:x?}", std::fs::read(home.join("l.png")).unwrap())]).collect()
+    };
+    std::thread::scope(|s| {
+        for _ in 0..2 {
+            s.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    run(&["tidy", busy.to_str().unwrap(), "--yes"]);
+                    rounds.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            for k in 1..6 {
+                let (a, b) = (see(&calm, &quiet, k), see(&busy, &open, k));
+                assert!(a == b, "round {k} looks or sounds different beside tidy: {:?}", a.iter().zip(&b).map(|(a, b)| a == b).collect::<Vec<_>>());
+            }
+        }));
+        stop.store(true, Ordering::Relaxed);
+        if let Err(e) = done {
+            std::panic::resume_unwind(e);
+        }
+    });
+    assert!(rounds.load(Ordering::Relaxed) > 5);
+    drop((quiet, open));
+    let (code, text) = run(&["tidy", busy.to_str().unwrap(), "--yes"]);
+    assert!(code == 0 && text.contains("Deleted"), "{text}");
+    assert_eq!(std::fs::read_dir(busy.join(".postyframes/clips")).unwrap().count(), 0);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_render_never_loses_a_second_to_another_one_in_the_same_folder() {
     beside(false, false);
 }
