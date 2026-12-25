@@ -1,5 +1,5 @@
 pub const COMMANDS: [&str; 52] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "review", "render", "stale", "refresh", "embed", "captions", "serve", "machines", "pack", "part", "join", "mcp", "codec", "version", "voices", "music", "sounds", "fetch", "chip"];
-pub const JSON: [&str; 10] = ["check", "facts", "diff", "why", "try", "stale", "sounds", "where", "pack", "machines"];
+pub const JSON: [&str; 11] = ["check", "review", "facts", "diff", "why", "try", "stale", "sounds", "where", "pack", "machines"];
 const OPTIONS: [&str; 41] = ["--threads", "--no-music", "--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell", "--captions", "--done", "--not-done", "--reason"];
 const MEANT: [(&str, &str); 27] = [
     ("outdated", "stale"),

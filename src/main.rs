@@ -257,7 +257,7 @@ Set up
   chip                              which graphics chip draws the 3D here, how much faster it is, and how close its pictures are
   version                           which version this is
 
-Options: --json for check, facts, diff, why, try, stale, sounds, where, pack, machines and render --on. --draft and --no-blur for render. --small makes the .mp4 of render or embed 40 to 70% smaller, for a web page. --light renders with about 220 to 350 MB of memory, ffmpeg included, and more slowly. --big for a larger sheet. --threads 2 lets render, look, check, sheet, still and preview work with two threads, the same picture and more slowly; without it they take nearly all cores.
+Options: --json for check, review, facts, diff, why, try, stale, sounds, where, pack, machines and render --on. --draft and --no-blur for render. --small makes the .mp4 of render or embed 40 to 70% smaller, for a web page. --light renders with about 220 to 350 MB of memory, ffmpeg included, and more slowly. --big for a larger sheet. --threads 2 lets render, look, check, sheet, still and preview work with two threads, the same picture and more slowly; without it they take nearly all cores.
 A film with background: transparent becomes a see-through video with -o film.webm (web) or film.mov (editors).
 --format webm does that for several films. --part 1/4 draws a quarter of a film, to share it between machines.
 --size 1080x1080 makes the same film in another shape.
@@ -1256,9 +1256,12 @@ fn run() -> Result<bool, String> {
         return Err(steps::no_command(&command));
     }
     let has = |name: &str| std::env::args().skip(2).any(|a| a == name);
-    if has("--json") && command != "part-here" && !steps::JSON.contains(&command.as_str()) && !(command == "render" && has("--on")) {
+    if has("--json") && command != "part-here" && !steps::JSON.contains(&command.as_str()) && command != "render" {
         eprintln!("{command} has no answer in JSON, so leave --json out. These have one: {}, and render with --on", steps::JSON.join(", "));
         return Ok(false);
+    }
+    if command == "render" && has("--json") && !has("--on") {
+        eprintln!("render has no answer in JSON without --on, so --json does nothing here");
     }
     let whole = ["guide", "schema", "render", "embed", "codec", "mcp", "preview", "style", "scene", "serve", "part-here"];
     if !whole.contains(&command.as_str()) && !std::env::args().any(|a| a == "--json") {
