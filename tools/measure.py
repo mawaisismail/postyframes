@@ -376,7 +376,7 @@ def main():
                     print(f"{'warm-up' if turn == 0 else f'run {turn}'}  {name} {label}  {got['time']:.1f} s", file=sys.stderr, flush=True)
                     if turn:
                         runs.setdefault((name, label), []).append(got)
-    done = {k: summary(v) for k, v in runs.items()}
+    done = {(n, l): summary(runs[n, l]) for n in names for l in labels}
     spread = lambda s: f" ({s['spread_percent']:.1f} %)" if a.runs > 1 else ""
     rows = [["Film", "Program", *(title for _, title, _ in WHAT)]]
     for name in names:
