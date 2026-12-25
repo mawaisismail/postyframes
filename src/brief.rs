@@ -30,6 +30,16 @@ fn describes(w: &str, before: &str, known: bool) -> bool {
     KINDS.contains(&w) && (first || !known) || first && !known && (w.contains('-') || ends(&["ed", "y", "ful", "ish", "ic", "ive", "ous", "al"]))
 }
 
+const WAYS: &[&str] = &["down", "up", "away", "off", "out", "over", "apart", "open", "shut", "back", "around", "round", "together", "along", "again", "once", "twice", "into", "onto", "through", "across", "towards", "toward", "past", "aside", "sideways", "backwards", "forwards", "upwards", "downwards", "left", "right", "then", "until", "while", "the", "a", "an", "its", "his", "her", "their", "itself", "themselves"];
+
+fn leads(words: &[&str]) -> bool {
+    match words {
+        [_] => true,
+        [_, next, rest @ ..] => WAYS.contains(next) || next.len() > 3 && next.ends_with("ly") || rest.first().is_some_and(|w| !w.starts_with('@') && w.contains(|c: char| c.is_ascii_digit())),
+        [] => false,
+    }
+}
+
 fn deed(part: &str) -> bool {
     let words: Vec<&str> = part.split(|c: char| !c.is_alphanumeric() && !"'’@-".contains(c)).filter(|w| w.contains(char::is_alphanumeric)).collect();
     words.iter().enumerate().any(|(i, w)| {
@@ -37,7 +47,7 @@ fn deed(part: &str) -> bool {
         let before = back(1);
         let ends = |e: &str, most: usize| w.len() > most && w.ends_with(e);
         let known = DEEDS.contains(w) || w.strip_suffix('s').is_some_and(|w| DEEDS.contains(&w));
-        let form = known || i > 0 && ends("s", 3) && !w.ends_with("ss") && !w.ends_with("us") && !w.ends_with("'s") && !w.ends_with("’s") || ends("ing", 5) || ends("ed", 3) && ["is", "are", "gets", "get", "be"].contains(&before);
+        let form = known || (i > 0 || leads(&words)) && ends("s", 3) && !w.ends_with("ss") && !w.ends_with("us") && !w.ends_with("'s") && !w.ends_with("’s") || ends("ing", 5) || ends("ed", 3) && ["is", "are", "gets", "get", "be"].contains(&before);
         form && !w.starts_with('@') && !STILL.contains(w) && !NOUN.contains(&before) && (w.ends_with("ing") || w.ends_with("ed") || !describes(before, back(2), known))
     })
 }

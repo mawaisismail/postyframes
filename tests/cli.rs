@@ -4288,6 +4288,10 @@ fn brief_names_every_movement_it_does_not_understand() {
         let text = told(&format!("Movement: {fine}"));
         assert!(text.contains(clear) && !text.contains("not checked"), "{fine}: {text}");
     }
+    for (after, said) in [("and crumples.", "crumples"), (", wiggles and crumples.", "crumples"), (", wiggles and crumples.", "wiggles"), ("and crumples slowly.", "crumples slowly"), ("and wiggles down.", "wiggles down"), ("and crumples in 2 seconds.", "crumples in 2 seconds")] {
+        let text = told(&format!("Movement: the lid falls {after}").replace(" ,", ","));
+        assert!(text.contains(&format!("not checked  \"{said}\"")) && !text.contains(clear), "{after}: {text}");
+    }
     for (more, said) in [("paper crinkles", "paper crinkles"), ("the baby giggles", "the baby giggles"), ("the lid slowly wiggles", "the lid slowly wiggles"), ("the light fades", "the light fades"), ("the story unfolds", "the story unfolds"), ("the small receipt crumples", "the small receipt crumples")] {
         let text = told(&format!("Movement: the lid falls, {more}."));
         assert!(text.contains(&format!("not checked  \"{said}\"")) && !text.contains(clear), "{more}: {text}");
