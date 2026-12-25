@@ -9532,12 +9532,12 @@ fn a_scene_opens_from_a_place_with_or_without_quotes() {
         film(enter);
         let (code, text) = run(&["check", f.to_str().unwrap()]);
         assert!(!text.contains("not understood"), "{enter}: {code} {text}");
-        painted(&f, 0.55, blue)
+        painted(&f, 0.62, blue)
     };
-    let middle = seen("open 0.6s");
-    let plain = seen("open 25% 50% 0.6s");
+    let middle = seen("open 0.5s");
+    let plain = seen("open 25% 50% 0.5s");
     assert!(plain.0 > 50.0 && plain.1 < middle.1 - 30.0, "{plain:?} {middle:?}");
-    for enter in ["open &quot;25% 50%&quot; 0.6s", "open '25% 50%' 0.6s", "open 0.6s '25%' '50%'"] {
+    for enter in ["open &quot;25% 50%&quot; 0.5s", "open '25% 50%' 0.5s", "open 0.5s '25%' '50%'"] {
         assert_eq!(seen(enter), plain, "{enter}");
     }
     film("open 25% 50% sideways");
