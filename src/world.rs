@@ -2973,7 +2973,7 @@ impl Lend {
         let stays = cfg!(target_arch = "wasm32") || crate::film::GIVEN.with_borrow(|g| g.is_some());
         let held = stays.then(|| world.clone());
         if !stays {
-            crate::room::keep(tag, || (world, size));
+            crate::room::put(tag, world, size);
         }
         std::sync::Arc::new(Lend { own: Default::default(), everyday, tag, size, glass, live, aa, script, rest, held })
     }
@@ -7062,6 +7062,40 @@ mod tests {
         let again = lend(made, 77, &html, Path::new("."), 3.0, vec![]).again().unwrap();
         assert_eq!((sides(&again), again.things[1].remake.clone()), first);
         assert!(first.0[0] < 48 * 24 * 2 && first.1.is_some_and(|x| x.0 == "pill"));
+    }
+
+    #[test]
+    fn a_dropped_world_made_again_by_many_at_once_still_hears_the_sound_and_tells_of_a_lost_file() {
+        use std::sync::{Arc, OnceLock};
+        let dir = std::env::temp_dir().join(format!("pf-heard-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 40, 40, 255])).save(dir.join("red.png")).unwrap();
+        let html = r##"<world camera="0 2 8" look="0 1 0"><mesh shape="sphere" size="1" pos="0 {0.5 + loud(t) * 2} 0"></mesh><mesh shape="box" size="1 1 1" pos="2 0.5 0" texture="red.png"></mesh></world>"##;
+        let lent = |level: fn(usize) -> f32, tag: u64| {
+            let heard: crate::formula::Heard = Arc::new(OnceLock::from((0..400).map(|i| [level(i); 4]).collect::<Vec<_>>()));
+            crate::formula::HEARD.set(Some((0.0, heard)));
+            let page = scraper::Html::parse_fragment(html);
+            let e = page.root_element().descendants().filter_map(scraper::ElementRef::wrap).find(|e| e.value().name() == "world").unwrap();
+            let lent = lend(read(e, &dir, 3.0, (1620, 1080, 30.0), &[]).unwrap(), tag, html, &dir, 3.0, vec![]);
+            crate::formula::HEARD.set(None);
+            lent
+        };
+        let look = |l: &Lend| l.get().as_ref().as_ref().map(|w| [0.2, 0.9, 2.1].map(|t| w.frame(t, 90, 60)));
+        let (loud, still) = (lent(|i| i as f32 % 37.0 / 37.0, 0x6865_6172_01), lent(|_| 0.0, 0x6865_6172_02));
+        let before = look(&loud).unwrap();
+        assert!(before != look(&still).unwrap());
+        let hands = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        for _ in 0..6 {
+            assert!(crate::room::take::<Option<World>>(loud.tag).is_some());
+            let all: Vec<_> = hands.install(|| (0..12usize).into_par_iter().with_max_len(1).map(|_| look(&loud)).collect());
+            assert!(all.iter().all(|x| x.as_ref() == Some(&before)));
+        }
+        std::fs::remove_file(dir.join("red.png")).unwrap();
+        crate::room::take::<Option<World>>(loud.tag);
+        assert!(hands.install(|| look(&loud)).is_none());
+        assert!(crate::clip::changed().is_some_and(|m| m.contains("changed or went away")));
+        crate::clip::anew();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

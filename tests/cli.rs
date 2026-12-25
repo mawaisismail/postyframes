@@ -3064,6 +3064,8 @@ fn the_plugin_and_the_registry_entry_have_the_version_of_the_program() {
     }
     assert_eq!(read(".claude-plugin/marketplace.json")["plugins"][0]["name"], read(".claude-plugin/plugin.json")["name"]);
     assert!(read("server.json")["description"].as_str().unwrap().len() <= 100);
+    assert_eq!(read("server.json")["packages"][0]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(read("server.json")["name"], read("npm/postyframes/package.json")["mcpName"]);
 }
 
 #[cfg(unix)]
@@ -12701,6 +12703,21 @@ fn a_path_with_ground_follows_a_ramp_flies_off_it_and_an_old_one_does_not() {
     assert!(slow.contains("follows the ground") && !slow.contains("flies"), "{slow}");
     let lost = said("check", r##"<mesh id="cart" shape="box" size="1 0.4 0.6" path="20 0.2 0, 40 0.2 0" time="3s" turn ground/>"##);
     assert!(lost.contains("#cart has no ground under it between"), "{lost}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn ground_as_a_colour_of_the_light_needs_no_path() {
+    let d = temp("ground-colour");
+    let f = d.join("film.html");
+    let said = |ground: &str, thing: &str| {
+        std::fs::write(&f, format!(r##"<film width="320" height="180" fps="30"><scene id="s" duration="3s" style="padding:0px"><world ground="#777777" style="position:absolute; inset:0px"><mood at="1s" over="1s" sky="#7d86b8"{ground}/><mesh shape="plane" size="30 1 30" color="#88918a"/><mesh id="crate" shape="box" size="0.8 0.8 0.8" pos="0 0.4 0"{thing}/><shot on="crate"/></world></scene></film>"##)).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    let colour = said(" ground=\"#ff0000\"", "");
+    assert!(!colour.contains("does nothing without path"), "{colour}");
+    let way = said("", " ground");
+    assert!(way.contains("ground does nothing without path"), "{way}");
     std::fs::remove_dir_all(d).unwrap();
 }
 

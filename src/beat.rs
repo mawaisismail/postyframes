@@ -86,15 +86,59 @@ fn arrived(got: u64, had: u64, size: u64, spent: f64, from: &str) -> String {
     format!(". {:.1} of {:.1} MB have arrived from {from}, {:.0} KB a second, about {:.0} s left", got as f64 / 1e6, size as f64 / 1e6, pace / 1e3, (size.saturating_sub(got) as f64 / pace).ceil())
 }
 
-fn line() -> String {
+const STILL: f64 = 180.0;
+
+#[cfg(unix)]
+fn spent() -> Option<f64> {
+    let mut u: libc::rusage = unsafe { std::mem::zeroed() };
+    let whole = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
+    (unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) } == 0).then(|| whole(u.ru_utime) + whole(u.ru_stime))
+}
+
+#[cfg(not(unix))]
+fn spent() -> Option<f64> {
+    None
+}
+
+struct Quiet {
+    done: usize,
+    since: Instant,
+    work: Option<f64>,
+}
+
+impl Quiet {
+    fn new(done: usize) -> Quiet {
+        Quiet { done, since: Instant::now(), work: spent() }
+    }
+}
+
+fn quiet(long: f64, work: Option<f64>) -> Option<String> {
+    if long < STILL {
+        return None;
+    }
+    let text = format!(", but no frame has been finished for {:.0} min", (long / 60.0).floor());
+    Some(match work {
+        Some(w) if w < long * 0.02 => text + " and the processor is idle, so this seems to be stuck. Stop it and run the same command again: the finished seconds are kept",
+        _ => text,
+    })
+}
+
+fn line(last: &mut Quiet) -> String {
     if let Some(a) = ASIDE.lock().ok().and_then(|a| *a) {
         return a.into();
     }
     let Some((what, since)) = DOING.lock().ok().and_then(|d| d.clone()) else { return "starting".into() };
     let (done, had, all) = (DONE.load(Ordering::Relaxed), HAD.load(Ordering::Relaxed), ALL.load(Ordering::Relaxed));
     if all == 0 {
+        *last = Quiet::new(0);
         let more = COMING.lock().ok().and_then(|c| c.as_ref().map(|c| arrived(std::fs::metadata(&c.file).map_or(0, |m| m.len()), c.had, c.size, c.since.elapsed().as_secs_f64(), &c.from)));
         return what + &more.unwrap_or_default();
+    }
+    if done != last.done || done >= all {
+        *last = Quiet::new(done);
+    }
+    if let Some(q) = quiet(last.since.elapsed().as_secs_f64(), spent().zip(last.work).map(|(a, b)| a - b)) {
+        return format!("{what}, {done} of {all} frames{q}");
     }
     let left = if done > had && done < all { format!(", about {:.0} s left", (since.elapsed().as_secs_f64() / (done - had) as f64 * (all - done) as f64).ceil()) } else { String::new() };
     format!("{what}, {done} of {all} frames{left}")
@@ -114,10 +158,11 @@ pub fn start() {
     let every = std::env::var("PF_BEAT").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v >= 0.1).unwrap_or(EVERY);
     let begun = Instant::now();
     std::thread::spawn(move || {
+        let mut last = Quiet::new(0);
         loop {
             std::thread::sleep(Duration::from_secs_f64(every));
             if !HUSHED.load(Ordering::Relaxed) {
-                eprintln!("{MARK}{} ({:.0} s so far)", line(), begun.elapsed().as_secs_f64());
+                eprintln!("{MARK}{} ({:.0} s so far)", line(&mut last), begun.elapsed().as_secs_f64());
             }
         }
     });
@@ -125,6 +170,14 @@ pub fn start() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_render_that_stands_still_says_so() {
+        assert_eq!(super::quiet(170.0, Some(0.0)), None);
+        assert_eq!(super::quiet(400.0, Some(300.0)).unwrap(), ", but no frame has been finished for 6 min");
+        assert_eq!(super::quiet(400.0, None).unwrap(), ", but no frame has been finished for 6 min");
+        assert!(super::quiet(400.0, Some(1.0)).unwrap().ends_with("the finished seconds are kept"));
+    }
+
     #[test]
     fn a_download_tells_how_far_it_is() {
         assert_eq!(super::arrived(2_000_000, 0, 6_600_000, 40.0, "archive.org"), ". 2.0 of 6.6 MB have arrived from archive.org, 50 KB a second, about 92 s left");
