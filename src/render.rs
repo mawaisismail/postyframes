@@ -495,21 +495,31 @@ fn weight(path: &Path) -> u64 {
     }
 }
 
+pub fn using(film: &Film, plan: &[(Vec<(u64, usize)>, PathBuf)], cache: &Path) -> crate::using::Using {
+    let total = (film.dur * film.fps as f64).round();
+    let clips = film.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| if let Kind::Clip(c) = &n.kind { Some(c) } else { None });
+    let clips = clips.flat_map(|c| c.cuts.iter().map(|x| x.dir.clone()).chain([c.dir.clone()]));
+    let all = plan.iter().map(|p| p.1.clone()).chain([crate::sound::place(&film.cues, film.loud, total / film.fps as f64, cache)]).chain(clips);
+    crate::using::mark(cache, all.filter_map(|p| Some(p.file_name()?.to_string_lossy().to_string())).collect::<HashSet<_>>())
+}
+
 pub fn tidy(cache: &Path, used: &HashSet<PathBuf>, most: u64, calm: Duration) {
     let now = SystemTime::now();
     let age = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).unwrap_or_default();
     let list = |d: &Path| fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path()).collect::<Vec<_>>();
     let name = |p: &Path| p.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+    let _door = crate::using::door(cache);
+    let held = crate::using::held(cache);
     let mut old: Vec<(Duration, u64, PathBuf)> = vec![];
     for p in list(cache) {
         let n = name(&p);
-        if half(&n) && age(&p) > calm {
+        if half(&n) && age(&p) > calm && !held.makes(&n) {
             let _ = fs::remove_file(&p);
-        } else if (piece(&n) || n.starts_with("sound-") && n.ends_with(".m4a")) && !used.contains(&p) {
+        } else if (piece(&n) || n.starts_with("sound-") && n.ends_with(".m4a")) && !used.contains(&p) && !held.has(&n) {
             old.push((age(&p), weight(&p), p));
         }
     }
-    for p in list(&cache.join("clips")).into_iter().filter(|p| p.is_dir() && name(p).len() == 16 && name(p).bytes().all(|c| c.is_ascii_hexdigit())) {
+    for p in list(&cache.join("clips")).into_iter().filter(|p| p.is_dir() && name(p).len() == 16 && name(p).bytes().all(|c| c.is_ascii_hexdigit()) && !held.has(&name(p))) {
         old.push((age(&p), weight(&p), p));
     }
     old.sort();
@@ -629,6 +639,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let total = (film.dur * film.fps as f64).round() as usize;
     let open = SHUTTER / film.fps as f64;
     let (pieces, plan, chip) = plan(film, cache, set, saved);
+    let _using = using(film, &plan, cache);
     let solid = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
     if solid {
         chip::choose(chip);

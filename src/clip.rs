@@ -237,12 +237,17 @@ pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
             r
         }
     };
+    if let Ok(mut all) = RECIPES.lock() {
+        all.retain(|r| r.0 != dir);
+        all.push((dir.clone(), Arc::new(made.clone())));
+    }
     let _ = fs::File::open(&dir).and_then(|f| f.set_modified(std::time::SystemTime::now()));
     Ok(Clip { dir, tag, frames: made.frames, size: made.size, fps: w.fps as f64, start: w.start, speed: w.speed, repeat: w.repeat, spots: None, shot: Some(Arc::new(Shot { file: file.to_path_buf(), long: made.seen.long, turned: made.seen.turned, uneven: made.seen.uneven, light: made.seen.light.clone(), loud: made.seen.loud, skip: w.skip, ..Shot::default() })), cuts: vec![] })
 }
 
 const PART: usize = 10;
 
+#[derive(Clone)]
 struct Recipe {
     file: PathBuf,
     skip: f64,
