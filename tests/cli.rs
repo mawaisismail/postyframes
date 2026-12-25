@@ -2097,6 +2097,43 @@ fn colour_changes_and_easings_are_taught() {
 }
 
 #[test]
+fn steps_easings_jump_like_css() {
+    let d = temp("stepsease");
+    let f = d.join("a.html");
+    let film = |moves: &str| std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\" fps=\"30\"><scene duration=\"2s\"><style>@keyframes go {{ from {{ transform: translateX(0px) }} to {{ transform: translateX(400px) }} }}</style><p id=\"word\" style=\"font-size:90px; animation: {moves}\">Tick</p></scene></film>")).unwrap();
+    let x = |at: &str| {
+        let (code, out) = run(&["facts", f.to_str().unwrap(), "--at", at, "--json"]);
+        assert_eq!(code, 0, "{out}");
+        let all: serde_json::Value = serde_json::from_str(&out).unwrap();
+        all["elements"].as_array().unwrap().iter().find(|e| e["element"].as_str().unwrap().starts_with("#word")).unwrap()["x"].as_f64().unwrap()
+    };
+    film("none");
+    let home = x("0.5");
+    for (moves, want) in [
+        ("go 1s steps(4, end) both", vec![("0", 0.0), ("0.1", 0.0), ("0.3", 100.0), ("0.6", 200.0), ("0.8", 300.0), ("0.97", 300.0), ("1.2", 400.0)]),
+        ("go 1s steps(4) both", vec![("0.1", 0.0), ("0.3", 100.0), ("0.6", 200.0), ("1.2", 400.0)]),
+        ("go 1s steps(4, start) both", vec![("0", 100.0), ("0.1", 100.0), ("0.3", 200.0), ("0.6", 300.0), ("0.8", 400.0), ("1.2", 400.0)]),
+        ("go 1s steps(4, start) 0.5s both", vec![("0.2", 0.0), ("0.6", 100.0), ("1.7", 400.0)]),
+        ("go 1s steps(4, start) reverse both", vec![("0.1", 400.0), ("0.3", 300.0), ("1.2", 0.0)]),
+        ("go 1s step-start both", vec![("0.1", 400.0), ("0.9", 400.0)]),
+        ("go 1s step-end both", vec![("0.1", 0.0), ("0.9", 0.0), ("1.2", 400.0)]),
+        ("go 1s steps(5, jump-none) both", vec![("0.1", 0.0), ("0.3", 100.0), ("0.9", 400.0)]),
+        ("go 1s steps(3, jump-both) both", vec![("0.1", 100.0), ("0.5", 200.0), ("0.9", 300.0), ("1.2", 400.0)]),
+    ] {
+        film(moves);
+        for (at, far) in want {
+            assert!((x(at) - home - far).abs() < 1.5, "{moves} at {at}: {} px, not {far}", x(at) - home);
+        }
+    }
+    for bad in ["steps(0)", "steps(x)", "steps(2.5)", "steps(4, middle)", "steps(1, jump-none)"] {
+        film(&format!("go 1s {bad} both"));
+        let (code, out) = run(&["check", f.to_str().unwrap()]);
+        assert!(code != 0 && out.contains(bad) && out.contains("steps() takes a whole number from 1"), "{bad}: {out}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_morph_holds_each_shape() {
     let dir = temp("morphhold");
     let f = dir.join("a.html");
@@ -3870,6 +3907,7 @@ fn the_guide_comes_in_chapters_and_loses_nothing() {
     assert!(first.contains("this part is enough to begin and for a good flat film") && first.contains("## Good films") && first.contains("motion=\"fall\"") && first.contains("# Film 1: Harbor") && !first.contains("## Scenes"), "{first}");
     assert!(stage.contains("<shot on=") && stage.contains("clear=\"words\"") && stage.contains("postyframes things 3d") && stage.len() < 13_000 && solid.contains("## More about 3D worlds"), "{}", stage.len());
     assert!(whole("work").starts_with("## Every question you can ask"));
+    assert!(["`postyframes try film.html '", "; #t color", "80px..120px", "`postyframes preview film.html`"].iter().all(|c| whole("work").contains(c) && !first.contains(c)) && whole("work").contains("`postyframes apply film.html 1`") && first.len() < 17_800, "{} {}", first.len(), whole("work"));
     for (text, unit) in [(&first, "read it: about "), (&stage, "read `guide 3d` too (about ")] {
         let said: f64 = skill.split(unit).nth(1).unwrap().split(' ').next().unwrap().replace(',', "").parse().unwrap();
         let real = text.split_whitespace().count() as f64;
@@ -4021,6 +4059,10 @@ fn texts_over_mcp_name_tools_that_exist() {
                 assert!(text.contains(c), "{c}{text}");
                 text = text.replace(c, "");
             }
+        }
+        if ask["arguments"]["part"] == "work" {
+            assert!(text.contains("in a terminal, `postyframes preview "), "{text}");
+            text = text.replace("postyframes preview ", "");
         }
         assert!(!text.contains("postyframes "), "{ask}: {}", &text[text.find("postyframes ").unwrap()..].chars().take(120).collect::<String>());
         if ask["name"] == "schema" {
@@ -13559,6 +13601,8 @@ fn keyframes_fill_a_bar_with_width_and_height() {
     film("@keyframes tall { to { height: 200px } } #bar { width: 300px; animation: tall 1s linear 1s forwards }", bar);
     assert_eq!(size("0.5", "#bar"), (300.0, 40.0));
     assert_eq!(size("3", "#bar"), (300.0, 200.0));
+    film("@keyframes fill { from { width: 0px } to { width: 400px } } #bar { animation: fill 1s steps(4, start) 1s both }", bar);
+    assert_eq!((size("0.5", "#bar").0, size("1.1", "#bar").0, size("1.4", "#bar").0, size("3", "#bar").0), (0.0, 100.0, 200.0, 400.0));
     film("@keyframes fill { from { width: 20px } to { width: 50% } } #bar { width: 100%; animation: fill 1s linear 1s both }", bar);
     let (code, text) = run(&["check", f.to_str().unwrap()]);
     assert!(code == 1 && text.contains("goes from 20px to 50%") && text.contains("same unit"), "{text}");
@@ -14022,4 +14066,61 @@ fn haze_is_not_called_too_near_in_any_example_or_template() {
         let v: serde_json::Value = serde_json::from_str(text.lines().find(|l| l.starts_with('{')).unwrap_or_else(|| panic!("{}: {text}", f.display()))).unwrap();
         assert!(v["problems"].as_array().unwrap_or_else(|| panic!("{v}")).iter().all(|p| p["code"] != "haze"), "{}: {text}", f.display());
     }
+}
+
+#[test]
+fn korean_keeps_its_words_and_one_element_can_run_from_the_right() {
+    let d = temp("scripts");
+    let (f, png) = (d.join("f.html"), d.join("f.png"));
+    let draw = |film: &str, body: &str| {
+        std::fs::write(&f, format!("<film width=\"600\" height=\"300\" fps=\"10\" {film}><style>film {{ background: #fff; color: #000 }}</style><scene duration=\"2s\" style=\"padding: 0px\">{body}</scene></film>")).unwrap();
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "1", "--big", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&png).unwrap().to_rgb8()
+    };
+    let ends = |img: &image::RgbImage, red: bool| -> (u32, u32) {
+        let hit = |p: &image::Rgb<u8>| if red { p.0[0] > 180 && p.0[1] < 90 } else { p.0[0] < 90 };
+        let all: Vec<u32> = img.enumerate_pixels().filter(|p| hit(p.2)).map(|p| p.0).collect();
+        (*all.iter().min().unwrap(), *all.iter().max().unwrap())
+    };
+    let place = "position: absolute; left: 20px; top: 20px; font-size: 40px";
+    let line = |css: &str, text: &str| draw("lang=\"ko\"", &format!("<p style=\"{place}; width: 250px; {css}\">{text}</p>"));
+    let words = "자유로우며 존엄과권리에";
+    let (loose, kept, apart) = (line("", words), line("word-break: keep-all", words), line("", "자유로우며<br>존엄과권리에"));
+    assert!(loose != apart, "the line did not break inside a word, so it proves nothing");
+    assert!(kept == apart, "keep-all did not break between the words");
+    let head = |css: &str, text: &str| draw("lang=\"ko\"", &format!("<h1 style=\"{place}; width: 250px; {css}\">{text}</h1>"));
+    assert!(head("", words) == head("", "자유로우며<br>존엄과권리에"), "a headline breaks inside a word");
+    assert!(ends(&head("", "자유로우며존엄과권리에있어동등하다"), false).1 <= 272, "one long word runs out of its box");
+    let mixed = |film: &str, more: &str| ends(&draw(film, &format!("<p {more} style=\"{place}; width: 500px\"><span style=\"color: #f00\">Posty</span> مجاني للجميع</p>")), true);
+    let (left, film, own) = (mixed("", ""), mixed("lang=\"ar\" dir=\"rtl\"", ""), mixed("", "dir=\"rtl\""));
+    assert!(left.0 < 40 && film.1 > 505 && own == film, "without dir {left:?}, in the film {film:?}, on the line {own:?}");
+    assert_eq!(mixed("lang=\"ar\" dir=\"rtl\"", "dir=\"ltr\""), left);
+    for (more, said) in [("dir=\"up\"", "dir=\"up\" must be ltr or rtl"), ("style=\"word-break: loose\"", "Use normal, keep-all")] {
+        std::fs::write(&f, format!("<film width=\"600\" height=\"300\"><scene duration=\"1s\"><p {more}>A</p></scene></film>")).unwrap();
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert!(code != 0 && text.contains(said), "{text}");
+    }
+    std::fs::write(&f, "<film width=\"600\" height=\"300\"><scene duration=\"1s\"><p dir=\"auto\">A</p></scene></film>").unwrap();
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(!text.contains("dir="), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn headlines_in_hindi_arabic_and_urdu_get_room_between_their_lines() {
+    let d = temp("leading");
+    let f = d.join("f.html");
+    let high = |lang: &str, css: &str, text: &str| -> f64 {
+        std::fs::write(&f, format!("<film width=\"1000\" height=\"1000\" fps=\"10\" lang=\"{lang}\"><scene duration=\"1s\" style=\"padding: 0px\"><h1 id=\"a\" style=\"position: absolute; left: 0px; top: 0px; font-size: 100px; {css}\">{text}<br>{text}</h1></scene></film>")).unwrap();
+        let text = run(&["facts", f.to_str().unwrap(), "--at", "0.5", "--json"]).1;
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+        let lines = v["elements"].as_array().unwrap().iter().find_map(|e| e["baselines"].as_array().filter(|b| b.len() == 2)).unwrap_or_else(|| panic!("{text}"));
+        lines[1].as_f64().unwrap() - lines[0].as_f64().unwrap()
+    };
+    for (lang, css, text, want) in [("en", "", "Free", 104.0), ("hi", "", "मनुष्यों", 130.0), ("ar", "", "الناس", 135.0), ("ur", "", "انسان", 210.0), ("hi", "line-height: 1.1", "मनुष्यों", 110.0)] {
+        let got = high(lang, css, text);
+        assert!((got - want).abs() < 1.5, "{lang} {css}: {got}, not {want}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
 }

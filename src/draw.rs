@@ -357,6 +357,11 @@ pub fn phase(a: &crate::style::Anim, t: f64) -> Option<f64> {
     Some(if a.reverse != (a.alternate && round % 2.0 == 1.0) { 1.0 - p } else { p })
 }
 
+pub fn eased(a: &crate::style::Anim, t: f64, p: f64, k: f64) -> f64 {
+    let x = (t - a.delay) / a.dur;
+    if (x < 0.0 || x >= a.count) && p <= 0.0 { 0.0 } else { a.ease.at(k) }
+}
+
 pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
     let size = (area.width(), area.height());
     let (mut o, mut m): (Option<f64>, Option<Affine>) = (None, None);
@@ -367,40 +372,41 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
     for mv in moves {
         let a = &mv.anim;
         let Some(p) = phase(a, t) else { continue };
+        let eased = |k: f64| eased(a, t, p, k);
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.opacity, s.opacity) {
-            o = Some(o.unwrap_or(1.0) * (x + (y - x) * a.ease.at(k)).clamp(0.0, 1.0));
+            o = Some(o.unwrap_or(1.0) * (x + (y - x) * eased(k)).clamp(0.0, 1.0));
         }
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.tf.clone(), s.tf.clone()) {
             own &= crate::css::BUILT_IN_NAMES.contains(&a.name.as_str());
-            let (from, to, k2) = (lean(&x), lean(&y), a.ease.at(k));
+            let (from, to, k2) = (lean(&x), lean(&y), eased(k));
             if from != to || from != (0.0, 0.0) {
                 out.tilt = (from.0 + (to.0 - from.0) * k2, from.1 + (to.1 - from.1) * k2);
                 out.outer = outer(if to == (0.0, 0.0) { &x } else { &y });
             }
-            m = Some(m.unwrap_or(Affine::IDENTITY) * between(&x, &y, a.ease.at(k), size));
+            m = Some(m.unwrap_or(Affine::IDENTITY) * between(&x, &y, eased(k), size));
         }
         for (i, l) in lead.iter_mut().enumerate().filter(|(i, _)| mv.frames.0.iter().any(|f| f.own[*i].is_some())) {
             let still = [Tf::Move(Len::Px(0.0), Len::Px(0.0)), Tf::Rotate(0.0), Tf::Scale(1.0, 1.0)][i];
             if let Some((x, y, k)) = around(&mv.frames, p, |f| f.own[i], s.own[i].unwrap_or(still)) {
-                *l = Some(between(&[x], &[y], a.ease.at(k), size));
+                *l = Some(between(&[x], &[y], eased(k), size));
             }
         }
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.color, s.color) {
-            out.color = x.lerp_rect(y, a.ease.at(k).clamp(0.0, 1.0) as f32);
+            out.color = x.lerp_rect(y, eased(k).clamp(0.0, 1.0) as f32);
         }
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.ground, ground(s).unwrap_or(AlphaColor::TRANSPARENT)) {
-            out.ground = Some(x.lerp_rect(y, a.ease.at(k).clamp(0.0, 1.0) as f32));
+            out.ground = Some(x.lerp_rect(y, eased(k).clamp(0.0, 1.0) as f32));
         }
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.blur, s.blur) {
-            out.blur = (x + (y - x) * a.ease.at(k)).max(0.0);
+            out.blur = (x + (y - x) * eased(k)).max(0.0);
         }
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.draw, s.draw) {
-            out.draw = (x + (y - x) * a.ease.at(k)).clamp(0.0, 1.0);
+            out.draw = (x + (y - x) * eased(k)).clamp(0.0, 1.0);
         }
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.cut.clone(), s.cut.clone().unwrap_or(Cut::Inset([Len::Px(0.0); 4], Len::Px(0.0)))) {
             let open = matches!(&y, Cut::Inset(e, _) if e.iter().all(|l| l.of(1000.0) == 0.0));
             let done = open && (x == y || k >= 1.0 || p >= 1.0);
-            cut = if done && s.cut.is_none() { None } else { Some(cut_between(x, y, a.ease.at(k), size)) };
+            cut = if done && s.cut.is_none() { None } else { Some(cut_between(x, y, eased(k), size)) };
         }
         out.held |= a.name == "reveal" && p < 1.0;
     }

@@ -21,7 +21,7 @@ This is a plan, not a promise. The order can change when films show us something
 
 - 🔨 A draft from a web page or a short brief in which something happens in every scene
 - 🔨 `render` ends by testing the finished video and says in one line whether something is wrong
-- 🙋 Chinese, Japanese, Korean, Arabic, Urdu and Hindi: text and captions that look right ([#110](https://github.com/xhusnain/postyframes/issues/110))
+- 🔨 Chinese, Japanese, Korean, Arabic, Urdu and Hindi: text and captions that look right ([#110](https://github.com/xhusnain/postyframes/issues/110))
 - 🙋 The agent sees where the person is in the preview ([#112](https://github.com/xhusnain/postyframes/issues/112))
 - 🙋 More templates: before and after, recipe, job offer, sports result, one idea explained ([#113](https://github.com/xhusnain/postyframes/issues/113))
 - ⏳ A public test: the same tasks, several agents, films side by side, weak ones too
