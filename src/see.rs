@@ -654,7 +654,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     for m in &list {
         let now = shot(film, m.t);
         let things = sorted(film, &now, m.t);
-        let bare = render::over_grey(canvas.draw(&now.plain(), false).to_vec());
+        let bare = render::over_grey(canvas.draw(&now.unlettered(film), false).to_vec());
         let full = picture(film, &mut canvas, m.t)?;
         let size = (film.w as usize, film.h as usize);
         let (t0, t1) = ((m.t - step).max(0.0), (m.t + step).min(film.end() - 0.001));
