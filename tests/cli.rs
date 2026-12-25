@@ -5903,7 +5903,10 @@ fn beside(clip: bool, gone: bool) {
     std::fs::read_dir(store.join("clips")).into_iter().flatten().flatten().for_each(|c| drop(age(&c.path())));
     if gone {
         done().iter().for_each(|p| std::fs::remove_file(p).unwrap());
-        std::fs::remove_dir_all(store.join("clips")).unwrap();
+        let clips = store.join("clips");
+        while clips.exists() && std::fs::remove_dir_all(&clips).is_err() {
+            assert!(begun.elapsed().as_secs() < 120, "the clips can't be taken away");
+        }
     }
     end("the other one beside", start(&both, "other", "0"));
     assert!(long.try_wait().unwrap().is_none(), "the long render was too short for this test");
