@@ -1159,6 +1159,11 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 let text = format!("{joint} of {who} goes to {} for {:.1} s. It is made for 0 to 1; a bounce may go a little past that. This far out its parts can go through each other or hang in the air: look at it at {:.1} s. If you did not mean that, keep it in with {joint}=\"{{clamp(…, 0, 1)}}\"", (v * 100.0).round() / 100.0, b - a, scene.start + (a + b) / 2.0);
                 out.push(Problem { error: false, code: "joint", text, place: scene.id.clone(), time: Some((scene.start + a, scene.start + b)) });
             }
+            if let Some((hz, dist, a, b)) = held.as_ref().as_ref().and_then(|x| x.hazed(film.scenes.get(i + 1).map_or(film.dur, |n| n.start) - scene.start, film.w as usize, film.h as usize)) {
+                let want = (dist * 4.0).ceil().max(20.0);
+                let text = format!("haze ({hz:.1}) ends nearer than the object of the shot ({dist:.1} units away), so it hides the scene. haze is a distance, not a density: use haze=\"{want:.0}\" or higher");
+                out.push(Problem { error: false, code: "haze", text, place: scene.id.clone(), time: Some((scene.start + a, scene.start + b)) });
+            }
         }
     }
     for (i, s) in crate::clear::screens(film) {
