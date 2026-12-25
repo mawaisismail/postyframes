@@ -237,7 +237,39 @@ pub fn parted(words: Vec<(String, f64, f64)>) -> Vec<(String, f64, f64)> {
             }
         }
     }
-    out
+    bound(out)
+}
+
+fn bound(mut all: Vec<(String, f64, f64)>) -> Vec<(String, f64, f64)> {
+    let shuts = |c: char| "、。，．・：；！？!?,.」』）］｝〉》】〕”’)]}ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々ゝゞヽヾ…‥".contains(c);
+    let opens = |c: char| "「『（［｛〈《【〔“‘([{".contains(c);
+    let close = |w: &str| w.chars().any(close_script);
+    let mut i = 1;
+    while i < all.len() {
+        let (a, b) = (all[i - 1].clone(), all[i].clone());
+        if !(close(&a.0) || close(&b.0)) || b.1 - a.2 > 0.3 {
+            i += 1;
+            continue;
+        }
+        let whole = format!("{}{}", a.0, b.0);
+        let ahead = b.0.chars().take_while(|c| shuts(*c)).map(char::len_utf8).sum::<usize>();
+        let behind = a.0.chars().rev().take_while(|c| opens(*c)).map(char::len_utf8).sum::<usize>();
+        let cut = if ahead > 0 { a.0.len() + ahead } else { a.0.len() - behind };
+        if cut == 0 || cut == whole.len() {
+            all[i - 1] = (whole, a.1, b.2);
+            all.remove(i);
+            continue;
+        }
+        if cut != a.0.len() {
+            let (from, long) = if ahead > 0 { (b.1, b.2 - b.1) } else { (a.1, a.2 - a.1) };
+            let (part, of) = if ahead > 0 { (ahead, b.0.len()) } else { (a.0.len() - behind, a.0.len()) };
+            let at = from + long * part as f64 / of as f64;
+            all[i - 1] = (whole[..cut].to_string(), a.1, at);
+            all[i] = (whole[cut..].to_string(), at, b.2);
+        }
+        i += 1;
+    }
+    all
 }
 
 #[cfg(test)]
@@ -248,6 +280,23 @@ mod tests {
         for (text, want) in [("اطلب اليوم", "ا|طلب|ا|ليو|م"), ("مَدْرَسَة", "مَدْ|رَ|سَة"), ("سلام", "سلا|م"), ("می\u{200c}خواهم", "می\u{200c}|خو|ا|هم"), ("ماء 25", "ما|ء|2|5"), ("Sale é", "S|a|l|e|é"), ("e\u{301}a", "e\u{301}|a"), ("สวัสดี", "ส|วั|ส|ดี"), ("今日", "今|日"), ("שלום", "ש|ל|ו|ם")] {
             assert_eq!(cut(text), want);
         }
+    }
+
+    #[test]
+    fn no_piece_begins_or_ends_with_a_sign_that_must_not_stand_there() {
+        let mut bad = vec![];
+        for long in ["彼は「明日の朝に必ず届きます」と言って、（少し笑いながら）サーバーを止めた。", "今天「下单」，明天（送到）您家。他说：“好的”，然后走了！", "新しいPostyFrames（2027年版）は「無料」です。ぜひチェックしてください。"] {
+            let all: Vec<char> = long.chars().collect();
+            for n in 1..=12 {
+                let made = super::parted(all.chunks(n).enumerate().map(|(i, c)| (c.iter().collect(), i as f64, i as f64 + 1.0)).collect());
+                assert_eq!(made.iter().map(|w| w.0.as_str()).collect::<String>(), long);
+                assert!(made.iter().all(|w| w.1 < w.2) && made.windows(2).all(|w| w[0].2 <= w[1].1 + 1e-9), "{made:?}");
+                bad.extend(made.iter().filter(|w| w.0.starts_with(['」', '）', '”', '、', '。', '，', '！', 'ー', 'ッ']) || w.0.ends_with(['「', '（', '“'])).map(|w| format!("{n}: {}", w.0)));
+            }
+        }
+        assert!(bad.is_empty(), "{} pieces: {bad:?}", bad.len());
+        let plain = vec![("Hello".to_string(), 0.0, 1.0), ("(world)".to_string(), 1.0, 2.0)];
+        assert_eq!(super::parted(plain.clone()), plain);
     }
 
     #[test]
