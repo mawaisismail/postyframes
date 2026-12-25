@@ -199,6 +199,12 @@ fn life(e: ElementRef) -> Option<Life> {
     Some(Life { id: id.into(), born: formula::local(born), gone: formula::local(gone), was: (was != "-").then(|| was.into()) })
 }
 
+fn pointed<'a>(e: ElementRef<'a>, id: &str, kind: &str) -> Option<ElementRef<'a>> {
+    let named = |x: &ElementRef| !id.is_empty() && x.value().id() == Some(id) && (kind.is_empty() || x.value().name().eq_ignore_ascii_case(kind));
+    let mut frames = e.ancestors().filter_map(ElementRef::wrap).filter(|a| a.value().attr("data-pf").is_some());
+    frames.find_map(|a| a.descendants().filter_map(ElementRef::wrap).find(named)).or_else(|| e.tree().nodes().filter_map(ElementRef::wrap).find(named))
+}
+
 pub struct Count {
     pub delay: f64,
     pub steps: Vec<Vec<Glyphs>>,
@@ -2143,7 +2149,7 @@ impl Loader<'_> {
         });
         let (x, y, w, h) = (n("x").unwrap_or(0.0), n("y").unwrap_or(0.0), n("width"), n("height"));
         let id = own.get("href").or(own.get("xlink:href")).map_or("", |v| v.trim_start_matches('#'));
-        let target = e.tree().nodes().filter_map(ElementRef::wrap).find(|t| t.value().id() == Some(id) && t.value().name() == "symbol");
+        let target = pointed(e, id, "symbol");
         let view: Vec<f64> = target.and_then(|t| t.value().attr("viewbox").or(t.value().attr("viewBox"))).unwrap_or("").split(|c: char| c == ',' || c.is_whitespace()).filter_map(|v| v.parse().ok()).collect();
         let Some(v) = (view.len() == 4 && view[2] > 0.0 && view[3] > 0.0).then_some(view) else { return Affine::translate((x, y)) };
         let k = match (w, h) {
@@ -2157,7 +2163,7 @@ impl Loader<'_> {
 
     fn shade(&self, e: ElementRef, v: &str, out: &mut Drawing) -> Result<Ink, String> {
         let id = v.trim_start_matches("url(").trim_end_matches(')').trim_matches(['"', '\'', ' ']).trim_start_matches('#');
-        let g = e.tree().nodes().filter_map(ElementRef::wrap).find(|x| x.value().id() == Some(id)).ok_or(format!("no gradient has id=\"{id}\""))?;
+        let g = pointed(e, id, "").ok_or(format!("no gradient has id=\"{id}\""))?;
         let round = match g.value().name().to_ascii_lowercase().as_str() {
             "lineargradient" => false,
             "radialgradient" => true,
@@ -2216,7 +2222,7 @@ impl Loader<'_> {
             let mut cuts = vec![];
             let clip = own.get("clip-path").or(own.get("mask")).and_then(|v| {
                 let id = v.trim().trim_start_matches("url(").trim_end_matches(')').trim_matches(['\'', '"', ' ']).trim_start_matches('#').to_string();
-                let found = e.tree().nodes().filter_map(ElementRef::wrap).find(|x| x.value().id() == Some(id.as_str()) && x.value().name().eq_ignore_ascii_case("clippath"));
+                let found = pointed(e, &id, "clippath");
                 let Some(c) = found else {
                     self.fail("svg", &name, format!("clip-path=\"{v}\" needs a <clipPath id=\"{id}\"> with shapes in this film. Masks are not supported: use a clipPath"));
                     return None;
@@ -2258,7 +2264,7 @@ impl Loader<'_> {
         }
         if tag == "use" {
             let id = own.get("href").or(own.get("xlink:href")).map_or("", |v| v.trim_start_matches('#'));
-            let found = e.tree().nodes().filter_map(ElementRef::wrap).find(|x| x.value().id() == Some(id));
+            let found = pointed(e, id, "");
             match found {
                 _ if chain.len() > 12 => self.fail("svg", place, format!("<use href=\"#{id}\"> repeats itself")),
                 Some(t) if t.value().name() == "symbol" => {
@@ -2618,7 +2624,7 @@ impl Loader<'_> {
         let way = match a.get("path") {
             Some(d) => BezPath::from_svg(d).map_err(|m| format!("path=\"{d}\" can't be read: {m}"))?,
             None => {
-                let found = e.tree().nodes().filter_map(ElementRef::wrap).find(|k| !id.is_empty() && k.value().id() == Some(id)).ok_or(format!("needs href=\"#id\" of a <path> in this film. \"{id}\" was not found"))?;
+                let found = pointed(e, id, "").ok_or(format!("needs href=\"#id\" of a <path> in this film. \"{id}\" was not found"))?;
                 let its: Attrs = found.value().attrs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
                 if let Some((k, _)) = its.iter().find(|(k, v)| v.contains('{') && SIZES.contains(&k.as_str())) {
                     return Err(format!("can't follow #{id} while its {k} is a formula. Give the words a path of plain numbers, and move the whole <text> with transform=\"translate({{…}} 0)\""));

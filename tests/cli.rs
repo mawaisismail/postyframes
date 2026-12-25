@@ -4895,6 +4895,30 @@ fn a_drawing_made_for_every_frame_is_one_moving_shape() {
 }
 
 #[test]
+fn a_clip_a_gradient_and_a_shape_follow_the_frame_that_draws_them() {
+    let svg = r##"<svg viewBox="0 0 320 240" style="position: absolute; inset: 0px"><defs><clipPath id="still"><rect x="0" y="200" width="50" height="40"/></clipPath></defs><draw js="bars"/></svg>"##;
+    let bars = r##"<script>function bars(t) { const w = 100 + 100 * t; return `<defs><clipPath id="a"><rect width="${w}" height="50"/></clipPath><linearGradient id="b"><stop offset="0" stop-color="${t < 1 ? "#00ff00" : "#0000ff"}"/><stop offset="1" stop-color="${t < 1 ? "#00ff00" : "#0000ff"}"/></linearGradient><rect id="c" y="100" width="${w}" height="50"/></defs><rect width="320" height="50" fill="#ff0000" clip-path="url(#a)"/><rect y="50" width="${w}" height="50" fill="url(#b)"/><use href="#c" fill="#ff0000"/><rect y="200" width="320" height="40" fill="#ff0000" clip-path="url(#still)"/>`; }</script>"##;
+    let (d, f) = page_film("clip-each-frame", &format!("{bars}<scene duration=\"2s\" style=\"padding: 0px\">{svg}</scene>"));
+    let shot = |t: &str| {
+        let png = d.join(format!("s{t}.png"));
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", t, "--big", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&png).unwrap().to_rgba8()
+    };
+    let (early, late) = (shot("0.1"), shot("1.8"));
+    assert_eq!((early.dimensions(), late.dimensions()), ((320, 240), (320, 240)));
+    let is = |p: &image::RgbaImage, x: u32, y: u32, want: [u8; 3]| p.get_pixel(x, y).0[..3].iter().zip(want).all(|(a, b)| a.abs_diff(b) < 12);
+    let (red, white) = ([255, 0, 0], [255, 255, 255]);
+    for (what, y) in [("the clip", 25), ("the shape", 125)] {
+        assert!(is(&early, 60, y, red) && is(&early, 200, y, white), "{what} at 0.1 s");
+        assert!(is(&late, 200, y, red) && is(&late, 300, y, white), "{what} follows its frame at 1.8 s");
+    }
+    assert!(is(&early, 60, 75, [0, 255, 0]) && is(&late, 60, 75, [0, 0, 255]), "the gradient follows its frame");
+    assert!(is(&late, 30, 220, red) && is(&late, 100, 220, white), "a clip outside of the frame still works");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_story_and_a_script_share_a_scene_or_say_why_not() {
     let (d, f) = page_film("page-story", r##"<scene id="s" duration="3s"><h1 id="hook">Hi</h1><div id="box"><p id="n">0</p><svg id="v" viewBox="0 0 100 20" style="width: 200px"></svg></div><story>
 read #hook
