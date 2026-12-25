@@ -54,6 +54,7 @@ pub struct Mark {
     pub name: String,
     pub look: Look,
     pub wants: Vec<Want>,
+    among: Vec<Want>,
     pub when: When,
     pub at: f64,
     pub until: f64,
@@ -189,6 +190,25 @@ fn count(s: &str) -> Option<(&str, usize)> {
     }
 }
 
+fn seat(l: &Loader, name: &str, used: &[(usize, usize)]) -> Option<(usize, (spot::End, spot::End), usize)> {
+    let own = || l.wrapped.iter().filter(|w| w.0 == name && w.2.len() > w.1);
+    let inside = |i: usize, w: &(String, usize, String, usize)| match &l.nodes.get(i)?.kind {
+        Kind::Text(x) if x.words.starts_with(&w.2) && !used.contains(&(i, w.1)) => Some((i, spot::ends(x, (w.1, w.2.len())), w.1)),
+        _ => None,
+    };
+    own().find_map(|w| inside(w.3, w)).or_else(|| own().next().and_then(|w| (0..l.nodes.len()).find_map(|i| inside(i, w))))
+}
+
+fn namesakes(l: &Loader, spec: &str) -> Vec<Want> {
+    let spec = spec.trim();
+    let quoted = spec.ends_with(['\'', '"', '\u{2019}', '\u{201d}']);
+    if !quoted && spec.starts_with(['#', '.']) {
+        return vec![];
+    }
+    let words = if quoted { spec.to_string() } else { format!("'{spec}'") };
+    (1..=40).map_while(|n| target(l, &format!("{words} {n}")).ok()).flatten().collect()
+}
+
 pub fn target(l: &Loader, spec: &str) -> Result<Vec<Want>, String> {
     let spec = spec.trim();
     let mut rest = spec;
@@ -210,10 +230,7 @@ pub fn target(l: &Loader, spec: &str) -> Result<Vec<Want>, String> {
             }
         }
         if found.is_empty() {
-            found.extend(l.wrapped.iter().find(|w| w.0 == name && w.2.len() > w.1).and_then(|w| l.nodes.iter().enumerate().find_map(|(i, n)| match &n.kind {
-                Kind::Text(x) if x.words.starts_with(&w.2) => Some((i, spot::ends(x, (w.1, w.2.len())))),
-                _ => None,
-            })).map(|(i, (a, b))| Want::Words(i, a, b)));
+            found.extend(seat(l, name, &[]).map(|(i, (a, b), _)| Want::Words(i, a, b)));
         }
         if found.is_empty() {
             match world {
@@ -335,12 +352,8 @@ pub fn read(l: &mut Loader, e: ElementRef, scene: &str, dur: f64) -> Vec<Mark> {
         };
         let look = [Look::Ring, Look::Box, Look::Underline, Look::Highlight, Look::Arrow, Look::Bracket, Look::Label, Look::Spotlight, Look::Magnifier, Look::Pointer, Look::Tap][kind];
         let (on, wants) = if let Some(n) = get(WRAP) {
-            let Some((_, from, said)) = l.wrapped.iter().find(|w| w.0 == n).cloned() else { continue };
-            let hit = l.nodes.iter().enumerate().find_map(|(i, n)| match &n.kind {
-                Kind::Text(x) if x.words.starts_with(&said) && !used.contains(&(i, from)) => Some((i, spot::ends(x, (from, said.len())))),
-                _ => None,
-            });
-            let Some((i, (a, b))) = hit.filter(|_| said.len() > from) else {
+            let Some((_, from, said, _)) = l.wrapped.iter().find(|w| w.0 == n).cloned() else { continue };
+            let Some((i, (a, b), from)) = seat(l, n, &used).filter(|_| said.len() > from) else {
                 bad(l, "a <mark look> around words must sit inside a line of text. For an element write <mark on=\"#id\"/>".into());
                 continue;
             };
@@ -425,7 +438,9 @@ pub fn read(l: &mut Loader, e: ElementRef, scene: &str, dur: f64) -> Vec<Mark> {
         let stop = match &until { Some(When::Time(t)) => *t, _ => dur + 9.0 };
         let seed = crate::film::hash(name.as_bytes()) ^ out.len() as u64;
         let wants = if matches!(look, Look::Ring | Look::Box | Look::Spotlight | Look::Magnifier) { wants.into_iter().map(|w| attached(l, w)).collect() } else { wants };
-        out.push(Mark { on, name, look, wants, when, at: 0.0, until: stop, time: time.unwrap_or(usual), hand: v.attr("hand").is_some_and(|h| h != "off" && h != "no"), label, room, given, accent, text, color: Color::BLACK, ink: Color::WHITE, side, zoom, dim, pen, wide: LINE, gaps: vec![], scale: 1.0, em: 0.0, way: (0.0, -1.0), slide: 0.0, far: 0.0, case: false, seed, fixed: false });
+        let among = if get(WRAP).is_some() || when == When::Arrive { vec![] } else { namesakes(l, &on) };
+        let among = if among.len() < 2 { vec![] } else if matches!(look, Look::Ring | Look::Box | Look::Spotlight | Look::Magnifier) { among.into_iter().map(|w| attached(l, w)).collect() } else { among };
+        out.push(Mark { on, name, look, wants, among, when, at: 0.0, until: stop, time: time.unwrap_or(usual), hand: v.attr("hand").is_some_and(|h| h != "off" && h != "no"), label, room, given, accent, text, color: Color::BLACK, ink: Color::WHITE, side, zoom, dim, pen, wide: LINE, gaps: vec![], scale: 1.0, em: 0.0, way: (0.0, -1.0), slide: 0.0, far: 0.0, case: false, seed, fixed: false });
         if let (Some(m), Some(w)) = (out.last_mut(), until) {
             if !matches!(w, When::Time(_)) {
                 m.until = -1.0;
@@ -553,6 +568,23 @@ fn ground(film: &Film, k: usize, shot: &Shot, s: &Spot) -> (Option<Color>, bool)
     out
 }
 
+fn standing(film: &Film, k: usize, shots: &[(f64, Shot)], m: &Mark, dur: f64) -> Option<Want> {
+    if m.among.is_empty() {
+        return None;
+    }
+    let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
+    let inside = |r: Rect| (r.x1.min(frame.x1) - r.x0.max(frame.x0)).max(0.0) * (r.y1.min(frame.y1) - r.y0.max(frame.y0)).max(0.0) > r.area() * 0.05;
+    let seen = |w: &Want, s: &Shot| find(film, k, s, (0, 0), std::slice::from_ref(w)).filter(|p| inside(p.shown())).map_or(0.0, |p| p.seen());
+    let last = if m.until > m.at { m.until } else { dur };
+    let steady = (m.at + m.time).min(dur - 0.02).min(last);
+    let here = shots.iter().min_by(|a, b| (a.0 - steady).abs().total_cmp(&(b.0 - steady).abs()))?;
+    if seen(&m.among[0], &here.1) > 0.02 {
+        return None;
+    }
+    let now = |least: f64| m.among.iter().find(|w| seen(w, &here.1) > least);
+    now(0.3).or_else(|| now(0.02)).or_else(|| shots.iter().filter(|s| s.0 > steady && s.0 < last).find_map(|s| m.among.iter().find(|w| seen(w, &s.1) > 0.3))).cloned()
+}
+
 pub fn finish(film: &mut Film, problems: &mut Vec<Problem>, later: &[(String, usize, When)]) {
     let (w, h) = (film.w as f64, film.h as f64);
     let side = w.min(h);
@@ -601,6 +633,13 @@ pub fn finish(film: &mut Film, problems: &mut Vec<Problem>, later: &[(String, us
             if matches!(m.look, Look::Pointer | Look::Tap) && m.until > dur + 1.0 {
                 m.until = m.at + 1.3;
             }
+            let own = match standing(film, k, &shots, m, dur) {
+                Some(w) => {
+                    m.wants = vec![w];
+                    track(film, k, &shots, &m.wants)
+                }
+                None => own,
+            };
             if m.when == When::Arrive {
                 m.at = m.at.min((dur.min(m.until) - m.time - 0.4).max(0.0));
             }

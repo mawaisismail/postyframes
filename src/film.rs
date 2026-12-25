@@ -461,7 +461,7 @@ pub struct Loader<'a> {
     scene: (f64, f64),
     cues: Vec<Cue>,
     pub named: Vec<(String, usize)>,
-    pub wrapped: Vec<(String, usize, String)>,
+    pub wrapped: Vec<(String, usize, String, usize)>,
     pub later: Vec<(String, usize, crate::marks::When)>,
     letters: Vec<((u32, u32), Rect)>,
     before: Vec<(String, Rect)>,
@@ -2906,10 +2906,10 @@ impl Loader<'_> {
                     let from = d.text.len();
                     self.gather(k, d.spans.len() - 1, d, &place, keep);
                     if let Some(n) = k.value().attr(crate::marks::WRAP) {
-                        self.wrapped.push((n.to_string(), from, d.text.clone()));
+                        self.wrapped.push((n.to_string(), from, d.text.clone(), usize::MAX));
                     }
                     if let Some(n) = k.value().attr("id") {
-                        self.wrapped.push((format!("#{n}"), from, d.text.clone()));
+                        self.wrapped.push((format!("#{n}"), from, d.text.clone(), usize::MAX));
                     }
                 }
                 _ => {}
@@ -3206,6 +3206,7 @@ impl Loader<'_> {
     fn wear(&mut self, e: ElementRef, i: usize, j: usize, t: f64, s: Style, l: taffy::Style, flex: bool, label: &str) {
         let own = if flex { s.child() } else { s.clone() };
         let d = self.draft(e, &own, vec![], label, 0.0);
+        self.wrapped.iter_mut().filter(|w| w.3 == usize::MAX).for_each(|w| w.3 = j);
         if i != j {
             self.dress(j, t, own.clone());
         }
@@ -3478,8 +3479,9 @@ impl Loader<'_> {
             let inner = style.child();
             let mut parents = self.nodes[me].parents.clone();
             parents.push(me);
-            let d = self.draft(e, &inner, moves.clone(), &label, at);
             let kid = self.nodes.len();
+            let d = self.draft(e, &inner, moves.clone(), &label, at);
+            self.wrapped.iter_mut().filter(|w| w.3 == usize::MAX).for_each(|w| w.3 = kid);
             let label = format!("{label} \"{}\"", short(&d.text));
             self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, shutter: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false, called: false });
             self.nodes[kid].dom = (!self.strange).then_some((e.id(), 1));
@@ -3491,6 +3493,7 @@ impl Loader<'_> {
         } else if matches!(tag, "svg" | "video" | "lottie" | "world") {
         } else if is_text {
             let d = self.draft(e, &style, moves.clone(), &label, at);
+            self.wrapped.iter_mut().filter(|w| w.3 == usize::MAX).for_each(|w| w.3 = me);
             self.nodes[me].label = format!("{} \"{}\"", crate::tree::bare(&label), short(&d.text));
             self.texts.insert(me, d);
         } else {
