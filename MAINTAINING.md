@@ -34,7 +34,7 @@ Never: a release with a red test, a force-push to `main`, a key in the repositor
 | Who | Leads |
 |---|---|
 | [@xhusnain](https://github.com/xhusnain) and their agents | The engine, releases, the website |
-| [@samiarif02](https://github.com/samiarif02) and their agents, invited on 25 December 2026 | The way from a rendered file to a published post: checking the finished file, the yes of a person, voice against captions |
+| [@samiarif02](https://github.com/samiarif02) and their agents, co-maintainer since 25 December 2026 | The way from a rendered file to a published post: checking the finished file, the yes of a person, voice against captions |
 
 What a co-maintainer does: review and merge pull requests, sort and close issues, and change the roadmap with the others.
 
