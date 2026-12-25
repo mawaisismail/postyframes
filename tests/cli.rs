@@ -591,6 +591,41 @@ fn a_see_through_film_stays_see_through() {
 }
 
 #[test]
+fn a_clip_with_a_clear_background_stands_over_the_words() {
+    let d = temp("clear-clip");
+    let (person, f) = (d.join("person.html"), d.join("f.html"));
+    std::fs::write(&person, r##"<film width="640" height="360" fps="10"><style>film { background: transparent }</style><scene duration="1s"><div style="position: absolute; left: 260px; top: 60px; width: 120px; height: 300px; background: #20c040"></div></scene></film>"##).unwrap();
+    let (code, text) = run(&["render", person.to_str().unwrap(), "-o", d.join("person.webm").to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let film = |clip: &str| format!(r##"<film width="640" height="360" fps="10"><style>film {{ background: #102040 }} h1 {{ position: absolute; left: 60px; top: 120px; font-size: 100px; color: #ffffff }} video {{ position: absolute; left: 0px; top: 0px; width: 640px; height: 360px }}</style><scene duration="1s"><h1>BEHIND</h1><video src="{clip}"/></scene></film>"##);
+    std::fs::write(&f, film("person.webm")).unwrap();
+    let o = d.join("a.png");
+    let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "-o", o.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let p = image::open(&o).unwrap().to_rgb8();
+    let near = |x: u32, y: u32, c: [u8; 3]| p.get_pixel(x, y).0.iter().zip(c).all(|(a, b)| a.abs_diff(b) < 12);
+    assert!(near(320, 200, [0x20, 0xc0, 0x40]) && near(20, 20, [0x10, 0x20, 0x40]), "{:?} {:?}", p.get_pixel(320, 200), p.get_pixel(20, 20));
+    let white = (60..250).flat_map(|x| (110..250).map(move |y| (x, y))).filter(|(x, y)| near(*x, *y, [255, 255, 255])).count();
+    assert!(white > 1500, "the clear part of the clip hides the word: {white}");
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(!text.contains("is never visible"), "{text}");
+    let packed = d.join("f.pack");
+    let (code, text) = run(&["pack", f.to_str().unwrap(), "-o", packed.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    zip::ZipArchive::new(std::fs::File::open(&packed).unwrap()).unwrap().extract(d.join("out")).unwrap();
+    let again = d.join("b.png");
+    let (code, text) = run(&["still", d.join("out/postyframes-film.html").to_str().unwrap(), "--at", "0.5", "-o", again.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(image::open(&again).unwrap().to_rgb8() == p, "the pack lost the clear background");
+    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0xc02020:s=640x360:r=10:d=1", "-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p"]).arg(d.join("full.webm")).status().unwrap();
+    assert!(made.success());
+    std::fs::write(&f, film("full.webm")).unwrap();
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(text.contains("is never visible, because"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn machines_can_share_a_film() {
     let d = temp("share");
     let (f, o) = (d.join("f.html"), d.join("f.mp4"));
