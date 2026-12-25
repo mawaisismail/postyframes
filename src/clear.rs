@@ -429,6 +429,7 @@ pub fn mend(src: String, path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::chip;
 
     const FILM: &str = r##"<film width="320" height="320" fps="30"><scene id="a" duration="2.1s" style="padding:0px"><world light="soft" clear="words" camera="0 1.2 6" look="0 1.2 0" style="position:absolute; inset:0px"><mesh shape="plane" size="30 1 30"/><mesh id="low" shape="box" size="1.2 0.7 1" pos="0 0.35 0" color="#c98f55" lands="0.7s"/><mesh shape="sphere" size="0.3" pos="{-1 + t} 2.4 0" color="#e4572e" avoid="words"/></world><h1 style="position:absolute; left:30px; top:20px; width:260px; margin:0px; font-size:40px">Lift it</h1></scene>
 <scene id="b" duration="1.3s" style="padding:0px"><world light="soft" camera="0 1.2 6" look="0 1.2 0" style="position:absolute; inset:0px"><mesh id="pole" shape="cylinder" size="0.3 3 0.3" pos="{-1 + 2*t} 1.5 0" color="#20262b"/></world><h1 style="position:absolute; left:30px; top:20px; width:260px; margin:0px; font-size:40px">Lift it</h1></scene></film>"##;
@@ -441,16 +442,29 @@ mod tests {
         };
         let world = |more: &str, inside: &str| format!(r##"<world light="soft" camera="{{0.4*t}} 1.6 5" look="0 0.8 0" style="position:absolute; inset:0px" {more}><mesh shape="plane" size="20 1 20" color="#b9b2a4"/><mesh shape="box" size="1 1 1" pos="0 0.5 0" color="#c98f55"/>{inside}</world>"##);
         let spots = |f: &Film| f.scenes[0].nodes.iter().find_map(|n| if let Kind::Clip(c) = &n.kind { c.spots.clone() } else { None }).unwrap();
+        let _look = crate::clip::LOOK.read().unwrap_or_else(|e| e.into_inner());
+        let own_way = chip::on() && chip::tag() == "chip" && chip::told().0 == "chip";
         let usual = ["", r##"<mesh shape="sphere" size="0.8" pos="1 0.6 0.8" color="#4aa3e8" opacity="0.4" shine="0.9"/>"##, r##"<light pos="1 2 1" color="#ffd08a" power="2"/>"##, r##"<particles pos="-1 0.4 0.5" rate="20" life="1" speed="0 1 0" size="0.3" color="#ffffff" opacity="0.3"/>"##, r##"<mesh shape="box" size="1 1 1" pos="-1.4 0.5 0" surface="wood"/>"##];
+        if !own_way {
+            use std::io::Write;
+            assert!(chip::tag() != "chip" || chip::fault().is_none(), "the chip stopped before this test: {}", chip::why());
+            let _ = writeln!(std::io::stderr(), "the small shader was not compared with the usual one, Apple's own way is not in use here: {:?}", chip::told());
+        }
         for inside in usual {
             let f = film(&world("", inside));
             let s = spots(&f);
             assert!(s.world.everyday, "{inside}");
             let draw = |own: bool| {
                 s.world.own.store(own, std::sync::atomic::Ordering::Relaxed);
-                [3, 24].map(|i| (s.draw)(i))
+                [3, 24].map(|i| ((s.draw)(i), chip::BY.get()))
             };
-            assert!(draw(true) == draw(false), "the two shaders differ: {inside}");
+            for ((small, a), (usual, b)) in draw(true).into_iter().zip(draw(false)) {
+                let who = if own_way { ("the small shader", "the usual shader") } else { (b, b) };
+                assert_eq!((a, b), who, "not drawn as asked, {}: {inside}", chip::why());
+                assert_eq!(small.len(), usual.len(), "{inside}");
+                let far: Vec<u8> = small.chunks_exact(4).zip(usual.chunks_exact(4)).map(|(p, q)| (0..4).map(|k| p[k].abs_diff(q[k])).max().unwrap_or(0)).filter(|d| *d > 0).collect();
+                assert!(far.is_empty(), "{a} and {b} differ in {} of {} pixels, by {} at most: {inside}", far.len(), small.len() / 4, far.iter().max().unwrap_or(&0));
+            }
         }
         let rare = [
             ("", r##"<light pos="0 2 0" to="0 0 0" cone="50" color="#ffd08a" power="3"/>"##),

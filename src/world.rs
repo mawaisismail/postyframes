@@ -4378,6 +4378,8 @@ impl World {
     }
 
     fn paint(&self, t: f64, w: usize, h: usize, rough: bool, under: Option<Under>) -> Vec<u8> {
+        #[cfg(test)]
+        chip::BY.set(if rough { "the processor, as a sketch" } else { "the processor" });
         let ss = if rough || under.is_some() { 1 } else { self.aa };
         let (bw, bh) = (w * ss, h * ss);
         let _turn = (!rough && chip::on()).then(chip::Turn::take);

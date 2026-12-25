@@ -2630,12 +2630,14 @@ mod again {
         assert!(key(10.0, 100) != key(10.0002, 100) && key(10.0, 100) != key(10.0, 101));
         assert!(crate::reuse::steady(&[shade(10.0)], &[shade(10.0002)], 100, 100).is_none());
         let fine = same_picture(&[shade(10.0)], true, (100, 100));
+        let _look = crate::clip::LOOK.write().unwrap_or_else(|e| e.into_inner());
         let _small = crate::clip::Small::on();
         assert!(fine != same_picture(&[shade(10.0)], true, (100, 100)));
     }
 
     #[test]
     fn a_frame_is_the_same_whatever_was_drawn_before_it() {
+        let _look = crate::clip::LOOK.read().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("pf-again-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let film = film(&dir);

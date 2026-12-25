@@ -2253,6 +2253,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("pf-count-{}-{}", std::process::id(), std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()));
         std::fs::create_dir_all(&d).unwrap();
         crate::physics::WORK.set((0, 0.0));
+        let _look = crate::clip::LOOK.write().unwrap_or_else(|e| e.into_inner());
         let made = crate::drafted(brief, Some(1), &d.join("count-test.html"));
         let (runs, seconds) = crate::physics::WORK.with_borrow(|w| *w);
         let _ = std::fs::remove_dir_all(&d);
