@@ -12671,3 +12671,39 @@ fn vertical_align_raises_words_and_makes_the_line_as_tall_as_a_browser_does() {
     assert!(tiny.contains("the small \"fresh\"") && tiny.contains("Give these words at least") && !tiny.contains("<sup>"), "{tiny}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn korean_keeps_its_words_and_one_element_can_run_from_the_right() {
+    let d = temp("scripts");
+    let (f, png) = (d.join("f.html"), d.join("f.png"));
+    let draw = |film: &str, body: &str| {
+        std::fs::write(&f, format!("<film width=\"600\" height=\"300\" fps=\"10\" {film}><style>film {{ background: #fff; color: #000 }}</style><scene duration=\"2s\" style=\"padding: 0px\">{body}</scene></film>")).unwrap();
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "1", "--big", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&png).unwrap().to_rgb8()
+    };
+    let ends = |img: &image::RgbImage, red: bool| -> (u32, u32) {
+        let hit = |p: &image::Rgb<u8>| if red { p.0[0] > 180 && p.0[1] < 90 } else { p.0[0] < 90 };
+        let all: Vec<u32> = img.enumerate_pixels().filter(|p| hit(p.2)).map(|p| p.0).collect();
+        (*all.iter().min().unwrap(), *all.iter().max().unwrap())
+    };
+    let place = "position: absolute; left: 20px; top: 20px; font-size: 40px";
+    let line = |css: &str, text: &str| draw("lang=\"ko\"", &format!("<p style=\"{place}; width: 250px; {css}\">{text}</p>"));
+    let words = "자유로우며 존엄과권리에";
+    let (loose, kept, apart) = (line("", words), line("word-break: keep-all", words), line("", "자유로우며<br>존엄과권리에"));
+    assert!(loose != apart, "the line did not break inside a word, so it proves nothing");
+    assert!(kept == apart, "keep-all did not break between the words");
+    let head = |css: &str, text: &str| draw("lang=\"ko\"", &format!("<h1 style=\"{place}; width: 250px; {css}\">{text}</h1>"));
+    assert!(head("", words) == head("", "자유로우며<br>존엄과권리에"), "a headline breaks inside a word");
+    assert!(ends(&head("", "자유로우며존엄과권리에있어동등하다"), false).1 <= 272, "one long word runs out of its box");
+    let mixed = |film: &str, more: &str| ends(&draw(film, &format!("<p {more} style=\"{place}; width: 500px\"><span style=\"color: #f00\">Posty</span> مجاني للجميع</p>")), true);
+    let (left, film, own) = (mixed("", ""), mixed("lang=\"ar\" dir=\"rtl\"", ""), mixed("", "dir=\"rtl\""));
+    assert!(left.0 < 40 && film.1 > 505 && own == film, "without dir {left:?}, in the film {film:?}, on the line {own:?}");
+    assert_eq!(mixed("lang=\"ar\" dir=\"rtl\"", "dir=\"ltr\""), left);
+    for (more, said) in [("dir=\"up\"", "dir=\"up\" must be ltr or rtl"), ("style=\"word-break: loose\"", "Use normal, keep-all")] {
+        std::fs::write(&f, format!("<film width=\"600\" height=\"300\"><scene duration=\"1s\"><p {more}>A</p></scene></film>")).unwrap();
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert!(code != 0 && text.contains(said), "{text}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
