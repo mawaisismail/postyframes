@@ -1,0 +1,67 @@
+name: linux
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["tools/linux.sh", ".github/workflows/linux.yml"]
+permissions:
+  contents: read
+jobs:
+  program:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev pkg-config
+      - name: The program as the release makes it
+        run: |
+          tools/linux.sh
+          mkdir -p both/new both/old
+          cp target/x86_64-unknown-linux-gnu/release/postyframes both/new/
+      - name: The program made on Ubuntu 24.04, to compare
+        run: |
+          cargo build --release --locked --bin postyframes --target-dir target/old
+          cp target/old/release/postyframes both/old/
+      - name: On Debian 12 it starts without a word and draws the same pictures
+        run: |
+          cat > both/compare.sh <<'END'
+          set -eu
+          apt-get update >/dev/null
+          apt-get install -y --no-install-recommends ffmpeg libfontconfig1 >/dev/null
+          for one in old new; do
+            mkdir "/tmp/$one"
+            cp -r /src/examples /src/templates "/tmp/$one/"
+            "/src/both/$one/postyframes" version > "/tmp/$one/said" 2> "/tmp/$one/noise"
+          done
+          echo "Ubuntu 24.04 says: $(cat /tmp/old/noise)"
+          grep -q GLIBC_2.39 /tmp/old/noise
+          test ! -s /tmp/new/noise
+          for film in examples/kite examples/library examples/nursery templates/data-chart/film templates/kinetic-type/film templates/planet-reveal/film templates/product-demo-3d/film; do
+            for at in 0.5 2 3.9; do
+              for one in old new; do
+                (cd "/tmp/$one" && "/src/both/$one/postyframes" still "$film.html" --at "$at" -o one.png > still.txt 2>&1) || { cat "/tmp/$one/still.txt"; exit 1; }
+              done
+              cmp /tmp/old/one.png /tmp/new/one.png
+              echo "same picture: $film at $at"
+              rm /tmp/old/one.png /tmp/new/one.png
+            done
+          done
+          printf '%s' '<film width="540" height="540" fps="30"><scene duration="2s" camera="1.06"><h1 sound="pop">Ready</h1></scene></film>' > /tmp/new/ready.html
+          /src/both/new/postyframes render /tmp/new/ready.html -o /tmp/new/ready.mp4 2> /tmp/new/noise
+          test -s /tmp/new/ready.mp4
+          if grep GLIBC /tmp/new/noise; then exit 1; fi
+          END
+          docker run --rm -v "$PWD:/src:ro" python:3.12-slim-bookworm sh /src/both/compare.sh
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: All tests on Debian 12
+        run: |
+          printf '%s\n' 'FROM rust:1-bookworm' 'RUN apt-get update && apt-get install -y ffmpeg procps && rustup target add wasm32-unknown-unknown && chmod -R a+w /usr/local/rustup' | docker build -t debian12 -
+          docker run --rm --init --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src debian12 sh -c \
+            "cargo build --release --locked --lib --target wasm32-unknown-unknown && cargo test --release --locked --no-fail-fast"

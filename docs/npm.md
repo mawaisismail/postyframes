@@ -26,6 +26,7 @@ State on 25 December 2026: prepared, nothing published. The switch for publishin
 | npm 12 blocks install scripts of dependencies unless the project allows them. So a download in `postinstall` would not run for most people | [npm install-scripts](https://docs.npmjs.com/cli/v12/commands/npm-install-scripts) |
 | README and LICENSE are always packed, NOTICE is not. It has to be in `files` | [package.json](https://docs.npmjs.com/cli/v12/configuring-npm/package-json) |
 | A name has at most 214 characters, is safe in a URL and has no capitals. A name without a scope must not be spelled like another package | [package.json](https://docs.npmjs.com/cli/v11/configuring-npm/package-json), [name guidelines](https://docs.npmjs.com/package-name-guidelines) |
+| The organisation `postyframes` exists since 25 December 2026 and belongs to the owner, so nobody else can publish under `@postyframes` | the owner |
 | An account or an organisation gives the scope with its name. An organisation for public packages is free | [scopes](https://docs.npmjs.com/about-scopes), [organisations](https://docs.npmjs.com/creating-an-organization) |
 | Publishing needs two-factor authentication, or a token that may skip it | [2FA](https://docs.npmjs.com/requiring-2fa-for-package-publishing-and-settings-modification) |
 | Trusted publishing works from GitHub's own runners with `id-token: write`, npm 11.5.1 and Node 22.14.0 or later. `repository.url` must match the repository. Provenance is made by itself for a public package from a public repository. A new trusted publisher must publish for the first time within 2 days. With a called workflow, the name of the calling file is checked | [trusted publishers](https://docs.npmjs.com/trusted-publishers) |
@@ -39,19 +40,18 @@ What others do, read from the registry: esbuild 0.28.2 and Biome 2.6.12 have one
 
 Size: the npm pages named here give no limit for a package. Ours are 25 to 28 MB packed and 55 to 65 MB unpacked. `@biomejs/cli-win32-x64` 2.6.12 has 36 MB and 105 MB, Codex 0.180.0 for Linux has 163 MB and 436 MB.
 
-Linux: the program of v0.9.33 needs glibc 2.35 or later, `libgcc_s` and `libfontconfig`. This was read from the file: it also names glibc 2.39, but only for two functions it can do without. Debian 12 has glibc [2.36](https://packages.debian.org/bookworm/libc6): the program works there (tried on GitHub with v0.9.33), but the system writes "weak version `GLIBC_2.39' not found" to stderr at every start. It does no harm. A build on Ubuntu 22.04 should end it; that was not tried.
+Linux: the program of v0.9.33 needs glibc 2.35 or later, `libgcc_s` and `libfontconfig`. This was read from the file: it also names glibc 2.39, but only for two functions it can do without. Debian 12 has glibc [2.36](https://packages.debian.org/bookworm/libc6): the program works there (tried on GitHub with v0.9.33), but the system writes "weak version `GLIBC_2.39' not found" to stderr at every start. It does no harm. From v0.9.35 on `tools/linux.sh` builds the program on Debian 12, which should end it; `linux.yml` tries that.
 
 ## Assumptions
 
 - npm accepts the name `postyframes`. It answers 404 today, which proves only that nobody uses it.
-- The scope `postyframes` is free. The registry cannot be asked for that; the page for a new organisation says it.
 - `npm stage publish` takes a path to a `.tgz` as `npm publish` does. Its help shows `<package-spec>`; it was not tried.
 
 ## First publish, by the owner
 
 `npm trust` needs packages that exist, so the first version goes up by hand. It has no provenance; later ones do.
 
-1. On npmjs.com: an account with two-factor authentication, and a free organisation with the name `postyframes`.
+1. The organisation is there. The account needs two-factor authentication.
 2. In a clone of the public repository, on the tag of the release (the tag must hold the folder `npm/`):
 
 ```

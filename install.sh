@@ -114,6 +114,10 @@ main() {
   fresh=$(mktemp -d "$folder/.new.XXXXXX") || fail "the folder $folder cannot be written to"
   cp "$work/new/postyframes" "$work/new/postyframes.wasm" "$fresh/"
   mv -f "$fresh/postyframes.wasm" "$folder/postyframes.wasm"
+  if [ -f "$work/new/THIRD-PARTY.txt" ]; then
+    cp "$work/new/THIRD-PARTY.txt" "$fresh/postyframes-licenses.txt"
+    mv -f "$fresh/postyframes-licenses.txt" "$folder/postyframes-licenses.txt"
+  fi
   mv -f "$fresh/postyframes" "$folder/postyframes"
   say "Installed: $folder/postyframes ($shown)"
 
