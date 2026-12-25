@@ -12676,12 +12676,12 @@ fn vertical_align_raises_words_and_makes_the_line_as_tall_as_a_browser_does() {
 fn parts_shows_only_what_was_asked_for() {
     let (code, all) = run(&["parts"]);
     assert!(code == 0 && all.contains("<bars ") && all.contains("<ring "), "{all}");
-    let (code, said) = run(&["parts", "bars"]);
-    assert!(code == 0 && said.lines().count() == 1 && said.contains("<bars "), "{said}");
-    let (code, said) = run(&["parts", "Bars", "ring", "bars"]);
-    assert!(code == 0 && said.lines().count() == 2 && said.contains("<bars ") && said.contains("<ring "), "{said}");
-    let (code, said) = run(&["parts", "bars", "nope"]);
-    assert!(code == 2 && said.contains("no part is called \"nope\"") && said.contains("bars, levels") && !said.contains("<bars "), "{said}");
+    let (code, out) = run(&["parts", "bars"]);
+    assert!(code == 0 && out.lines().count() == 1 && out.contains("<bars "), "{out}");
+    let (code, out) = run(&["parts", "Bars", "ring", "bars"]);
+    assert!(code == 0 && out.lines().count() == 2 && out.contains("<bars ") && out.contains("<ring "), "{out}");
+    let (code, out) = run(&["parts", "bars", "nope"]);
+    assert!(code == 2 && out.contains("no part is called \"nope\"") && out.contains("bars, levels") && !out.contains("<bars "), "{out}");
     let d = temp("onepart");
     let got = mcp(&d, &[serde_json::json!({"name": "library", "arguments": {"kind": "parts", "name": "ring"}})]);
     let answer = said(&got[0]);
