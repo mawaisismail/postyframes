@@ -1331,6 +1331,9 @@ fn run() -> Result<bool, String> {
     if !a.json && matches!(command.as_str(), "check" | "look" | "brief") {
         fit::begin(if command == "look" { fit::FAILS - fit::TAIL } else { fit::FAILS }, if command == "brief" { 1 } else { a.files.len() });
     }
+    if a.on.is_some() && !matches!(command.as_str(), "still" | "sheet" | "render" | "machines") {
+        return Err(format!("--on works with still, sheet --around, render and machines, not with {command}"));
+    }
     if let Some(done) = farm::command(&command, &a)? {
         return Ok(done);
     }
@@ -2069,6 +2072,9 @@ fn run() -> Result<bool, String> {
             Ok(true)
         }
         "sheet" => {
+            if a.on.is_some() {
+                return Err("--on works with still, sheet --around, render and machines, not with sheet without --around".into());
+            }
             let seen = see::facts(&film, 12, &a.at)?;
             let file = a.out.unwrap_or("sheet.png".into());
             film::free(&file)?;
