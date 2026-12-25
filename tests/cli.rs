@@ -12821,7 +12821,8 @@ fn the_sound_and_the_words_of_a_clip_follow_its_speed() {
         let said = std::fs::read_to_string(&srt).unwrap();
         assert!(said.contains(&format!("{want} -->")) && said.contains(word), "{word} at speed {speed}: {said}");
     }
-    film("src=\"beep.mov\" volume=\"1\" skip=\"1s\" speed=\"1 0s, 3 1s\"></video><captions src=\"beep.mov\" words=\"w.json\"></captions>");
+    std::fs::write(d.join("w.json"), r#"{"words": [["two", 2.0, 2.3]], "length": 8}"#).unwrap();
+    film("src=\"beep.mov\" volume=\"1\" skip=\"1s\" speed=\"1 0s, 2 1s\"></video><captions src=\"beep.mov\" words=\"w.json\"></captions>");
     let text = run(&["check", f.to_str().unwrap()]).1;
     assert!(text.contains("caption-speed") && text.contains("Write on <captions>: skip=\"1s\""), "{text}");
     let _ = std::fs::remove_dir_all(d);
