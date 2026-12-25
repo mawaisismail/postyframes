@@ -710,7 +710,7 @@ fn a_person_cut_out_of_a_clip_lies_exactly_on_it() {
     let d = temp("cutout");
     let home = stand_in(&d);
     let (clip, person) = (d.join("clip.mp4"), d.join("person.webm"));
-    footage(&clip, "0x204080", "[0][1]overlay=x='100+60*t':y=70:shortest=1[v]");
+    footage(&clip, "0x204080", "[0][1]overlay=x='100+150*t':y=70:shortest=1[v]");
     let (code, text) = cutting(&home, "", &clip, &person);
     assert_eq!(code, 0, "{text}");
     let facts = |f: &std::path::Path| {
@@ -727,17 +727,18 @@ fn a_person_cut_out_of_a_clip_lies_exactly_on_it() {
     let f = d.join("f.html");
     let layer = "style=\"position: absolute; left: 0px; top: 0px; width: 480px; height: 270px\"";
     std::fs::write(&f, format!(r##"<film width="480" height="270" fps="24"><scene duration="1.9s"><video src="clip.mp4" {layer}/><h1 style="position: absolute; left: 20px; top: 110px; font-size: 110px; color: #ffffff">BEHIND</h1><video src="person.webm" {layer}/></scene></film>"##)).unwrap();
-    for (at, x) in [("0.5", 130), ("1.5", 190)] {
+    for (at, near) in [("0.5", 175), ("1.5", 325)] {
         let o = d.join("a.png");
         let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "-o", o.to_str().unwrap()]);
         assert_eq!(code, 0, "{text}");
         let p = image::open(&o).unwrap().to_rgb8();
+        let edge: Vec<u32> = (0..480).filter(|k| { let c = p.get_pixel(*k, 80).0; c[0] > 120 && c[1] < 90 }).collect();
+        let x = edge[0];
+        assert!(x.abs_diff(near) < 9 && edge.last().unwrap().abs_diff(x + 119) < 4, "clip and person are not at the same picture: {edge:?}");
         let red = |x: u32| p.get_pixel(x, 170).0[0] > 180 && p.get_pixel(x, 170).0[1] < 70;
         assert!((x + 8..x + 112).all(red), "the word shows through the person at {at} s");
         let white = p.enumerate_pixels().filter(|(px, _, c)| (*px + 6 < x || *px > x + 126) && c.0.iter().all(|v| *v > 240)).count();
         assert!(white > 2000, "{white}");
-        let edge: Vec<u32> = (0..480).filter(|k| { let c = p.get_pixel(*k, 80).0; c[0] > 120 && c[1] < 90 }).collect();
-        assert!(edge.first().unwrap().abs_diff(x) < 4 && edge.last().unwrap().abs_diff(x + 119) < 4, "{edge:?}");
     }
     footage(&clip, "0x204080", "[0][1]overlay=x=60:y=70:shortest=1,drawbox=x=300:y=20:w=120:h=240:c=0xd02020:t=fill:enable='between(t,0.9,1.4)'[v]");
     let (code, text) = cutting(&home, "", &clip, &person);

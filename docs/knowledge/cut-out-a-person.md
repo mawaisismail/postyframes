@@ -163,6 +163,25 @@ postyframes cutout clip.mp4 -o person.webm
 - **Steady.** Movement is found by comparing blocks on small grey copies, in our own code. The older and the newer mask are moved onto the current one, and the middle value is taken. Then the old background is taken out of the colour of half-clear edges.
 - **Limits of the check in numbers.** A jump is reported when the edge changes by more than 9 %, or the share by more than 1.2 points of the picture. These limits were set on the five clips below, so they are a guess for others. A mask that is wrong all the time is not noticed.
 
+## The command on five clips (measured, 26 December 2026)
+
+Apple M1 Max, processor only, 2 threads, low priority, load 3 to 3.5 on 10 cores. Each clip 4 s, one run with this version of the measure. Program and model were our own builds and files, handed in through `PF_CUTOUT`; the download from a release could not be tried, because there is none.
+
+| Clip | Seconds a picture, all in | Edge changes, mean | worst | Jumps reported |
+|---|---|---|---|---|
+| [Talking head](https://images.nasa.gov/details/GSFC_20180124_m12825_SarahJones) from 18 s, 1920 x 1080, 120 pictures | 0.23 | 0.7 % | 2.5 % | none |
+| [Hands in front of the body](https://images.nasa.gov/details/jsc2020m000249_Crew-1_Interview_Reel_Shannon_Walker_MP4_1080) from 49 s, the camera moves, 120 | 0.22 | 1.2 % | 4.4 % | none |
+| Long hair, the same reel from 79 s, 120 | 0.23 | 0.6 % | 2.1 % | none |
+| Tears of Steel, talking, 1920 x 800, 96 | 0.22 | 0.6 % | 2.1 % | none |
+| Tears of Steel, walking through a street, 96 | 0.22 | 4.9 % | 46.7 % | at three stretches, the known mistake among them |
+
+- **Memory:** the largest single process needed 0.67 GB at 1920 x 1080.
+- **This edge number is not the one in the table further up.** It forgives a shift of one pixel, so it is lower. Compare it only with itself.
+- **The clips.** Both by NASA, adults who speak in interviews that NASA published for the media. [NASA's rules](https://www.nasa.gov/nasa-brand-center/images-and-media/): generally no copyright in the United States, but people in them keep their right to their image, and nothing may look like NASA's support for a product. So they are good for tests, not for advertising or a template. No clip or picture is in this repository.
+- **On the clip to the picture:** size, rate and number of pictures are the same. We compared each picture of the hands clip with the cut-out: it fits its own picture best, except where the clip repeats a picture and both fit alike.
+- **Seen on bright yellow**, three moments of each NASA clip: glasses, hands with blurred fingers and long dark hair are clean, without a dark or green line. The outline of the hair is soft, but smoother than the real one. **One mistake:** a red lamp right behind the hair stays as a red spot at the edge, and the numbers do not report it.
+- **A word behind the moving person**, ten pictures across the hands clip in a finished film: clean at the edges in all ten, seen by one agent, not by a person. Long hair that hangs, not hair that flies.
+
 ## Not tested
 
 - Other computers, a graphics chip, 4K, long hair in the wind, dark skin, hats, phone clips. A tall clip was only tried with the model alone, not through the command.

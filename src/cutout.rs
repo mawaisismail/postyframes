@@ -617,7 +617,11 @@ fn told(seen: &[Seen], (w, h): (usize, usize), rate: f64) -> Option<String> {
     if !away.is_empty() {
         out += &format!("\nnobody   at {}", times(&away, rate));
     }
-    let jumps: Vec<usize> = (1..seen.len()).filter(|i| seen[*i].unrest > ROUGH || (seen[*i].share - seen[*i - 1].share).abs() > STEP).collect();
+    let side = |s: &Seen| s.place.is_none_or(|b| b[0] < 0.01 || b[2] > 0.99);
+    let jumps: Vec<usize> = (1..seen.len()).filter(|i| {
+        let (now, old) = (&seen[*i], &seen[*i - 1]);
+        now.unrest > ROUGH || (now.share - old.share).abs() > STEP && (now.unrest > 2.0 || !side(now) && !side(old))
+    }).collect();
     let calm = there.iter().map(|s| s.unrest).sum::<f64>() / there.len() as f64;
     let worst = (0..seen.len()).max_by(|a, b| seen[*a].unrest.total_cmp(&seen[*b].unrest)).unwrap_or(0);
     out += &format!("\nedge     changes by {calm:.1}% from picture to picture with movement taken out, at most {:.1}% at {:.2} s", seen[worst].unrest, worst as f64 / rate);
