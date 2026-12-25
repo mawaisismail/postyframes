@@ -9743,7 +9743,7 @@ fn a_command_without_a_json_answer_refuses_the_option() {
     std::fs::write(&f, "<film width=\"320\" height=\"320\" fps=\"30\"><scene duration=\"2s\"><h1>Bread</h1></scene></film>").unwrap();
     let film = f.to_str().unwrap();
     let out = d.join("f.mp4");
-    for ask in [vec!["motion", film], vec!["read", film], vec!["glance", film]] {
+    for ask in [vec!["motion", film], vec!["read", film], vec!["glance", film], vec!["preview", film]] {
         let (code, text) = run(&[ask.clone(), vec!["--json"]].concat());
         assert_eq!(code, 1, "{ask:?}: {text}");
         assert!(text.contains(&format!("{} has no answer in JSON", ask[0])) && text.contains("check, review, facts, diff"), "{text}");
@@ -9752,7 +9752,7 @@ fn a_command_without_a_json_answer_refuses_the_option() {
     let (code, text) = run(&["render", film, "-o", out.to_str().unwrap(), "--json"]);
     assert!(code == 0 && out.is_file() && text.contains("render has no answer in JSON without --on"), "{code} {text}");
     assert_eq!(run(&["motion", film]).0, 0);
-    for ask in [vec!["check", film], vec!["facts", film], vec!["facts", film, "--at", "1"], vec!["diff", film, film], vec!["why", film], vec!["review", film], vec!["stale", d.to_str().unwrap()]] {
+    for ask in [vec!["check", film], vec!["facts", film], vec!["facts", film, "--at", "1"], vec!["diff", film, film], vec!["why", film], vec!["review", film], vec!["preview", film, "--state"], vec!["stale", d.to_str().unwrap()]] {
         let (_, text) = run(&[ask.clone(), vec!["--json"]].concat());
         assert!(serde_json::from_str::<serde_json::Value>(text.trim()).is_ok(), "{ask:?}: {text}");
     }

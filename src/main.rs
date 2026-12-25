@@ -1263,8 +1263,8 @@ fn run() -> Result<bool, String> {
         return Err(steps::no_command(&command));
     }
     let has = |name: &str| std::env::args().skip(2).any(|a| a == name);
-    if has("--json") && command != "part-here" && !steps::JSON.contains(&command.as_str()) && command != "render" {
-        eprintln!("{command} has no answer in JSON, so leave --json out. These have one: {}, and render with --on", steps::JSON.join(", "));
+    if has("--json") && command != "part-here" && !steps::JSON.contains(&command.as_str()) && command != "render" && !(command == "preview" && has("--state")) {
+        eprintln!("{command} has no answer in JSON, so leave --json out. These have one: {}, render with --on and preview with --state", steps::JSON.join(", "));
         return Ok(false);
     }
     if command == "render" && has("--json") && !has("--on") {
