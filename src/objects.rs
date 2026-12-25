@@ -31,7 +31,7 @@ const CALLED: &[(&str, &str)] = &[("woman", "female"), ("women", "female"), ("ma
 const NEAR: &[(&str, &str)] = &[("barn", "house"), ("stable", "house"), ("chicken", "animal-chick"), ("hen", "animal-chick"), ("farmer", "character-worker"), ("pug", "dog"), ("husky", "dog"), ("spaceship", "rocket"), ("bonfire", "campfire"), ("streetlight", "street-lamp")];
 
 const COARSE: &[&str] = &["animal-horse", "animal-dog-prototype", "animal-bison"];
-const LABELLED: &[&str] = &["terminal-pos-c01", "chips-d01", "ketchup-a01", "ketchup-a02", "ketchup-a03", "tequila-bottle-a01", "can-g01", "abrasive-powder-a01", "cutting-tool-d01", "threadlocker-blue-small-a01", "threadlocker-blue-stick-a01", "chips-o01", "chips-n01", "can-k01", "canned-food-i01"];
+const LABELLED: &[&str] = &["terminal-pos-c01", "chips-d01", "ketchup-a01", "ketchup-a02", "ketchup-a03", "tequila-bottle-a01", "can-g01", "abrasive-powder-a01", "cutting-tool-d01", "threadlocker-blue-small-a01", "threadlocker-blue-stick-a01", "chips-o01", "chips-n01", "can-k01", "canned-food-i01", "dish-soap-a01", "gloves-cloth-a01", "needle-surgical-a01", "robot-surgical-c01"];
 const SEEN: &[(&str, &str)] = &[("ketchup-c01", "ketchup")];
 const BEASTS: &[&str] = &["horse", "pony", "bison", "buffalo", "sheep", "goat", "shark", "whale", "dolphin", "snake", "spider", "frog", "dinosaur", "dragon", "duck", "wolf", "camel", "donkey", "mouse", "rat", "zebra", "llama", "octopus", "turtle"];
 const FOLK: &[&str] = &["farmer", "chef", "doctor", "nurse", "teacher", "waiter", "dancer", "runner", "child", "baby", "wizard", "warrior"];
@@ -720,8 +720,8 @@ mod tests {
     #[test]
     fn retired_objects_are_never_offered_and_still_known_by_name() {
         let gone: Vec<&Object> = SHELF.all.iter().filter(|o| !o.offered()).collect();
-        assert_eq!((gone.len(), offered().count()), (813, 6819));
-        assert!(counts().starts_with("6819 more objects") && counts().contains("2371 real ones by NVIDIA, 4448 low-poly by Kenney, 155 of them animated"), "{}", counts());
+        assert_eq!((gone.len(), offered().count()), (817, 6815));
+        assert!(counts().starts_with("6815 more objects") && counts().contains("2367 real ones by NVIDIA, 4448 low-poly by Kenney, 155 of them animated"), "{}", counts());
         assert!(LABELLED.iter().all(|n| gone.iter().any(|o| o.name == *n)));
         assert_eq!(picks("a bottle of ketchup").iter().map(|p| p.1.name).collect::<Vec<_>>(), ["ketchup-c01"]);
         for (i, o) in gone.iter().enumerate() {
