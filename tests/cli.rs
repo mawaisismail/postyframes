@@ -7667,6 +7667,39 @@ fn the_sheet_after_a_render_shows_the_film_whether_it_was_drawn_or_kept() {
 }
 
 #[test]
+fn the_overview_uses_finished_frames_and_every_step_after_the_last_frame_has_a_name() {
+    let d = temp("overview-steps");
+    let f = d.join("f.html");
+    let colour = |c: &str| format!("<scene duration=\"1s\"><div style=\"position:absolute; inset:0px; background:{c}\"></div></scene>");
+    std::fs::write(&f, format!("<film width=\"320\" height=\"320\" fps=\"20\">{}{}</film>", colour("#e02020"), colour("#2040e0"))).unwrap();
+    let render = |beat: &str| {
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_postyframes")).args(["render", "f.html", "-o", "o.mp4"]).env("PF_BEAT", beat).current_dir(&d).output().unwrap();
+        let text = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.success(), "{text}");
+        text
+    };
+    render("15");
+    let kept: Vec<std::path::PathBuf> = std::fs::read_dir(d.join(".postyframes")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "mp4")).collect();
+    assert_eq!(kept.len(), 2);
+    let (a, b) = (std::fs::read(&kept[0]).unwrap(), std::fs::read(&kept[1]).unwrap());
+    std::fs::write(&kept[0], b).unwrap();
+    std::fs::write(&kept[1], a).unwrap();
+    assert!(render("15").contains("Made 0 of 2"));
+    let sheet = image::open(d.join(".postyframes/o-sheet.png")).unwrap().to_rgb8();
+    let first = sheet.get_pixel(150, 150).0;
+    assert!(first[2] > 200 && first[0] < 60, "the overview was drawn again and not read from the finished frames: {first:?}");
+    let busy = colour("linear-gradient(40deg, #e02020, #2040e0)").replace("1s", "90s");
+    std::fs::write(&f, format!("<film width=\"2160\" height=\"2160\" fps=\"1\">{}<scene duration=\"1s\"><sound make=\"rain on a tin roof, far\"/></scene></film>", busy.replace("</scene>", "<sound make=\"rain on a tin roof, far\"/></scene>"))).unwrap();
+    let text = render("0.1");
+    for step in ["mixing the sound", "writing the sound at the right loudness, try 1", "listening to the sound of o.mp4"] {
+        assert!(text.contains(&format!("Still working: {step}")), "{step}: {text}");
+    }
+    let text = render("0.1");
+    assert!(text.lines().any(|l| l.starts_with("Still working: making the overview picture of o.mp4 from finished frames, ") && l.contains(" of 12 frames")), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn the_sheet_of_a_3d_film_is_read_from_the_kept_seconds() {
     let d = temp("sheet-kept-3d");
     let f = d.join("f.html");

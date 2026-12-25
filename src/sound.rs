@@ -1308,6 +1308,7 @@ pub fn track(cues: &[Cue], loud: bool, seconds: f64, cache: &Path) -> Result<Pat
     if out.exists() {
         return Ok(out);
     }
+    crate::beat::now("mixing the sound");
     let deck = std::sync::Mutex::new(Deck::new(cues, seconds, 0));
     let feed = |to: &mut dyn Write| -> Result<(), String> {
         deck.lock().map_err(|_| "the sound could not be mixed")?.mixed(&mut |data| {
@@ -1345,7 +1346,10 @@ fn level_and_write(raw: &Path, pour: Option<&Feed>, part: &Path, seconds: f64, s
         l if l.is_finite() => (-14.0 - l).clamp(-30.0, 24.0),
         _ => 0.0,
     };
-    let write = |gain: f64, limit: f64| -> Result<(f64, f64), String> {
+    let mut tries = 0;
+    let mut write = |gain: f64, limit: f64| -> Result<(f64, f64), String> {
+        tries += 1;
+        crate::beat::now(format!("writing the sound at the right loudness, try {tries}"));
         let af = format!("volume={gain:.2}dB,aresample=192000,alimiter=limit={limit:.4}:attack=2:release=60:level=disabled,aresample=48000,afade=t=in:d=0.01,afade=t=out:st={:.3}:d=0.05", (seconds - 0.05).max(0.0));
         let made = fed(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "f32le", "-ac", "2", "-ar", "48000", "-i"]).arg(raw).args(["-af", &af, "-c:a", "aac", "-b:a", "192k"]).arg(part), pour)?;
         if !made.status.success() {

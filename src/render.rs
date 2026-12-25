@@ -305,20 +305,18 @@ fn decoded(film: &Film, piece: &Path, frames: &[usize], size: (u32, u32)) -> Opt
 
 pub fn stills(film: &Film, looks: Vec<(f64, Look)>, size: (u32, u32)) -> Result<Vec<RgbaImage>, String> {
     let mut wanted: BTreeMap<&Path, BTreeSet<usize>> = BTreeMap::new();
-    let slow = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(n.kind, Kind::Clip(_)));
     for (_, look) in &looks {
-        if let Look::Kept(piece, k) = look
-            && slow
-        {
-            wanted.entry(piece).or_default().insert(*k);
+        match look {
+            Look::Kept(piece, k) => _ = wanted.entry(piece).or_default().insert(*k),
+            Look::Drawn(_) => crate::beat::more(1),
         }
     }
     let read: HashMap<(PathBuf, usize), RgbaImage> = wanted
         .into_par_iter()
-        .filter(|(piece, _)| piece.extension().is_none_or(|e| e != "264"))
         .filter_map(|(piece, frames)| {
             let frames: Vec<usize> = frames.into_iter().collect();
             let made = decoded(film, piece, &frames, size)?;
+            crate::beat::more(made.len());
             Some(frames.into_iter().zip(made).map(|(k, x)| ((piece.to_path_buf(), k), x)).collect::<Vec<_>>())
         })
         .flatten()
@@ -330,7 +328,11 @@ pub fn stills(film: &Film, looks: Vec<(f64, Look)>, size: (u32, u32)) -> Result<
             Look::Drawn(x) => Ok(x),
             Look::Kept(piece, k) => match read.get(&(piece, k)) {
                 Some(x) => Ok(x.clone()),
-                None => small(canvas.get_or_insert_with(|| Canvas::new(film)).average(film, t, 1, 0.0), film, size).ok_or("the picture could not be made".into()),
+                None => {
+                    let drawn = small(canvas.get_or_insert_with(|| Canvas::new(film)).average(film, t, 1, 0.0), film, size);
+                    crate::beat::more(1);
+                    drawn.ok_or("the picture could not be made".into())
+                }
             },
         })
         .collect()
@@ -935,6 +937,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     let sound = if gif || film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, film.loud, total as f64 / film.fps as f64, cache)?) };
     used.extend(sound.clone());
     let (list_name, sound_name) = (list.to_string_lossy().to_string(), sound.map(|s| s.to_string_lossy().to_string()));
+    crate::beat::now(if set.small { format!("putting {title} together in a small file") } else { format!("putting {title} together") });
     let mut join = vec!["-f", "concat", "-safe", "0", "-i", &list_name];
     if let Some(s) = &sound_name {
         join.extend(["-i", s, "-map", "0:v", "-map", "1:a"]);
