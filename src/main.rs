@@ -907,8 +907,10 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
         println!("part {k} of {n} is in {}: made {} pieces{way}. When all parts are there, run the same command without --part", home.display(), d.made);
         return Ok(());
     }
+    beat::now(format!("comparing {file} with the version before"));
     let after = past::checked(film, Path::new(file), a.size, "render", None, Some(out));
     println!("{out}  {:.1}s of film in {:.2}s. Made {} of {} pieces, drew {} of {} frames{way}", film.dur, start.elapsed().as_secs_f64(), d.made, d.pieces, d.drawn, d.frames);
+    beat::now(format!("listening to the sound of {out}"));
     if let Some(w) = if out.ends_with(".gif") { None } else { hear::kept(film) } {
         println!("Sound: {w}");
     }
@@ -959,7 +961,7 @@ fn help_for(command: &str) -> Option<String> {
 }
 
 fn overview(film: &Film, out: &str, home: &Path, looks: Vec<(f64, render::Look)>) -> Result<PathBuf, String> {
-    beat::now(format!("drawing the sheet of {out}"));
+    beat::count(format!("making the overview picture of {out} from finished frames"), 0, looks.len());
     let sheet = home.join(format!("{}-sheet.png", Path::new(out).file_stem().map_or("film".into(), |s| s.to_string_lossy())));
     let layout = render::sheet(film);
     let times: Vec<f64> = looks.iter().map(|l| l.0).collect();

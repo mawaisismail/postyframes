@@ -262,6 +262,25 @@ impl Pole {
 }
 
 fn grains(out: &mut Vec<f64>, from: f64, to: f64, g: [f64; 4], gain: &dyn Fn(f64) -> f64, dice: &mut Dice) {
+    drops(&mut |_, _| 0, out, from, to, g, gain, dice);
+}
+
+struct Laid<'a> {
+    to: &'a mut Vec<f64>,
+    gain: f64,
+    from: usize,
+}
+
+impl Laid<'_> {
+    fn over(&mut self, held: &mut Vec<f64>, until: usize) {
+        let n = until.saturating_sub(self.from).min(held.len());
+        add(self.to, &held[..n], self.from, self.gain);
+        held.drain(..n);
+        self.from = until;
+    }
+}
+
+fn drops(done: &mut dyn FnMut(&mut Vec<f64>, usize) -> usize, out: &mut Vec<f64>, from: f64, to: f64, g: [f64; 4], gain: &dyn Fn(f64) -> f64, dice: &mut Dice) {
     let [rate, lo, hi, ms] = g;
     let mut t = from + dice.wait(rate);
     while t < to {
@@ -270,7 +289,9 @@ fn grains(out: &mut Vec<f64>, from: f64, to: f64, g: [f64; 4], gain: &dyn Fn(f64
         let f = dice.pick(lo, hi);
         let fall = 1.0 / (ms * 1e-3 * dice.between(0.35, 1.3));
         if k > 1e-4 {
-            ring(&[dice.sway().signum()], &[Mode { hz: f, fall, gain: loud }], out, (t * RATE) as usize, 1.0);
+            let at = (t * RATE) as usize;
+            let from = done(out, at);
+            ring(&[dice.sway().signum()], &[Mode { hz: f, fall, gain: loud }], out, at - from, 1.0);
         }
         t += dice.wait(rate);
     }
@@ -927,7 +948,8 @@ fn background(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
     let (mut a, mut b, mut c) = (0.5, 0.5, 0.0);
     let mut aim = [0.5, 0.5];
     let start = dice.next();
-    let mut out: Vec<f64> = (0..n).map(|i| {
+    let mut out: Vec<f64> = Vec::with_capacity(n + span(6.1));
+    out.extend((0..n).map(|i| {
         let t = i as f64 / RATE;
         if i % 4096 == 0 && dice.next() < 0.22 { aim = [dice.next(), dice.next()] }
         if i % 32 == 0 {
@@ -949,7 +971,7 @@ fn background(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
             Act::Hum => (1..14).map(|h| (TAU * r.root.min(400.0) * if r.pitch == 0.0 { 0.1136 * 2.0 } else { 1.0 } * h as f64 * t).sin() / (h as f64).powf(1.3)).sum::<f64>() * 0.3 + p[0].low(x, 600.0) * 0.05,
             _ => 0.0,
         }
-    }).collect();
+    }));
     if r.act == Act::Fire {
         let mut t = dice.wait(9.0);
         while t < long {
@@ -962,8 +984,15 @@ fn background(r: &Recipe, dice: &mut Dice) -> Vec<f64> {
     if r.act == Act::Rain {
         let g = r.b.map_or([900.0, 700.0, 6500.0, 1.4], |b| if stuffs()[b.stuff].press > 5e6 { [700.0, 350.0, 5200.0, 5.0] } else { [800.0, 700.0, 5500.0, 1.4] });
         let mut bits = vec![];
-        grains(&mut bits, 0.0, long, [g[0] * k, g[1], g[2], g[3]], &|_| 1.0, dice);
-        add(&mut out, &bits, 0, 0.13);
+        let mut laid = Laid { to: &mut out, gain: 0.13, from: 0 };
+        let mut done = |held: &mut Vec<f64>, at: usize| {
+            if at > laid.from + (1 << 16) {
+                laid.over(held, at);
+            }
+            laid.from
+        };
+        drops(&mut done, &mut bits, 0.0, long, [g[0] * k, g[1], g[2], g[3]], &|_| 1.0, dice);
+        add(laid.to, &bits, laid.from, 0.13);
     }
     if r.act == Act::Crickets {
         for who in 0..4 {
@@ -1161,14 +1190,14 @@ fn echo(mono: &[f64], size: f64, wet: f64, dice: &mut Dice) -> Vec<[f64; 2]> {
     }).collect()
 }
 
-fn weigh(data: &[[f64; 2]]) -> f64 {
+fn weigh(left: &[f64], right: &[f64]) -> f64 {
     let mut p = [Pole(0.0), Pole(0.0), Pole(0.0)];
     let step = 960;
     let mut best = 0.0f64;
     let mut held = [0.0f64; 3];
-    for c in data.chunks(step) {
-        let e = c.iter().map(|s| {
-            let x = (s[0] + s[1]) * 0.5;
+    for (a, b) in left.chunks(step).zip(right.chunks(step)) {
+        let e = a.iter().zip(b).map(|(a, b)| {
+            let x = (a + b) * 0.5;
             let low = p[0].high(x, 95.0);
             let body = p[1].high(low, 60.0);
             (body + 0.6 * p[2].high(body, 1500.0)).powi(2)
@@ -1233,42 +1262,47 @@ pub fn render(r: &Recipe) -> Vec<Pair> {
     let long = mono.len() as f64 / RATE;
     let spread = bed(r.act) || r.act == Act::Rise;
     let other = if spread { let mut d = Dice::new(r.seed ^ 0xabcdef); let mut o = dry(r, &mut d); o.resize(mono.len(), 0.0); o } else { vec![] };
-    let mut hint = 0;
-    let mut out: Vec<[f64; 2]> = vec![[0.0; 2]; mono.len()];
-    let late = (fixed.abs() * 0.00027 * RATE) as usize;
-    for i in 0..mono.len() {
-        if spread {
-            let (a, b) = (mono[i], other[i]);
-            out[i] = [a * 0.85 + b * 0.3, b * 0.85 + a * 0.3];
-            continue;
-        }
-        let t = i as f64 / RATE;
-        let side = if curve.len() > 1 { at(curve, t, 2, &mut hint) } else if swings { (t / long - 0.5) * 1.2 } else { fixed };
-        let turn = (side.clamp(-1.0, 1.0) * 0.82 + 1.0) * PI / 4.0;
-        let far = |on: bool| if on { i.checked_sub(late).map_or(0.0, |j| mono[j]) } else { mono[i] };
-        out[i] = [far(fixed > 0.0) * turn.cos() * 1.414, far(fixed < 0.0) * turn.sin() * 1.414];
-    }
     let (size, wet) = wet(r);
+    let late = (fixed.abs() * 0.00027 * RATE) as usize;
+    let room = if wet > 0.0 { echo(&mono, size, wet, &mut Dice::new(r.seed ^ 0x5ec0)) } else { vec![] };
+    let [mut left, mut right] = if spread {
+        let mut other = other;
+        for (a, b) in mono.iter_mut().zip(&mut other) {
+            (*a, *b) = (*a * 0.85 + *b * 0.3, *b * 0.85 + *a * 0.3);
+        }
+        [mono, other]
+    } else {
+        let mut hint = 0;
+        let mut sides = [vec![0.0; mono.len()], vec![0.0; mono.len()]];
+        for i in 0..mono.len() {
+            let t = i as f64 / RATE;
+            let side = if curve.len() > 1 { at(curve, t, 2, &mut hint) } else if swings { (t / long - 0.5) * 1.2 } else { fixed };
+            let turn = (side.clamp(-1.0, 1.0) * 0.82 + 1.0) * PI / 4.0;
+            let far = |on: bool| if on { i.checked_sub(late).map_or(0.0, |j| mono[j]) } else { mono[i] };
+            (sides[0][i], sides[1][i]) = (far(fixed > 0.0) * turn.cos() * 1.414, far(fixed < 0.0) * turn.sin() * 1.414);
+        }
+        sides
+    };
     if wet > 0.0 {
-        let e = echo(&mono, size, wet, &mut Dice::new(r.seed ^ 0x5ec0));
-        out.resize(e.len(), [0.0; 2]);
-        out.iter_mut().zip(&e).for_each(|(o, e)| (o[0], o[1]) = (o[0] + e[0], o[1] + e[1]));
+        for (side, k) in [(&mut left, 0), (&mut right, 1)] {
+            side.resize(room.len(), 0.0);
+            side.iter_mut().zip(&room).for_each(|(o, e)| *o += e[k]);
+        }
+        drop(room);
     }
-    let top = out.iter().flatten().fold(1e-9f64, |a, b| a.max(b.abs()));
-    let heard = weigh(&out).max(1e-9);
+    let top = left.iter().chain(&right).fold(1e-9f64, |a, b| a.max(b.abs()));
+    let heard = weigh(&left, &right).max(1e-9);
     let aim = 10f64.powf(level(r) / 20.0);
     let gain = (0.2 / heard).min(1.05 / top) * aim;
     let gain = gain.min(1.0 / top);
-    let last = out.iter().rposition(|s| s[0].abs().max(s[1].abs()) > top * 0.0012).map_or(1, |i| i + 1);
-    out.truncate((last + 480).min(out.len()));
-    let n = out.len();
+    let last = left.iter().zip(&right).rposition(|s| s.0.abs().max(s.1.abs()) > top * 0.0012).map_or(1, |i| i + 1);
+    let n = (last + 480).min(left.len());
     let (lead, tail) = if bed(r.act) { (span(0.4).min(n / 4), span(0.6).min(n / 4)) } else { (0, 240.min(n / 4)) };
-    out.into_iter().enumerate().map(|(i, s)| {
+    left.iter().zip(&right).take(n).enumerate().map(|(i, (a, b))| {
         let e = if i < lead { i as f64 / lead as f64 } else { 1.0 } * if n - i <= tail { (n - i - 1) as f64 / tail as f64 } else { 1.0 };
-        s.map(|v| (v * gain * e) as f32)
+        [*a, *b].map(|v| (v * gain * e) as f32)
     }).collect()
 }
-
 
 pub fn waves(mono: &[f64], from: usize, n: usize) -> Vec<f64> {
     let mut re: Vec<f64> = (0..n).map(|i| mono.get(from + i).copied().unwrap_or(0.0) * (0.5 - 0.5 * (2.0 * PI * i as f64 / n as f64).cos())).collect();
@@ -1330,6 +1364,16 @@ pub fn key(data: &[[f32; 2]]) -> (f64, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_background_is_made_with_three_numbers_a_sample() {
+        for words in ["rain on a tin roof, far", "campfire", "sea waves"] {
+            let mut r = matter::read(words).unwrap().0;
+            r.long = Some(60.0);
+            let (made, most) = crate::room::peak(|| render(&r));
+            assert!(made.len() > 59 * 48000 && most < made.len() * 28, "{words}: {} bytes a sample", most / made.len());
+        }
+    }
 
     fn numbers(words: &str) -> Vec<f64> {
         const N: usize = 16384;
@@ -1408,7 +1452,7 @@ mod tests {
 
     #[test]
     fn tyres_lie_under_a_hit_at_any_speed() {
-        let loud = |x: &[f64]| weigh(&x.iter().map(|v| [*v, *v]).collect::<Vec<_>>());
+        let loud = |x: &[f64]| weigh(x, x);
         let (_, hit) = heard("cardboard box on stone", vec![]);
         for v in [1.0, 3.0, 6.0, 15.0, 30.0] {
             for on in ["asphalt", "paving stones"] {
