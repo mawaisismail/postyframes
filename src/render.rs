@@ -508,7 +508,10 @@ pub fn tidy(cache: &Path, used: &HashSet<PathBuf>, most: u64, calm: Duration) {
     let age = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).unwrap_or_default();
     let list = |d: &Path| fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path()).collect::<Vec<_>>();
     let name = |p: &Path| p.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
-    let _door = crate::using::door(cache);
+    let door = crate::using::door(cache);
+    if let crate::using::Door::Shut = door {
+        return;
+    }
     let held = crate::using::held(cache);
     let mut old: Vec<(Duration, u64, PathBuf)> = vec![];
     for p in list(cache) {

@@ -1,9 +1,9 @@
 use std::{
     collections::HashSet,
     fs::{self, File, TryLockError},
+    io::ErrorKind,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicUsize, Ordering},
-    time::Duration,
+    time::{Duration, Instant, SystemTime},
 };
 
 const WEEK: Duration = Duration::from_secs(7 * 86_400);
@@ -25,10 +25,25 @@ fn machine() -> String {
     format!("{:016x}", crate::film::hash(std::env::var("COMPUTERNAME").unwrap_or_default().as_bytes()))
 }
 
-pub struct Door(#[allow(dead_code)] Option<File>);
+const LIMIT: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(10) };
+
+pub enum Door {
+    Mine(#[allow(dead_code)] File),
+    NoLocks,
+    Shut,
+}
 
 pub fn door(cache: &Path) -> Door {
-    Door(open(&cache.join("using.lock")).filter(|f| f.lock().is_ok()))
+    let Some(f) = open(&cache.join("using.lock")) else { return Door::NoLocks };
+    let begun = Instant::now();
+    loop {
+        match f.try_lock() {
+            Ok(()) => return Door::Mine(f),
+            Err(TryLockError::WouldBlock) if begun.elapsed() < LIMIT => std::thread::sleep(Duration::from_millis(20)),
+            Err(TryLockError::WouldBlock) => return Door::Shut,
+            Err(_) => return Door::NoLocks,
+        }
+    }
 }
 
 pub struct Using {
@@ -37,18 +52,32 @@ pub struct Using {
 }
 
 pub fn mark(cache: &Path, names: impl IntoIterator<Item = String>) -> Using {
-    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    named(cache, &format!("{}-{now}", std::process::id()), names)
+}
+
+fn named(cache: &Path, who: &str, names: impl IntoIterator<Item = String>) -> Using {
     let _ = fs::create_dir_all(cache);
     let _door = door(cache);
-    let list = cache.join(format!("using-{}-{}.txt", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
-    let _ = fs::write(&list, [machine()].into_iter().chain(names).collect::<Vec<_>>().join("\n") + "\n");
-    let held = open(&list.with_extension("lock")).inspect(|f| drop(f.try_lock()));
+    let mut n = 0;
+    let (list, held) = loop {
+        let list = cache.join(format!("using-{who}-{n}.txt"));
+        match File::options().create_new(true).write(true).open(list.with_extension("lock")) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && n < 1000 => n += 1,
+            other => break (list, other.ok()),
+        }
+    };
+    if let Some(f) = &held {
+        let _ = f.try_lock();
+        let _ = fs::write(&list, [machine()].into_iter().chain(names).collect::<Vec<_>>().join("\n") + "\n");
+    }
     Using { list, held }
 }
 
 impl Drop for Using {
     fn drop(&mut self) {
-        drop(self.held.take());
+        let Some(own) = self.held.take() else { return };
+        drop(own);
         let _ = fs::remove_file(&self.list);
         let _ = fs::remove_file(self.list.with_extension("lock"));
     }
@@ -96,6 +125,11 @@ pub fn held(cache: &Path) -> Held {
         let Some((who, _)) = name.strip_prefix("using-").and_then(|n| n.strip_suffix(".lock")).and_then(|n| n.split_once('-')) else { continue };
         let list = lock.with_extension("txt");
         let text = fs::read_to_string(&list).ok().filter(|t| t.ends_with('\n'));
+        let fresh = || fs::metadata(&lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_none_or(|a| a < Duration::from_secs(60));
+        if text.is_none() && fresh() {
+            out.unsure = true;
+            continue;
+        }
         let near = text.as_ref().is_none_or(|t| t.lines().next() == Some(own.as_str()));
         let state = state(&lock, near);
         if let Mark::Gone = state {
@@ -131,7 +165,7 @@ mod tests {
         fs::write(&far, "").unwrap();
         fs::write(far.with_extension("txt"), "another machine\nfar.mp4\n").unwrap();
         assert!(held(&d).has("far.mp4"), "a lock on another machine is not seen here, so its mark counts");
-        fs::File::options().append(true).open(&far).unwrap().set_modified(std::time::SystemTime::now() - 2 * WEEK).unwrap();
+        fs::File::options().append(true).open(&far).unwrap().set_modified(SystemTime::now() - 2 * WEEK).unwrap();
         assert!(!held(&d).has("far.mp4") && !far.exists() && !far.with_extension("txt").exists());
         fs::create_dir(d.join("using-3-0.lock")).unwrap();
         assert!(held(&d).unsure);
@@ -142,6 +176,40 @@ mod tests {
         assert!(!held(&d).has("both.mp4"));
         let left: Vec<String> = fs::read_dir(&d).unwrap().flatten().map(|f| f.file_name().to_string_lossy().to_string()).collect();
         assert_eq!(left, ["using.lock"]);
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn two_renders_with_the_same_number_keep_a_mark_each() {
+        let d = std::env::temp_dir().join(format!("postyframes-using-same-{}", std::process::id()));
+        let first = named(&d, "7-1", ["first.mp4".to_string()]);
+        let second = named(&d, "7-1", ["second.mp4".to_string()]);
+        assert!(held(&d).has("first.mp4") && held(&d).has("second.mp4"));
+        drop(second);
+        assert!(held(&d).has("first.mp4") && !held(&d).has("second.mp4") && !held(&d).unsure);
+        drop(first);
+        assert!(!held(&d).has("first.mp4"));
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_door_that_stays_shut_stops_no_render_and_deletes_nothing() {
+        let d = std::env::temp_dir().join(format!("postyframes-using-door-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let old = d.join("0123456789abcdef.mp4");
+        fs::write(&old, "old").unwrap();
+        fs::File::options().append(true).open(&old).unwrap().set_modified(SystemTime::now() - Duration::from_secs(9000)).unwrap();
+        let tidy = || crate::render::tidy(&d, &HashSet::new(), 0, Duration::from_secs(600));
+        let shut = open(&d.join("using.lock")).unwrap();
+        shut.lock().unwrap();
+        let begun = Instant::now();
+        let mark = mark(&d, ["a.mp4".to_string()]);
+        tidy();
+        assert!(old.exists() && begun.elapsed() < Duration::from_secs(5) && held(&d).has("a.mp4"));
+        drop(shut);
+        tidy();
+        assert!(!old.exists());
+        drop(mark);
         fs::remove_dir_all(d).unwrap();
     }
 }
