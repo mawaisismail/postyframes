@@ -12749,7 +12749,7 @@ fn a_clip_that_stops_jumps_or_has_more_pictures_shows_the_right_ones() {
         ("src=\"fast.mp4\" speed=\"1 0.5s, 0.2 1s, 0.2 1.5s, 2 2s\"", &two[..], 120.0, 0.0, 0.0, 1e9),
     ] {
         write(attrs, "2.5s");
-        let want = |t: f64| ((skip + summed(points, (t - start).max(0.0)) % turn) * rate + 1e-4).floor() as usize;
+        let want = |t: f64| ((skip + (summed(points, (t - start).max(0.0)) + 1e-6) % turn) * rate + 1e-4).floor() as usize;
         for t in [2.4, 0.3, 1.7, 1.0, 0.8, 2.0, 1.3] {
             assert!(still(t).abs_diff(want(t)) <= usize::from(rate > 30.0), "{attrs} at {t} s shows {}, not {}", still(t), want(t));
         }
@@ -12810,12 +12810,19 @@ fn the_sound_and_the_words_of_a_clip_follow_its_speed() {
         let parts: Vec<f64> = part.chunks(960).map(loud).collect();
         assert!(parts.iter().all(|p| *p > loud(part) * 0.8), "holes at {t} s: {parts:?}");
     }
-    let captions = "src=\"beep.mov\" volume=\"1\" speed=\"1 0s, 3 1s\"></video><captions words=\"w.json\"></captions>";
-    film(captions);
+    let heard = run(&["hear", f.to_str().unwrap()]).1;
+    assert!(heard.contains("tone 44") && heard.contains("0.00-3.00"), "{heard}");
     let srt = d.join("o.srt");
-    let (code, text) = run(&["captions", f.to_str().unwrap(), "-o", srt.to_str().unwrap()]);
-    assert!(code == 0, "{text}");
-    let said = std::fs::read_to_string(&srt).unwrap();
-    assert!(said.contains("00:00:00,64") && said.contains("00:00:02,000"), "{said}");
+    for (word, from, speed, more, want) in [("one", 1.0, "1 0s, 3 1s", "", "00:00:00,641"), ("five", 5.0, "1 0s, 3 1s", "", "00:00:02,000"), ("two", 2.0, "2", "", "00:00:01,000"), ("six", 6.0, "1 0s, 3 1s", "skip=\"1s\" start=\"0.5s\"", "00:00:02,500")] {
+        std::fs::write(d.join("w.json"), format!("{{\"words\": [[\"{word}\", {from}, {}]], \"length\": 8}}", from + 0.3)).unwrap();
+        film(&format!("src=\"beep.mov\" volume=\"1\" speed=\"{speed}\" {more}></video><captions words=\"w.json\" {more}></captions>"));
+        let (code, text) = run(&["captions", f.to_str().unwrap(), "-o", srt.to_str().unwrap()]);
+        assert!(code == 0, "{text}");
+        let said = std::fs::read_to_string(&srt).unwrap();
+        assert!(said.contains(&format!("{want} -->")) && said.contains(word), "{word} at speed {speed}: {said}");
+    }
+    film("src=\"beep.mov\" volume=\"1\" skip=\"1s\" speed=\"1 0s, 3 1s\"></video><captions src=\"beep.mov\" words=\"w.json\"></captions>");
+    let text = run(&["check", f.to_str().unwrap()]).1;
+    assert!(text.contains("caption-speed") && text.contains("Write on <captions>: skip=\"1s\""), "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
