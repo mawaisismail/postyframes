@@ -12671,3 +12671,28 @@ fn vertical_align_raises_words_and_makes_the_line_as_tall_as_a_browser_does() {
     assert!(tiny.contains("the small \"fresh\"") && tiny.contains("Give these words at least") && !tiny.contains("<sup>"), "{tiny}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn one_thing_stays_sharp_while_another_blurs_in_the_same_frame() {
+    let d = temp("shutter");
+    let (f, o) = (d.join("f.html"), d.join("o.mp4"));
+    let soft = |film: &str, more: &[&str; 3], extra: &[&str]| -> Vec<usize> {
+        let boxes: String = more.iter().enumerate().map(|(k, m)| format!("<div class=\"b\" style=\"top: {}px\" {}</div>", 20 + 80 * k, if m.contains('>') { m.to_string() } else { format!("{m}>") })).collect();
+        std::fs::write(&f, format!("<film width=\"640\" height=\"260\" fps=\"30\" {film}><style>film {{ background: #000 }} scene {{ padding: 0px }} .b {{ position: absolute; left: 0px; width: 100px; height: 60px; background: #fff; animation: go 1s linear both }} .in {{ position: absolute; left: 30px; top: 0px; width: 40px; height: 60px; background: #000 }} @keyframes go {{ from {{ transform: translateX(0px) }} to {{ transform: translateX(600px) }} }}</style><scene duration=\"1s\">{boxes}</scene></film>")).unwrap();
+        let (code, text) = run(&[&["render", f.to_str().unwrap(), "-o", o.to_str().unwrap()], extra].concat());
+        assert!(code == 0, "{text}");
+        let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&o).args(["-vf", "select=eq(n\\,10),format=gray", "-frames:v", "1", "-f", "rawvideo", "-"]).output().unwrap().stdout;
+        assert_eq!(raw.len(), 640 * 260);
+        (0..3).map(|k| raw[(50 + 80 * k) * 640..][..640].iter().filter(|v| (40..216).contains(*v)).count()).collect()
+    };
+    let near = |got: &[usize], want: [usize; 3], say: &str| assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 5), "{say}: {got:?} grey pixels, not about {want:?}");
+    near(&soft("", &["", "shutter=\"0\"", "shutter=\"1\""], &[]), [10, 0, 34], "each its own");
+    near(&soft("shutter=\"0\"", &["", "shutter=\"0.5\"", ""], &[]), [0, 17, 0], "a sharp film");
+    near(&soft("shutter=\"1\"", &["", "shutter=\"0\"", ""], &["--no-blur"]), [0, 0, 0], "no blur at all");
+    let inner = |v: &str| format!("shutter=\"1\"><div class=\"in\" {v}></div>");
+    near(&soft("", &[&inner(""), &inner("shutter=\"0\""), ""], &[]), [68, 34, 10], "a sharp child of a blurred parent");
+    std::fs::write(&f, "<film width=\"640\" height=\"260\"><scene duration=\"1s\"><h1 shutter=\"2\">Hi</h1></scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code == 1 && text.contains("shutter=\"2\" is the share of a frame in which movement blurs, from 0 to 1"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
