@@ -9119,7 +9119,7 @@ fn the_sheet_after_a_render_is_large_enough_to_judge_and_small_enough_to_send() 
         let (f, o) = (d.join("f.html"), d.join("o.mp4"));
         std::fs::write(&f, format!("<film width=\"{w}\" height=\"{h}\" fps=\"10\"><style>film {{ background: #fff }}</style><scene duration=\"1.2s\"><h1>Hi</h1></scene></film>")).unwrap();
         let (code, text) = run(&["render", f.to_str().unwrap(), "-o", o.to_str().unwrap(), "--draft"]);
-        assert!(code == 0 && text.contains("The sheet shows 0.0 0.1 0.2 "), "{text}");
+        assert!(code == 0 && text.contains("The sheet shows 0.0 0.1 0.2 ") && text.contains(" --at 0.6 -o a.png"), "{text}");
         let (a, b) = image::open(d.join(".postyframes/o-sheet.png")).unwrap().to_rgb8().dimensions();
         assert!(a.max(b) <= 1568 && a * b <= 1568 * 750, "{w}x{h}: {a}x{b}");
         assert!([2u32, 3, 4, 6].iter().any(|c| (a - 8) % c == 0 && (a - 8) / c - 8 >= least), "{w}x{h}: {a}x{b}");
@@ -13445,7 +13445,7 @@ fn the_sheet_takes_in_the_click() {
     let (code, text) = run(&["render", f.to_str().unwrap(), "-o", out.to_str().unwrap()]);
     assert_eq!(code, 0, "{text}");
     let line = text.lines().find(|l| l.starts_with("The sheet shows")).unwrap();
-    assert!(line.contains(" 5.8 "), "{line}");
+    assert!(line.contains(" 5.8 ") && line.contains(" --at 6.0 -o a.png"), "{line}");
     std::fs::remove_dir_all(d).unwrap();
 }
 
