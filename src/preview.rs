@@ -33,7 +33,7 @@ struct Loaded {
 }
 
 fn load(s: &State) -> Arc<Loaded> {
-    let when = std::fs::metadata(&s.path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+    let when = std::fs::metadata(&s.path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH).max(crate::fonts::when());
     let mut seen = s.seen.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((t, l)) = seen.as_ref()
         && *t == when {

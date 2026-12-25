@@ -4323,12 +4323,9 @@ pub fn typefaces(dir: &Path) -> Result<FontContext, String> {
         if let Some(id) = cx.collection.family_id("JetBrains Mono") {
             cx.collection.set_generic_families(parley::fontique::GenericFamily::Monospace, std::iter::once(id));
         }
-        if let Some(d) = crate::fonts::kept() {
-            crate::fonts::join(&mut cx.collection, &d);
-        }
         std::sync::Mutex::new(cx)
     });
-    let mut cx = base.lock().map_err(|e| e.to_string())?.clone();
+    let mut cx = crate::fonts::with(base)?;
     let only = ONLY.with_borrow(|o| o.clone());
     let mut brought: Vec<(String, FamilyId)> = vec![];
     if let Ok(files) = std::fs::read_dir(dir.join("fonts")) {

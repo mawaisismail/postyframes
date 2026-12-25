@@ -1,6 +1,6 @@
 use crate::voice::{piece, store};
-use parley::fontique::{Collection, FallbackKey, FamilyId, Script};
-use std::{fs, path::Path};
+use parley::{FontContext, fontique::{Collection, FallbackKey, FamilyId, Script}};
+use std::{fs, path::Path, sync::Mutex, time::SystemTime};
 
 const FROM: &str = "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl";
 
@@ -39,7 +39,7 @@ fn list() -> String {
 pub fn fetch(wanted: &[String]) -> Result<String, String> {
     let names: Vec<String> = wanted.iter().flat_map(|w| w.split(',')).map(|w| w.trim().to_lowercase().replace('_', "-")).filter(|w| !w.is_empty()).collect();
     if names.is_empty() {
-        return Err(format!("fonts for which language? postyframes fetch fonts ja ko, or all. There is {}", list()));
+        return Err(format!("fonts for which language? `postyframes fetch fonts ja`, or all. There is {}", list()));
     }
     let mut all: Vec<&Font> = vec![];
     for n in &names {
@@ -65,7 +65,25 @@ pub fn fetch(wanted: &[String]) -> Result<String, String> {
     Ok(format!("{out}In {}, each with its licence (SIL Open Font License 1.1: free in any film). Films use them by themselves where this computer has no font for a language, and by name everywhere.", place.display()))
 }
 
-pub fn join(all: &mut Collection, from: &Path) {
+pub fn with(base: &Mutex<FontContext>) -> Result<FontContext, String> {
+    static JOINED: Mutex<Option<(Vec<&'static str>, FontContext)>> = Mutex::new(None);
+    let bare = || base.lock().map(|b| b.clone()).map_err(|e| e.to_string());
+    let Some(from) = kept() else { return bare() };
+    let here: Vec<&'static str> = FONTS.iter().filter(|f| from.join(format!("{}.ttf", f.file)).is_file()).map(|f| f.file).collect();
+    if here.is_empty() {
+        return bare();
+    }
+    let mut last = JOINED.lock().map_err(|e| e.to_string())?;
+    if let Some((_, cx)) = last.as_ref().filter(|l| l.0 == here) {
+        return Ok(cx.clone());
+    }
+    let mut cx = bare()?;
+    join(&mut cx.collection, &from);
+    *last = Some((here, cx.clone()));
+    Ok(cx)
+}
+
+fn join(all: &mut Collection, from: &Path) {
     let mut last: Vec<(&str, FamilyId)> = vec![];
     for f in &FONTS {
         let file = from.join(format!("{}.ttf", f.file));
@@ -95,7 +113,11 @@ fn after(all: &mut Collection, script: &str, lang: Option<&str>, id: FamilyId) {
     }
 }
 
-pub fn kept() -> Option<std::path::PathBuf> {
+pub fn when() -> SystemTime {
+    kept().and_then(|d| fs::metadata(d).ok()?.modified().ok()).unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
+fn kept() -> Option<std::path::PathBuf> {
     store().ok().map(|s| s.join("fonts")).filter(|d| fs::metadata(d).is_ok_and(|m| m.is_dir()))
 }
 

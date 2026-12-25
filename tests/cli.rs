@@ -326,7 +326,7 @@ fn an_agent_can_use_it_over_mcp() {
     let out = String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap();
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 38);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 39);
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("off-screen") && lines[2]["result"]["isError"] == false);
     assert!(lines[3]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR"));
     assert!(lines[4]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR") && lines[4]["result"]["content"][0]["text"].as_str().unwrap().contains("2 films"));
@@ -737,7 +737,11 @@ impl Drop for Page {
 
 impl Page {
     fn open(film: &std::path::Path) -> Page {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_postyframes")).arg("preview").arg(film).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        Page::open_with(film, &[])
+    }
+
+    fn open_with(film: &std::path::Path, env: &[(&str, &str)]) -> Page {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_postyframes")).arg("preview").arg(film).envs(env.iter().copied()).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let mut line = String::new();
         std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
         let port = line.split("127.0.0.1:").nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
@@ -5013,8 +5017,30 @@ fn a_fetched_font_is_used_by_the_next_render() {
     assert!(!new.is_empty() && two == new, "the font that came later is not in the second render");
     let (code, text) = at_home(&["fetch", "fonts", "fr"], &bare, None);
     assert!(code != 0 && text.contains("ja (Japanese"), "{text}");
+    let mut host = Host::start(env!("CARGO_BIN_EXE_postyframes"), &["mcp"], &d, &[("PF_STORE", bare.to_str().unwrap())]);
+    let told = host.call("fonts", serde_json::json!({"languages": ["fr"]})).to_string();
+    assert!(told.contains("ja (Japanese"), "{told}");
+    drop(host);
     let (code, text) = at_home(&["fetch", "fonts", "ko"], &bare, None);
     assert!(code != 0 && text.contains("the Korean font could not be fetched"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn an_open_preview_sees_a_font_that_is_fetched_later() {
+    let d = temp("previewfont");
+    let (f, kept) = (d.join("f.html"), d.join("store/fonts"));
+    std::fs::write(&f, r##"<film width="400" height="200" fps="10"><style>film { background: #fff; color: #000 }</style><scene duration="1s"><h1 style="font-family: Inter, 'Noto Sans Devanagari'; font-size: 50px">नमस्ते दुनिया</h1></scene></film>"##).unwrap();
+    let page = Page::open_with(&f, &[("PF_STORE", d.join("store").to_str().unwrap())]);
+    let before = page.json("/info");
+    let old = page.ask("GET", "/frame?t=0.5", &[], "").1;
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/films/fonts/NotoSansDevanagari.ttf"), kept.join("NotoSansDevanagari.ttf")).unwrap();
+    let after = page.json("/info");
+    assert!(before["version"] != after["version"] && !after.to_string().contains("U+0928"), "{before}\n{after}");
+    let (code, new) = page.ask("GET", "/frame?t=0.5", &[], "");
+    assert!(code == 200 && new != old, "the picture is still drawn without the font");
+    drop(page);
     let _ = std::fs::remove_dir_all(d);
 }
 
