@@ -1,0 +1,6 @@
+{
+  "darwin-arm64": { "archive": "macos-apple.tar.gz", "program": "postyframes", "os": "darwin", "cpu": "arm64", "name": "macOS on Apple chips" },
+  "darwin-x64": { "archive": "macos-intel.tar.gz", "program": "postyframes", "os": "darwin", "cpu": "x64", "name": "macOS on Intel" },
+  "linux-x64": { "archive": "linux-x64.tar.gz", "program": "postyframes", "os": "linux", "cpu": "x64", "libc": "glibc", "name": "Linux on x64 with glibc" },
+  "win32-x64": { "archive": "windows-x64.zip", "program": "postyframes.exe", "os": "win32", "cpu": "x64", "name": "Windows on x64" }
+}

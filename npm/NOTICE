@@ -1,0 +1,19 @@
+PostyFrames
+Licensed under the Apache License, Version 2.0. The full text is in LICENSE.
+https://github.com/xhusnain/postyframes
+
+The program contains these works of others. Their licence texts are in the
+folder "licenses" of the package that holds the program.
+
+Lucide icons, ISC and MIT: LICENSE-lucide.txt
+Bricolage Grotesque, SIL Open Font License 1.1: BricolageGrotesque-OFL.txt
+Instrument Serif, SIL Open Font License 1.1: InstrumentSerif-OFL.txt
+Inter, SIL Open Font License 1.1: Inter-OFL.txt
+JetBrains Mono, SIL Open Font License 1.1: JetBrainsMono-OFL.txt
+
+The program is built with Rust libraries. Their names, licences and texts, and
+where to get the source code of those under the Mozilla Public License 2.0, are
+in THIRD-PARTY.txt of the package that holds the program.
+
+The OpenH264 encoder of Cisco Systems, Inc. is not in these packages. The
+command "postyframes codec get" downloads it from Cisco to your machine.

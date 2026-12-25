@@ -1,0 +1,20 @@
+{
+  "name": "postyframes",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A video engine for AI agents: one HTML file becomes one video. Command line, MCP server and a render function.",
+  "keywords": ["video", "html-to-video", "mp4", "render", "animation", "mcp", "ai-agents"],
+  "homepage": "https://postyframes.inposty.com",
+  "bugs": "https://github.com/xhusnain/postyframes/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xhusnain/postyframes.git",
+    "directory": "npm/postyframes"
+  },
+  "license": "Apache-2.0",
+  "bin": { "postyframes": "bin/postyframes.js" },
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": ["bin", "index.js", "index.d.ts", "program.js", "NOTICE"],
+  "engines": { "node": ">=18" }
+}
