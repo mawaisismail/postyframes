@@ -1,0 +1,33 @@
+name: strip-try
+on:
+  push:
+    branches: ["try/strip"]
+permissions:
+  contents: read
+jobs:
+  proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        include:
+          - { os: ubuntu-24.04, targets: x86_64-unknown-linux-gnu }
+          - { os: macos-latest, targets: aarch64-apple-darwin x86_64-apple-darwin }
+          - { os: windows-latest, targets: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -q && sudo apt-get install -yq ffmpeg libfontconfig1 ;;
+            macOS) command -v ffmpeg || brew install -q ffmpeg ;;
+            Windows) command -v ffmpeg || choco install -y --no-progress ffmpeg ;;
+          esac
+      - run: bash .github/strip-proof.sh ${{ matrix.side }} ${{ matrix.targets }}
