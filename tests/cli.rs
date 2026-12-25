@@ -8559,6 +8559,23 @@ fn a_glass_block_is_read_by_its_edges_and_shines_alike_over_a_floor_and_over_not
 }
 
 #[test]
+fn why_finds_a_larger_size_for_words_that_a_camera_brings_near() {
+    let d = temp("small-near");
+    let f = d.join("f.html");
+    let film = r##"<film width="1920" height="1080" fps="10"><style>.note { position: absolute; left: 100px; top: 800px; font-size: 4fu; margin: 0px }</style><scene id="s" duration="6s"><h1 style="position: absolute; left: 100px; top: 100px; font-size: 200px; margin: 0px">Title</h1><p class="note">Invented numbers, for illustration</p>MORE<camera to="9% 70%" at="2s" time="1s" zoom="2.4"/><camera to="all" at="4s" time="1s"/></scene></film>"##;
+    std::fs::write(&f, film.replace("MORE", "")).unwrap();
+    let (_, text) = run(&["why", f.to_str().unwrap(), "too-small"]);
+    assert!(text.contains("it goes, nothing new") && !text.contains("no room to grow"), "{text}");
+    std::fs::write(&f, r##"<film width="1920" height="1080" fps="10"><style>.note { position: absolute; left: 100px; top: 100px; font-size: 4fu; margin: 0px } div { position: absolute; left: 0px; top: 300px; width: 1920px; height: 780px; background: #d9542b }</style><scene id="s" duration="3s"><div></div><p class="note">Invented numbers, for illustration</p></scene><scene id="e" duration="2s" enter="wipe 0.6s" style="background: #1f4a46; color: #ffffff"><div></div><p class="note">Invented numbers, for illustration</p></scene></film>"##).unwrap();
+    let (_, text) = run(&["why", f.to_str().unwrap(), "too-small"]);
+    assert!(text.contains("it goes, nothing new") && !text.contains("too close to"), "{text}");
+    std::fs::write(&f, film.replace("MORE", r##"<script>emit(`<svg viewBox="0 0 1920 1080" style="position: absolute; inset: 0px"><text x="900" y="600" font-size="30">Jan</text></svg>`)</script>"##)).unwrap();
+    let (_, text) = run(&["why", f.to_str().unwrap(), "too-small"]);
+    assert!(text.contains("\"Jan\"") && text.contains("nothing that was tried reached it") && !text.contains("no room to grow"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn glass_on_glass_shows_no_specks() {
     let d = temp("onglass");
     let f = d.join("a.html");
