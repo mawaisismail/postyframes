@@ -4262,6 +4262,26 @@ fn facts_says_how_much_it_looked_at() {
 }
 
 #[test]
+fn check_names_a_single_movement_of_the_brief_that_was_not_found() {
+    let d = temp("brief-one-miss");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="600" height="600"><style>film { background: #fff } @keyframes up { from { transform: translateY(0px) } to { transform: translateY(-120px) } } @keyframes tip { from { transform: rotate(0deg) } to { transform: rotate(-40deg) } } div { position: absolute; width: 90px; height: 90px; background: #333 }</style><scene duration="4s" style="padding: 0px"><h1 style="position: absolute; left: 40px; top: 10px; font-size: 60px">Tea</h1><div id="teapot" motion="fall" style="left: 40px; top: 400px"></div><div id="steam" style="left: 200px; top: 400px; animation: up 1s 2s both"></div><div id="kettle" style="left: 350px; top: 400px; animation: tip 1s 1s both"></div><div id="cup" style="left: 480px; top: 400px"></div></scene></film>"##).unwrap();
+    let said = |moves: &str| {
+        std::fs::write(d.join("brief.md"), format!("# Film 1: Tea\nSquare, 4 seconds.\nWords in order: \"Tea\"\nMovement: {moves}\n")).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    for fine in ["The teapot drops onto the table. When it lands, steam rises.", "The kettle pours."] {
+        let text = said(fine);
+        assert!(!text.contains("not found in the film"), "{fine}: {text}");
+    }
+    let text = said("The teapot drops. The cup slides away.");
+    assert!(text.contains("1 movement of the brief was not found in the film: moves sideways."), "{text}");
+    let text = said("The cup rises. The cup pours.");
+    assert!(text.contains("2 movements of the brief were not found in the film: rises; pours."), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn the_guide_comes_in_chapters_and_loses_nothing() {
     let whole = |name: &str| {
         let (mut text, mut next) = (String::new(), name.to_string());

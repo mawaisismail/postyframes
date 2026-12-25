@@ -1,8 +1,9 @@
 use crate::{draw, film::{Film, Kind}};
 use vello_cpu::kurbo::Rect;
 
-const MOVES: [(&str, &[&str], &[&str]); 12] = [
-    ("falls or drops", &["fall", "drop", "rains", "raining", "crumbl", "pour", "tumbl", "sinks", "sinking", "lowers", "lowered"], &["px down", "move down"]),
+const MOVES: [(&str, &[&str], &[&str]); 13] = [
+    ("falls or drops", &["fall", "drop", "rains", "raining", "crumbl", "tumbl", "sinks", "sinking", "lowers", "lowered"], &["px down", "move down"]),
+    ("pours", &["pour"], &["turns", "swings", "turning", "px down", "move down"]),
     ("rises", &["rise", "rising", "float", "lift", "climb", "slides up", "slide up", "drift upward", "grows up"], &["px up", "move up"]),
     ("moves sideways", &["slide", "skid", "sweep", "flies across", "fly across", "glide", "swipe", "to the side", "from the left", "from the right", "races", "racing"], &["px left", "px right", "move left", "move right"]),
     ("rolls", &["roll"], &["turns", "turning"]),
@@ -199,8 +200,9 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         let starts = |v: &str| crate::named::verb_at(&s, v);
         let verb = |w: &str| MOVES.iter().any(|m| m.1.iter().any(|v| w.starts_with(v.trim())));
         let mut read = vec![];
-        for (name, verbs, marks) in MOVES.iter() {
-            let Some(at) = verbs.iter().filter_map(|v| starts(v)).min() else { continue };
+        let mut order: Vec<_> = MOVES.iter().filter_map(|m| m.1.iter().filter_map(|v| starts(v)).min().map(|at| (at, m))).collect();
+        order.sort_by_key(|o| o.0);
+        for (at, (name, _, marks)) in order {
             if at == 0 && s.starts_with("drops ") && MOVES.iter().flat_map(|m| m.1.iter()).filter_map(|v| starts(v)).any(|i| i > 0) {
                 continue;
             }
@@ -255,7 +257,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                         let row = src.find(&mine[0].open).map_or(String::new(), |i| format!(" (line {})", src[..i].matches('\n').count() + 1));
                         seen.get_or_insert((format!("{}{row}", crate::tree::short(&mine[0].open, 90)), word.clone()));
                         called = if mine[0].label.starts_with(['#', '.']) { mine[0].label.clone() } else { format!("<{}>", mine[0].label) };
-                        let code = marks.iter().any(|m| mine.iter().any(|t| t.own.contains(m))) && ["draws itself", "becomes another shape", "counts"].contains(name) || *name == "builds from pieces" && mine.iter().any(|t| t.own.contains("gather") || t.own.contains("scatter"));
+                        let code = marks.iter().any(|m| mine.iter().any(|t| t.own.contains(m))) && ["draws itself", "becomes another shape", "counts"].contains(name) || *name == "pours" && mine.iter().any(|t| ["pour=\"{", "tilt=\"{", "flow=\"{", "draw=", "animation: draw"].iter().any(|m| t.own.contains(m))) || *name == "builds from pieces" && mine.iter().any(|t| t.own.contains("gather") || t.own.contains("scatter"));
                         if code || mine.iter().any(|t| t.part) {
                             (done, near) = (true, format!("{called} is made to do it"));
                             continue;
@@ -264,6 +266,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                             let wanted: &[&str] = match *name {
                                 "falls or drops" | "rises" | "moves sideways" | "bounces or shakes" => &["pos"],
                                 "rolls" | "spins" | "swings, hinges or flips" => &["turn"],
+                                "pours" => &["pos", "turn"],
                                 "grows, shrinks or pops" => &["scale", "size"],
                                 _ => &[],
                             };
@@ -373,10 +376,10 @@ pub fn problems(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Vec<
         out.push(crate::film::Problem { error: false, code: "brief", text: format!("not checked, because this program does not understand the words, so look yourself: {}", unread.join("; ")), place: place.clone(), time: None });
     }
     let lost: Vec<&str> = said.lines().skip_while(|l| !l.starts_with("Movements")).filter_map(|l| l.strip_prefix("warning  ")).filter_map(|l| l.split(':').next()).collect();
-    if lost.len() >= 2 {
+    if !lost.is_empty() {
         let mut names: Vec<&str> = vec![];
         lost.iter().for_each(|n| if !names.contains(n) { names.push(n) });
-        out.push(crate::film::Problem { error: false, code: "brief", text: format!("the brief names {} movements that nothing in the film does: {}. Films that leave out what the brief describes are rated lower on it. `postyframes brief` shows each with its sentence", lost.len(), names.join("; ")), place, time: None });
+        out.push(crate::film::Problem { error: false, code: "brief", text: format!("{} of the brief {} not found in the film: {}. Films that leave out what the brief describes are rated lower on it. `postyframes brief` shows each with its sentence and what the thing does instead", if lost.len() == 1 { "1 movement".to_string() } else { format!("{} movements", lost.len()) }, if lost.len() == 1 { "was" } else { "were" }, names.join("; ")), place, time: None });
     }
     out
 }
