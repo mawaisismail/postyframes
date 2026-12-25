@@ -114,6 +114,7 @@ mod pulse;
 mod ramp;
 mod travel;
 mod watch;
+mod watching;
 mod trim;
 mod zones;
 mod tree;
@@ -226,7 +227,8 @@ See
   doubts  film.html -o doubts.png   the places in this film that numbers do not answer, each with its question, in one picture
   retell  film.html                 pictures of the large drawn things without names or words, and the question for a fresh copy of you
                                     that knows nothing. --answers a.json: what each is meant as, and what it was seen as. A hint
-  preview film.html                 watch it in the browser while you edit. Stop, click a thing, type what should change
+  preview film.html                 watch it in the browser while you edit. Stop, click a thing, type what should change.
+                                    --state: the second and the chosen thing of the open page
   review film.html                  what the person who watched wants changed. --done 3 --reason 'now 72 px' answers note 3,
                                     --not-done 3 --reason '...' too. --all shows the closed ones
 
@@ -332,10 +334,11 @@ struct Args {
     all: bool,
     keep: Option<String>,
     back: bool,
+    state: bool,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, captions: None, close: None, reason: None, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false };
+    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, captions: None, close: None, reason: None, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false, state: false };
     let mut it: std::collections::VecDeque<String> = std::env::args().skip(2).collect();
     while let Some(raw) = it.pop_front() {
         let x = if raw.starts_with("--") {
@@ -369,6 +372,7 @@ fn args() -> Result<Args, String> {
             "--language" => a.language = Some(it.pop_front().ok_or("--language needs one language of the words file, like --languages words.csv --language de")?),
             "--keep" => a.keep = Some(it.pop_front().ok_or("--keep needs what must stay as it is, like --keep '#jar, scene proof'")?),
             "--back" => a.back = true,
+            "--state" => a.state = true,
             "--draft" => a.draft = true,
             "--small" => a.small = true,
             "--captions" => a.captions = Some(it.pop_front().filter(|v| v == "srt" || v == "vtt").ok_or("--captions needs the kind of subtitle file: render film.html -o film.mp4 --captions srt, or vtt")?),
@@ -1497,6 +1501,12 @@ fn run() -> Result<bool, String> {
     }
     if command == "mcp" {
         return mcp::serve();
+    }
+    if a.state && command != "preview" {
+        return Err("--state goes with preview: postyframes preview film.html --state tells where the person's preview stands".into());
+    }
+    if a.state {
+        return watching::run(a.files.first().ok_or("which film? Give the .html file")?, a.json);
     }
     if command == "preview" {
         return preview::serve(a.files.first().ok_or("which film? Give the .html file")?, a.size);

@@ -764,7 +764,11 @@ impl Page {
     }
 
     fn note(&self, body: serde_json::Value) -> (u16, serde_json::Value) {
-        let (code, text) = self.ask("POST", "/note", &[("Origin", &format!("http://127.0.0.1:{}", self.port)), ("X-PostyFrames-Token", &self.token), ("Content-Type", "application/json")], &body.to_string());
+        self.post("/note", body)
+    }
+
+    fn post(&self, path: &str, body: serde_json::Value) -> (u16, serde_json::Value) {
+        let (code, text) = self.ask("POST", path, &[("Origin", &format!("http://127.0.0.1:{}", self.port)), ("X-PostyFrames-Token", &self.token), ("Content-Type", "application/json")], &body.to_string());
         (code, serde_json::from_str(text.split_once("\r\n\r\n").unwrap().1).unwrap())
     }
 
@@ -845,6 +849,122 @@ fn only_the_preview_page_itself_can_write_a_note() {
     let other = Page::open(&f);
     assert_ne!(other.token, token);
     drop((p, other));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_agent_reads_where_the_person_stands_in_the_preview() {
+    use serde_json::json;
+    let d = temp("preview-here");
+    let f = d.join("f.html");
+    let file = f.to_str().unwrap();
+    std::fs::write(&f, REVIEWED).unwrap();
+    std::fs::write(d.join("other.html"), REVIEWED).unwrap();
+    let state = |file: &str| {
+        let (code, text) = run(&["preview", file, "--state", "--json"]);
+        assert_eq!(code, 0, "{text}");
+        serde_json::from_str::<serde_json::Value>(text.trim()).unwrap()
+    };
+    assert_eq!(state(file), json!({"open": false}));
+    let (code, text) = run(&["preview", file, "--state"]);
+    assert!(code == 0 && text.contains(&format!("No preview of {file} is open. A person opens it with: postyframes preview {file}")), "{text}");
+    let (code, text) = run(&["check", file, "--state"]);
+    assert!(code == 2 && text.contains("--state goes with preview"), "{text}");
+    let (code, text) = run(&["preview", d.join("none.html").to_str().unwrap(), "--state"]);
+    assert!(code == 2 && text.contains("can't read"), "{text}");
+
+    let p = Page::open(&f);
+    let before: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(state(file), json!({"open": true, "pages": []}));
+    assert!(run(&["preview", file, "--state"]).1.contains("no page shows it"));
+    let (one, two) = ("1".repeat(32), "2".repeat(32));
+    let key = p.json("/at?t=1.5&x=90&y=175")[0]["key"].clone();
+    let line = |text: &str| REVIEWED[..REVIEWED.find(text).unwrap()].matches('\n').count() + 1;
+    let place = format!("line {}", line("<p id=\"price\""));
+    assert_eq!(p.post("/here", json!({"page": one, "t": 1.5, "plays": false, "key": key, "name": "forged", "text": "forged"})), (200, json!({})));
+    let v = state(file);
+    let first = &v["pages"][0];
+    assert!(first["at"] == 1.5 && first["scene"] == "offer" && first["plays"] == false && first["now"] == true, "{v}");
+    assert!(first["chosen"]["thing"]["who"] == "#price" && first["chosen"]["thing"]["shows"] == "Rs 450" && first["chosen"]["place"] == place, "{v}");
+    assert!(!v.to_string().contains("forged"), "{v}");
+    let text = run(&["preview", file, "--state"]).1;
+    assert!(text.contains("stands at 1.50 s, scene offer, paused, last touched ") && text.contains("Chosen: #price \"Rs 450\" in #card, 24 px, #ffffff, ") && text.contains(&place) && !text.contains("OLD"), "{text}");
+    assert_eq!(state(d.join("other.html").to_str().unwrap()), json!({"open": false}), "the preview of one film never answers for another");
+
+    assert_eq!(p.post("/here", json!({"page": two, "t": 0.5, "plays": true, "key": null})).0, 200);
+    let v = state(file);
+    assert!(v["pages"].as_array().unwrap().len() == 2 && v["pages"][0]["plays"] == true && v["pages"][0]["chosen"].is_null() && v["pages"][1]["at"] == 1.5, "{v}");
+    let text = run(&["preview", file, "--state"]).1;
+    assert!(text.contains("plays, at 0.50 s, scene open") && text.contains("2 pages are open, this is the one touched last. The others:\n  stands at 1.50 s"), "{text}");
+    let seen = said(&mcp(&d, &[json!({"name": "review", "arguments": {"film": "f.html"}})])[0]);
+    assert!(seen.contains("No note is open") && seen.contains("plays, at 0.50 s"), "{seen}");
+    let v: serde_json::Value = serde_json::from_str(run(&["review", file, "--json"]).1.trim()).unwrap();
+    assert_eq!(v["watching"]["pages"][1]["chosen"]["thing"]["who"], "#price", "{v}");
+    assert_eq!(p.post("/here", json!({"page": two, "gone": true})).0, 200);
+    assert_eq!(state(file)["pages"].as_array().unwrap().len(), 1);
+
+    std::fs::write(&f, REVIEWED.replace("<p id=\"price\">Rs 450</p>", "")).unwrap();
+    assert!(run(&["preview", file, "--state"]).1.contains("not in the film at this second any more"));
+    std::fs::write(&f, "<film><scene><nonsense/></scene></film>").unwrap();
+    let text = run(&["preview", file, "--state"]).1;
+    assert!(text.contains("stands at 1.50 s, paused") && text.contains("can't be read now"), "{text}");
+    let after: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).filter(|n| !before.contains(n) && n != ".postyframes").collect();
+    assert!(after.is_empty(), "nothing of this is written down: {after:?}");
+    drop(p);
+    assert_eq!(state(file), json!({"open": false}));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn no_other_web_page_reads_or_writes_where_the_person_stands() {
+    use serde_json::json;
+    let d = temp("preview-here-safe");
+    let f = d.join("f.html");
+    std::fs::write(&f, REVIEWED).unwrap();
+    let p = Page::open(&f);
+    let (home, token, id) = (format!("http://127.0.0.1:{}", p.port), p.token.clone(), "a".repeat(32));
+    let body = json!({"page": id, "t": 1.5, "plays": false, "key": null}).to_string();
+    let long = json!({"page": id, "t": 1.5, "plays": false, "key": "x".repeat(5000)}).to_string();
+    let (o, k, j) = (("Origin", home.as_str()), ("X-PostyFrames-Token", token.as_str()), ("Content-Type", "application/json"));
+    let wrong = "0".repeat(64);
+    let tries: Vec<(&str, u16, &str, Vec<(&str, &str)>, &str)> = vec![
+        ("no token", 403, "POST", vec![o, j], &body),
+        ("a wrong token", 403, "POST", vec![o, ("X-PostyFrames-Token", &wrong), j], &body),
+        ("no origin", 403, "POST", vec![k, j], &body),
+        ("a foreign origin", 403, "POST", vec![("Origin", "https://evil.example"), k, j], &body),
+        ("a null origin", 403, "POST", vec![("Origin", "null"), k, j], &body),
+        ("a foreign host", 403, "POST", vec![("Host", "evil.example"), o, k, j], &body),
+        ("a page from elsewhere", 403, "POST", vec![o, k, j, ("Sec-Fetch-Site", "cross-site")], &body),
+        ("plain text", 415, "POST", vec![o, k, ("Content-Type", "text/plain")], &body),
+        ("a question before", 405, "OPTIONS", vec![("Origin", "https://evil.example"), ("Access-Control-Request-Method", "POST"), ("Access-Control-Request-Headers", "x-postyframes-ask")], ""),
+        ("too long a body", 413, "POST", vec![o, k, j], &long),
+        ("not JSON", 400, "POST", vec![o, k, j], "here"),
+        ("no page", 400, "POST", vec![o, k, j], "{\"t\": 1, \"plays\": false}"),
+    ];
+    let ask = ("X-PostyFrames-Ask", "1");
+    for (what, code, method, heads, body) in &tries {
+        let (got, text) = p.ask(method, "/here", heads, body);
+        assert_eq!(got, *code, "{what}: {text}");
+        assert!(!text.to_lowercase().contains("access-control") && !text.contains(&token), "{what}: {text}");
+    }
+    let empty = run(&["preview", f.to_str().unwrap(), "--state", "--json"]).1;
+    assert_eq!(empty.trim(), "{\"open\":true,\"pages\":[]}", "a refused message is not kept");
+    for (what, code, heads) in [
+        ("without the header", 403, vec![]),
+        ("two headers", 403, vec![ask, ask]),
+        ("a foreign host", 403, vec![ask, ("Host", "evil.example")]),
+        ("a foreign origin", 403, vec![ask, ("Origin", "https://evil.example")]),
+        ("a null origin", 403, vec![ask, ("Origin", "null")]),
+        ("a page from elsewhere", 403, vec![ask, ("Sec-Fetch-Site", "cross-site")]),
+        ("another film", 404, vec![ask]),
+    ] {
+        let (got, text) = p.ask("GET", "/here?film=0000000000000000", &heads, "");
+        assert_eq!(got, code, "{what}: {text}");
+        assert!(!text.to_lowercase().contains("access-control") && !text.contains("pages"), "{what}: {text}");
+    }
+    let page = p.ask("GET", "/", &[], "").1;
+    assert!(page.contains("'/here'") && page.contains("pagehide"), "the page tells where the person stands");
+    drop(p);
     let _ = std::fs::remove_dir_all(d);
 }
 
