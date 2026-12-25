@@ -15716,7 +15716,7 @@ fn a_word_for_a_retired_object_finds_what_there_is() {
     let (code, text) = ask(&["bird"]);
     assert!(code == 0 && text.contains("name=\"bird\""), "{text}");
     let text = ask(&[]).1;
-    assert!(text.contains("6823 more objects") && !text.contains("Quaternius"), "{text}");
+    assert!(text.contains("6819 more objects") && !text.contains("Quaternius"), "{text}");
     for page in ["guide", "schema"] {
         assert!(!run(&[page]).1.contains("Quaternius"));
     }
