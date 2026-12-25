@@ -4323,6 +4323,9 @@ pub fn typefaces(dir: &Path) -> Result<FontContext, String> {
         if let Some(id) = cx.collection.family_id("JetBrains Mono") {
             cx.collection.set_generic_families(parley::fontique::GenericFamily::Monospace, std::iter::once(id));
         }
+        if let Some(d) = crate::fonts::kept() {
+            crate::fonts::join(&mut cx.collection, &d);
+        }
         std::sync::Mutex::new(cx)
     });
     let mut cx = base.lock().map_err(|e| e.to_string())?.clone();
@@ -4375,7 +4378,8 @@ fn boxed(all: Vec<(char, String, String, String)>) -> Vec<Problem> {
         .map(|(who, place, signs)| {
             let more = if signs.len() > 6 { format!(" and {} more", signs.len() - 6) } else { String::new() };
             let named = signs.iter().take(6).map(|c| format!("{c} (U+{:04X})", *c as u32)).collect::<Vec<_>>().join(", ");
-            let cure = if signs.iter().any(|c| c.is_alphabetic()) { "Put a font that has them in fonts/ beside the film and name it in font-family" } else { "Leave it out, draw it with <icon name=\"star\"/> (`postyframes icons star check arrow` finds names), or put a font that has it in fonts/ beside the film and name it in font-family" };
+            let fetched = crate::fonts::cure(&signs);
+            let cure = if let Some(c) = &fetched { c.as_str() } else if signs.iter().any(|c| c.is_alphabetic()) { "Put a font that has them in fonts/ beside the film and name it in font-family" } else { "Leave it out, draw it with <icon name=\"star\"/> (`postyframes icons star check arrow` finds names), or put a font that has it in fonts/ beside the film and name it in font-family" };
             Problem { error: true, code: "no-sign", text: format!("no font on this computer has {named}{more} in {who}: an empty box is drawn. {cure}"), place, time: None }
         })
         .collect()
