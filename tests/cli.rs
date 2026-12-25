@@ -12194,6 +12194,27 @@ fn a_brief_that_names_an_app_gives_a_draft_with_its_words_in_the_free_box() {
 }
 
 #[test]
+fn a_wrong_formula_in_a_repeat_is_shown_with_its_element() {
+    let d = temp("repeat-formula");
+    let f = d.join("f.html");
+    let check = |inside: &str| {
+        std::fs::write(&f, format!("<film width=\"640\" height=\"360\" fps=\"10\"><scene id=\"s\" duration=\"1s\"><svg viewBox=\"0 0 640 360\"><repeat n=\"3\" as=\"i\">{inside}</repeat></svg></scene></film>")).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    for (inside, said) in [
+        ("<rect x=\"{100 + i*}\" y=\"30\" width=\"50\" height=\"40\"/>", "<repeat>: a number or a name is missing in a formula, in <rect> x: {100 + i*}"),
+        ("<g transform=\"translate({i*40} {foo(i)})\"><rect width=\"9\" height=\"9\"/></g>", "in <g> transform: {foo(i)}"),
+        ("<repeat n=\"2\" as=\"k\"><circle cx=\"{i*50}\" cy=\"{k*}\" r=\"9\"/></repeat>", "in <circle> cy: {k*}"),
+        ("<text x=\"9\" y=\"{40 + 50*i}\">No {i +}</text>", "missing in a formula, in {i +}"),
+    ] {
+        let text = check(inside);
+        assert!(text.contains(said), "{said}: {text}");
+    }
+    assert!(!check("<rect x=\"{100 + i*60}\" y=\"30\" width=\"50\" height=\"40\"/>").contains("<repeat>:"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_tone_between_two_colours_works_for_every_copy_in_a_repeat() {
     let d = temp("tones");
     let f = d.join("f.html");
