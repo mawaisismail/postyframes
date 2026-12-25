@@ -2,21 +2,23 @@
 
 For [issue 160](https://github.com/xhusnain/postyframes/issues/160). State: 26 December 2026, PostyFrames 0.9.34.
 
-**Done:** part 1, three films made and logged. Part 2, what studies and practitioners say, each source opened.
-**Next:** part 4, at most three proposals with a test that can kill them.
-**Open questions:** no person has watched these films. Part 3 (ten real people) is not done; how to run it will be written here.
+**Done:** part 1, three films made and logged. Part 2, what studies and practitioners say, each source opened. Part 4, two proposals, each with a test that can kill it, and one idea that failed.
+**Next:** part 3 with ten real people, by somebody who can ask them. The plan is at the end. Then keep or drop proposal 1.
+**Open questions:** no person has watched these films. Does it help when written words and picture match, as it does for spoken words? Is a line without any change in the picture a fault for a viewer, or only for me?
 
 ## Part 1: three films, one maker
 
 One agent (Claude Opus 5.6) made three films from [three briefs](what-people-notice/brief.md) with the program's own help: [a product](what-people-notice/product.html), [a story](what-people-notice/story.html), [a launch](what-people-notice/launch.html). The brands are invented. These are **notes from work, not a measurement**: one maker, three films, no viewer. The maker knew issues 146 to 149 beforehand and had read `docs/knowledge`, so this is not a test of a newcomer.
 
-The story film uses a free piece of music that is not in this folder: `postyframes music get pond` beside the film.
+The story film uses a free piece of music that is not in this folder: `postyframes music get pond` beside the film. Credit: "Pond" by Rafael Krux.
+
+The films here are the second versions. The first versions are not kept, so the faults below can only be read, not run again.
 
 ### Step by step
 
 | Step | Learned | Guessed, or wrong |
 |---|---|---|
-| `guide`, parts 1 to 3, `sound`, `causes`, `work` | How to write each film | About 58,000 characters read before the first line |
+| `guide`, parts 1 to 3, `sound`, `causes`, `work` | How to write each film | About 50,000 characters read before the first line |
 | `start brief.md` | Size, words, times and colours in half a second. It says itself that a boat and a bus are missing | Which picture carries which line: mine to decide |
 | First version, `look` on all three | Nothing: it stopped with `a number or a name is missing in a formula` | No file, no line. Found by checking the films one by one |
 | `look` on each film | One warning for the product, one for the story, three for the launch, no errors | See the next table |
@@ -82,7 +84,7 @@ Every source below was opened on 26 December 2026. "Read" says how much: **text*
 | When pictures showed what the voice said, people remembered more of the words and understood the story better. **They remembered less of the pictures.** [Drew and Grimes 1987](https://doi.org/10.1177/009365087014004005) | Measured | College students, television news with a speaker | Abstract; it gives no numbers |
 | Matching sound and picture helps memory for what is heard more than for what is seen. Memory for pictures depends more on how much there is to take in. Over 75% of earlier results went the way this theory says. [Lang 1995](https://doi.org/10.1177/009365095022001004) | Review and theory | Television messages | Abstract |
 | Words and the matching picture at the same time beat one after the other: 8 of 8 tests, median effect 1.31. Words beside their part of the picture: 9 of 9, 0.82. Leaving out what does not belong and pointing to what matters helped too. [Mayer, chapter](https://www.unh.edu/teaching-learning-resource-hub/sites/default/files/media/2023-06/itow-research-based-principles-for-designing-multimedia-instruction-mayer.pdf) | Measured, summed up by the author of most of the tests | Lessons, not advertising. "At the same time" is about **spoken** words. He says it holds more for long lessons than for short ones | Text |
-| Moving charts led to smaller errors than charts that jump. Breaking a change into steps was mostly liked better, and helped only in some cases. [Heer and Robertson 2007](http://vis.berkeley.edu/papers/animated_transitions/2007-AnimatedTransitions-InfoVis.pdf) | Measured | 24 people used to charts, changes of 1.25 s | Text |
+| Charts that move into the next one mostly led to smaller errors than charts that jump. Breaking a change into steps was mostly liked better, and helped only in some cases. [Heer and Robertson 2007](http://vis.berkeley.edu/papers/animated_transitions/2007-AnimatedTransitions-InfoVis.pdf) | Measured | 24 people used to charts, changes of 1.25 s | Text |
 | Most people followed subtitles of 20 characters a second and still saw the picture. Slow ones made them read twice. [Szarkowska and Gerber-Morón 2018](https://doi.org/10.1371/journal.pone.0199331) | Measured | 74 speakers of English, Polish and Spanish; dialogue in films, at a desk | Text |
 
 ### What stays, and the name
@@ -108,3 +110,86 @@ Every source below was opened on 26 December 2026. "Read" says how much: **text*
 - Grimes 1990 and Schroeder and Cenkci 2018, both on words matching pictures: the publisher's pages did not open and no free abstract was found.
 - Figures such as "75% of people watch without sound": found only on pages that sell captions.
 - No study was found on short drawn films or on films made by agents.
+
+## Part 4: two proposals
+
+Three were allowed. I found two I would defend, and one that failed when I tried it.
+
+### 1. "What does the picture do while this line is on?"
+
+**The agent asks** for each line of words: does anything besides the words change when it comes, or while it stands?
+
+**The answer**, in words and numbers, for the first launch film. The numbers are measured from the rendered film, the wording is a proposal:
+
+```
+0.0 s  "Last bus: 00:12."   9.5% of the picture changes. #bus leaves, 1.1 to 2.3 s
+2.6 s  "It's 00:13."        0.0%. Nothing but the words changes in 2.2 s
+```
+
+The brief had asked for a clock there. The other lines I looked at:
+
+| Film | Line | First version | Second version |
+|---|---|---|---|
+| Story | "So the village lit theirs." | 5.3% | 39.9% |
+| Story | "And the boat came home." | 1.8% | not comparable, the next scene had begun inside the window |
+| Product | "Thirsty? It glows." | 1.3% | 1.8% |
+
+The last one is a weak place that I had not seen. The main promise of the product is a small lamp. It is still in the film.
+
+**How it was measured:** a script outside the program. Frames at 10 a second, 96 px on the short side, all places where words ever stand left out. A pixel counts as changed when a colour differs by more than 24 of 255. The larger of two numbers counts: the change in the 0.6 s around the arrival, and the change while the line stands. Under 2% is "quiet"; I chose that limit before I ran it on other films.
+
+**Tried on 22 films of this project that I did not make** (templates, styles, examples; three more gave no lines, two were not rendered): 7 of 161 lines were quiet, and **none of the seven looked like a fault from its text**: three were lines on closing cards, one a source line, three were part names in a 3D drawing. I did not open those films for this. In my own six versions 6 of 38 lines were quiet.
+
+**What is weak:**
+- It missed the village: 5.3% is over the limit, and the scene still did not work for me.
+- It is wrong when the event is itself made of words. In the second launch film the clock turns to 00:13, and the script says 0.3%, because places with words are left out.
+- It counts change, not meaning. A cloud passing behind "It's 00:13." would have hidden the missing clock.
+- An older check of ours, "other things move while a line is read", [came out the wrong way](tried-and-dropped.md) on 110 films. This asks the opposite question, but it warns us not to expect much.
+
+So it should be **an answer when asked, for example a column in `motion`, and never a warning**.
+
+**A test that could prove it useless:**
+1. Films by at least five makers who do not know of this question, 60 lines or more, closing cards and labels left out.
+2. At least ten people see each film once with sound, then each line again, and answer: "Did the picture show what the words said?" yes or no.
+3. Drop it if the share of "no" for quiet lines is not at least 30 points above the share for the other lines. Drop it too if fewer than ten lines are quiet, because then it seldom has anything to say.
+4. The limit of 2% stays as it is during the test.
+
+**Why it might matter to people:** pictures that match the words helped memory and understanding of the words in television news and in lessons (part 2). Whether that holds for written words in a film of ten seconds is not known. The test above would tell.
+
+### 2. "Which things of my brief are not in the film, and what did you not check?"
+
+**The agent asks** at the end, before it hands over. This belongs to [issue 147](https://github.com/xhusnain/postyframes/issues/147), which asks for a line for each movement that was not understood. New here: **say when the thing itself is missing.**
+
+**The answer** today, for the first launch film: `5 of 5 words found. The film does what the brief names.` Proposed:
+
+```
+not in the film  "the clock turns to 00:13": nothing is called clock
+not checked      "the bus drives away": #bus moves 1,100 px right, 1.1 to 2.3 s. Is that it?
+ok               "the pin drops": #pin moves down, 4.7 to 5.7 s
+not checked      "the bus drives in": #bus2 moves 592 px right, 7.5 to 8.3 s. Is that it?
+1 thing of the brief is not in the film, 2 movements were not checked.
+```
+
+The missing clock repeated in a few lines: a brief with `Movement: the clock turns; the ball drops.` and a film with only a `#ball` that falls. `brief` answers that the film does what the brief names, and ends with 0.
+
+**What is weak:** not built, not even as a script. It leans on names. A clock drawn without `id="clock"` would be called missing. It says nothing about whether a viewer would miss the clock.
+
+**A test that could prove it useless:** 20 films with their briefs from other makers. Somebody who did not build the check lists by hand which things are missing. Drop the "not in the film" line if more than 1 in 10 of them is wrong, or if no film of the 20 has a missing thing. The "not checked" line needs no such test: it only stops the program from claiming what it did not look at.
+
+### Tried and not proposed: "does the eye have to jump at a cut?"
+
+Editors care about it, and people do look where things move. I took the middle of the last movement before each cut and of the first one after it, in all six versions. The numbers looked alike for cuts I found good and cuts I found bad. At several cuts the last movement was more than a second old, so the eye was probably reading words. Eight cuts are few, but nothing pointed the right way.
+
+## Part 3: how the test with people should run
+
+**Not done.** It needs ten real people who agreed. No AI may stand in for them, and no answer may be filled in later.
+
+1. **Films:** six to eight, 8 to 20 seconds, by several makers. Include at least two that the makers think are weak. Fix the list before anybody watches.
+2. **People:** ten or more who do not work on this project. Ask for consent in writing. Keep age group, language and phone or computer; no names. Say that they can stop at any time.
+3. **Before the first film:** write down the exact questions and the rules for "keep" and "drop". Store a checksum of our own guesses.
+4. **Watching:** alone, on the device they normally use, once, without a pause, with sound; note if the sound was off. Each person gets another order.
+5. **Straight after each film**, in this order and in their own words: What happened? What was it for? What was it called? What do you remember seeing? Was there a moment that was confusing or dull?
+6. **Then once more**, line by line, for proposal 1: "Did the picture show what the words said?" yes or no.
+7. **At the end:** which film would you show to somebody, and why?
+8. **Reading the answers:** two people sort them into right, partly right and wrong without knowing what our numbers said. Report how often the two agree. Publish the counts, also when they go against us, and the answers only with consent.
+9. **What ten people can tell:** big differences and faults nobody thought of. They can not prove a small gain. Report counts such as "7 of 10", not percentages.

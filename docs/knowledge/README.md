@@ -14,6 +14,7 @@ Notes from building PostyFrames, rewritten for anyone who works on it or on some
 | [web-pages-and-footage.md](web-pages-and-footage.md) | A film from a web page, screen recordings, talking clips |
 | [memory-and-speed.md](memory-and-speed.md) | Encoder, memory, determinism, how to time a change |
 | [npm-and-agents.md](npm-and-agents.md) | How agents find and run the tool, host limits, npm and the MCP registry |
+| [what-people-notice.md](what-people-notice.md) | What studies say people notice, where our numbers missed a fault, how to test with real people |
 | [tests.md](tests.md) | How films are judged blind, how far the results reach, test traps |
 
 ## How to read the marks
