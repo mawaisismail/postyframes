@@ -679,6 +679,7 @@ impl<'a> Case<'a> {
                         let given = src.value(&o).trim_end_matches("px").parse::<f64>().unwrap_or(l.size);
                         say("size", format!("font-size {}  ({}){}", src.value(&o), self.from(&o), if (given / l.size.max(1.0) - 1.0).abs() > 0.05 && src.value(&o).trim_end_matches("px").parse::<f64>().is_ok() { format!(", drawn ×{:.2} by what holds it", l.size / given) } else { String::new() }));
                     }
+                    None if l.size <= 0.0 => {}
                     None => say("size", format!("{:.0} px, the usual size: the film sets none for it", l.size)),
                 }
                 if let Some(v) = w.tag.and_then(|i| src.attr(i, "fit")) {
@@ -1044,7 +1045,7 @@ impl<'a> Case<'a> {
             ("too-small", Some(w)) => {
                 let need: f64 = self.p.text.split("at least ").nth(1).and_then(|v| v.split(' ').next()).and_then(|v| v.parse().ok()).unwrap_or(side * 0.045);
                 let mut list = vec![];
-                let now = self.life(w).size.max(1.0);
+                let now = self.p.text.split(" is only ").nth(1).and_then(|v| v.split(' ').next()).and_then(|v| v.parse::<f64>().ok()).unwrap_or(self.life(w).size).max(1.0);
                 self.sized(w, &[need / now * 1.03, need / now * 1.003], &mut list);
                 out.extend(list);
             }
@@ -1483,17 +1484,17 @@ fn a_size(c: &Case, w: &Who) -> f64 {
 fn pairs(film: &crate::film::Film, moments: &[Moment], every: usize) -> BTreeMap<(String, String), (String, String, f64)> {
     let mut out: BTreeMap<(String, String), (String, String, f64)> = BTreeMap::new();
     for m in moments.iter().step_by(every) {
-        let mut all: Vec<(String, String, Vec<Rect>)> = vec![];
+        let mut all: Vec<(String, String, Vec<Rect>, usize)> = vec![];
         for f in m.facts.iter().filter(|f| f.opacity > 0.5) {
             let n = &film.scenes[f.scene].nodes[f.node];
             match &n.kind {
-                Is::Text(_) if !f.ink.is_empty() => all.push((format!("{} {}", f.scene, n.key), n.label.clone(), f.ink.clone())),
-                Is::Drawing(d) => all.extend(f.words.iter().filter(|w| w.3 > 0.5).map(|w| (format!("{} {} {}", f.scene, n.key, w.0), d.pieces[w.0].word.as_ref().map_or("a word".into(), |s| format!("\"{}\"", s.0)), vec![w.1]))),
+                Is::Text(_) if !f.ink.is_empty() => all.push((format!("{} {}", f.scene, n.key), n.label.clone(), f.ink.clone(), f.scene)),
+                Is::Drawing(d) => all.extend(f.words.iter().filter(|w| w.3 > 0.5).map(|w| (format!("{} {} {}", f.scene, n.key, w.0), d.pieces[w.0].word.as_ref().map_or("a word".into(), |s| format!("\"{}\"", s.0)), vec![w.1], f.scene))),
                 _ => {}
             }
         }
         for (i, a) in all.iter().enumerate() {
-            for b in &all[i + 1..] {
+            for b in all[i + 1..].iter().filter(|b| b.3 == a.3) {
                 let mut part: f64 = 0.0;
                 for x in &a.2 {
                     for y in &b.2 {
@@ -1637,8 +1638,9 @@ fn effect(base: &Base, row: &Row, p: &Problem) -> String {
     format!("{own}{}{}", if row.shown.is_empty() { "" } else { ". check will then also tell the finding it held back: empty" }, if gone > 0 { format!(". {gone} more finding{} with it", if gone == 1 { " goes" } else { "s go" }) } else { String::new() })
 }
 
-fn decide(p: &Problem) -> &'static str {
-    match p.code {
+fn decide(a: &Answer) -> &'static str {
+    let reached = a.near.as_ref().is_some_and(|n| !n.contains("the finding stays"));
+    match a.p.code {
         "words-over-3d" | "bar-over-3d" => "which gives way, the words or the camera: give the words a calm part of the frame, or show them before or after this moment",
         "cut-3d" | "cut-start" | "cut-close" => "is the cut meant? If so leave it. If not, stand further back, or show less at once",
         "hangs-3d" => "does it stand or float: set it down, or let it move a little",
@@ -1646,6 +1648,7 @@ fn decide(p: &Problem) -> &'static str {
         "small-3d" => "what the shot is about: go near that one thing, or give it a shot of its own",
         "still-camera" | "still-start" => "what should live here: the camera, or one thing in the scene",
         "hollow" | "empty" | "sparse" | "lopsided" | "small" => "what belongs in the empty part: make the main thing larger, or bring in one thing the brief names. Moving what is there does not fill it",
+        "too-small" if !reached => "where its size is written: nothing that was tried reached it, so whether it has room is not known. Give it the size that check names and look again",
         "too-small" => "what to give up: this text has no room to grow. Say it in fewer words, take a neighbour away, or give it a scene of its own",
         "squeezed" => "how the words are set: fewer in the line, more lines, or letters that keep more of their own shape",
         "small-open" | "small-close" => "how the film opens or closes: fewer words, on more lines, with the picture moved or made smaller to make room",
@@ -1691,7 +1694,7 @@ fn write(base: &Base, a: &Answer, n: &mut usize, rows: &mut Vec<Row>, short: boo
             out += &format!("   nearest    {m}\n");
         }
         if !a.late {
-            out += &format!("   decide     {}\n", decide(&a.p));
+            out += &format!("   decide     {}\n", decide(a));
         }
         if !short && let Some((_, tip)) = a.p.text.split_once(". ") {
             out += &format!("   check says {}\n", tip.chars().take(260).collect::<String>());
@@ -1744,7 +1747,7 @@ fn element(base: &Base, tag: usize, t: Option<f64>) -> String {
 }
 
 fn as_json(a: &Answer, base: &Base, from: usize) -> Value {
-    json!({"finding": brief(&a.p), "code": a.p.code, "cause": a.cause.iter().map(|c| json!({"what": c.0, "from": c.1})).collect::<Vec<_>>(), "certain": a.sure, "tried": a.tried, "like_it": a.same, "out_of_time": a.late, "by_hand": a.hand, "decide": if a.good.is_empty() && a.hand.is_empty() && !a.late { Some(decide(&a.p)) } else { None }, "nearest": if a.good.is_empty() { a.near.clone() } else { None }, "changes": a.good.iter().enumerate().map(|(i, r)| json!({"number": from + i + 1, "change": r.label, "gives": effect(base, r, &a.p)})).collect::<Vec<_>>()})
+    json!({"finding": brief(&a.p), "code": a.p.code, "cause": a.cause.iter().map(|c| json!({"what": c.0, "from": c.1})).collect::<Vec<_>>(), "certain": a.sure, "tried": a.tried, "like_it": a.same, "out_of_time": a.late, "by_hand": a.hand, "decide": if a.good.is_empty() && a.hand.is_empty() && !a.late { Some(decide(a)) } else { None }, "nearest": if a.good.is_empty() { a.near.clone() } else { None }, "changes": a.good.iter().enumerate().map(|(i, r)| json!({"number": from + i + 1, "change": r.label, "gives": effect(base, r, &a.p)})).collect::<Vec<_>>()})
 }
 
 pub fn why(path: &Path, size: Size, what: &[String], t: Option<f64>, json: bool) -> Result<bool, String> {
