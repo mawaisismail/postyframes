@@ -14006,3 +14006,57 @@ fn haze_is_not_called_too_near_in_any_example_or_template() {
         assert!(v["problems"].as_array().unwrap_or_else(|| panic!("{v}")).iter().all(|p| p["code"] != "haze"), "{}: {text}", f.display());
     }
 }
+
+#[test]
+fn korean_keeps_its_words_and_one_element_can_run_from_the_right() {
+    let d = temp("scripts");
+    let (f, png) = (d.join("f.html"), d.join("f.png"));
+    let draw = |film: &str, body: &str| {
+        std::fs::write(&f, format!("<film width=\"600\" height=\"300\" fps=\"10\" {film}><style>film {{ background: #fff; color: #000 }}</style><scene duration=\"2s\" style=\"padding: 0px\">{body}</scene></film>")).unwrap();
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "1", "--big", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        image::open(&png).unwrap().to_rgb8()
+    };
+    let ends = |img: &image::RgbImage, red: bool| -> (u32, u32) {
+        let hit = |p: &image::Rgb<u8>| if red { p.0[0] > 180 && p.0[1] < 90 } else { p.0[0] < 90 };
+        let all: Vec<u32> = img.enumerate_pixels().filter(|p| hit(p.2)).map(|p| p.0).collect();
+        (*all.iter().min().unwrap(), *all.iter().max().unwrap())
+    };
+    let place = "position: absolute; left: 20px; top: 20px; font-size: 40px";
+    let line = |css: &str, text: &str| draw("lang=\"ko\"", &format!("<p style=\"{place}; width: 250px; {css}\">{text}</p>"));
+    let words = "자유로우며 존엄과권리에";
+    let (loose, kept, apart) = (line("", words), line("word-break: keep-all", words), line("", "자유로우며<br>존엄과권리에"));
+    assert!(loose != apart, "the line did not break inside a word, so it proves nothing");
+    assert!(kept == apart, "keep-all did not break between the words");
+    let head = |css: &str, text: &str| draw("lang=\"ko\"", &format!("<h1 style=\"{place}; width: 250px; {css}\">{text}</h1>"));
+    assert!(head("", words) == head("", "자유로우며<br>존엄과권리에"), "a headline breaks inside a word");
+    assert!(ends(&head("", "자유로우며존엄과권리에있어동등하다"), false).1 <= 272, "one long word runs out of its box");
+    let mixed = |film: &str, more: &str| ends(&draw(film, &format!("<p {more} style=\"{place}; width: 500px\"><span style=\"color: #f00\">Posty</span> مجاني للجميع</p>")), true);
+    let (left, film, own) = (mixed("", ""), mixed("lang=\"ar\" dir=\"rtl\"", ""), mixed("", "dir=\"rtl\""));
+    assert!(left.0 < 40 && film.1 > 505 && own == film, "without dir {left:?}, in the film {film:?}, on the line {own:?}");
+    assert_eq!(mixed("lang=\"ar\" dir=\"rtl\"", "dir=\"ltr\""), left);
+    for (more, said) in [("dir=\"up\"", "dir=\"up\" must be ltr or rtl"), ("style=\"word-break: loose\"", "Use normal, keep-all")] {
+        std::fs::write(&f, format!("<film width=\"600\" height=\"300\"><scene duration=\"1s\"><p {more}>A</p></scene></film>")).unwrap();
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert!(code != 0 && text.contains(said), "{text}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn headlines_in_hindi_arabic_and_urdu_get_room_between_their_lines() {
+    let d = temp("leading");
+    let f = d.join("f.html");
+    let high = |lang: &str, css: &str, text: &str| -> f64 {
+        std::fs::write(&f, format!("<film width=\"1000\" height=\"1000\" fps=\"10\" lang=\"{lang}\"><scene duration=\"1s\" style=\"padding: 0px\"><h1 id=\"a\" style=\"position: absolute; left: 0px; top: 0px; font-size: 100px; {css}\">{text}<br>{text}</h1></scene></film>")).unwrap();
+        let text = run(&["facts", f.to_str().unwrap(), "--at", "0.5", "--json"]).1;
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+        let lines = v["elements"].as_array().unwrap().iter().find_map(|e| e["baselines"].as_array().filter(|b| b.len() == 2)).unwrap_or_else(|| panic!("{text}"));
+        lines[1].as_f64().unwrap() - lines[0].as_f64().unwrap()
+    };
+    for (lang, css, text, want) in [("en", "", "Free", 104.0), ("hi", "", "मनुष्यों", 130.0), ("ar", "", "الناس", 135.0), ("ur", "", "انسان", 210.0), ("hi", "line-height: 1.1", "मनुष्यों", 110.0)] {
+        let got = high(lang, css, text);
+        assert!((got - want).abs() < 1.5, "{lang} {css}: {got}, not {want}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

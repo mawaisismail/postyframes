@@ -7,7 +7,7 @@ use crate::{
     vector::{self, Attrs, Drawing, Group, Ink, Pen, Piece},
     style::{self, ANIMATED, Align, Anim, Color, Cut, Ease, Style, Tf, Units, apply, base_layout, seconds, transform},
 };
-use parley::{
+use parley::{BaseDirection, OverflowWrap, WordBreak,
     AlignmentOptions, FontContext, FontFamily, FontFeatures, FontStyle, FontWeight, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty, TextWrapMode,
     fontique::{Blob, FamilyId},
 };
@@ -510,8 +510,10 @@ impl Text {
     }
 }
 
-fn kin(s: &Style) -> (String, [f64; 5], [bool; 6], u8, Option<style::Sit>) {
-    (s.family.clone(), [s.size, s.weight as f64, s.line as f64, s.spacing as f64, s.lift], [s.italic, s.nowrap, s.balance, s.tabular, s.underline, s.struck], s.case * 4 + s.align as u8, s.sits)
+type Kin = (String, [f64; 5], [bool; 6], u8, Option<style::Sit>, Option<parley::WordBreak>, Option<bool>);
+
+fn kin(s: &Style) -> Kin {
+    (s.family.clone(), [s.size, s.weight as f64, s.line as f64, s.spacing as f64, s.lift], [s.italic, s.nowrap, s.balance, s.tabular, s.underline, s.struck], s.case * 4 + s.align as u8, s.sits, s.breaks, s.rtl)
 }
 
 pub fn attr_seconds(e: ElementRef, name: &str) -> Result<Option<f64>, String> {
@@ -709,6 +711,13 @@ impl Loader<'_> {
         if e.value().attr("text-anchor").is_some() {
             s.anchor = None;
         }
+        match e.value().attr("dir").filter(|_| tag != "film") {
+            None => {}
+            Some("rtl") => s.rtl = Some(true),
+            Some("ltr") => s.rtl = Some(false),
+            Some(v) => self.fail("attribute", place, format!("dir=\"{v}\" must be ltr or rtl")),
+        }
+        let rtl = s.rtl.unwrap_or(self.fonts.rtl);
         let mut hits: Vec<(_, usize, &[Decl])> = vec![];
         for (i, r) in self.sheet.rules.iter().enumerate() {
             if self.meets(r, e) {
@@ -717,6 +726,16 @@ impl Loader<'_> {
         }
         hits.sort_by_key(|x| (x.0, x.1));
         let mut all: Vec<(Decl, u8)> = css::decls(defaults(tag), 0).unwrap_or_default().into_iter().map(|d| (d, 0)).collect();
+        if matches!(tag, "h1" | "h2" | "h3")
+            && let Some(line) = crate::lang::leading(&e.text().collect::<String>(), self.fonts.lang.as_ref().is_some_and(|l| l.language() == "ur")) {
+            for (d, _) in &mut all {
+                match d.name.as_str() {
+                    "line-height" => d.value = line.to_string(),
+                    "letter-spacing" => d.value = "0em".into(),
+                    _ => {}
+                }
+            }
+        }
         let first = all.len();
         all.extend(hits.iter().flat_map(|x| x.2.iter().cloned().map(|d| (d, 1))));
         if let Some(v) = e.value().attr("animation") {
@@ -739,7 +758,7 @@ impl Loader<'_> {
         if all.iter().any(|(d, _)| crate::short::known(&d.name)) {
             let mut wide = vec![];
             for (d, from) in all {
-                let made = if !crate::short::known(&d.name) || d.value == "inherit" { Ok(vec![d.clone()]) } else { self.vars(&d.value, &s.vars, 0).and_then(|v| crate::short::long(&d, &v, self.fonts.rtl)) };
+                let made = if !crate::short::known(&d.name) || d.value == "inherit" { Ok(vec![d.clone()]) } else { self.vars(&d.value, &s.vars, 0).and_then(|v| crate::short::long(&d, &v, rtl)) };
                 match made {
                     Ok(l) => wide.extend(l.into_iter().filter(|x| !crate::short::known(&x.name)).map(|x| (x, from))),
                     Err(m) => self.fail("style", if from == 1 { format!("line {}", d.line) } else { place.to_string() }, format!("{}: {m}", d.name)),
@@ -771,12 +790,12 @@ impl Loader<'_> {
             self.fail("style", place, "visibility: visible inside a hidden element is not supported. Take it out of the hidden element, or hide the others one by one");
         }
         self.family(&s.family.clone(), place);
-        if self.fonts.rtl {
+        if rtl {
             lay.direction = taffy::Direction::Rtl;
         }
         match e.value().attr("mirror") {
             None => {}
-            Some("rtl") if self.fonts.rtl => {
+            Some("rtl") if rtl => {
                 std::mem::swap(&mut lay.inset.left, &mut lay.inset.right);
                 std::mem::swap(&mut lay.margin.left, &mut lay.margin.right);
                 s.flip = !BLOCK.contains(&tag) && !INLINE.contains(&tag) || matches!(tag, "svg" | "img" | "lottie");
@@ -3597,6 +3616,14 @@ impl Fonts {
                 StyleProperty::FontFeatures(FontFeatures::Source(if s.tabular { "\"tnum\" 1" } else { "" }.into())),
             ]
         };
+        let way = match base.rtl {
+            Some(false) => BaseDirection::Ltr,
+            None if !self.rtl => BaseDirection::Auto,
+            _ => BaseDirection::Rtl,
+        };
+        let whole = base.breaks.is_none() && base.balance && crate::lang::korean(text);
+        let breaks = if whole { WordBreak::KeepAll } else { base.breaks.unwrap_or_default() };
+        let burst = if whole { OverflowWrap::BreakWord } else { OverflowWrap::Normal };
         let mut wider = vec![];
         for (i, x) in d.spans.iter().enumerate().filter(|x| x.1.style.room != (0.0, 0.0)) {
             let mine = || d.runs.iter().filter(|r| r.1 == i).map(|r| r.0.clone());
@@ -3610,6 +3637,7 @@ impl Fonts {
         }
         if !text.is_empty() && d.spans.iter().skip(1).any(|s| s.style.sits.is_some()) {
             let mut b = self.lx.style_run_builder(&mut self.cx, 1.0, false);
+            b.set_base_direction(way);
             b.push_style(
                 parley::TextStyle {
                     font_family: FontFamily::Source(base.family.clone().into()),
@@ -3622,6 +3650,8 @@ impl Fonts {
                     font_features: FontFeatures::Source(if base.tabular { "\"tnum\" 1" } else { "" }.into()),
                     text_wrap_mode: if base.nowrap { TextWrapMode::NoWrap } else { TextWrapMode::Wrap },
                     locale: self.lang,
+                    word_break: breaks,
+                    overflow_wrap: burst,
                     ..Default::default()
                 },
                 None,
@@ -3648,7 +3678,10 @@ impl Fonts {
             return b.build(text);
         }
         let mut b = self.lx.ranged_builder(&mut self.cx, text, 1.0, false);
+        b.set_base_direction(way);
         put(base).into_iter().for_each(|p| b.push_default(p));
+        b.push_default(StyleProperty::WordBreak(breaks));
+        b.push_default(StyleProperty::OverflowWrap(burst));
         if base.nowrap {
             b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
         }
@@ -3693,7 +3726,8 @@ impl Fonts {
     fn bake(&mut self, text: &str, d: &Draft, base: &Style, area: Rect, k: f32) -> Vec<Glyphs> {
         let mut l = self.shape(text, d, base, k);
         let full = area.width() as f32 + 0.5;
-        let turned = self.rtl && !l.is_rtl();
+        let rtl = base.rtl.unwrap_or(self.rtl);
+        let turned = rtl && !l.is_rtl();
         let align = match base.align {
             Align::Start if turned => parley::Alignment::End,
             Align::Start => parley::Alignment::Start,
@@ -3703,7 +3737,7 @@ impl Fonts {
         l.set_alignment(align, AlignmentOptions { align_when_overflowing: true, ..Default::default() });
         let used = Self::wrap(&mut l, Some(full), base.balance);
         let shift = match base.align {
-            Align::Start if !l.is_rtl() && !self.rtl => 0.0,
+            Align::Start if !l.is_rtl() && !rtl => 0.0,
             Align::Center => (full - used) / 2.0,
             _ => full - used,
         };
