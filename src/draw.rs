@@ -705,7 +705,21 @@ fn inked(map: &Pixmap) -> Option<Rect> {
     ink
 }
 
+pub const SHUTTER: f64 = 0.3;
+
+impl Film {
+    pub fn asks(&self) -> bool {
+        self.shutter.is_some() || self.scenes.iter().flat_map(|s| &s.nodes).any(|n| n.shutter.is_some())
+    }
+
+    pub fn widest(&self) -> f64 {
+        self.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| n.shutter).fold(self.shutter.unwrap_or(SHUTTER), f64::max)
+    }
+}
+
 struct Walk<'a> {
+    open: f64,
+    span: f64,
     scene: &'a Scene,
     index: usize,
     t: f64,
@@ -722,6 +736,36 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn node(&mut self, i: usize, up: Affine, seen: f64) {
+        let Some(open) = self.scene.nodes[i].shutter.filter(|o| *o != self.open) else { return self.shown(i, up, seen) };
+        let before = (self.t, self.open, self.lens);
+        (self.t, self.open) = (self.held + self.span * open, open);
+        self.lens = lens(self.scene, self.t, self.size);
+        let up = self.above(i);
+        self.shown(i, up, seen);
+        (self.t, self.open, self.lens) = before;
+    }
+
+    fn above(&self, i: usize) -> Affine {
+        self.scene.nodes[i].parents.iter().fold(self.base * through(self.lens, 1.0, self.size), |up, p| {
+            let n = &self.scene.nodes[*p];
+            let look = n.look(self.t);
+            let turned = n.track.as_ref().filter(|k| !k.then.is_empty()).map(|k| k.at(self.t));
+            let own = match self.scene.canvas.filter(|_| *p == 0) {
+                Some(c) => c.inflate(c.width(), c.height()),
+                None => area(n, self.t),
+            };
+            self.near(n, up) * carried(n, self.t) * pose(turned.as_ref().map_or(&*look, |k| &k.style), &n.moves, self.t, own).at
+        })
+    }
+
+    fn near(&self, n: &Node, up: Affine) -> Affine {
+        match n.depth.filter(|_| self.lens.is_some()) {
+            Some(d) => self.base * through(self.lens, d, self.size) * through(self.lens, 1.0, self.size).inverse() * self.base.inverse() * up,
+            None => up,
+        }
+    }
+
+    fn shown(&mut self, i: usize, up: Affine, seen: f64) {
         let n: &Node = &self.scene.nodes[i];
         let around = self.space.take();
         if !n.here(self.t) {
@@ -739,10 +783,7 @@ impl Walk<'_> {
         if o <= 0.001 {
             return;
         }
-        let up = match n.depth.filter(|_| self.lens.is_some()) {
-            Some(d) => self.base * through(self.lens, d, self.size) * through(self.lens, 1.0, self.size).inverse() * self.base.inverse() * up,
-            None => up,
-        };
+        let up = self.near(n, up);
         let m = up * carried(n, self.t) * now.at;
         let c = m.as_coeffs();
         let scale = (c[0] * c[3] - c[1] * c[2]).abs().sqrt();
@@ -1304,7 +1345,7 @@ pub fn alone(film: &Film, k: usize, t: f64) -> Shot {
     let (w, h) = (film.w as f64, film.h as f64);
     let lens = lens(x, t, (w, h));
     out.lens = lens;
-    Walk { scene: x, index: k, t, held: t, far: w.max(h) * 1.1, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: Affine::IDENTITY, size: (w, h), space: None }.node(0, through(lens, 1.0, (w, h)), 1.0);
+    Walk { open: SHUTTER, span: 0.0, scene: x, index: k, t, held: t, far: w.max(h) * 1.1, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: Affine::IDENTITY, size: (w, h), space: None }.node(0, through(lens, 1.0, (w, h)), 1.0);
     out.bury();
     out
 }
@@ -1316,12 +1357,19 @@ pub fn placed(film: &Film, t: f64, at: Affine, (w, h): (f64, f64)) -> Shot {
     let lens = lens(x, t, size);
     out.lens = lens;
     let k = at.as_coeffs()[0];
-    Walk { scene: x, index: 0, t, held: t, far: size.0.max(size.1) * 1.1 * k, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: at, size, space: None }.node(0, at * through(lens, 1.0, size), 1.0);
+    Walk { open: SHUTTER, span: 0.0, scene: x, index: 0, t, held: t, far: size.0.max(size.1) * 1.1 * k, shot: &mut out, view: Rect::new(0.0, 0.0, w, h), cuts: 0, lens, base: at, size, space: None }.node(0, at * through(lens, 1.0, size), 1.0);
     out.bury();
     out
 }
 
+pub fn closing(film: &Film, t: f64, open: f64) -> Shot {
+    if film.asks() { shot_at(film, t + open, t) } else { shot(film, t + open) }
+}
+
 fn shot_at(film: &Film, t: f64, frame: f64) -> Shot {
+    let (own, widest) = (film.shutter.unwrap_or(SHUTTER), film.widest());
+    let span = if widest > 0.0 { (t - frame) / widest } else { 0.0 };
+    let t = if own == widest { t } else { frame + span * own };
     let mut out = Shot::default();
     let i = film.scenes.iter().rposition(|s| t >= s.start - 1e-9).unwrap_or(0);
     let s = &film.scenes[i];
@@ -1447,7 +1495,7 @@ fn shot_at(film: &Film, t: f64, frame: f64) -> Shot {
         if main {
             out.lens = lens;
         }
-        Walk { scene: x, index: k, t: t - x.start, held: frame - x.start, far: w.max(h) * 1.1, shot: out, view: full, cuts: 0, lens, base: set.0, size: (w, h), space: None }.node(0, set.0 * through(lens, 1.0, (w, h)), set.1);
+        Walk { open: own, span, scene: x, index: k, t: t - x.start, held: frame - x.start, far: w.max(h) * 1.1, shot: out, view: full, cuts: 0, lens, base: set.0, size: (w, h), space: None }.node(0, set.0 * through(lens, 1.0, (w, h)), set.1);
         if !x.marks.is_empty() {
             crate::marks::draw(film, k, t - x.start, out, first, start);
         }
