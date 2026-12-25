@@ -614,7 +614,7 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
         out += &format!("warning  {most} words are on screen together at {at:.1} s: a viewer reads about 4 words a second, show fewer at once\n");
     }
     if lines.is_empty() {
-        out += "no words in this film\n";
+        out += "This film has no words to read.\n";
     }
     let mut gaps: Vec<(f64, f64)> = vec![];
     for (k, b) in busy.iter().enumerate().filter(|(_, b)| !b.2) {
@@ -1992,7 +1992,7 @@ fn run() -> Result<bool, String> {
         "read" => {
             let (text, fine, _) = read(&film);
             print!("{text}");
-            if fine {
+            if fine && !text.starts_with("This film has no words") {
                 println!("Every line can be read in the time it is on screen.");
             }
             Ok(true)

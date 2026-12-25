@@ -4196,6 +4196,94 @@ fn brief_counts_a_movement_only_for_the_thing_it_names() {
 }
 
 #[test]
+fn brief_names_every_movement_it_does_not_understand() {
+    let d = temp("brief-not-checked");
+    let (f, b) = (d.join("f.html"), d.join("brief.md"));
+    std::fs::write(&f, r##"<film width="400" height="400"><style>film { background: #fff }</style><scene duration="4s" style="padding: 0px"><h1 style="position: absolute; left: 40px; top: 10px; font-size: 40px">$25</h1><div id="receipt" style="position: absolute; left: 40px; top: 100px; width: 90px; height: 90px; background: #333"></div><div id="lid" motion="fall" style="position: absolute; left: 200px; top: 100px; width: 90px; height: 90px; background: #333"></div></scene></film>"##).unwrap();
+    let told = |moves: &str| {
+        std::fs::write(&b, format!("# Film 1: T\nVertical, 4 seconds.\nWords in order: \"$25\"\n{moves}\n").replace("Vertical", "Square")).unwrap();
+        let (code, text) = run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        text
+    };
+    let clear = "The film does what the brief names.";
+    let text = told("Movement: the receipt unfolds; the lid opens.");
+    assert!(text.contains("not checked  \"the receipt unfolds\"") && text.contains("not checked  \"the lid opens\""), "{text}");
+    assert!(text.contains("1 of 1 words found, 2 movements not checked, because") && !text.contains(clear), "{text}");
+    for verb in ["unfolds", "settles", "stamps on", "is stamped on", "folds", "opens", "lights up", "turns orange", "changes colour", "tears apart", "splits", "spins", "fills", "flies away", "zooms", "yodels"] {
+        let text = told(&format!("Movement: the lid falls and the receipt {verb}."));
+        assert!(text.contains("ok     falls or drops"), "{verb}: {text}");
+        assert!(text.contains(&format!("not checked  \"the receipt {verb}\"")) && !text.contains(clear), "{verb}: {text}");
+    }
+    let text = told("Movement: the lid falls, and the receipt falls.");
+    assert!(text.contains("not checked  \"the receipt falls\"") && !text.contains(clear), "a second thing with the same verb: {text}");
+    let text = told("Movement: a quiet picture of paper.");
+    assert!(text.contains("not checked  \"a quiet picture of paper") && !text.contains(clear), "{text}");
+    for fine in ["the lid falls.", "the lid falls from the top, slowly.", "the lid falls. The receipt stands still on the table."] {
+        let text = told(&format!("Movement: {fine}"));
+        assert!(text.contains(clear) && !text.contains("not checked"), "{fine}: {text}");
+    }
+    assert!(!told("").contains(clear));
+    told("Movement: the lid falls and the receipt unfolds; the paper settles.");
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    let line = text.lines().find(|l| l.contains("not checked, because")).unwrap_or_else(|| panic!("{text}"));
+    assert!(line.starts_with("warning brief") && line.contains("\"the receipt unfolds\"") && line.contains("\"the paper settles\""), "{text}");
+    told("Movement: the lid falls.");
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(!text.contains("not checked, because"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn read_gives_no_all_clear_for_a_film_without_words() {
+    let d = temp("read-no-words");
+    let f = d.join("f.html");
+    let said = |inside: &str| {
+        std::fs::write(&f, format!(r##"<film width="400" height="400"><scene duration="3s">{inside}</scene></film>"##)).unwrap();
+        run(&["read", f.to_str().unwrap()]).1
+    };
+    let text = said(r##"<div style="width: 90px; height: 90px; background: #333"></div>"##);
+    assert!(text.contains("This film has no words to read.") && !text.contains("Every line can be read"), "{text}");
+    let text = said("<h1>Hello</h1>");
+    assert!(text.contains("Every line can be read") && !text.contains("no words to read"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn facts_says_how_much_it_looked_at() {
+    let d = temp("facts-looked");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="600" height="600"><style>film { background: #fff }</style><scene duration="3s"><h1 style="font-size: 80px; color: #111">Hello</h1></scene></film>"##).unwrap();
+    for (at, wants) in [("1,2", "in the 2 moments and"), ("0.5,1,2", "in the 3 moments and")] {
+        let (_, text) = run(&["facts", f.to_str().unwrap(), "--at", at]);
+        assert!(text.contains(&format!("No number is outside the usual range {wants} at most 9 things in each that were looked at.")), "{text}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn check_names_a_single_movement_of_the_brief_that_was_not_found() {
+    let d = temp("brief-one-miss");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="600" height="600"><style>film { background: #fff } @keyframes up { from { transform: translateY(0px) } to { transform: translateY(-120px) } } @keyframes tip { from { transform: rotate(0deg) } to { transform: rotate(-40deg) } } div { position: absolute; width: 90px; height: 90px; background: #333 }</style><scene duration="4s" style="padding: 0px"><h1 style="position: absolute; left: 40px; top: 10px; font-size: 60px">Tea</h1><div id="teapot" motion="fall" style="left: 40px; top: 400px"></div><div id="steam" style="left: 200px; top: 400px; animation: up 1s 2s both"></div><div id="kettle" style="left: 350px; top: 400px; animation: tip 1s 1s both"></div><div id="cup" style="left: 480px; top: 400px"></div><svg viewBox="0 0 600 600" style="position: absolute; left: 0px; top: 0px; width: 600px"><path id="smoke" d="M300 300c20 -30 -20 -60 0 -90" fill="none" stroke="#333" stroke-width="8" style="animation: draw 1s 1s both"/><path id="root" d="M340 210c20 30 -20 60 0 90" fill="none" stroke="#333" stroke-width="8" style="animation: draw 1s 1s both"/></svg></scene></film>"##).unwrap();
+    let said = |moves: &str| {
+        std::fs::write(d.join("brief.md"), format!("# Film 1: Tea\nSquare, 4 seconds.\nWords in order: \"Tea\"\nMovement: {moves}\n")).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    for fine in ["The teapot drops onto the table. When it lands, steam rises.", "The kettle pours.", "The smoke rises."] {
+        let text = said(fine);
+        assert!(!text.contains("not found in the film"), "{fine}: {text}");
+    }
+    let text = said("The teapot drops. The cup slides away.");
+    assert!(text.contains("1 movement of the brief was not found in the film: moves sideways."), "{text}");
+    let text = said("The root rises.");
+    assert!(text.contains("1 movement of the brief was not found in the film: rises."), "a line drawn downwards: {text}");
+    let text = said("The cup rises. The cup pours.");
+    assert!(text.contains("2 movements of the brief were not found in the film: rises; pours."), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn the_guide_comes_in_chapters_and_loses_nothing() {
     let whole = |name: &str| {
         let (mut text, mut next) = (String::new(), name.to_string());
@@ -9549,7 +9637,7 @@ fn start_reads_a_brief_the_way_people_write_it() {
         let f = film(name);
         assert!(f.contains(size) && f.contains("<world") == solid && !f.contains("Film "), "{name}: {f}");
         let (_, text) = run(&["check", d.join(name).to_str().unwrap()]);
-        assert!(!text.contains("brief [") && !text.contains("left out"), "{text}");
+        assert!(!text.lines().any(|l| l.contains("brief [") && !l.contains("] not checked, because")) && !text.contains("left out"), "{text}");
     }
     assert!(film("film1.html").contains("<ending name=\"Tallyfox\" line=\"Try it free.\" font=\"film\" style=\"font-size: 216px\">") && film("film3.html").contains(">Oruvo One</h1>"));
     let said = start("## 1. Alpha\nSquare, 8 seconds.\n- \"First words\"\n- \"Alpha\"\n\n## 2. Beta\n1920 x 1080, ten seconds\n- \"Other words\"\n- \"Beta\"\n", &["--film", "2"]);
