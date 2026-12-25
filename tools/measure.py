@@ -64,7 +64,7 @@ def films(at):
     write = lambda name, text: (made[name] / "film.html").write_bytes(text.encode())
     write("words", WORDS)
     write("shapes", shapes())
-    write("world", (ROOT / "examples" / "nursery.html").read_text(encoding="utf-8"))
+    write("world", (ROOT / "examples" / "nursery.html").read_text(encoding="utf-8").replace('width="1080" height="1920"', 'width="540" height="960"', 1))
     write("clip", CLIP)
     ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=8", "-f", "lavfi", "-i", "sine=f=330:r=48000:d=8", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "20", "-c:a", "aac", str(made["clip"] / "clip.mp4"))
     subprocess.run([sys.executable, str(ROOT / "tools" / "longfilm.py"), str(made["long"]), "--kind", "2d", "--scenes", "7"], check=True, stdout=subprocess.DEVNULL)
@@ -385,6 +385,8 @@ def main():
         if len(labels) == 2:
             rows.append(["", "B to A", *(f"{(done[name, 'B'][k]['median'] / done[name, 'A'][k]['median'] - 1) * 100:+.1f} %" for k, _, _ in WHAT)])
     print(table(rows))
+    if "world" in names:
+        print("\nThe 3D film was drawn by " + " and by ".join(sorted({"the graphics chip" if "graphics chip" in r["frames"] else "the processor" for l in labels for r in runs["world", l]})) + ".")
     if a.runs > 1:
         print(f"\nEach number is the median of {a.runs} runs, in brackets how far the highest run is from the lowest. Under {GOAL:.0f} %:")
         for key, title, _ in WHAT:
