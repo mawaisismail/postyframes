@@ -488,6 +488,8 @@ fn a_mark_points_at_the_word_that_is_there_at_its_moment() {
     low(&format!("{two}<mark on=\"'less' 2\" look=\"underline\" at=\"2.5s\" color=\"#0000ff\"/>"), "the second one by number");
     write(&format!("{two}<mark on=\"'less'\" look=\"underline\" at=\"0.5s\" color=\"#0000ff\"/>"));
     assert!(drawn_from(&f, "1.6").is_some_and(|y| y.1 < 230.0) && drawn_from(&f, "3.4").is_none(), "the first one, while it is there");
+    write(&format!("{two}<mark on=\"'less'\" look=\"underline\" at=\"1.6s\" color=\"#0000ff\"/>"));
+    assert!(drawn_from(&f, "1.75").is_some_and(|y| y.1 < 230.0) && drawn_from(&f, "3.4").is_none(), "a mark that begins while the first one is there stays on it");
     write(&format!("{two}<mark on=\"'less' 1\" look=\"underline\" at=\"2.5s\" color=\"#0000ff\"/>"));
     assert!(drawn_from(&f, "3.4").is_none(), "a number is an order");
     write("<h1 style=\"top: 100px\">Pay less</h1><h1 style=\"top: 400px\">Pay less now</h1><mark on=\"'less'\" look=\"underline\" at=\"0.5s\" color=\"#0000ff\"/>");

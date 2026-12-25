@@ -577,9 +577,14 @@ fn standing(film: &Film, k: usize, shots: &[(f64, Shot)], m: &Mark, dur: f64) ->
     let seen = |w: &Want, s: &Shot| find(film, k, s, (0, 0), std::slice::from_ref(w)).filter(|p| inside(p.shown())).map_or(0.0, |p| p.seen());
     let last = if m.until > m.at { m.until } else { dur };
     let steady = (m.at + m.time).min(dur - 0.02).min(last);
-    let here = shots.iter().min_by(|a, b| (a.0 - steady).abs().total_cmp(&(b.0 - steady).abs()))?;
-    if seen(&m.among[0], &here.1) > 0.02 {
+    let near = |t: f64| shots.iter().min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs()));
+    let (here, first, soon) = (near(steady)?, near(m.at)?, near((m.at + 0.15).min(last))?);
+    let there = |w: &Want| seen(w, &first.1) > 0.3 && seen(w, &soon.1) > 0.3;
+    if there(&m.among[0]) || seen(&m.among[0], &here.1) > 0.02 {
         return None;
+    }
+    if let Some(w) = m.among.iter().find(|w| there(w)) {
+        return Some(w.clone());
     }
     let now = |least: f64| m.among.iter().find(|w| seen(w, &here.1) > least);
     now(0.3).or_else(|| now(0.02)).or_else(|| shots.iter().filter(|s| s.0 > steady && s.0 < last).find_map(|s| m.among.iter().find(|w| seen(w, &s.1) > 0.3))).cloned()
