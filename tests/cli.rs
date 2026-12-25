@@ -4224,6 +4224,13 @@ fn brief_names_every_movement_it_does_not_understand() {
         assert!(text.contains(clear) && !text.contains("not checked"), "{fine}: {text}");
     }
     assert!(!told("").contains(clear));
+    told("Movement: the lid falls and the receipt unfolds; the paper settles.");
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    let line = text.lines().find(|l| l.contains("not checked, because")).unwrap_or_else(|| panic!("{text}"));
+    assert!(line.starts_with("warning brief") && line.contains("\"the receipt unfolds\"") && line.contains("\"the paper settles\""), "{text}");
+    told("Movement: the lid falls.");
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(!text.contains("not checked, because"), "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
 
