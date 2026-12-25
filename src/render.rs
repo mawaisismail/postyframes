@@ -498,7 +498,7 @@ pub fn using(film: &Film, plan: &[(Vec<(u64, usize)>, PathBuf)], cache: &Path) -
     let total = (film.dur * film.fps as f64).round();
     let clips = film.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| if let Kind::Clip(c) = &n.kind { Some(c) } else { None });
     let clips = clips.flat_map(|c| c.cuts.iter().map(|x| x.dir.clone()).chain([c.dir.clone()]));
-    let all = plan.iter().map(|p| p.1.clone()).chain([crate::sound::place(&film.cues, film.loud, total / film.fps as f64, cache)]).chain(clips);
+    let all = plan.iter().map(|p| p.1.clone()).chain([crate::sound::place(&film.cues, film.loud, total / film.fps as f64, film.back > 0.0, cache)]).chain(clips);
     crate::using::mark(cache, all.filter_map(|p| Some(p.file_name()?.to_string_lossy().to_string())).collect::<HashSet<_>>())
 }
 
