@@ -20,6 +20,9 @@ p { position: absolute; left: 80px; top: 1080px; width: 920px; margin: 0px; font
 <scene id="one" duration="4s"><h1 split="words" stagger="0.15s" style="animation: rise 0.6s both">The bakery opens before the sun is up</h1><p split="words" stagger="0.05s" style="animation: fade 0.4s 0.8s both">Forty loaves of rye, sixty rolls, two trays of plum cake. Everything is gone by nine, so the first customers wait outside in the dark and talk.</p></scene>
 <scene id="two" duration="4s" enter="push 0.5s" style="background: #12263a; color: #f4f1de"><h1 split="letters" stagger="0.03s" style="animation: rise 0.5s both">Flour, water, salt and time</h1><p split="words" stagger="0.05s" style="animation: rise 0.4s 0.8s both">The dough rests for eighteen hours. Nobody touches it, nobody hurries it, and no two mornings give exactly the same crust.</p></scene>
 <scene id="three" duration="4s" enter="wipe 0.5s" style="background: #c8421f; color: #fff6e8"><h1 style="animation: zoom 4s linear">Come early. Bring a bag.</h1><p split="words" stagger="0.05s" style="animation: fade 0.4s 0.5s both">Mill Lane 4, Tuesday to Saturday, from six in the morning until the shelves are empty.</p></scene>
+<scene id="four" duration="4s" enter="push 0.5s"><h1 split="letters" stagger="0.03s" style="animation: rise 0.5s both">Monday is for the oven</h1><p split="words" stagger="0.05s" style="animation: rise 0.4s 0.8s both">It cools for one day a week. Then the bricks are swept, the door is oiled and the old thermometer is checked against a new one.</p></scene>
+<scene id="five" duration="4s" enter="wipe 0.5s" style="background: #0f3d3e; color: #fdf6e3"><h1 split="words" stagger="0.15s" style="animation: rise 0.6s both">One recipe, four generations</h1><p split="words" stagger="0.05s" style="animation: fade 0.4s 0.8s both">The card is brown and hard to read by now. Everybody who works here knows it by heart, and everybody bakes it a little differently.</p></scene>
+<scene id="six" duration="4s" enter="push 0.5s" style="background: #2b2d42; color: #edf2f4"><h1 split="letters" stagger="0.03s" style="animation: rise 0.5s both">See you before sunrise</h1><p split="words" stagger="0.05s" style="animation: rise 0.4s 0.8s both">The light above the door is on from five. Knock twice if you cannot wait, somebody is always awake.</p></scene>
 </film>
 '''
 
@@ -46,7 +49,7 @@ def shapes():
             drawn.append(f'<path d="M{x - 20} {y}C{x - 10} {y - 40} {x + 10} {y + 40} {x + 20} {y}" fill="none" stroke="{c}" stroke-width="6" stroke-linecap="round" opacity="{{0.6 + 0.4*sin(t*2 + {k % 7})}}"/>')
         else:
             drawn.append(f'<path d="M{x} {y - 22}L{x + 20} {y + 16}L{x - 20} {y + 16}Z" fill="{c}" stroke="#12263a" stroke-width="3"/>')
-    return f'<film width="1080" height="1920" fps="30"><scene id="all" duration="8s" style="background: #12263a; padding: 0px"><svg viewBox="0 0 1080 1920" style="position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px">{"".join(drawn)}</svg></scene></film>\n'
+    return f'<film width="1080" height="1920" fps="30"><scene id="all" duration="16s" style="background: #12263a; padding: 0px"><svg viewBox="0 0 1080 1920" style="position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px">{"".join(drawn)}</svg></scene></film>\n'
 
 
 def ffmpeg(*args):
@@ -64,7 +67,7 @@ def films(at):
     write("world", (ROOT / "examples" / "nursery.html").read_text(encoding="utf-8"))
     write("clip", CLIP)
     ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=8", "-f", "lavfi", "-i", "sine=f=330:r=48000:d=8", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "20", "-c:a", "aac", str(made["clip"] / "clip.mp4"))
-    subprocess.run([sys.executable, str(ROOT / "tools" / "longfilm.py"), str(made["long"]), "--kind", "2d", "--scenes", "8"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([sys.executable, str(ROOT / "tools" / "longfilm.py"), str(made["long"]), "--kind", "2d", "--scenes", "7"], check=True, stdout=subprocess.DEVNULL)
     ffmpeg("-f", "lavfi", "-i", "aevalsrc='0.3*sin(2*PI*(220+40*sin(t/7))*t)*(0.6+0.4*sin(t*3))|0.3*sin(2*PI*330*t)':s=48000:d=40", "-c:a", "aac", "-b:a", "128k", str(made["long"] / "sound.m4a"))
     write("long", (made["long"] / "film.html").read_text(encoding="utf-8").replace("</style>", '</style>\n<audio src="sound.m4a" volume="0.6" fade-out="1s"/>', 1))
     return made
@@ -320,6 +323,7 @@ def main():
     p.add_argument("--film", action="append", choices=["words", "shapes", "world", "clip", "long"], help="only this film, can be given more than once")
     p.add_argument("--limit", type=int, default=600, help="seconds after which one render is stopped (600)")
     p.add_argument("--json", metavar="FILE", help="also write every single run into this file")
+    p.add_argument("--against", metavar="FILE", help="an earlier --json file: how far this measurement is from that one")
     a = p.parse_args()
     if sys.platform not in MEANING:
         sys.exit(f"measure.py knows macOS, Linux and Windows, not {sys.platform}.")
@@ -327,6 +331,10 @@ def main():
         sys.exit("This Linux does not list the children of a process (/proc/PID/task/TID/children), so ffmpeg would be missing in the memory. Nothing was measured.")
     if a.runs < 1 or a.cores < 1:
         sys.exit("--runs and --cores start at 1.")
+    try:
+        earlier = json.loads(pathlib.Path(a.against).read_text(encoding="utf-8")) if a.against else None
+    except (OSError, ValueError) as why:
+        sys.exit(f"--against cannot be read: {why}")
     if not shutil.which("ffmpeg"):
         sys.exit("ffmpeg was not found. It makes the clip and the sound, and PostyFrames uses it for the video.")
     programs = []
@@ -338,7 +346,7 @@ def main():
     here = computer()
     warnings = []
     if here["load"] is not None and here["load"] > here["processors"] / 4:
-        warnings.append(f"The computer is busy: load {here['load']} on {here['processors']} processors. Time and processor seconds will be off.")
+        warnings.append(f"The computer is busy: load {here['load']} on {here['processors']} processors. Time and processor seconds can be off.")
     if here["power"] == "battery":
         warnings.append("The computer runs on battery and may slow itself down.")
     if here["processors"] < a.cores:
@@ -357,6 +365,8 @@ def main():
         made = films(work / "films")
         names = [n for n in made if not a.film or n in a.film]
         mark = hashlib.sha256(b"".join((made[n] / "film.html").read_bytes() for n in made)).hexdigest()[:12]
+        if earlier and (earlier["films"], earlier["cores"], earlier["computer"]["processor"]) != (mark, a.cores, here["processor"]):
+            sys.exit(f"--against: that file was measured with other films, another --cores or on another processor. It says films {earlier['films']}, cores {earlier['cores']}, {earlier['computer']['processor']}. Here: {mark}, {a.cores}, {here['processor']}.")
         print(f"Films: {mark}. {coder[0] if coder else 'ffmpeg'}. PF_CORES={a.cores}, {a.runs} runs and one before them that does not count.\n", flush=True)
         for turn in range(a.runs + 1):
             for name in names:
@@ -380,6 +390,14 @@ def main():
         for key, title, _ in WHAT:
             wide = [f"{n}{' ' + l if len(labels) > 1 else ''} {s[key]['spread_percent']} %" for (n, l), s in done.items() if s[key]["spread_percent"] >= GOAL]
             print(f"  {title}: {len(done) - len(wide)} of {len(done)}" + (f". Not: {', '.join(wide)}" if wide else ""))
+    if earlier:
+        then = {(r["film"], r["program"]): r["summary"] for r in earlier["results"]}
+        both = [k for k in done if k in then]
+        change = lambda k, key: (done[k][key]["median"] / then[k][key]["median"] - 1) * 100
+        print("\nFrom the earlier measurement to this one:\n")
+        print(table([rows[0], *([*k, *(f"{change(k, key):+.1f} %" for key, _, _ in WHAT)] for k in both)]))
+        close = sum(abs(change(k, key)) < GOAL for k in both for key, _, _ in WHAT)
+        print(f"\n{close} of {len(both) * len(WHAT)} numbers differ by less than {GOAL:.0f} %.")
     gaps = sorted(r["longest_gap_ms"] for v in runs.values() for r in v if "longest_gap_ms" in r)
     print(f"\n{MEANING[sys.platform]}" + (f" The longest pause between two looks was {gaps[-1]:.0f} ms, usually {statistics.median(gaps):.0f} ms in a film." if gaps else ""))
     print("Processor: seconds of all processes together, ffmpeg too. Disk: what the render leaves behind, .postyframes and the video. 1 MB is 1,000,000 bytes.")
