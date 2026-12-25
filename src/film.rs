@@ -1721,14 +1721,16 @@ impl Loader<'_> {
         let mut html = e.html();
         let mut tags = vec![];
         crate::tags::scan(&html, 0, &mut tags, &mut vec![], &mut vec![]);
-        for t in tags.iter().rev().filter(|t| ["shot", "mood", "morph", "coat"].contains(&t.name.as_str())) {
+        let mut times = vec![];
+        for t in tags.iter().filter(|t| ["shot", "mood", "morph", "coat"].contains(&t.name.as_str())) {
             let Some(at) = t.attrs.iter().find(|a| a.name == "at").map(|a| a.value.clone()) else { continue };
             let words = crate::tree::plain(&html[at.clone()]);
-            if words.trim().trim_end_matches('s').parse::<f64>().is_ok_and(f64::is_finite) {
-                continue;
+            if words.trim().trim_end_matches('s').parse::<f64>().is_err() {
+                times.push((at, self.when_said(&words, &format!("{place} <{}>", t.name))));
             }
-            let from = self.when_said(&words, &format!("{place} <{}>", t.name))?;
-            html.replace_range(at, &format!("{from:.3}s"));
+        }
+        for (at, from) in times.into_iter().rev() {
+            html.replace_range(at, &format!("{:.3}s", from?));
         }
         Some(html)
     }
