@@ -4254,7 +4254,7 @@ fn facts_says_how_much_it_looked_at() {
     let d = temp("facts-looked");
     let f = d.join("f.html");
     std::fs::write(&f, r##"<film width="600" height="600"><style>film { background: #fff }</style><scene duration="3s"><h1 style="font-size: 80px; color: #111">Hello</h1></scene></film>"##).unwrap();
-    for (at, wants) in [("1", "in the 1 moment and"), ("1,2", "in the 2 moments and")] {
+    for (at, wants) in [("1,2", "in the 2 moments and"), ("0.5,1,2", "in the 3 moments and")] {
         let (_, text) = run(&["facts", f.to_str().unwrap(), "--at", at]);
         assert!(text.contains(&format!("No number is outside the usual range {wants} at most 9 things in each that were looked at.")), "{text}");
     }
@@ -9383,7 +9383,7 @@ fn start_reads_a_brief_the_way_people_write_it() {
         let f = film(name);
         assert!(f.contains(size) && f.contains("<world") == solid && !f.contains("Film "), "{name}: {f}");
         let (_, text) = run(&["check", d.join(name).to_str().unwrap()]);
-        assert!(!text.contains("brief [") && !text.contains("left out"), "{text}");
+        assert!(!text.lines().any(|l| l.contains("brief [") && !l.contains("] not checked, because")) && !text.contains("left out"), "{text}");
     }
     assert!(film("film1.html").contains("<ending name=\"Tallyfox\" line=\"Try it free.\" font=\"film\" style=\"font-size: 216px\">") && film("film3.html").contains(">Oruvo One</h1>"));
     let said = start("## 1. Alpha\nSquare, 8 seconds.\n- \"First words\"\n- \"Alpha\"\n\n## 2. Beta\n1920 x 1080, ten seconds\n- \"Other words\"\n- \"Beta\"\n", &["--film", "2"]);

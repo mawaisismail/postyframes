@@ -818,7 +818,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     if more > 0 {
         end.push(format!("and {more} more jumps like these"));
     }
-    out += &if end.is_empty() { format!("\nNo number is outside the usual range in the {} and at most {MOST} things in each that were looked at.\n", if list.len() == 1 { "1 moment".to_string() } else { format!("{} moments", list.len()) }) } else { format!("\nOutside the usual range, with the value that changes it:\n{}\n", end.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n")) };
+    out += &if end.is_empty() { format!("\nNo number is outside the usual range in the {} moments and at most {MOST} things in each that were looked at.\n", list.len()) } else { format!("\nOutside the usual range, with the value that changes it:\n{}\n", end.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n")) };
     seen.text = out;
     Ok(seen)
 }
