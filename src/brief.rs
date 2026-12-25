@@ -86,15 +86,15 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     while t < film.dur {
         let shot = draw::shot(film, t);
         let mut all: Vec<(f64, f64, String, String)> = vec![];
-        for f in &shot.facts {
+        for (i, f) in shot.facts.iter().enumerate() {
             let n = &film.scenes[f.scene].nodes[f.node];
             match &n.kind {
                 Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => {
-                    let said = plain(&n.text(t - film.scenes[f.scene].start).unwrap_or(x).words);
+                    let said = plain(&crate::spot::uncut(film, &shot, i, n.text(t - film.scenes[f.scene].start).unwrap_or(x)));
                     all.push((f.rect.y0, f.rect.x0, said.clone(), said));
                 }
                 Kind::Drawing(d) => {
-                    for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5) {
+                    for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5 && crate::spot::open(film, &shot, i, w.1) > 0.5) {
                         if let Some(said) = &d.pieces[w.0].word {
                             let (shown, ends) = match d.pieces[w.0].live.as_deref() {
                                 Some(crate::vector::Alive::Text { words: Some(live), .. }) => {

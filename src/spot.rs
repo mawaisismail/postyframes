@@ -464,6 +464,49 @@ pub fn word(film: &Film, k: usize, phrase: &str) -> Vec<Want> {
     out
 }
 
+pub fn window(film: &Film, shot: &Shot, i: usize) -> Option<Rect> {
+    let f = &shot.facts[i];
+    let nodes = &film.scenes[f.scene].nodes;
+    let boxes = nodes[f.node].parents.iter().chain([&f.node]).filter(|p| **p > 0 && nodes[**p].style.clip);
+    boxes.filter_map(|p| shot.facts.iter().find(|g| (g.scene, g.node) == (f.scene, *p)).map(|g| g.rect)).reduce(|a, b| overlap(a, b))
+}
+
+pub fn overlap(a: Rect, b: Rect) -> Rect {
+    let r = Rect::new(a.x0.max(b.x0), a.y0.max(b.y0), a.x1.min(b.x1), a.y1.min(b.y1));
+    if r.x1 > r.x0 && r.y1 > r.y0 { r } else { Rect::from_origin_size(a.origin(), (0.0, 0.0)) }
+}
+
+pub fn open(film: &Film, shot: &Shot, i: usize, r: Rect) -> f64 {
+    window(film, shot, i).map_or(1.0, |w| overlap(r, w).area() / r.area().max(1e-6))
+}
+
+pub fn uncut(film: &Film, shot: &Shot, i: usize, x: &Text) -> String {
+    let Some(wall) = window(film, shot, i) else { return x.words.clone() };
+    let f = &shot.facts[i];
+    let n = &film.scenes[f.scene].nodes[f.node];
+    let some = f.ink.iter().any(|r| overlap(*r, wall).area() > r.area() * 0.5);
+    let (mut out, mut last, mut shows) = (String::new(), 0, some);
+    for (a, b) in split(&x.words) {
+        let want = if changes(n) {
+            Want::Said(f.node, vec![(mark(&x.words), a, b)])
+        } else {
+            let (a, b) = ends(x, (a as usize, b as usize));
+            Want::Words(f.node, a, b)
+        };
+        shows = find(film, f.scene, shot, (i, 0), &[want]).map_or(some, |s| s.share > 0.5);
+        if shows {
+            out += &x.words[last..b as usize];
+        } else {
+            out.push(' ');
+        }
+        last = b as usize;
+    }
+    if shows {
+        out += &x.words[last..];
+    }
+    out.trim().to_string()
+}
+
 fn home(d: &crate::vector::Drawing, piece: usize) -> Rect {
     d.letters.iter().filter(|l| l.0 == piece).map(|l| l.2).reduce(|a, b| a.union(b)).unwrap_or(d.pieces[piece].path.bounding_box())
 }

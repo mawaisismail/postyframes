@@ -4196,6 +4196,34 @@ fn brief_counts_a_movement_only_for_the_thing_it_names() {
 }
 
 #[test]
+fn words_that_a_box_hides_do_not_count_as_seen() {
+    let d = temp("hidden-words");
+    let (f, b) = (d.join("f.html"), d.join("brief.md"));
+    let film = |line: &str, grow: &str| {
+        std::fs::write(&f, format!(r##"<film width="600" height="600"><style>film {{ background: #fff }} p {{ position: absolute; left: 10px; margin: 0px; font-size: 50px }} @keyframes grow {{ from {{ height: 200px }} to {{ height: 400px }} }}</style><scene duration="4s" style="padding: 0px"><div id="box" style="position: absolute; left: 40px; top: 40px; width: 500px; height: 200px; overflow: hidden; {grow}"><p style="top: 20px">Big sale</p>{line}</div></scene></film>"##)).unwrap();
+        std::fs::write(&b, "# Film 1: T\nSquare, 4 seconds.\nWords in order: \"Big sale\", \"Secret offer\"\n").unwrap();
+        let f = f.to_str().unwrap();
+        [run(&["brief", b.to_str().unwrap(), f]).1, run(&["read", f]).1, run(&["facts", f]).1]
+    };
+    let hidden = r#"<p style="top: 300px">Secret offer</p>"#;
+    let [brief, read, facts] = film(hidden, "");
+    assert!(brief.contains("ok     \"Big sale\" from 0.0 s") && brief.contains("error  \"Secret offer\" is never on screen"), "{brief}");
+    assert!(read.contains("\"Big sale\" from 0.0 s") && !read.contains("Secret offer"), "{read}");
+    assert!(facts.contains("\"Big sale\" fully on") && !facts.contains("\"Secret offer\" fully on") && facts.contains("hidden whole by a box"), "{facts}");
+    let [brief, read, _] = film(r#"<p style="top: 20px; left: 10px; width: 480px"><br><br><br><br>Secret offer</p>"#, "");
+    assert!(brief.contains("error  \"Secret offer\"") && !read.contains("Secret offer"), "{brief}{read}");
+    let [brief, read, facts] = film(r#"<p style="top: 100px">Secret offer</p>"#, "");
+    assert!(brief.contains("ok     \"Secret offer\" from 0.0 s") && read.contains("\"Secret offer\" from 0.0 s") && facts.contains("Secret offer\" fully on"), "{brief}{read}{facts}");
+    let [brief, read, _] = film(hidden, "animation: grow 0.2s linear 2s both");
+    for text in [&brief, &read] {
+        let line = text.lines().find(|l| l.contains("\"Secret offer\" from")).unwrap_or_else(|| panic!("{text}"));
+        let from: f64 = line.split(" from ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+        assert!((2.0..2.4).contains(&from), "{text}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn the_guide_comes_in_chapters_and_loses_nothing() {
     let whole = |name: &str| {
         let (mut text, mut next) = (String::new(), name.to_string());

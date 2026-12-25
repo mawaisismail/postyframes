@@ -555,17 +555,18 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
     while t < film.dur {
         let shot = draw::shot(film, t);
         let mut now: Vec<((usize, usize, usize), String, f64, f64)> = vec![];
-        for f in &shot.facts {
+        for (i, f) in shot.facts.iter().enumerate() {
             let n = &film.scenes[f.scene].nodes[f.node];
             for (k, _) in f.letters.iter().enumerate().filter(|(_, l)| !draw::unreadable(**l, short)) {
                 plain.insert((f.scene, f.node, f.words.get(k).map_or(usize::MAX, |w| w.0)));
             }
             match &n.kind {
                 Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => {
-                    now.push(((f.scene, f.node, usize::MAX), x.words.clone(), x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale, f.ink.iter().copied().reduce(|a, b| a.union(b)).map_or(0.0, |r| r.area())));
+                    let said = if spot::window(film, &shot, i).is_some() { spot::uncut(film, &shot, i, n.text(t - film.scenes[f.scene].start).unwrap_or(x)) } else { x.words.clone() };
+                    now.push(((f.scene, f.node, usize::MAX), said, x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale, f.ink.iter().copied().reduce(|a, b| a.union(b)).map_or(0.0, |r| r.area())));
                 }
                 Kind::Drawing(d) => {
-                    for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5) {
+                    for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5 && spot::open(film, &shot, i, w.1) > 0.5) {
                         if let Some(said) = &d.pieces[w.0].word {
                             now.push(((f.scene, f.node, w.0), said.0.clone(), w.1.height() * 0.8, w.1.area()));
                         }
@@ -581,7 +582,12 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
                 continue;
             }
             match lines.iter_mut().find(|l| l.0 == key) {
-                Some(l) => (l.3, l.4, l.5) = (l.3 + step, l.4.max(size), l.5.max(area)),
+                Some(l) => {
+                    (l.3, l.4, l.5) = (l.3 + step, l.4.max(size), l.5.max(area));
+                    if said.len() > l.1.len() && said.contains(&l.1) {
+                        (l.1, l.2, l.3) = (said, t, step);
+                    }
+                }
                 None => lines.push((key, said, t, step, size, area)),
             }
         }
