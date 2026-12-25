@@ -11508,6 +11508,45 @@ fn captions_stand_in_the_free_box_of_the_named_apps_on_any_number_of_cores() {
 }
 
 #[test]
+fn an_ellipse_cuts_a_box_to_an_oval_and_moves_into_another() {
+    let d = temp("ellipse");
+    let (f, png) = (d.join("f.html"), d.join("f.png"));
+    let film = |css: &str| std::fs::write(&f, format!("<film width=\"400\" height=\"400\" fps=\"10\"><style>film {{ background: #fff; color: #000 }} .b {{ position: absolute; left: 50px; top: 100px; width: 300px; height: 200px; background: #f00; {css} }} @keyframes a {{ from {{ clip-path: ellipse(10% 50%) }} to {{ clip-path: ellipse(50% 10%) }} }}</style><scene duration=\"2s\" style=\"padding: 0px\"><div class=\"b\"></div></scene></film>")).unwrap();
+    let look = |at: &str, seen: &[(u32, u32, bool)]| {
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "--big", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let img = image::open(&png).unwrap().to_rgb8();
+        for (x, y, red) in seen {
+            let got = img.get_pixel(*x, *y).0;
+            let want = if *red { [255, 0, 0] } else { [255, 255, 255] };
+            assert!(got.iter().zip(&want).all(|(a, b)| a.abs_diff(*b) < 12), "at {at}, {x} {y}: {got:?}, not {want:?}");
+        }
+    };
+    for css in ["clip-path: ellipse(50% 40% at 50% 50%)", "clip-path: ellipse(50% 40%)", "clip-path: ellipse(150px 80px at center)"] {
+        film(css);
+        look("0.5", &[(200, 200, true), (56, 200, true), (344, 200, true), (200, 126, true), (200, 274, true), (200, 114, false), (200, 286, false), (60, 110, false), (340, 290, false)]);
+    }
+    film("clip-path: ellipse(20% 50% at 25% 50%)");
+    look("0.5", &[(125, 200, true), (125, 106, true), (71, 200, true), (179, 200, true), (59, 200, false), (191, 200, false)]);
+    film("animation: a 1s linear both");
+    look("0", &[(200, 110, true), (240, 200, false)]);
+    look("0.5", &[(200, 146, true), (200, 134, false), (284, 200, true), (296, 200, false)]);
+    look("1.5", &[(200, 170, false), (340, 200, true)]);
+    for (css, said) in [
+        ("clip-path: ellipse(50%)", "needs two sizes, half the width and half the height of the oval: ellipse(50% 40% at 50% 50%)"),
+        ("clip-path: ellipse()", "needs two sizes"),
+        ("clip-path: ellipse(50% 40% 30%)", "needs two sizes"),
+        ("clip-path: ellipse(-5% 40%)", "needs two sizes"),
+        ("clip-path: star(5)", "Use inset(), circle(), ellipse() or polygon()"),
+    ] {
+        film(css);
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        assert!(code != 0 && text.contains(said), "{css}: {text}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn shadows_outlines_masks_polygons_and_conic_gradients_look_like_css_on_any_number_of_cores() {
     let d = temp("cssmore");
     let (f, png) = (d.join("f.html"), d.join("f.png"));
