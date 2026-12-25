@@ -1,6 +1,6 @@
 # Cutting a person out of a clip
 
-**In short:** we recommend **Longpipe `xl`** (MIT, 29 MB): about 0.1 s for a picture on two processor threads, and it runs in pure Rust. It is clean on a person who talks to the camera and makes visible mistakes on a person who walks through a busy street. BiRefNet keeps more hair but needs about 8 s and 6 to 7 GB. The maintainer decides; nothing is built.
+**In short:** we recommend **Longpipe `xl`** (MIT, 29 MB): about 0.1 s for a picture on two processor threads, and it runs in pure Rust. It is clean on a person who talks to the camera and makes visible mistakes on a person who walks through a busy street. BiRefNet keeps more hair but needs about 8 s and 6 to 7 GB. The maintainer [chose it](https://github.com/xhusnain/postyframes/pull/168) on 25 December 2026 (UTC) as a first version for people who talk to the camera. Nothing is built.
 
 Step 1 of [issue 111](https://github.com/xhusnain/postyframes/issues/111): which free model, before any code. State: 26 December 2026. The marks (measured, read, guess) are those of [README.md](README.md). Nothing here is legal advice.
 
@@ -10,7 +10,7 @@ Code and weights both allow commercial use and passing on. We opened every licen
 
 | Model | Code | Weights | What is known about the training data | Fetched size | Made for video? |
 |---|---|---|---|---|---|
-| [Longpipe](https://github.com/sb2702/longpipe) `xl` (2026) | [MIT](https://github.com/sb2702/longpipe/blob/main/LICENSE) | [MIT, a file of its own](https://huggingface.co/Longpipe/longpipe/blob/main/WEIGHTS_LICENSE) | [Listed by the author](https://longpipe.dev/docs/licensing), the clearest list we found; three weak spots below | 29 MB, with motion 56 MB, ONNX | Yes: people only, one frame at a time, with a separate motion model |
+| [Longpipe](https://github.com/sb2702/longpipe) `xl` (2026) | [MIT](https://github.com/sb2702/longpipe/blob/main/LICENSE) | [MIT, a file of its own](https://huggingface.co/Longpipe/longpipe/blob/main/WEIGHTS_LICENSE) | [Listed by the author](https://longpipe.dev/docs/licensing), the clearest list we found; doubts set by set below | 29 MB, with motion 56 MB, ONNX | Yes: people only, one frame at a time, with a separate motion model |
 | [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) [lite-matting](https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting) | [MIT](https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE) | MIT (model card) | Named on the card. The author says some sets are [for research only, and why he thinks that does not bind users of the weights](https://github.com/ZhengPeng7/BiRefNet#commercial-use-of-the-released-weights) | 89 MB, safetensors | No, single pictures of anything |
 | [BEN2](https://github.com/PramaLLC/BEN2) base | [MIT](https://github.com/PramaLLC/BEN2/blob/main/LICENSE) | [MIT](https://huggingface.co/PramaLLC/BEN2) | DIS5K, whose [terms forbid commercial use](https://github.com/xuebinqin/DIS/blob/main/DIS5K-Dataset-Terms-of-Use.pdf), and 22,000 private pictures | 223 MB, ONNX | No, single pictures of anything |
 | [MODNet](https://github.com/ZHKKKe/MODNet) (2020) | [Apache 2.0](https://github.com/ZHKKKe/MODNet/blob/master/LICENSE) | Apache 2.0, said in the readme | Paper: a private matting set, Supervisely Person, 400 own clips | not fetched: the official files are pickles or lie on a file-sharing site | Partly |
@@ -37,14 +37,27 @@ Code and weights both allow commercial use and passing on. We opened every licen
 
 Apple's Vision framework cuts out people on macOS 12 and later (read in its header). It has nothing to fetch, but it works on Macs only, so films would look different elsewhere. Not tried.
 
-## Weak spots in Longpipe's list of training data (read)
+## What Longpipe was trained on, set by set (read)
 
-- It names the AISegment set as MIT. That set's [readme](https://github.com/aisegmentcn/matting_human_datasets) says the pictures come from Flickr, Baidu and Taobao, and its [licence file](https://github.com/aisegmentcn/matting_human_datasets/blob/master/LICENSE) names the UK Ministry of Justice as owner, so it looks copied from another project. We would not call these pictures cleared.
-- It names Open Images as CC BY 4.0. That is the licence of the annotations. The pictures are listed as CC BY 2.0, [without a promise by Google](https://storage.googleapis.com/openimages/web/factsfigures_v7.html). For COCO we could not open the terms page.
-- Some of its teaching masks were made by BiRefNet, so BiRefNet's question about research-only sets comes along at second hand.
-- Good signs: its own webcam clips were filmed with the consent of the people for this purpose, faces blurred, and [P3M-10k](https://jizhizili.github.io/files/p3m_dataset_agreement/P3M-10k_Dataset_Release_Agreement.pdf) really is under MIT.
+**In plain words:** some training pictures come from sets whose own terms do not allow commercial use of the pictures. Nobody has settled whether that touches the finished model. So we do not say that the model is safe for every commercial use. That it is under MIT is what its author grants; it does not answer this question.
 
-No model that we found is free of such questions. Whether a data set's terms bind the user of finished weights is not settled; BiRefNet's author argues that they do not.
+The first column follows [Longpipe's own list](https://longpipe.dev/docs/licensing); the sets behind it are ours to add.
+
+| Data set | How it comes in | Its own terms | Doubtful |
+|---|---|---|---|
+| P3M-10k | named by Longpipe | [Agreement](https://jizhizili.github.io/files/p3m_dataset_agreement/P3M-10k_Dataset_Release_Agreement.pdf): MIT. The same page says that the copyright of the pictures stays with their owners, and that they come from sites with free licences | Whether MIT can cover pictures of other people |
+| AISegment | named by Longpipe, as MIT | [MIT file](https://github.com/aisegmentcn/matting_human_datasets/blob/master/LICENSE) | A lot: the [readme](https://github.com/aisegmentcn/matting_human_datasets) says the pictures come from Flickr, Baidu and Taobao, and the licence file names the UK Ministry of Justice as owner, so it looks copied from another project |
+| COCO | named by Longpipe, as CC BY 4.0 | [Terms](https://github.com/cocodataset/cocodataset.github.io/blob/master/dataset/termsofuse.htm): CC BY 4.0 for the annotations. The consortium does not own the pictures; Flickr's terms hold for them | The licence of each picture |
+| Open Images | named by Longpipe, as CC BY 4.0 | [Google](https://storage.googleapis.com/openimages/web/factsfigures_v7.html): CC BY 4.0 for the annotations, the pictures are listed as CC BY 2.0 | Google gives no promise for the licence of a single picture |
+| Pictures made with Z-Image | named by Longpipe | Longpipe says Apache 2.0; we did not open that model's licence | What that model was trained on |
+| Own webcam clips | named by Longpipe | Filmed for this purpose with the consent of the people, faces blurred, not passed on (its own words) | Cannot be checked from outside |
+| ImageNet-1k | not named. Longpipe starts from a published EfficientNet-Lite. Its source names the kind for `xl`: [`tf_efficientnet_lite3` from the timm library](https://github.com/sb2702/longpipe/blob/main/src/model/networks/efficientnetlite_matting_xl.ts). The [published file](https://huggingface.co/timm/tf_efficientnet_lite3.in1k) is Apache 2.0 and trained on ImageNet-1k | [Only for non-commercial research and educational purposes](https://huggingface.co/datasets/ILSVRC/imagenet-1k) | The source names the kind of network, not the file it began from. It is very likely this one |
+| DIS5K | at second hand, perhaps: BiRefNet made teaching masks. Its [general models](https://github.com/ZhengPeng7/BiRefNet#model-zoo) are trained on DIS5K, its portrait and matting models are not | [Terms](https://github.com/xuebinqin/DIS/blob/main/DIS5K-Dataset-Terms-of-Use.pdf): non-commercial research or education; commercial use of the data set prohibited "even after copying, editing, processing or any operations" | Longpipe does not say which BiRefNet it used |
+| BiRefNet's other sets | at second hand, which ones depends on the same answer | Not read one by one. BiRefNet's author says that some are non-commercial or for research only | Which ones |
+
+We found no set that says in so many words that a *model* trained on it may not be used commercially. We read the terms linked here and no others. BiRefNet's author [argues](https://github.com/ZhengPeng7/BiRefNet#commercial-use-of-the-released-weights) that terms of the sets do not bind users of the finished weights; that is his opinion and, as he writes, not legal advice.
+
+Two questions to Longpipe's author would close the largest gaps: which EfficientNet-Lite file, and which BiRefNet.
 
 ## Measured
 
@@ -99,7 +112,7 @@ We laid the results over plain yellow and looked at single moments: Longpipe at 
 | [tract](https://github.com/sonos/tract) 0.23 (MIT or Apache 2.0), pure Rust | 14.8 MB | 0.09 to 0.12 s, one thread, 208 MB | yes, to 0.000004 |
 | Python worker through `uv`, as the voices do | nearly nothing | 0.09 to 0.19 s | it is ONNX Runtime |
 
-In the real program: being measured.
+**In the real program** (0.9.35, whole release build, Apple chip): 36,597,600 bytes before, 38,493,536 after, so **1.9 MB more, over the limit of 1 MB**. That is rten with only the operations of this model, and it gave the same mask to the last bit. The version partly built for size is being measured.
 
 BEN2 and BiRefNet were not tried in Rust.
 
@@ -112,7 +125,7 @@ Weak spots, plainly:
 - The "done when" of the issue asks for clean edges on a *moving* person. For somebody who talks to the camera we expect that. For somebody who walks through a busy street it is **not reached** by this model today.
 - Hair is not a hard line, but flying hairs are gone.
 - A young project: the repository is from October 2025, and nearly every change is by one author. The files should be pinned to a revision and a checksum (below), so that a change there cannot reach us.
-- The three data questions above.
+- The doubts about the training data above.
 
 **If hair and hard scenes matter more than waiting:** BiRefNet lite-matting as a second, slower choice, through the Python worker. About 80 times slower, 6 to 7 GB of memory, PyTorch to fetch.
 
