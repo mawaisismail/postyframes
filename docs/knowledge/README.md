@@ -12,6 +12,7 @@ Notes from building PostyFrames, rewritten for anyone who works on it or on some
 | [sound-and-voices.md](sound-and-voices.md) | Loudness, sync, effects, music licences, voices, hearing checks |
 | [text-layout-languages.md](text-layout-languages.md) | Readable words, safe areas, captions, CJK, Arabic, Urdu, Hindi |
 | [web-pages-and-footage.md](web-pages-and-footage.md) | A film from a web page, screen recordings, talking clips |
+| [cut-out-a-person.md](cut-out-a-person.md) | Which free model cuts a person out of a clip: licences, speed, steadiness, hair |
 | [memory-and-speed.md](memory-and-speed.md) | Encoder, memory, determinism, how to time a change |
 | [npm-and-agents.md](npm-and-agents.md) | How agents find and run the tool, host limits, npm and the MCP registry |
 | [tests.md](tests.md) | How films are judged blind, how far the results reach, test traps |

@@ -1,5 +1,7 @@
 # Cutting a person out of a clip
 
+**In short:** we recommend **Longpipe `xl`** (MIT, 29 MB): about 0.1 s for a picture on two processor threads, and it runs in pure Rust. It is clean on a person who talks to the camera and makes visible mistakes on a person who walks through a busy street. BiRefNet keeps more hair but needs about 8 s and 6 to 7 GB. The maintainer decides; nothing is built.
+
 Step 1 of [issue 111](https://github.com/xhusnain/postyframes/issues/111): which free model, before any code. State: 26 December 2026. The marks (measured, read, guess) are those of [README.md](README.md). Nothing here is legal advice.
 
 ## Usable by their licence
@@ -30,11 +32,104 @@ Code and weights both allow commercial use and passing on. We opened every licen
 | [CorridorKey](https://github.com/nikopueringer/CorridorKey/blob/main/LICENSE) | CC BY-NC-SA with extra terms, and it needs a green screen |
 | [SAM 3](https://github.com/facebookresearch/sam3/blob/main/LICENSE) | Own licence: passing on is allowed only under the same terms, with forbidden uses |
 | [Sapiens2 matting](https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md) | Own licence with forbidden uses ("biometric processing" among them) and a right to audit; 1.5 billion values |
-| [withoutBG v4](https://huggingface.co/withoutbg/withoutbg-openweights-onnx/blob/main/LICENSE) | Mixed licence with Meta's DINOv3 terms, about 1.5 GB |
+| [withoutBG v4](https://huggingface.co/withoutbg/withoutbg-openweights-onnx/blob/main/LICENSE) | Own parts Apache 2.0, but one part is under Meta's DINOv3 terms, which we did not read; about 1.5 GB, for single pictures |
 | [Background Matting V2](https://github.com/PeterL1n/BackgroundMattingV2/blob/master/LICENSE) | MIT, but needs a second picture of the empty background |
 
 Apple's Vision framework cuts out people on macOS 12 and later (read in its header). It has nothing to fetch, but it works on Macs only, so films would look different elsewhere. Not tried.
 
-## Measurements
+## Weak spots in Longpipe's list of training data (read)
 
-Running. They follow here.
+- It names the AISegment set as MIT. That set's [readme](https://github.com/aisegmentcn/matting_human_datasets) says the pictures come from Flickr, Baidu and Taobao, and its [licence file](https://github.com/aisegmentcn/matting_human_datasets/blob/master/LICENSE) names the UK Ministry of Justice as owner, so it looks copied from another project. We would not call these pictures cleared.
+- It names Open Images as CC BY 4.0. That is the licence of the annotations. The pictures are listed as CC BY 2.0, [without a promise by Google](https://storage.googleapis.com/openimages/web/factsfigures_v7.html). For COCO we could not open the terms page.
+- Some of its teaching masks were made by BiRefNet, so BiRefNet's question about research-only sets comes along at second hand.
+- Good signs: its own webcam clips were filmed with the consent of the people for this purpose, faces blurred, and [P3M-10k](https://jizhizili.github.io/files/p3m_dataset_agreement/P3M-10k_Dataset_Release_Agreement.pdf) really is under MIT.
+
+No model that we found is free of such questions. Whether a data set's terms bind the user of finished weights is not settled; BiRefNet's author argues that they do not.
+
+## Measured
+
+**Clips.** Three shots of [Tears of Steel](https://mango.blender.org/sharing/), 1920 x 800, 24 pictures a second: a man talking, close up (from 315.5 s, 96 pictures); the same man walking through a street with a moving camera (from 268 s, 96); two people, one with a ponytail (from 357 s, 48). (CC) Blender Foundation, mango.blender.org, CC BY 3.0. The people are adult professional actors. They [keep their rights to their own image](https://mango.blender.org/production/4-tb-original-4k-footage-available-as-cc-by/): technical demos are fine, advertising with them is not. No clip or picture of it is in this repository.
+
+**Computer.** Apple M1 Max, processor only, 2 threads, low priority, while other work ran. Load is the system's one-minute figure on 10 cores.
+
+| | Seconds a picture (median of each run) | Processor seconds | Load | Most memory | A 10 s clip of 240 pictures, calculated |
+|---|---|---|---|---|---|
+| Longpipe `large` (14 MB) | 0.03 to 0.05, once 0.09 | 0.05 to 0.08 | 17 to 38 | 0.2 GB | about 10 s |
+| **Longpipe `xl`** | 0.09 to 0.11, once 0.19 | 0.14 to 0.19 | 19 to 37 | 0.25 GB | about 25 s |
+| Longpipe `xl` with its own steadying | 0.15 to 0.25, once 0.49 | 0.27 to 0.39 | 18 to 37 | 0.4 GB | about 50 s |
+| BiRefNet lite-matting (PyTorch) | 7.9 to 8.5 | 10 to 11 | 5 to 9 | 6.2 to 7.2 GB | about 33 min |
+| BEN2 base (ONNX Runtime) | 13.6 to 13.7, once 39 | 26 to 32 | 8 to 35 | 6.7 GB | about 55 min |
+
+Reading and writing the clip is not counted. Each Longpipe figure is from six runs, two for each clip; BiRefNet and BEN2 ran three and four times on fewer pictures.
+
+**Steadiness.** For two neighbouring pictures we follow the movement of the clip itself (OpenCV, DIS flow), move the older mask along, and compare it with the newer one, in a band of about 20 pixels to each side of the outline. Pixels whose movement cannot be trusted are left out.
+
+- *Flicker*: mean difference, in percent of full opacity. *Worst*: the worst picture. *Jumps*: share of the band that changes by more than a quarter. *Soft*: width of the half-clear edge in pixels.
+
+| Same 24 pictures for all | Talking: flicker | worst | jumps | soft | Walking: flicker | worst | jumps | soft |
+|---|---|---|---|---|---|---|---|---|
+| Longpipe `xl` | 1.6 | 2.8 | 0.7 % | 6 | 6.6 | 21.7 | 8.6 % | 6 |
+| with its own steadying | 1.5 | 2.6 | 0.1 % | 7 | 5.9 | 9.5 | 5.2 % | **33** |
+| with our middle of three | **1.0** | 1.9 | 0.4 % | 6 | 5.8 | 21.3 | 7.5 % | 6 |
+| BiRefNet | 1.3 | 1.8 | 0.0 % | 8 | 4.5 | 10.6 | 5.3 % | 7 |
+| BEN2 | 1.6 | 2.3 | 0.7 % | 5 | **3.9** | 7.4 | 5.0 % | 6 |
+
+*Our middle of three*: the older and the newer mask are moved onto the current one, and the middle value is taken wherever the picture agrees. It costs 0.13 to 0.16 s a picture in our test script.
+
+**What the number does not show.** A mask that is wrong in the same way all the time gets a perfect mark. A blurred edge gets a better one, which is why *soft* stands beside it. In the walking shot 40 % of the edge could not be judged. The middle of three uses the same movement as the measure, which favours it. There is no true mask here, so nothing is said about correctness; for that we looked.
+
+## Seen
+
+We laid the results over plain yellow and looked at single moments: Longpipe at 5 of the talking shot, 13 of the walking one and 3 of the third; BiRefNet at 2, 4 and 1; BEN2 at 4, 4 and 1.
+
+- **Hair:** Longpipe keeps a soft edge and the large locks, but single flying hairs disappear and the outline is a little rounder than the real one. BiRefNet keeps more of the flying hairs. BEN2 is crisp and loses them.
+- **Walking:** Longpipe took a piece of a stone ornament, a railing post and a car light for parts of the man (pictures 63 and 64 of the shot), and left a strip of wall beside the neck. The share of the picture jumped by 1.7 points there, so a command can report it. BiRefNet and BEN2 had small ragged spots at the coat instead.
+- **Longpipe's own steadying is not for us:** on the walking man it leaves a wide smear behind him. We rebuilt it from the [MIT source](https://github.com/sb2702/longpipe) with its values; its motion model saw clearly less movement than there was. It is made for people sitting in a video call.
+- **Two people:** Longpipe and BiRefNet keep both, BEN2 dropped the woman in front. Longpipe also kept a robot hand.
+- **Old background in the half-clear edge:** a thin dark or green line on bright yellow with every model. The colour of the edge must be cleaned.
+
+## Running it from Rust (measured in small test programs)
+
+| Way | Added to the program | Longpipe `xl`, a picture | Same result as ONNX Runtime? |
+|---|---|---|---|
+| [rten](https://github.com/robertknight/rten) 0.28 (MIT or Apache 2.0), pure Rust, all operations | 2.5 MB | 0.10 to 0.27 s, 160 MB | yes, to 0.000002 |
+| rten with only the operations of this model | 1.3 MB | 0.09 to 0.18 s | yes, the same |
+| the same, partly built for size | 0.95 MB | 0.18 to 0.38 s | yes, the same |
+| the same, all built for size | 0.86 MB | 0.35 to 0.62 s | yes, the same |
+| [tract](https://github.com/sonos/tract) 0.23 (MIT or Apache 2.0), pure Rust | 14.8 MB | 0.09 to 0.12 s, one thread, 208 MB | yes, to 0.000004 |
+| Python worker through `uv`, as the voices do | nearly nothing | 0.09 to 0.19 s | it is ONNX Runtime |
+
+In the real program: being measured.
+
+BEN2 and BiRefNet were not tried in Rust.
+
+## Recommendation
+
+**Longpipe `xl`, run by rten, steadied by the middle of three.** It has a clear MIT licence for the weights, the most open list of training data, the smallest download, a speed people will wait for, and it needs no Python.
+
+Weak spots, plainly:
+
+- The "done when" of the issue asks for clean edges on a *moving* person. For somebody who talks to the camera we expect that. For somebody who walks through a busy street it is **not reached** by this model today.
+- Hair is not a hard line, but flying hairs are gone.
+- A young project: the repository is from October 2025, and nearly every change is by one author. The files should be pinned to a revision and a checksum (below), so that a change there cannot reach us.
+- The three data questions above.
+
+**If hair and hard scenes matter more than waiting:** BiRefNet lite-matting as a second, slower choice, through the Python worker. About 80 times slower, 6 to 7 GB of memory, PyTorch to fetch.
+
+## Sketch of the command (not built)
+
+```
+postyframes cutout clip.mp4 -o person.webm
+```
+
+- **Step 2.** The first use fetches one of two files, for wide or for tall clips, 29 MB each, with a fixed checksum. Wide: `onnx/xl/matting_landscape.onnx` at revision `521aefefe13e238aeb8bab0916e6dfe2456bbdd1`, sha256 `9ee02f5a73df90d5b62af667eaf57ca85a4065e7fe676e845d4a28d410f56daa`. ffmpeg gives the pictures, the model a mask of 1280 x 768, which is enlarged. Still to write: the movement between pictures for the middle of three (we used OpenCV), and cleaning the colour of the edge.
+- **Step 3.** Size, rate and number of pictures stay those of the clip. **The engine needs a change here:** version 0.9.34 reads a clear background only from `.gif`, `.apng` and `.png`. Our `person.webm` covered the word completely. The same person as `.apng` stood in front of the word as it should, but 4 s took 173 MB. `check` said in both cases that the word is never visible, which is wrong for the second.
+- **Step 4.** Share of the picture, box of the person, and moments where the share or the edge jumps. The mistake at picture 63 above would be found by its jump of 1.7 points.
+- **Step 5.** The example needs a clip whose people agreed to any use. Tears of Steel is good for tests, not for a template that others turn into advertising.
+
+## Not tested
+
+- Other computers, a graphics chip, tall clips, 4K, long hair in the wind, dark skin, glasses, hats, bad light, phone clips. All three shots come from one film, two of them show the same man.
+- A true mask to compare with, and people or blind judges looking at the results.
+- MODNet, PP-MattingV2, MediaPipe, SAM 2.1 and EdgeTAM were read about, not run.
+- **Guess:** cutting the clip down to the person before the model sees it would help the walking shot, because the person would be larger and there would be less street.
