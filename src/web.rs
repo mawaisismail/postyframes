@@ -59,6 +59,7 @@ mod matter;
 mod render;
 mod room;
 mod using;
+mod tidy;
 mod reuse;
 mod sets;
 mod spot;

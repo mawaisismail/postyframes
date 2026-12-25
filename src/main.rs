@@ -77,6 +77,7 @@ mod render;
 mod retell;
 mod room;
 mod using;
+mod tidy;
 mod same;
 mod reuse;
 mod scenery;
@@ -258,10 +259,12 @@ Set up
                                     PF_STORE sets the folder
   mcp                               let an AI agent use all of this over MCP
   codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
+  tidy    [folder] [--yes]          how much disk the working files of your films take, what is largest and what getting it back
+                                    costs. --yes deletes what the next render can make again, never a film or a finished video
   chip                              which graphics chip draws the 3D here, how much faster it is, and how close its pictures are
   version                           which version this is
 
-Options: --json for check, review, facts, diff, why, try, stale, sounds, where, pack, machines and render --on. --draft and --no-blur for render. --small makes the .mp4 of render or embed 40 to 70% smaller, for a web page. --light renders with about 220 to 350 MB of memory, ffmpeg included, and more slowly. --big for a larger sheet. --threads 2 lets render, look, check, sheet, still and preview work with two threads, the same picture and more slowly; without it they take nearly all cores.
+Options: --json for check, review, facts, diff, why, try, stale, sounds, where, pack, machines, tidy and render --on. --draft and --no-blur for render. --small makes the .mp4 of render or embed 40 to 70% smaller, for a web page. --light renders with about 220 to 350 MB of memory, ffmpeg included, and more slowly. --big for a larger sheet. --threads 2 lets render, look, check, sheet, still and preview work with two threads, the same picture and more slowly; without it they take nearly all cores.
 A film with background: transparent becomes a see-through video with -o film.webm (web) or film.mov (editors).
 --format webm does that for several films. --part 1/4 draws a quarter of a film, to share it between machines.
 --size 1080x1080 makes the same film in another shape.
@@ -1290,6 +1293,9 @@ fn run() -> Result<bool, String> {
         beat::now(format!("working on {command}"));
         beat::start();
     }
+    if command == "tidy" {
+        return tidy::run(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     let places = command == "things" && std::env::args().nth(2).is_some_and(|a| a.eq_ignore_ascii_case("sets"));
     if places || matches!(command.as_str(), "sets" | "set") {
         let asked: Vec<String> = std::env::args().skip(if places { 3 } else { 2 }).collect();
@@ -2226,6 +2232,7 @@ fn main() -> ExitCode {
         world::chip::fell(why);
     }
     let done = run();
+    using::rest();
     let mut asked = std::env::args().skip(1);
     let command = asked.next().unwrap_or_default();
     let film = asked.find(|f| f.ends_with(".html")).unwrap_or("answer.html".into());

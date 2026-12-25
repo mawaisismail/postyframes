@@ -5790,6 +5790,114 @@ fn old_pieces_make_room_and_other_files_stay() {
 }
 
 #[test]
+fn tidy_shows_first_and_deletes_only_when_told() {
+    let d = temp("tidy-asks");
+    let (home, store, far) = (d.join(".postyframes"), d.join("store"), d.join("far"));
+    let f = d.join("f.html");
+    std::fs::create_dir_all(&far).unwrap();
+    std::fs::write(&f, timed_film(1)).unwrap();
+    let (film, out, folder, shelf) = (f.to_str().unwrap(), d.join("o.mp4"), d.to_str().unwrap(), store.to_str().unwrap());
+    let nothing = with(&["tidy", folder], &[("PF_STORE", shelf)]);
+    assert!(nothing.0 == 0 && nothing.1.contains("nothing to tidy"), "{}", nothing.1);
+    assert_eq!(with(&["render", film, "-o", out.to_str().unwrap(), "--draft"], &[]).0, 0);
+    let put = |p: PathBuf, size: usize| {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, vec![0u8; size]).unwrap();
+    };
+    let stay = [home.join("voice/a.wav"), home.join("packs/x/film.html"), home.join("site-ab/page.html"), home.join("versions/f/1.html"), home.join("mine.txt"), store.join("voice/model.bin"), far.join("0123456789abcdef.mp4"), out.clone(), f.clone()];
+    stay[..7].iter().for_each(|p| put(p.clone(), 50_000));
+    put(store.join("voice/model.bin"), 3_000_000);
+    put(home.join("clips/0123456789abcdef/0/000001.jpg"), 2_000_000);
+    put(home.join("f-sheet.png"), 10_000);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&far, home.join("clips/1123456789abcdef")).unwrap();
+        std::os::unix::fs::symlink(far.join("0123456789abcdef.mp4"), home.join("2123456789abcdef.mp4")).unwrap();
+        std::os::unix::fs::symlink(&far, home.join("clips/0123456789abcdef/out")).unwrap();
+    }
+    let seconds = || std::fs::read_dir(&home).unwrap().flatten().filter(|p| p.path().extension().is_some_and(|e| e == "mp4") && !p.file_type().unwrap().is_symlink()).count();
+    let made = seconds();
+    assert!(made > 0);
+    let (code, text) = with(&["tidy", folder], &[("PF_STORE", shelf)]);
+    assert!(code == 0 && seconds() == made && home.join("clips/0123456789abcdef").exists(), "{text}");
+    for part in ["finished seconds", "2 MB  pictures cut out of videos", "spoken lines (stays)", "for all your films", "1. voices and what they run on, 3 MB: downloaded again", "2. pictures cut out of videos, 2 MB: cut again", "Nothing was deleted", "tidy --yes"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    let json = |more: &[&str]| -> serde_json::Value {
+        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(["tidy", film, "--json"]).args(more).env("PF_STORE", shelf).output().unwrap();
+        serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&o.stderr)))
+    };
+    let v = json(&[]);
+    assert!(v["deleted"] == 0 && v["can_go"].as_u64().unwrap() > 2_000_000 && v["largest"].as_array().unwrap().len() == 3 && v["places"].as_array().unwrap().len() == 2, "{v}");
+    assert_eq!(seconds(), made);
+    let v = json(&["--yes"]);
+    assert_eq!(v["deleted"], v["can_go"], "{v}");
+    assert!(seconds() == 0 && !home.join("clips/0123456789abcdef").exists() && !home.join("f-sheet.png").exists());
+    stay.iter().for_each(|p| assert!(p.exists(), "{} is gone", p.display()));
+    assert!(with(&["tidy", folder, "--all"], &[]).1.contains("does not know --all"));
+    assert!(with(&["render", film, "-o", out.to_str().unwrap(), "--draft"], &[]).1.contains("Made 2 of 2 pieces"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn tidy_disturbs_no_preview_and_no_look_that_is_open() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let d = temp("tidy-beside");
+    let (calm, busy) = (d.join("calm"), d.join("busy"));
+    for home in [&calm, &busy] {
+        std::fs::create_dir_all(home).unwrap();
+        assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=30:d=8", "-pix_fmt", "yuv420p"]).arg(home.join("v.mp4")).args(["-f", "lavfi", "-i", "sine=f=330:d=6"]).args(["-map", "1:a"]).arg(home.join("m.wav")).status().unwrap().success());
+        std::fs::write(home.join("f.html"), "<film></film>").unwrap();
+    }
+    let write = |home: &std::path::Path, k: usize| std::fs::write(home.join("f.html"), format!("<film width=\"360\" height=\"640\" fps=\"10\"><audio src=\"m.wav\" volume=\"0.{}\"/><scene id=\"a\" duration=\"3s\"><video src=\"v.mp4\" skip=\"0.{k}s\" style=\"position: absolute; inset: 0px\"></video></scene><scene id=\"b\" duration=\"2s\"><world camera=\"0 1 4\" look=\"0 0.5 0\" style=\"position: absolute; inset: 0px\"><mesh shape=\"box\" pos=\"0 0.5 0\" turn=\"0 {{40*t}} 0\" color=\"#0e4d52\"/></world></scene></film>", k + 2)).unwrap();
+    let (stop, rounds) = (AtomicBool::new(false), AtomicUsize::new(0));
+    let (quiet, open) = (Page::open(&calm.join("f.html")), Page::open(&busy.join("f.html")));
+    let see = |home: &std::path::Path, page: &Page, k: usize| -> Vec<String> {
+        write(home, k);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let (look, stage) = std::thread::scope(|s| {
+            let look = s.spawn(|| run(&["look", home.join("f.html").to_str().unwrap(), "-o", home.join("l.png").to_str().unwrap()]));
+            let info = page.json("/info");
+            let mut out = vec![info["problems"].to_string(), info["duration"].to_string()];
+            out.extend(["/frame?t=0.5", "/frame?t=2.5", "/frame?t=4", "/sound"].iter().map(|p| {
+                let (code, text) = page.ask("GET", p, &[], "");
+                assert_eq!(code, 200, "{p} of round {k}: {}", info["problems"]);
+                text
+            }));
+            (look.join().unwrap(), out)
+        });
+        assert!(!look.1.contains("went away") && !look.1.contains("os error"), "{}", look.1);
+        stage.into_iter().chain([look.0.to_string(), format!("{:x?}", std::fs::read(home.join("l.png")).unwrap())]).collect()
+    };
+    std::thread::scope(|s| {
+        for _ in 0..2 {
+            s.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    run(&["tidy", busy.to_str().unwrap(), "--yes"]);
+                    rounds.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            for k in 1..6 {
+                let (a, b) = (see(&calm, &quiet, k), see(&busy, &open, k));
+                assert!(a == b, "round {k} looks or sounds different beside tidy: {:?}", a.iter().zip(&b).map(|(a, b)| a == b).collect::<Vec<_>>());
+            }
+        }));
+        stop.store(true, Ordering::Relaxed);
+        if let Err(e) = done {
+            std::panic::resume_unwind(e);
+        }
+    });
+    assert!(rounds.load(Ordering::Relaxed) > 5);
+    drop((quiet, open));
+    let (code, text) = run(&["tidy", busy.to_str().unwrap(), "--yes"]);
+    assert!(code == 0 && text.contains("Deleted"), "{text}");
+    assert_eq!(std::fs::read_dir(busy.join(".postyframes/clips")).unwrap().count(), 0);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_render_never_loses_a_second_to_another_one_in_the_same_folder() {
     beside(false, false);
 }

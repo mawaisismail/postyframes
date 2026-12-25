@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
-    time::{Duration, Instant, SystemTime},
+    time::{Instant, SystemTime},
 };
 
 pub struct Set {
@@ -431,7 +431,6 @@ impl Drop for Back<'_> {
         self.row.bell.notify_all();
     }
 }
-pub const CALM: Duration = Duration::from_secs(600);
 pub static HOLD: AtomicBool = AtomicBool::new(false);
 
 pub fn worlds(film: &Film) -> impl Iterator<Item = &crate::world::Lend> {
@@ -481,73 +480,15 @@ fn amount(bytes: usize) -> String {
     if bytes >= 1000 * MB { format!("{:.1} GB", bytes as f64 / 1024.0 / MB as f64) } else { format!("{} MB", bytes / MB) }
 }
 
-fn piece(name: &str) -> bool {
-    name.split_once('.').is_some_and(|(a, b)| a.len() == 16 && a.bytes().all(|c| c.is_ascii_hexdigit()) && ["mp4", "264", "webm", "mov"].contains(&b))
-}
-
-fn half(name: &str) -> bool {
-    name.split_once('.').is_some_and(|(a, b)| a.len() == 16 && a.bytes().all(|c| c.is_ascii_hexdigit()) && b.contains(".part.")) || name.starts_with("list-") && name.ends_with(".txt") || name.starts_with("sound-") && (name.ends_with(".raw") || name.ends_with(".part.m4a"))
-}
-
-fn weight(path: &Path) -> u64 {
-    match fs::read_dir(path) {
-        Ok(all) => all.flatten().map(|f| f.metadata().map_or(0, |m| if m.is_dir() { weight(&f.path()) } else { m.len() })).sum(),
-        Err(_) => fs::metadata(path).map_or(0, |m| m.len()),
-    }
-}
-
 pub fn using(film: &Film, plan: &[(Vec<(u64, usize)>, PathBuf)], cache: &Path) -> crate::using::Using {
     let total = (film.dur * film.fps as f64).round();
     let clips = film.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| if let Kind::Clip(c) = &n.kind { Some(c) } else { None });
     let clips = clips.flat_map(|c| c.cuts.iter().map(|x| x.dir.clone()).chain([c.dir.clone()]));
     let all = plan.iter().map(|p| p.1.clone()).chain([crate::sound::place(&film.cues, film.loud, total / film.fps as f64, cache)]).chain(clips);
-    crate::using::mark(cache, all.filter_map(|p| Some(p.file_name()?.to_string_lossy().to_string())).collect::<HashSet<_>>())
-}
-
-pub fn tidy(cache: &Path, used: &HashSet<PathBuf>, most: u64, calm: Duration) {
-    let now = SystemTime::now();
-    let age = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).unwrap_or_default();
-    let list = |d: &Path| fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path()).collect::<Vec<_>>();
-    let name = |p: &Path| p.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
-    let door = crate::using::door(cache);
-    if let crate::using::Door::Shut = door {
-        return;
-    }
-    let held = crate::using::held(cache);
-    let mut old: Vec<(Duration, u64, PathBuf)> = vec![];
-    for p in list(cache) {
-        let n = name(&p);
-        if half(&n) && age(&p) > calm && !held.unsure && !held.makes(&n) {
-            let _ = fs::remove_file(&p);
-        } else if (piece(&n) || n.starts_with("sound-") && n.ends_with(".m4a")) && !used.contains(&p) && !held.has(&n) {
-            old.push((age(&p), weight(&p), p));
-        }
-    }
-    let clips = list(&cache.join("clips"));
-    if !held.unsure {
-        clips.iter().filter(|p| name(p).ends_with(".gone")).for_each(|p| drop(fs::remove_dir_all(p)));
-    }
-    for p in clips.into_iter().filter(|p| p.is_dir() && name(p).len() == 16 && name(p).bytes().all(|c| c.is_ascii_hexdigit()) && !held.has(&name(p))) {
-        old.push((age(&p), weight(&p), p));
-    }
-    old.sort();
-    let mut sum = 0;
-    for (age, size, path) in old {
-        sum += size;
-        if sum <= most || age <= calm {
-            continue;
-        }
-        if held.unsure {
-            eprintln!("Nothing old was deleted in {}: it can't be seen here whether another render still uses it (a network drive?). The folder may grow. Delete it when nothing renders", cache.display());
-            return;
-        }
-        if path.is_dir() {
-            let gone = path.with_extension("gone");
-            let _ = fs::rename(&path, &gone).and_then(|_| fs::remove_dir_all(&gone));
-        } else {
-            let _ = fs::remove_file(&path);
-        }
-    }
+    let names: HashSet<String> = all.filter_map(|p| Some(p.file_name()?.to_string_lossy().to_string())).collect();
+    let mark = crate::using::mark(cache, names.iter().cloned());
+    crate::tidy::note(cache, &names);
+    mark
 }
 
 pub fn disk() -> u64 {
@@ -935,7 +876,7 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
             let _ = fs::File::options().append(true).open(p).and_then(|f| f.set_modified(now));
         });
         if !HOLD.load(Ordering::Relaxed) {
-            tidy(cache, used, disk(), CALM);
+            crate::tidy::limit(cache, used, disk(), crate::tidy::CALM);
         }
         Ok(())
     };
@@ -1105,7 +1046,7 @@ mod tests {
                                         most.fetch_max(alive.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
                                         s.spawn(move |_| {
                                             let mut back = Back { row, lane, at, image: None };
-                                            std::thread::sleep(Duration::from_millis(if at == 15 && piece == 1 { 80 } else { (at * 7 % 5) as u64 }));
+                                            std::thread::sleep(std::time::Duration::from_millis(if at == 15 && piece == 1 { 80 } else { (at * 7 % 5) as u64 }));
                                             back.image = Some(vec![at as u8, piece, lane as u8]);
                                         });
                                         started += 1;

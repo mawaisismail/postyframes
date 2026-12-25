@@ -1305,7 +1305,8 @@ const HELD_ON_DISK: f64 = 600.0;
 
 pub fn track(cues: &[Cue], loud: bool, seconds: f64, cache: &Path) -> Result<PathBuf, String> {
     let out = place(cues, loud, seconds, cache);
-    if out.exists() {
+    crate::using::awake(cache);
+    if fs::File::options().append(true).open(&out).and_then(|f| f.set_modified(std::time::SystemTime::now())).is_ok() || out.exists() {
         return Ok(out);
     }
     crate::beat::now("mixing the sound");
