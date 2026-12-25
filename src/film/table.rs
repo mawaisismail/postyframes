@@ -186,7 +186,11 @@ impl Loader<'_> {
                 let Some(e) = lines.get_mut(c) else { continue };
                 let within = at.row < seat.row + seat.rows && at.row + at.rows > seat.row;
                 let meets = [at.row == seat.row, at.col + at.cols == wide, at.row + at.rows == seat.row + seat.rows, at.col == 0];
-                (0..4).filter(|k| within && meets[*k] && own[*k].0 > e[*k].0).for_each(|k| e[k] = own[k]);
+                for k in (0..4).filter(|k| within && meets[*k]) {
+                    if own[k].0 > e[k].0 {
+                        e[k] = own[k];
+                    }
+                }
             }
             if !joined {
                 let place = self.nodes[i].label.clone();
@@ -202,7 +206,11 @@ impl Loader<'_> {
         for (c, at) in &cells {
             let Some(e) = lines.get_mut(c) else { continue };
             let outer = [at.row == 0, at.col + at.cols == wide, at.row + at.rows == rows, at.col == 0];
-            (0..4).filter(|k| outer[*k] && around[*k].0 >= e[*k].0).for_each(|k| e[k].0 = 0.0);
+            for k in (0..4).filter(|k| outer[*k]) {
+                if around[k].0 >= e[k].0 {
+                    e[k].0 = 0.0;
+                }
+            }
         }
         for (before, after) in [(1, 3), (2, 0)] {
             let along = |s: &Seat| if before == 1 { (s.row, s.row + s.rows) } else { (s.col, s.col + s.cols) };
