@@ -1,0 +1,22 @@
+{
+  "title": "Before and after",
+  "for": "A line moves across a place and leaves the new one behind it, with the days counted on the line. A garden, a room, a shop, a website.",
+  "shape": "tall 1080x1920",
+  "seconds": "12.7 with these words; long lines take longer to read and make it longer (the music lasts 24 s)",
+  "engine": "0.9.33",
+  "change": {
+    "before_picture, after_picture": "your own two pictures beside the film, taken from the same place: 1080 wide and 1440 high fits exactly, others are cut to fill. Give both or none. Empty: the drawn street",
+    "title": "what the place was: \"This was a parking space.\" (best to 26 letters, to 50). It stands from the first frame",
+    "change1, change2, change3": "what came, one short line for each stop of the line (best to 20 letters, to 50). With your own pictures, name what is seen in the left, middle and right third",
+    "compare": "while the line stands in the middle: \"Same spot, nine days later.\" (to 58 letters)",
+    "close, name": "the last line (to 50 letters) and who did it (to 40 letters)",
+    "from, to, unit": "what the line counts: 0 to 9 and \"day\". Also weeks, hours or euros; best to 3 digits, unit to 4 letters",
+    "paper, old_paper, words, line": "ground of the words after and before, the words, the line. words must be readable on both grounds",
+    "old_wall, old_ground, old_car, new_wall, new_ground, leaf, wood, pot, bloom, bloom2, sun": "colours of the drawn street, as #rrggbb"
+  },
+  "credits": [
+    "Drawing: made in code for this template",
+    "Music: Painting Room by Kevin MacLeod, CC0",
+    "Every name is invented"
+  ]
+}

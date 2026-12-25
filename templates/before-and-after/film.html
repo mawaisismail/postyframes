@@ -1,0 +1,69 @@
+<film width="1080" height="1920" fps="30" feel="playful">
+  <script>
+  const look = {
+    title:      "{{title | This was a parking space.}}",
+    change1:    "{{change1 | First, some paint.}}",
+    change2:    "{{change2 | Then a bench.}}",
+    change3:    "{{change3 | Then the neighbours.}}",
+    compare:    "{{compare | Same spot, nine days later.}}",
+    close:      "{{close | Yours could be next.}}",
+    name:       "{{name | Kerbside Gardens}}",
+    unit:       "{{unit | day}}",
+    from:       +"{{from | 0}}",
+    to:         +"{{to | 9}}",
+
+    before_picture: "{{before_picture | }}",
+    after_picture:  "{{after_picture | }}",
+
+    paper:      "{{paper | #ffd9e2}}",
+    old_paper:  "{{old_paper | #d3dadd}}",
+    words:      "{{words | #14322e}}",
+    line:       "{{line | #ffffff}}",
+
+    old_wall:   "{{old_wall | #a5b1b6}}",
+    old_ground: "{{old_ground | #66727a}}",
+    old_car:    "{{old_car | #7f9aa3}}",
+    new_wall:   "{{new_wall | #ff8d72}}",
+    new_ground: "{{new_ground | #f3c48d}}",
+    leaf:       "{{leaf | #1f8a5b}}",
+    wood:       "{{wood | #c9743a}}",
+    pot:        "{{pot | #3a63c8}}",
+    bloom:      "{{bloom | #e6215f}}",
+    bloom2:     "{{bloom2 | #7a3fc4}}",
+    sun:        "{{sun | #ffd23f}}"
+  };
+  </script>
+  <script src="place.js"></script>
+  <script>
+  const said = [look.title, look.change1, look.change2, look.change3, look.compare, look.close], least = [2.2, 1.7, 1.7, 1.9, 2.3, 2.9], at = [0];
+  said.forEach((w, i) => at.push(at[i] + Math.max(least[i], 0.6 + 0.27 * w.split(" ").length)));
+  const whole = at[6], stops = [400, 700, 925], REST = 146;
+  function across(t) {
+    if (t < at[1]) return -60 + 380 * ease((t - 0.1) / 0.5) - 174 * ease((t - 0.95) / 0.6);
+    for (let i = 0; i < 3; i++) if (t < at[i + 2]) return mix(i ? stops[i - 1] : REST, stops[i], ease((t - at[i + 1]) / 1.15));
+    if (t < at[5]) return mix(stops[2], 540, ease((t - at[4]) / 0.7)) + 26 * Math.sin((t - at[4] - 0.7) * 2.6) * cl((t - at[4] - 0.7) * 3);
+    return mix(540 + 26 * Math.sin((at[5] - at[4] - 0.7) * 2.6), 1240, ease((t - at[5]) / 0.6));
+  }
+  const reached = [];
+  for (let x = -60, t = 0; x <= 1080; x += 4) { while (t < whole && across(t) < x) t += 1 / 60; reached.push(t); }
+  const gone = t => x => t - reached[clamp(Math.round((x + 60) / 4), 0, reached.length - 1)];
+  const own = look.before_picture && look.after_picture;
+  const old_side = t => across(t) < 1080 ? rect(0, 0, 1080, TOP, look.old_paper) + (own ? "" : before(t)) : rect(0, 0, 1080, TOP, look.paper);
+  const new_side = t => rect(0, 0, 1080, TOP, look.paper) + (own ? "" : after(t, gone(t), t - at[5]));
+  function handle(t) {
+    const x = across(t), n = Math.round(mix(look.from, look.to, t < at[4] ? cl((x - REST) / (stops[2] - REST)) : 1)), y = 1230, r = 118, side = clamp(x, -400, 1500);
+    if (x > 1225) return "";
+    return rect(x - 8, 0, 16, 1920, look.line) + ball(x, y, r + 12, look.line) + ball(x, y, r, look.words)
+      + `<text x="${f(x)}" y="${y + 74}" font-size="140" text-anchor="middle" fill="${look.line}">${n}</text><text x="${f(x)}" y="${y - 34}" font-size="66" text-anchor="middle" fill="${look.line}">${look.unit}</text>`
+      + shape(`M${f(x - r - 34)} ${y - 26}L${f(x - r - 64)} ${y}L${f(x - r - 34)} ${y + 26}ZM${f(x + r + 34)} ${y - 26}L${f(x + r + 64)} ${y}L${f(x + r + 34)} ${y + 26}Z`, look.line);
+  }
+  const count = Math.round(whole * 30), frames = Array.from({ length: count + 1 }, (_, i) => `${(i / count * 100).toFixed(3)}% { clip-path: inset(0px ${(1080 - clamp(across(whole * i / count), 0, 1080)).toFixed(1)}px 0px 0px) }`).join(" ");
+  const photo = src => own ? `<img src="${src}" style="position: absolute; left: 0px; top: ${TOP}px; width: 1080px; height: ${1920 - TOP}px; object-fit: cover"/>` : "";
+  const layer = n => `<svg viewBox="0 0 1080 1920" style="position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px"><draw js="${n}"/></svg>`;
+  emit(`<style>film { background: ${look.old_paper}; color: ${look.words}; font-family: "Instrument Serif" } @keyframes cut { ${frames} } .say { position: absolute; left: 72px; width: 936px; top: 92px; height: 356px; margin: 0px; font-weight: 400; letter-spacing: -0.03em; line-height: 0.92 } .name { position: absolute; left: 76px; top: 336px; margin: 0px; line-height: 1; font-style: italic }</style>`);
+  const passes = at.slice(1, 4).map((s, i) => `<sound make="soft whoosh" at="${(s + 0.15).toFixed(2)}s" volume="0.7"/><sound name="pop" start="${(s + 0.75).toFixed(2)}s" volume="0.3"/><sound name="pop" start="${(s + 1.05).toFixed(2)}s" volume="0.22"/>`).join("");
+  const heard = `<sound make="rain on asphalt, ${(at[1] + 0.1).toFixed(1)} s" at="0s" volume="0.35"/><sound make="soft whoosh" at="0.12s" volume="0.35"/>${passes}<sound make="soft whoosh" at="${(at[4] + 0.05).toFixed(2)}s" volume="0.35"/><sound make="whoosh, fast" at="${(at[5] + 0.05).toFixed(2)}s" volume="0.4"/>`;
+  const lines = said.map((w, i) => `<h1 class="say" fit="${w.length > 34 ? 3 : 2}" ${i ? `split="words" stagger="0.07s" at="${(at[i] + 0.08).toFixed(2)}s"` : ""} ${i < 5 ? `until="${(at[i + 1] + 0.05).toFixed(2)}s"` : ""} style="${i === 5 ? "height: 214px; " : ""}${i ? "animation: rise 0.35s both" : ""}">${w}</h1>`).join("");
+  emit(`<audio src="painting-room-cut.mp3" volume="0.5" fade-out="1.5s"/><scene id="place" duration="${whole.toFixed(2)}s">${layer("old_side")}${photo(look.before_picture)}<div style="position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px; animation: cut ${whole.toFixed(2)}s linear both">${layer("new_side")}${photo(look.after_picture)}</div>${layer("handle")}${lines}<p class="name" at="${(at[5] + 0.7).toFixed(2)}s" style="animation: rise 0.4s both; font-size: ${Math.min(118, 936 / (0.4 * look.name.length)).toFixed(0)}px">${look.name}</p>${heard}</scene>`);
+  </script>
+</film>
