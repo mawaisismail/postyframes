@@ -4091,6 +4091,30 @@ fn becomes_works_without_a_story_and_the_words_travel() {
 }
 
 #[test]
+fn a_scene_change_is_no_reason_to_move_words() {
+    let d = temp("change-noise");
+    let (f, out) = (d.join("f.html"), d.join("o.png"));
+    let film = |enter: &str, left: u32| format!(r##"<film width="640" height="360" fps="10"><style>h1 {{ position: absolute; left: 60px; top: 120px; font-size: 80px; margin: 0px; white-space: nowrap }}</style><scene id="a" duration="2s" style="background: #ffffff; color: #111111"><h1>First words</h1></scene><scene id="b" duration="2s" enter="{enter} 0.8s" style="background: #113355; color: #ffffff"><h1 style="left: {left}px">Other words</h1></scene></film>"##);
+    let ask = |command: &str, enter: &str, left: u32| {
+        std::fs::write(&f, film(enter, left)).unwrap();
+        let mut all = vec![command, f.to_str().unwrap()];
+        if command == "sheet" {
+            all.extend(["-o", out.to_str().unwrap()]);
+        }
+        run(&all).1
+    };
+    for (enter, seen) in [("push left", "cut right by"), ("wipe", "contrast 1.0")] {
+        let text = ask("facts", enter, 60);
+        assert!(text.contains(seen) && text.contains("No number is outside the usual range"), "{enter}: {text}");
+        let sheet = ask("sheet", enter, 60);
+        assert!(sheet.contains("scene 2 (b) arrives") && !sheet.contains("at the weakest") && !sheet.contains("shows"), "{enter}: {sheet}");
+        let text = ask("facts", enter, 320);
+        assert!(text.split("Outside the usual range").nth(1).is_some_and(|t| t.contains("Other words") && t.contains("cut right by")), "{enter}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_story_moves_rows_and_travels_over_a_canvas() {
     let d = temp("canvas");
     let film = d.join("a.html");
