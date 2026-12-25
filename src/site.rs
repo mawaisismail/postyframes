@@ -11,9 +11,8 @@ const CALM: [&str; 2] = ["#2f5d62", "#e9b872"];
 pub struct Site {
     pub film: String,
     pub said: String,
-    pub mood: String,
+    pub mood: crate::music::Told,
     pub loud: bool,
-    pub scenes: usize,
     pub secs: f64,
 }
 
@@ -1126,8 +1125,16 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
         said += "  The page is written by its scripts in a browser, and start runs none: only its title, description and card were read. For more give screenshots.\n";
     }
     let loud = !every(&all, "audio").is_empty();
-    let scenes = 2 + reasons.len() + usize::from(code.is_some()) + usize::from(single.is_some());
     let secs = 3.4 + reasons.iter().map(|r| secs(&r.0)).sum::<f64>() + secs(&promise) + 0.4 + if code.is_some() { 3.5 } else { 0.0 } + if single.is_some() { 2.9 } else { 0.0 };
-    let mood = [name.clone(), promise.clone(), about.clone().unwrap_or_default()].into_iter().chain(parts.iter().map(told)).collect::<Vec<_>>().join(" ");
-    Ok(Site { film, said, mood, loud, scenes, secs })
+    let main = !every(&all, "main").is_empty();
+    let body = parts.iter().filter(|e| {
+        let up: Vec<_> = e.ancestors().filter_map(ElementRef::wrap).map(|x| x.value().name().to_string()).collect();
+        !up.iter().any(|n| n == "header" || n == "select") && (!main || up.iter().any(|n| n == "main")) && (!is(e, &["li"]) || told(e).split_whitespace().count() > 4)
+    });
+    let mood = crate::music::Told {
+        lines: [name.clone(), promise.clone()].into_iter().chain(reasons.iter().map(|r| r.0.clone())).collect::<Vec<_>>().join(" "),
+        about: about.clone().unwrap_or_default(),
+        rest: body.map(told).collect::<Vec<_>>().join(" "),
+    };
+    Ok(Site { film, said, mood, loud, secs })
 }

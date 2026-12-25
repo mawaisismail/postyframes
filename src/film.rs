@@ -5168,7 +5168,9 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
     }
     let mut film = Film { loud, songs, w: w as u16, h: h as u16, fps, dur: l.total, back: 0.0, scenes, cues: l.cues, said: spoken, captioned: std::mem::take(&mut l.captioned), grain, shutter, clear, notes: vec![], moments: crate::cause::moments(&l.falls), falls: std::mem::take(&mut l.falls), causes: vec![], pledges: vec![], credits: std::mem::take(&mut l.credits), retired: None, lang: root.value().attr("lang").unwrap_or("").to_string(), name: None, posts };
     if !draft {
-        film.credits.extend(crate::objects::owed(path.parent().unwrap_or(Path::new("")), &src));
+        let dir = path.parent().unwrap_or(Path::new(""));
+        film.credits.extend(crate::objects::owed(dir, &src));
+        film.credits.extend(crate::music::owed(dir, &src));
         film.retired = crate::objects::kept_on(&src);
     }
     if alive {

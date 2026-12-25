@@ -16,6 +16,7 @@ mod even;
 mod expect;
 mod film;
 mod formula;
+mod gauge;
 mod guard;
 #[cfg(not(target_arch = "wasm32"))]
 mod h264;
@@ -49,6 +50,7 @@ mod lang;
 mod lottie;
 mod memo;
 mod midway;
+mod music;
 mod moves;
 mod note;
 mod parts;

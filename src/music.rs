@@ -1,7 +1,8 @@
 use crate::voice::{piece, store};
 use std::{fs, path::Path};
 
-const SEEN: &str = "read on 23 December 2026";
+const SITE: &str = "This music is all licensed CC0 1.0 Universal Public Domain Dedication.";
+const FRONT: &str = "web.archive.org/web/20241202211023/https://freepd.com/";
 
 struct Tune {
     name: &'static str,
@@ -15,6 +16,9 @@ struct Tune {
     facts: Vec<&'static str>,
     skip: &'static str,
     credit: &'static str,
+    read: &'static str,
+    says: Option<&'static str>,
+    also: Option<&'static str>,
 }
 
 impl Tune {
@@ -36,7 +40,13 @@ impl Tune {
 
     fn proof(&self) -> String {
         let (terms, stated) = self.owed().map_or(("CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0".to_string(), "Licence and author"), |o| (o, "Listed with this author and CC0"));
-        format!("\"{}\" by {}\n{terms}\n{stated} as stated on {}, {SEEN}\nFile: {}\nsha256 {}\n", self.title, self.author, self.page, self.file, self.sum)
+        let word = match self.says {
+            _ if !self.proven() => String::new(),
+            Some(w) => format!("It says there: \"{w}\"\n"),
+            None => format!("The site says of all its music: \"{SITE}\" ({FRONT})\n"),
+        };
+        let also = self.also.map_or(String::new(), |at| format!("The composer offers this title on {at} too, there under CC BY 4.0, which asks for a credit. Should anyone ask for one, show the page above\n"));
+        format!("\"{}\" by {}\n{terms}\n{stated} as stated on {}, read on {}\n{word}{also}File: {}\nsha256 {}\n", self.title, self.author, self.page, self.read, self.file, self.sum)
     }
 }
 
@@ -46,17 +56,18 @@ fn all() -> Vec<Tune> {
         .filter_map(|block| {
             let mut lines = block.trim_start_matches("= ").lines();
             let head: Vec<&str> = lines.next()?.split(" |").map(str::trim).collect();
-            let [name, title, author, page, file, size, sum, credit] = head[..] else { return None };
+            let [name, title, author, page, file, size, sum, credit, read] = head[..] else { return None };
             let feel = lines.next()?;
-            let facts: Vec<&str> = lines.filter(|l| !l.trim().is_empty()).collect();
+            let (told, facts): (Vec<&str>, Vec<&str>) = lines.filter(|l| !l.trim().is_empty()).partition(|l| l.starts_with("Says: ") || l.starts_with("Also: "));
+            let of = |key: &str| told.iter().find_map(|l| l.strip_prefix(key));
             let skip = facts.iter().find_map(|f| f.split("Best 10 s: skip=\"").nth(1)).and_then(|s| s.split('"').next()).unwrap_or("0s");
-            Some(Tune { name, title, author, page, file, size: size.parse().ok()?, sum, feel, facts, skip, credit })
+            Some(Tune { name, title, author, page, file, size: size.parse().ok()?, sum, feel, skip, credit, read, says: of("Says: "), also: of("Also: "), facts })
         })
         .collect()
 }
 
 fn show(t: &Tune) -> String {
-    let lines: Vec<String> = t.facts.iter().map(|f| f.to_string()).chain([format!("{} \"{}\" by {}, {} ({SEEN})", t.owed().map_or("CC0: free in any film, no credit needed.".to_string(), |o| o + "."), t.title, t.author, t.page)]).collect();
+    let lines: Vec<String> = t.facts.iter().map(|f| f.to_string()).chain([format!("{} \"{}\" by {}, {} (read on {})", t.owed().map_or("CC0: free in any film, no credit needed.".to_string(), |o| o + "."), t.title, t.author, t.page, t.read)]).collect();
     format!("{:<22} {}\n{}", t.name, t.feel, lines.iter().map(|l| format!("{:<22} {l}\n", "")).collect::<String>())
 }
 
@@ -79,7 +90,7 @@ fn alike(word: &str) -> &'static [&'static str] {
 pub fn music(words: &[String], out: Option<&str>) -> Result<String, String> {
     let shelf = all();
     if words.first().is_some_and(|w| w == "get") {
-        let name = words.get(1).ok_or("which piece? `postyframes music get inspiration`")?;
+        let name = words.get(1).ok_or("which piece? `postyframes music get energizing`")?;
         let t = shelf.iter().find(|t| t.name == name).ok_or(format!("there is no piece called \"{name}\". See them all: `postyframes music`"))?;
         let to = out.map_or(format!("{name}.mp3"), str::to_string);
         fs::copy(keep(t)?, &to).map_err(|e| format!("can't write {to}: {e}"))?;
@@ -88,9 +99,13 @@ pub fn music(words: &[String], out: Option<&str>) -> Result<String, String> {
         let src = Path::new(&to).file_name().map_or(to.clone(), |n| n.to_string_lossy().to_string());
         return Ok(format!("{to}, with its licence in {}\n{}Use it: <audio src=\"{src}\" skip=\"{}\" volume=\"0.35\" fade-out=\"1.5s\"/>\nThen `postyframes hear film.html` tells how far the voice stands above it.\n", proof.display(), show(t), t.skip));
     }
+    let row = |t: &Tune| format!("  {:<26} {}\n", t.name, t.feel);
+    let (free, older): (Vec<&Tune>, Vec<&Tune>) = shelf.iter().partition(|t| t.proven());
     if words.is_empty() {
-        let list: String = shelf.iter().map(|t| format!("  {:<22} {}{}\n", t.name, t.feel, if t.proven() { "" } else { " (give a credit)" })).collect();
-        return Ok(format!("{} pieces of free music, {} of them CC0 without a credit, each with its licence. Ask by feeling, use or instrument: `postyframes music calm piano`. Then: `postyframes music get <name>`\n\n{list}", shelf.len(), shelf.iter().filter(|t| t.proven()).count()));
+        return Ok(format!("{} pieces of free music (CC0, no credit needed), each with its licence. Ask by feeling, use or instrument: `postyframes music calm piano`. Then: `postyframes music get <name>`\n\n{}\n{} older pieces with a credit to give stay for the films that have them: `postyframes music older`\n", free.len(), free.iter().map(|t| row(t)).collect::<String>(), older.len()));
+    }
+    if words == ["older"] {
+        return Ok(format!("{} older pieces. Each works as before, and each asks for its credit. For a new film take one from `postyframes music`\n\n{}", older.len(), older.iter().map(|t| row(t) + &format!("  {:<26} credit: {}\n", "", t.credit.split_once(": ").map_or("", |c| c.1))).collect::<String>()));
     }
     if let [one] = words
         && let Some(t) = shelf.iter().find(|t| t.name == one)
@@ -98,18 +113,18 @@ pub fn music(words: &[String], out: Option<&str>) -> Result<String, String> {
         return Ok(show(t));
     }
     let asked: Vec<String> = words.iter().flat_map(|w| w.split_whitespace()).map(str::to_lowercase).collect();
-    let mut found: Vec<((usize, usize), &Tune)> = shelf
+    let mut found: Vec<((usize, usize), &Tune)> = free
         .iter()
-        .map(|t| {
+        .map(|&t| {
             let has = |w: &str| t.feel.split([',', ' ']).chain(t.name.split('-')).any(|f| f == w);
             let worth: Vec<usize> = asked.iter().map(|w| if has(w) { 3 } else { usize::from(alike(w).iter().any(|a| has(a))) * 2 }).collect();
             ((worth.iter().filter(|v| **v > 0).count(), worth.iter().sum()), t)
         })
         .filter(|x| x.0.1 > 0)
         .collect();
-    found.sort_by_key(|x| std::cmp::Reverse((x.0, x.1.proven())));
+    found.sort_by_key(|x| std::cmp::Reverse(x.0));
     if found.is_empty() {
-        let mut feels: Vec<&str> = shelf.iter().flat_map(|t| t.feel.split(", ")).collect();
+        let mut feels: Vec<&str> = free.iter().flat_map(|t| t.feel.split(", ")).collect();
         feels.sort();
         feels.dedup();
         return Ok(format!("no piece for \"{}\". Words that find something: {}\n", words.join(" "), feels.join(", ")));
@@ -139,12 +154,26 @@ fn keep(t: &Tune) -> Result<std::path::PathBuf, String> {
     Ok(file)
 }
 
+pub fn owed(dir: &Path, src: &str) -> Vec<String> {
+    let shelf = all();
+    let mut out: Vec<String> = vec![];
+    for tag in src.split("<audio ").skip(1) {
+        let Some(song) = tag.split('>').next().and_then(|t| t.split("src=\"").nth(1)).and_then(|t| t.split('"').next()) else { continue };
+        let stem = dir.join(song).with_extension("");
+        let stem = stem.to_string_lossy();
+        let Some(proof) = [&stem, stem.trim_end_matches("-cut")].iter().find_map(|s| fs::read_to_string(format!("{s}.licence.txt")).ok()) else { continue };
+        let line = shelf.iter().filter(|t| proof.contains(t.sum)).find_map(|t| t.credit.split_once(": ")).map(|c| format!("Music: {}", c.1));
+        out.extend(line.filter(|l| !out.contains(l)));
+    }
+    out
+}
+
 pub fn fetch(names: &[String]) -> Result<String, String> {
     let shelf = all();
     if let Some(n) = names.iter().find(|n| !shelf.iter().any(|t| t.name == *n)) {
         return Err(format!("there is no piece called \"{n}\". See them all: `postyframes music`"));
     }
-    let want: Vec<&Tune> = shelf.iter().filter(|t| names.is_empty() || names.iter().any(|n| n == t.name)).collect();
+    let want: Vec<&Tune> = shelf.iter().filter(|t| (names.is_empty() && t.proven()) || names.iter().any(|n| n == t.name)).collect();
     eprintln!("Fetching {} pieces of music ({} MB)", want.len(), want.iter().map(|t| t.size).sum::<u64>() / 1_000_000);
     for t in &want {
         keep(t)?;
@@ -152,20 +181,42 @@ pub fn fetch(names: &[String]) -> Result<String, String> {
     Ok(format!("{} pieces of music are in {}. `postyframes music get <name>` now works without network", want.len(), store()?.join("music").display()))
 }
 
-const MOODS: [(&[&str], &[(&str, i32)]); 12] = [
-    (&["doctor", "clinic", "patients", "practice", "dentist", "therapy", "hospital", "health"], &[("calm", 3), ("warm", 3), ("relaxed", 2), ("elegant", 1)]),
-    (&["coffee", "bread", "bakery", "menu", "restaurant", "kitchen", "pastry", "pizza", "baked", "oven"], &[("food", 3), ("warm", 3), ("happy", 1), ("relaxed", 1)]),
-    (&["app", "software", "api", "code", "developers", "terminal", "install", "ai", "data", "cloud", "engine"], &[("technology", 3), ("modern", 3), ("software", 2), ("uplifting", 1)]),
-    (&["concert", "festival", "bands", "band", "dj", "party", "stage", "music"], &[("energetic", 3), ("driving", 2), ("groove", 2), ("groovy", 2)]),
-    (&["bike", "bikes", "scooter", "sport", "gym", "training", "run", "race"], &[("energetic", 2), ("joyful", 3), ("groove", 2), ("sport", 1)]),
-    (&["hotel", "beach", "island", "travel", "holiday", "trip", "tours"], &[("travel", 3), ("summer", 3), ("joyful", 1)]),
-    (&["handmade", "oak", "workshop", "wood", "chairs", "pottery", "craft", "carved"], &[("warm", 3), ("guitar", 2), ("story", 2), ("home", 2)]),
-    (&["school", "learn", "course", "courses", "language", "teachers", "lessons", "classes"], &[("hopeful", 3), ("positive", 2), ("inspiring", 2), ("light", 1)]),
-    (&["kids", "toys", "kindergarten", "playground", "puppies", "pets"], &[("playful", 3), ("kids", 3), ("happy", 1)]),
-    (&["fashion", "jewellery", "jewelry", "perfume", "beauty", "wedding", "skin"], &[("elegant", 3), ("romantic", 2), ("calm", 1)]),
-    (&["consulting", "insurance", "finance", "investment", "legal", "business", "team", "teams"], &[("corporate", 3), ("confident", 2), ("positive", 1)]),
-    (&["wine", "cocktails", "bar", "jazz", "hotel", "lounge"], &[("jazz", 3), ("relaxed", 2), ("cool", 1)]),
+const SUBJECTS: [(&str, &[&str], &[&str]); 18] = [
+    ("health", &["doctor", "clinic", "patient", "dentist", "dental", "therapy", "therapist", "hospital", "health", "physiotherapy", "massage", "yoga", "meditation", "spa", "care"], &["connecting-rainbows", "painting-room", "la-citadelle", "goldberg-aria", "wisdom-in-the-sun"]),
+    ("food", &["coffee", "bread", "bakery", "menu", "restaurant", "kitchen", "pastry", "pizza", "baked", "oven", "cafe", "café", "food", "recipe", "cheese", "chocolate", "tea", "lunch", "breakfast", "cake"], &["la-citadelle", "bass-meant-jazz", "funshine", "wisdom-in-the-sun", "compy-jazz"]),
+    ("software", &["app", "software", "api", "code", "developer", "terminal", "install", "ai", "cloud", "platform", "email", "analytics", "newsletter", "dashboard", "browser", "plugin", "automation", "database", "hosting", "website"], &["arpent", "city-sunshine", "infinite-wonder", "limit-70", "energizing"]),
+    ("concert", &["concert", "band", "dj", "club", "gig", "album"], &["funkeriffic", "funky-energy-loop", "driving-concern", "limit-70"]),
+    ("sport", &["bike", "bicycle", "cycling", "scooter", "sport", "gym", "fitness", "training", "race", "running", "football", "climbing"], &["driving-concern", "funky-energy-loop", "still-pickin", "limit-70"]),
+    ("travel", &["hotel", "beach", "island", "travel", "holiday", "trip", "tour", "camping", "hiking", "hostel"], &["still-pickin", "la-citadelle", "wisdom-in-the-sun", "bass-meant-jazz"]),
+    ("craft", &["handmade", "handcrafted", "oak", "workshop", "wood", "wooden", "chair", "pottery", "ceramic", "craft", "carved", "sewing", "fabric", "knitting", "yarn", "leather", "repair", "furniture", "tailor"], &["la-citadelle", "wisdom-in-the-sun", "bass-meant-jazz", "compy-jazz"]),
+    ("learning", &["school", "learn", "learning", "course", "language", "teacher", "lesson", "classes", "student", "university", "college", "tutor"], &["icicles-melting", "energizing", "wisdom-in-the-sun", "city-sunshine"]),
+    ("children and pets", &["kid", "children", "toy", "kindergarten", "nursery", "playground", "puppy", "puppies", "dog", "cat", "pet"], &["pickled-pink", "funshine", "still-pickin", "wisdom-in-the-sun"]),
+    ("fashion and beauty", &["fashion", "jewellery", "jewelry", "perfume", "beauty", "wedding", "skin", "hair", "salon", "dress", "cosmetics", "bridal"], &["goldberg-aria", "compy-jazz", "painting-room", "night-in-venice"]),
+    ("business", &["consulting", "insurance", "finance", "investment", "legal", "law", "lawyer", "business", "accounting", "accountant", "bank", "agency", "property", "properties"], &["city-sunshine", "energizing", "limit-70", "compy-jazz"]),
+    ("trades", &["plumber", "plumbing", "electrician", "roof", "roofing", "builder", "garage", "heating", "cleaning", "carpenter", "painter", "car", "moving"], &["city-sunshine", "energizing", "la-citadelle", "still-pickin"]),
+    ("festival", &["festival", "fair", "carnival", "ticket", "parade"], &["energizing", "still-pickin", "arpent", "funky-energy-loop"]),
+    ("conference", &["conference", "talk", "speaker", "summit", "meetup", "congress"], &["infinite-wonder", "city-sunshine", "arpent", "energizing"]),
+    ("books and arts", &["books", "author", "writer", "reader", "literature", "poetry", "reading", "museum", "gallery", "exhibition", "arts", "documentary", "theatre", "theater", "history", "heritage", "library", "opera", "stories"], &["icicles-melting", "compy-jazz", "infinite-wonder", "painting-room"]),
+    ("jazz and wine", &["wine", "winery", "vineyard", "cocktail", "jazz", "lounge", "whisky", "gin"], &["bass-meant-jazz", "night-in-venice", "compy-jazz"]),
+    ("nature", &["garden", "gardening", "plant", "flower", "nature", "forest", "farm", "wildlife", "bird", "tree"], &["connecting-rainbows", "la-citadelle", "wisdom-in-the-sun", "painting-room"]),
+    ("community", &["charity", "volunteer", "community", "donate", "donation", "neighbour", "neighbor", "church", "foundation"], &["icicles-melting", "wisdom-in-the-sun", "la-citadelle", "energizing"]),
 ];
+
+const ANY: [&str; 6] = ["energizing", "city-sunshine", "wisdom-in-the-sun", "la-citadelle", "compy-jazz", "infinite-wonder"];
+
+const AGAINST: [(&[&str], &[&str]); 4] = [
+    (&["winter", "snow", "christmas", "advent", "autumn", "frost", "ski"], &["summer", "sun", "sunshine", "funshine"]),
+    (&["night", "nights", "evening", "midnight", "moon", "stars", "bedtime"], &["summer", "sun", "sunshine", "funshine"]),
+    (&["summer", "beach", "sunny", "spring"], &["icicles", "night"]),
+    (&["morning", "breakfast", "sunrise"], &["night"]),
+];
+
+#[derive(Default)]
+pub struct Told {
+    pub lines: String,
+    pub about: String,
+    pub rest: String,
+}
 
 pub struct Laid {
     pub src: String,
@@ -173,35 +224,47 @@ pub struct Laid {
     pub said: String,
 }
 
-fn chosen<'a>(shelf: &'a [Tune], text: &str, secs: f64, scenes: usize) -> Option<&'a Tune> {
-    let low = text.to_lowercase();
-    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
-    let mut want: std::collections::BTreeMap<&str, i32> = Default::default();
-    for (names, feels) in &MOODS {
-        let n = words.iter().filter(|w| names.contains(w)).count().min(6) as i32;
-        feels.iter().for_each(|(f, k)| *want.entry(f).or_default() += k * n);
-    }
-    if want.values().all(|v| *v == 0) {
-        want.extend([("positive", 3), ("inspiring", 2), ("light", 1)]);
-    }
-    let most = want.values().copied().max().unwrap_or(1).max(1);
-    let quick = secs / (scenes.max(1) as f64) < 2.6;
-    let marked: Vec<(i32, &Tune)> = shelf.iter().filter(|t| t.proven() && t.lasts() >= secs + 2.0).map(|t| {
-        let feels: Vec<&str> = t.feel.split(", ").collect();
-        let mood: i32 = feels.iter().map(|f| want.get(f).copied().unwrap_or(0) * 100 / most).sum();
-        let pace = if ["energetic", "driving"].iter().any(|f| feels.contains(f)) == quick { 20 } else { 0 };
-        (mood + pace, t)
+fn split(text: &str) -> std::collections::BTreeSet<String> {
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+fn says(words: &std::collections::BTreeSet<String>, w: &str) -> bool {
+    words.contains(w) || words.contains(&format!("{w}s"))
+}
+
+fn chosen<'a>(shelf: &'a [Tune], told: &Told, secs: f64, page: &str) -> Option<(&'a Tune, String)> {
+    let (lines, about, rest) = (split(&told.lines), split(&told.about), split(&told.rest));
+    let marks: Vec<(usize, bool, &str, &[&str])> = SUBJECTS.iter().map(|(name, words, fit)| {
+        let own = words.iter().filter(|w| says(&lines, w) || says(&about, w)).count();
+        let small = words.iter().filter(|w| says(&rest, w) && !says(&lines, w) && !says(&about, w)).count();
+        (own * 4 + small.min(3), own > 0, *name, *fit)
     }).collect();
-    let best = marked.iter().map(|m| m.0).max()?;
-    let near: Vec<&Tune> = marked.iter().filter(|m| m.0 * 100 >= best * 85).map(|m| m.1).collect();
-    let seed = words.iter().flat_map(|w| w.bytes()).fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
-    near.get((seed % near.len() as u64) as usize).copied()
+    let most = marks.iter().map(|m| m.0).max().unwrap_or(0);
+    let against: Vec<&str> = AGAINST.iter().filter(|a| a.0.iter().any(|w| lines.contains(*w))).flat_map(|a| a.1).copied().collect();
+    let able: Vec<&Tune> = shelf.iter().filter(|t| t.proven() && t.lasts() >= secs + 2.0 && !t.feel.split(", ").chain(t.name.split('-')).any(|f| against.contains(&f))).collect();
+    let mut near: Vec<(usize, &Tune)> = able.iter().map(|t| (marks.iter().filter(|m| m.0 * 2 > most && m.3.contains(&t.name)).map(|m| m.0).max().unwrap_or(0), *t)).filter(|m| m.0 > 0).collect();
+    let top = near.iter().map(|m| m.0).max().unwrap_or(0);
+    near.retain(|m| m.0 * 3 >= top * 2);
+    let sure = marks.iter().any(|m| m.0 == most && m.1);
+    let doubt = match marks.iter().find(|m| m.0 == most && most > 0) {
+        _ if sure && !near.is_empty() => String::new(),
+        Some(m) if !near.is_empty() => format!("only small print of the page speaks of {}", m.2),
+        Some(m) => format!("no piece for {} is long enough and suits the season", m.2),
+        None => "its words name no subject this list knows".to_string(),
+    };
+    if near.is_empty() {
+        near = able.iter().filter(|t| ANY.contains(&t.name)).map(|t| (1, *t)).collect();
+    }
+    let own = page.split_once("://").map_or(page, |p| p.1).trim_start_matches("www.").trim_end_matches('/').to_lowercase();
+    let seed = own.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    let t = near.get(((seed ^ seed >> 32) % near.len().max(1) as u64) as usize)?.1;
+    Some((t, if doubt.is_empty() { doubt } else { format!("weak match: {doubt}; try postyframes music \"calm piano\" or another feeling") }))
 }
 
 fn laid(t: &Tune, store: &Path, shelf: &Path, link: &str, kinds: &str) -> Result<Laid, String> {
     let kept = store.join("music").join(format!("{}.mp3", t.name));
     if !crate::voice::summed(&kept).is_ok_and(|s| s == t.sum) {
-        crate::voice::pull(&kept, t.file, t.size, t.sum, kinds, "60")?;
+        crate::voice::pull(&kept, t.file, t.size, t.sum, kinds, 90, 20)?;
     }
     fs::create_dir_all(shelf).map_err(|e| e.to_string())?;
     fs::copy(&kept, shelf.join(format!("{}.mp3", t.name))).map_err(|e| e.to_string())?;
@@ -209,16 +272,42 @@ fn laid(t: &Tune, store: &Path, shelf: &Path, link: &str, kinds: &str) -> Result
     Ok(Laid { src: format!("{link}/{}.mp3", t.name), skip: t.skip.to_string(), said: format!("  music \"{}\" by {}, CC0 (free in any film, no credit needed), from {}\n    another: postyframes music, postyframes music get NAME, then its name in music at the top of the film. None: music: null, or start with --no-music\n", t.title, t.author, t.page) })
 }
 
-pub fn under(text: &str, secs: f64, scenes: usize, shelf: &Path, link: &str) -> Result<Laid, String> {
+pub fn under(page: &str, told: &Told, secs: f64, shelf: &Path, link: &str) -> Result<Laid, String> {
     let all = all();
-    let t = chosen(&all, text, secs, scenes).ok_or("no piece is long enough")?;
-    laid(t, &store()?, shelf, link, "=https")
+    let (t, weak) = chosen(&all, told, secs, page).ok_or("no piece is long enough")?;
+    let mut laid = laid(t, &store()?, shelf, link, "=https")?;
+    if !weak.is_empty() {
+        laid.said = laid.said.replacen('\n', &format!(". {}\n", capital(&weak)), 1);
+    }
+    Ok(laid)
+}
+
+fn capital(s: &str) -> String {
+    s[..1].to_uppercase() + &s[1..]
+}
+
+pub fn offer(from: &str, told: &Told, secs: f64, out: &Path, page: bool, why: &str) -> String {
+    let all = all();
+    let Some((t, weak)) = chosen(&all, told, secs, from) else { return String::new() };
+    let file = format!("{}.mp3", t.name);
+    let to = out.with_file_name(&file);
+    let (still, line, place) = if page {
+        ("The film is silent between its sounds", format!("music: {{\"src\":\"{file}\",\"skip\":\"{}\"}},", t.skip), "in place of music: null at its top")
+    } else {
+        ("The film has no sound", format!("<audio src=\"{file}\" skip=\"{}\" volume=\"0.35\" fade-out=\"1.5s\"/>", t.skip), "right after its </style>")
+    };
+    let lead = if why.is_empty() { format!("{still} without music. {}", if weak.is_empty() { "One that fits" } else { "One to try" }) } else { format!("no music in it: {}. This fetches it", why.trim_end_matches('.')) };
+    format!("  {lead}: \"{}\" ({}, CC0): postyframes music get {} -o {}, then write {line} {place}{}\n", t.title, t.feel, t.name, to.display(), if weak.is_empty() { weak } else { format!(". {}", capital(&weak)) })
+}
+
+pub fn quiet(film: &str) -> bool {
+    !["<sound", "<audio", "<voice", "<video", "sound=\"", "voice=\""].iter().any(|w| film.contains(w))
 }
 
 pub fn into_film(film: &str, music: Result<Laid, String>) -> (String, String) {
     match music {
         Ok(m) => (film.replacen("\n    music: null", &format!("\n    music: {{\"src\":\"{}\",\"skip\":\"{}\"}}", m.src, m.skip), 1), m.said),
-        Err(why) => (film.to_string(), format!("  no music in it: {}. Later: postyframes music, then music at the top of the film\n", why.trim_end_matches('.'))),
+        Err(why) => (film.to_string(), format!("  no music in it: {}\n", why.trim_end_matches('.'))),
     }
 }
 
@@ -232,6 +321,8 @@ mod tests {
             assert!(t.sum.len() == 64 && t.size > 100_000 && t.file.starts_with("https://") && !t.author.is_empty() && t.page.contains('.') && t.facts.len() >= 3 && t.skip != "0s" || t.facts.iter().any(|f| f.contains("skip=\"0")), "{}", t.name);
         }
     }
+
+    const ODD: [&str; 5] = ["a-good-bass-for-gambling", "burning-trapezoid-of-fire", "goodnightmare", "night-vigil", "royal-coupling"];
 
     use super::*;
     use std::io::{Read, Write};
@@ -247,29 +338,62 @@ mod tests {
     }
 
     fn tune(file: String, size: usize, sum: &'static str) -> Tune {
-        Tune { name: "a", title: "A Song", author: "Ada", page: "example.org/songs", file: file.leak(), size: size as u64, sum, feel: "positive", facts: vec![], skip: "3s", credit: "" }
+        Tune { name: "a", title: "A Song", author: "Ada", page: "example.org/songs", file: file.leak(), size: size as u64, sum, feel: "positive", facts: vec![], skip: "3s", credit: "", read: "1 May 2026", says: None, also: None }
+    }
+
+    fn told(lines: &str) -> Told {
+        Told { lines: lines.into(), ..Default::default() }
     }
 
     #[test]
     fn a_page_keeps_its_piece_and_other_pages_get_others() {
         let all = all();
-        let pick = |t: &str| chosen(&all, t, 14.0, 5).unwrap();
-        let pages = ["Coffee and pastry from the oven next door. See the menu", "A family doctor who has time for you. Patients, clinic", "Two nights of live music, 14 bands, festival tickets", "Search ten million log lines. Install the terminal app for developers", "I make chairs from oak in my workshop", "Learn a language after work, our teachers and courses"];
-        let names: Vec<&str> = pages.iter().map(|p| pick(p).name).collect();
-        assert_eq!(names, pages.iter().map(|p| pick(p).name).collect::<Vec<_>>());
-        assert!(names.iter().collect::<std::collections::HashSet<_>>().len() >= 5, "{names:?}");
-        assert!(pick(pages[0]).feel.contains("food") || pick(pages[0]).feel.contains("warm"));
-        assert!(!["energetic", "driving", "kids", "dark"].iter().any(|f| pick(pages[1]).feel.contains(f)), "{}", names[1]);
-        assert!(all.iter().all(|t| t.lasts() > 10.0) && chosen(&all, "x", 100_000.0, 5).is_none());
+        for (name, words, fit) in &SUBJECTS {
+            assert!(fit.iter().all(|f| all.iter().any(|t| t.name == *f && t.proven() && !ODD.contains(f))), "{name}");
+            for secs in [5.0, 14.0, 60.0] {
+                for w in *words {
+                    let (t, weak) = chosen(&all, &told(w), secs, "https://www.example.com/").unwrap();
+                    assert!(weak.is_empty() && SUBJECTS.iter().any(|s| s.1.contains(w) && s.2.contains(&t.name)), "{w}: {} {weak}", t.name);
+                    assert_eq!(chosen(&all, &told(w), secs, "http://example.com").unwrap().0.name, t.name);
+                }
+                let others: std::collections::HashSet<&str> = (0..40).map(|n| chosen(&all, &told(words[0]), secs, &format!("https://shop{n}.com/")).unwrap().0.name).collect();
+                assert!(others.len() > if secs > 30.0 { 1 } else { 2 }, "{name} {secs}: {others:?}");
+            }
+        }
+        assert!(all.iter().all(|t| t.lasts() > 10.0) && chosen(&all, &told("x"), 100_000.0, "x").is_none());
+    }
+
+    #[test]
+    fn small_print_counts_least_and_the_season_and_a_weak_match_are_told() {
+        let all = all();
+        for n in 0..40 {
+            let page = format!("https://shop{n}.com/");
+            let sewing = Told { lines: "An ode to winter layering".into(), about: "Sewing patterns and fabrics".into(), rest: "island ".repeat(12) + "beach travel hotel" };
+            let (t, weak) = chosen(&all, &sewing, 12.0, &page).unwrap();
+            assert!(["la-citadelle", "bass-meant-jazz", "compy-jazz"].contains(&t.name) && weak.is_empty(), "{} {weak}", t.name);
+            let (_, weak) = chosen(&all, &Told { lines: "Busy? Let us handle it.".into(), rest: "a garden".into(), ..Default::default() }, 12.0, &page).unwrap();
+            assert!(weak.starts_with("weak match: only small print of the page speaks of nature; try postyframes music "), "{weak}");
+            let (t, weak) = chosen(&all, &told("Snow. x"), 12.0, &page).unwrap();
+            assert!(weak.starts_with("weak match: its words name no subject") && ANY.contains(&t.name) && t.name != "wisdom-in-the-sun" && t.name != "city-sunshine", "{} {weak}", t.name);
+            let said = offer(&page, &told("x"), 12.0, Path::new("films/a.html"), true, "");
+            assert!(said.contains("One to try: ") && said.contains(". Weak match: ") && said.lines().count() == 1, "{said}");
+        }
     }
 
     #[test]
     fn an_automatic_choice_never_takes_a_piece_with_a_credit_line() {
         let all = all();
-        assert_eq!((all.iter().filter(|t| t.proven()).count(), all.iter().filter(|t| t.credit.starts_with("asks: ")).count(), all.iter().filter(|t| t.credit.starts_with("safe: ")).count()), (12, 4, 13));
-        for words in MOODS.iter().flat_map(|m| m.0).chain(&["", "x"]) {
-            for (secs, scenes) in [(5.0, 1), (14.0, 5), (14.0, 9), (60.0, 9)] {
-                assert!(chosen(&all, words, secs, scenes).unwrap().proven(), "{words}");
+        assert_eq!((all.iter().filter(|t| t.proven()).count(), all.iter().filter(|t| t.credit.starts_with("asks: ")).count(), all.iter().filter(|t| t.credit.starts_with("safe: ")).count()), (27, 4, 13));
+        for words in SUBJECTS.iter().flat_map(|m| m.1).chain(&["", "x"]) {
+            for secs in [5.0, 14.0, 60.0] {
+                let t = chosen(&all, &told(words), secs, "https://www.example.com/").unwrap().0;
+                assert!(t.proven() && !ODD.contains(&t.name), "{}", t.name);
+                for page in [true, false] {
+                    let said = offer("https://www.example.com/", &told(words), secs, Path::new("films/a.html"), page, "");
+                    assert!(said.lines().count() == 1 && said.contains(&format!("music get {} -o films/{}.mp3", t.name, t.name)) && said.contains(if page { "silent between its sounds" } else { "no sound" }), "{said}");
+                    let late = offer("https://www.example.com/", &told(words), secs, Path::new("films/a.html"), page, "the network was slow.");
+                    assert!(late.starts_with("  no music in it: the network was slow. This fetches it: \"") && late.lines().count() == 1, "{late}");
+                }
             }
         }
         for t in &all {
