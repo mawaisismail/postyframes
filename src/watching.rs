@@ -72,7 +72,7 @@ impl Pages {
     pub fn told(&self, now: Instant) -> Value {
         let mut seen = self.0.lock().unwrap_or_else(|e| e.into_inner());
         seen.pages.retain(|p| now.duration_since(p.heard) < FORGET);
-        let ago = |t: Instant| (now.duration_since(t).as_secs_f64() * 10.0).round() / 10.0;
+        let ago = |t: Instant| now.duration_since(t).as_secs_f64();
         json!(seen.pages.iter().map(|p| json!({"t": p.t, "plays": p.plays, "key": p.key, "touched": ago(p.touched), "heard": ago(p.heard)})).collect::<Vec<_>>())
     }
 }
@@ -150,7 +150,7 @@ fn facts(path: &Path, found: &Found) -> Vec<Value> {
         let n = |k: &str| p[k].as_f64().unwrap_or(0.0);
         let plays = p["plays"] == true;
         let old = old(plays, n("touched"), n("heard"));
-        let mut v = json!({"at": (n("t") * 100.0).round() / 100.0, "plays": plays, "touched_ago": n("touched"), "heard_ago": n("heard"), "now": old.is_none(), "chosen": null});
+        let mut v = json!({"at": (n("t") * 100.0).round() / 100.0, "plays": plays, "touched_ago": (n("touched") * 10.0).round() / 10.0, "heard_ago": (n("heard") * 10.0).round() / 10.0, "now": old.is_none(), "chosen": null});
         if let Some(m) = old {
             v["old"] = json!(m);
         }
@@ -263,6 +263,15 @@ mod tests {
         assert_eq!((now[7]["touched"].as_f64(), now[7]["heard"].as_f64()), (Some(10.0), Some(10.0)), "{now}");
         assert_eq!(times(p.told(after(130.0))), [5.0, 1.0]);
         assert_eq!(p.told(after(200.0)), json!([]));
+    }
+
+    #[test]
+    fn two_pages_touched_shortly_one_after_the_other_keep_their_order() {
+        let (p, start) = (Pages::default(), Instant::now());
+        say(&p, 1, 1.0, start).unwrap();
+        say(&p, 2, 2.0, start + Duration::from_millis(20)).unwrap();
+        let now = p.told(start + Duration::from_millis(40));
+        assert!(now[0]["touched"].as_f64() > now[1]["touched"].as_f64(), "{now}");
     }
 
     #[test]

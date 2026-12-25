@@ -730,7 +730,7 @@ impl Loader<'_> {
             Some("rtl") => s.rtl = Some(true),
             Some("ltr") => s.rtl = Some(false),
             Some("auto") => {}
-            Some(v) => self.fail("attribute", place, format!("dir=\"{v}\" must be ltr or rtl")),
+            Some(v) => self.idle(place, format!("dir=\"{v}\" must be ltr or rtl")),
         }
         let rtl = s.rtl.unwrap_or(self.fonts.rtl);
         let mut hits: Vec<(_, usize, &[Decl])> = vec![];
@@ -3289,7 +3289,7 @@ impl Loader<'_> {
                         _ => None,
                     };
                     if let Some(msg) = missing {
-                        self.fail("style", &label, msg);
+                        self.idle(&label, msg);
                         break;
                     }
                 }
