@@ -67,7 +67,7 @@ Two measurements in a row, 25 numbers each (five films, five numbers), 26 Decemb
 
 - Memory and disk stayed under 4 % everywhere, also on the busy Mac. Disk was the same to the last digit shown.
 - Processor seconds are not steady on a busy Mac. A likely reason, not checked: its fast and slow cores need a different time for the same work.
-- Single runs vary more than medians: memory of the long film by up to 12 % on the Mac, because it depends on how many frames wait for the encoder at one moment (a guess). Do not judge by one run.
+- Single runs vary more than medians: memory of the words and of the long film by up to 14 % on the Mac, because it depends on how many frames wait for the encoder at one moment (a guess). Do not judge by one run.
 - "Charging" is not enough power. An 8 W charger let a laptop's battery fall under load. The command names the watts of the charger on macOS and warns when the battery falls while it measures.
 
 ## Not proven
