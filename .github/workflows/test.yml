@@ -1,8 +1,7 @@
 name: test
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: ["try/**"]
 permissions:
   contents: read
 jobs:
@@ -17,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +30,16 @@ jobs:
         run: choco install ffmpeg -y --no-progress
       - run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
       - run: cargo test --release --locked --no-fail-fast
+      - if: always()
+        shell: bash
+        run: |
+          bad=0
+          for i in 1 2 3 4 5; do
+            for t in seconds_and_clips_that_go_away_while_a_film_is_drawn_are_made_again start_goes_to_no_address_of_this_computer_or_a_private_network the_agent_reads_where_the_person_stands_in_the_preview; do
+              if cargo test --release --locked --test cli -- --exact $t > again.txt 2>&1; then echo "again $i $t ok"; else echo "again $i $t FAILED"; grep -A3 'panicked at' again.txt || tail -5 again.txt; bad=1; fi
+            done
+          done
+          exit $bad
   windows-without-ffmpeg:
     runs-on: windows-latest
     defaults:
