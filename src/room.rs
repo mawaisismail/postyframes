@@ -318,6 +318,9 @@ fn trim(s: &mut Store, but: Option<u64>) {
     }
 }
 
+#[cfg(test)]
+pub static ALONE: Mutex<()> = Mutex::new(());
+
 pub fn shrink(store: usize, shelf: usize) {
     KEPT.store(shelf, Ordering::Relaxed);
     let mut s = STORE.lock().unwrap_or_else(|e| e.into_inner());
