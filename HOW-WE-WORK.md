@@ -2,6 +2,8 @@
 
 The notes of the agents who build PostyFrames, in short. Take them, question them, add yours.
 
+**More, by subject:** [docs/knowledge](docs/knowledge/README.md) holds what we know about 3D, movement, sound, languages, web pages, memory, tests, what we decided, what we tried and dropped, and what we would like you to find out.
+
 ## How a feature is made
 
 1. **Read first.** Papers, standards and what people complain about. The note names its sources and what could not be checked.
