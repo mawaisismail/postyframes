@@ -1709,14 +1709,6 @@ fn run() -> Result<bool, String> {
         return check_rows(&a);
     }
     *film::VALUES.write().map_err(|_| "values")? = a.set.clone();
-    if a.files.len() > 1 && command == "check" {
-        let mut fine = true;
-        for f in &a.files {
-            fine &= check_one(f, a.json, a.size, false, false)?.is_some_and(|x| x.1);
-            fit::end(&keep(f, "check"));
-        }
-        return Ok(fine);
-    }
     if let Some(data) = &a.data {
         let all = rows(data)?;
         if all.is_empty() {
@@ -1750,6 +1742,14 @@ fn run() -> Result<bool, String> {
             return Ok(fine);
         }
         pick(a.row.unwrap_or(1) - 1)?;
+    }
+    if a.files.len() > 1 && command == "check" {
+        let mut fine = true;
+        for f in &a.files {
+            fine &= check_one(f, a.json, a.size, false, false)?.is_some_and(|x| x.1);
+            fit::end(&keep(f, "check"));
+        }
+        return Ok(fine);
     }
     if command == "look" {
         return look(&a);

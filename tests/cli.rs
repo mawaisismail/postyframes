@@ -14609,5 +14609,11 @@ fn look_and_a_check_of_several_films_take_the_values_that_are_given() {
     assert_eq!(run(&["check", one, two]).0, 0);
     let (code, text) = run(&["check", one, two, "--set", "ink=nocolour"]);
     assert!(code != 0 && text.contains("nocolour"), "{text}");
+    let inks = d.join("inks.csv");
+    std::fs::write(&inks, "ink\n#111111\nnocolour\n").unwrap();
+    let inks = inks.to_str().unwrap();
+    assert_eq!(run(&["check", one, two, "--data", inks, "--row", "1"]).0, 0);
+    let (code, text) = run(&["check", one, two, "--data", inks, "--row", "2"]);
+    assert!(code != 0 && text.contains("nocolour"), "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
