@@ -708,7 +708,7 @@ fn around(e: &ElementRef) -> Vec<ego_tree::NodeId> {
 }
 
 fn labels(found: &[Block], parts: &[(String, String, Option<i64>)]) -> (Vec<Option<usize>>, Vec<bool>) {
-    let day = |i: usize| parts[i].2.is_some() && (parts[i].0.is_empty() || date(&found[i].text).is_some_and(|d| d.1.start == 0));
+    let day = |i: usize| parts[i].2.is_some() && (parts[i].0.is_empty() || parts[i].1.is_empty() && date(&found[i].text).is_some_and(|d| d.1.start == 0));
     let word = |i: usize| parts[i].2.is_none() && !parts[i].0.is_empty();
     let up: Vec<Vec<ego_tree::NodeId>> = found.iter().map(|b| around(&b.on)).collect();
     let tag = |i: usize| found[i].on.value().name();
@@ -1115,6 +1115,31 @@ mod tests {
         }
         let one = read(&format!("<h1>Lumen workshop</h1>{talk}<dl><dt>Last day to hand in a lamp</dt><dd>March 3, 2098</dd><dt>Cheap tickets end</dt><dd>Harbour hall</dd></dl>"));
         assert!(one.list.iter().filter(|s| !s.date.is_empty()).all(|s| s.text == "Last day to hand in a lamp"));
+    }
+
+    #[test]
+    fn a_line_with_its_own_date_and_title_leaves_other_dates_alone() {
+        let (one, two) = ("07 Feb 2098 » Why we joined the lamp team", "Why we left the old harbour | 9 March 2098");
+        let news = [("The big lamp is out now", "1 June 2098"), ("The small lamp is out now", "3 July 2098")];
+        let below = |k: usize| format!("<h3>{}</h3><p>{}</p>", news[k].0, news[k].1);
+        let above = |k: usize| format!("<p>{}</p><h3>{}</h3>", news[k].1, news[k].0);
+        let cases = [
+            ("lines, then news with the date below", format!("<div><p>{one}</p><p>{two}</p>{}{}</div>", below(0), below(1))),
+            ("lines, then news with the date above", format!("<div><p>{one}</p><p>{two}</p>{}{}</div>", above(0), above(1))),
+            ("lines after the news", format!("<div>{}{}<p>{one}</p><p>{two}</p></div>", below(0), below(1))),
+            ("line, news, line, news, date below", format!("<div><p>{one}</p>{}<p>{two}</p>{}</div>", below(0), below(1))),
+            ("line, news, line, news, date above", format!("<div><p>{one}</p>{}<p>{two}</p>{}</div>", above(0), above(1))),
+            ("every news in its own box", format!("<div><p>{one}</p><div>{}</div><p>{two}</p><div>{}</div></div>", below(0), below(1))),
+            ("a list, then news", format!("<ul><li>{one}</li><li>{two}</li></ul><div>{}{}</div>", below(0), below(1))),
+        ];
+        for (name, part) in cases {
+            let page = read(&format!("<h1>Lumen workshop</h1><h2>News</h2>{part}"));
+            let mut got: Vec<(&str, &str)> = page.list.iter().filter(|s| !s.date.is_empty()).map(|s| (s.text.as_str(), s.date.as_str())).collect();
+            let mut want = vec![("Why we joined the lamp team", "07 Feb 2098"), ("Why we left the old harbour", "9 March 2098"), news[0], news[1]];
+            got.sort();
+            want.sort();
+            assert_eq!(got, want, "{name}");
+        }
     }
 
     #[test]

@@ -13791,7 +13791,7 @@ fn motion_counts_the_picture_where_a_script_draws_a_new_picture_each_frame() {
 fn start_never_puts_a_date_beside_the_label_of_its_neighbour() {
     let d = temp("neighbour");
     let talk: String = (1..13).map(|n| format!("<p>We build small lamp number {n} together.</p>")).collect();
-    let rows = [("Last day to hand in a lamp", "March 3, 2098"), ("Cheap tickets end", "March 9, 2098"), ("Last day to sign up", "May 2, 2098")];
+    let rows = [("Last day to hand in a lamp", "March 3, 2098"), ("Last day for cheap tickets", "March 9, 2098"), ("Last day to sign up online", "May 2, 2098")];
     for turned in [false, true] {
         let part: String = rows.iter().map(|(l, v)| if turned { format!("<div><span>{v}</span><strong>{l}</strong></div>") } else { format!("<div><strong>{l}</strong><span>{v}</span></div>") }).collect();
         std::fs::write(d.join("page.html"), format!("<html lang=\"en\"><head><title>Lumen Workshop</title><meta name=\"description\" content=\"Lumen Workshop is a meeting for people who build small lamps.\"></head><body><main><h1>Lumen Workshop</h1>{talk}<h2>Important dates</h2><div>{part}</div></main></body></html>")).unwrap();
