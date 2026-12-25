@@ -8983,6 +8983,23 @@ fn an_element_in_the_wrong_place_is_named_with_its_line() {
 }
 
 #[test]
+fn nav_h5_h6_and_address_are_known_blocks() {
+    let d = temp("blocks-more");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film width=\"1080\" height=\"1080\" fps=\"30\"><scene duration=\"2s\">\n<nav>Menu</nav>\n<h5>Opening hours</h5>\n<h6>Monday to Friday</h6>\n<address>12 Mill Lane</address>\n</scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(!text.contains("is not a known element"), "{code} {text}");
+    let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "1"]);
+    assert_eq!(code, 0, "{facts}");
+    let ys: Vec<f64> = ["\"Menu\"", "\"Opening hours\"", "\"Monday to Friday\"", "\"12 Mill Lane\""].iter().map(|w| facts.lines().find(|l| l.contains(w)).and_then(|l| l.split(" y ").nth(1)).and_then(|s| s.split_whitespace().next()).and_then(|v| v.parse::<f64>().ok()).unwrap_or_else(|| panic!("{w}: {facts}"))).collect();
+    assert!(ys.windows(2).all(|w| w[0] < w[1]), "{ys:?}\n{facts}");
+    std::fs::write(&f, "<film width=\"1080\" height=\"1080\" fps=\"30\"><scene duration=\"2s\"><nva>Menu</nva></scene></film>").unwrap();
+    let (code, bad) = run(&["check", f.to_str().unwrap()]);
+    assert!(code != 0 && bad.contains("<nva> is not a known element"), "{code} {bad}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn font_size_on_an_ending_is_the_size_of_the_name() {
     let d = temp("ending-size");
     let f = d.join("f.html");

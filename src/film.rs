@@ -375,7 +375,7 @@ pub const PACKED: [&[u8]; 5] = [
 
 const SILENT: [&str; 8] = ["moves", "style", "voice", "audio", "sound", "camera", "story", crate::marks::TAG];
 const INLINE: [&str; 20] = ["s", "del", "span", "b", "strong", "em", "i", "a", "br", "u", "mark", "small", "code", "kbd", "q", "time", "cite", "abbr", "sub", "sup"];
-const BLOCK: [&str; 32] = ["world", "lottie", "captions", "div", "section", "header", "footer", "main", "article", "aside", "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video", "pre", "hr", "button", "dl", "dt", "dd"];
+const BLOCK: [&str; 36] = ["world", "lottie", "captions", "div", "section", "header", "footer", "nav", "main", "article", "aside", "address", "h1", "h2", "h3", "h4", "h5", "h6", "p", "ul", "ol", "li", "img", "figure", "figcaption", "blockquote", "scene", "label", "svg", "video", "pre", "hr", "button", "dl", "dt", "dd"];
 
 const SIZES: [&str; 15] = ["cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "d", "points"];
 
@@ -397,10 +397,12 @@ fn defaults(tag: &str) -> &'static str {
         "h1" => "font-size:2.5em; font-weight:800; line-height:1.04; letter-spacing:-0.025em; text-wrap:balance",
         "h2" => "font-size:1.7em; font-weight:700; line-height:1.1; letter-spacing:-0.02em; text-wrap:balance",
         "h3" => "font-size:1.25em; font-weight:700; line-height:1.2; letter-spacing:-0.01em; text-wrap:balance",
+        "h5" => "font-size:0.85em; font-weight:700; line-height:1.25; text-wrap:balance",
+        "h6" => "font-size:0.75em; font-weight:700; line-height:1.25; text-wrap:balance",
         "b" | "strong" | "dt" => "font-weight:700",
         "hr" => "width:100%; height:0.06em; flex-shrink:0; background:currentColor",
         "button" => "display:flex; align-items:center; justify-content:center; padding:0.5em 1em; border-radius:0.4em; background:rgba(128, 128, 128, 0.25)",
-        "em" | "i" | "cite" => "font-style:italic",
+        "em" | "i" | "cite" | "address" => "font-style:italic",
         "u" => "text-decoration:underline",
         "s" | "del" => "text-decoration:line-through",
         "small" | "figcaption" => "font-size:0.75em",
