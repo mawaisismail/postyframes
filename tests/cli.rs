@@ -4250,6 +4250,18 @@ fn read_gives_no_all_clear_for_a_film_without_words() {
 }
 
 #[test]
+fn facts_says_how_much_it_looked_at() {
+    let d = temp("facts-looked");
+    let f = d.join("f.html");
+    std::fs::write(&f, r##"<film width="600" height="600"><style>film { background: #fff }</style><scene duration="3s"><h1 style="font-size: 80px; color: #111">Hello</h1></scene></film>"##).unwrap();
+    for (at, wants) in [("1", "in the 1 moment and"), ("1,2", "in the 2 moments and")] {
+        let (_, text) = run(&["facts", f.to_str().unwrap(), "--at", at]);
+        assert!(text.contains(&format!("No number is outside the usual range {wants} at most 9 things in each that were looked at.")), "{text}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn the_guide_comes_in_chapters_and_loses_nothing() {
     let whole = |name: &str| {
         let (mut text, mut next) = (String::new(), name.to_string());
