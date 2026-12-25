@@ -29,6 +29,7 @@ See them play, with a list of what you can change: https://postyframes.inposty.c
 | [Outdoor opening](outdoor-opening) | Invitation video for a campsite, a camp or an evening outside: a tent goes up, the fire catches, then the date and the name. | 1080x1080, 10 s |
 | [Film title](film-title) | A film's name standing in fog: cold steel at first, then the light comes up behind it and it turns to gold. | 1920x1080, 9 s |
 | [App store preview](app-store-preview) | Preview for the App Store: the app itself fills the whole picture and is used from start to end, with one short line for each step. | 886x1920, 18 s |
+| [Explain one idea](explain-one-idea) | A question, a drawing that is built while it is explained, one sentence to remember: how a boat gets up a hill, lock by lock, with the metres counted. | 1920x1080, 19.4 s |
 | [Article highlight](article-highlight) | A newspaper page with your headline: the camera moves down to the text, a marker pen draws over the sentence that counts, and it ends large on its own. | 1920x1080, 11.8 s |
 | [Price of the day](price-of-the-day) | Menu video for a cafe: a cup fills, the price from a small file gets a hand-drawn ring, then the name of the shop. | 1080x1080, 7 s |
 | [Night event](night-event) | Event video: a telescope turns up to a ringed planet while the date and the name of the evening come in. | 1920x1080, 10 s |
