@@ -8,7 +8,7 @@ This is a plan, not a promise. The order can change when films show us something
 
 | | What | Where |
 |---|---|---|
-| 🔨 | v0.9.34: click on a thing in the preview and say what should change; better first drafts; a render never stands still for good | [#103](https://github.com/xhusnain/postyframes/issues/103), [#102](https://github.com/xhusnain/postyframes/issues/102) |
+| ✅ | v0.9.34, out on 25 December 2026: click on a thing in the preview and say what should change; better first drafts; a repair for renders that stood still | [#103](https://github.com/xhusnain/postyframes/issues/103), [#102](https://github.com/xhusnain/postyframes/issues/102) |
 | 🔨 | Install with npm | [#104](https://github.com/xhusnain/postyframes/issues/104) |
 | 🔨 | v0.9.35: natural steam, better light on products, things that fall and rest correctly, better sound and music in drafts | |
 | 🔨 | The Linux program runs on older systems without a warning | [#106](https://github.com/xhusnain/postyframes/issues/106) |
@@ -23,7 +23,8 @@ This is a plan, not a promise. The order can change when films show us something
 - 🔨 `render` ends by testing the finished video and says in one line whether something is wrong
 - 🔨 Chinese, Japanese, Korean, Arabic, Urdu and Hindi: text and captions that look right ([#110](https://github.com/xhusnain/postyframes/issues/110))
 - 🙋 The agent sees where the person is in the preview ([#112](https://github.com/xhusnain/postyframes/issues/112))
-- 🙋 More templates: before and after, recipe, job offer, sports result, one idea explained ([#113](https://github.com/xhusnain/postyframes/issues/113))
+- 🔨 More templates: before and after, one idea explained ([#113](https://github.com/xhusnain/postyframes/issues/113))
+- 🙋 More templates: recipe, job offer, sports result ([#113](https://github.com/xhusnain/postyframes/issues/113))
 - ⏳ A public test: the same tasks, several agents, films side by side, weak ones too
 
 **We are there when** strangers prefer our first drafts in a blind comparison, not only our finished films.
