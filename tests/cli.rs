@@ -4573,8 +4573,10 @@ fn texts_over_mcp_name_tools_that_exist() {
             }
         }
         if ask["arguments"]["part"] == "work" {
-            assert!(text.contains("in a terminal, `postyframes preview "), "{text}");
-            text = text.replace("postyframes preview ", "");
+            for c in ["postyframes preview ", "postyframes tidy`"] {
+                assert!(text.contains(&format!("in a terminal, `{c}")), "{c}{text}");
+                text = text.replace(c, "");
+            }
         }
         assert!(!text.contains("postyframes "), "{ask}: {}", &text[text.find("postyframes ").unwrap()..].chars().take(120).collect::<String>());
         if ask["name"] == "schema" {
