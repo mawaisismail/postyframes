@@ -110,7 +110,7 @@ impl Passing {
         if self.text != text {
             (self.text, self.words) = (text.to_string(), all.iter().map(|w| (w.0, w.1, None)).collect());
         }
-        for (own, now) in self.words.iter_mut().zip(all).filter(|(_, n)| n.2 > 0.97) {
+        for (own, _) in self.words.iter_mut().zip(all).filter(|(_, n)| n.2 > 0.97) {
             own.2 = Some((own.2.map_or(t, |o| o.0), t));
         }
     }

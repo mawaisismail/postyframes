@@ -1606,20 +1606,21 @@ fn words_that_a_box_hides_do_not_count_as_seen() {
 fn a_brief_word_behind_a_box_warns_and_never_fails_an_old_film() {
     let d = temp("hidden-warns");
     let (f, b) = (d.join("f.html"), d.join("brief.md"));
-    std::fs::write(&b, "# Film 1: T\nSquare, 4 seconds.\nWords in order: \"Big sale\", \"Secret offer\"\n").unwrap();
-    let film = |second: &str| std::fs::write(&f, format!(r##"<film width="600" height="600"><style>film {{ background: #fff; color: #111 }} p {{ position: absolute; left: 10px; margin: 0px; font-size: 50px }}</style><scene duration="4s" style="padding: 0px"><div style="position: absolute; left: 40px; top: 40px; width: 500px; height: 200px; overflow: hidden"><p style="top: 20px">Big sale</p>{second}</div></scene></film>"##)).unwrap();
     let said = |second: &str| {
-        film(second);
-        (run(&["check", f.to_str().unwrap()]), run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]))
+        std::fs::write(&f, format!(r##"<film width="600" height="600"><style>film {{ background: #fff; color: #111 }} p {{ position: absolute; left: 10px; margin: 0px; font-size: 50px }} @keyframes go {{ to {{ transform: translateX(340px) }} }}</style><scene duration="4s" style="padding: 0px"><div style="position: absolute; left: 40px; top: 40px; width: 500px; height: 200px; overflow: hidden"><p style="top: 20px">Big sale</p>{second}</div><div style="position: absolute; left: 40px; top: 440px; width: 180px; height: 120px; background: #cc3333; animation: go 4s linear both"></div></scene></film>"##)).unwrap();
+        let _ = std::fs::remove_file(&b);
+        let without = run(&["check", f.to_str().unwrap()]);
+        std::fs::write(&b, "# Film 1: T\nSquare, 4 seconds.\nWords in order: \"Big sale\", \"Secret offer\"\n").unwrap();
+        [without, run(&["check", f.to_str().unwrap()]), run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()])]
     };
-    for hidden in [r#"<p style="top: 300px">Secret offer</p>"#, r##"<svg style="position: absolute; left: 0px; top: 300px" width="400" height="80" viewBox="0 0 400 80"><text x="10" y="50" font-size="40" fill="#111">Secret offer</text></svg>"##] {
-        let (check, brief) = said(hidden);
-        let line = check.1.lines().find(|l| l.contains("\"Secret offer\" is never on screen: a box with overflow: hidden hides it")).unwrap_or_else(|| panic!("{}", check.1));
-        assert!(line.starts_with("warning brief") && check.0 == 0, "{}", check.1);
+    for hidden in [r#"<p style="top: 300px; font-size: 30px">Secret offer</p>"#, r##"<svg style="position: absolute; left: 0px; top: 300px" width="400" height="80" viewBox="0 0 400 80"><text x="10" y="50" font-size="40" fill="#111">Secret offer</text></svg>"##] {
+        let [without, check, brief] = said(hidden);
+        assert_eq!(without.0, 0, "this film passes without its brief: {}", without.1);
+        assert!(check.0 == 0 && check.1.lines().any(|l| l.starts_with("warning brief") && l.contains("\"Secret offer\" is never on screen: a box with overflow: hidden hides it")), "{}", check.1);
         assert!(brief.0 == 0 && brief.1.contains("warning  \"Secret offer\"") && brief.1.contains("Fix these before rendering.") && !brief.1.contains("The film does what"), "{}", brief.1);
     }
-    let (check, brief) = said("");
-    assert!(check.0 == 1 && check.1.contains("error   brief") && brief.1.contains("error  \"Secret offer\" is never on screen. The brief"), "{}{}", check.1, brief.1);
+    let [without, check, brief] = said("");
+    assert!(without.0 == 0 && check.0 == 1 && check.1.contains("error   brief") && brief.0 == 1 && brief.1.contains("error  \"Secret offer\" is never on screen. The brief"), "{}{}", check.1, brief.1);
     let _ = std::fs::remove_dir_all(d);
 }
 
