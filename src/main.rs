@@ -2211,6 +2211,17 @@ fn threads(v: &str) -> Option<usize> {
     v.parse().ok().filter(|n| (1..=512).contains(n))
 }
 
+fn idle(set: &[(String, String)]) -> Vec<String> {
+    let (gone, known) = film::unused(set);
+    let known: Vec<&str> = known.iter().map(String::as_str).collect();
+    let help = |name: &str| match steps::nearest(name, &known) {
+        Some(k) => format!("Did you mean {k}?"),
+        None if known.is_empty() => "It takes no values".into(),
+        None => format!("It takes: {}{}", known[..known.len().min(12)].join(", "), if known.len() > 12 { format!(" and {} more", known.len() - 12) } else { String::new() }),
+    };
+    gone.iter().map(|n| format!("warning --set {n} changes nothing: the film has no {{{{{n}}}}}. {}", help(n))).collect()
+}
+
 fn main() -> ExitCode {
     let given: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().replacen("--threads=", "--threads ", 1)).collect();
     if let Some(n) = given.join(" ").split(' ').skip_while(|a| *a != "--threads").nth(1).and_then(threads) {
@@ -2243,7 +2254,7 @@ fn main() -> ExitCode {
     fit::end(&keep(&film, &command));
     let (set, films) = SET.get().cloned().unwrap_or_default();
     let sure = done.is_ok() || films == 1 && set.iter().all(|s| !s.1.contains("{{"));
-    for f in world::chip::fault().into_iter().chain(film::unused(&set).into_iter().filter(|_| sure)) {
+    for f in world::chip::fault().into_iter().chain(idle(&set).into_iter().filter(|_| sure)) {
         if matches!(command.as_str(), "mcp" | "part-here") || std::env::args().any(|a| a == "--json") {
             eprintln!("{f}");
         } else {

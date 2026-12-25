@@ -4318,18 +4318,10 @@ fn wanted(src: &str) {
     }
 }
 
-pub fn unused(set: &[(String, String)]) -> Vec<String> {
-    let Some(all) = WANTED.lock().ok().and_then(|w| w.clone()) else { return vec![] };
-    let known: Vec<&str> = all.iter().map(String::as_str).collect();
-    let mut names: Vec<&str> = set.iter().map(|s| s.0.as_str()).filter(|n| !known.iter().any(|k| k.eq_ignore_ascii_case(n))).collect();
-    names.sort_unstable();
-    names.dedup();
-    let help = |name: &str| match crate::steps::nearest(name, &known) {
-        Some(k) => format!("Did you mean {k}?"),
-        None if known.is_empty() => "It takes no values".into(),
-        None => format!("It takes: {}{}", known[..known.len().min(12)].join(", "), if known.len() > 12 { format!(" and {} more", known.len() - 12) } else { String::new() }),
-    };
-    names.into_iter().map(|n| format!("warning --set {n} changes nothing: the film has no {{{{{n}}}}}. {}", help(n))).collect()
+pub fn unused(set: &[(String, String)]) -> (Vec<String>, Vec<String>) {
+    let Some(all) = WANTED.lock().ok().and_then(|w| w.clone()) else { return Default::default() };
+    let gone: std::collections::BTreeSet<&String> = set.iter().map(|s| &s.0).filter(|n| !all.iter().any(|k| k.eq_ignore_ascii_case(n))).collect();
+    (gone.into_iter().cloned().collect(), all.iter().cloned().collect())
 }
 
 fn filled(src: &str, deep: u8) -> Result<String, String> {
