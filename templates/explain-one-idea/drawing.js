@@ -73,7 +73,7 @@ function gate(x, top, bed, open, missing) {
   let s = box(x - 17, top, w, bed - top, wood, `rx="6"`);
   for (let k = 1; k < 4; k++) s += box(x - 17 + w * k / 4 - 2, top + 10, 4, bed - top - 20, look.earth, `opacity="${f(open * 0.9)}"`);
   for (const q of [0.14, 0.5, 0.86]) s += box(x - 17, top + (bed - top) * q - 12, w, 24, plank);
-  return `<g transform="translate(0 ${f(y)})" ${missing > 0 ? `clip-path="url(#floor${Math.round(x)})"` : ""}>${missing > 0 ? `<clipPath id="floor${Math.round(x)}"><rect x="${f(x - 60)}" y="${f(top - 40)}" width="330" height="${f(bed - top - y + 40)}"/></clipPath>` : ""}${s}${box(x - 34, top - 26, mix(150, 230, open), 26, look.cabin, `rx="8"`)}</g>`;
+  return `<g transform="translate(0 ${f(y)})" ${missing > 0 ? `clip-path="url(#floor${Math.round(x)}_${Math.round(y)})"` : ""}>${missing > 0 ? `<clipPath id="floor${Math.round(x)}_${Math.round(y)}"><rect x="${f(x - 60)}" y="${f(top - 40)}" width="330" height="${f(bed - top - y + 40)}"/></clipPath>` : ""}${s}${box(x - 34, top - 26, mix(150, 230, open), 26, look.cabin, `rx="8"`)}</g>`;
 }
 
 function boat(x, y, t, paint, tilt) {

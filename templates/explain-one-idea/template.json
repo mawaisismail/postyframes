@@ -12,7 +12,7 @@
     "rise, unit, higher": "how much one lock lifts, \"m\" or \"ft\", and the words under the total (to 48 letters). The film counts by itself: 4 locks of 3 m are 12 m",
     "locks": "2 to 6",
     "sky, words, earth, on_earth, brick, water, boat, second_boat, cabin": "colours as #rrggbb. words stand on sky, on_earth on earth",
-    "drawing.js": "another idea: write another drawing.js with the same four names. `least`: the seconds each of the six parts needs. `drawing(t, at)`: the svg shapes of second t, 1920x1080, where part k begins at at[k] (0 question, 1 to 4 steps, 5 the sentence). Keep the top 400 px free on the left. `metres(t, at)`: the number that counts, shown in parts 3, 4 and 5, or null for no number. `noises(at)`: [second, sound in words, volume]"
+    "drawing.js": "another idea: write another drawing.js with the same four names. `least`: the seconds each of the six parts needs. `drawing(t, at)`: the svg shapes of second t, 1920x1080, where part k begins at at[k] (0 question, 1 to 4 steps, 5 the sentence). Keep the top 400 px free on the left, and the lowest 100 px in the earth colour: the name stands there. Give a clipPath that changes a new id each time. `metres(t, at)`: the number that counts, shown in parts 3, 4 and 5, or null for no number. `noises(at)`: [second, sound in words, volume]"
   },
   "credits": [
     "Drawing: made in code for this template",
