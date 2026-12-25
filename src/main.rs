@@ -2183,6 +2183,7 @@ fn main() -> ExitCode {
         world::chip::fell(why);
     }
     let done = run();
+    using::rest();
     let mut asked = std::env::args().skip(1);
     let command = asked.next().unwrap_or_default();
     let film = asked.find(|f| f.ends_with(".html")).unwrap_or("answer.html".into());

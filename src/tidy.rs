@@ -109,6 +109,10 @@ fn link(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
+fn touched(p: &Path) -> SystemTime {
+    fs::metadata(p).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
 fn age(p: &Path) -> Duration {
     fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok()).unwrap_or_default()
 }
@@ -248,7 +252,7 @@ struct Place {
 
 fn free(i: &Item, held: &Held) -> bool {
     let n = name(&i.path);
-    i.kind.again() && !held.unsure && !held.has(&n) && !(i.kind == Half && held.makes(&n)) && !(i.kind == Numbers && held.any())
+    i.kind.again() && !held.unsure && !held.has(&n) && !(i.kind != Half && held.works(touched(&i.path))) && !(i.kind == Half && held.makes(&n)) && !(i.kind == Numbers && held.any())
 }
 
 fn unmarked(all: &[Item], held: &Held) -> bool {
@@ -306,6 +310,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     let store = crate::voice::store().ok();
     let (mut all, mut freed, mut unsure): (Vec<Place>, u64, bool) = (vec![], 0, false);
     let mut could = 0;
+    let begun = SystemTime::now();
     for p in places {
         let home = folder(p)?;
         if !home.is_dir() || all.iter().any(|a| same(&a.path, &home)) {
@@ -319,7 +324,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         unsure |= doubt;
         could += go.iter().map(|i| i.size).sum::<u64>();
         if yes {
-            freed += go.iter().filter(|i| delete(&i.path)).map(|i| i.size).sum::<u64>();
+            freed += go.iter().filter(|i| touched(&i.path) <= begun && delete(&i.path)).map(|i| i.size).sum::<u64>();
         }
         all.push(place);
     }
@@ -342,7 +347,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     for p in &all {
         println!("{}: {}{}", p.path.display(), amount(p.rows.iter().map(|r| r.size).sum()), if p.asked { "" } else { ", for all your films. tidy deletes nothing here" });
         for r in p.rows.iter().filter(|r| r.size > 0) {
-            let stays = if goes(p, r) { if r.busy > 0 { format!(" ({} stay: a render may be using them)", amount(r.busy)) } else { String::new() } } else { " (stays)".into() };
+            let stays = if goes(p, r) { if r.busy > 0 { format!(" ({} stay: another program may be using them)", amount(r.busy)) } else { String::new() } } else { " (stays)".into() };
             println!("  {:>7}  {}{stays}", amount(r.size), r.kind.told().0);
         }
     }
@@ -472,6 +477,11 @@ mod tests {
         assert!(names(go) == [B] && !unsure && place.rows[0].busy == 1000);
         drop(mark);
         assert_eq!(names(look(&s.0, false, true).1).len(), 2);
+        let open = using::mark(&s.0, ["*".to_string()]);
+        s.put(C, 1000, 0);
+        assert_eq!(names(look(&s.0, false, true).1).len(), 2, "what was made since another program began stays");
+        drop(open);
+        assert_eq!(names(look(&s.0, false, true).1).len(), 3);
         s.put("0123456789abcdef.1-1.part.mp4", 100, 5);
         assert!(look(&s.0, false, true).1.is_empty(), "a render of an older version leaves no mark");
     }
