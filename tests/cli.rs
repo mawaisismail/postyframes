@@ -1640,6 +1640,7 @@ fn the_format_is_told_as_json() {
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert!(v["film"]["feel"].as_array().unwrap().iter().any(|f| f == "calm"));
     assert!(v["animations"].as_array().unwrap().iter().any(|f| f == "rise") && v["parts"].as_array().unwrap().iter().any(|f| f == "ending"));
+    assert!(v["film"]["loop"].is_string());
     assert!(v["scene"]["changes"].as_array().unwrap().iter().any(|f| f == "dissolve") && text.len() < 3400, "{}", text.len());
     let world = run(&["schema", "3d"]).1;
     assert!(["wedge", "pyramid", "round", "tube", "arc", "<text", "<let", "shot", "<mood", "fov", "spot", "shadows", "golden", "aa"].iter().all(|w| world.contains(w)), "{world}");
@@ -14962,4 +14963,134 @@ fn a_web_film_never_shows_the_logo_of_somebody_else() {
     let film = start("<h2>Come and feed them by hand</h2><img src=\"hill.png\">");
     assert!(film.contains("herd.png") && film.contains("hill.png"), "{film}");
     let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_sound_of_a_film_in_a_circle_meets_itself() {
+    let d = temp("seam");
+    let f = d.join("f.html");
+    tones(&d, &[("tone.wav", "sine=f=301:d=12:r=48000"), ("edge.wav", "aevalsrc=0.3*cos(2*PI*200.05*t):d=12:s=48000"), ("beat.wav", "aevalsrc=0.6*sin(2*PI*180*t)*exp(-30*mod(t\\,0.5)):d=20:s=48000")]);
+    let film = |back: &str, sound: &str, close: &str| std::fs::write(&f, format!(r##"<film width="320" height="400" fps="30" {back}><style>film {{ background: #102040; color: #ffffff }}</style>{sound}<scene id="one" duration="2s"><h1 style="font-size: 60px">Begin</h1></scene><scene id="two" duration="{close}" enter="cut"><h1 style="font-size: 60px">Finish</h1></scene></film>"##)).unwrap();
+    let ends = |back: &str, sound: &str| {
+        film(back, sound, "2.5s");
+        let v = d.join("o.mp4");
+        let (code, text) = run(&["render", f.to_str().unwrap(), "-o", v.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let raw = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&v).args(["-t", "4.5", "-f", "f32le", "-ac", "1", "-ar", "48000", "-"]).output().unwrap().stdout;
+        let x: Vec<f32> = raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        let level = |x: &[f32]| 10.0 * (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len() as f64).max(1e-12).log10();
+        let most = x[4800..x.len() - 4800].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        let near = |x: &[f32]| x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        let round: Vec<f32> = x[x.len() - 480..].iter().chain(&x[..480]).copied().collect();
+        assert!((x.len() as i64 - 216_000).abs() < 1100, "{}", x.len());
+        (level(&x[x.len() - 24_000..]) - level(&x[..24_000]), near(&round) / most)
+    };
+    let (gap, step) = ends("loop", "<audio src=\"tone.wav\"/>");
+    assert!(gap.abs() < 1.0 && step < 1.6, "{gap:.2} dB, step {step:.2}");
+    let (_, step) = ends("loop", "<audio src=\"tone.wav\" skip=\"0.00083s\" start=\"0s\"/><audio src=\"edge.wav\"/>");
+    assert!(step < 1.6, "step {step:.2}");
+    let (gap, _) = ends("", "<audio src=\"tone.wav\"/>");
+    assert!(gap < -1.5, "{gap:.2} dB");
+    let (gap, _) = ends("loop", "<audio src=\"tone.wav\" fade-out=\"1s\"/>");
+    assert!(gap < -1.5, "{gap:.2} dB");
+    film("loop", "<audio src=\"tone.wav\"/>", "2.5s");
+    let (_, text) = run(&["hear", f.to_str().unwrap()]);
+    assert!(text.contains("Where the film starts again:") && !text.contains("CUT OFF"), "{text}");
+    film("", "<audio src=\"tone.wav\"/>", "2.5s");
+    assert!(!run(&["hear", f.to_str().unwrap()]).1.contains("Where the film starts again"));
+    let told = |close: &str| {
+        film("loop", "<audio src=\"beat.wav\"/>", close);
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    let text = told("4s");
+    assert!(text.contains("the music comes round on a whole bar") && !text.contains("loop-music"), "{text}");
+    let text = told("3.5s");
+    assert!(text.contains("loop-music") && text.contains("stops in mid-phrase at 5.50 s, 3.0 beats") && text.contains("4.00 s or 6.00 s long"), "{text}");
+    film("loop", "<audio src=\"tone.wav\"/>", "4s");
+    assert!(run(&["check", f.to_str().unwrap()]).1.contains("whether the music comes round can't be told"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_film_can_go_back_to_its_first_picture() {
+    let d = temp("circle");
+    let f = d.join("f.html");
+    tones(&d, &[("loud.wav", "sine=f=300:d=1.2:r=48000"), ("all.wav", "sine=f=300:d=6:r=48000")]);
+    let film = |back: &str, sound: &str, close: &str| {
+        std::fs::write(&f, format!(r##"<film width="320" height="400" fps="30" {back}><style>film {{ background: #102040; color: #ffffff }}</style>{sound}<scene id="one" duration="2s"><h1 style="font-size: 60px">Begin</h1></scene><scene id="two" duration="{close}" enter="fade 0.3s" style="background: #f4efe6; color: #111111"><h1 style="font-size: 60px">Finish</h1></scene></film>"##)).unwrap();
+        run(&["check", f.to_str().unwrap()])
+    };
+    let (_, text) = film("loop=\"0.4s\"", "<audio src=\"all.wav\"/>", "4s");
+    assert!(text.contains("loop: from 5.30 to 5.70 s") || text.contains("loop: from 5.60 to 6.00 s"), "{text}");
+    assert!(text.contains("its last frame is its first frame; the sound is as loud at the end as at the beginning") && !text.contains("loop-") && !text.contains("loop= on"), "{text}");
+    let quiet = |sound: &str| film("loop", sound, "4s").1.contains("quieter than it begins");
+    assert!(!quiet("<audio src=\"all.wav\"/>") && quiet("<audio src=\"all.wav\" fade-out=\"1s\"/>"));
+    assert!(!film("", "", "4s").1.contains("loop:"));
+    assert!(film("loop", "", "4s").1.contains("it has no sound"));
+    assert!(film("loop", "<audio src=\"loud.wav\"/>", "4s").1.contains("quieter than it begins"));
+    assert!(film("loop", "", "1.2s").1.contains("the closing words \"Finish\" stand for only"));
+    assert!(film("loop", "", "0.7s").1.contains("goes back to its first picture"));
+    let (code, text) = film("loop=\"9s\"", "", "4s");
+    assert!(code != 0 && text.contains("from 0.1s to 3s"), "{text}");
+    film("loop", "", "2s");
+    let v = d.join("o.mp4");
+    let (code, text) = run(&["render", f.to_str().unwrap(), "-o", v.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-i"]).arg(&v).arg(d.join("%03d.png")).status().unwrap().success());
+    let n = (1..).take_while(|i| d.join(format!("{i:03}.png")).exists()).last().unwrap();
+    let at = |i: usize| image::open(d.join(format!("{i:03}.png"))).unwrap().to_rgb8().into_raw();
+    let (first, last, close) = (at(1), at(n), at(n - 20));
+    let far = |b: &[u8]| first.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / first.len() as f64;
+    assert!(far(&last) < 1.0 && far(&close) > 20.0, "{} {}", far(&last), far(&close));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_film_with_a_retired_object_works_and_check_says_it_once() {
+    let d = temp("objects-retired");
+    let store = d.join("store");
+    std::fs::create_dir_all(d.join("assets")).unwrap();
+    std::fs::create_dir_all(store.join("objects")).unwrap();
+    let f = d.join("f.html");
+    let film = |name: &str| format!(r##"<film width="320" height="320" fps="10"><scene duration="0.5s"><world style="position: absolute; inset: 0px"><thing name="{name}" id="o"/><thing name="{name}" pos="2 0 0"/><shot on="o"/></world></scene></film>"##);
+    let check = || at_home(&["check", f.to_str().unwrap()], &store, None);
+    for (name, note) in [("barn", true), ("croissant-a01", false)] {
+        std::fs::write(d.join(format!("assets/{name}.glb")), boxed()).unwrap();
+        std::fs::write(&f, film(name)).unwrap();
+        let (code, text) = check();
+        assert!(code < 2 && text.matches("no longer offered").count() == usize::from(note), "{name}: {text}");
+        assert!(!note || text.contains("Note: \"barn\" is no longer offered for new films. Films that have it keep working as they are."), "{text}");
+    }
+    std::fs::write(&f, film("barn")).unwrap();
+    let out = d.join("v.mp4");
+    let (code, text) = at_home(&["render", f.to_str().unwrap(), "-o", out.to_str().unwrap()], &store, None);
+    assert!(code == 0 && text.contains("by Quaternius") && !text.contains("no longer offered"), "{text}");
+    assert!(std::fs::read_to_string(d.join("v.credits.txt")).unwrap().contains("quaternius.com"));
+    std::fs::remove_file(d.join("assets/barn.glb")).unwrap();
+    let (code, text) = check();
+    assert!(code != 0 && text.contains("postyframes fetch object barn"), "{text}");
+    std::fs::write(store.join("objects/barn.glb"), boxed()).unwrap();
+    let (code, text) = at_home(&["fetch", "object", "barn"], &store, None);
+    assert!(code == 0 && text.contains("quaternius.com") && text.contains("no longer offered"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_word_for_a_retired_object_finds_what_there_is() {
+    let ask = |w: &[&str]| run(&[&["things", "3d"][..], w].concat());
+    let (code, text) = ask(&["horse"]);
+    assert!(code != 0 && text.contains("no 3D object matches \"horse\"") && text.contains("a drawing or a photo of your own") && !text.contains("animal-horse") && !text.contains("chess-knight"), "{text}");
+    let (code, text) = ask(&["cow"]);
+    assert!(code == 0 && text.contains("There is no natural \"cow\"") && text.contains("animal-cow"), "{text}");
+    let (code, text) = ask(&["barn"]);
+    assert!(code != 0 && text.contains("no 3D object matches \"barn\"") && text.contains("Nearest: `postyframes things 3d house`"), "{text}");
+    let (code, text) = ask(&["dog"]);
+    assert!(code == 0 && text.contains("name=\"dog\"") && !text.contains("hot-dog") && !text.contains("pet-bowl"), "{text}");
+    let (code, text) = ask(&["bird"]);
+    assert!(code == 0 && text.contains("name=\"bird\""), "{text}");
+    let text = ask(&[]).1;
+    assert!(text.contains("6823 more objects") && !text.contains("Quaternius"), "{text}");
+    for page in ["guide", "schema"] {
+        assert!(!run(&[page]).1.contains("Quaternius"));
+    }
 }

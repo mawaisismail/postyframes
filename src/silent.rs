@@ -17,7 +17,7 @@ const SKIP: [&str; 14] = ["moves", "world", "mark", "let", "source", "expect", "
 const STILL: [&str; 5] = ["row", "backdrop", "meter", "phone", "browser"];
 
 const OWN: [(&str, &str); 40] = [
-    ("film", "width height fps feel grain shutter alive brand dir voice sound for"),
+    ("film", "width height fps feel grain shutter alive loop brand dir voice sound for"),
     ("scene", "duration enter camera gravity src"),
     ("img", "src"),
     ("video", "src skip start speed loop volume keep drop pauses punch words autoplay muted playsinline controls preload poster"),

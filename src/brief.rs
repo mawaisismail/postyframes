@@ -83,7 +83,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     let mut seen: Vec<(Option<f64>, f64)> = vec![(None, 0.0); words.len()];
     let keys: Vec<String> = words.iter().map(|w| plain(w)).collect();
     let mut t = 0.0;
-    while t < film.dur {
+    while t < film.end() {
         let shot = draw::shot(film, t);
         let mut all: Vec<(f64, f64, String, String)> = vec![];
         for f in &shot.facts {
@@ -100,7 +100,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                                 Some(crate::vector::Alive::Text { words: Some(live), .. }) => {
                                     let local = t - film.scenes[f.scene].start;
                                     let slots = d.slots(local);
-                                    let end = film.scenes[f.scene].dur;
+                                    let end = film.reads(&film.scenes[f.scene]);
                                     let last = d.slots(end);
                                     (live.said(&said.0, &crate::formula::Now { t: local, u: 0.0, slots: &slots }), live.said(&said.0, &crate::formula::Now { t: end, u: 0.0, slots: &last }))
                                 }

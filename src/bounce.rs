@@ -122,7 +122,7 @@ fn hops(film: &Film) -> Vec<Hop> {
     let least = side * 0.04;
     let mut out = vec![];
     let coarse = 1.0 / 30.0;
-    let first = crate::tell::tracks(film, coarse, 0.0, film.dur, None);
+    let first = crate::tell::tracks(film, coarse, 0.0, film.end(), None);
     let mut fine: BTreeSet<Key> = BTreeSet::new();
     let (mut from, mut to) = (f64::MAX, 0.0f64);
     for (key, _, seen) in &first {
@@ -136,7 +136,7 @@ fn hops(film: &Film) -> Vec<Hop> {
     }
     if !fine.is_empty() {
         let step = 1.0 / 120.0;
-        for (key, who, seen) in crate::tell::tracks(film, step, from, to.min(film.dur), Some(&fine)) {
+        for (key, who, seen) in crate::tell::tracks(film, step, from, to.min(film.end()), Some(&fine)) {
             let start = film.scenes[key.0].start;
             let falls: Vec<f64> = film.falls.iter().filter(|f| f.0 == key.0).flat_map(|f| f.1.events.iter().map(|e| start + e.at)).collect();
             let mut all = vec![];
@@ -154,7 +154,7 @@ fn hops(film: &Film) -> Vec<Hop> {
     for (i, s) in film.scenes.iter().enumerate() {
         for n in &s.nodes {
             let Kind::Clip(crate::clip::Clip { spots: Some(p), .. }) = &n.kind else { continue };
-            let times: Vec<f64> = (0..(s.dur * 120.0) as usize).map(|k| k as f64 / 120.0).collect();
+            let times: Vec<f64> = (0..(film.reads(s) * 120.0) as usize).map(|k| k as f64 / 120.0).collect();
             let held = p.world.get();
             for (who, y, on) in held.as_ref().as_ref().map_or(vec![], |w| w.climbs(&times)) {
                 let kept: Vec<usize> = (0..times.len()).filter(|k| on[*k]).collect();

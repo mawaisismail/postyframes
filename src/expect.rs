@@ -75,7 +75,7 @@ impl Ask<'_> {
     }
 
     fn last(&self) -> f64 {
-        self.base() + self.film.scenes[self.scene].dur - 1.0 / self.film.fps as f64
+        self.base() + self.film.reads(&self.film.scenes[self.scene]) - 1.0 / self.film.fps as f64
     }
 
     fn span(&self) -> (f64, f64) {
@@ -269,15 +269,15 @@ impl Ask<'_> {
     fn still(&self, v: &str) -> Result<Answer, String> {
         let long = v.parse::<f64>().ok().map_or_else(|| seconds(v), Ok).ok().filter(|x| *x > 0.0).ok_or(format!("still=\"{v}\" is not a time. still=\"1s\" means it is seen and at rest for the last 1 s of the film"))?;
         let ask = format!("{} is still there and at rest for the last {} s", self.what, neat(long));
-        let end = self.film.dur - 1.0 / self.film.fps as f64;
+        let end = self.film.end() - 1.0 / self.film.fps as f64;
         if self.scene + 1 != self.film.scenes.len() {
             return Ok(self.answer(false, format!("{ask}: its scene ends at {} s and the film at {} s; put it in the last scene too", neat(self.last()), neat(self.film.dur)), Some((self.last(), self.film.dur))));
         }
-        let from = (self.film.dur - long).max(self.base());
+        let from = (self.film.end() - long).max(self.base());
         let times = self.frames(from, end);
         let all: Vec<_> = times.par_iter().map(|t| track::clouds(self.film, self.who, t - self.base())).collect();
         if let Some(i) = all.iter().position(Vec::is_empty) {
-            return Ok(self.answer(false, format!("{ask}: it is not on screen at {} s", neat(times[i])), Some((times[i], self.film.dur))));
+            return Ok(self.answer(false, format!("{ask}: it is not on screen at {} s", neat(times[i])), Some((times[i], self.film.end()))));
         }
         let (lo, hi) = all.iter().map(|c| track::mid(&c.concat())).fold(([f64::MAX; 3], [f64::MIN; 3]), |(lo, hi), m| ([0, 1, 2].map(|i| lo[i].min(m[i])), [0, 1, 2].map(|i| hi[i].max(m[i]))));
         let size = |c: &Vec<Vec<track::P>>| { let (a, b) = track::bounds(&c.concat()); [0, 1, 2].map(|i| b[i] - a[i]) };
@@ -320,7 +320,7 @@ fn one(film: &Film, p: &Pledge) -> Result<Answer, String> {
         return Err("its scene can't be read".into());
     }
     let base = p.scene.map_or(0.0, |s| film.scenes[s].start);
-    let end = p.scene.map_or(film.dur, |s| base + film.scenes[s].dur) - 1.0 / film.fps as f64;
+    let end = p.scene.map_or(film.end(), |s| base + film.reads(&film.scenes[s])) - 1.0 / film.fps as f64;
     let time = |k: &str| -> Result<Option<f64>, String> {
         let Some(v) = get(k) else { return Ok(None) };
         if v == "end" {

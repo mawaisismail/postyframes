@@ -180,8 +180,19 @@ fn at(film: &Film, t: f64) -> Vec<Thing> {
     sorted(film, &shot(film, t), t)
 }
 
+pub fn closing(film: &Film, most: f64) -> Option<(String, f64)> {
+    let end = film.at(f64::INFINITY);
+    let there = |t: f64| at(film, t).into_iter().filter(|x| x.sort == Sort::Words && x.shown > 0.8 && x.said.chars().filter(|c| c.is_alphanumeric()).count() > 1);
+    let main = there(end).max_by(|a, b| a.size.total_cmp(&b.size))?;
+    let mut from = end;
+    while end - from < most && from > 0.1 && there(from - 0.1).any(|x| x.key == main.key || x.said == main.said) {
+        from -= 0.1;
+    }
+    Some((main.said, end - from + 1.0 / film.fps as f64))
+}
+
 fn ticks(film: &Film) -> Vec<Tick> {
-    let n = (film.dur * film.fps as f64).round() as usize;
+    let n = (film.end() * film.fps as f64).round() as usize;
     draw::TELL.store(true, Ordering::Relaxed);
     let out = (0..n).map(|k| {
         let t = k as f64 / film.fps as f64;
@@ -243,7 +254,7 @@ fn series(all: &[Tick]) -> BTreeMap<Key, Vec<(usize, &Thing)>> {
 
 fn cuts(film: &Film) -> Vec<f64> {
     let step = 1.0 / film.fps as f64;
-    let n = (film.dur / step).round() as usize;
+    let n = (film.end() / step).round() as usize;
     let eyes: Vec<_> = (0..n).map(|k| eye(film, k as f64 * step)).collect();
     let far = |a: Option<[f32; 7]>, b: Option<[f32; 7]>| match (a, b) {
         (Some(a), Some(b)) => (0..6).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt(),
@@ -263,8 +274,8 @@ fn short(said: &str, most: usize) -> String {
 fn story(film: &Film, all: &[Tick], leaps: &[(f64, String)], most: usize) -> Vec<Moment> {
     let step = 1.0 / film.fps as f64;
     let side = (film.w as f64).min(film.h as f64);
-    let last = film.dur - step;
-    let mut picked = vec![Moment { t: 0.0, why: "the first frame".into() }, Moment { t: last, why: "the last frame".into() }];
+    let last = film.end() - step;
+    let mut picked = vec![Moment { t: 0.0, why: "the first frame".into() }, Moment { t: last, why: if film.back > 0.0 { "the last frame before the return" } else { "the last frame" }.into() }];
     let mut turns: Vec<(f64, String)> = vec![];
     for (i, s) in film.scenes.iter().enumerate().skip(1) {
         let how = format!("{:?}", s.enter).to_lowercase();
@@ -628,7 +639,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     let (w, h) = (film.w as f64, film.h as f64);
     let (side, step) = (w.min(h), 1.0 / film.fps as f64);
     let mut canvas = Canvas::new(film);
-    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h) + &footage(film, &all) + &beats(film, &all) + &captions(film) + &crate::zones::facts(film);
+    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h) + &crate::seam::line(film).map_or(String::new(), |l| l + "\n") + &footage(film, &all) + &beats(film, &all) + &captions(film) + &crate::zones::facts(film);
     let mut seen = Seen { times: vec![], text: String::new(), notes: vec![], whys: vec![], shots: vec![] };
     let mut fixes: BTreeMap<(String, u8), (f64, f64, f64, usize, String)> = BTreeMap::new();
     let mut fix = |who: &str, kind: u8, t: f64, bad: f64, text: String| {
@@ -646,7 +657,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
         let bare = render::over_grey(canvas.draw(&now.plain(), false).to_vec());
         let full = picture(film, &mut canvas, m.t)?;
         let size = (film.w as usize, film.h as usize);
-        let (t0, t1) = ((m.t - step).max(0.0), (m.t + step).min(film.dur - 0.001));
+        let (t0, t1) = ((m.t - step).max(0.0), (m.t + step).min(film.end() - 0.001));
         let (a, b) = if scene(film, t0) == scene(film, m.t) { (at(film, t0), at(film, t1)) } else { (things.clone(), at(film, t1)) };
         let long = if scene(film, t0) == scene(film, m.t) { t1 - t0 } else { t1 - m.t }.max(1e-6);
         let speed = |k: Key| {
@@ -915,7 +926,7 @@ pub fn marked(film: &Film, list: &[Problem], most: usize, take: impl Fn(&Problem
     for (i, p) in list.iter().enumerate().filter(|x| take(x.1)) {
         let Some((a, b)) = p.time else { continue };
         let n = (((b - a) * 8.0).ceil() as usize).clamp(1, 24);
-        let top = (0..=n).map(|k| (a + (b - a) * k as f64 / n as f64).min(film.dur - 0.01)).filter_map(|t| blame(film, p, t).map(|x| (t, x.0))).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.total_cmp(&a.0)));
+        let top = (0..=n).map(|k| (a + (b - a) * k as f64 / n as f64).min(film.end() - 0.01)).filter_map(|t| blame(film, p, t).map(|x| (t, x.0))).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.total_cmp(&a.0)));
         if let Some((t, v)) = top {
             best.push((i, t, v));
         }
@@ -1056,7 +1067,7 @@ fn single(all: Vec<Thing>) -> Option<Thing> {
 fn known(film: &Film) -> String {
     let mut out: Vec<String> = vec![];
     for k in 0..12 {
-        for x in at(film, film.dur * (k as f64 + 0.5) / 12.0).into_iter().filter(|x| x.named || x.sort == Sort::Words) {
+        for x in at(film, film.end() * (k as f64 + 0.5) / 12.0).into_iter().filter(|x| x.named || x.sort == Sort::Words) {
             if !out.contains(&x.name) {
                 out.push(x.name);
             }
@@ -1067,7 +1078,7 @@ fn known(film: &Film) -> String {
 }
 
 fn best(film: &Film, who: &str) -> Option<f64> {
-    let n = (film.dur / 0.1).ceil() as usize;
+    let n = (film.end() / 0.1).ceil() as usize;
     (0..n).map(|k| k as f64 * 0.1).filter_map(|t| single(called(film, t, who)).map(|x| (t, (x.share() * x.shown * 20.0).round(), area(x.seen)))).max_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)).then(b.0.total_cmp(&a.0))).map(|x| x.0)
 }
 

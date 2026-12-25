@@ -161,7 +161,7 @@ pub fn problems(film: &Film) -> Vec<Problem> {
         if l.scene == 0 && l.stir < 0.006 {
             say("still-start", format!("nothing visible moves in the first {FIRST} s. Let the camera and the main object be on their way at 0 s: <shot move=\"approach\"/>, and start its movement before the film does, like ramp(t, -0.5, 1.2)"), 0.0, FIRST);
         }
-        let end = if l.scene == last { s.dur - 2.5 } else { s.dur };
+        let end = if l.scene == last { film.reads(s) - 2.5 } else { film.reads(s) };
         if let Some((a, b)) = l.still.iter().map(|r| (r.0, r.1.min(end))).filter(|r| r.1 - r.0 > 3.0).max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0))) {
             say("still-camera", format!("the camera stands still for {:.1} s. Give the shot a path, like <shot on=\"…\" move=\"orbit\"/> (or approach, rise, follow, reveal)", b - a), a, b);
         }
@@ -176,10 +176,11 @@ pub fn problems(film: &Film) -> Vec<Problem> {
             say("cut-start", format!("{main} {} in the very first frame. That frame is the cover: show it whole and large, <shot on=\"{name}\" move=\"follow\"/> keeps it so while it comes in", state(l.seen[0].unwrap_or(0.0))), 0.0, 1.0 / l.fps);
         }
         if l.scene == last && !l.seen.is_empty() {
-            let from = l.seen.len().saturating_sub((l.fps * 1.2) as usize);
-            let bad = (from..l.seen.len()).filter(|k| !whole(*k)).count();
-            if bad as f64 > (l.seen.len() - from) as f64 * 0.6 {
-                let v = l.seen[l.seen.len() - 1].unwrap_or(0.0);
+            let until = ((film.reads(s) * l.fps).round() as usize).clamp(1, l.seen.len());
+            let from = until.saturating_sub((l.fps * 1.2) as usize);
+            let bad = (from..until).filter(|k| !whole(*k)).count();
+            if bad as f64 > (until - from) as f64 * 0.6 {
+                let v = l.seen[until - 1].unwrap_or(0.0);
                 say("cut-close", format!("{main} {} at the close. End on the product, whole, together with the brand name: <shot at=\"{:.1}s\" on=\"{name}\" move=\"lower\" clear=\"top 30%\"/>", state(v), (s.dur - 3.2).max(0.0)), from as f64 / l.fps, s.dur);
             }
         }

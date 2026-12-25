@@ -268,7 +268,8 @@ On Linux, building needs `pkg-config` and the fontconfig headers first (`sudo ap
 
 - **NVIDIA**: the real-looking objects are from [SimReady Assets](https://huggingface.co/datasets/nvidia/simready-assets) by NVIDIA, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: converted to GLB by [CodePawl](https://huggingface.co/datasets/codepawl/simready-glb), then simplified and given plainer materials by PostyFrames. A film with one of them owes NVIDIA a credit line; `check` and `render` print it, and `render` writes it beside the video.
 - **Kenney**: low-poly objects from [kenney.nl](https://kenney.nl), CC0 1.0.
-- **Quaternius**: low-poly objects from [quaternius.com](https://quaternius.com), CC0 1.0.
+
+Older films may also hold low-poly objects by **Quaternius** ([quaternius.com](https://quaternius.com), CC0 1.0). They are no longer offered; films that have them keep working.
 
 NVIDIA, Kenney, Quaternius and CodePawl have no part in PostyFrames and do not endorse it.
 

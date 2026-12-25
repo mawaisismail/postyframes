@@ -23,7 +23,7 @@ struct Drop {
 fn worlds<T>(film: &Film, mut ask: impl FnMut(&crate::world::World, f64) -> Option<T>) -> Option<T> {
     film.scenes.iter().flat_map(|s| s.nodes.iter().map(move |n| (s, n))).find_map(|(s, n)| {
         let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { return None };
-        spots.world.get().as_ref().as_ref().and_then(|w| ask(w, s.dur))
+        spots.world.get().as_ref().as_ref().and_then(|w| ask(w, film.reads(s)))
     })
 }
 

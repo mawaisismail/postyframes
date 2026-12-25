@@ -335,8 +335,8 @@ fn travel(film: &Film) -> Vec<Event> {
                     let (p, q) = (steps[a][i].1, steps[(b + 1).min(steps.len() - 1)][i].1);
                     let far: [f32; 3] = std::array::from_fn(|j| q[j] - p[j]);
                     let what = if far[1].abs() > 0.25 && far[1].abs() > far[0].hypot(far[2]) * 0.6 { if far[1] < 0.0 { "comes down" } else { "goes up" } } else if far[0].hypot(far[2]) > 0.25 { "travels" } else { "moves" };
-                    let end = if b + 2 >= steps.len() { scene.start + scene.dur } else { time(b + 1) };
-                    out.push(Event { from: time(a), rest: if end >= scene.start + scene.dur { end } else { time(rest + 1) }, to: end, who: name.clone(), what: what.into(), weight: plain });
+                    let end = if b + 2 >= steps.len() { scene.start + film.reads(scene) } else { time(b + 1) };
+                    out.push(Event { from: time(a), rest: if end >= scene.start + film.reads(scene) { end } else { time(rest + 1) }, to: end, who: name.clone(), what: what.into(), weight: plain });
                     for k in a + 1..=b.min(steps.len() - 2) {
                         let fall = steps[k][i].1[1] - steps[k - 1][i].1[1];
                         let next = steps[k + 1][i].1[1] - steps[k][i].1[1];
@@ -387,7 +387,7 @@ fn hushed(film: &Film, step: f64, count: usize, busy: &mut [bool]) -> Vec<Line> 
     let least = (film.w as f64).min(film.h as f64) * 0.0016;
     let (w, h) = (film.w as usize, film.h as usize);
     let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
-    let when = |k: usize| (k as f64 * step).min(film.dur - 0.001);
+    let when = |k: usize| (k as f64 * step).min(film.end() - 0.001);
     let mut found: BTreeMap<(String, &'static str), Vec<usize>> = BTreeMap::new();
     let skins: Vec<(usize, f64, Vec<(String, Vec<(f64, f64)>)>)> = film.scenes.iter().enumerate().flat_map(|(i, s)| s.nodes.iter().filter_map(move |n| match &n.kind {
         Kind::Clip(crate::clip::Clip { spots: Some(p), .. }) => Some((i, s.start, p.world.get().as_ref().as_ref().map_or(vec![], |w| w.skins()))),
@@ -491,14 +491,14 @@ fn creeps(film: &Film, &(scene, node, _): &Key, who: &str, seen: &[Seen], runs: 
 
 fn told(film: &Film, step: f64, words: bool, look: Option<&[crate::alive::Look]>) -> (String, Vec<Event>) {
     let side = (film.w as f64).min(film.h as f64);
-    let count = (film.dur / step).ceil() as usize;
+    let count = (film.end() / step).ceil() as usize;
     let mut all: BTreeMap<(usize, usize, i64), (String, Vec<Seen>)> = BTreeMap::new();
     let mut known = Known::new();
     let (mut props, mut said): (Stage, Said) = (BTreeMap::new(), vec![]);
     let mut glides: Vec<usize> = vec![];
     draw::TELL.store(true, std::sync::atomic::Ordering::Relaxed);
     for k in 0..count {
-        let t = (k as f64 * step).min(film.dur - 0.001);
+        let t = (k as f64 * step).min(film.end() - 0.001);
         let shot = draw::shot(film, t);
         for f in &shot.facts {
             let n = &film.scenes[f.scene].nodes[f.node];
@@ -539,8 +539,8 @@ fn told(film: &Film, step: f64, words: bool, look: Option<&[crate::alive::Look]>
     for s in &film.scenes {
         for (j, n) in s.nodes.iter().enumerate() {
             let Some(k) = crate::alive::pushed(s, j) else { continue };
-            busy[(s.start / step) as usize..=(((s.start + s.dur) / step) as usize).min(count)].fill(true);
-            lines.push(Line { from: s.start, rest: s.start + s.dur, to: s.start + s.dur, who: n.label.clone(), what: format!("comes slowly closer, ×{k:.2} (alive on <film>)"), fade: false, enter: false, sig: String::new() });
+            busy[(s.start / step) as usize..=(((s.start + film.reads(s)) / step) as usize).min(count)].fill(true);
+            lines.push(Line { from: s.start, rest: s.start + film.reads(s), to: s.start + film.reads(s), who: n.label.clone(), what: format!("comes slowly closer, ×{k:.2} (alive on <film>)"), fade: false, enter: false, sig: String::new() });
         }
     }
     for seen in props.values() {
@@ -558,7 +558,7 @@ fn told(film: &Film, step: f64, words: bool, look: Option<&[crate::alive::Look]>
         let had = lines.len();
         let node_at = *node;
         let s = &film.scenes[*scene];
-        let (start, end) = (s.start, (s.start + s.dur).min(film.dur));
+        let (start, end) = (s.start, (s.start + s.dur).min(film.end()));
         let changed = |a: &Seen, b: &Seen| {
             let far = (b.r.center() - a.r.center()).hypot() > side * 0.002;
             let size = (b.r.width() - a.r.width()).abs() > a.r.width().max(4.0) * 0.012 || (b.r.height() - a.r.height()).abs() > a.r.height().max(4.0) * 0.012;
@@ -729,14 +729,14 @@ fn told(film: &Film, step: f64, words: bool, look: Option<&[crate::alive::Look]>
         out += "… more movements follow, the list stops at 90 lines\n";
     }
     let drifts = |(a, b): &(f64, f64)| film.scenes.iter().any(|s| {
-        let (a, b) = (a.max(s.start) + 0.05, b.min(s.start + s.dur) - 0.05);
+        let (a, b) = (a.max(s.start) + 0.05, b.min(s.start + film.reads(s)) - 0.05);
         let eye = |t: f64| crate::draw::lens(s, t - s.start, (film.w as f64, film.h as f64)).unwrap_or((1.0, vello_cpu::kurbo::Point::new(film.w as f64 / 2.0, film.h as f64 / 2.0)));
         b - a > 0.5 && { let (x, y) = (eye(a), eye(b)); (x.0 - y.0).abs() > 0.002 || (x.1 - y.1).hypot() > 1.0 }
     });
     if let Some(seen) = look {
         let mut rest: Vec<(f64, f64)> = vec![];
         for k in (0..count).filter(|k| !busy[*k]) {
-            let (a, b) = (k as f64 * step, ((k + 1) as f64 * step).min(film.dur));
+            let (a, b) = (k as f64 * step, ((k + 1) as f64 * step).min(film.end()));
             match rest.last_mut() {
                 Some(r) if (r.1 - a).abs() < step * 0.5 => r.1 = b,
                 _ => rest.push((a, b)),
@@ -759,7 +759,7 @@ fn told(film: &Film, step: f64, words: bool, look: Option<&[crate::alive::Look]>
             k += 1;
         }
         if (k - from) as f64 * step >= 1.0 {
-            still.push((from as f64 * step, (k as f64 * step).min(film.dur)));
+            still.push((from as f64 * step, (k as f64 * step).min(film.end())));
         }
     }
     let moving = busy.iter().take(count).filter(|b| **b).count() as f64 / count.max(1) as f64;

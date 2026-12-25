@@ -110,8 +110,8 @@ fn seen(film: &Film) -> Vec<Outside> {
     let full = Rect::new(0.0, 0.0, w, h);
     let least = w * 0.025;
     let mut all: BTreeMap<(usize, usize, usize), Vec<(f64, Rect, String)>> = BTreeMap::new();
-    for k in 0..(film.dur / STEP).ceil() as usize {
-        let t = (k as f64 * STEP + 0.001).min(film.dur - 0.001);
+    for k in 0..(film.end() / STEP).ceil() as usize {
+        let t = (k as f64 * STEP + 0.001).min(film.end() - 0.001);
         for f in &crate::draw::shot(film, t).facts {
             let n = &film.scenes[f.scene].nodes[f.node];
             if f.opacity < 0.5 || n.quiet {
@@ -161,7 +161,7 @@ fn seen(film: &Film) -> Vec<Outside> {
             from = i;
             let (a, b) = (run[0].0, run[run.len() - 1].0 + STEP);
             if b - a >= HELD {
-                out.push(Outside { scene, who: run[0].2.clone(), ink: run[run.len() / 2].1, from: a, to: b.min(film.dur) });
+                out.push(Outside { scene, who: run[0].2.clone(), ink: run[run.len() / 2].1, from: a, to: b.min(film.end()) });
             }
         }
     }
