@@ -97,6 +97,39 @@ pub fn section(brief: &str, pick: Option<usize>) -> Result<String, String> {
     crate::asked::one(brief, pick).map(|a| a.text)
 }
 
+#[derive(Default)]
+pub struct Passing {
+    pub text: String,
+    pub words: Vec<(usize, usize, Option<(f64, f64)>)>,
+}
+
+impl Passing {
+    pub fn add(&mut self, text: &str, t: f64, all: &[(usize, usize, f64)]) {
+        if self.text != text {
+            (self.text, self.words) = (text.to_string(), all.iter().map(|w| (w.0, w.1, None)).collect());
+        }
+        for (own, now) in self.words.iter_mut().zip(all).filter(|(_, n)| n.2 > 0.97) {
+            own.2 = Some((own.2.map_or(t, |o| o.0), t));
+        }
+    }
+
+    pub fn said(&self) -> String {
+        crate::spot::kept(&self.text, self.words.iter().map(|w| (w.0, w.1, w.2.is_some())))
+    }
+
+    pub fn phrase(&self, key: &str) -> Option<(f64, f64)> {
+        let words: Vec<(String, Option<(f64, f64)>)> = self.words.iter().flat_map(|w| plain(&self.text[w.0..w.1]).split_whitespace().map(|p| (p.to_string(), w.2)).collect::<Vec<_>>()).collect();
+        let want: Vec<&str> = key.split_whitespace().collect();
+        if want.is_empty() {
+            return None;
+        }
+        words.windows(want.len()).filter(|w| w.iter().zip(&want).all(|(a, b)| a.0 == *b)).find_map(|w| {
+            let times: Vec<(f64, f64)> = w.iter().map(|x| x.1).collect::<Option<_>>()?;
+            times.windows(2).all(|p| p[0].0 <= p[1].0).then(|| (times[0].0, times[times.len() - 1].1))
+        })
+    }
+}
+
 pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<(String, bool), String> {
     let asked = crate::asked::one(text, pick)?;
     let part = asked.text;
@@ -115,19 +148,25 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let mut seen: Vec<(Option<f64>, f64)> = vec![(None, 0.0); words.len()];
     let keys: Vec<String> = words.iter().map(|w| plain(w)).collect();
+    let mut passing: std::collections::BTreeMap<(usize, usize), Passing> = Default::default();
     let mut t = 0.0;
     while t < film.dur {
         let shot = draw::shot(film, t);
         let mut all: Vec<(f64, f64, String, String)> = vec![];
-        for f in &shot.facts {
+        for (i, f) in shot.facts.iter().enumerate() {
             let n = &film.scenes[f.scene].nodes[f.node];
             match &n.kind {
-                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => {
-                    let said = plain(&n.text(t - film.scenes[f.scene].start).unwrap_or(x).words);
+                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && crate::spot::stands(film, &shot, i) => {
+                    let x = n.text(t - film.scenes[f.scene].start).unwrap_or(x);
+                    let part = crate::spot::shares(film, &shot, i, x);
+                    if let Some(part) = &part {
+                        passing.entry((f.scene, f.node)).or_default().add(&x.words, t, part);
+                    }
+                    let said = plain(&part.map_or(x.words.clone(), |p| crate::spot::kept(&x.words, p.into_iter().map(|w| (w.0, w.1, w.2 > 0.5)))));
                     all.push((f.rect.y0, f.rect.x0, said.clone(), said));
                 }
                 Kind::Drawing(d) => {
-                    for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5) {
+                    for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5 && crate::spot::open(film, &shot, i, w.1) > 0.5) {
                         if let Some(said) = &d.pieces[w.0].word {
                             let (shown, ends) = match d.pieces[w.0].live.as_deref() {
                                 Some(crate::vector::Alive::Text { words: Some(live), .. }) => {
@@ -163,6 +202,13 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         }
         t += step;
     }
+    let singly: Vec<bool> = keys.iter().zip(seen.iter_mut()).map(|(k, s)| {
+        let found = passing.values().filter(|_| s.0.is_none()).find_map(|p| p.phrase(k));
+        if let Some((from, to)) = found {
+            *s = (Some(from), to + step - from);
+        }
+        found.is_some()
+    }).collect();
     let kept = in_order(&seen.iter().map(|s| s.0).collect::<Vec<_>>());
     for (i, w) in words.iter().enumerate() {
         match seen[i].0 {
@@ -181,7 +227,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                 } else if i + 1 == words.len() && words.len() > 1 && seen[i].1 < 1.5 {
                     format!("  warning: these are the closing words and they are on screen for only {:.1} s. Hold the close at least 1.5 s, large and still", seen[i].1)
                 } else if seen[i].1 < need { format!("  warning: on screen for only {:.1} s, too short to read", seen[i].1) } else { String::new() };
-                out += &format!("ok     \"{w}\" from {at:.1} s, on screen {:.1} s{note}\n", seen[i].1);
+                out += &format!("ok     \"{w}\" from {at:.1} s, on screen {:.1} s{}{note}\n", seen[i].1, if singly[i] { ", shown word by word in a moving box, never whole" } else { "" });
             }
         }
     }
