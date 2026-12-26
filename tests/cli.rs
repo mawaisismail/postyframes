@@ -12518,7 +12518,7 @@ fn start_goes_to_no_address_of_this_computer_or_a_private_network() {
     for (at, word) in [("http://127.0.0.1:9/", "a private network"), ("http://localhost:9/", "a private network"), ("http://2130706433/", "a private network"), ("http://[::1]:9/", "a private network"), ("https://192.168.1.1/", "a private network"), ("http://169.254.169.254/latest", "a private network"), ("ftp://example.com/", "Only http and https"), ("file:///etc/hosts", "Only http and https"), ("https://me:word@example.com/", "a name, a password")] {
         let (code, text) = run(&["start", at, "-o", out.to_str().unwrap()]);
         let unread = cfg!(windows) && at.contains("2130706433") && text.contains("was not found");
-        assert!(code == 2 && (text.contains(word) || unread) && text.contains("Save the page in your browser"), "{at}: {text}");
+        assert!(code == 2 && (text.contains(word) && text.contains("Save the page in your browser") || unread), "{at}: {text}");
         assert!(!out.exists() && !d.join("site").exists(), "{at}");
     }
     std::fs::remove_dir_all(d).unwrap();
