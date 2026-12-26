@@ -6414,6 +6414,13 @@ fn beside(clip: bool, gone: bool) {
     assert!(gone || left >= 7, "{left} finished seconds were left beside a render that needs them");
     assert!(gone || told.contains("of 26 pieces"), "{told}");
     for film in ["long.mp4", "other.mp4"] {
+        let sums = |home: &std::path::Path| {
+            let o = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(home.join(film)).args(["-f", "framemd5", "-"]).output().unwrap();
+            String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.starts_with('#')).map(|l| l.rsplit(',').next().unwrap_or("").trim().to_string()).collect::<Vec<_>>()
+        };
+        let (one, two) = (sums(&alone), sums(&both));
+        let other: Vec<usize> = one.iter().zip(&two).enumerate().filter(|(_, (a, b))| a != b).map(|(k, _)| k).collect();
+        eprintln!("COMPARED gone={gone} {film}: {} and {} pictures, {} differ: {other:?}; bytes {} and {}", one.len(), two.len(), other.len(), std::fs::metadata(alone.join(film)).unwrap().len(), std::fs::metadata(both.join(film)).unwrap().len());
         assert!(std::fs::read(alone.join(film)).unwrap() == std::fs::read(both.join(film)).unwrap(), "{film} is not the same as when it is rendered alone");
     }
     end("the other one beside", start(&both, "other", "0"));
