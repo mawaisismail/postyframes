@@ -602,15 +602,12 @@ pub fn bare(e: ElementRef) -> String {
 }
 
 fn lines<K: Copy + Eq + std::hash::Hash>(shapes: &[Option<K>], tags: &[(Option<K>, usize)]) -> Vec<Option<usize>> {
-    let mut there: HashMap<K, Vec<usize>> = HashMap::new();
-    tags.iter().for_each(|(k, line)| if let Some(k) = k { there.entry(*k).or_default().push(*line) });
-    let mut many: HashMap<K, usize> = HashMap::new();
-    let place: Vec<Option<(K, usize)>> = shapes.iter().map(|k| k.map(|k| {
-        let n = many.entry(k).or_default();
-        *n += 1;
-        (k, *n - 1)
-    })).collect();
-    place.into_iter().map(|p| p.and_then(|(k, n)| there.get(&k).filter(|l| l.len() == many[&k]).map(|l| l[n]))).collect()
+    shapes.iter().enumerate().map(|(i, k)| {
+        let k = (*k)?;
+        let there: Vec<usize> = tags.iter().filter(|t| t.0 == Some(k)).map(|t| t.1).collect();
+        let kin: Vec<usize> = (0..shapes.len()).filter(|j| shapes[*j] == Some(k)).collect();
+        kin.iter().position(|j| *j == i).filter(|_| there.len() == kin.len()).map(|n| there[n])
+    }).collect()
 }
 
 fn names(root: ElementRef, raw: &str) -> HashMap<ego_tree::NodeId, String> {
