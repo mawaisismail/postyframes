@@ -601,19 +601,34 @@ pub fn bare(e: ElementRef) -> String {
     v.id().map(|i| format!("#{i}")).or_else(|| v.classes().next().map(|c| format!(".{c}"))).unwrap_or_else(|| v.name().to_string())
 }
 
+fn lines<K: Copy + Eq + std::hash::Hash>(shapes: &[Option<K>], tags: &[(Option<K>, usize)]) -> Vec<Option<usize>> {
+    let mut there: HashMap<K, Vec<usize>> = HashMap::new();
+    tags.iter().for_each(|(k, line)| if let Some(k) = k { there.entry(*k).or_default().push(*line) });
+    let mut many: HashMap<K, usize> = HashMap::new();
+    let place: Vec<Option<(K, usize)>> = shapes.iter().map(|k| k.map(|k| {
+        let n = many.entry(k).or_default();
+        *n += 1;
+        (k, *n - 1)
+    })).collect();
+    place.into_iter().map(|p| p.and_then(|(k, n)| there.get(&k).filter(|l| l.len() == many[&k]).map(|l| l[n]))).collect()
+}
+
 fn names(root: ElementRef, raw: &str) -> HashMap<ego_tree::NodeId, String> {
     let all: Vec<ElementRef> = root.descendants().filter_map(ElementRef::wrap).filter(|e| !SILENT.contains(&e.value().name())).collect();
     let mut many: HashMap<&str, usize> = HashMap::new();
-    let mut alike: HashMap<(&str, &str), Vec<ego_tree::NodeId>> = HashMap::new();
-    for e in &all {
-        e.value().classes().for_each(|c| *many.entry(c).or_default() += 1);
-        if e.value().id().is_none() {
-            alike.entry((e.value().name(), e.value().attr("class").unwrap_or(""))).or_default().push(e.id());
-        }
-    }
+    let mut alike: HashMap<(&str, &str), usize> = HashMap::new();
+    let kinds: Vec<Option<(&str, &str)>> = all.iter().map(|e| e.value().id().is_none().then(|| (e.value().name(), e.value().attr("class").unwrap_or("")))).collect();
+    all.iter().for_each(|e| e.value().classes().for_each(|c| *many.entry(c).or_default() += 1));
+    kinds.iter().flatten().for_each(|k| *alike.entry(*k).or_default() += 1);
     let tree = crate::tree::read(raw);
+    let (mut at, mut line) = (0, 1);
+    let tags: Vec<(Option<(&str, &str)>, usize)> = tree.tags.iter().map(|t| {
+        line += raw[at..t.open.start].matches('\n').count();
+        at = t.open.start;
+        (t.get("id").is_none().then(|| (t.name.as_str(), t.get("class").unwrap_or(""))), line)
+    }).collect();
     let mut out = HashMap::new();
-    for e in &all {
+    for ((e, kind), line) in all.iter().zip(&kinds).zip(lines(&kinds, &tags)) {
         let v = e.value();
         if v.id().is_some() || v.attr(crate::sides::MARK).is_some() || v.name() == "scene" || v.classes().any(|c| c.starts_with("pf-")) {
             continue;
@@ -622,15 +637,12 @@ fn names(root: ElementRef, raw: &str) -> HashMap<ego_tree::NodeId, String> {
             out.insert(e.id(), format!(".{c}"));
             continue;
         }
-        let kind = (v.name(), v.attr("class").unwrap_or(""));
-        let kin = &alike[&kind];
         let says = e.children().any(|c| c.value().as_text().is_some_and(|t| !t.trim().is_empty()));
-        if says || kin.len() < 2 && v.classes().next().is_none() {
+        if says || kind.is_some_and(|k| alike[&k] < 2) && v.classes().next().is_none() {
             continue;
         }
-        let there: Vec<usize> = tree.tags.iter().filter(|t| t.name == kind.0 && t.get("id").is_none() && t.get("class").unwrap_or("") == kind.1).map(|t| t.open.start).collect();
-        if let Some(k) = kin.iter().position(|i| *i == e.id()).filter(|_| there.len() == kin.len()) {
-            out.insert(e.id(), format!("{} (line {})", bare(*e), raw[..there[k]].matches('\n').count() + 1));
+        if let Some(line) = line {
+            out.insert(e.id(), format!("{} (line {line})", bare(*e)));
         }
     }
     out
@@ -5283,4 +5295,103 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         film.notes.extend(boxed(l.boxes));
     }
     Ok((film, l.problems))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    thread_local!(static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
+    #[derive(Clone, Copy, Eq)]
+    struct Counted(usize);
+
+    impl PartialEq for Counted {
+        fn eq(&self, other: &Self) -> bool {
+            ASKED.set(ASKED.get() + 1);
+            self.0 == other.0
+        }
+    }
+
+    impl std::hash::Hash for Counted {
+        fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+            self.0.hash(h);
+        }
+    }
+
+    fn searched(root: ElementRef, raw: &str) -> HashMap<ego_tree::NodeId, String> {
+        let all: Vec<ElementRef> = root.descendants().filter_map(ElementRef::wrap).filter(|e| !SILENT.contains(&e.value().name())).collect();
+        let mut many: HashMap<&str, usize> = HashMap::new();
+        let mut alike: HashMap<(&str, &str), Vec<ego_tree::NodeId>> = HashMap::new();
+        for e in &all {
+            e.value().classes().for_each(|c| *many.entry(c).or_default() += 1);
+            if e.value().id().is_none() {
+                alike.entry((e.value().name(), e.value().attr("class").unwrap_or(""))).or_default().push(e.id());
+            }
+        }
+        let tree = crate::tree::read(raw);
+        let mut out = HashMap::new();
+        for e in &all {
+            let v = e.value();
+            if v.id().is_some() || v.attr(crate::sides::MARK).is_some() || v.name() == "scene" || v.classes().any(|c| c.starts_with("pf-")) {
+                continue;
+            }
+            if let Some(c) = v.classes().find(|c| many[c] == 1) {
+                out.insert(e.id(), format!(".{c}"));
+                continue;
+            }
+            let kind = (v.name(), v.attr("class").unwrap_or(""));
+            let kin = &alike[&kind];
+            let says = e.children().any(|c| c.value().as_text().is_some_and(|t| !t.trim().is_empty()));
+            if says || kin.len() < 2 && v.classes().next().is_none() {
+                continue;
+            }
+            let there: Vec<usize> = tree.tags.iter().filter(|t| t.name == kind.0 && t.get("id").is_none() && t.get("class").unwrap_or("") == kind.1).map(|t| t.open.start).collect();
+            if let Some(k) = kin.iter().position(|i| *i == e.id()).filter(|_| there.len() == kin.len()) {
+                out.insert(e.id(), format!("{} (line {})", bare(*e), raw[..there[k]].matches('\n').count() + 1));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn ten_times_the_shapes_are_ten_times_the_work_to_name() {
+        let work = |n: usize| {
+            let shapes: Vec<Option<Counted>> = (0..n).map(|i| Some(Counted(i % 3))).collect();
+            let tags: Vec<(Option<Counted>, usize)> = (0..n).map(|i| (Some(Counted(i % 3)), i + 1)).collect();
+            ASKED.set(0);
+            assert!(lines(&shapes, &tags).iter().enumerate().all(|(i, l)| *l == Some(i + 1)));
+            ASKED.get()
+        };
+        let (few, many) = (work(300), work(3000));
+        assert!(many <= few * 12, "{few} comparisons for 300 shapes, {many} for 3000");
+    }
+
+    #[test]
+    fn every_film_of_the_repository_keeps_the_names_of_its_shapes() {
+        let mut films = vec![];
+        let mut left = ["examples", "templates", "docs", "tests"].map(|d| Path::new(env!("CARGO_MANIFEST_DIR")).join(d)).to_vec();
+        while let Some(p) = left.pop() {
+            if p.is_dir() {
+                left.extend(std::fs::read_dir(p).unwrap().flatten().map(|f| f.path()));
+            } else if p.extension().is_some_and(|e| e == "html") {
+                films.push(p);
+            }
+        }
+        let own = "<film><scene><svg><g class=\"a\"><circle/><circle/>\n<circle id=\"x\"/></g><g class=\"a\"><circle/></g><rect class=\"b c\"/><rect class=\"b c\"/>\n<rect class=\"d\"/><rect class=\"pf-e\"/><path/></svg><p>One</p><p>Two</p>\n<div></div><div></div></scene></film>".to_string();
+        let texts = films.iter().filter_map(|f| Some((source(f, None).ok()?, f.parent()?.to_path_buf()))).chain([(own, PathBuf::from("."))]);
+        let (mut seen, mut lined) = (0, 0);
+        for (text, dir) in texts.filter(|t| t.0.contains("<film")) {
+            let made = crate::script::expand(&text, &dir, &mut vec![]);
+            for src in [text.as_str(), &made] {
+                let dom = Html::parse_document(&close_tags(src));
+                let Some(root) = dom.select(&pick("film").unwrap()).next() else { continue };
+                let new = names(root, &text);
+                assert!(new == searched(root, &text), "{}", text.chars().take(300).collect::<String>());
+                seen += 1;
+                lined += new.values().filter(|n| n.contains("(line ")).count();
+            }
+        }
+        assert!(seen > 40 && lined > 100, "{seen} films, {lined} names with a line");
+    }
 }
