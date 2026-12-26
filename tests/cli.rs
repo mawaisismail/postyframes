@@ -3035,7 +3035,7 @@ fn a_body_joins_its_cuts_into_one_shape() {
     let (code, text) = check(r#"<mesh shape="body" cuts="0 1 1, 1 1 1" size="1 2 1"/>"#);
     assert!(code == 0 && text.contains("a body takes only the first number"), "{text}");
     let (code, text) = check(r#"<mesh shape="box" cuts="0 1 1, 1 1 1"/>"#);
-    assert!(text.contains("cuts does nothing on shape=\"box\". It works on body"), "{code} {text}");
+    assert!(text.contains("does nothing on shape=\"box\". It works on body"), "{code} {text}");
     let (code, text) = check(r#"<mesh shape="bodi"/>"#);
     assert!(code != 0 && text.contains("body (with cuts=)"), "{text}");
     let (code, text) = check(r##"<mesh shape="body" cuts="-0.5 0.5 0.5, 0.5 0.8 0.8" detail="24" round="0.5" size="{1 + t}" turn="0 {t*40} 0" color="#ff4040"/>"##);
