@@ -865,7 +865,13 @@ fn the_agent_reads_where_the_person_stands_in_the_preview() {
     std::fs::write(&f, REVIEWED).unwrap();
     std::fs::write(d.join("other.html"), REVIEWED).unwrap();
     let state = |file: &str| {
-        let (code, text) = run(&["preview", file, "--state", "--json"]);
+        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(["preview", file, "--state", "--json"]).env("PF_TRACE", "1").output().unwrap();
+        let (code, text) = (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).to_string());
+        eprintln!("STATE {}{}", text.trim(), String::from_utf8_lossy(&o.stderr).lines().map(|l| format!("\n  {l}")).collect::<String>());
+        if text.contains("false") {
+            let o = Command::new("powershell").args(["-Command", "Get-Process | Sort-Object CPU -Descending | Select-Object -First 25 Id,ProcessName,CPU,StartTime | Format-Table -AutoSize | Out-String -Width 160"]).output();
+            eprintln!("BUSY {}", o.map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).to_string()));
+        }
         assert_eq!(code, 0, "{text}");
         serde_json::from_str::<serde_json::Value>(text.trim()).unwrap()
     };
@@ -6362,6 +6368,8 @@ fn where_nobody_can_see_what_is_in_use_nothing_is_deleted_and_the_film_is_made()
     let _ = std::fs::remove_dir_all(d);
 }
 
+static TRACED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
 fn beside(clip: bool, gone: bool) {
     let d = temp("side-by-side");
     let films = |home: &std::path::Path| {
@@ -6375,10 +6383,11 @@ fn beside(clip: bool, gone: bool) {
         std::fs::write(home.join("long.html"), film(&(early + video + late))).unwrap();
         std::fs::write(home.join("other.html"), film("<scene duration=\"1s\"><h1>Beside it</h1></scene>")).unwrap();
     };
-    let start = |home: &std::path::Path, film: &str, room: &str| Command::new(env!("CARGO_BIN_EXE_postyframes")).current_dir(home).args(["render", &format!("{film}.html"), "-o", &format!("{film}.mp4"), "--draft"]).envs([("PF_DISK", room), ("PF_CORES", "1")]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let start = |home: &std::path::Path, film: &str, room: &str| Command::new(env!("CARGO_BIN_EXE_postyframes")).current_dir(home).args(["render", &format!("{film}.html"), "-o", &format!("{film}.mp4"), "--draft"]).envs([("PF_DISK", room), ("PF_CORES", "1"), ("PF_TRACE", "1")]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     let end = |who: &str, c: std::process::Child| {
         let o = c.wait_with_output().unwrap();
         assert!(o.status.success(), "{who}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        TRACED.lock().unwrap().push((who.to_string(), String::from_utf8_lossy(&o.stderr).to_string()));
         String::from_utf8_lossy(&o.stdout).to_string()
     };
     let (alone, both) = (d.join("alone"), d.join("both"));
@@ -6420,6 +6429,13 @@ fn beside(clip: bool, gone: bool) {
         };
         let (one, two) = (sums(&alone), sums(&both));
         let other: Vec<usize> = one.iter().zip(&two).enumerate().filter(|(_, (a, b))| a != b).map(|(k, _)| k).collect();
+        if !other.is_empty() {
+            let o = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(alone.join(film)).arg("-i").arg(both.join(film)).args(["-lavfi", "psnr=stats_file=-", "-f", "null", "-"]).output().unwrap();
+            String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.contains("psnr_avg:inf")).for_each(|l| eprintln!("PSNR {l}"));
+            for (who, said) in TRACED.lock().unwrap().iter() {
+                said.lines().filter(|l| l.contains("TRACE")).for_each(|l| eprintln!("{who}: {l}"));
+            }
+        }
         eprintln!("COMPARED gone={gone} {film}: {} and {} pictures, {} differ: {other:?}; bytes {} and {}", one.len(), two.len(), other.len(), std::fs::metadata(alone.join(film)).unwrap().len(), std::fs::metadata(both.join(film)).unwrap().len());
         assert!(std::fs::read(alone.join(film)).unwrap() == std::fs::read(both.join(film)).unwrap(), "{film} is not the same as when it is rendered alone");
     }

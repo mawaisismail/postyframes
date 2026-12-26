@@ -490,6 +490,9 @@ fn picture(dir: &Path, i: usize) -> Option<image::DynamicImage> {
         if let Ok(p) = image::open(&want) {
             return Some(p);
         }
+        if std::env::var_os("PF_TRACE").is_some() {
+            eprintln!("TRACE missing {n} turn {turn} {:?}", image::open(&want).err().map(|e| e.to_string()));
+        }
         match turn {
             0 => _ = cut(dir, &r, k).ok()?,
             1 => _ = mend(dir, &r, k, &want).ok()?,
@@ -558,6 +561,9 @@ pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
             let pre = |v: u8, a: u8| ((v as u16 * a as u16 + 127) / 255) as u8;
             map.data_mut().iter_mut().zip(p.pixels()).for_each(|(a, b)| *a = PremulRgba8 { r: pre(b[0], b[3]), g: pre(b[1], b[3]), b: pre(b[2], b[3]), a: b[3] });
             map.recompute_may_have_transparency();
+            if std::env::var_os("PF_TRACE").is_some() {
+                eprintln!("TRACE picture {i} {:016x}", hash(map.data_as_u8_slice()));
+            }
             Arc::new(map)
         }
         None => match LIVE.lock().ok().and_then(|l| l.iter().filter(|x| x.0 == tag).find_map(|x| Some((x.1.upgrade()?, x.2, x.3)))) {
