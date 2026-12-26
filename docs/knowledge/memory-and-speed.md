@@ -57,7 +57,7 @@ Not redoing unchanged shadows (about 3% of drawing time); keeping still triangle
 - **Memory, largest process** misses ffmpeg beside the program, but the system keeps it and nothing is missed.
 - Checked with a program of known size (one process with 100 MB, two more with 200 MB each): 515 to 529 MB on the three systems, the rest is Python itself.
 
-**The goal:** two measurements in a row on a quiet computer differ by less than 5 % in memory, disk and processor seconds, on every system. For time, one quiet system is enough, and Linux has it. On Windows time varies more: never judge by it alone. A quiet Mac has not shown the first point yet.
+**The goal:** two measurements in a row on a quiet computer differ by less than 5 % in memory, disk and processor seconds, on every system. For time, one quiet system is enough; Linux and the Mac have it. On Windows time varies more: never judge by it alone. Single runs lie further apart than the medians: on the quiet Mac up to 8.3 % within one measurement for the memory of the long film, and once 11.9 % for the time of the 3D world. **Compare medians, never single runs.**
 
 Two measurements in a row, 25 numbers each (five films, five numbers), 26 December 2026:
 
@@ -65,6 +65,7 @@ Two measurements in a row, 25 numbers each (five films, five numbers), 26 Decemb
 |---|---|---|
 | GitHub's Linux, 4 processors, quiet, v0.9.35 | 25 of 25, at most 1.5 % | |
 | GitHub's Windows, 4 processors, quiet, v0.9.35 | 23 of 25 | time of the words (7.4 %) and of the clip (6.4 %) |
+| Apple M1 Max, quiet (load under 2 at the start), 140 W charger, v0.9.36, four measurements | 25 of 25 in each of the six pairs, at most 4.1 % (memory of the long film); processor seconds 0.6 %, time 1.0 % | |
 | Apple M1 Max with other work on it (load 17 to 26 on 10 processors), v0.9.36 | 20 of 25 | processor seconds up to 8.6 %, time up to 23 % |
 
 - Memory and disk stayed under 4 % everywhere, also on the busy Mac. Disk was the same to the last digit shown.
