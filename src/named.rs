@@ -186,6 +186,25 @@ pub fn find(words: &[String], quotes: &[String], tags: &[Tag]) -> Found {
     Found::None(words.iter().filter(|w| !w.starts_with('@')).take(3).cloned().collect())
 }
 
+pub fn sorted(bit: &str, tags: &[Tag], known: &dyn Fn(&str) -> bool) -> (Vec<String>, Vec<String>) {
+    let (mut named, mut rest): (Vec<String>, Vec<String>) = (vec![], vec![]);
+    for w in bit.split(|c: char| !(c.is_alphanumeric() || "@'’-:.$€£%".contains(c))).map(|w| w.trim_matches([':', '.', '-', '\'', '’'])) {
+        if w.is_empty() || w.starts_with('@') || EMPTY.contains(&w) || PLACE.contains(&w) || known(w) {
+            continue;
+        }
+        match find(&[w.to_string()], &[], tags) {
+            Found::Things(_, hit) => {
+                let label = &tags[hit[0]].label;
+                let said = if label.starts_with(['#', '.']) { format!("{w} ({label})") } else { format!("{w} (<{label}>)") };
+                if !named.contains(&said) { named.push(said) }
+            }
+            Found::None(_) if !rest.iter().any(|r| r == w) => rest.push(w.to_string()),
+            _ => {}
+        }
+    }
+    (named, rest)
+}
+
 pub fn drives(tag: &Tag, wanted: &[&str]) -> (Vec<String>, Vec<String>) {
     let still = ["pos", "turn", "scale", "size", "opacity", "color", "power", "from", "to"];
     let mut hit = vec![];

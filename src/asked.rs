@@ -753,6 +753,38 @@ pub fn around(text: &str, n: Option<usize>) -> Result<String, String> {
     Ok(format!("{}\n{}", w.common, ask(&lent(&w, i), &w.parts[i], "").text))
 }
 
+pub fn apart(text: &str, n: Option<usize>, skip: &[&str]) -> Result<Vec<String>, String> {
+    let w = split(text);
+    let i = pick(&w, n)?;
+    let asked = ask(&lent(&w, i), &w.parts[i], "");
+    let own = hexes(text);
+    let mut out: Vec<String> = vec![];
+    for line in w.common.lines().chain(asked.text.lines()) {
+        if line.trim_start().starts_with('#') || skip.contains(&line) {
+            continue;
+        }
+        for p in pieces(&bullet(line).1) {
+            let bare = p.replace(['“', '”'], "\"").split('"').step_by(2).collect::<Vec<_>>().join(" ");
+            let value = bare.split_once(':').map_or(bare.as_str(), |v| v.1);
+            let done = match label(&p, false).map(|l| l.0) {
+                Some(Kind::Shape) => asked.size.is_some() || p.contains("assumed"),
+                Some(Kind::Length) => asked.long.is_some() || p.contains("assumed"),
+                Some(Kind::Words | Kind::Last) => !asked.words.is_empty() && !value.chars().any(char::is_alphanumeric),
+                Some(Kind::Colours) => !hexes(&p).is_empty() && hexes(&p).iter().all(|h| own.contains(h)),
+                _ => !bare.chars().any(char::is_alphanumeric),
+            };
+            if done {
+                continue;
+            }
+            let kept: Vec<&str> = if label(&p, false).is_some() { vec![p.as_str()] } else { p.split_inclusive(". ").map(str::trim).filter(|s| !s.trim_end_matches('.').split(',').all(|x| only_facts(x))).collect() };
+            for k in kept.into_iter().map(str::to_string) {
+                if !out.contains(&k) { out.push(k) }
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub fn apps(text: &str, n: Option<usize>) -> Vec<&'static str> {
     let w = split(text);
     let Ok(i) = pick(&w, n) else { return vec![] };

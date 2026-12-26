@@ -52,13 +52,17 @@ fn deed(part: &str) -> bool {
     })
 }
 
-fn moves(part: &str) -> String {
+fn moving(part: &str) -> Vec<&str> {
     let keys = ["move", "seen", "motion", "action"];
     let has = |l: &str| { let l = l.to_lowercase(); keys.iter().any(|k| l.contains(k)) };
     let main = part.lines().filter(|l| has(l)).max_by_key(|l| l.len()).unwrap_or("");
     let label = |l: &str| l.split_once(':').is_some_and(|x| !l.starts_with('#') && !x.0.contains(['"', '“']) && has(x.0));
+    part.lines().filter(|l| std::ptr::eq(*l, main) && !l.is_empty() || label(l)).collect()
+}
+
+fn moves(part: &str) -> String {
     let value = |l: &str| l.split_once(":**").map_or(l, |b| b.1).trim().to_string();
-    part.lines().filter(|l| std::ptr::eq(*l, main) && !l.is_empty() || label(l)).map(value).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(". ")
+    moving(part).into_iter().map(value).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(". ")
 }
 
 fn draws_up(own: &str) -> bool {
@@ -286,6 +290,9 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     let mut judged = 0;
     let mut from = 0.0;
     let mut used: Vec<usize> = vec![];
+    let mut spare: Vec<String> = vec![];
+    let mut told: Vec<String> = vec![];
+    let on = shown(film);
     let mut before: Vec<String> = vec![];
     if !body.is_empty() {
         out += "\nMovements the brief names, in its order, and what the thing it names does in the film:\n";
@@ -402,6 +409,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                 format!("look   {name}: \"{short}\"\n         {}\n", if near.is_empty() { "the film has no <camera> and no <shot>".to_string() } else { format!("the camera of the film: {near}") })
             } else if called.is_empty() {
                 unnamed += 1;
+                told.extend(lost.iter().cloned());
                 let id = lost.iter().find(|w| crate::things::all().iter().any(|t| t.0 == w.as_str())).or(lost.iter().find(|w| !w.ends_with('s'))).or(lost.first()).cloned().unwrap_or("lid".into());
                 format!("look   {name}: \"{short}\"\n         {}, so this is not counted. Name the thing as the brief does, like id=\"{id}\"{close}\n", if lost.is_empty() { "the sentence names no thing".to_string() } else { format!("nothing in the film is called {}", lost.join(" or ")) })
             } else {
@@ -420,13 +428,26 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         for w in cuts.windows(2) {
             let bit = &s[w[0]..w[1]];
             let bit = CUTS.iter().fold(bit, |b, c| b.strip_suffix(*c).unwrap_or(b)).trim_end_matches(['.', ' ', ',']);
+            let known = |x: &str| verb(x) || x.contains(|c: char| c.is_ascii_digit()) && on(x);
+            let (names, rest) = crate::named::sorted(bit, &tags, &known);
             if read.iter().any(|at| (w[0]..w[1]).contains(at)) || !deed(bit) {
+                rest.into_iter().for_each(|r| if !spare.contains(&r) { spare.push(r) });
                 continue;
             }
             unknown += 1;
             let bit = quotes.iter().enumerate().fold(bit.to_string(), |b, (i, q)| b.replace(&format!("@{i}"), q));
             out += &format!("not checked  \"{}\"\n", short(&bit));
+            out += &if names.is_empty() { "         nothing in the film has a name from these words. It may be there under another name\n".to_string() } else { format!("         in the film by name: {}{}\n", names.join(", "), if rest.is_empty() { String::new() } else { format!(". No name for: {}", rest.join(", ")) }) };
         }
+    }
+    spare.retain(|w| !told.contains(w));
+    let apart = crate::asked::apart(text, pick, &moving(&part))?;
+    if !spare.is_empty() || !apart.is_empty() {
+        out += "\nIn the brief, but not compared with the film. Look yourself:\n";
+        if !spare.is_empty() {
+            out += &format!("  words of the movements that name nothing in the film (it may be there under another name): {}\n", spare.join(", "));
+        }
+        apart.iter().for_each(|a| out += &format!("  \"{}\"\n", a.replace('"', "'")));
     }
     if judged + unknown == 0 && !body.is_empty() {
         unknown = 1;
@@ -440,6 +461,8 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         "Not checked: the brief gives no words in quotes."
     } else if body.is_empty() {
         "Every word is there. Not checked: movements, the brief names none."
+    } else if unnamed + open + unknown == 0 && !(spare.is_empty() && apart.is_empty()) {
+        "Every word and every movement this program understood is there. The rest of the brief was not compared: see the list above."
     } else if unnamed + open + unknown == 0 {
         "The film does what the brief names."
     } else {
