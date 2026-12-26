@@ -5385,7 +5385,7 @@ mod tests {
             let made = crate::script::expand(&text, &dir, &mut vec![]);
             for src in [text.as_str(), &made] {
                 let dom = Html::parse_document(&close_tags(src));
-                let Some(root) = dom.select(&pick("film").unwrap()).next() else { continue };
+                let Some(root) = dom.select(&Selector::parse("film").unwrap()).next() else { continue };
                 let new = names(root, &text);
                 assert!(new == searched(root, &text), "{}", text.chars().take(300).collect::<String>());
                 seen += 1;
