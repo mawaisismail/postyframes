@@ -2,8 +2,8 @@
 
 For [issue 160](https://github.com/xhusnain/postyframes/issues/160). State: 26 December 2026, PostyFrames 0.9.34.
 
-**Done:** part 1, three films made and logged. Part 2, what studies and practitioners say, each source opened. Part 4, two proposals, each with a test that can kill it, and one idea that failed.
-**Next:** part 3 with ten real people, by somebody who can ask them. The plan is at the end. Then keep or drop proposal 1.
+**Done:** part 1, three films made and logged. Part 2, what studies and practitioners say, each source opened. Part 4, two proposals, each with a test that can kill it, and one idea that failed. **Proposal 1 has since failed its own first test and is withdrawn; some numbers published with it were wrong and are corrected below.**
+**Next:** part 3 with ten real people, by somebody who can ask them. The plan is at the end. Then try proposal 2.
 **Open questions:** no person has watched these films. Does it help when written words and picture match, as it does for spoken words? Is a line without any change in the picture a fault for a viewer, or only for me?
 
 ## Part 1: three films, one maker
@@ -111,50 +111,42 @@ Every source below was opened on 26 December 2026. "Read" says how much: **text*
 - Figures such as "75% of people watch without sound": found only on pages that sell captions.
 - No study was found on short drawn films or on films made by agents.
 
-## Part 4: two proposals
+## Part 4: two proposals, one of them withdrawn
 
-Three were allowed. I found two I would defend, and one that failed when I tried it.
+Three were allowed. I proposed two. The first has failed since, and a third idea failed before I proposed it.
 
-### 1. "What does the picture do while this line is on?"
+### 1. "What does the picture do while this line is on?" Withdrawn
 
-**The agent asks** for each line of words: does anything besides the words change when it comes, or while it stands?
+**The question** for each line of words: does anything besides the words change when it comes, or while it stands? The answer was to name the quiet lines, where less than 2% of the picture changes.
 
-**The answer**, in words and numbers, for the first launch film. The numbers are measured from the rendered film, the wording is a proposal:
+**It failed its own first test.** The two faults that led to the idea were the missing clock and the boat that stops in open water. A trial inside the program finds the first and misses the second:
 
-```
-0.0 s  "Last bus: 00:12."   9.5% of the picture changes. #bus leaves, 1.1 to 2.3 s
-2.6 s  "It's 00:13."        0.0%. Nothing but the words changes in 2.2 s
-```
+| First version of | Line | Comes | Stands | Under 2%? |
+|---|---|---|---|---|
+| Launch | "It's 00:13." (no clock was drawn) | 0.0% | 0.0% | yes, found |
+| Story | "And the boat came home." (it stops in open water) | 1.4% | 4.0% | no, **missed** |
+| Story | "So the village lit theirs." (six tiny windows) | 1.0% | 4.8% | no, missed |
 
-The brief had asked for a clock there. The other lines I looked at:
+"Comes" is the change in the 0.6 s around the arrival, "stands" the largest change after that. A higher limit does not help: in the second version "Every night, Oda lit the lamp." has 3.9% and is not a fault we know of. The boat did move, only not all the way. That is a fault of meaning, and a count of change cannot see it.
 
-| Film | Line | First version | Second version |
-|---|---|---|---|
-| Story | "So the village lit theirs." | 5.3% | 39.9% |
-| Story | "And the boat came home." | 1.8% | not comparable, the next scene had begun inside the window |
-| Product | "Thirsty? It glows." | 1.3% | 1.8% |
+**A number published here was wrong.** This page said 1.8% for the boat. The script behind it left out every place where words stand *at any time in the film*. The words of the closing card come after the boat, but their place covers the water it sails through, so the script did not see the boat. The same video without that card left out gives 4.5%. The trial draws the film without its words and leaves out no place.
 
-The last one is a weak place that I had not seen. The main promise of the product is a small lamp. It is still in the film.
+**Every number that came from that script**, old and new. Do not rely on the old ones:
 
-**How it was measured:** a script outside the program. Frames at 10 a second, 96 px on the short side, all places where words ever stand left out. A pixel counts as changed when a colour differs by more than 24 of 255. The larger of two numbers counts: the change in the 0.6 s around the arrival, and the change while the line stands. Under 2% is "quiet"; I chose that limit before I ran it on other films.
+| | Old script | New trial |
+|---|---|---|
+| "Last bus: 00:12.", first version | 9.5% | 14.6% |
+| "It's 00:13.", first version | 0.0% | 0.0% |
+| "It's 00:13.", second version, where a clock turns | 0.3% | 9.3%, because the sign itself grows |
+| "So the village lit theirs.", first and second version | 5.3%, 39.9% | 4.8%, 34.1% |
+| "And the boat came home.", first version | 1.8% | 4.0% |
+| "Thirsty? It glows.", first and second version | 1.3%, 1.8% | 1.0%, 1.0% |
+| Quiet lines in my own six versions | 6 of 38 | 3 of 35 |
+| Quiet lines in films of this project that I did not make | 7 of 161, in 22 films | 6 of 177, in 24 films |
 
-**Tried on 22 films of this project that I did not make** (templates, styles, examples; three more gave no lines, two were not rendered): 7 of 161 lines were quiet, and **none of the seven looked like a fault from its text**: three were lines on closing cards, one a source line, three were part names in a 3D drawing. I did not open those films for this. In my own six versions 6 of 38 lines were quiet.
+The last row counts lines and does not say how often the answer is wrong: nobody has judged those lines, and I read only their text. Four lines are quiet in both columns. The numbers in the part about cuts below come from another script that leaves out nothing.
 
-**What is weak:**
-- It missed the village: 5.3% is over the limit, and the scene still did not work for me.
-- It is wrong when the event is itself made of words. In the second launch film the clock turns to 00:13, and the script says 0.3%, because places with words are left out.
-- It counts change, not meaning. A cloud passing behind "It's 00:13." would have hidden the missing clock.
-- An older check of ours, "other things move while a line is read", [came out the wrong way](tried-and-dropped.md) on 110 films. This asks the opposite question, but it warns us not to expect much.
-
-So it should be **an answer when asked, for example a column in `motion`, and never a warning**.
-
-**A test that could prove it useless:**
-1. Films by at least five makers who do not know of this question, 60 lines or more, closing cards and labels left out.
-2. At least ten people see each film once with sound, then each line again, and answer: "Did the picture show what the words said?" yes or no.
-3. Drop it if the share of "no" for quiet lines is not at least 30 points above the share for the other lines. Drop it too if fewer than ten lines are quiet, because then it seldom has anything to say.
-4. The limit of 2% stays as it is during the test.
-
-**Why it might matter to people:** pictures that match the words helped memory and understanding of the words in television news and in lessons (part 2). Whether that holds for written words in a film of ten seconds is not known. The test above would tell.
+**What may be left:** "during which lines does nothing at all change?" would have found the clock. It is another question, and it would need a limit fixed before it is tried on any film. It is not built.
 
 ### 2. "Which things of my brief are not in the film, and what did you not check?"
 
@@ -189,7 +181,7 @@ Editors care about it, and people do look where things move. I took the middle o
 3. **Before the first film:** write down the exact questions and the rules for "keep" and "drop". Store a checksum of our own guesses.
 4. **Watching:** alone, on the device they normally use, once, without a pause, with sound; note if the sound was off. Each person gets another order.
 5. **Straight after each film**, in this order and in their own words: What happened? What was it for? What was it called? What do you remember seeing? Was there a moment that was confusing or dull?
-6. **Then once more**, line by line, for proposal 1: "Did the picture show what the words said?" yes or no.
+6. **Then once more**, line by line: "Did the picture show what the words said?" yes or no.
 7. **At the end:** which film would you show to somebody, and why?
 8. **Reading the answers:** two people sort them into right, partly right and wrong without knowing what our numbers said. Report how often the two agree. Publish the counts, also when they go against us, and the answers only with consent.
 9. **What ten people can tell:** big differences and faults nobody thought of. They can not prove a small gain. Report counts such as "7 of 10", not percentages.
