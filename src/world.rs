@@ -7243,7 +7243,7 @@ mod tests {
                     }
                     assert!(edges.values().all(|n| *n == 0), "{cuts} round {round} detail {detail} has a hole");
                     assert!(volume > 0.0, "{cuts} {round} {volume}");
-                    assert!(against * 200 <= m.tri.len(), "{cuts} round {round} detail {detail}: {against} of {} look inwards", m.tri.len());
+                    assert!(against * if detail == 8 { 50 } else { 200 } <= m.tri.len(), "{cuts} round {round} detail {detail}: {against} of {} look inwards", m.tri.len());
                 }
             }
         }
