@@ -120,7 +120,7 @@ The limit is 1 MB more for the main program. Measured on the Apple chip only, wi
 
 | | Way 1: inside the main program | Way 2: a small program of its own |
 |---|---|---|
-| Main program grows by | **1.90 MB** (36,597,600 to 38,493,536 bytes); **1.60 MB** partly built for size. Over the limit both times | estimate: under 0.1 MB, for starting the other one and talking with it. Fetching and checksums are there already |
+| Main program grows by | **1.90 MB** (36,597,600 to 38,493,536 bytes); **1.60 MB** partly built for size. Over the limit both times | **0.18 MB**, measured later with the finished command (see below); the estimate was under 0.1 MB |
 | Size of the small program | none | 1.6 MB, packed 0.8 MB. Estimate for Linux and Windows: 2 to 3.5 MB, because x64 carries code for more kinds of processor |
 | Files in a release | no more | one more for each system, and its checksum known to the main program |
 | To fetch at first use | the model, 29 MB | the model and about 1 MB |
@@ -159,6 +159,7 @@ postyframes cutout clip.mp4 -o person.webm
 - **They agree on a number.** The first line of the small program is `postyframes-cutout 1`. If the number is another one, the command stops and names `postyframes fetch cutout`. The number changes only when the way of talking changes.
 - **A release of its own.** `cutout.yml` starts by hand only and builds for the four systems. With a tag such as `cutout-v1` it makes a draft, never the latest release. The maintainer publishes it and puts the four sizes and checksums into `PROGRAMS` in `src/cutout.rs`. While they are missing, the command says that the part is not available yet, and downloads nothing.
 - **Size.** The small program is **3.2 MB** on the Apple chip, not the 1.6 MB of the trial above: it knows every operation of rten, so that another model needs no new program.
+- **What the main program grows by: 0.18 MB** (37,530,256 to 37,707,408 bytes; packed 0.06 MB). Measured on 26 December 2026 with two whole release builds on the Apple chip, the same code with and without this feature, both with their table of names. The limit is 1 MB. We had expected under 0.1 MB.
 - **Another model.** Name, address, revision, checksums, size and licence stand in one place, `MODEL` in `src/cutout.rs`.
 - **Steady.** Movement is found by comparing blocks on small grey copies, in our own code. The older and the newer mask are moved onto the current one, and the middle value is taken. Then the old background is taken out of the colour of half-clear edges.
 - **Limits of the check in numbers.** A jump is reported when the edge changes by more than 9 %, or the share by more than 1.2 points of the picture. These limits were set on the five clips below, so they are a guess for others. A mask that is wrong all the time is not noticed.
