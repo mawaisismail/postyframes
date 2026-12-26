@@ -764,7 +764,7 @@ impl<'a> Case<'a> {
                 sure = !all.is_empty();
                 all.into_iter().take(5).for_each(|(k, v)| say(&k, v));
             }
-            ("no-effect", _) if self.p.text.contains("a lathe takes only the first number") => say("size", "on a lathe the numbers after the first do nothing: they can simply go".into()),
+            ("no-effect", _) if self.p.text.contains(" takes only the first number") => say("size", format!("on a {} the numbers after the first do nothing: they can simply go", if self.p.text.contains(": a body takes") { "body" } else { "lathe" })),
             _ => sure = false,
         }
         let sure = sure && !out.is_empty();
@@ -1205,9 +1205,9 @@ impl<'a> Case<'a> {
                 }
             }
             ("no-effect", _) => {
-                let Some((head, _)) = self.p.text.split_once(": a lathe takes only the first number") else { return out };
+                let Some((head, kind)) = ["lathe", "body"].iter().find_map(|k| Some((self.p.text.split_once(&format!(": a {k} takes only the first number"))?.0, *k))) else { return out };
                 let Some(size) = head.rsplit_once("size=\"").map(|x| x.1.trim_end_matches('"')) else { return out };
-                let all: Vec<String> = (0..src.tags.len()).filter(|i| src.attr(*i, "shape") == Some("lathe") && src.attr(*i, "size").is_some_and(|v| v.split_whitespace().eq(size.split_whitespace()))).map(|i| format!("{} size {}", src.handle(i), size.split_whitespace().next().unwrap_or("1"))).collect();
+                let all: Vec<String> = (0..src.tags.len()).filter(|i| src.attr(*i, "shape") == Some(kind) && src.attr(*i, "size").is_some_and(|v| v.split_whitespace().eq(size.split_whitespace()))).map(|i| format!("{} size {}", src.handle(i), size.split_whitespace().next().unwrap_or("1"))).collect();
                 if !all.is_empty() {
                     add(all.join("; "), "size");
                 }

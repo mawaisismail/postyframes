@@ -2279,6 +2279,145 @@ fn lathe(profile: &str, n: usize, k: f32) -> Result<Mesh, String> {
     Ok(m)
 }
 
+fn body(cuts: &str, round: f32, n: usize, k: f32) -> Result<Mesh, String> {
+    const LIKE: &str = "like cuts=\"0 0.2 0.2, 0.3 0.9 0.6, 1.8 1 0.8 0.1, 2.6 0.7 0.3\"";
+    if !(0.0..=1.0).contains(&round) {
+        return Err(format!("round=\"{round}\" is how round the cuts of a body are, from 0 (a box with four corners) to 1 (an ellipse)"));
+    }
+    let list: Vec<&str> = cuts.split(',').map(str::trim).filter(|c| !c.is_empty()).collect();
+    if list.len() < 2 {
+        return Err(format!("cuts has {}, and a body is what lies between two cuts or more: where along the length, wide, high, and if you like how far its middle is lifted, {LIKE}", if list.is_empty() { "none" } else { "only one" }));
+    }
+    let mut p: Vec<[f32; 4]> = vec![];
+    for cut in list {
+        let v: Vec<f32> = cut
+            .split_whitespace()
+            .map(|v| v.parse::<f32>().ok().filter(|x| x.is_finite()).ok_or_else(|| format!("cuts: \"{v}\" in \"{cut}\" is not a number, and cuts takes no formula. Write where, wide, high and lift, {LIKE}")))
+            .collect::<Result<_, _>>()?;
+        let ([x, wide, high] | [x, wide, high, _]) = v[..] else {
+            return Err(format!("cuts: \"{cut}\" has {} numbers, and a cut has three or four: where, wide, high and lift, {LIKE}", v.len()));
+        };
+        if wide < 0.0 || high < 0.0 {
+            return Err(format!("cuts: \"{cut}\" is {} {}, and a cut cannot be smaller than 0", if wide < 0.0 { wide } else { high }, if wide < 0.0 { "wide" } else { "high" }));
+        }
+        if let Some(q) = p.last().filter(|q| x <= q[0]) {
+            return Err(format!("cuts: \"{cut}\" is at {x}, and the cut before it at {}. Each cut lies further along than the one before", q[0]));
+        }
+        p.push([x, wide * 0.5, high * 0.5, v.get(3).copied().unwrap_or(0.0)]);
+    }
+    if !p.iter().any(|c| c[1] > 0.0) || !p.iter().any(|c| c[2] > 0.0) {
+        return Err(format!("cuts: no cut is {}, so there is nothing to see", if p.iter().any(|c| c[1] > 0.0) { "high" } else { "wide" }));
+    }
+    let last = p.len() - 1;
+    let slope = |i: usize, c: usize| (p[i + 1][c] - p[i][c]) / (p[i + 1][0] - p[i][0]);
+    let lean: Vec<[f32; 4]> = (0..=last)
+        .map(|i| {
+            [0, 1, 2, 3].map(|c| {
+                if i == 0 || i == last {
+                    let (own, next) = if i == 0 { (0, 1) } else { (last - 1, last.saturating_sub(2)) };
+                    let a = slope(own, c);
+                    if last == 1 {
+                        return a;
+                    }
+                    let b = slope(next, c);
+                    let (h, g) = (p[own + 1][0] - p[own][0], p[next + 1][0] - p[next][0]);
+                    let t = ((2.0 * h + g) * a - h * b) / (h + g);
+                    return if t * a <= 0.0 { 0.0 } else if a * b <= 0.0 && t.abs() > 3.0 * a.abs() { 3.0 * a } else { t };
+                }
+                let (a, b) = (slope(i - 1, c), slope(i, c));
+                if a * b <= 0.0 {
+                    return 0.0;
+                }
+                let (h, g) = (p[i][0] - p[i - 1][0], p[i + 1][0] - p[i][0]);
+                let (u, v) = (2.0 * g + h, g + 2.0 * h);
+                (u + v) / (u / a + v / b)
+            })
+        })
+        .collect();
+    let quarter = n.div_ceil(4).max(2);
+    let flat = 1.0 - round;
+    let mut ring: Vec<([f32; 2], [f32; 2])> = vec![([-1.0, 0.0], [-1.0, 0.0])];
+    for q in 0..4 {
+        for j in 0..=quarter {
+            let (s, c) = if j == 0 { (0.0, 1.0) } else if j == quarter { (1.0, 0.0) } else { (j as f32 / quarter as f32 * std::f32::consts::FRAC_PI_2).sin_cos() };
+            let (z, y) = [(-c, s), (s, c), (c, -s), (-s, -c)][q];
+            let (cz, cy) = [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)][q];
+            ring.push(([cz * flat + z * round, cy * flat + y * round], [z, y]));
+        }
+    }
+    ring.push(ring[0]);
+    let (wide, high) = p.iter().fold((0.0f32, 0.0f32), |(w, h), c| (w.max(c[1]), h.max(c[2])));
+    let mut round_it = vec![0.0f32];
+    for w in ring.windows(2) {
+        round_it.push(round_it[round_it.len() - 1] + ((w[1].0[0] - w[0].0[0]) * wide).hypot((w[1].0[1] - w[0].0[1]) * high));
+    }
+    let whole = round_it[ring.len() - 1];
+    let mut m = Mesh { pos: vec![], nor: vec![], uv: vec![], tri: vec![], mats: vec![Mat::plain([0.8, 0.8, 0.8])], tri_mat: vec![] };
+    let steps = (n / 4).clamp(4, 32);
+    let long = p[last][0] - p[0][0];
+    let place = |c: &[f32; 4], r: [f32; 2]| [c[0] * k, (c[3] + c[2] * r[1]) * k, c[1] * r[0] * k];
+    for i in 0..last {
+        let h = p[i + 1][0] - p[i][0];
+        for s in usize::from(i > 0)..=steps {
+            let u = s as f32 / steps as f32;
+            let (u2, u3) = (u * u, u * u * u);
+            let (mut at, mut by) = ([p[i][0] + h * u, 0.0, 0.0, 0.0], [0.0; 4]);
+            for c in 1..4 {
+                let (a, b, ta, tb) = (p[i][c], p[i + 1][c], lean[i][c] * h, lean[i + 1][c] * h);
+                at[c] = if s == 0 { a } else if s == steps { b } else { a + (3.0 * u2 - 2.0 * u3) * (b - a) + (u3 - 2.0 * u2 + u) * ta + (u3 - u2) * tb };
+                by[c] = ((6.0 * u - 6.0 * u2) * (b - a) + (3.0 * u2 - 4.0 * u + 1.0) * ta + (3.0 * u2 - 2.0 * u) * tb) / h;
+            }
+            at[1] = at[1].max(0.0);
+            at[2] = at[2].max(0.0);
+            let point = at[1] <= 0.0 && at[2] <= 0.0;
+            let (half, tall) = if point { (by[1].abs(), by[2].abs()) } else { (at[1], at[2]) };
+            for (r, out) in &ring {
+                let mut z = out[0] * tall;
+                let mut y = out[1] * half;
+                let l = z.hypot(y);
+                if l > 1e-9 { (z, y) = (z / l, y / l) } else { (z, y) = (out[0], out[1]) }
+                m.pos.push(place(&at, *r));
+                m.nor.push(norm([-(y * (by[3] + by[2] * r[1]) + z * by[1] * r[0]), y, z]));
+            }
+            m.uv.extend(round_it.iter().map(|v| [(at[0] - p[0][0]) / long, v / whole]));
+        }
+    }
+    let w = ring.len();
+    let add_face = |m: &mut Mesh, t: [usize; 3]| {
+        let [a, b, c] = t.map(|i| m.pos[i]);
+        if a != b && b != c && a != c {
+            m.tri.push(t.map(|i| i as u32));
+        }
+    };
+    let rows = m.pos.len() / w;
+    for i in 0..rows - 1 {
+        for j in 0..w - 1 {
+            let (a, b) = (i * w + j, (i + 1) * w + j);
+            add_face(&mut m, [a, b + 1, a + 1]);
+            add_face(&mut m, [a, b, b + 1]);
+        }
+    }
+    for (c, row, x) in [(&p[0], 0, -1.0), (&p[last], rows - 1, 1.0)] {
+        if c[1] <= 0.0 || c[2] <= 0.0 {
+            continue;
+        }
+        let b = m.pos.len();
+        let most = c[1].max(c[2]);
+        m.pos.push(place(c, [0.0, 0.0]));
+        m.uv.push([0.5, 0.5]);
+        for (j, r) in ring.iter().enumerate() {
+            m.pos.push(m.pos[row * w + j]);
+            m.uv.push([0.5 - x * r.0[0] * c[1] / most * 0.5, 0.5 - r.0[1] * c[2] / most * 0.5]);
+        }
+        m.nor.resize(m.pos.len(), [x, 0.0, 0.0]);
+        for j in 1..w {
+            add_face(&mut m, if x > 0.0 { [b, b + j + 1, b + j] } else { [b, b + j, b + j + 1] });
+        }
+    }
+    m.tri_mat = vec![0; m.tri.len()];
+    Ok(m)
+}
+
 fn knots(path: &str) -> Result<Vec<V3>, String> {
     path
         .split(',')
@@ -2757,7 +2896,7 @@ fn shape(kind: &str, size: [f32; 3], n: usize, tube: f32, round: f32, arc: f32) 
             }
             caps = Some(side);
         }
-        _ => return Err(format!("shape=\"{kind}\" is not known. Use box, sphere, cylinder, capsule, cone, torus, disc (flat, inner=\"0.6\" makes it a ring), wedge, pyramid, plane, lathe (with profile=), mountain, flag, sea, pipe (with path=), leaf, cut (with d=), grass, flowers, ferns, stones, leaves, fir, hills, woods, panes, curtain or sweep")),
+        _ => return Err(format!("shape=\"{kind}\" is not known. Use box, sphere, cylinder, capsule, cone, torus, disc (flat, inner=\"0.6\" makes it a ring), wedge, pyramid, plane, lathe (with profile=), body (with cuts=), mountain, flag, sea, pipe (with path=), leaf, cut (with d=), grass, flowers, ferns, stones, leaves, fir, hills, woods, panes, curtain or sweep")),
     }
     if kind == "torus" && arc < 360.0 {
         let small = w * tube;
@@ -2806,7 +2945,7 @@ fn line_of(e: scraper::ElementRef) -> Option<String> {
 fn named(e: scraper::ElementRef) -> &'static str {
     let tag = e.value().name();
     let kind = if tag == "mesh" { e.value().attr("shape").unwrap_or("box") } else { tag };
-    ["sphere", "cylinder", "capsule", "cone", "torus", "disc", "wedge", "pyramid", "plane", "lathe", "pipe", "leaf", "cut", "mountain", "flag", "rope", "chain", "cloth", "sea", "text", "model", "flame", "particles"].into_iter().chain(crate::scenery::SHAPES).find(|k| *k == kind).unwrap_or("box")
+    ["sphere", "cylinder", "capsule", "cone", "torus", "disc", "wedge", "pyramid", "plane", "lathe", "body", "pipe", "leaf", "cut", "mountain", "flag", "rope", "chain", "cloth", "sea", "text", "model", "flame", "particles"].into_iter().chain(crate::scenery::SHAPES).find(|k| *k == kind).unwrap_or("box")
 }
 
 pub type Lettered = (vello_cpu::kurbo::BezPath, Vec<(String, vello_cpu::kurbo::BezPath)>);
@@ -3104,7 +3243,8 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
                 let detail = g("detail").and_then(|v| v.parse().ok()).unwrap_or(if kind == "disc" || g("air").is_some() { 128 } else { 48usize }).clamp(8, 256);
                 let tube = g("tube").map(|v| v.parse::<f32>().map_err(|_| format!("{place} tube=\"{v}\" is the tube's radius as a share of the ring's radius (half its size), from 0.01 to 0.5, like tube=\"0.08\""))).transpose()?.unwrap_or(0.3).clamp(0.01, 0.5);
                 let tube = if kind == "disc" { g("inner").map(|v| v.parse::<f32>().ok().filter(|v| (0.0..=0.99).contains(v)).ok_or_else(|| format!("{place} inner=\"{v}\" is how large the hole is, as a share of the disc, from 0 (no hole) to 0.99, like inner=\"0.6\""))).transpose()?.unwrap_or(0.0) } else { tube };
-                let round = g("round").map(|v| v.parse::<f32>().map_err(|_| format!("{place} round=\"{v}\" is how round a box's edges are in units, like round=\"0.08\""))).transpose()?.unwrap_or(0.0).max(0.0);
+                let round = g("round").map(|v| v.parse::<f32>().map_err(|_| if kind == "body" { format!("{place} round=\"{v}\" is how round the cuts of a body are, from 0 (a box with four corners) to 1 (an ellipse)") } else { format!("{place} round=\"{v}\" is how round a box's edges are in units, like round=\"0.08\"") })).transpose()?;
+                let (round, bulge) = (round.unwrap_or(0.0).max(0.0), round.unwrap_or(1.0));
                 let arc = g("arc").map(|v| v.parse::<f32>().map_err(|_| format!("{place} arc=\"{v}\" is how much of a torus is there, in degrees, like arc=\"180\" for half a ring"))).transpose()?.unwrap_or(360.0).clamp(1.0, 360.0);
                 if grows.is_some() && (kind == "capsule" || (kind == "box" && round > 0.0)) {
                     remake = Some((kind.to_string(), detail, round));
@@ -3114,6 +3254,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
                 }
                 match kind {
                     "lathe" => lathe(g("profile").unwrap_or(""), detail, size[0]).map_err(|x| format!("{place} {x}"))?,
+                    "body" => body(g("cuts").unwrap_or(""), bulge, detail, size[0]).map_err(|x| format!("{place} {x}"))?,
                     "pipe" => pipe(g("path").unwrap_or(""), g("tube").and_then(|v| v.parse().ok()).unwrap_or(0.05), g("detail").map_or(14, |_| detail), g("sharp").is_some()).map_err(|x| format!("{place} {x}"))?,
                     "rope" | "chain" | "cloth" => {
                         let w = fall::weave(kind, size, &g).map_err(|x| format!("{place} {x}"))?;
@@ -3430,7 +3571,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
             Mesh { pos: keep.iter().map(pick).collect(), nor: vec![[0.0, 1.0, 0.0]; keep.len()], uv: vec![], tri: (0..keep.len() as u32).map(|i| [i, i, i]).collect(), mats: mesh.mats.iter().take(1).cloned().collect(), tri_mat: vec![] }
         });
         let grain = grain.filter(|x| outer.is_some() && live.is_none() && x.same(&mesh));
-        let closed = tag == "mesh" && g("arc").is_none() && matches!(g("shape"), Some("box" | "sphere" | "cylinder" | "capsule" | "cone" | "torus" | "wedge" | "pyramid"));
+        let closed = tag == "mesh" && g("arc").is_none() && matches!(g("shape"), Some("box" | "sphere" | "cylinder" | "capsule" | "cone" | "torus" | "wedge" | "pyramid" | "body"));
         let block = if tag == "mesh" && g("shape") == Some("box") { 1 + g("round").and_then(|v| v.parse::<f32>().ok()).is_some_and(|v| v > 0.0) as u8 } else { 0 };
         things.push(Thing { live, shows, grain, mesh, closed, block, outer, surface, remake, bend: curl, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: ride.as_ref().map_or_else(|| num3("pos", "0 0 0", 0.0), |r| Ok(borne(r)))?, turn: ride.as_ref().and_then(|r| faced(r, c)).map_or_else(|| num3("turn", "0 0 0", 0.0), Ok)?, scale: num3("scale", "1", 1.0)?, shine, pourable, liquid: false, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea" | "sweep")), endless, emit, show: shown(c), leafy: mirrored || g("shape").is_some_and(crate::scenery::leafy), slab: g("thin").is_some() && (closed || matches!(g("shape"), Some("cut" | "pressed"))), thin: g("thin").is_some() || g("shape").is_some_and(|s| s == "leaf" || crate::scenery::leafy(s)), shadow: !far && g("shadow") != Some("off") && air <= 0.0 && !night, oneside: g("oneside").is_some() || air > 0.0 || disc, soft, mirror: g("mirror").is_some(), coarse: scenery, sway, kind: named(c), tone: g("color").and_then(|v| v.split_whitespace().next()).map_or(String::new(), |v| format!(" {v}")), bulky: g("size").unwrap_or("").to_string(), line: line_of(c), head: c.value().attrs().filter(|a| !["data-line", "data-called"].contains(&a.0)).fold(tag.to_string(), |s, (k, v)| format!("{s} {k}=\"{v}\"")), ask: if weave.is_some() { None } else { fall::letter(fall::ask(c)?, c, letter.map(|k| (k, texts[text].1[k].0.as_str())))? }, weave, letters: letter.map(|_| 100_000 + text), lamps: (lit, lamps.len()), glass, pool, wet, air, night });
         shy.push(std::iter::once(c).chain(c.ancestors().filter_map(scraper::ElementRef::wrap).take_while(|a| a.value().name() == "group")).any(|x| x.value().attr("avoid").is_some()));
@@ -6977,7 +7118,7 @@ pub fn spots(world: &World, frames: usize, fps: f64, w: usize, h: usize) -> Vec<
 pub fn schema() -> serde_json::Value {
     let surfaces: Vec<&str> = SKINS.iter().map(|s| s.0).chain(["water (plane only)"]).collect();
     serde_json::json!({
-        "units": "y is up, floor 0, 1 unit about one object. pos, turn (degrees), scale: \"x y z\". pos: bottom of thing model text flame lathe cut pressed mountain; middle of box, torus and plain shapes: y = half their height",
+        "units": "y is up, floor 0, 1 unit about one object. pos, turn (degrees), scale: \"x y z\". pos: bottom of thing model text flame lathe cut pressed mountain; middle of box, torus and plain shapes: y = half their height; body: where 0, lift 0",
         "formulas": "turn=\"0 {t*40} 0\". Also pos scale opacity sway, mesh size bend wave, light to reach cone beam, light and flame power, particles rate speed spread size, model speed, shot angle height, camera look fov sun haze spot stars, joints; no others",
         "world": {"light": "day, golden, studio, soft, night or space (stars): sets sun to spot", "sun": "from x y z", "sunlight, sky, ground": "colours", "background": "#a, or sky #above #horizon", "haze": "distance", "stars": "0 to 6", "spot": "pool of light, units", "window": "sun through 3x3 panes, blinds or door; window-on id, window-size \"w h\", window-soft 2 degrees", "wet": "0 to 1, floors", "focus": "soft: far blurs", "camera, look": "x y z, without a shot", "orbit": "8s a turn", "fov": "35", "shadows": "off", "aa": "1 to 4 (2)"},
         "shot": {"on": "ids", "move": "approach orbit rise lower fly-over follow reveal handover", "path": "0 2 9, 4 2 5: camera flies there, looks at on", "by": "degrees", "over": "seconds", "angle": "degrees", "height": "low, eye, high, top or degrees", "clear": "top 30%, left 45%, or words; also on world", "fill": "0.95", "push": "zoom, 1.1", "at": "2s or words", "time": "seconds, 0 cuts", "still": "stays put", "drift": "degrees/s after"},
@@ -6986,7 +7127,7 @@ pub fn schema() -> serde_json::Value {
         "coat": "<coat on color at over way edge/>: new material",
         "set": "<set name=\"meadow\" colors seed without light=\"0 to 1\" wind/> Lists: postyframes sets [name]",
         "thing": "<thing name=\"desk-lamp\" id=\"lamp\" pos turn scale colors=\"#main #second\"/> phone, laptop: screen=\"app.mp4\" (or .png; screen-start screen-skip screen-loop screen-volume screen-glare screen-fit=contain) or a <skin> inside. Lists: postyframes things 3d [name]",
-        "mesh": {"shape": {"box": "round=0.08", "torus": "tube=0.1 arc=180", "disc": "inner=0.6", "for places": "grass flowers ferns stones (n, tones, clear) leaves fir hills woods curtain sweep", "lathe": "profile=\"radius height, …\"", "pipe": "path=\"x y z, …\" tube sharp", "leaf": "bend", "cut": "d=\"M0 0 …\" round", "pressed": "d=outline, then shapes, deep=0.04 ink=#floor", "mountain": "seed snow", "cloth, rope, chain": "moves=\"flag\": guide falls", "flag": "wave wind", "sea": "length wind shore", "plain": "sphere cylinder capsule cone wedge pyramid plane"}, "size": "wide high deep", "detail": "8 to 256", "surface": surfaces, "wet": "on a plane", "grain": "pattern size", "texture": "label.png", "flat": "sharp faces", "thin": "light shines through", "inside it": "<skin width=\"1024\" height=\"512\">HTML</skin>"},
+        "mesh": {"shape": {"box": "round=0.08", "torus": "tube=0.1 arc=180", "disc": "inner=0.6", "for places": "grass flowers ferns stones (n, tones, clear) leaves fir hills woods curtain sweep", "lathe": "profile=\"radius height, …\"", "body": "cuts=\"where wide high lift, …\" round=0 to 1", "pipe": "path=\"x y z, …\" tube sharp", "leaf": "bend", "cut": "d=\"M0 0 …\" round", "pressed": "d=outline, then shapes, deep=0.04 ink=#floor", "mountain": "seed snow", "cloth, rope, chain": "moves=\"flag\": guide falls", "flag": "wave wind", "sea": "length wind shore", "plain": "sphere cylinder capsule cone wedge pyramid plane"}, "size": "wide high deep", "detail": "8 to 256", "surface": surfaces, "wet": "on a plane", "grain": "pattern size", "texture": "label.png", "flat": "sharp faces", "thin": "light shines through", "inside it": "<skin width=\"1024\" height=\"512\">HTML</skin>"},
         "mesh, model, text": {"color": "#a, or #a #b {ramp(t, 1, 2)}", "shine, metal, opacity": "0 to 1", "glass": "real; or =water", "glow": "bright; a small one lights what is near, light=off: not", "from, to": "seconds or words", "avoid": "words: keeps off", "id": "its name"},
         "path": "on thing, group, mesh, model, text: path=\"0 0 0, 3 0 1 2s, #id\" time at loop ease, turn: looks where it goes (front +x), lean: into curves, ground: over hills. Slows in corners; same point twice waits. {travelled}: how far",
         "model": "<model src=\"x.glb\" play=\"Run, Walk 6s\" speed=\"1\"/> 1 unit large; fit=\"none\": its own size",
@@ -7071,6 +7212,52 @@ mod tests {
             }
         }
         println!("leaf {:.2} flag {:.2} sea {:.2}", low(leaf([1.0, 1.0, 1.0], 0.35)), low(shape("flag", [1.0, 2.0, 1.0], 48, 0.3, 0.0, 360.0).unwrap()), low(shape("sea", [9.0, 0.5, 9.0], 48, 0.3, 0.0, 360.0).unwrap()));
+    }
+
+    #[test]
+    fn a_body_has_no_hole_and_looks_outwards() {
+        let bits = |p: V3| p.map(|v| (v + 0.0).to_bits());
+        for cuts in ["0 1 1, 2 1 1", "0 0.2 0.2, 0.3 0.9 0.6, 1.8 1 0.8 0.1, 2.6 0.7 0.3", "0 0 0, 0.1 0.5 0.4, 1 0.8 1.2 0.4, 1.2 0 0 0.5", "-1 0 1, 0 1 1, 1 1 0", "0 1 1, 1 0 0, 2 1 1", "0 0 0, 1 2 0.1 1, 1.01 0.1 2 -1, 5 0.1 0.1"] {
+            for round in [0.0, 0.3, 0.8, 1.0] {
+                for detail in [8, 48, 99] {
+                    let m = body(cuts, round, detail, 1.5).unwrap();
+                    assert!(m.pos.len() == m.nor.len() && m.pos.len() == m.uv.len() && m.tri.len() == m.tri_mat.len());
+                    assert!(m.pos.iter().chain(&m.nor).flatten().all(|v| v.is_finite()) && m.uv.iter().flatten().all(|v| (-1e-4..=1.0001).contains(v)), "{cuts} {round}");
+                    assert!(m.nor.iter().all(|n| (dot(*n, *n) - 1.0).abs() < 1e-3), "{cuts} {round}");
+                    let mut edges: HashMap<_, i32> = HashMap::new();
+                    let (mut volume, mut against) = (0.0, 0);
+                    for t in &m.tri {
+                        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+                        for (a, b) in [(a, b), (b, c), (c, a)] {
+                            *edges.entry((bits(a), bits(b))).or_default() += 1;
+                            *edges.entry((bits(b), bits(a))).or_default() -= 1;
+                        }
+                        let face = cross(sub(b, a), sub(c, a));
+                        volume += dot(a, cross(b, c)) / 6.0;
+                        let n = t.iter().fold([0.0; 3], |s, i| add(s, m.nor[*i as usize]));
+                        against += (dot(face, n) < -1e-7) as usize;
+                    }
+                    assert!(edges.values().all(|n| *n == 0), "{cuts} round {round} detail {detail} has a hole");
+                    assert!(volume > 0.0, "{cuts} {round} {volume}");
+                    assert!(against * 200 <= m.tri.len(), "{cuts} round {round} detail {detail}: {against} of {} look inwards", m.tri.len());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_body_runs_through_its_cuts_and_never_past_them() {
+        let m = body("0 0.2 0.2, 0.3 0.9 0.6, 1.8 1 0.8 0.1, 2.6 0.7 0.3", 1.0, 48, 1.0).unwrap();
+        let most = |c: usize| m.pos.iter().map(|p| p[c]).fold(f32::MIN, f32::max);
+        assert!((most(0) - 2.6).abs() < 1e-5 && (most(2) - 0.5).abs() < 1e-5 && (most(1) - 0.5).abs() < 0.03, "{} {} {}", most(0), most(1), most(2));
+        let front = |p: &V3| (p[0] - 1.8).abs() < 1e-5 && p[2] > 0.4999;
+        assert!(m.pos.iter().zip(&m.uv).any(|(p, uv)| front(p) && (uv[1] - 0.5).abs() < 0.01 && (p[1] - 0.1).abs() < 1e-5));
+        let volume = |round: f32| { let m = body("0 1 1, 2 1 1", round, 256, 1.0).unwrap(); m.tri.iter().map(|t| { let [a, b, c] = t.map(|i| m.pos[i as usize]); dot(a, cross(b, c)) / 6.0 }).sum::<f32>() };
+        assert!((volume(0.0) - 2.0).abs() < 1e-3 && (volume(1.0) - std::f32::consts::FRAC_PI_2).abs() < 1e-2 && volume(0.5) < 2.0 && volume(0.5) > volume(1.0));
+        let square = body("0 1 1, 2 1 1", 0.0, 48, 1.0).unwrap();
+        assert!(square.nor.iter().zip(&square.pos).filter(|(_, p)| p[1].abs() < 0.5 - 1e-6 || p[2].abs() < 0.5 - 1e-6).all(|(n, _)| n.iter().any(|v| v.abs() > 0.999)));
+        let few = body("0 1 1, 2 1 1", 1.0, 8, 1.0).unwrap().tri.len();
+        assert!(few * 8 < m.tri.len());
     }
 
     #[test]
