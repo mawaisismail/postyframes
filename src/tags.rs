@@ -215,7 +215,24 @@ pub fn every(files: &Files) -> (Vec<Tag>, Vec<Rule>) {
     (tags, styles)
 }
 
+#[cfg(test)]
+thread_local!(pub static WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
+pub struct Lines(Vec<usize>);
+
+impl Lines {
+    pub fn of(text: &str) -> Lines {
+        Lines(text.match_indices('\n').map(|b| b.0).collect())
+    }
+
+    pub fn at(&self, at: usize) -> usize {
+        self.0.partition_point(|b| *b < at) + 1
+    }
+}
+
 pub fn line(text: &str, at: usize) -> usize {
+    #[cfg(test)]
+    WALKED.set(WALKED.get() + at.min(text.len()));
     text[..at.min(text.len())].matches('\n').count() + 1
 }
 

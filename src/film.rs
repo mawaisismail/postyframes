@@ -621,12 +621,8 @@ fn names(root: ElementRef, raw: &str) -> HashMap<ego_tree::NodeId, String> {
     all.iter().for_each(|e| e.value().classes().for_each(|c| *many.entry(c).or_default() += 1));
     kinds.iter().flatten().for_each(|k| *alike.entry(*k).or_default() += 1);
     let tree = crate::tree::read(raw);
-    let (mut at, mut line) = (0, 1);
-    let tags: Vec<(Option<(&str, &str)>, usize)> = tree.tags.iter().map(|t| {
-        line += raw[at..t.open.start].matches('\n').count();
-        at = t.open.start;
-        (t.get("id").is_none().then(|| (t.name.as_str(), t.get("class").unwrap_or(""))), line)
-    }).collect();
+    let breaks = crate::tags::Lines::of(raw);
+    let tags: Vec<(Option<(&str, &str)>, usize)> = tree.tags.iter().map(|t| (t.get("id").is_none().then(|| (t.name.as_str(), t.get("class").unwrap_or(""))), breaks.at(t.open.start))).collect();
     let mut out = HashMap::new();
     for ((e, kind), line) in all.iter().zip(&kinds).zip(lines(&kinds, &tags)) {
         let v = e.value();

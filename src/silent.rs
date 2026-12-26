@@ -269,13 +269,14 @@ pub fn read(src: &str, path: &Path) -> Vec<Problem> {
     }
     let asks = asked(&files, dir);
     let (tags, rules) = source::every(&files);
+    let lines: Vec<source::Lines> = files.iter().map(|f| source::Lines::of(&f.1)).collect();
     let up = |i: usize| std::iter::successors(tags[i].up, |k| tags[*k].up);
     let story = tags.iter().any(|t| t.name == "story");
     let mut told: BTreeMap<(usize, String), Vec<(usize, usize)>> = BTreeMap::new();
     for (i, t) in tags.iter().enumerate() {
         let name = t.name.as_str();
         let inside = |k: &str| up(i).any(|u| tags[u].name == k);
-        let near = source::line(&files[t.file].1, t.open.start);
+        let near = lines[t.file].at(t.open.start);
         let words = |k: &str| t.attrs.iter().find(|a| a.name == k).map_or("", |a| &files[t.file].1[a.value.clone()]);
         if name == "link" && has(words("rel"), "stylesheet") {
             told.entry((t.file, format!("<link href=\"{}\"> loads nothing. Put its CSS into a <style> in the film", words("href")))).or_default().push((near, i));
@@ -353,7 +354,7 @@ pub fn read(src: &str, path: &Path) -> Vec<Problem> {
     }
     for (i, r) in rules.iter().enumerate() {
         let text = &files[r.file].1;
-        let mut tell = |m: String, at: usize| told.entry((r.file, m)).or_default().push((source::line(text, at), tags.len() + i));
+        let mut tell = |m: String, at: usize| told.entry((r.file, m)).or_default().push((lines[r.file].at(at), tags.len() + i));
         for d in &r.decls {
             if let Some(m) = idle(&d.name, &text[d.value.clone()]) {
                 tell(m, d.all.start);
@@ -380,5 +381,26 @@ mod tests {
             seen += 1;
         }
         assert!(seen > 5);
+    }
+
+    #[test]
+    fn ten_times_the_shapes_are_ten_times_the_text_to_read() {
+        let walked = |n: usize| {
+            let shapes = "<circle cx=\"5\" cy=\"5\" r=\"5\"/>\n".repeat(n);
+            let film = format!("<film><scene duration=\"2s\"><svg>\n{shapes}<circle r=\"5\" wobble=\"2\"/></svg></scene></film>");
+            crate::tags::WALKED.set(0);
+            let told = super::read(&film, std::path::Path::new("film.html"));
+            assert!(told.iter().any(|p| p.text.contains("wobble") && p.text.contains(&format!("line {}", n + 2))), "{:?}", told.iter().map(|p| &p.text).collect::<Vec<_>>());
+            crate::tags::WALKED.get()
+        };
+        let (few, many) = (walked(300), walked(3000));
+        assert!(many <= few * 12, "{few} letters walked for 300 shapes, {many} for 3000");
+    }
+
+    #[test]
+    fn a_line_from_the_table_is_the_line_counted_from_the_top() {
+        let text = "one\n\ntwo ü\nthree\n";
+        let table = crate::tags::Lines::of(text);
+        assert!((0..=text.len()).filter(|i| text.is_char_boundary(*i)).all(|i| table.at(i) == crate::tags::line(text, i)));
     }
 }
