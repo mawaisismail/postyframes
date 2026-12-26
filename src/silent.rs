@@ -390,7 +390,7 @@ mod tests {
             let film = format!("<film><scene duration=\"2s\"><svg>\n{shapes}<circle r=\"5\" wobble=\"2\"/></svg></scene></film>");
             crate::tags::WALKED.set(0);
             let told = super::read(&film, std::path::Path::new("film.html"));
-            assert!(told.iter().any(|p| p.text.contains("wobble") && p.text.contains(&format!("line {}", n + 2))), "{:?}", told.iter().map(|p| &p.text).collect::<Vec<_>>());
+            assert!(told.iter().any(|p| p.text.contains("wobble") && p.place == format!("line {}", n + 2)), "{:?}", told.iter().map(|p| (&p.place, &p.text)).collect::<Vec<_>>());
             crate::tags::WALKED.get()
         };
         let (few, many) = (walked(300), walked(3000));
