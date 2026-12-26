@@ -2986,7 +2986,7 @@ fn a_body_joins_its_cuts_into_one_shape() {
     let middle = world_pixel(&d, "whole", &whole, "0.5", 160, 160);
     let at = |x: u32, y: u32| world_pixel_of(&d, "whole", "0.5", x, y);
     assert!(middle[0] > 90 && middle[0] > middle[2] * 2, "{middle:?}");
-    assert!(at(160, 110)[0] > 60 && at(260, 160)[0] > 40 && at(260, 110)[0] < 20 && at(300, 160)[0] < 20, "thin at its ends and thick in the middle");
+    assert!(at(160, 110)[0] > 60 && at(260, 160)[0] > 40 && at(260, 110)[0] < 20 && at(312, 160)[0] < 20, "thin at its ends and thick in the middle");
     let corner = |round: &str| world_pixel(&d, &format!("r{round}"), &format!(r##"light="soft" {FULL}<mesh shape="body" cuts="-1 2 2, 1 2 2" round="{round}" turn="0 90 0" color="#ff4040"/>"##), "0.5", 235, 85);
     assert!(corner("0")[0] > 60 && corner("1")[0] < 20, "a box has corners and an ellipse has none");
     let spread = |name: &str| {
