@@ -403,7 +403,7 @@ mod tests {
                 assert!(t.proven() && !ODD.contains(&t.name), "{}", t.name);
                 for page in [true, false] {
                     let said = offer("https://www.example.com/", &told(words), secs, Path::new("films/a.html"), page, "");
-                    assert!(said.lines().count() == 1 && said.contains(&format!("music get {} -o films/{}.mp3", t.name, t.name)) && said.contains(if page { "silent between its sounds" } else { "no sound" }), "{said}");
+                    assert!(said.lines().count() == 1 && said.replace('\\', "/").contains(&format!("music get {} -o films/{}.mp3", t.name, t.name)) && said.contains(if page { "silent between its sounds" } else { "no sound" }), "{said}");
                     let late = offer("https://www.example.com/", &told(words), secs, Path::new("films/a.html"), page, "the network was slow.");
                     assert!(late.starts_with("  no music in it: the network was slow. This fetches it: \"") && late.lines().count() == 1, "{late}");
                 }
