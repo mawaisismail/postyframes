@@ -22,6 +22,7 @@ const PLAIN: [&str; 36] = ["div", "p", "span", "g", "svg", "h1", "h2", "h3", "h4
 const SPLIT: [&str; 14] = [", ", "; ", ": ", " and ", " while ", " then ", " as ", " until ", " when ", " before ", " after ", " but ", " so ", " which "];
 const PLACE: [&str; 25] = ["round", "of", "on", "in", "into", "with", "from", "at", "by", "under", "over", "inside", "beside", "near", "behind", "above", "below", "to", "onto", "across", "through", "off", "around", "along", "between"];
 const EMPTY: [&str; 64] = ["and", "then", "while", "as", "but", "so", "when", "until", "a", "an", "the", "its", "their", "his", "her", "this", "that", "these", "those", "it", "they", "he", "she", "one", "two", "three", "four", "five", "six", "each", "every", "both", "all", "another", "other", "first", "second", "last", "is", "are", "be", "has", "have", "just", "next", "now", "once", "again", "also", "slowly", "up", "down", "out", "away", "in", "big", "small", "large", "new", "whole", "left", "right", "top", "bottom"];
+const LOOSE: [&str; 24] = ["two", "three", "four", "five", "six", "first", "second", "last", "once", "again", "slowly", "big", "small", "large", "whole", "left", "right", "top", "bottom", "behind", "above", "below", "under", "over"];
 const POINTS: [&str; 7] = ["a", "an", "the", "its", "their", "two", "three"];
 const TEXT: [&str; 8] = ["word", "words", "headline", "title", "text", "letter", "letters", "sentence"];
 
@@ -186,9 +187,13 @@ pub fn find(words: &[String], quotes: &[String], tags: &[Tag]) -> Found {
     Found::None(words.iter().filter(|w| !w.starts_with('@')).take(3).cloned().collect())
 }
 
-pub fn sorted(bit: &str, tags: &[Tag], known: &dyn Fn(&str) -> bool) -> (Vec<String>, Vec<String>) {
-    let (mut named, mut rest): (Vec<String>, Vec<String>) = (vec![], vec![]);
+pub fn sorted(bit: &str, tags: &[Tag], known: &dyn Fn(&str) -> bool) -> [Vec<String>; 3] {
+    let [mut named, mut rest, mut loose]: [Vec<String>; 3] = Default::default();
     for w in bit.split(|c: char| !(c.is_alphanumeric() || "@'’-:.$€£%".contains(c))).map(|w| w.trim_matches([':', '.', '-', '\'', '’'])) {
+        if LOOSE.contains(&w) || w.contains(|c: char| c.is_ascii_digit()) && !w.starts_with('@') && !known(w) {
+            if !loose.iter().any(|l| l == w) { loose.push(w.to_string()) }
+            continue;
+        }
         if w.is_empty() || w.starts_with('@') || EMPTY.contains(&w) || PLACE.contains(&w) || known(w) {
             continue;
         }
@@ -202,7 +207,7 @@ pub fn sorted(bit: &str, tags: &[Tag], known: &dyn Fn(&str) -> bool) -> (Vec<Str
             _ => {}
         }
     }
-    (named, rest)
+    [named, rest, loose]
 }
 
 pub fn drives(tag: &Tag, wanted: &[&str]) -> (Vec<String>, Vec<String>) {

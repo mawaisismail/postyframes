@@ -292,6 +292,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     let mut used: Vec<usize> = vec![];
     let mut spare: Vec<String> = vec![];
     let mut pieces: Vec<String> = vec![];
+    let mut sizes: Vec<String> = vec![];
     let mut told: Vec<String> = vec![];
     let on = shown(film);
     let mut before: Vec<String> = vec![];
@@ -430,17 +431,18 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
             let bit = &s[w[0]..w[1]];
             let bit = CUTS.iter().fold(bit, |b, c| b.strip_suffix(*c).unwrap_or(b)).trim_end_matches(['.', ' ', ',']);
             let known = |x: &str| verb(x) || x.contains(|c: char| c.is_ascii_digit()) && on(x);
-            let (names, rest) = crate::named::sorted(bit, &tags, &known);
+            let [names, rest, loose] = crate::named::sorted(bit, &tags, &known);
             let done = read.iter().any(|at| (w[0]..w[1]).contains(at));
             if done {
                 rest.into_iter().for_each(|r| if !spare.contains(&r) { spare.push(r) });
+                loose.into_iter().for_each(|r| if !sizes.contains(&r) { sizes.push(r) });
                 continue;
             }
             let moves = deed(bit);
             let bit = quotes.iter().enumerate().fold(bit.to_string(), |b, (i, q)| b.replace(&format!("@{i}"), q));
             if !moves {
                 let title = s[..w[1]].ends_with(": ") && ["move", "seen", "motion", "action"].iter().any(|k| bit.contains(k));
-                pieces.extend((!rest.is_empty() && !title).then(|| short(&bit)));
+                pieces.extend((!(rest.is_empty() && loose.is_empty()) && !title).then(|| short(&bit)));
                 continue;
             }
             unknown += 1;
@@ -455,10 +457,13 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     }
     spare.retain(|w| !told.contains(w));
     pieces.extend(crate::asked::apart(text, pick, &moving(&part))?);
-    if !spare.is_empty() || !pieces.is_empty() {
+    if !spare.is_empty() || !pieces.is_empty() || !sizes.is_empty() {
         out += "\nIn the brief, but not compared with the film. Look yourself:\n";
         if !spare.is_empty() {
             out += &format!("  no thing in the film is called: {}. It may be there under another name\n", spare.join(", "));
+        }
+        if !sizes.is_empty() {
+            out += &format!("  numbers, sizes, places and speeds of the movements above: {}\n", sizes.join(", "));
         }
         pieces.iter().for_each(|a| out += &format!("  \"{}\"\n", a.replace('"', "'")));
     }
@@ -470,7 +475,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         "Not checked: the brief gives no words in quotes."
     } else if body.is_empty() {
         "Every word is there. Not checked: movements, the brief names none."
-    } else if unnamed + open + unknown == 0 && !(spare.is_empty() && pieces.is_empty()) {
+    } else if unnamed + open + unknown == 0 && !(spare.is_empty() && pieces.is_empty() && sizes.is_empty()) {
         "Every word and every movement this program understood is there. The rest of the brief was not compared: see the list above."
     } else if unnamed + open + unknown == 0 {
         "The film does what the brief names."
