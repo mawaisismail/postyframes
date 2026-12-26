@@ -5,29 +5,29 @@ on:
 permissions:
   contents: read
 jobs:
-  proof:
+  wasm:
     strategy:
       fail-fast: false
       matrix:
-        side: [before, after]
-        os: [ubuntu-24.04, macos-latest, windows-latest]
         include:
-          - { os: ubuntu-24.04, targets: x86_64-unknown-linux-gnu }
-          - { os: macos-latest, targets: aarch64-apple-darwin x86_64-apple-darwin }
-          - { os: windows-latest, targets: x86_64-pc-windows-msvc }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
-    defaults:
-      run:
-        shell: bash
+          - { name: none, with: 'strip="none"' }
+          - { name: none-again, with: 'strip="none"' }
+          - { name: strip, with: 'strip=true' }
+          - { name: rpath, with: 'strip="none"', more: 'rpath=true' }
+          - { name: debuginfo, with: 'strip="debuginfo"' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: |
-          case "$RUNNER_OS" in
-            Linux) sudo apt-get update -q && sudo apt-get install -yq ffmpeg libfontconfig1 ;;
-            macOS) command -v ffmpeg || brew install -q ffmpeg ;;
-            Windows) command -v ffmpeg || choco install -y --no-progress ffmpeg ;;
-          esac
-      - run: bash .github/strip-proof.sh ${{ matrix.side }} ${{ matrix.targets }}
+          rustup target add wasm32-unknown-unknown; rustc --version
+          cargo build --release --locked --lib --target wasm32-unknown-unknown --config 'profile.release.${{ matrix.with }}' ${{ matrix.more && format('--config profile.release.{0}', matrix.more) || '' }}
+          cp target/wasm32-unknown-unknown/release/postyframes_web.wasm ${{ matrix.name }}.wasm
+          sha256sum *.wasm; ls -l *.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-${{ matrix.name }}
+          path: "*.wasm"
+          retention-days: 3
