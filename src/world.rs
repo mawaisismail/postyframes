@@ -7216,7 +7216,7 @@ mod tests {
 
     #[test]
     fn a_body_has_no_hole_and_looks_outwards() {
-        let bits = |p: V3| p.map(|v| (v + 0.0).to_bits());
+        let bits = |p: V3| p.map(|v| (v + 0.0f32).to_bits());
         for cuts in ["0 1 1, 2 1 1", "0 0.2 0.2, 0.3 0.9 0.6, 1.8 1 0.8 0.1, 2.6 0.7 0.3", "0 0 0, 0.1 0.5 0.4, 1 0.8 1.2 0.4, 1.2 0 0 0.5", "-1 0 1, 0 1 1, 1 1 0", "0 1 1, 1 0 0, 2 1 1", "0 0 0, 1 2 0.1 1, 1.01 0.1 2 -1, 5 0.1 0.1"] {
             for round in [0.0, 0.3, 0.8, 1.0] {
                 for detail in [8, 48, 99] {
@@ -7224,7 +7224,7 @@ mod tests {
                     assert!(m.pos.len() == m.nor.len() && m.pos.len() == m.uv.len() && m.tri.len() == m.tri_mat.len());
                     assert!(m.pos.iter().chain(&m.nor).flatten().all(|v| v.is_finite()) && m.uv.iter().flatten().all(|v| (-1e-4..=1.0001).contains(v)), "{cuts} {round}");
                     assert!(m.nor.iter().all(|n| (dot(*n, *n) - 1.0).abs() < 1e-3), "{cuts} {round}");
-                    let mut edges: HashMap<_, i32> = HashMap::new();
+                    let mut edges: std::collections::HashMap<_, i32> = std::collections::HashMap::new();
                     let (mut volume, mut against) = (0.0, 0);
                     for t in &m.tri {
                         let [a, b, c] = t.map(|i| m.pos[i as usize]);

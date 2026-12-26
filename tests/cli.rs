@@ -2979,6 +2979,71 @@ fn surfaces_shapes_and_flames_draw() {
 }
 
 #[test]
+fn a_body_joins_its_cuts_into_one_shape() {
+    let d = temp("body3d");
+    let long = r##"<mesh shape="body" cuts="-1.5 0.6 0.6, -0.5 1.6 1.4, 0.5 1.6 1.4, 1.5 0.6 0.6" color="#ff4040""##;
+    let whole = format!(r##"light="soft" {FULL}{long}/>"##);
+    let middle = world_pixel(&d, "whole", &whole, "0.5", 160, 160);
+    let at = |x: u32, y: u32| world_pixel_of(&d, "whole", "0.5", x, y);
+    assert!(middle[0] > 90 && middle[0] > middle[2] * 2, "{middle:?}");
+    assert!(at(160, 110)[0] > 60 && at(260, 160)[0] > 40 && at(260, 110)[0] < 20 && at(300, 160)[0] < 20, "thin at its ends and thick in the middle");
+    let corner = |round: &str| world_pixel(&d, &format!("r{round}"), &format!(r##"light="soft" {FULL}<mesh shape="body" cuts="-1 2 2, 1 2 2" round="{round}" turn="0 90 0" color="#ff4040"/>"##), "0.5", 235, 85);
+    assert!(corner("0")[0] > 60 && corner("1")[0] < 20, "a box has corners and an ellipse has none");
+    let spread = |name: &str| {
+        let img = image::open(d.join(format!("{name}-0.5.png"))).unwrap().to_rgb8();
+        let v: Vec<f64> = (140..180).flat_map(|y| (130..190).map(move |x| (x, y))).map(|(x, y)| img.get_pixel(x, y)[1] as f64).collect();
+        let mean = v.iter().sum::<f64>() / v.len() as f64;
+        (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / v.len() as f64).sqrt()
+    };
+    let block = r##"<mesh shape="body" cuts="-1 2 2, 1 2 2" round="0" color="#a87040""##;
+    world_pixel(&d, "plain", &format!(r##"light="soft" {FULL}{block}/>"##), "0.5", 160, 160);
+    for s in ["wood", "planks", "stone", "marble", "brushed", "crust", "brick", "grass", "fabric", "rock"] {
+        world_pixel(&d, s, &format!(r##"light="soft" {FULL}{block} surface="{s}"/>"##), "0.5", 160, 160);
+        assert!(spread(s) > spread("plain") + 0.4, "{s} should have a pattern: {}", spread(s));
+    }
+    image::RgbImage::from_fn(40, 20, |x, y| image::Rgb(if x < 20 { [255, 0, 0] } else if y < 10 { [0, 255, 0] } else { [0, 0, 255] })).save(d.join("halves.png")).unwrap();
+    world_pixel(&d, "label", &format!(r##"light="soft" {FULL}<mesh shape="body" cuts="-1 2 2, 1 2 2" round="0" texture="halves.png"/>"##), "0.5", 160, 160);
+    let label = |x: u32, y: u32| world_pixel_of(&d, "label", "0.5", x, y);
+    let (left, up, down) = (label(110, 160), label(210, 135), label(210, 185));
+    assert!(left[0] > left[1] + 60 && up[1] > up[0] + 60 && down[2] > down[0] + 60, "a picture runs along it and stands upright in front: {left:?} {up:?} {down:?}");
+    let floor = |more: &str| format!(r##"camera="0 5 5" sun="0 1 0" {FULL}<mesh shape="plane" size="60 1 60" pos="0 -1.2 0" color="#cccccc"/><mesh shape="body" cuts="-1 1 1, 1 1 1" pos="0 1 0" color="#ff4040" {more}/>"##);
+    let (dark, bright) = (world_pixel(&d, "shade", &floor(""), "0.5", 160, 205), world_pixel(&d, "bare", &floor("shadow=\"off\""), "0.5", 160, 205));
+    assert!(dark[1] + 25 < bright[1], "it casts a shadow: {dark:?} {bright:?}");
+    let f = d.join("told.html");
+    let check = |tag: &str| {
+        std::fs::write(&f, format!(r##"<film width="320" height="320" fps="10"><scene duration="1s"><world>{tag}</world></scene></film>"##)).unwrap();
+        run(&["check", f.to_str().unwrap()])
+    };
+    for (own, want) in [
+        ("", "cuts has none"),
+        (r#"cuts="0 1 1""#, "cuts has only one"),
+        (r#"cuts="0 1 1, 0 2 2""#, "is at 0, and the cut before it at 0"),
+        (r#"cuts="0 1 1, 2 1 1, 1 1 1""#, "is at 1, and the cut before it at 2"),
+        (r#"cuts="0 1 1, 1 -2 1""#, "is -2 wide, and a cut cannot be smaller than 0"),
+        (r#"cuts="0 1 -1, 1 2 1""#, "is -1 high"),
+        (r#"cuts="0 1 1, 1 big 1""#, "\"big\" in \"1 big 1\" is not a number"),
+        (r#"cuts="0 1 1, 1 inf 1""#, "\"inf\" in \"1 inf 1\" is not a number"),
+        (r#"cuts="0 1 1, 1 1""#, "has 2 numbers"),
+        (r#"cuts="0 1 1, 1 1 1 0 4""#, "has 5 numbers"),
+        (r#"cuts="0 0 1, 1 0 1""#, "no cut is wide"),
+        (r#"cuts="0 1 1, 1 1 1" round="1.2""#, "from 0 (a box with four corners) to 1 (an ellipse)"),
+        (r#"cuts="0 1 1, 1 1 1" round="-0.1""#, "from 0 (a box with four corners) to 1 (an ellipse)"),
+    ] {
+        let (code, text) = check(&format!(r#"<mesh shape="body" {own}/>"#));
+        assert!(code != 0 && text.contains(want) && text.contains("shape=\"body\""), "{own} should say {want}\n{text}");
+    }
+    let (code, text) = check(r#"<mesh shape="body" cuts="0 1 1, 1 1 1" size="1 2 1"/>"#);
+    assert!(code == 0 && text.contains("a body takes only the first number"), "{text}");
+    let (code, text) = check(r#"<mesh shape="box" cuts="0 1 1, 1 1 1"/>"#);
+    assert!(text.contains("cuts does nothing on shape=\"box\". It works on body"), "{code} {text}");
+    let (code, text) = check(r#"<mesh shape="bodi"/>"#);
+    assert!(code != 0 && text.contains("body (with cuts=)"), "{text}");
+    let (code, text) = check(r##"<mesh shape="body" cuts="-0.5 0.5 0.5, 0.5 0.8 0.8" detail="24" round="0.5" size="{1 + t}" turn="0 {t*40} 0" color="#ff4040"/>"##);
+    assert!(code == 0 && !text.contains("no-effect"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_wide_table_on_the_floor_has_no_stripes() {
     let d = temp("acne3d");
     let world = r##"light="studio" style="position:absolute; inset:0px"><mesh shape="box" size="14 0.3 8" pos="0 -0.95 0" color="#a87040"/><mesh shape="plane" size="60 1 60" pos="0 -0.8 0" color="#2030a0"/>"##;
@@ -3314,7 +3379,7 @@ fn the_3d_format_is_told_too() {
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert!(v["mesh"]["surface"].as_array().unwrap().iter().any(|s| s == "planks"));
     let known: std::collections::HashSet<&str> = text.split(|c: char| !c.is_ascii_alphanumeric()).collect();
-    let words = "mesh thing model text skin group light flame particles shot mood let box sphere cylinder capsule cone torus plane wedge pyramid lathe pipe leaf cut mountain flag sea day golden studio soft night sun sunlight sky ground background haze stars spot camera look orbit fov shadows aa on angle height clear fill push at time still over name colors pos turn scale size round tube arc profile path sharp bend d seed snow wave wind length shore detail surface grain texture flat color shine metal opacity glow from to id src play speed depth edge font weight float power reach cone beam rate life spread grow gravity";
+    let words = "mesh thing model text skin group light flame particles shot mood let box sphere cylinder capsule cone torus plane wedge pyramid lathe body cuts pipe leaf cut mountain flag sea day golden studio soft night sun sunlight sky ground background haze stars spot camera look orbit fov shadows aa on angle height clear fill push at time still over name colors pos turn scale size round tube arc profile path sharp bend d seed snow wave wind length shore detail surface grain texture flat color shine metal opacity glow from to id src play speed depth edge font weight float power reach cone beam rate life spread grow gravity";
     let missing: Vec<&str> = words.split(' ').filter(|w| !known.contains(w)).collect();
     assert!(missing.is_empty(), "{missing:?}");
     let (code, text) = run(&["schema", "2d"]);
