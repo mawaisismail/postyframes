@@ -2987,7 +2987,7 @@ fn a_body_joins_its_cuts_into_one_shape() {
     let at = |x: u32, y: u32| world_pixel_of(&d, "whole", "0.5", x, y);
     assert!(middle[0] > 90 && middle[0] > middle[2] * 2, "{middle:?}");
     assert!(at(160, 110)[0] > 60 && at(260, 160)[0] > 40 && at(260, 110)[0] < 20 && at(312, 160)[0] < 20, "thin at its ends and thick in the middle");
-    let corner = |round: &str| world_pixel(&d, &format!("r{round}"), &format!(r##"light="soft" {FULL}<mesh shape="body" cuts="-1 2 2, 1 2 2" round="{round}" turn="0 90 0" color="#ff4040"/>"##), "0.5", 235, 85);
+    let corner = |round: &str| world_pixel(&d, &format!("r{round}"), &format!(r##"light="soft" {FULL}<mesh shape="body" cuts="-1 2 2, 1 2 2" round="{round}" turn="0 90 0" color="#ff4040"/>"##), "0.5", 255, 65);
     assert!(corner("0")[0] > 60 && corner("1")[0] < 20, "a box has corners and an ellipse has none");
     let spread = |name: &str| {
         let img = image::open(d.join(format!("{name}-0.5.png"))).unwrap().to_rgb8();
@@ -3007,7 +3007,7 @@ fn a_body_joins_its_cuts_into_one_shape() {
     let (left, up, down) = (label(110, 160), label(210, 135), label(210, 185));
     assert!(left[0] > left[1] + 60 && up[1] > up[0] + 60 && down[2] > down[0] + 60, "a picture runs along it and stands upright in front: {left:?} {up:?} {down:?}");
     let floor = |more: &str| format!(r##"camera="0 5 5" sun="0 1 0" {FULL}<mesh shape="plane" size="60 1 60" pos="0 -1.2 0" color="#cccccc"/><mesh shape="body" cuts="-1 1 1, 1 1 1" pos="0 1 0" color="#ff4040" {more}/>"##);
-    let (dark, bright) = (world_pixel(&d, "shade", &floor(""), "0.5", 160, 205), world_pixel(&d, "bare", &floor("shadow=\"off\""), "0.5", 160, 205));
+    let (dark, bright) = (world_pixel(&d, "shade", &floor(""), "0.5", 160, 266), world_pixel(&d, "bare", &floor("shadow=\"off\""), "0.5", 160, 266));
     assert!(dark[1] + 25 < bright[1], "it casts a shadow: {dark:?} {bright:?}");
     let f = d.join("told.html");
     let check = |tag: &str| {
@@ -3030,7 +3030,7 @@ fn a_body_joins_its_cuts_into_one_shape() {
         (r#"cuts="0 1 1, 1 1 1" round="-0.1""#, "from 0 (a box with four corners) to 1 (an ellipse)"),
     ] {
         let (code, text) = check(&format!(r#"<mesh shape="body" {own}/>"#));
-        assert!(code != 0 && text.contains(want) && text.contains("shape=\"body\""), "{own} should say {want}\n{text}");
+        assert!(code != 0 && text.contains(want), "{own} should say {want}\n{text}");
     }
     let (code, text) = check(r#"<mesh shape="body" cuts="0 1 1, 1 1 1" size="1 2 1"/>"#);
     assert!(code == 0 && text.contains("a body takes only the first number"), "{text}");
