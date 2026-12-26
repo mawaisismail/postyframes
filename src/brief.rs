@@ -432,6 +432,9 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
             let bit = CUTS.iter().fold(bit, |b, c| b.strip_suffix(*c).unwrap_or(b)).trim_end_matches(['.', ' ', ',']);
             let known = |x: &str| verb(x) || x.contains(|c: char| c.is_ascii_digit()) && on(x);
             let [names, rest, loose] = crate::named::sorted(bit, &tags, &known);
+            let (how, rest): (Vec<String>, Vec<String>) = rest.into_iter().partition(|r| KINDS.contains(&r.as_str()) || WAYS.contains(&r.as_str()));
+            let loose: Vec<String> = loose.into_iter().chain(how).collect();
+            let camera = bit.split(|c: char| !c.is_alphanumeric()).any(|w| w == "camera");
             let done = read.iter().any(|at| (w[0]..w[1]).contains(at));
             if done {
                 rest.into_iter().for_each(|r| if !spare.contains(&r) { spare.push(r) });
@@ -447,7 +450,9 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
             }
             unknown += 1;
             out += &format!("not checked  \"{}\"\n", short(&bit));
-            out += &if names.is_empty() { "         nothing in the film is called by one of these words. It may be there under another name\n".to_string() } else { format!("         in the film by name: {}{}\n", names.join(", "), if rest.is_empty() { String::new() } else { format!(". No name for: {}", rest.join(", ")) }) };
+            out += &if camera {
+                "         this is about the camera: look at its path in the film\n".to_string()
+            } else if names.is_empty() { "         nothing in the film is called by one of these words. It may be there under another name\n".to_string() } else { format!("         in the film by name: {}{}\n", names.join(", "), if rest.is_empty() { String::new() } else { format!(". No name for: {}", rest.join(", ")) }) };
         }
     }
     if judged + unknown == 0 && !body.is_empty() {
@@ -463,7 +468,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
             out += &format!("  no thing in the film is called: {}. It may be there under another name\n", spare.join(", "));
         }
         if !sizes.is_empty() {
-            out += &format!("  numbers, sizes, places and speeds of the movements above: {}\n", sizes.join(", "));
+            out += &format!("  of the movements above, how, where or how many: {}\n", sizes.join(", "));
         }
         pieces.iter().for_each(|a| out += &format!("  \"{}\"\n", a.replace('"', "'")));
     }

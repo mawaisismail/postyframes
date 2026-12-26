@@ -22,7 +22,7 @@ const PLAIN: [&str; 36] = ["div", "p", "span", "g", "svg", "h1", "h2", "h3", "h4
 const SPLIT: [&str; 14] = [", ", "; ", ": ", " and ", " while ", " then ", " as ", " until ", " when ", " before ", " after ", " but ", " so ", " which "];
 const PLACE: [&str; 25] = ["round", "of", "on", "in", "into", "with", "from", "at", "by", "under", "over", "inside", "beside", "near", "behind", "above", "below", "to", "onto", "across", "through", "off", "around", "along", "between"];
 const EMPTY: [&str; 64] = ["and", "then", "while", "as", "but", "so", "when", "until", "a", "an", "the", "its", "their", "his", "her", "this", "that", "these", "those", "it", "they", "he", "she", "one", "two", "three", "four", "five", "six", "each", "every", "both", "all", "another", "other", "first", "second", "last", "is", "are", "be", "has", "have", "just", "next", "now", "once", "again", "also", "slowly", "up", "down", "out", "away", "in", "big", "small", "large", "new", "whole", "left", "right", "top", "bottom"];
-const LOOSE: [&str; 24] = ["two", "three", "four", "five", "six", "first", "second", "last", "once", "again", "slowly", "big", "small", "large", "whole", "left", "right", "top", "bottom", "behind", "above", "below", "under", "over"];
+const LOOSE: [&str; 25] = ["seconds", "two", "three", "four", "five", "six", "first", "second", "last", "once", "again", "slowly", "big", "small", "large", "whole", "left", "right", "top", "bottom", "behind", "above", "below", "under", "over"];
 const POINTS: [&str; 7] = ["a", "an", "the", "its", "their", "two", "three"];
 const TEXT: [&str; 8] = ["word", "words", "headline", "title", "text", "letter", "letters", "sentence"];
 

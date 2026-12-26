@@ -4362,7 +4362,9 @@ fn brief_lists_what_it_did_not_compare_and_never_calls_it_missing() {
     let text = told("Movement: the ball drops beside the clock.", "");
     assert!(text.contains("no thing in the film is called: clock. It may be there under another name") && !text.contains(clear), "{text}");
     let text = told("Movement: the ball drops slowly to the left in 2 seconds.", "");
-    assert!(text.contains("numbers, sizes, places and speeds of the movements above: slowly, left, 2") && !text.contains(clear), "{text}");
+    assert!(text.contains("of the movements above, how, where or how many: slowly, left, 2, seconds") && !text.contains(clear), "{text}");
+    let text = told("Movement: the calm ball drops; the camera zooms out.", "");
+    assert!(text.contains("how, where or how many: calm") && text.contains("this is about the camera") && !text.contains("is called"), "{text}");
     let text = told("Movement: the windows light up; the ball drops.", "");
     assert!(text.contains(list) && text.contains("  \"the windows light up\"") && !text.contains(clear), "{text}");
     let text = told("Mood: warm and quiet.\nMusic: one soft piano.\nColours: deep red and cream.\nA film for night drivers. No voice.\nMovement: the ball drops.", "");
