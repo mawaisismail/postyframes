@@ -16290,3 +16290,35 @@ fn glass_that_moves_or_turns_under_focus_is_drawn_alike_by_the_chip_and_the_proc
     assert!(far < 0.005, "{far}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn a_draft_draws_a_camera_only_when_the_brief_shows_one() {
+    let d = temp("camera-no-thing");
+    let draft = |name: &str, seen: &str| {
+        let (b, f) = (d.join("b.md"), d.join("f.html"));
+        std::fs::write(&b, format!("# {name}\n\n- **Shape:** Square (1080x1080).\n- **Length:** 9 seconds.\n- **On-screen words, in order:** \"Made for you\" / \"Nook\"\n- **Mood:** calm.\n- **Colours:** #101828, #ff6a3d, #fdf6ec\n- **What is seen and moves:** {seen}\n")).unwrap();
+        let _ = std::fs::remove_file(&f);
+        let (code, said) = run(&["start", b.to_str().unwrap(), "-o", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        std::fs::read_to_string(&f).unwrap()
+    };
+    let drawn = "<thing name=\"camera\"";
+    for (seen, main) in [
+        ("A small sailboat glides over a calm lake between hills. The light turns from day to evening. The camera circles slowly and holds for the close.", "sailboat"),
+        ("A mug stands on a desk beside a laptop. Steam rises from the mug. The camera comes closer to the mug and holds for the close.", "mug"),
+        ("A cup slides towards the camera. A low camera flies past it.", "cup"),
+    ] {
+        let film = draft("Nook", seen);
+        assert!(!film.contains(drawn) && film.contains(&format!("id=\"{main}\"")), "{seen}\n{film}");
+    }
+    for (name, seen) in [
+        ("Nook", "A vintage photo camera stands on a table. The camera circles it slowly."),
+        ("Nook", "A small silver camera lands on a desk. Then a cup slides in."),
+        ("Nook", "The camera stands on a desk and its shutter clicks."),
+        ("Nook (camera shop)", "The camera turns slowly on a table."),
+    ] {
+        let film = draft(name, seen);
+        assert!(film.contains(drawn), "{name}: {seen}\n{film}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
