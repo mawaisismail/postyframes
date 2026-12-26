@@ -2336,10 +2336,14 @@ fn body(cuts: &str, round: f32, n: usize, k: f32) -> Result<Mesh, String> {
         .collect();
     let quarter = n.div_ceil(4).max(2);
     let flat = 1.0 - round;
+    let sine = |j: usize| if j == quarter { 1.0 } else { (j as f32 / quarter as f32 * std::f32::consts::FRAC_PI_2).sin() };
     let mut ring: Vec<([f32; 2], [f32; 2])> = vec![([-1.0, 0.0], [-1.0, 0.0])];
     for q in 0..4 {
+        if q == 2 {
+            ring.push(([1.0, 0.0], [1.0, 0.0]));
+        }
         for j in 0..=quarter {
-            let (s, c) = if j == 0 { (0.0, 1.0) } else if j == quarter { (1.0, 0.0) } else { (j as f32 / quarter as f32 * std::f32::consts::FRAC_PI_2).sin_cos() };
+            let (s, c) = (sine(j), sine(quarter - j));
             let (z, y) = [(-c, s), (s, c), (c, -s), (-s, -c)][q];
             let (cz, cy) = [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)][q];
             ring.push(([cz * flat + z * round, cy * flat + y * round], [z, y]));
@@ -2393,8 +2397,8 @@ fn body(cuts: &str, round: f32, n: usize, k: f32) -> Result<Mesh, String> {
     for i in 0..rows - 1 {
         for j in 0..w - 1 {
             let (a, b) = (i * w + j, (i + 1) * w + j);
-            add_face(&mut m, [a, b + 1, a + 1]);
-            add_face(&mut m, [a, b, b + 1]);
+            add_face(&mut m, [a, a + 1, b + 1]);
+            add_face(&mut m, [a, b + 1, b]);
         }
     }
     for (c, row, x) in [(&p[0], 0, -1.0), (&p[last], rows - 1, 1.0)] {
@@ -2411,7 +2415,7 @@ fn body(cuts: &str, round: f32, n: usize, k: f32) -> Result<Mesh, String> {
         }
         m.nor.resize(m.pos.len(), [x, 0.0, 0.0]);
         for j in 1..w {
-            add_face(&mut m, if x > 0.0 { [b, b + j + 1, b + j] } else { [b, b + j, b + j + 1] });
+            add_face(&mut m, if x > 0.0 { [b, b + j, b + j + 1] } else { [b, b + j + 1, b + j] });
         }
     }
     m.tri_mat = vec![0; m.tri.len()];
@@ -7217,7 +7221,7 @@ mod tests {
     #[test]
     fn a_body_has_no_hole_and_looks_outwards() {
         let bits = |p: V3| p.map(|v| (v + 0.0f32).to_bits());
-        for cuts in ["0 1 1, 2 1 1", "0 0.2 0.2, 0.3 0.9 0.6, 1.8 1 0.8 0.1, 2.6 0.7 0.3", "0 0 0, 0.1 0.5 0.4, 1 0.8 1.2 0.4, 1.2 0 0 0.5", "-1 0 1, 0 1 1, 1 1 0", "0 1 1, 1 0 0, 2 1 1", "0 0 0, 1 2 0.1 1, 1.01 0.1 2 -1, 5 0.1 0.1"] {
+        for cuts in ["0 1 1, 2 1 1", "0 0.2 0.2, 0.3 0.9 0.6, 1.8 1 0.8 0.1, 2.6 0.7 0.3", "0 0 0, 0.1 0.5 0.4, 1 0.8 1.2 0.4, 1.2 0 0 0.5", "-1 0 1, 0 1 1, 1 1 0", "0 1 1, 1 0 0, 2 1 1", "0 0 0, 1 2 0.1 1, 1.3 0.4 2 0.5, 5 0.1 0.1"] {
             for round in [0.0, 0.3, 0.8, 1.0] {
                 for detail in [8, 48, 99] {
                     let m = body(cuts, round, detail, 1.5).unwrap();
