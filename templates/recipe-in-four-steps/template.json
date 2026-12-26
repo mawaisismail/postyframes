@@ -1,0 +1,26 @@
+{
+  "title": "Recipe in four steps",
+  "for": "A dish, what goes in with amounts, four steps with their minutes, and the dish on the table. For a restaurant, a food shop, a cook, a family recipe.",
+  "shape": "tall 1080x1920",
+  "seconds": "19.7 with these words; fewer ingredients and shorter steps make it shorter, 18 to 20 is usual (the music lasts 28 s)",
+  "engine": "0.9.37",
+  "change": {
+    "dish, serves": "the name of the dish (best to 20 letters, to 50) and for how many. The total time before it is added up from minutes",
+    "need": "the words over the ingredients: \"You need\" (to 24 letters)",
+    "ingredients": "3 to 6 as \"amount: name; amount: name\". The drawing is found by the name, in English and for common things in German. If it is not, or for another look, add a kind or a colour in brackets, which is not shown: \"200 g: Orecchiette (pasta)\", \"1: Golden beet (carrot #e8a020)\". Kinds: onion, garlic, pepper, chili, tomato, egg, herb, leaf, cheese, spice, peppercorn, sugar, flour, bean, rice, oats, pasta, mushroom, carrot, courgette, olive, potato, meat, fish, prawn, lemon, berry, strawberry, banana, apple, avocado, nut, chocolate, butter, bread, honey, oil, milk, stock, any. Names to 24 letters",
+    "step1, step2, step3, step4": "one short order each (best to 40 letters, to 70)",
+    "minutes, unit": "the minutes of the four steps, whole numbers with commas: \"8, 10, 6, 1\". 0 leaves the time of that step out",
+    "adds": "which ingredients go in at each step, by their place in the list: \"1 2, 3, 4, 5 6\". Leave a step empty when nothing goes in: \"1, , 2, 3\"",
+    "how": "what each step looks like: fry, boil, stir, bake, cover (a lid) or top (nothing but the ingredients)",
+    "close, name": "the last line (to 50 letters) and who cooks (to 26 letters)",
+    "cooked_in, served_in": "pan, pot, bowl, tin or plate",
+    "sauce": "the colour the food ends in, as #rrggbb. Empty: from the ingredients",
+    "photo": "your own picture of the finished dish from above, beside the film, cut to a circle. Empty: the drawn dish",
+    "table, words, accent, china, china2, pan, pot": "colours as #rrggbb. words and accent must be readable on table"
+  },
+  "credits": [
+    "Drawing: made in code for this template",
+    "Music: Funshine by Kevin MacLeod, CC0",
+    "Every name is invented"
+  ]
+}

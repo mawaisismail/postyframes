@@ -677,6 +677,7 @@ function wave(t, frame) {
 - Films with JavaScript play in the browser player too: `embed --live` runs the scripts once and ships the finished film, and the web library can also run them itself with the page's JavaScript.
 - `<script>` runs once, before the film is read. What it passes to `emit(...)` takes the place of the script, so it can write any element, part or `<thing>`. Everything it defines stays for later scripts.
 - `<draw js="wave"/>` inside an `<svg>` calls `wave(t, frame)` for every frame of its scene (t in seconds from the scene start) and draws the svg shapes it returns. `for="3s"` sets another length. It takes `id`, `class`, `style`, `opacity` and `transform`.
+- A drawing of hundreds of shapes: give what rests and what moves a `<draw>` each. Frames with the same answer are kept once, so `check` and `render` start sooner. `templates/recipe-in-four-steps` does this: it draws 3 to 6 ingredients from their names, cooks them in four steps and needs only your words.
 - Built in: `random(i)` (the same number for the same i), `ramp(t, 1, 3)`, `mix(a, b, p)`, `clamp(x, low, high)`. `Math.random` is seeded and `Date` stands still, so a film renders the same every time. No network and no browser, and a script must finish within 10 s.
 - Libraries (GSAP, d3, anime.js, React and more, saved beside the film) and scripts that change elements like in a browser, `document` and `<canvas>`: the next part.
 

@@ -15211,6 +15211,48 @@ fn a_tiny_haze_warns_that_it_hides_the_shot() {
 }
 
 #[test]
+fn the_recipe_template_cooks_other_peoples_recipes() {
+    let d = temp("recipe");
+    for f in std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("templates/recipe-in-four-steps")).unwrap().flatten().filter(|f| f.path().is_file()) {
+        std::fs::copy(f.path(), d.join(f.file_name())).unwrap();
+    }
+    image::RgbImage::from_pixel(900, 600, image::Rgb([200, 20, 220])).save(d.join("dish.png")).unwrap();
+    let film = d.join("film.html");
+    let ask = |what: &[&str], sets: &[&str]| {
+        let mut all = vec![what[0], film.to_str().unwrap()];
+        all.extend(&what[1..]);
+        sets.iter().for_each(|s| all.extend(["--set", s]));
+        run(&all)
+    };
+    let long = [
+        "dish=Kichererbsen-Kokos-Eintopf mit Zitrone", "serves=für 4 Personen", "need=Das brauchst du", "unit=Min.",
+        "ingredients=2 Dosen: Kichererbsen; 400 ml: Kokosmilch; 3: Frühlingszwiebeln; 1 Esslöffel: Kreuzkümmelpulver; 200 g: Babyspinatblätter; 1: Bio-Zitrone",
+        "step1=Frühlingszwiebeln mit Kreuzkümmelpulver anschwitzen.", "step2=Kichererbsen und Kokosmilch dazugeben und aufkochen.", "step3=Babyspinatblätter vorsichtig unterrühren.", "step4=Mit Zitronenscheiben belegen und durchziehen lassen.",
+        "minutes=6, 15, 3, 5", "adds=3 4, 1 2, 5, 6", "how=fry, boil, stir, top", "close=Schmeckt am nächsten Tag noch besser.", "name=Gasthaus Löffelstiel", "cooked_in=pot", "served_in=bowl",
+    ];
+    let short = ["dish=Cacio e Pepe", "ingredients=200 g: Spaghetti; 120 g: Pecorino; 2 tsp: Black pepper", "step1=Boil the pasta.", "step2=Toast the pepper.", "step3=Toss it hard.", "step4=More cheese.", "minutes=9, 1, 2, 0", "adds=1, 3, 2, ", "how=boil, fry, stir, top", "served_in=plate", "photo=dish.png"];
+    for (sets, names) in [(&long[..], &["Kichererbsen", "Kokosmilch", "Frühlingszwiebeln", "Kreuzkümmelpulver", "Babyspinatblätter", "Bio-Zitrone", "400 ml", "1 Esslöffel"][..]), (&short[..], &["Spaghetti", "Pecorino", "Black pepper", "2 tsp"][..])] {
+        let (code, text) = ask(&["check"], sets);
+        assert_eq!(code, 0, "{text}");
+        assert!(text.contains("0 errors, 0 warnings"), "{text}");
+        let seen = ask(&["facts", "--at", if names.len() > 4 { "5.6" } else { "4.7" }], sets).1;
+        names.iter().for_each(|n| assert!(seen.contains(n), "{n} missing in\n{seen}"));
+    }
+    assert!(ask(&["facts", "--at", "1"], &long).1.contains("29 Min., für 4 Personen"));
+    assert!(ask(&["facts", "--at", "1"], &short).1.contains("12 min, for 3"));
+    let png = d.join("a.png");
+    let pink = |sets: &[&str]| {
+        assert_eq!(ask(&["still", "--at", "1.8", "--big", "-o", png.to_str().unwrap()], sets).0, 0);
+        image::open(&png).unwrap().to_rgb8().pixels().filter(|p| p.0[0] > 170 && p.0[1] < 90 && p.0[2] > 180).count()
+    };
+    assert!(pink(&short) > 200_000 && pink(&[&short[..10], &["photo="]].concat()) == 0);
+    for (wrong, said) in [("ingredients=a;b;c;d;e;f;g", "Give 3 to 6"), ("how=fry, grill, stir, top", "how names \"grill\""), ("served_in=box", "\"box\" is not one of pan, pot, bowl, tin, plate"), ("photo=nowhere.png", "\"nowhere.png\" was not found")] {
+        let (code, text) = ask(&["check"], &[wrong]);
+        assert!(code == 1 && text.contains(said), "{said} missing in\n{text}");
+    }
+}
+
+#[test]
 fn haze_is_not_called_too_near_in_any_example_or_template() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut films: Vec<PathBuf> = std::fs::read_dir(root.join("examples")).unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "html")).collect();

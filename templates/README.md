@@ -35,5 +35,6 @@ See them play, with a list of what you can change: https://postyframes.inposty.c
 | [Price of the day](price-of-the-day) | Menu video for a cafe: a cup fills, the price from a small file gets a hand-drawn ring, then the name of the shop. | 1080x1080, 7 s |
 | [Night event](night-event) | Event video: a telescope turns up to a ringed planet while the date and the name of the evening come in. | 1920x1080, 10 s |
 | [Travel product](travel-product) | Product promo for a suitcase or a trip: it rolls in, the handle comes up, it slides into a cabin frame, then your name. | 1080x1920, 10 s |
+| [Recipe in four steps](recipe-in-four-steps) | Recipe video for a restaurant, a cook or a food shop: 3 to 6 ingredients with their amounts, four steps with a clock round the pan, then the dish on the table. Drawn from the names, or with your own photo. | 1080x1920, 19.7 s |
 
 The companies and people in them are invented. Where a film has music, its licence stands next to it in the folder. When you state a fact or a price, check that it is true.
