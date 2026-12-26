@@ -5,3 +5,4 @@
 .idea
 fake*
 !templates/*/screens/*.mp4
+!examples/words-behind/clip.mp4

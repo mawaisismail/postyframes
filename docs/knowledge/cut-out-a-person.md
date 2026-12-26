@@ -142,7 +142,7 @@ BEN2 and BiRefNet were not tried in Rust.
 Weak spots, plainly:
 
 - The "done when" of the issue asks for clean edges on a *moving* person. For somebody who talks to the camera we expect that. For somebody who walks through a busy street it is **not reached** by this model today.
-- Hair is not a hard line, but flying hairs are gone.
+- Hair that lies on the head or shoulders is not a hard line. **Hair that flies or floats is cut off, whole locks of it** (see below).
 - A young project: the repository is from October 2025, and nearly every change is by one author. The files should be pinned to a revision and a checksum (below), so that a change there cannot reach us.
 - The doubts about the training data above.
 
@@ -182,9 +182,40 @@ Apple M1 Max, processor only, 2 threads, low priority, load 3 to 3.5 on 10 cores
 - **Seen on bright yellow**, three moments of each NASA clip: glasses, hands with blurred fingers and long dark hair are clean, without a dark or green line. The outline of the hair is soft, but smoother than the real one. **One mistake:** a red lamp right behind the hair stays as a red spot at the edge, and the numbers do not report it.
 - **A word behind the moving person**, ten pictures across the hands clip in a finished film: clean at the edges in all ten, seen by one agent, not by a person. Long hair that hangs, not hair that flies.
 
+## Flying hair (seen, 26 December 2026)
+
+Two adults with long loose hair on the space station, where it floats: seconds 160 to 164 of [this interview](https://images.nasa.gov/details/iss064m260151634_Expedition_64_CNBC_210115) and 200 to 204 of [that one](https://images.nasa.gov/details/iss065m261521519_Expedition_65_People_Magazine_210601), 1280 x 720, 239 pictures each. NASA, same rules as above. We looked at two pictures of each beside the clip, over bright yellow.
+
+- **Blond hair over a grey wall:** all of the floating hair is gone, on both sides, about a head's width each. What is left looks like short hair with a smooth, invented outline.
+- **Dark hair over a bright, full wall:** the hair on top stays, most of the locks at the sides are gone. How much of the left side stays changes during the clip. Pieces of the wall show between the locks that were kept.
+- **The numbers do not say so.** Both clips got "No jumps", with an edge that changes by 0.5 %. The mistake is steady, and the measure only finds what changes. So the command and the guide say it in words, every time.
+- **What to do:** use another clip, or put the word where no loose hair is. BiRefNet kept more flying hairs in the shots above; it was not tried on these two.
+
+The other interview partner in the first clip was reported as a second shape, as it should be.
+
+## Other shapes of picture (measured, 26 December 2026)
+
+The model takes 1280 x 768 or 768 x 1280, and every picture is squeezed to that. A square one becomes 1.67 times as wide. **Does that harm the edge? No, so nothing was changed.**
+
+People from four of our cut-outs were laid over three other backgrounds, so the true mask is known: 42 pictures for each shape. *Edge error* is the mean difference from the true mask in the 20 pixels to each side of the outline, in percent.
+
+| Shape | Model we use | Squeezed, as we do | Kept in shape, grey borders | Kept in shape, black borders | The other model, squeezed |
+|---|---|---|---|---|---|
+| 21:9 | wide | **2.7** | 3.1 | 3.2 | 31.0 |
+| 16:9 | wide | **2.5** | 2.9 | 3.0 | 5.6 |
+| 4:3 | wide | **2.3** | 2.5 | 2.6 | 3.7 |
+| 1:1 | wide | **2.5** | 2.6 | 2.7 | 2.6 |
+| 4:5 | tall | **2.1** | 2.3 | 2.5 | 3.0 |
+| 9:16 | tall | **2.5** | 2.5 | 2.7 | 7.9 |
+
+- The squeezed picture uses every pixel that the model can take; borders waste some. The rule "taller than wide takes the tall model" is right too.
+- **What this does not show:** the people were cut out by the same model, from pictures that were hardly squeezed. That can favour one way or the other. The differences between squeezing and borders are small; only the last column is clearly worse.
+- A second look with real square cuts from the same clips, against the mask of the uncut picture, said the opposite: borders came closer to it (1.3 to 2.6, squeezed 2.3 to 4.4). So we looked at the place with the largest difference in three clips. In all three the squeezed one was right, and the uncut picture had the mistake: background under a sleeve, a hole in a shoulder.
+- **Through the whole command:** a square clip of 1080 x 1080 (0.22 s a picture, no jumps) and a **tall one of 1080 x 1920**, cut from the 3200 x 1800 original of the long hair reel: 96 pictures, 0.24 s each, 0.67 GB. Clean hair and hands in the four pictures we looked at. One jump was reported, at the second picture, and it is real: the first picture has a hole at the lower right edge.
+
 ## Not tested
 
-- Other computers, a graphics chip, 4K, long hair in the wind, dark skin, hats, phone clips. A tall clip was only tried with the model alone, not through the command.
+- Other computers, a graphics chip, 4K, dark skin, hats, phone clips.
 - A true mask to compare with, and people or blind judges looking at the results.
 - MODNet, PP-MattingV2, MediaPipe, SAM 2.1 and EdgeTAM were read about, not run.
 - **Guess:** cutting the clip down to the person before the model sees it would help the walking shot, because the person would be larger and there would be less street.

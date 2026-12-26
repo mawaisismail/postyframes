@@ -673,6 +673,10 @@ fn main() {
     let kind = std::env::var("STAND_IN").unwrap_or_default();
     let mut out = std::io::stdout();
     if kind == "mute" { println!("hello"); return; }
+    if kind == "tells" {
+        let model = std::path::Path::new(&a[1]);
+        std::fs::write(model.with_file_name("told.txt"), format!("{} {} {}", model.file_name().unwrap().to_string_lossy(), a[2], a[3])).unwrap();
+    }
     println!("postyframes-cutout {}", if kind == "old" { 0 } else { 1 });
     println!("ready");
     let (w, h): (usize, usize) = (a[2].parse().unwrap(), a[3].parse().unwrap());
@@ -744,6 +748,26 @@ fn a_person_cut_out_of_a_clip_lies_exactly_on_it() {
     let (code, text) = cutting(&home, "", &clip, &person);
     let at = text.lines().find(|l| l.starts_with("jumps")).unwrap_or_default().to_string();
     assert!(code == 0 && at.contains("0.9") && at.contains("1.4") && text.contains("2 separate shapes"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn square_and_tall_clips_are_cut_out_in_their_own_shape() {
+    let d = temp("cutout-shapes");
+    let home = stand_in(&d);
+    let (clip, person) = (d.join("clip.mp4"), d.join("person.webm"));
+    for (w, x, model) in [(270, 60, "longpipe-xl-wide.onnx 1280 768"), (152, 90, "longpipe-xl-tall.onnx 768 1280")] {
+        footage(&clip, "0x204080", &format!("[0][1]overlay=x=100:y=70:shortest=1,crop={w}:270:{x}:0[v]"));
+        let (code, text) = cutting(&home, "tells", &clip, &person);
+        assert!(code == 0 && text.contains(&format!("{w} x 270 px")), "{text}");
+        assert_eq!(std::fs::read_to_string(home.join("told.txt")).unwrap(), model);
+        let o = Command::new("ffmpeg").args(["-v", "error", "-c:v", "libvpx-vp9", "-i"]).arg(&person).args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"]).output().unwrap().stdout;
+        assert_eq!(o.len(), w * 270 * 4);
+        let there: Vec<usize> = (0..w).filter(|k| o[(170 * w + k) * 4 + 3] > 127).collect();
+        assert!(there[0].abs_diff(100 - x) < 3 && there.len().abs_diff(120) < 5, "{there:?}");
+        let down = (0..270).filter(|k| o[(k * w + 160 - x) * 4 + 3] > 127).count();
+        assert!(down.abs_diff(200) < 5, "{down}");
+    }
     let _ = std::fs::remove_dir_all(d);
 }
 

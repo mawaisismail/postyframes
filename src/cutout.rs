@@ -13,7 +13,7 @@ const TAG: &str = "cutout-v1";
 const SITE: &str = "https://github.com/xhusnain/postyframes/releases/download";
 const BRING: &str = "`postyframes fetch cutout`";
 const TRAINING: &str = "Some training pictures come from sets whose own terms do not allow commercial use of the pictures. Nobody has settled whether that touches the finished model.";
-const LIMITS: &str = "Works best on one person who talks to the camera. Busy streets, several people and single flying hairs go wrong: look at some pictures before you use it.";
+const LIMITS: &str = "Works best on one person who talks to the camera. Hair that flies or floats is cut off, whole locks of it, and the numbers above do not notice. Busy streets and several people go wrong too: look at some pictures before you use it.";
 
 #[derive(Clone)]
 struct Piece {
