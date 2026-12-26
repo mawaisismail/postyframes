@@ -777,7 +777,8 @@ pub fn apart(text: &str, n: Option<usize>, skip: &[&str]) -> Result<Vec<String>,
                 continue;
             }
             let kept: Vec<&str> = if label(&p, false).is_some() { vec![p.as_str()] } else { p.split_inclusive(". ").map(str::trim).filter(|s| !s.trim_end_matches('.').split(',').all(|x| only_facts(x))).collect() };
-            for k in kept.into_iter().map(str::to_string) {
+            for k in kept {
+                let k = hexes(k).iter().filter(|h| !own.contains(h)).fold(k.to_string(), |k, h| k.replace(&format!(" (#{h})"), ""));
                 if !out.contains(&k) { out.push(k) }
             }
         }

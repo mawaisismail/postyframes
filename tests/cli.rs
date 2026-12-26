@@ -4315,7 +4315,7 @@ fn brief_names_every_movement_it_does_not_understand() {
     assert!(text.contains("not checked  \"a quiet picture of paper") && !text.contains(clear), "{text}");
     for fine in ["the lid falls.", "the lid falls from the top, slowly.", "the lid falls. The receipt stands still on the table.", "the lid falls, large letters, warm colours.", "the lid falls, rounded corners, hand-drawn icons, letters in white.", "the lid falls, soft waves in the back."] {
         let text = told(&format!("Movement: {fine}"));
-        assert!(text.contains(clear) && !text.contains("not checked"), "{fine}: {text}");
+        assert!(!text.contains("not checked") && text.contains(if fine.contains([',', '.']) && fine != "the lid falls." { "every movement this program understood is there" } else { clear }), "{fine}: {text}");
     }
     for (after, said) in [("and crumples.", "crumples"), (", wiggles and crumples.", "crumples"), (", wiggles and crumples.", "wiggles"), ("and crumples slowly.", "crumples slowly"), (", crumples but stays whole.", "crumples"), ("and wiggles down.", "wiggles down"), ("and crumples in 2 seconds.", "crumples in 2 seconds")] {
         let text = told(&format!("Movement: the lid falls {after}").replace(" ,", ","));
@@ -4333,6 +4333,48 @@ fn brief_names_every_movement_it_does_not_understand() {
     told("Movement: the lid falls.");
     let (_, text) = run(&["check", f.to_str().unwrap()]);
     assert!(!text.contains("not checked, because"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn brief_lists_what_it_did_not_compare_and_never_calls_it_missing() {
+    let d = temp("brief-not-compared");
+    let (f, b) = (d.join("f.html"), d.join("brief.md"));
+    let told = |rest: &str, more: &str| {
+        std::fs::write(&b, format!("# Film 1: T\nSquare, 4 seconds.\nWords in order: \"00:13\"\n{rest}\n")).unwrap();
+        std::fs::write(&f, format!(r##"<film width="400" height="400"><style>film {{ background: #fff }} @keyframes r {{ from {{ transform: rotate(0deg) }} to {{ transform: rotate(400deg) }} }}</style><scene duration="4s" style="padding: 0px"><h1 style="position: absolute; left: 40px; top: 10px; font-size: 40px">00:13</h1><div id="ball" motion="fall" style="position: absolute; left: 200px; top: 100px; width: 90px; height: 90px; background: #333"></div>{more}</scene></film>"##)).unwrap();
+        let (code, text) = run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        text
+    };
+    let clear = "The film does what the brief names.";
+    let list = "In the brief, but not compared with the film";
+    let thing = |name: &str| format!(r##"<div {name} style="position: absolute; left: 40px; top: 100px; width: 90px; height: 90px; background: #333"></div>"##);
+    let text = told("Movement: the ball drops.", "");
+    assert!(text.contains(clear) && !text.contains(list), "{text}");
+    for other in [String::new(), thing("id=\"watch\""), thing(""), thing("class=\"uhr\"")] {
+        let text = told("Movement: the clock turns to 00:13; the ball drops.", &other);
+        assert!(text.contains("not checked  \"the clock turns to 00:13\"\n         nothing in the film is called by one of these words. It may be there under another name"), "{text}");
+        assert!(!text.contains(clear) && !text.contains("missing") && !text.contains("warning") && !text.contains("error"), "{text}");
+    }
+    let text = told("Movement: the clock turns to 00:13; the ball drops.", &thing("id=\"clock\""));
+    assert!(text.contains("in the film by name: clock (#clock). No name for: turns") && !text.contains("nothing in the film is called"), "{text}");
+    let text = told("Movement: the ball drops beside the clock.", "");
+    assert!(text.contains("no thing in the film is called: clock. It may be there under another name") && !text.contains(clear), "{text}");
+    let text = told("Movement: the windows light up; the ball drops.", "");
+    assert!(text.contains(list) && text.contains("  \"the windows light up\"") && !text.contains(clear), "{text}");
+    let text = told("Mood: warm and quiet.\nMusic: one soft piano.\nColours: deep red and cream.\nA film for night drivers. No voice.\nMovement: the ball drops.", "");
+    for said in ["Mood: warm and quiet.", "Music: one soft piano.", "Colours: deep red and cream.", "A film for night drivers.", "No voice."] {
+        assert!(text.contains(&format!("  \"{said}\"\n")), "{said}: {text}");
+    }
+    assert!(!text.contains(clear) && !text.contains("Square, 4 seconds"), "{text}");
+    let turning = thing("id=\"rad\"").replace("style=\"", "style=\"animation: r 3s; ");
+    let text = told("Movement: die Uhr dreht sich auf 00:13, das Rad rollt.", &turning);
+    assert!(text.contains("  \"die uhr dreht sich auf 00:13\"") && !text.contains(clear), "{text}");
+    for whole in ["Movimiento: el reloj gira hasta 00:13; la pelota cae.", "動き: 時計が00:13になる。ボールが落ちる。", "حرکت: گھڑی 00:13 پر آتی ہے۔ گیند گرتی ہے۔"] {
+        let text = told(whole, "");
+        assert!(text.contains(&format!("not checked  \"{whole}\"")) && !text.contains(clear) && !text.contains("names none"), "{text}");
+    }
     let _ = std::fs::remove_dir_all(d);
 }
 
