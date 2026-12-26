@@ -16,7 +16,7 @@ cargo build --release
 cargo test --release
 ```
 
-You need a current stable Rust and `ffmpeg`. On Linux also `pkg-config` and `libfontconfig1-dev`. The first build takes a few minutes. Set `PF_CORES=3` when you share the machine with other work.
+You need `ffmpeg` and Rust through [rustup](https://rustup.rs). `rust-toolchain.toml` names the version, and `rustup` fetches it with the first build. A Rust without `rustup` ignores that file and has to be as new. On Linux also `pkg-config` and `libfontconfig1-dev`. The first build takes a few minutes. Set `PF_CORES=3` when you share the machine with other work.
 
 ## Small or busy computer? Let GitHub build
 

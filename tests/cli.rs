@@ -16269,6 +16269,24 @@ fn a_chip_that_did_not_get_ready_is_left_alone_by_the_next_render() {
 }
 
 #[test]
+fn every_build_takes_the_same_rust() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
+    let file = read("rust-toolchain.toml");
+    let version = file.lines().find_map(|l| l.strip_prefix("channel = \"")?.strip_suffix('"')).unwrap();
+    assert!(version.split('.').count() == 3 && version.split('.').all(|n| n.parse::<u32>().is_ok()), "{version} is not one exact version");
+    for p in ["Dockerfile", "tools/linux.sh", ".github/workflows/linux.yml"] {
+        let text = read(p);
+        let named: Vec<&str> = text.split("rust:").skip(1).map(|t| t.split("-bookworm").next().unwrap()).collect();
+        assert_eq!(named, [version], "{p} and rust-toolchain.toml name different versions of Rust");
+    }
+    for p in std::fs::read_dir(root.join(".github/workflows")).unwrap().map(|p| p.unwrap().path()) {
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(!["rustup update", "rustup default", "rustup toolchain", "cargo +"].iter().any(|w| text.contains(w)), "{} chooses a Rust of its own", p.display());
+    }
+}
+
+#[test]
 fn glass_that_moves_or_turns_under_focus_is_drawn_alike_by_the_chip_and_the_processor() {
     let d = temp("glassfocus");
     let f = d.join("film.html");

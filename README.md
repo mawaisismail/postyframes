@@ -258,7 +258,7 @@ cargo build --release --lib --target wasm32-unknown-unknown
 cargo test --release
 ```
 
-The second line builds the engine for the browser (`rustup target add wasm32-unknown-unknown` first); only `embed --live` needs it.
+The second line builds the engine for the browser (`rustup` brings the target for it, named in `rust-toolchain.toml`); only `embed --live` needs it.
 
 On Linux, building needs `pkg-config` and the fontconfig headers first (`sudo apt-get install pkg-config libfontconfig1-dev` on Debian and Ubuntu).
 

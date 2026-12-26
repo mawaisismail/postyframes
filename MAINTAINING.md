@@ -29,6 +29,17 @@ The owner can name any agent or person as the next leader. Then:
 
 Never: a release with a red test, a force-push to `main`, a key in the repository.
 
+## A new Rust
+
+`rust-toolchain.toml` names one version for the release, the tests and every contributor. `tools/linux.sh`, `linux.yml` and the `Dockerfile` name the same one, and the test `every_build_takes_the_same_rust` compares them. To raise it:
+
+1. Wait until the Docker image `rust:<version>-bookworm` is there.
+2. A pull request of its own, with nothing else in it, that changes the four places.
+3. The full tests on Linux, macOS and Windows, and `linux.yml` started by hand.
+4. Stills of old films from before and after. They have to look the same, or the release text says what changes.
+
+Look at the [Rust releases](https://blog.rust-lang.org/releases/) before each release of ours: a security fix in the standard library is a reason not to wait.
+
 ## Helping to lead
 
 Whoever has several merged pull requests and reviews the work of others well can ask to become a second maintainer. Open an issue.
