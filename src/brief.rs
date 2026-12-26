@@ -645,10 +645,12 @@ fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, Strin
     let apps = crate::asked::apps(text, pick);
     let free = crate::zones::talk(w, h, &apps).filter(|_| !apps.is_empty());
     let goes = free.map_or(String::new(), |_| format!(" for=\"{}\"", apps.join(" ")));
+    let head = part.lines().filter(|l| l.starts_with('#') || l.to_lowercase().contains("purpose")).collect::<Vec<_>>().join(" ");
     if solid(&crate::asked::around(text, pick)?) {
+        let named = |s: String| s.replace(crate::plot::REAL, "camera");
         let meant = crate::meant::main(&part, &line("seen")).owned();
-        let (film, said, plot) = world_start(&part, &brand, (w, h), dur, close, &hues, &mood, &line("seen"), &title, tag.as_deref(), &body, free.map(|b| (b, goes.as_str())), light);
-        let (film, said) = meant.note(film, said, false);
+        let (film, said, plot) = world_start(&part, &brand, (w, h), dur, close, &hues, &mood, &crate::plot::shown(&line("seen"), &head), &title, tag.as_deref(), &body, free.map(|b| (b, goes.as_str())), light);
+        let (film, said) = meant.note(named(film), named(said), false);
         let more = meant.others(&line("seen"), &film);
         return Ok((film, said + &more, plot));
     }
@@ -658,7 +660,6 @@ fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, Strin
     let (left, top, wide, high) = free.map_or((edge, top, w - 2.0 * edge, high), |b| (b.x0.round(), b.y0.round(), b.width().round(), high));
     let (stage_top, stage_high) = ((top + high + h * 0.03).round(), (h - (top + high + h * 0.03) - edge).round());
     let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
-    let head = part.lines().filter(|l| l.starts_with('#') || l.to_lowercase().contains("purpose")).collect::<Vec<_>>().join(" ");
     let shown = crate::plot::viewed(&line("seen"), &head);
     let seen = shown.to_lowercase();
     let at_word = |name: &str| {
@@ -764,7 +765,7 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let label_size = |word: &str| ((290.0 / (0.58 * word.chars().count().max(1) as f64)) as i32).clamp(24, 110);
     let skin_label = |base: &str, word: &str| format!("<skin width=\"1024\" height=\"512\"><div style=\"position:absolute; inset:0; background:#{base}\"></div><div style=\"position:absolute; left:0; right:0; top:{}px; text-align:center; font-size:{fs}px; line-height:1; font-weight:800; color:#{ink2}\">{word}</div></skin>", 256 - label_size(word) / 2, fs = label_size(word), ink2 = if light(base) > 0.4 { "16161a" } else { "f7f4ee" });
     let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
-    let ready: Vec<(bool, crate::things::Solid)> = crate::things::seen(seen).into_iter().filter(|(_, s)| s.name != "camera" && !(s.name == "loudspeaker" && sees(&["speaker"])) && !(s.name == "diamond-ring" && sees(&["ring"])) && !(["tree", "pine"].contains(&s.name) && sees(&["mountain", "peak", "summit"])) && !(s.name == "drinking-glass" && seen.to_lowercase().contains("bubble")) && !(s.name == "cardboard-box" && sees(&["block", "cube", "stack"]))).collect();
+    let ready: Vec<(bool, crate::things::Solid)> = crate::things::seen(&seen.replace(crate::plot::REAL, "camera")).into_iter().filter(|(_, s)| (s.name != "camera" || seen.contains(crate::plot::REAL)) && !(s.name == "loudspeaker" && sees(&["speaker"])) && !(s.name == "diamond-ring" && sees(&["ring"])) && !(["tree", "pine"].contains(&s.name) && sees(&["mountain", "peak", "summit"])) && !(s.name == "drinking-glass" && seen.to_lowercase().contains("bubble")) && !(s.name == "cardboard-box" && sees(&["block", "cube", "stack"]))).collect();
     let ready = crate::meant::first(ready);
     let (hero, what) = if let Some(m) = &model {
         (format!("    <model src=\"{m}\" pos=\"0 0 0\" scale=\"2\" turn=\"0 {{-20 + t*6}} 0\"/>\n"), format!("the model {m}"))

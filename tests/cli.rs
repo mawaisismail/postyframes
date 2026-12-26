@@ -16322,3 +16322,33 @@ fn a_draft_draws_a_camera_only_when_the_brief_shows_one() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn a_3d_draft_shows_a_photo_camera_when_the_brief_has_one() {
+    let d = temp("camera-3d");
+    let draft = |name: &str, seen: &str| {
+        let (b, f) = (d.join("b.md"), d.join("f.html"));
+        std::fs::write(&b, format!("# {name}\n\n- **Shape:** Square (1080x1080).\n- **Length:** 9 seconds.\n- **On-screen words, in order:** \"Made for you\" / \"Nook\"\n- **Mood:** calm.\n- **Colours:** #101828, #ff6a3d, #fdf6ec\n- **What is seen and moves:** A real 3D scene. {seen}\n")).unwrap();
+        let _ = std::fs::remove_file(&f);
+        let (code, said) = run(&["start", b.to_str().unwrap(), "-o", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        let film = std::fs::read_to_string(&f).unwrap();
+        assert!(!film.contains("photocam") && !said.contains("photocam"), "{said}\n{film}");
+        film
+    };
+    let stands = "<thing name=\"camera\"";
+    for (name, seen) in [
+        ("Nook", "A vintage photo camera stands on a table. The camera circles it slowly."),
+        ("Nook", "A small silver camera stands beside a cup."),
+        ("Nook (camera shop)", "The camera turns slowly on a table."),
+    ] {
+        let film = draft(name, seen);
+        assert!(film.contains(stands), "{name}: {seen}\n{film}");
+        assert!(film.lines().any(|l| l.contains("<shot") && l.contains("camera")), "{seen}\n{film}");
+    }
+    for seen in ["An apple stands on a table. The camera circles it slowly.", "A 3D camera moves around an apple.", "An apple lies on a table. A camera rises slowly towards it.", "An apple turns towards the camera."] {
+        let film = draft("Nook", seen);
+        assert!(!film.contains(stands) && film.contains("id=\"apple\""), "{seen}\n{film}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

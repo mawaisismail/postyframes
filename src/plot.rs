@@ -87,8 +87,17 @@ fn extent(name: &str) -> (f64, f64, f64, f64) {
 }
 
 pub const VIEW: &str = "viewpoint";
+pub const REAL: &str = "photocam";
 
 pub fn viewed(seen: &str, head: &str) -> String {
+    marked(seen, head, false)
+}
+
+pub fn shown(seen: &str, head: &str) -> String {
+    marked(seen, head, true)
+}
+
+fn marked(seen: &str, head: &str, things: bool) -> String {
     let words = |t: &str| -> Vec<(usize, String)> {
         let mut out: Vec<(usize, String)> = vec![];
         let mut open = false;
@@ -110,26 +119,27 @@ pub fn viewed(seen: &str, head: &str) -> String {
     let all = words(seen);
     let word = |i: usize| all.get(i).map_or("", |w| w.1.as_str());
     let one = |w: &str, list: &[&str]| list.contains(&w);
-    if words(head).iter().any(|w| one(&w.1, &["camera", "cameras"])) || all.iter().any(|w| one(&w.1, &["shutter", "viewfinder", "dslr", "mirrorless", "polaroid"])) {
+    let about = words(head).iter().any(|w| one(&w.1, &["camera", "cameras"])) || all.iter().any(|w| one(&w.1, &["shutter", "viewfinder", "dslr", "mirrorless", "polaroid"]));
+    if about && !things {
         return seen.to_string();
     }
     let films = |i: usize| {
-        let next = (i + 1..all.len()).map(word).find(|w| !w.ends_with("ly")).unwrap_or("");
-        one(next, &["circles", "circling", "orbits", "flies", "flying", "moves", "moving", "move", "movement", "follows", "following", "travels", "pans", "zooms", "tracks", "glides", "dollies", "pushes", "push", "pulls", "pull", "sweeps", "looks", "holds", "stays", "comes", "goes", "angle", "path", "shot", "view"])
+        let next = (i + 1..all.len()).map(word).find(|w| !w.ends_with("ly") && !one(w, &["that", "which", "then"])).unwrap_or("");
+        one(next, &["circles", "circling", "orbits", "flies", "flying", "moves", "moving", "move", "movement", "follows", "following", "travels", "pans", "zooms", "tracks", "glides", "dollies", "pushes", "push", "pulls", "pull", "sweeps", "looks", "holds", "stays", "comes", "goes", "angle", "path", "shot", "view", "rises", "rise", "sinks", "lowers", "tilts", "tilt", "drifts", "hovers", "descends", "climbs", "spirals", "starts", "stops", "flight", "ride", "pan", "zoom", "orbit", "sweep", "feel"])
     };
     let thing = |i: usize| {
         let before: Vec<&str> = (0..i).rev().take(4).map(word).take_while(|w| *w != ".").collect();
         let first = before.iter().position(|w| one(w, &["a", "an", "one", "two", "three", "his", "her", "their", "my", "your", "our"]));
         let apart = before.iter().position(|w| one(w, &["the", "to", "towards", "toward", "at", "of", "past", "with", "and", "as"]));
         let counted = first.is_some_and(|f| apart.is_none_or(|a| f < a));
-        let kind = before.first().is_some_and(|w| one(w, &["photo", "digital", "instant", "vintage", "retro", "old", "antique", "analog", "analogue", "film", "toy", "pocket", "compact"]));
+        let kind = before.first().is_some_and(|w| one(w, &["photo", "digital", "instant", "vintage", "retro", "old", "antique", "analog", "analogue", "toy", "pocket", "compact"]));
         word(i) == "cameras" || kind || one(word(i + 1), &["lens", "strap", "body", "flash", "bag", "shop"]) || counted && !films(i)
     };
     let at: Vec<usize> = (0..all.len()).filter(|i| one(word(*i), &["camera", "cameras"])).collect();
-    let real = at.iter().any(|i| thing(*i));
+    let real = about || at.iter().any(|i| thing(*i));
     let mut out = seen.to_string();
-    for i in at.into_iter().rev().filter(|i| !thing(*i) && (!real || films(*i))) {
-        out.replace_range(all[i].0..all[i].0 + "camera".len(), VIEW);
+    for i in at.into_iter().rev().filter(|i| (thing(*i) || real && !films(*i)) == things) {
+        out.replace_range(all[i].0..all[i].0 + "camera".len(), if things { REAL } else { VIEW });
     }
     out
 }
