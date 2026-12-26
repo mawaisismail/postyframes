@@ -1,6 +1,6 @@
 pub const COMMANDS: [&str; 53] = ["guide", "start", "style", "things", "sets", "set", "parts", "scene", "icons", "schema", "palette", "measure", "where", "brand", "hear", "check", "why", "try", "apply", "state", "brief", "motion", "facts", "read", "glance", "diff", "back", "look", "sheet", "still", "doubts", "retell", "preview", "review", "render", "stale", "refresh", "embed", "captions", "serve", "machines", "pack", "part", "join", "mcp", "codec", "version", "voices", "music", "sounds", "fetch", "chip", "tidy"];
 pub const JSON: [&str; 12] = ["check", "review", "facts", "diff", "why", "try", "stale", "sounds", "where", "pack", "machines", "tidy"];
-const OPTIONS: [&str; 42] = ["--threads", "--no-music", "--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell", "--captions", "--done", "--not-done", "--reason", "--state"];
+const OPTIONS: [&str; 43] = ["--threads", "--no-music", "--on", "--small", "--pieces", "--fill", "--token-file", "--around", "--over", "--marks", "--json", "--big", "--live", "--film", "--draft", "--light", "--no-blur", "--at", "--size", "--format", "--part", "--set", "--data", "--row", "--languages", "--language", "--all", "--out", "--help", "--font", "--font-size", "--weight", "--width", "--answers", "--keep", "--back", "--cell", "--captions", "--done", "--not-done", "--reason", "--state", "--picture"];
 const MEANT: [(&str, &str); 27] = [
     ("outdated", "stale"),
     ("update", "refresh"),
@@ -84,7 +84,7 @@ impl Call {
     }
 }
 
-pub const SWITCHES: [&str; 13] = ["--no-music", "--draft", "--small", "--light", "--big", "--live", "--json", "--no-blur", "--marks", "--all", "--back", "--fill", "--state"];
+pub const SWITCHES: [&str; 14] = ["--no-music", "--draft", "--small", "--light", "--big", "--live", "--json", "--no-blur", "--marks", "--all", "--back", "--fill", "--state", "--picture"];
 
 fn tokens(text: &str, all: bool) -> (Vec<String>, usize) {
     let mut out = vec![];
@@ -133,7 +133,7 @@ fn flags(args: &[String]) -> (Vec<String>, Vec<(String, String)>) {
             "--film" => "number".into(),
             x => x.trim_start_matches('-').replace('-', "_"),
         };
-        let v = it.next_if(|v| !v.starts_with('-') && !["big", "draft", "small", "light", "live", "marks", "all", "back", "fill", "state"].contains(&name.as_str())).cloned().unwrap_or("true".into());
+        let v = it.next_if(|v| !v.starts_with('-') && !["big", "draft", "small", "light", "live", "marks", "all", "back", "fill", "state", "picture"].contains(&name.as_str())).cloned().unwrap_or("true".into());
         let v = if name == "set" { format!("{{{}}}", v.replacen('=', ": ", 1)) } else if v.contains(',') && name == "at" { format!("[{v}]") } else { v };
         out.push((name, v));
     }

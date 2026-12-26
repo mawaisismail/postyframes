@@ -30,6 +30,7 @@ mod brief;
 mod carry;
 mod cause;
 mod check;
+mod idle;
 mod clear;
 mod clip;
 mod css;
@@ -344,10 +345,11 @@ struct Args {
     keep: Option<String>,
     back: bool,
     state: bool,
+    picture: bool,
 }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, captions: None, close: None, reason: None, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false, state: false };
+    let mut a = Args { files: vec![], json: false, big: false, draft: false, small: false, captions: None, close: None, reason: None, light: false, blur: true, tune: true, at: vec![], out: None, size: None, format: "mp4".into(), part: None, set: vec![], data: None, row: None, live: false, answers: None, film: None, on: None, token_file: None, pieces: None, fill: false, around: None, over: 1.0, marks: false, languages: None, language: None, all: false, keep: None, back: false, state: false, picture: false };
     let mut it: std::collections::VecDeque<String> = std::env::args().skip(2).collect();
     while let Some(raw) = it.pop_front() {
         let x = if raw.starts_with("--") {
@@ -382,6 +384,7 @@ fn args() -> Result<Args, String> {
             "--keep" => a.keep = Some(it.pop_front().ok_or("--keep needs what must stay as it is, like --keep '#jar, scene proof'")?),
             "--back" => a.back = true,
             "--state" => a.state = true,
+            "--picture" => a.picture = true,
             "--draft" => a.draft = true,
             "--small" => a.small = true,
             "--captions" => a.captions = Some(it.pop_front().filter(|v| v == "srt" || v == "vtt").ok_or("--captions needs the kind of subtitle file: render film.html -o film.mp4 --captions srt, or vtt")?),
@@ -553,7 +556,7 @@ fn chapter_3d(path: &str, size: Option<(u32, u32)>) {
     }
 }
 
-fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
+fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2], Vec<idle::Line>) {
     let frame = vello_cpu::kurbo::Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let short = film.w.min(film.h) as f64;
     let mut lines: Vec<((usize, usize, usize), String, f64, f64, f64, f64)> = vec![];
@@ -674,7 +677,7 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
             None => format!("{what} \"{short}\" {} never on screen as words{heard}\n", if what == "the name" { "is" } else { "are" }),
         };
     }
-    (out, fine, [last, open])
+    (out, fine, [last, open], lines.into_iter().map(|l| idle::Line { said: l.1, from: l.2, held: l.3 }).collect())
 }
 
 fn squeeze(l: Option<&(f64, f64)>) -> String {
@@ -2056,7 +2059,11 @@ fn run() -> Result<bool, String> {
             Ok(true)
         }
         "read" => {
-            let (text, fine, _) = read(&film);
+            let (text, fine, _, lines) = read(&film);
+            if a.picture {
+                print!("{}", idle::tell(&film, &lines));
+                return Ok(true);
+            }
             print!("{text}");
             if fine && !text.starts_with("This film has no words") {
                 println!("Every line can be read in the time it is on screen.");
