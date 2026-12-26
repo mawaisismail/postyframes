@@ -106,7 +106,14 @@ fn find(film: &Path) -> Option<Found> {
     let (tell, hear) = mpsc::channel();
     for port in PORTS {
         let (tell, film) = (tell.clone(), film.clone());
-        std::thread::spawn(move || ask(port, &film).map(|v| tell.send((port, v))));
+        std::thread::spawn(move || {
+            let begun = Instant::now();
+            let v = ask(port, &film);
+            if std::env::var_os("PF_TRACE").is_some() {
+                eprintln!("TRACE port {port} {} after {} ms", v.is_some(), begun.elapsed().as_millis());
+            }
+            v.map(|v| tell.send((port, v)))
+        });
     }
     drop(tell);
     let end = Instant::now() + Duration::from_secs(1);

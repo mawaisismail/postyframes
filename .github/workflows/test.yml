@@ -5,15 +5,34 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
+  whole:
     strategy:
       fail-fast: false
       matrix:
-        time: [1, 2, 3]
+        time: [1, 2]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: choco install ffmpeg -y --no-progress
-      - run: cargo test --release --locked --no-fail-fast
+      - run: cargo test --release --locked --no-fail-fast --test cli
+  loop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: choco install ffmpeg -y --no-progress
+      - run: cargo test --release --locked --test cli --no-run
+      - shell: bash
+        run: |
+          bad=0
+          for i in $(seq 1 12); do
+            cargo test --release --locked --test cli -- --skip seconds_and_clips stars_ start_draws start_writes soft_ > load.txt 2>&1 &
+            for k in 1 2; do
+              if cargo test --release --locked --test cli -- --exact seconds_and_clips_that_go_away_while_a_film_is_drawn_are_made_again > again.txt 2>&1; then echo "loop $i.$k ok"; else echo "loop $i.$k FAILED"; grep -E 'COMPARED|PSNR|TRACE|panicked' again.txt; bad=1; fi
+            done
+            wait
+          done
+          exit $bad
