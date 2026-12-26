@@ -560,15 +560,22 @@ fn picture(dir: &Path, i: usize) -> Option<image::DynamicImage> {
         c.push(own);
     }
     let want = to.join(format!("{n:06}.{}", if r.clear { "png" } else { "jpg" }));
-    for turn in 0..3 {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let mut turn = 0;
+    while turn < 3 {
         if let Ok(p) = image::open(&want) {
             return Some(p);
         }
-        match turn {
-            0 => _ = cut(dir, &r, k).ok()?,
-            1 => _ = mend(dir, &r, k, &want).ok()?,
-            _ => {}
+        let made = match turn {
+            0 => cut(dir, &r, k),
+            1 => mend(dir, &r, k, &want),
+            _ => Ok(0),
+        };
+        if made.is_err() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            continue;
         }
+        turn += 1;
     }
     told("a video of this film changed or went away while the film was drawn. Render again");
     None
@@ -658,4 +665,31 @@ pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
         }
     }
     made
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_that_can_not_be_made_again_at_once_is_tried_again() {
+        let d = std::env::temp_dir().join(format!("pf-clip-again-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let file = d.join("v.mp4");
+        assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=10:d=1", "-pix_fmt", "yuv420p"]).arg(&file).status().unwrap().success());
+        let c = open(&d, &file, &Wish { skip: 0.0, start: 0.0, length: 1.0, speed: Ramp::plain(1.0), repeat: false, most: (64, 64), fps: 10 }).unwrap();
+        let before = picture(&c.dir, 4).unwrap().to_rgba8();
+        fs::remove_dir_all(c.dir.join("0")).unwrap();
+        let block = c.dir.join(format!("0.{}", std::process::id()));
+        fs::write(&block, "in the way").unwrap();
+        let away = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            fs::remove_file(block).unwrap();
+        });
+        let after = picture(&c.dir, 4);
+        away.join().unwrap();
+        assert!(after.is_some_and(|p| p.to_rgba8() == before));
+        let _ = fs::remove_dir_all(d);
+    }
 }
