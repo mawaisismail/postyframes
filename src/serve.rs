@@ -460,8 +460,7 @@ fn folder(given: Option<PathBuf>, port: u16) -> Result<PathBuf, String> {
     let root = match given {
         Some(p) => p,
         None => {
-            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).ok_or("no home folder found: give a folder for the films with --folder")?;
-            PathBuf::from(home).join(".postyframes").join("serve").join(port.to_string())
+            key::folder().map_err(|e| format!("{e}. Or give a folder for the films with --folder"))?.join(port.to_string())
         }
     };
     let say = |e: std::io::Error| format!("can't use {}: {e}", root.display());
@@ -598,6 +597,10 @@ pub fn command(raw: &[String]) -> Result<bool, String> {
     if pack::ffmpeg() == "none" {
         let then = if cfg!(windows) { "Install it, then start this server again in a new window" } else { "Install it; this server finds it without a new start" };
         lines.push(format!("ffmpeg was not found here. Without it this machine can't help a computer that renders with ffmpeg. {then}."));
+    }
+    if to.ip().is_unspecified() {
+        let one = if host.starts_with('<') { "192.168.1.20".to_string() } else { host.clone() };
+        lines.push(format!("It listens on every network of this computer, a public Wi-Fi too. For one network only, name its address: --listen {one}:{}", real.port()));
     }
     if !real.ip().is_loopback() {
         lines.push("The connection is not encrypted. Keep it on a private network (WireGuard, Tailscale) or behind a proxy with TLS, never open on the internet.".into());

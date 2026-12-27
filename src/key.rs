@@ -79,7 +79,45 @@ fn write(at: &Path, token: &str) -> std::io::Result<()> {
     f.sync_all()
 }
 
+fn sound(folder: &Path) -> Result<(), String> {
+    let no = |why: &str| Err(format!("the folder {} is not used for a token: {why}", folder.display()));
+    let about = fs::symlink_metadata(folder).map_err(|e| format!("can't use the folder {}: {e}", folder.display()))?;
+    if about.file_type().is_symlink() {
+        return no("it is a link to another place. Put a real folder there");
+    }
+    if !about.is_dir() {
+        return no("it is not a folder");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if about.uid() != unsafe { libc::geteuid() } {
+            return no("it belongs to another user of this computer");
+        }
+        if about.mode() & 0o022 != 0 {
+            return no(&format!("others on this computer can write in it (its rights are {:o}). To close it: chmod 700", about.mode() & 0o777));
+        }
+    }
+    Ok(())
+}
+
+pub fn folder() -> Result<PathBuf, String> {
+    let at = place()?;
+    let folder = at.parent().unwrap_or(&at).to_path_buf();
+    let say = |e: std::io::Error| format!("can't make the folder {}: {e}", folder.display());
+    fs::create_dir_all(folder.parent().unwrap_or(&folder)).map_err(say)?;
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut make = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    match make.create(&folder) {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => Err(say(e)),
+        _ => Ok(folder),
+    }
+}
+
 pub fn read(at: &Path) -> Result<String, String> {
+    sound(at.parent().unwrap_or(at))?;
     let mut f = options().read(true).open(at).map_err(|e| {
         let link = fs::symlink_metadata(at).is_ok_and(|m| m.file_type().is_symlink());
         again(at, &if link { "it is a link to another place".into() } else { e.to_string() })
@@ -110,7 +148,7 @@ pub fn read(at: &Path) -> Result<String, String> {
 pub fn made() -> Result<PathBuf, String> {
     let at = place()?;
     let say = |e: std::io::Error| format!("can't write a token to {}: {e}", at.display());
-    fs::create_dir_all(at.parent().unwrap_or(&at)).map_err(say)?;
+    sound(&folder()?)?;
     match write(&at, &fresh()?) {
         Ok(()) => {}
         Err(e) if e.kind() == ErrorKind::AlreadyExists => {
@@ -126,7 +164,7 @@ pub fn made() -> Result<PathBuf, String> {
 pub fn renew() -> Result<PathBuf, String> {
     let at = place()?;
     let say = |e: std::io::Error| format!("can't write a token to {}: {e}", at.display());
-    fs::create_dir_all(at.parent().unwrap_or(&at)).map_err(say)?;
+    sound(&folder()?)?;
     let new = at.with_file_name(format!("token-{}", crate::net::secret()));
     let done = write(&new, &fresh()?).and_then(|_| fs::rename(&new, &at));
     if let Err(e) = done {

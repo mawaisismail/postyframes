@@ -258,6 +258,7 @@ Several machines
   serve                             make this machine draw films for others: for this computer only
                                     --share: for your private network. It makes a token in a file that only you can read
                                     and says how to copy it. --new-token makes another; the old one stops working at once
+                                    It listens on every network, a public Wi-Fi too. For one only: --listen 192.168.1.20:7500
                                     The traffic is not encrypted: never open it to the internet
   machines render1,render2          are they ready: version, cores, what they are doing
   pack    film.html -o film.pack    one file with the film and all it uses, to draw parts of it anywhere

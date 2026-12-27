@@ -823,11 +823,12 @@ fn a_server_opens_to_others_only_when_asked_and_then_with_a_token() {
     assert!(m.file().exists() && m.said.contains("with the token"), "{}", m.said);
     assert!(knock(&format!("127.0.0.1:{port}"), "").starts_with("HTTP/1.1 401") && knock(&format!("127.0.0.1:{port}"), &m.token()).starts_with("HTTP/1.1 200"));
     std::thread::sleep(std::time::Duration::from_millis(200));
-    assert!(m.heard.lock().unwrap().contains("not encrypted"));
+    let heard = m.heard.lock().unwrap().clone();
+    assert!(heard.contains("not encrypted") && heard.contains("every network of this computer") && heard.contains("--listen "), "{heard}");
     drop(m);
     let (_, help) = output(pf().args(["serve", "--help"]));
     let (_, guide) = output(pf().args(["guide", "machines"]));
-    assert!(help.contains("--share") && help.contains("not encrypted"), "{help}");
+    assert!(help.contains("--share") && help.contains("not encrypted") && help.contains("public Wi-Fi"), "{help}");
     assert!(guide.contains("not encrypted") && guide.contains("private network"));
     let _ = std::fs::remove_dir_all(d);
 }
@@ -949,6 +950,31 @@ fn only_its_owner_can_read_the_token_and_a_link_is_never_followed() {
     let start = || output(at_home(&home).args(["serve", "--share", "--listen", "127.0.0.1:0", "--folder", s(&d.join("z"))]));
     let (code, text) = start();
     assert!(code != 0 && text.contains("rights are 640") && text.contains("chmod 600"), "{text}");
+    let folder = home.join(".postyframes/serve");
+    let open = |mode: u32| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    for mode in [0o770, 0o702, 0o777] {
+        open(mode);
+        let (code, text) = start();
+        assert!(code != 0 && text.contains("others on this computer can write in it") && text.contains("chmod 700"), "{mode:o}: {text}");
+        assert!(wide().0 != 0, "{mode:o}");
+    }
+    open(0o755);
+    let m = share(&home, &d, &["--share", "--listen", "127.0.0.1:0"], None);
+    let token = m.token();
+    assert!(knock(&m.at, &token).starts_with("HTTP/1.1 200"));
+    open(0o777);
+    assert!(knock(&m.at, &token).starts_with("HTTP/1.1 401"), "a folder that others can write in lets nobody in");
+    drop(m);
+    open(0o700);
+    std::fs::rename(&folder, d.join("moved")).unwrap();
+    symlink(d.join("moved"), &folder).unwrap();
+    let (code, text) = start();
+    assert!(code != 0 && text.contains("it is a link to another place"), "{text}");
+    assert!(wide().0 != 0 && std::fs::read_to_string(d.join("moved/token")).unwrap() == token, "nothing is written through the link");
+    std::fs::remove_file(&folder).unwrap();
+    assert_eq!(wide().0, 0);
+    assert_eq!(std::fs::metadata(&folder).unwrap().permissions().mode() & 0o777, 0o700, "a new folder is closed from the start");
     let aim = d.join("aim");
     std::fs::write(&aim, "a".repeat(64)).unwrap();
     std::fs::set_permissions(&aim, std::fs::Permissions::from_mode(0o600)).unwrap();
