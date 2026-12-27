@@ -17305,3 +17305,10 @@ fn a_3d_draft_shows_a_photo_camera_when_the_brief_has_one() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn the_tool_that_measures_the_first_film_walks_every_step() {
+    let o = Command::new("python3").args(["-B", "tools/first_test.py"]).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
+    assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+}
