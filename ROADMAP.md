@@ -31,9 +31,11 @@ This is a plan, not a promise. The order can change when films show us something
 | 🔨 | Answers that misled or raised false alarms | [mawaisismail](https://github.com/mawaisismail) | [#169](https://github.com/xhusnain/postyframes/pull/169) to [#176](https://github.com/xhusnain/postyframes/pull/176) |
 | 🔨 | A smaller program, and one fixed Rust for the release and the tests | [mawaisismail](https://github.com/mawaisismail) | [#188](https://github.com/xhusnain/postyframes/pull/188), [#192](https://github.com/xhusnain/postyframes/pull/192) |
 
+Also written, on branches of this repository that are not joined yet: one limit for small words in `check`, `look`, `read` and the guide ([#163](https://github.com/xhusnain/postyframes/issues/163)), and two of the answers that misled, two numbers for one name in a chart and `{{name}}` in `<source from>` ([#167](https://github.com/xhusnain/postyframes/issues/167)).
+
 ## January to March: the first draft is already good
 
-- 🔨 A draft from a web page or a short brief in which something happens in every scene. A drawing picked by a word that only describes is still open ([#200](https://github.com/xhusnain/postyframes/issues/200))
+- 🔨 A draft from a web page or a short brief in which something happens in every scene. A drawing picked by a word that only describes is being repaired ([#200](https://github.com/xhusnain/postyframes/issues/200))
 - ⏳ `render` ends by testing the finished video and says in one line whether something is wrong
 - 🔨 Chinese, Japanese, Korean, Arabic, Urdu and Hindi: text and captions that look right ([#110](https://github.com/xhusnain/postyframes/issues/110)). [mawaisismail](https://github.com/mawaisismail) did the line rules ([#123](https://github.com/xhusnain/postyframes/pull/123), [#126](https://github.com/xhusnain/postyframes/pull/126)) and the letters to fetch ([#159](https://github.com/xhusnain/postyframes/pull/159)). Native readers are wanted
 - ✅ The agent sees where the person is in the preview ([#112](https://github.com/xhusnain/postyframes/issues/112))
