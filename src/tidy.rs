@@ -123,6 +123,9 @@ pub fn overview(picture: image::RgbImage, to: &Path) -> Result<(), String> {
 
 fn ours(p: &Path) -> bool {
     let read = || -> std::io::Result<bool> {
+        if !fs::metadata(p)?.is_file() {
+            return Ok(false);
+        }
         let mut f = fs::File::open(p)?;
         let mut tail = [0; 4 + MARK + END.len()];
         let Some(size) = f.metadata()?.len().checked_sub((MARK + END.len()) as u64).filter(|s| *s >= 4) else { return Ok(false) };
@@ -592,6 +595,17 @@ mod tests {
         for n in ["logo", "copy", "painted", "longer", "cut", "empty", "folder"] {
             assert!(s.has(&format!("{n}-sheet.png")), "{n}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_with_the_name_of_an_overview_is_not_opened() {
+        let s = Shelf::new("pipe");
+        let at = s.0.join("x-sheet.png");
+        assert!(std::process::Command::new("mkfifo").arg(&at).status().unwrap().success());
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tell.send(ours(&at)));
+        assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(false));
     }
 
     #[test]

@@ -52,6 +52,20 @@ fn deed(part: &str) -> bool {
     })
 }
 
+fn commission(s: &str) -> bool {
+    let mut parts = s.split(',');
+    let order: Vec<&str> = parts.next().unwrap_or("").split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).collect();
+    let said = order.join(" ");
+    let Some(rest) = ["make", "create", "please make", "please create", "i need", "we need", "i want", "we want"].iter().find_map(|h| said.strip_prefix(h)?.strip_prefix(' ')) else { return false };
+    let rest: Vec<&str> = rest.split(' ').collect();
+    let Some(at) = rest.iter().position(|w| ["video", "film", "advert", "ad", "animation", "clip", "reel"].contains(w)) else { return false };
+    ["a", "an", "one"].contains(&rest[0])
+        && !rest[..at].iter().any(|w| ["in", "on", "for", "the"].contains(w))
+        && rest.get(at + 1).is_none_or(|w| ["for", "about"].contains(w))
+        && !rest[at + 1..].iter().any(|w| ["where", "which", "that", "showing", "shows", "of", "with", "as", "and", "when"].contains(w))
+        && parts.all(|p| p.split_whitespace().count() <= 2)
+}
+
 fn moving(part: &str) -> Vec<&str> {
     let keys = ["move", "seen", "motion", "action"];
     let has = |l: &str| { let l = l.to_lowercase(); keys.iter().any(|k| l.contains(k)) };
@@ -308,6 +322,9 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         let mut read = vec![];
         let mut order: Vec<_> = MOVES.iter().filter_map(|m| m.1.iter().filter_map(|v| starts(v)).min().map(|at| (at, m))).collect();
         order.sort_by_key(|o| o.0);
+        if order.is_empty() && commission(&s) {
+            continue;
+        }
         for (at, (name, _, marks)) in order {
             if at == 0 && s.starts_with("drops ") && MOVES.iter().flat_map(|m| m.1.iter()).filter_map(|v| starts(v)).any(|i| i > 0) {
                 continue;

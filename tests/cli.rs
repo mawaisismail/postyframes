@@ -17617,3 +17617,21 @@ fn a_language_version_that_reads_a_kept_number_differently_says_so() {
     assert_eq!(see(en, "<source name=\"p\" from=\"whole.csv\" at=\"Aug.orders\" as=\"0.000\"/><bars data=\"Aug: {{p}} | Okt: 98\"/>", "", "de"), "");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn brief_reads_a_drop_of_water_as_the_drop_and_leaves_the_order_for_the_video_alone() {
+    let d = temp("drop-of-water");
+    let (b, f) = (d.join("brief.md"), d.join("f.html"));
+    std::fs::write(&b, "Make a 10 second vertical video for Instagram for our plant watering app, Dewly.\nColours: dark green #12372a, cream #fbf6e9, and a fresh green #5fb878.\nIt should say: \"Dewly can.\" and end with \"Dewly\".\nA droopy plant stands up again when a drop of water falls on it.\n").unwrap();
+    std::fs::write(&f, "<film width=\"1080\" height=\"1920\" fps=\"30\"><scene duration=\"10s\"><h1>Dewly can.</h1><h2>Dewly</h2><div id=\"plant\" style=\"width: 200px; height: 200px; background: #5fb878\"></div><div id=\"drop\" motion=\"fall\" style=\"width: 40px; height: 40px; background: #fbf6e9\"></div></scene></film>").unwrap();
+    let (_, said) = run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]);
+    assert!(said.contains("ok     falls or drops") && !said.contains("#plant does not do this"), "{said}");
+    assert!(!said.to_lowercase().contains("not checked  \"make a 10 second"), "{said}");
+    std::fs::write(&b, "# Film 1: T\nVertical, 4 seconds.\nWords in order: \"Dewly can.\" \"Dewly\"\nMovement: Make the title glow in the video. Create a glowing title for the film's opening. Make a film strip glow. Make a video for our shop, the sign lights up. Make a video where the door creaks open. The coin makes a spin of 360 degrees. A slow push of the camera. It ends with a turn of the page. We watch the fall of the leaves. Then a drop of 30% in the price.\n").unwrap();
+    let (_, said) = run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]);
+    let low = said.to_lowercase();
+    let gone: Vec<&str> = ["glow in the video", "glowing title", "strip glow", "sign lights up", "door creaks", "spin of 360", "push of the camera", "turn of the page", "fall of the leaves", "drop of 30"].into_iter().filter(|w| !low.contains(w)).collect();
+    assert!(gone.is_empty(), "gone without a word: {gone:?}\n{said}");
+    assert!(low.contains("falls or drops: \"then a drop of 30%") && low.contains("falls or drops: \"we watch the fall of the leaves") && low.contains("spins: \"the coin makes a spin"), "{said}");
+    let _ = std::fs::remove_dir_all(d);
+}
