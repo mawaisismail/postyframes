@@ -55,14 +55,14 @@ const DRIVES: [(&str, &str, &str, &str); 41] = [
 
 const UNDER: [&str; 8] = ["table", "desk", "shelf", "shelve", "sideboard", "floor", "counter", "wall"];
 
-fn stands(all: &[String]) -> bool {
+fn loud(all: &[String]) -> bool {
     let at = all.iter().position(|w| crate::stage::one(w) == "speaker");
     at.is_some_and(|i| crate::stage::known("speaker", all, i, false) == Some("loudspeaker"))
 }
 
 pub fn naming(text: &str) -> HashSet<String> {
     let low = text.to_lowercase();
-    let boxed = stands(&split(&low));
+    let boxed = loud(&split(&low));
     let mut out = HashSet::new();
     for clause in low.split(['.', ',', ';', ':', '!', '?', '(', ')', '"']) {
         let all = split(clause);
@@ -414,7 +414,7 @@ impl Main {
     }
 
     pub fn speaker(self, seen: &str) -> (Main, String) {
-        if !stands(&split(seen)) || self.word == "speaker" {
+        if !loud(&split(seen)) || self.word == "speaker" {
             return (self, String::new());
         }
         if !self.word.is_empty() {
