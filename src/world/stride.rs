@@ -607,7 +607,7 @@ mod tests {
         };
         let glb = made::glb(&made::person(false), false);
         let doing = "path=\"-2 0 0, 0 0 0 3s, 0 0 0 3.9s, 0 0 1\" does=\"walk, hold #cup 3.4s\"";
-        let w = world("hold", &glb, &format!("{}{}", cup(0.42, ""), walker(doing).replace("4s", "5s"))).unwrap();
+        let w = world("hold", &glb, &format!("{}{}", cup(0.42, ""), walker(doing).replace("\"4s\"", "\"5s\""))).unwrap();
         let told: String = w.figures().map(|f| f.told().to_string()).collect();
         assert!(told.contains("holds #cup from 3.4 s") && w.figures().all(|f| f.wrong().is_empty()), "{told} {:?}", w.figures().flat_map(|f| f.wrong().to_vec()).collect::<Vec<_>>());
         let hand = if told.contains("left hand") { 5 } else { 8 };
@@ -626,7 +626,7 @@ mod tests {
         let steps: Vec<f64> = (0..280).map(|k| apart(mean(corners(&w, hand, k as f64 / 60.0)), mean(corners(&w, hand, (k + 1) as f64 / 60.0)))).collect();
         assert!(steps.iter().all(|s| *s < 0.08), "the hand jumps: {:?}", steps.iter().copied().fold(0.0, f64::max));
         assert!(apart(thing(&w, 3.4), thing(&w, 4.5)) > 0.1);
-        let w = world("short", &glb, &format!("{}{}", cup(1.4, ""), walker(doing).replace("4s", "5s"))).unwrap();
+        let w = world("short", &glb, &format!("{}{}", cup(1.4, ""), walker(doing).replace("\"4s\"", "\"5s\""))).unwrap();
         assert!(w.figures().any(|f| f.wrong().iter().any(|x| x.0.contains("can't reach #cup") && x.0.contains("short of it"))));
         assert!(apart(thing(&w, 0.0), thing(&w, 4.8)) < 1e-3, "the cup floats");
         let w = world("toy-hold", &made::glb(&made::person(true), false), &format!("{}{}", cup(0.42, ""), walker("pos=\"0 0 0\" does=\"hold #cup\"").replace(" time=\"4s\" turn", ""))).unwrap();

@@ -600,6 +600,11 @@ impl Build {
             let most = if want > leg.long { 0.12 * leg.long } else { 0.6 * leg.long };
             let slide = if len(off) > most { mul(unit(off), most) } else { off };
             swung(now, &limb, &shift(slide));
+            let by = joined(&now[leg.joints[0]], &back(&self.bones[leg.joints[0]].at));
+            let ground = put(foot, leg.sole);
+            let up = unit(sub(put(foot, add(leg.sole, UP)), ground));
+            let deep = [leg.heel, leg.ball].map(|p| -dot(sub(put(&by, p), ground), up)).into_iter().fold(0.0, f64::max);
+            swung(now, &limb, &shift(mul(up, deep)));
             return len(sub(off, slide));
         }
         let line: Vec<V> = leg.joints.iter().map(|k| origin(&now[*k])).chain([end]).collect();
