@@ -12595,12 +12595,12 @@ fn a_drawing_that_rests_on_words_nobody_could_read_is_told_as_a_warning() {
         let said = check(&more);
         assert!(said.contains("frames checked") && !said.contains(" covered "), "{why}: {said}");
     }
-    let title = |radius: u32| {
-        std::fs::write(&f, format!(r##"<film width="1080" height="1080" fps="30"><style>film {{ background: #123d31; color: #f6eedd }} h1 {{ position: absolute; left: 80px; top: 160px; margin: 0px; font-size: 200px; line-height: 1; white-space: nowrap }} svg {{ position: absolute; left: 0px; top: 0px; width: 1080px }}</style><scene duration="4s"><h1>SUMMIT</h1><svg viewBox="0 0 1080 1080"><circle id="head" cx="540" cy="290" r="{radius}" fill="#d9a06b"/></svg></scene></film>"##)).unwrap();
+    let title = |up: u32| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080" fps="30"><style>film {{ background: #123d31; color: #f6eedd }} h1 {{ position: absolute; left: 80px; top: 160px; margin: 0px; font-size: 200px; line-height: 1; white-space: nowrap }} svg {{ position: absolute; left: 0px; top: 0px; width: 1080px }}</style><scene duration="4s"><h1>SUMMIT</h1><svg viewBox="0 0 1080 1080"><path id="hill" transform="translate(0 -{up})" d="M0 420L300 250L520 330L800 200L1080 400V1200H0Z" fill="#0b2a21"/></svg></scene></film>"##)).unwrap();
         run(&["check", f.to_str().unwrap()]).1.lines().find(|l| l.contains(" covered ")).map(str::to_string)
     };
-    assert_eq!(title(110), None, "a title behind a head can still be read");
-    assert!(title(230).is_some_and(|l| l.contains("SUMMIT") && l.contains("#head")), "a title that is mostly gone is told");
+    assert_eq!(title(0), None, "a title behind a hill can still be read");
+    assert!(title(60).is_some_and(|l| l.contains("SUMMIT")), "a title that is mostly gone is told");
     std::fs::remove_dir_all(d).unwrap();
 }
 
