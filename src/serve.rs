@@ -77,7 +77,6 @@ struct Server {
     limits: Limits,
     room: Mutex<Room>,
     open: AtomicUsize,
-    ffmpeg: String,
 }
 
 type Say = (u16, Value);
@@ -105,10 +104,11 @@ impl Server {
     }
 
     fn about(&self) -> Value {
+        let ffmpeg = pack::ffmpeg();
         let r = self.room();
         let n = |s: Step| r.jobs.values().filter(|j| j.step == s).count();
         let cores = std::env::var("PF_CORES").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
-        json!({"postyframes": pack::VERSION, "build": pack::BUILD, "on": pack::machine(), "cores": cores, "ffmpeg": self.ffmpeg, "running": n(Step::Running), "waiting": n(Step::Waiting), "limits": {"mb_for_one_film": self.limits.mb, "minutes_for_one_job": self.limits.minutes, "seconds_of_film": self.limits.length, "jobs_at_once": self.limits.jobs, "jobs_waiting": self.limits.waiting}})
+        json!({"postyframes": pack::VERSION, "build": pack::BUILD, "on": pack::machine(), "cores": cores, "ffmpeg": ffmpeg, "running": n(Step::Running), "waiting": n(Step::Waiting), "limits": {"mb_for_one_film": self.limits.mb, "minutes_for_one_job": self.limits.minutes, "seconds_of_film": self.limits.length, "jobs_at_once": self.limits.jobs, "jobs_waiting": self.limits.waiting}})
     }
 
     fn put_film(&self, sum: &str, list: &[u8]) -> Say {
@@ -478,7 +478,7 @@ pub fn start(listen: SocketAddr, token: Option<String>, limits: Limits, at: Opti
     let real = door.local_addr().map_err(|e| e.to_string())?;
     let root = folder(at, real.port())?;
     let jobs = limits.jobs;
-    let s = Arc::new(Server { root: root.clone(), token, limits, room: Mutex::default(), open: AtomicUsize::new(0), ffmpeg: pack::ffmpeg() });
+    let s = Arc::new(Server { root: root.clone(), token, limits, room: Mutex::default(), open: AtomicUsize::new(0) });
     for _ in 0..jobs {
         let s = s.clone();
         std::thread::spawn(move || loop {
@@ -538,6 +538,9 @@ pub fn command(raw: &[String]) -> Result<bool, String> {
     lines.push(format!("postyframes {} draws films for other machines on {real}{}", pack::VERSION, if locked { ", with the token" } else { ". Only this computer can reach it, no token is needed" }));
     lines.push(format!("{text} Films stay in {} for an hour after their last use.", root.display()));
     lines.push(format!("Use it: postyframes render film.html -o film.mp4 --on {}", if to.ip() == IpAddr::from([0, 0, 0, 0]) { format!("<name of this machine>:{}", real.port()) } else { real.to_string() }));
+    if pack::ffmpeg() == "none" {
+        lines.push("ffmpeg was not found here. Without it this machine can't help a computer that renders with ffmpeg. Install it; this server finds it without a new start.".into());
+    }
     if !real.ip().is_loopback() {
         lines.push("The connection is not encrypted. Keep it on a private network (WireGuard, Tailscale) or behind a proxy with TLS, never open on the internet.".into());
     }

@@ -66,7 +66,10 @@ impl Drop for Server {
 }
 
 fn serve(d: &Path, name: &str, token: bool, more: &[&str]) -> Server {
-    let mut c = pf();
+    serve_by(pf(), d, name, token, more)
+}
+
+fn serve_by(mut c: Command, d: &Path, name: &str, token: bool, more: &[&str]) -> Server {
     if token {
         c.env("PF_TOKEN", TOKEN);
     }
@@ -239,6 +242,46 @@ fn machines_draw_a_film_together_even_when_one_dies() {
     let (code, text) = run(&["render", s(&lone), "-o", s(&y), "--on", &format!("here,{}", b.1)]);
     assert!(code == 0 && text.contains("here  8 pieces"), "{text}");
     drop(a);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_machine_without_ffmpeg_is_not_ready_and_gets_no_pieces() {
+    let d = temp("noffmpeg");
+    let f = film(&d);
+    let tools = d.join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    let mut c = pf();
+    c.env("PATH", &tools);
+    let (a, b) = (serve(&d, "a", true, &[]), serve_by(c, &d, "b", true, &[]));
+    let both = format!("{},{}", a.1, b.1);
+
+    let (code, text) = run(&["machines", &both]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains(&format!("{}  ready: ", a.1)) && text.contains(&format!("{}  not ready: it has no ffmpeg", b.1)), "{text}");
+    let (_, text) = run(&["machines", &b.1, "--json"]);
+    let told: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(told[0]["ready"] == false && told[0]["ffmpeg"] == "none" && told[0]["why"].as_str().unwrap().contains("Install ffmpeg there"), "{text}");
+
+    let (code, text) = run(&["render", s(&f), "-o", s(&d.join("one.mp4")), "--on", &b.1]);
+    assert!(code != 0 && text.contains("no machine can draw this film") && text.contains("it has no ffmpeg"), "{text}");
+    let (code, text) = run(&["render", s(&f), "-o", s(&d.join("two.mp4")), "--on", &both]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains(&format!("{} is left out: it has no ffmpeg", b.1)) && !text.contains("moved to another machine"), "{text}");
+    assert!(std::fs::read_dir(d.join("b/films")).map_or(0, |l| l.count()) == 0, "the machine without ffmpeg was sent a film");
+
+    #[cfg(unix)]
+    {
+        for name in ["ffmpeg", "ffprobe"] {
+            let at = std::env::split_paths(&std::env::var_os("PATH").unwrap()).map(|p| p.join(name)).find(|p| p.is_file()).unwrap();
+            std::os::unix::fs::symlink(at, tools.join(name)).unwrap();
+        }
+        let (code, text) = run(&["machines", &both]);
+        assert_eq!(code, 0, "found without a new start: {text}");
+        std::fs::remove_dir_all(d.join(".postyframes")).unwrap();
+        let (code, text) = run(&["render", s(&f), "-o", s(&d.join("three.mp4")), "--on", &b.1]);
+        assert!(code == 0 && text.contains(&format!("{}  8 pieces in", b.1)), "{text}");
+    }
     let _ = std::fs::remove_dir_all(d);
 }
 

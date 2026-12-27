@@ -12,6 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub const NO_FFMPEG: &str = "it has no ffmpeg, and this computer renders with it. Install ffmpeg there";
+
 pub struct Work {
     pub packed: Packed,
     pub pieces: Vec<(usize, f64, PathBuf)>,
@@ -388,6 +390,10 @@ impl Run {
                 match ask(h) {
                     Ok(c) if let Some(other) = pack::differs(&c.version, &c.build) => {
                         self.board().drop_out(m, format!("it runs {other}. Install the same release on both"), true);
+                        return;
+                    }
+                    Ok(c) if c.ffmpeg == "none" && self.works.iter().all(|w| w.packed.about.encoder == "ffmpeg") => {
+                        self.board().drop_out(m, NO_FFMPEG.into(), true);
                         return;
                     }
                     Ok(c) => {

@@ -302,8 +302,13 @@ fn machines(a: &Args) -> Result<bool, String> {
     }
     let mut fine = true;
     let mut all = vec![];
+    let ours = crate::render::coder("mp4").is_ok_and(|c| c.0.is_none());
     for h in hosts {
         let (line, v) = match spread::ask(&h) {
+            Ok(c) if ours && c.ffmpeg == "none" && pack::differs(&c.version, &c.build).is_none() => {
+                fine = false;
+                (format!("{}  not ready: {}", h.name, spread::NO_FFMPEG), json!({"machine": h.name, "ready": false, "why": spread::NO_FFMPEG, "version": c.version, "build": c.build, "on": c.on, "cores": c.cores, "ffmpeg": c.ffmpeg, "running": c.running, "waiting": c.waiting, "limits": c.limits}))
+            }
             Ok(c) => {
                 let other = pack::differs(&c.version, &c.build);
                 let same = other.is_none();
