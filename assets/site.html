@@ -1,8 +1,6 @@
 <film width="1080" height="1920" fps="30" feel="snappy">
   <script>
   const page = __PAGE__;
-  const title = page.address_only && page.host ? page.host.replace(/([-\/])/g, "$1\u200b").replace(/\.(?=[^.]*$)/, "\u200b.") : page.name;
-  page.name = page.name.replace(/\u200b/g, "");
   </script>
   <style>
     .fill { position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px }
@@ -25,6 +23,8 @@
     @keyframes caret { 0% { opacity: 1 } 50% { opacity: 1 } 51% { opacity: 0 } 100% { opacity: 0 } }
   </style>
   <script>
+  const title = page.address_only && page.host ? page.host.replace(/([-\/])/g, "$1\u200b").replace(/\.(?=[^.]*$)/, "\u200b.") : page.name;
+  page.name = page.name.replace(/\u200b/g, "");
   const W = 1080, H = 1920, M = 64, LIVELY = true;
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), hex = c => "#" + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
   const mix = (a, b, k) => hex(rgb(a).map((v, i) => v + (rgb(b)[i] - v) * k));
