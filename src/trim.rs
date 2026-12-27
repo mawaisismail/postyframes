@@ -316,6 +316,19 @@ fn parts(words: &[Word], list: &str, key: &str, name: &str, every: bool, whole: 
     Ok(out)
 }
 
+fn range(one: &str) -> bool {
+    one.split_once('-').or(one.split_once('–')).is_some_and(|(a, b)| time(a).is_some() && time(b).is_some())
+}
+
+pub fn seconds(list: &str) -> Option<String> {
+    let all: Vec<&str> = list.split('|').map(str::trim).filter(|p| range(p)).collect();
+    (!all.is_empty()).then(|| all.join(" | "))
+}
+
+pub fn timed(list: &str) -> bool {
+    list.split('|').map(str::trim).filter(|p| !p.is_empty()).all(range)
+}
+
 pub fn snug(words: &[Word], l: &Loud) -> Vec<Word> {
     let mut out = words.to_vec();
     for i in 0..out.len() {

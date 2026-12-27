@@ -17635,3 +17635,22 @@ fn brief_reads_a_drop_of_water_as_the_drop_and_leaves_the_order_for_the_video_al
     assert!(low.contains("falls or drops: \"then a drop of 30%") && low.contains("falls or drops: \"we watch the fall of the leaves") && low.contains("spins: \"the coin makes a spin"), "{said}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_clip_is_cut_by_seconds_when_nobody_can_hear_its_words() {
+    let d = temp("drop-seconds");
+    tones(&d, &[("t.wav", "sine=f=500:d=6:r=48000")]);
+    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=navy:s=320x240:r=30:d=6", "-i"]).arg(d.join("t.wav")).args(["-pix_fmt", "yuv420p"]).arg(d.join("t.mp4")).status().unwrap();
+    assert!(made.success());
+    let f = d.join("f.html");
+    let see = |more: &str| {
+        std::fs::write(&f, format!("<film width=\"320\" height=\"240\" fps=\"30\"><scene duration=\"video\"><video src=\"t.mp4\" {more} style=\"position: absolute; inset: 0px\"/></scene></film>")).unwrap();
+        at_home(&["facts", f.to_str().unwrap()], &d.join("store"), None).1
+    };
+    for (more, want) in [("drop=\"1s-2s | 3s-4s\"", ["3 pieces", "out 1.00–2.00 s"]), ("drop=\"1s-2s | um\"", ["2 pieces", "out 1.00–2.00 s"]), ("keep=\"0s-1s | 4s-5s\"", ["2 pieces", "out 1.00–4.00 s"])] {
+        let text = see(more);
+        assert!(want.iter().all(|w| text.contains(w)), "{more}: {text}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
