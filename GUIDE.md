@@ -945,6 +945,21 @@ postyframes render film.html -o film.mp4 --on here,render1,render2
 postyframes render film.html --data people.csv -o "out/{name}.mp4" --on render1,render2
 ```
 
+**A Windows machine as a helper.** In PowerShell, then open a new window, so that it finds `ffmpeg`:
+
+```
+winget install --exact --id Gyan.FFmpeg
+irm https://raw.githubusercontent.com/xhusnain/postyframes/main/install.ps1 | iex
+```
+
+Copy `token.txt` into your user folder there. Windows keeps other computers out until a rule lets them in. Make it once, in a PowerShell window opened as administrator. It holds in networks that Windows calls private; in one it calls public, the helper stays closed:
+
+```
+New-NetFirewallRule -DisplayName PostyFrames -Direction Inbound -Protocol TCP -LocalPort 7500 -Profile Private -Action Allow
+```
+
+Then, in your user folder, `& "$HOME\.postyframes\bin\postyframes.exe" serve --listen 0.0.0.0:7500 --token-file token.txt`. If `postyframes machines` says "connection timed out", it is this rule or the kind of network. Windows and Linux with different versions of `ffmpeg` do not give exactly the same frames.
+
 `here` is this computer. Pieces are shared by measured work, not by length. A machine that dies or is slow loses its pieces to the others. If all of them are gone, the finished pieces stay and the same command goes on from there. With `--data` or `--languages`, pieces that several versions share are drawn once. It prints how many pieces are drawn, who has how many and about how many seconds are left; `--json` prints one summary at the end.
 
 Safety: `serve` alone listens only to its own computer. With `--share`, or `--listen` and an address, other computers reach it, and only with the token. Its connection is not encrypted, the token and the film travel in the open: keep it in a private network (WireGuard, Tailscale, an SSH tunnel) or behind a proxy with TLS and use `--on https://render.example.com`. Never open it to the internet. A film is code: give the token only to those who may use the machine. Scripts in a film reach no network, and a job sees only the files of its own pack, and there are limits: `--max-mb`, `--max-length`, `--max-minutes`, `--jobs`, `--max-waiting`, `--max-disk`. Films leave the machine an hour after their last use.
