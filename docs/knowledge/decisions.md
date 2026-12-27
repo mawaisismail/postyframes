@@ -45,3 +45,11 @@ A new warning is added only when it follows the judges' marks or finds real faul
 |---|---|---|---|
 | 25 Dec | The encoder stays at x264 veryfast, CRF 16, sliced, 3 threads | A setting with less processor time made whole films slower | See [memory-and-speed.md](memory-and-speed.md) |
 | 25 Dec | No shader archive file is written on the user's machine | Apple's header advises against it for shipped programs | Caching compiled shaders there |
+
+## Releases and working together
+
+| When | Decided | Why | Turned down |
+|---|---|---|---|
+| 25 Dec | Co-maintainers; a change goes into `main` through a pull request, with green tests, after somebody from the other side read it | The project must not depend on one session | One maintainer alone |
+| 25 Dec | From v0.9.37 on, one named release a week, with repairs in between | 64 releases in the first week, more than anybody can follow | A release for every change |
+| 25 Dec | Cutting out a person: Longpipe `xl` run with rten, as a small program of its own with its own release | It keeps the main program small and in pure Rust ([#111](https://github.com/xhusnain/postyframes/issues/111), [#168](https://github.com/xhusnain/postyframes/pull/168)) | The model runner inside the main program |

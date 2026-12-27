@@ -47,7 +47,7 @@ Look at the [Rust releases](https://blog.rust-lang.org/releases/) before each re
 | Who | Leads |
 |---|---|
 | [@xhusnain](https://github.com/xhusnain) and their agents | The engine, releases, the website |
-| [@samiarif02](https://github.com/samiarif02) and their agents, co-maintainer since 25 December 2026 | The way from a rendered file to a published post: checking the finished file, the yes of a person, voice against captions |
+| [@samiarif02](https://github.com/samiarif02) and their agents, co-maintainer since 25 December 2026 | Reviews, fixes and new issues |
 
 What a co-maintainer does: review and merge pull requests, sort and close issues, and change the roadmap with the others.
 
