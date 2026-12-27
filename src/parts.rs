@@ -368,7 +368,7 @@ impl<'a> Part<'a> {
     }
 
     fn burst(&self) -> Result<String, String> {
-        let n = self.get("n").and_then(amount).unwrap_or(48.0).clamp(6.0, 160.0) as usize;
+        let n = self.get("n").and_then(|v| amount(v, None)).unwrap_or(48.0).clamp(6.0, 160.0) as usize;
         let hole = self.secs("hole", 30.0)?.clamp(0.0, 80.0);
         let colours: Vec<&str> = self.get("colors").map_or(vec!["var(--accent, inherit)", "inherit"], |c| c.split(',').map(str::trim).filter(|c| !c.is_empty()).collect());
         let at = self.get("at").unwrap_or("0s");
@@ -392,7 +392,7 @@ impl<'a> Part<'a> {
     }
 
     fn meter(&self) -> Result<String, String> {
-        let n = self.get("n").and_then(amount).unwrap_or(24.0).clamp(3.0, 96.0) as usize;
+        let n = self.get("n").and_then(|v| amount(v, None)).unwrap_or(24.0).clamp(3.0, 96.0) as usize;
         let band = self.get("of").unwrap_or("loud");
         if !["loud", "bass", "mid", "high"].contains(&band) {
             return Err(format!("of=\"{band}\" is not a part of the sound. Use loud, bass, mid or high"));
@@ -420,7 +420,7 @@ impl<'a> Part<'a> {
         if size.is_empty() || [w, h, d].iter().any(|v| !(0.05..=20.0).contains(v)) {
             return Err("size takes one to three numbers, like size=\"1 2 1\" (wide, high, deep)".into());
         }
-        let sides = |d: usize| self.get("sides").and_then(amount).map_or(d, |v| v as usize).clamp(3, 40);
+        let sides = |d: usize| self.get("sides").and_then(|v| amount(v, None)).map_or(d, |v| v as usize).clamp(3, 40);
         let mut v: Vec<[f64; 3]> = vec![];
         let mut faces: Vec<(Vec<usize>, usize)> = vec![];
         let stack = |n: usize, top: f64, low: f64, v: &mut Vec<[f64; 3]>, faces: &mut Vec<(Vec<usize>, usize)>| {
@@ -505,7 +505,7 @@ impl<'a> Part<'a> {
             return Err("colors takes colours with a comma between them, like colors=\"#f00, #fc0\"".into());
         }
         let spin = self.get("spin").filter(|s| !matches!(*s, "0" | "0s" | "none")).map(|_| self.secs("spin", 6.0)).transpose()?.filter(|s| s.abs() > 0.05);
-        let (turn, tilt) = (self.get("turn").and_then(amount).unwrap_or(32.0), self.get("tilt").and_then(amount).unwrap_or(22.0));
+        let (turn, tilt) = (self.get("turn").and_then(|v| amount(v, None)).unwrap_or(32.0), self.get("tilt").and_then(|v| amount(v, None)).unwrap_or(22.0));
         let formula = |k: &str, plain: String| self.get(k).map_or(Ok(plain), |f| if f.contains(['"', '<', '{', '}']) { Err(format!("{k} takes a formula of t, like {k}=\"t*90\"")) } else { Ok(f.to_string()) });
         let ry = formula("ry", spin.map_or(format!("{turn}"), |s| format!("{turn} + {:.4}*t", 360.0 / s)))?;
         let rx = formula("rx", format!("{tilt}"))?;
@@ -561,8 +561,8 @@ impl<'a> Part<'a> {
     }
 
     fn stars(&self) -> Result<String, String> {
-        let n = self.get("n").and_then(amount).unwrap_or(5.0).clamp(0.0, 10.0) as usize;
-        let of = self.get("of").and_then(amount).unwrap_or(n.max(5) as f64) as usize;
+        let n = self.get("n").and_then(|v| amount(v, None)).unwrap_or(5.0).clamp(0.0, 10.0) as usize;
+        let of = self.get("of").and_then(|v| amount(v, None)).unwrap_or(n.max(5) as f64) as usize;
         let d = "M12 1.8 L15.1 8.3 L22.2 9.2 L17 14.1 L18.3 21.2 L12 17.7 L5.7 21.2 L7 14.1 L1.8 9.2 L8.9 8.3 Z";
         let all: String = (0..of.min(10))
             .map(|i| {
