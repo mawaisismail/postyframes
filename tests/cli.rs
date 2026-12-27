@@ -17635,3 +17635,137 @@ fn brief_reads_a_drop_of_water_as_the_drop_and_leaves_the_order_for_the_video_al
     assert!(low.contains("falls or drops: \"then a drop of 30%") && low.contains("falls or drops: \"we watch the fall of the leaves") && low.contains("spins: \"the coin makes a spin"), "{said}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_clip_is_cut_by_seconds_when_nobody_can_hear_its_words() {
+    let d = temp("drop-seconds");
+    tones(&d, &[("t.wav", "sine=f=500:d=6:r=48000")]);
+    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=navy:s=320x240:r=30:d=6", "-i"]).arg(d.join("t.wav")).args(["-pix_fmt", "yuv420p"]).arg(d.join("t.mp4")).status().unwrap();
+    assert!(made.success());
+    let f = d.join("f.html");
+    let see = |more: &str| {
+        std::fs::write(&f, format!("<film width=\"320\" height=\"240\" fps=\"30\"><scene duration=\"video\"><video src=\"t.mp4\" {more} style=\"position: absolute; inset: 0px\"/></scene></film>")).unwrap();
+        at_home(&["facts", f.to_str().unwrap()], &d.join("store"), None).1
+    };
+    for (more, want) in [("drop=\"1s-2s | 3s-4s\"", ["3 pieces", "out 1.00–2.00 s"]), ("drop=\"1s-2s | um\"", ["2 pieces", "out 1.00–2.00 s"]), ("keep=\"0s-1s | 4s-5s\"", ["2 pieces", "out 1.00–4.00 s"])] {
+        let text = see(more);
+        assert!(want.iter().all(|w| text.contains(w)), "{more}: {text}");
+        let told = at_home(&["check", f.to_str().unwrap()], &d.join("store"), None).1;
+        assert_eq!(told.contains("voice-away"), more.contains("um"), "{more}: {told}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+const SPOKEN: [(&str, f64, f64); 8] = [("Open", 1.0, 1.4), ("the", 1.5, 1.7), ("box.", 1.8, 2.3), ("Um,", 4.0, 4.3), ("then", 4.5, 4.8), ("turn", 4.9, 5.2), ("it.", 5.3, 5.7), ("Done.", 8.0, 8.6)];
+
+fn talker(d: &std::path::Path, size: &str, under: &str, picture: &str, words: Option<&str>) {
+    let tone = SPOKEN.iter().enumerate().map(|(i, (_, a, b))| format!("0.4*sin(2*PI*{}*t)*between(t,{a},{b})*min(1,(t-{a})*100)*min(1,({b}-t)*100)+{}*sin(2*PI*4000*t)*between(t,{b},{b}+0.15)", 300 + i * 90, if i == 2 { 0.003 } else { 0.0 })).collect::<Vec<_>>().join("+");
+    let look = format!("color=c=navy:s={size}:r=30:d=10{picture}");
+    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", &look, "-f", "lavfi", "-i", &format!("aevalsrc='{tone}+{under}':s=48000:d=10"), "-pix_fmt", "yuv420p", "-c:v", "libx264", "-c:a", "pcm_s16le"]).arg(d.join("talk.mov")).status().unwrap();
+    assert!(made.success());
+    let list: Vec<String> = SPOKEN.iter().map(|w| format!("[\"{}\", {}, {}]", w.0, w.1, w.2)).collect();
+    std::fs::write(d.join("talk.json"), words.map_or(format!("{{\"words\": [{}], \"length\": 10}}", list.join(",")), str::to_string)).unwrap();
+}
+
+const HISS: &str = "0.0006*(random(0)-0.5)";
+
+#[test]
+fn a_talking_clip_becomes_a_film_without_its_long_pauses() {
+    let d = temp("talking");
+    let clip = d.join("talk.mov");
+    let begin = |out: &str, more: &[&str]| run(&[&["start", clip.to_str().unwrap(), "-o", d.join(out).to_str().unwrap()], more].concat());
+    for (size, film, under) in [("640x360", "width=\"1920\" height=\"1080\"", HISS), ("360x360", "width=\"1080\" height=\"1080\"", "0.01*(random(0)-0.5)"), ("360x640", "width=\"1080\" height=\"1920\"", HISS)] {
+        talker(&d, size, under, "", None);
+        let before = std::fs::read(&clip).unwrap();
+        let out = format!("{size}.html");
+        let (code, text) = begin(&out, &[]);
+        assert_eq!(code, 0, "{text}");
+        assert!(std::fs::read(&clip).unwrap() == before && text.contains("The clip itself is unchanged"), "{text}");
+        assert!(text.contains("Taken out: 4 pauses") && text.contains("between \"Open the box.\" and \"Um, then turn\"") && text.contains("half before the next"), "{text}");
+        assert!(text.contains("only suggested") && text.contains("drop=\"um\"") && text.contains("Only the sound was judged"), "{text}");
+        let page = std::fs::read_to_string(d.join(&out)).unwrap();
+        assert!(page.contains(film) && page.contains("<captions/>") && !page.contains("| um"), "{page}");
+        let gone: Vec<(f64, f64)> = page.split("drop=\"").nth(1).unwrap().split('"').next().unwrap().split('|').map(|p| p.trim().split_once('-').unwrap()).map(|(a, b)| (a.trim_end_matches('s').parse().unwrap(), b.trim_end_matches('s').parse().unwrap())).collect();
+        for (word, a, b) in SPOKEN {
+            let tail = if word == "box." && under == HISS { 0.15 } else { 0.0 };
+            assert!(gone.iter().all(|g| g.1 <= a - 0.15 || g.0 >= b + tail + 0.08), "{size}: \"{word}\" {a}-{b} is touched by {gone:?}");
+        }
+        assert!(gone.windows(2).all(|w| w[1].0 > w[0].1));
+        let (code, text) = run(&["check", d.join(&out).to_str().unwrap()]);
+        assert!(code == 0 && text.contains(" 0 errors") && !text.contains("loud-cut"), "{text}");
+    }
+    let film = d.join("360x640.html");
+    let mp4 = d.join("o.mp4");
+    assert_eq!(run(&["render", film.to_str().unwrap(), "-o", mp4.to_str().unwrap(), "--draft"]).0, 0);
+    let page = std::fs::read_to_string(&film).unwrap();
+    let list = page.split("drop=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let gone: Vec<(f64, f64)> = list.split('|').map(|p| p.trim().split_once('-').unwrap()).map(|(a, b)| (a.trim_end_matches('s').parse().unwrap(), b.trim_end_matches('s').parse().unwrap())).collect();
+    let moved = |t: f64| t - gone.iter().filter(|g| g.1 <= t).map(|g| g.1 - g.0).sum::<f64>();
+    let want: Vec<f64> = [1.0, 4.0, 8.0].iter().map(|t| moved(*t)).collect();
+    let heard = beats(&mp4).1;
+    assert!(want.iter().all(|w| heard.iter().any(|h| (h - w).abs() < 0.05)), "{want:?} {heard:?}");
+    let first = list.split('|').nth(1).unwrap().trim().to_string();
+    std::fs::write(&film, page.replace(&first, "").replace("|  |", "|")).unwrap();
+    let facts = run(&["facts", film.to_str().unwrap()]).1;
+    assert!(facts.contains("kept in 2 pieces") && !facts.contains(&format!("out {}", first.split('s').next().unwrap())), "{first} {facts}");
+    let (code, text) = begin("360x640.html", &[]);
+    assert!(code != 0 && text.contains("is already there"), "{text}");
+    talker(&d, "640x360", HISS, "", None);
+    let (code, text) = begin("up.html", &["--size", "1080x1920"]);
+    assert!(code == 0 && text.contains("cropped around its middle") && std::fs::read_to_string(d.join("up.html")).unwrap().contains("width=\"1080\" height=\"1920\""), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_clip_without_a_quiet_pause_or_a_speaker_is_told_so() {
+    let d = temp("no-talk");
+    let clip = d.join("talk.mov");
+    let begin = |out: &str| {
+        let (code, text) = run(&["start", clip.to_str().unwrap(), "-o", d.join(out).to_str().unwrap()]);
+        (code, text, std::fs::read_to_string(d.join(out)).unwrap_or_default())
+    };
+    talker(&d, "320x240", "0.08*sin(2*PI*(220+55*floor(mod(t*2,6)))*t)", "", None);
+    let (code, text, page) = begin("music.html");
+    assert!(code == 0 && text.contains("No pause was taken out") && text.contains("music") && page.contains("<video") && !page.contains("drop="), "{text}");
+    for (name, under, music) in [("pad", "0.006*(sin(2*PI*220*t)+sin(2*PI*277.18*t)+sin(2*PI*329.63*t))", true), ("hum", "0.006*(sin(2*PI*150*t)+0.6*sin(2*PI*250*t))+0.002*(random(0)-0.5)", false)] {
+        talker(&d, "320x240", under, "", None);
+        let (code, text, page) = begin(&format!("{name}.html"));
+        assert!(code == 0 && text.contains("No pause was taken out: music") == music && page.contains("drop=") != music, "{name}: {text}");
+    }
+    talker(&d, "320x240", HISS, ",drawbox=c=orange:t=fill:enable='gte(t,7)'", None);
+    let (code, text, page) = begin("turn.html");
+    assert!(code == 0 && text.contains("because the picture changes at 7.0 s") && page.matches("s-").count() == 3, "{text}");
+    talker(&d, "320x240", HISS, ",drawbox=c=orange:t=fill:enable='between(t,5.6,8.05)'", None);
+    let (code, text, page) = begin("card.html");
+    assert!(code == 0 && text.contains("Left in: the pause 5.") && text.contains("because the picture changes at 5.") && page.matches("s-").count() == 3, "{text}");
+    talker(&d, "320x240", &format!("{HISS}+0.01*sin(2*PI*900*t)*between(t,6.8,6.85)"), "", None);
+    let (code, text, page) = begin("click.html");
+    assert!(code == 0 && page.matches("s-").count() == 4, "{text}");
+    talker(&d, "320x240", HISS, "", Some("{\"words\": [], \"length\": 10}"));
+    let (code, text, page) = begin("nobody.html");
+    assert!(code != 0 && text.contains("nobody is heard speaking") && page.is_empty(), "{text}");
+    assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=320x240:r=30:d=2", "-pix_fmt", "yuv420p"]).arg(&clip).status().unwrap().success());
+    let (code, text, page) = begin("silent.html");
+    assert!(code != 0 && text.contains("has no sound track") && page.is_empty(), "{text}");
+    tones(&d, &[("a.wav", "sine=f=500:d=2:r=48000")]);
+    let (code, text) = run(&["start", d.join("a.wav").to_str().unwrap()]);
+    assert!(code != 0 && text.contains("has no picture") && !d.join("film.html").exists(), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_word_whose_time_runs_through_a_pause_keeps_its_caption_when_the_pause_goes() {
+    let d = temp("bridge");
+    let list = "{\"words\": [[\"Open\", 1.0, 1.4], [\"the\", 1.5, 1.7], [\"box.\", 1.8, 2.3], [\"So\", 2.3, 4.3], [\"then\", 4.5, 4.8], [\"turn\", 4.9, 5.2], [\"it.\", 5.3, 5.7], [\"Done.\", 8.0, 8.6]], \"length\": 10}";
+    talker(&d, "320x240", HISS, "", Some(list));
+    let film = d.join("f.html");
+    std::fs::write(&film, "<film width=\"640\" height=\"480\" fps=\"30\"><scene duration=\"video\"><video src=\"talk.mov\" words=\"talk.json\" pauses=\"out\" style=\"position: absolute; inset: 0px\"/><captions/></scene></film>").unwrap();
+    let srt = d.join("f.srt");
+    let (code, text) = run(&["captions", film.to_str().unwrap(), "-o", srt.to_str().unwrap()]);
+    let said = std::fs::read_to_string(&srt).unwrap_or_default();
+    assert!(code == 0 && said.contains("So then turn it."), "{text}{said}");
+    let (code, text) = run(&["start", d.join("talk.mov").to_str().unwrap(), "-o", d.join("s.html").to_str().unwrap()]);
+    assert!(code == 0 && text.contains("Taken out: 4 pauses") && text.contains("and \"So then turn\"") && !text.contains("said softly"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
