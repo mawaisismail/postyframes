@@ -1186,6 +1186,16 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 let text = format!("{joint} of {who} goes to {} for {:.1} s. It is made for 0 to 1; a bounce may go a little past that. This far out its parts can go through each other or hang in the air: look at it at {:.1} s. If you did not mean that, keep it in with {joint}=\"{{clamp(…, 0, 1)}}\"", (v * 100.0).round() / 100.0, b - a, scene.start + (a + b) / 2.0);
                 out.push(Problem { error: false, code: "joint", text, place: scene.id.clone(), time: Some((scene.start + a, scene.start + b)) });
             }
+            for (who, small, thin) in held.as_ref().as_ref().map_or(vec![], |x| x.furs()) {
+                if let Some((px, t)) = small {
+                    let text = format!("{who}: its fur is only {px:.1} px long on the frame at {t:.1} s, too small to see hairs, and it can flicker when it moves. Bring it nearer, make fur longer, or leave fur out when it stays that small");
+                    out.push(Problem { error: false, code: "fur-small", text, place: scene.id.clone(), time: Some((scene.start + t, scene.start + t)) });
+                }
+                if thin {
+                    let text = format!("{who}: this fur needs more hairs than the engine draws (60,000 on one mesh, 200,000 in a world), so they stand further apart and are wider. A longer fur or a smaller thick needs fewer");
+                    out.push(Problem { error: false, code: "fur-many", text, place: scene.id.clone(), time: None });
+                }
+            }
             if let Some((hz, dist, a, b)) = held.as_ref().as_ref().and_then(|x| x.hazed(film.scenes.get(i + 1).map_or(film.dur, |n| n.start) - scene.start, film.w as usize, film.h as usize)) {
                 let want = (dist * 4.0).ceil().max(20.0);
                 let text = format!("haze ({hz:.1}) ends nearer than the object of the shot ({dist:.1} units away), so it hides the scene. haze is a distance, not a density: use haze=\"{want:.0}\" or higher");

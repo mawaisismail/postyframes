@@ -810,6 +810,7 @@ fn twin(th: &Thing, mats: Vec<Mat>, shine: Option<f32>, surface: Option<Surface>
         soft: false,
         mirror: false,
         coarse: th.coarse,
+        fur: None,
         kind: th.kind,
         tone: th.tone.clone(),
         bulky: th.bulky.clone(),
@@ -830,6 +831,10 @@ fn twin(th: &Thing, mats: Vec<Mat>, shine: Option<f32>, surface: Option<Surface>
 }
 
 impl World {
+    pub(super) fn redone(&self, who: &impl Fn(&usize) -> bool) -> bool {
+        self.morphs.iter().any(|m| m.a.iter().chain(&m.b).any(who)) || self.coats.iter().any(|c| c.who.iter().any(who))
+    }
+
     pub(super) fn changed(&self, who: &[usize]) -> f64 {
         let handed = if who.iter().any(|k| self.bound(*k)) { HANDED } else { 0.0 };
         self.morphs.iter().filter(|m| m.a.iter().chain(&m.b).any(|k| who.contains(k))).map(|m| m.at + m.over).fold(handed, f64::max)

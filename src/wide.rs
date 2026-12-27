@@ -814,7 +814,7 @@ fn eight<S: Simd>(s: S, d: &Desk, wants: &[Want]) -> [V3; N] {
     let toward = norm(s, sub(eye, wp));
     let (w1, w2) = (sub(points[1], points[0]), sub(points[2], points[0]));
     let geo = cross(w1, w2);
-    let n = if th.leafy {
+    let n = if th.unturned() {
         n
     } else {
         let front = dot(geo, n).simd_lt(0.0).select(-dot(geo, toward), dot(geo, toward));
@@ -924,7 +924,7 @@ fn eight<S: Simd>(s: S, d: &Desk, wants: &[Want]) -> [V3; N] {
         _ => put(s, air.ground),
     };
     let side = dot(n, put(s, d.job.fill));
-    let lifted = if th.leafy { side.abs() } else { side.max(0.0) } * 0.72 * (1.0 - 0.75 * diff) * open * (1.0 - 0.5 * air.dim);
+    let lifted = if th.unturned() { side.abs() } else { side.max(0.0) } * 0.72 * (1.0 - 0.75 * diff) * open * (1.0 - 0.5 * air.dim);
     let amb = three!(c, (under[c] + (air.sky[c] - under[c]) * hemi) * (open + (1.0 - open) * near_tone[c] * 0.45) + air.sky[c] * lifted);
     let diff = diff * (0.55 + 0.45 * open);
     let spec = if shine > 0.0 {

@@ -671,7 +671,7 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
     }
     let things: Vec<GThing> = world.things.iter().enumerate().map(|(i, th)| {
         let (sf, sea) = (th.surface.as_ref(), th.sea.as_ref());
-        let flags = [th.leafy, th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i]), th.block == 1, th.block == 2, th.night, th.liquid, th.thin, sf.is_some_and(|s| s.along().is_some())];
+        let flags = [th.unturned(), th.ground, th.endless, th.emit.is_some(), th.soft, th.mirror, th.flame.is_some(), sf.is_some(), sea.is_some(), job.tints[i].is_some(), th.shine.is_some(), sf.is_some_and(|s| s.snow.is_some()), job.pond.is_some_and(|p| p.on[i]), th.block == 1, th.block == 2, th.night, th.liquid, th.thin, sf.is_some_and(|s| s.along().is_some())];
         GThing {
             flags: flags.iter().enumerate().map(|(k, on)| (*on as u32) << k).sum(),
             shine: th.shine.unwrap_or(0.0),

@@ -8,10 +8,10 @@ pub fn leafy(kind: &str) -> bool {
     matches!(kind, "grass" | "flowers" | "ferns" | "leaves" | "fir" | "woods")
 }
 
-struct Dice(u32);
+pub(crate) struct Dice(pub(crate) u32);
 
 impl Dice {
-    fn next(&mut self) -> f32 {
+    pub(crate) fn next(&mut self) -> f32 {
         self.0 = self.0.wrapping_add(0x9E37_79B9);
         let mut h = self.0;
         h = (h ^ (h >> 16)).wrapping_mul(0x21F0_AAAD);
@@ -19,7 +19,7 @@ impl Dice {
         (h ^ (h >> 15)) as f32 / u32::MAX as f32
     }
 
-    fn side(&mut self) -> f32 {
+    pub(crate) fn side(&mut self) -> f32 {
         self.next() * 2.0 - 1.0
     }
 

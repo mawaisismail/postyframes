@@ -91,7 +91,7 @@ fn lean(half: [V3; 3], v: &View, way: V3) -> f32 {
     if round > 0.0 && most > 0.0 { (2.0 * a * b / round / most).clamp(0.001, 1.0) } else { 1.0 }
 }
 
-fn seen(v: &View, tall: f32, c: V3, r: f32, bound: f32) -> f32 {
+pub(super) fn seen(v: &View, tall: f32, c: V3, r: f32, bound: f32) -> f32 {
     let d = sub(c, v.eye);
     let z = dot(d, v.fwd);
     let open = [(v.right, v.aspect / v.f), (v.up, 1.0 / v.f)];
