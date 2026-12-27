@@ -141,6 +141,67 @@ impl Shot {
     }
 }
 
+const LARGER: [&str; 14] = ["<camera", "<world", "perspective", "matrix", "zoom", "translatez", "scalez", "scale3d", "rotate3d", "preserve-3d", " join=", " path=", "<physics", "<iframe"];
+const CALM: [&str; 11] = ["cut", "fade", "push", "lift", "wipe", "slide", "clock", "blinds", "dissolve", "blur", "split"];
+
+fn inner<'a>(text: &'a str, open: char, close: char) -> Option<&'a str> {
+    let mut deep = 0;
+    for (i, c) in text.char_indices() {
+        if c == open {
+            deep += 1;
+        } else if c == close {
+            deep -= 1;
+            if deep == 0 {
+                return Some(&text[open.len_utf8()..i]);
+            }
+        }
+    }
+    None
+}
+
+pub fn grows(film: &str) -> Option<f64> {
+    let s = film.to_lowercase();
+    if LARGER.iter().any(|w| s.contains(w)) {
+        return None;
+    }
+    let calm = |v: &str| v.split_whitespace().next().is_none_or(|w| CALM.contains(&w)) && !v.contains('#');
+    let quoted = |rest: &str| rest.chars().next().filter(|c| ['"', '\''].contains(c)).and_then(|q| rest[1..].split(q).next().map(str::to_string));
+    if !s.split("enter=").skip(1).all(|r| quoted(r).is_some_and(|v| calm(&v))) {
+        return None;
+    }
+    for block in s.split("@keyframes").skip(1) {
+        let b = inner(&block[block.find('{')?..], '{', '}')?;
+        if b.contains("width") || b.contains("height") {
+            return None;
+        }
+    }
+    let mut most: f64 = 1.0;
+    for (i, _) in s.match_indices("scale") {
+        if s[..i].ends_with(|c: char| c.is_alphanumeric()) {
+            continue;
+        }
+        let rest = s[i + 5..].trim_start_matches(['x', 'y']).trim_start();
+        let said = match rest.chars().next() {
+            Some('(') => inner(rest, '(', ')')?,
+            Some(':') => rest[1..].split([';', '"', '\'', '}']).next()?,
+            _ => continue,
+        };
+        for n in said.split([',', ' ']).filter(|n| !n.trim().is_empty()) {
+            let n = n.trim();
+            let v = n.strip_suffix('%').map_or_else(|| n.parse::<f64>().ok(), |p| p.parse::<f64>().ok().map(|p| p / 100.0))?;
+            most = most.max(v.abs());
+        }
+    }
+    Some((most * most * 1.25).max(1.5))
+}
+
+pub fn room(frame: (f64, f64), size: Option<(f64, f64)>, grows: Option<f64>) -> (u32, u32) {
+    let whole = (frame.0 as u32, frame.1 as u32);
+    let Some(((w, h), k)) = size.zip(grows).filter(|((w, h), _)| *w >= 1.0 && *h >= 1.0) else { return whole };
+    let need = |v: f64| ((v * k / 64.0).ceil() * 64.0) as u32;
+    if need(w) < whole.0 && need(h) < whole.1 { (need(w), need(h)) } else { whole }
+}
+
 pub struct Wish {
     pub skip: f64,
     pub start: f64,
@@ -631,6 +692,39 @@ pub fn frame(dir: &Path, tag: u64, i: usize) -> Arc<Pixmap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_film_that_makes_nothing_larger_is_told_from_one_that_may() {
+        for (film, want) in [
+            ("<scene><video src=\"c.mp4\"/></scene>", Some(1.5)),
+            ("<scene enter=\"fade 0.4s\"><h1>Scale your shop</h1></scene>", Some(1.5)),
+            ("<p style=\"filter: grayscale(100%); transform: scale(0.8)\">", Some(1.5)),
+            ("<p style=\"transform: scale(2)\">", Some(5.0)),
+            ("<p style=\"transform: scaleX(1.2) scale(1.1, 2)\">", Some(5.0)),
+            ("<p style=\"scale: 200%\">", Some(5.0)),
+            ("@keyframes a { from { transform: scale(1) } to { transform: scale(2) } }", Some(5.0)),
+            ("<p style=\"transform: scale({1 + t})\">", None),
+            ("<p style=\"transform: scale(var(--k))\">", None),
+            ("@keyframes a { to { width: 900px } }", None),
+            ("<camera to=\"#v\">", None),
+            ("<scene enter=\"grow 0.5s\">", None),
+            ("<scene enter=\"open #v 0.6s\">", None),
+            ("<div join=\"#v\">", None),
+            ("<p style=\"animation: zoom 2s\">", None),
+        ] {
+            assert_eq!(grows(film), want, "{film}");
+        }
+    }
+
+    #[test]
+    fn a_clip_is_kept_as_large_as_its_box_needs_and_never_larger_than_the_film() {
+        let frame = (1080.0, 1920.0);
+        assert_eq!(room(frame, Some((320.0, 180.0)), Some(1.5)), (512, 320));
+        assert_eq!(room(frame, Some((960.0, 540.0)), Some(1.5)), (1080, 1920));
+        assert_eq!(room(frame, Some((320.0, 180.0)), None), (1080, 1920));
+        assert_eq!(room(frame, None, Some(1.5)), (1080, 1920));
+        assert_eq!(room(frame, Some((0.0, 0.0)), Some(1.5)), (1080, 1920));
+    }
 
     #[test]
     fn a_picture_that_can_not_be_made_again_at_once_is_tried_again() {

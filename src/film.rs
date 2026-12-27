@@ -493,6 +493,7 @@ pub struct Loader<'a> {
     strange: bool,
     plain: Option<Html>,
     trims: Vec<Trim>,
+    grows: Option<f64>,
     raw: &'a str,
     ol_at: usize,
     apart: HashMap<ego_tree::NodeId, String>,
@@ -2183,7 +2184,7 @@ impl Loader<'_> {
         Some(c)
     }
 
-    fn clip(&mut self, e: ElementRef, place: &str, moving: bool, style: &Style, at: f64) -> Option<Clip> {
+    fn clip(&mut self, e: ElementRef, place: &str, moving: bool, style: &Style, at: f64, size: Option<(f64, f64)>) -> Option<Clip> {
         let src = e.value().attr("src").unwrap_or("");
         if src.is_empty() || src.contains("://") {
             self.fail("video", place, "the <video> needs src with a local file");
@@ -2226,7 +2227,7 @@ impl Loader<'_> {
         }
         let rate = speed.changes().then(|| clip::rate(&file)).flatten();
         let fine = rate.map_or(1, |r| ((r.min(self.fps as f64 / speed.slowest().max(0.1)) / self.fps as f64 - 0.01).ceil() as u32).clamp(1, 8));
-        let wish = Wish { skip, start, length, speed, repeat, most: (self.w as u32, self.h as u32), fps: self.fps * fine };
+        let wish = Wish { skip, start, length, speed, repeat, most: clip::room((self.w, self.h), size, self.grows), fps: self.fps * fine };
         match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
             Ok(mut c) => {
                 self.lost(place, src, &c);
@@ -3388,7 +3389,9 @@ impl Loader<'_> {
             };
         }
         if (tag == "video" || moving) && !self.ghost {
-            kind = Kind::Clip(self.clip(e, &label, moving, &style, at)?);
+            let px = |d: taffy::Dimension| Some(d.into_raw()).filter(|l| l.tag() == taffy::style::CompactLength::LENGTH_TAG).map(|l| l.value() as f64);
+            let size = px(lay.size.width).zip(px(lay.size.height)).filter(|_| lay.flex_grow == 0.0 && lay.min_size.width.is_auto() && lay.min_size.height.is_auto());
+            kind = Kind::Clip(self.clip(e, &label, moving, &style, at, size)?);
         }
         let ghost = self.ghost.then(|| self.sizes.get(&e.id()).copied()).flatten();
         if let Some(size) = ghost {
@@ -4973,6 +4976,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         strange: false,
         plain,
         trims: vec![],
+        grows: clip::grows(raw).zip(clip::grows(&src)).map(|(a, b)| a.max(b)),
         raw,
         ol_at: 0,
         apart: names(root, raw),

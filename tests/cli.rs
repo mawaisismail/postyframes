@@ -314,6 +314,31 @@ fn a_video_clip_plays_and_must_be_long_enough() {
 }
 
 #[test]
+fn a_clip_in_a_small_box_is_kept_small_and_a_zoomed_one_stays_whole() {
+    let d = temp("clip-size");
+    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:d=2:r=10", "-pix_fmt", "yuv420p"]).arg(d.join("c.mp4")).status().unwrap();
+    assert!(made.success());
+    let f = d.join("f.html");
+    let store = d.join(".postyframes/clips");
+    let kept = |box_style: &str, more: &str, inside: &str| {
+        let _ = std::fs::remove_dir_all(&store);
+        std::fs::write(&f, format!("<film width=\"1080\" height=\"1920\" fps=\"10\"><style>{more}</style><scene id=\"a\" duration=\"2s\" style=\"padding: 0px\">{inside}<video id=\"v\" src=\"c.mp4\" style=\"position: absolute; left: 60px; top: 300px; {box_style}\"></video></scene></film>")).unwrap();
+        let (_, text) = run(&["check", f.to_str().unwrap()]);
+        let one = std::fs::read_dir(&store).unwrap_or_else(|_| panic!("{text}")).flatten().next().unwrap().path().join("0/000001.jpg");
+        image::image_dimensions(one).unwrap()
+    };
+    let small = "width: 320px; height: 180px";
+    let whole = kept("width: 1080px; height: 1920px; object-fit: cover", "", "");
+    assert_eq!(whole, (1280, 720));
+    assert_eq!(kept(small, "", ""), (569, 320));
+    assert_eq!(kept("width: 320px", "", ""), whole);
+    assert_eq!(kept(&format!("{small}; transform: scale(3)"), "", ""), whole);
+    assert_eq!(kept(&format!("{small}; animation: big 1s both"), "@keyframes big { to { width: 1000px; height: 600px } }", ""), whole);
+    assert_eq!(kept(small, "", "<camera to=\"#v\" at=\"1s\"/>"), whole);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn an_agent_can_use_it_over_mcp() {
     use std::io::Write;
     let mut p = Command::new(env!("CARGO_BIN_EXE_postyframes")).current_dir(env!("CARGO_MANIFEST_DIR")).arg("mcp").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
