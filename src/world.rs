@@ -2976,6 +2976,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, (w, h, fps): (usize, 
     made.plan(same);
     let kinds = crate::kinds::all(e)?;
     crate::memo::beside(dir, || fall::settle(&mut made, e.value().attr("gravity"), long, &kinds))?;
+    made.looks(long)?;
     for (from, to) in made.heirs.clone() {
         made.things[to].inside = made.things[from].inside.clone();
     }

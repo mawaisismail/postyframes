@@ -6,8 +6,16 @@ use crate::kinds::{Gait, Site, facts, stride};
 use crate::model::Rig;
 use crate::rules::EARTH;
 
+struct Look {
+    who: Option<String>,
+    from: f64,
+    points: Vec<V>,
+}
+
 pub struct Figure {
     build: Build,
+    looks: Vec<Look>,
+    still: bool,
     walks: bool,
     arms: bool,
     unsure: bool,
@@ -33,12 +41,14 @@ pub fn figure(c: scraper::ElementRef, rig: Option<&mut Rig>) -> Result<Option<Fi
     build.front = build.front.or(known);
     let walks = deeds.contains(&Deed::Walk);
     let arms = walks && g("play").is_none();
-    let settle = rig.fit().0[1] as f64 - build.floor;
-    if arms {
+    let looks: Vec<Look> = deeds.iter().filter_map(|d| if let Deed::Look(who, from) = d { Some(Look { who: who.clone(), from: *from, points: vec![] }) } else { None }).collect();
+    let still = arms || build.head.is_none() && !looks.is_empty() && g("play").is_none();
+    let settle = if walks || still { rig.fit().0[1] as f64 - build.floor } else { 0.0 };
+    if still {
         rig.stop();
     }
-    let unsure = build.front.is_none() && g("path").is_some() && g("turn").is_some_and(|t| t.trim().is_empty());
-    Ok(Some(Figure { build, walks, arms, unsure, settle, steps: None, told: String::new(), wrong: vec![] }))
+    let unsure = build.front.is_none() && (!looks.is_empty() || g("path").is_some() && g("turn").is_some_and(|t| t.trim().is_empty()));
+    Ok(Some(Figure { build, looks, still, walks, arms, unsure, settle, steps: None, told: String::new(), wrong: vec![] }))
 }
 
 impl Figure {
@@ -47,18 +57,38 @@ impl Figure {
     }
 
     pub fn bend(&self, t: f64, now: &mut [M]) {
-        let Some(s) = &self.steps else { return };
+        let look: Vec<(Option<V>, f64)> = self.looks.iter().filter(|l| l.from <= t).filter_map(|l| {
+            let u = if l.from > 0.0 { figure::eased((t - l.from) / TURNS) } else { 1.0 };
+            if l.who.is_none() {
+                return Some((None, u));
+            }
+            let x = (t * RATE).clamp(0.0, l.points.len().checked_sub(1)? as f64);
+            let i = x.floor() as usize;
+            let (a, b) = (l.points[i], l.points[(i + 1).min(l.points.len() - 1)]);
+            Some((Some(add(a, mul(sub(b, a), x - i as f64))), u))
+        }).collect();
+        let Some(s) = &self.steps else {
+            if !look.is_empty() {
+                let feet = vec![shift([0.0; 3]); if self.still { self.build.legs.len() } else { 0 }];
+                self.build.pose(now, &Stance { look: &look, tilt: self.still, feet: &feet, gone: &vec![0.0; feet.len()], dip: 0.0, swing: 0.0, bend: 0.0, arms: false });
+            }
+            let up = shift([0.0, self.settle, 0.0]);
+            now.iter_mut().for_each(|m| *m = joined(&up, m));
+            return;
+        };
         let x = (t * RATE).clamp(0.0, (s.dip.len() - 1) as f64);
         let (i, j) = (x.floor() as usize, (x.floor() as usize + 1).min(s.dip.len() - 1));
         let u = x - i as f64;
         let mix = |a: f64, b: f64| a + (b - a) * u;
         let feet: Vec<M> = s.feet.iter().map(|f| std::array::from_fn(|r| std::array::from_fn(|c| mix(f[i].foot[r][c], f[j].foot[r][c])))).collect();
         let gone: Vec<f64> = s.feet.iter().map(|f| mix(f[i].gone, f[j].gone)).collect();
-        self.build.pose(now, &Stance { feet: &feet, gone: &gone, dip: mix(s.dip[i], s.dip[j]), swing: s.swing, bend: 0.12 + s.bend * mix(s.busy[i], s.busy[j]).min(1.0), arms: self.arms });
+        self.build.pose(now, &Stance { look: &look, tilt: true, feet: &feet, gone: &gone, dip: mix(s.dip[i], s.dip[j]), swing: s.swing, bend: 0.12 + s.bend * mix(s.busy[i], s.busy[j]).min(1.0), arms: self.arms });
         let up = shift([0.0, self.settle, 0.0]);
         now.iter_mut().for_each(|m| *m = joined(&up, m));
     }
 }
+
+const TURNS: f64 = 0.5;
 
 fn whole(s: &Seat, fit: ([f32; 3], f32), settle: f64) -> M {
     let k = fit.1 as f64;
@@ -170,7 +200,7 @@ impl World {
             let mut now = b.stands();
             let feet: Vec<M> = steps.feet.iter().map(|f| f[k].foot).collect();
             let gone: Vec<f64> = steps.feet.iter().map(|f| f[k].gone).collect();
-            let off = b.pose(&mut now, &Stance { feet: &feet, gone: &gone, dip: steps.dip[k], swing: 0.0, bend: 0.0, arms: false });
+            let off = b.pose(&mut now, &Stance { look: &[], tilt: true, feet: &feet, gone: &gone, dip: steps.dip[k], swing: 0.0, bend: 0.0, arms: false });
             let worst = off.iter().zip(&down).filter(|x| x.1[k]).map(|x| x.0 * unit).fold(0.0, f64::max);
             if worst > slip.0 {
                 slip = (worst, k);
@@ -192,10 +222,82 @@ impl World {
         if field.is_none() && hi - lo > 0.1 * leg {
             f.wrong.push((format!("{name} walks up or down by {}, but its feet do not know the ground. Add ground to its path: y in the points is then the height over it", neat(hi - lo)), 0.0, long));
         }
-        if f.unsure {
+        if f.unsure && f.looks.is_empty() {
             f.wrong.push((format!("which side of {name} is its front can't be told from its bones, so +x is taken: look at it. If it goes sideways, give path and turn to a <group> and turn the model inside it: <group path=\"…\" turn><model … turn=\"0 90 0\" does=\"walk\"/></group>"), 0.0, long));
         }
         f.steps = Some(steps);
+        Ok(())
+    }
+
+    fn sight(&self, who: &[usize], t: f64) -> V {
+        let face = who.iter().find_map(|k| {
+            let th = &self.things[*k];
+            let (f, rig) = (th.figure.as_ref()?, th.rig.as_ref()?);
+            let dip = f.steps.as_ref().map_or(0.0, |s| s.dip[((t * RATE).round() as usize).min(s.dip.len() - 1)]);
+            Some(put(&whole(&self.seat(*k, t), rig.fit(), f.settle), sub(f.build.eye, [0.0, dip, 0.0])))
+        });
+        face.unwrap_or_else(|| {
+            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+            for k in who {
+                let s = self.seat(*k, t);
+                let (a, b) = self.things[*k].mesh.pos.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(a, b), p| ([0, 1, 2].map(|i| a[i].min(p[i] as f64)), [0, 1, 2].map(|i| b[i].max(p[i] as f64))));
+                for c in 0..8 {
+                    let p = [0, 1, 2].map(|i| if c >> i & 1 == 0 { a[i] } else { b[i] });
+                    let p = add(s.1, add(mul(s.0[0], p[0]), add(mul(s.0[1], p[1]), mul(s.0[2], p[2]))));
+                    (0..3).for_each(|i| (lo[i], hi[i]) = (lo[i].min(p[i]), hi[i].max(p[i])));
+                }
+            }
+            mul(add(lo, hi), 0.5)
+        })
+    }
+
+    pub(super) fn looks(&mut self, long: f64) -> Result<(), String> {
+        for who in 0..self.things.len() {
+            if self.things[who].figure.as_ref().is_none_or(|f| f.looks.is_empty()) {
+                continue;
+            }
+            let name = self.whose(who);
+            let count = (long * RATE).ceil() as usize + 2;
+            let (Some(f), Some(rig)) = (&self.things[who].figure, &self.things[who].rig) else { continue };
+            let place: Vec<M> = (0..count).map(|k| whole(&self.seat(who, k as f64 / RATE), rig.fit(), f.settle)).collect();
+            let undo: Vec<M> = place.iter().map(back).collect();
+            let (mut points, mut told, mut wrong) = (vec![], vec![], vec![]);
+            for (n, l) in f.looks.iter().enumerate() {
+                let Some(id) = &l.who else {
+                    points.push(vec![]);
+                    continue;
+                };
+                let known = || self.props.iter().filter(|p| p.named && !p.who.contains(&who)).map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+                let to = self.props.iter().find(|p| p.named && p.name == *id).ok_or_else(|| format!("{name} does=\"look {id}\", but {id} is not in this world. It has {}", known()))?;
+                if to.who.contains(&who) {
+                    return Err(format!("{name} does=\"look {id}\", but that is the figure itself. Name another thing: {}", known()));
+                }
+                let list: Vec<V> = (0..count).map(|k| put(&undo[k], self.sight(&to.who, k as f64 / RATE))).collect();
+                let end = f.looks.get(n + 1).map_or(long, |l| l.from);
+                let (wide, low, high) = f.build.limits();
+                let (mut most, mut off): (f64, Option<(f64, f64, f64, f64)>) = (0.0, None);
+                for k in (((l.from + TURNS) * RATE) as usize..((end * RATE) as usize).min(count)).step_by(12) {
+                    let (yaw, pitch) = f.build.seen(sub(list[k], f.build.eye));
+                    let t = k as f64 / RATE;
+                    let over = if f.build.head.is_some() { (yaw.abs() - wide).max(pitch - high).max(low - pitch) - 5.0 } else { yaw.abs() - 90.0 };
+                    if over > 0.0 {
+                        let had = off.unwrap_or((t, t, 0.0, 0.0));
+                        off = Some((had.0, t, if yaw.abs() > had.2.abs() { yaw } else { had.2 }, if pitch.abs() > had.3.abs() { pitch } else { had.3 }));
+                    }
+                    most = most.max(yaw.abs().min(wide)).max(pitch.clamp(low, high).abs());
+                }
+                told.push(format!("  {name}  looks at {id} from {} s, its {} turned by up to {most:.0}°", neat(l.from), if f.build.head.is_some() { "head" } else { "body, as it has no head of its own," }));
+                if let Some((a, b, yaw, pitch)) = off {
+                    let where_to = if yaw.abs() > wide { format!("{:.0}° to its {}, and it can turn by {wide:.0}°", yaw.abs(), if yaw < 0.0 { "left" } else { "right" }) } else { format!("{:.0}° {}, and it can tilt by {:.0}°", pitch.abs(), if pitch < 0.0 { "down" } else { "up" }, if pitch < 0.0 { -low } else { high }) };
+                    wrong.push((format!("{name} can't look at {id} from {} to {} s: it is up to {where_to}. Turn the figure with turn, or let it look at another time", neat(a), neat(b)), a, b.max(a + 0.1)));
+                }
+                points.push(list);
+            }
+            let Some(f) = &mut self.things[who].figure else { continue };
+            f.looks.iter_mut().zip(points).for_each(|(l, p)| l.points = p);
+            f.told = std::iter::once(std::mem::take(&mut f.told)).filter(|t| !t.is_empty()).chain(told).collect::<Vec<_>>().join("\n");
+            f.wrong.extend(wrong);
+        }
         Ok(())
     }
 
@@ -317,6 +419,36 @@ mod tests {
             let (most, _, stood) = slides(&both, foot, &|_| 0.0);
             assert!(stood > 100 && most < 0.009, "{most} {stood}");
         }
+    }
+
+    #[test]
+    fn a_head_points_at_what_it_looks_at() {
+        let at = |x: f64, y: f64, z: f64| format!("<mesh id=\"ball\" shape=\"sphere\" size=\"0.1\" pos=\"{x} {y} {z}\"></mesh>");
+        let aim = |w: &World, t: f64, to: [f64; 3]| {
+            let p = corners(w, if w.things.iter().any(|t| t.rig.as_ref().is_some_and(|r| r.bones().len() == 14)) { 1 } else { 2 }, t);
+            let mean = |k: [usize; 4]| crate::bodies::mul(k.iter().fold([0.0; 3], |a, k| crate::bodies::add(a, p[*k])), 0.25);
+            let (rear, face) = (mean([0, 1, 2, 3]), mean([4, 5, 6, 7]));
+            let eye = crate::bodies::mul(crate::bodies::add(rear, face), 0.5);
+            let (a, b) = (crate::bodies::unit(crate::bodies::sub(face, rear)), crate::bodies::unit(crate::bodies::sub(to, eye)));
+            crate::bodies::dot(a, b).clamp(-1.0, 1.0).acos().to_degrees()
+        };
+        for (name, glb) in [("person", made::glb(&made::person(false), false)), ("toy", made::glb(&made::person(true), false)), ("dog", made::glb(&made::dog(), false))] {
+            for (how, to) in [("does=\"look #ball 1s, look none 3s\" play=\"none\"", [1.2, 1.9, 1.5]), ("does=\"look #ball 1s, look none 3s\" play=\"Nod\"", [-1.0, 0.4, 1.6]), ("does=\"walk, look #ball 1s, look none 3s\" path=\"0 0 -2, 0 0 0\"", [1.4, 1.6, 2.0])] {
+                let seat = if how.contains("path") { "" } else { "pos=\"0 0 0\"" };
+                let page = format!("{}{}", at(to[0], to[1], to[2]), walker(&format!("{seat} {how}")).replace(if seat.is_empty() { "" } else { " time=\"4s\" turn" }, ""));
+                let w = world(&format!("look-{name}"), &glb, &page).unwrap();
+                for t in [1.6, 2.2, 2.9] {
+                    assert!(aim(&w, t, to) < 2.0, "{name} {how} at {t}: off by {}", aim(&w, t, to));
+                }
+                assert!(aim(&w, 0.0, to) > 15.0 && aim(&w, 4.0, to) > 15.0, "{name} {how}");
+            }
+            let behind = world("behind", &glb, &format!("{}{}", at(0.3, 1.4, -2.0), walker("pos=\"0 0 0\" does=\"look #ball\"").replace(" time=\"4s\" turn", ""))).unwrap();
+            assert!(behind.figures().any(|f| f.wrong().iter().any(|w| w.0.contains("can't look at #ball"))), "{name}");
+        }
+        let glb = made::glb(&made::person(false), false);
+        let err = |does: &str| world("lost", &glb, &walker(&format!("pos=\"0 0 0\" does=\"{does}\"")).replace(" time=\"4s\" turn", "")).err().unwrap_or_default();
+        assert!(err("look #cup").contains("#cup is not in this world") && err("look #it").contains("the figure itself"));
+        assert!(err("look #it 3s, look none 2s").contains("a later time") && err("look #it soon").contains("not a time"));
     }
 
     #[test]

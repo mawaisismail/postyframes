@@ -86,12 +86,20 @@ pub struct Arm {
     pub left: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Head {
+    pub bone: usize,
+    neck: Option<usize>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Build {
     pub bones: Vec<Bone>,
     kids: Vec<Vec<usize>>,
     pub legs: Vec<Leg>,
     pub arms: Vec<Arm>,
+    pub head: Option<Head>,
+    pub eye: V,
     pub front: Option<V>,
     pub ahead: V,
     pub side: V,
@@ -174,7 +182,7 @@ impl Build {
             break;
         }
         let Some((across, pairs)) = found else {
-            return Err(format!("its legs can't be told from its bones: walk needs two or four legs that reach the floor, each with a bone of its own. {}", names()));
+            return Err(format!("its legs can't be told from its bones: does needs two or four legs that reach the floor, each with a bone of its own. {}", names()));
         };
         let four = pairs.len() == 2;
         let mut side = [0.0; 3];
@@ -198,7 +206,7 @@ impl Build {
         let front = (toward.abs() > 0.012 * tall).then(|| mul(way, toward.signum()));
         let ahead = front.unwrap_or_else(|| mul(way, if going.is_some_and(|g| dot(g, way) < 0.0) || going.is_none() && way[0] + way[2] < 0.0 { -1.0 } else { 1.0 }));
         let right = cross(ahead, UP);
-        let mut out = Build { bones, kids: kids.clone(), legs: vec![], arms: vec![], front, ahead, side: right, floor, tall };
+        let mut out = Build { bones, kids: kids.clone(), legs: vec![], arms: vec![], head: None, eye: middle(&every), front, ahead, side: right, floor, tall };
         for roots in &pairs {
             for r in roots {
                 let along = pairs[0][0].0;
@@ -212,6 +220,11 @@ impl Build {
         }
         if !four {
             out.arms = out.reaches(&leg_bones, head);
+        }
+        if let Some(h) = head {
+            let skull: Vec<V> = under(h).iter().flat_map(|k| out.bones[*k].skin.iter().copied()).collect();
+            out.eye = middle(&skull);
+            out.head = Some(Head { bone: h, neck: out.bones[h].parent.filter(|p| named_neck(&out.bones[*p].name)) });
         }
         Ok(out)
     }
@@ -328,6 +341,10 @@ impl Build {
     }
 }
 
+fn named_neck(name: &str) -> bool {
+    name.to_lowercase().contains("neck")
+}
+
 fn path(bones: &[Bone], root: usize, tip: usize) -> Vec<usize> {
     let mut out = vec![tip];
     while out[out.len() - 1] != root {
@@ -388,7 +405,15 @@ fn swung(now: &mut [M], who: &[usize], by: &M) {
     }
 }
 
+fn mix(a: (f64, f64), b: (f64, f64), u: f64) -> (f64, f64) {
+    (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u)
+}
+
+pub type Gaze = [(Option<V>, f64)];
+
 pub struct Stance<'a> {
+    pub look: &'a Gaze,
+    pub tilt: bool,
     pub feet: &'a [M],
     pub gone: &'a [f64],
     pub dip: f64,
@@ -401,7 +426,10 @@ impl Build {
     pub fn pose(&self, now: &mut [M], s: &Stance) -> Vec<f64> {
         let lower = shift([0.0, -s.dip, 0.0]);
         now.iter_mut().for_each(|m| *m = joined(&lower, m));
-        let slip = self.legs.iter().enumerate().map(|(k, leg)| self.step(now, leg, &s.feet[k], s.gone[k])).collect();
+        if self.head.is_none() && !s.look.is_empty() {
+            self.lean(now, s.look, s.tilt);
+        }
+        let slip = self.legs.iter().take(s.feet.len()).enumerate().map(|(k, leg)| self.step(now, leg, &s.feet[k], s.gone[k])).collect();
         if s.arms {
             for arm in &self.arms {
                 if let Some(k) = self.legs.iter().position(|l| l.left == arm.left) {
@@ -409,7 +437,82 @@ impl Build {
                 }
             }
         }
+        if let Some(h) = self.head.filter(|_| !s.look.is_empty()) {
+            self.gaze(now, h, s.look);
+        }
         slip
+    }
+
+    pub fn limits(&self) -> (f64, f64, f64) {
+        match (self.head.is_some(), self.legs.len() > 2) {
+            (false, _) => (25.0, -12.0, 18.0),
+            (_, true) => (80.0, -60.0, 50.0),
+            _ => (75.0, -50.0, 45.0),
+        }
+    }
+
+    pub fn seen(&self, d: V) -> (f64, f64) {
+        let (a, s) = (dot(d, self.ahead), dot(d, self.side));
+        (exact::atan2(s, a).to_degrees(), exact::atan2(d[1], (a * a + s * s).sqrt()).to_degrees())
+    }
+
+    fn able(&self, (yaw, pitch): (f64, f64)) -> (f64, f64) {
+        let (wide, low, high) = self.limits();
+        let there = 1.0 - smooth((yaw.abs() - 110.0) / 50.0);
+        (yaw.clamp(-wide, wide) * there, pitch.clamp(low, high) * there)
+    }
+
+    fn facing(&self, (yaw, pitch): (f64, f64)) -> M {
+        joined(&round([0.0; 3], UP, -yaw.to_radians()), &round([0.0; 3], self.side, pitch.to_radians()))
+    }
+
+    fn lean(&self, now: &mut [M], look: &Gaze, tilt: bool) {
+        let hips = self.hips();
+        let mut to = (0.0, 0.0);
+        for (at, u) in look {
+            to = mix(to, at.map_or((0.0, 0.0), |p| self.able(self.seen(sub(p, self.eye)))), *u);
+        }
+        let turn = self.facing((to.0, if tilt { to.1 } else { 0.0 }));
+        let by = joined(&shift(hips), &joined(&turn, &shift(mul(hips, -1.0))));
+        now.iter_mut().for_each(|m| *m = joined(&by, m));
+    }
+
+    fn gaze(&self, now: &mut [M], h: Head, look: &Gaze) {
+        let rest = |i: usize| joined(&now[i], &back(&self.bones[i].at));
+        let bare = |m: M| m.map(|r| [r[0], r[1], r[2], 0.0]);
+        let holder = self.bones[h.neck.unwrap_or(h.bone)].parent;
+        let body = holder.map_or(shift([0.0; 3]), |p| bare(rest(p)));
+        let undo = back(&body);
+        let skull = rest(h.bone);
+        let own = self.seen(put(&undo, put(&bare(skull), self.ahead)));
+        let from = joined(&back(&self.facing(own)), &undo);
+        let turned = |to: (f64, f64)| joined(&joined(&body, &self.facing(to)), &from);
+        let (pivot, eye) = (origin(&now[h.bone]), put(&skull, self.eye));
+        let neck = |to: (f64, f64)| h.neck.map(|n| {
+            let at = origin(&now[n]);
+            joined(&shift(at), &joined(&turned(mix(own, to, 0.4)), &shift(mul(at, -1.0))))
+        });
+        let seat = |to: (f64, f64)| neck(to).map_or(pivot, |m| put(&m, pivot));
+        let mut to = own;
+        for (at, u) in look {
+            let goal = at.map_or(own, |p| {
+                let mut best = own;
+                for _ in 0..6 {
+                    let eye = add(seat(best), put(&turned(best), sub(eye, pivot)));
+                    best = self.able(self.seen(put(&undo, sub(p, eye))));
+                }
+                best
+            });
+            to = mix(to, goal, *u);
+        }
+        let head = joined(&shift(seat(to)), &joined(&turned(to), &shift(mul(pivot, -1.0))));
+        let bent = neck(to);
+        let skull = self.under(h.bone);
+        if let (Some(n), Some(m)) = (h.neck, bent) {
+            let rest: Vec<usize> = self.under(n).into_iter().filter(|i| !skull.contains(i)).collect();
+            swung(now, &rest, &m);
+        }
+        swung(now, &skull, &head);
     }
 
     fn step(&self, now: &mut [M], leg: &Leg, foot: &M, gone: f64) -> f64 {
@@ -517,18 +620,31 @@ pub fn swing(pace: f64) -> (f64, f64) {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Deed {
     Walk,
+    Look(Option<String>, f64),
+}
+
+pub fn eased(x: f64) -> f64 {
+    smooth(x)
 }
 
 pub fn deeds(text: &str) -> Result<Vec<Deed>, String> {
-    let how = "does is what the figure does by itself: does=\"walk\" lets its feet step under its path";
+    let how = "does is what the figure does by itself: walk lets its feet step under its path, look #cup 2s turns its head to that thing from 2 s on, look none 4s ends it, like does=\"walk, look #cup 2s\"";
+    let when = |t: &str| t.strip_suffix('s').unwrap_or(t).parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| format!("does=\"{text}\": \"{t}\" is not a time like 2s. {how}"));
     let mut out = vec![];
     for part in text.split(',').map(str::trim) {
         let words: Vec<&str> = part.split_whitespace().collect();
         match words[..] {
             ["walk"] => out.push(Deed::Walk),
+            ["look", who, ref rest @ ..] if rest.len() < 2 && (who == "none" || who.len() > 1 && who.starts_with('#')) => {
+                out.push(Deed::Look((who != "none").then(|| who.to_string()), rest.first().map_or(Ok(0.0), |t| when(t))?));
+            }
             [] => return Err(format!("does=\"{text}\" has nothing in it. {how}")),
             _ => return Err(format!("does=\"{text}\": \"{part}\" is not known. {how}")),
         }
+    }
+    let looks: Vec<f64> = out.iter().filter_map(|d| if let Deed::Look(_, at) = d { Some(*at) } else { None }).collect();
+    if looks.windows(2).any(|w| w[1] <= w[0]) {
+        return Err(format!("does=\"{text}\": each look needs a later time than the one before it. {how}"));
     }
     Ok(out)
 }
