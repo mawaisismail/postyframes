@@ -952,13 +952,13 @@ winget install --exact --id Gyan.FFmpeg
 irm https://raw.githubusercontent.com/xhusnain/postyframes/main/install.ps1 | iex
 ```
 
-Copy `token.txt` into your user folder there. Windows keeps other computers out until a rule lets them in. Make it once, in a PowerShell window opened as administrator. It holds in networks that Windows calls private; in one it calls public, the helper stays closed:
+Then `& "$HOME\.postyframes\bin\postyframes.exe" serve --share`. Windows keeps other computers out until a rule lets them in. Make it once, in a PowerShell window opened as administrator. It holds in networks that Windows calls private; in one it calls public, the helper stays closed:
 
 ```
 New-NetFirewallRule -DisplayName PostyFrames -Direction Inbound -Protocol TCP -LocalPort 7500 -Profile Private -Action Allow
 ```
 
-Then, in your user folder, `& "$HOME\.postyframes\bin\postyframes.exe" serve --listen 0.0.0.0:7500 --token-file token.txt`. If `postyframes machines` says "connection timed out", it is this rule or the kind of network. Windows and Linux with different versions of `ffmpeg` do not give exactly the same frames.
+If `postyframes machines` says "connection timed out", it is this rule or the kind of network. Windows and Linux with different versions of `ffmpeg` do not give exactly the same frames.
 
 `here` is this computer. Pieces are shared by measured work, not by length. A machine that dies or is slow loses its pieces to the others. If all of them are gone, the finished pieces stay and the same command goes on from there. With `--data` or `--languages`, pieces that several versions share are drawn once. It prints how many pieces are drawn, who has how many and about how many seconds are left; `--json` prints one summary at the end.
 

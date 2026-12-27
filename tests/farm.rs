@@ -824,9 +824,10 @@ fn a_server_opens_to_others_only_when_asked_and_then_with_a_token() {
     std::thread::sleep(std::time::Duration::from_millis(200));
     assert!(m.heard.lock().unwrap().contains("not encrypted"));
     drop(m);
-    let (_, help) = output(pf().arg("--help"));
+    let (_, help) = output(pf().args(["serve", "--help"]));
     let (_, guide) = output(pf().args(["guide", "machines"]));
-    assert!(help.contains("not encrypted") && guide.contains("not encrypted") && guide.contains("private network"));
+    assert!(help.contains("--share") && help.contains("not encrypted"), "{help}");
+    assert!(guide.contains("not encrypted") && guide.contains("private network"));
     let _ = std::fs::remove_dir_all(d);
 }
 
