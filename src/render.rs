@@ -870,7 +870,7 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
                     continue;
                 }
                 let made = one(lane, i);
-                needs.done(i);
+                let _ = needs;
                 #[cfg(test)]
                 HELD.lock().unwrap().push(worlds(film).filter(|w| room::holds(w.key())).map(|w| w.key()).collect::<HashSet<u64>>().len());
                 if let Err(e) = made {

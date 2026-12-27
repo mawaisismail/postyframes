@@ -36,7 +36,7 @@ fn back(room: Slopes) {
     let gone = {
         let mut all = ROOMS.lock().unwrap_or_else(PoisonError::into_inner);
         all.push(room);
-        let most = IDLE.load(Ordering::Relaxed).min(all.len());
+        let most = all.len();
         all.split_off(most)
     };
     drop(gone);

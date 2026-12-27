@@ -1321,14 +1321,6 @@ static MAPS: Kept<ShadowMap> = std::sync::Mutex::new(Vec::new());
 
 struct Number(u64);
 
-impl Drop for Number {
-    fn drop(&mut self) {
-        let maps = MAPS.lock().map(|mut l| l.extract_if(.., |x| x.1 == self.0).collect::<Vec<_>>());
-        let nooks = NOOKS.lock().map(|mut l| l.extract_if(.., |x| x.1 == self.0).collect::<Vec<_>>());
-        drop((maps, nooks));
-    }
-}
-
 fn kept<T>(all: &Kept<T>, id: u64, key: impl std::hash::Hash, make: impl FnOnce() -> T) -> std::sync::Arc<T> {
     use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
     let key = BuildHasherDefault::<DefaultHasher>::default().hash_one((id, key));
