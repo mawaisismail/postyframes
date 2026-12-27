@@ -1314,21 +1314,31 @@ struct Floor {
     mid: [f32; 2],
 }
 
-static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-type Kept<T> = std::sync::Mutex<Vec<(u64, std::sync::Arc<T>)>>;
+static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+type Kept<T> = std::sync::Mutex<Vec<(u64, u64, std::sync::Arc<T>)>>;
 static NOOKS: Kept<Nook> = std::sync::Mutex::new(Vec::new());
 static MAPS: Kept<ShadowMap> = std::sync::Mutex::new(Vec::new());
 
-fn kept<T>(all: &Kept<T>, key: impl std::hash::Hash, make: impl FnOnce() -> T) -> std::sync::Arc<T> {
+struct Number(u64);
+
+impl Drop for Number {
+    fn drop(&mut self) {
+        let maps = MAPS.lock().map(|mut l| l.extract_if(.., |x| x.1 == self.0).collect::<Vec<_>>());
+        let nooks = NOOKS.lock().map(|mut l| l.extract_if(.., |x| x.1 == self.0).collect::<Vec<_>>());
+        drop((maps, nooks));
+    }
+}
+
+fn kept<T>(all: &Kept<T>, id: u64, key: impl std::hash::Hash, make: impl FnOnce() -> T) -> std::sync::Arc<T> {
     use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
-    let key = BuildHasherDefault::<DefaultHasher>::default().hash_one(key);
-    if let Some(x) = all.lock().ok().and_then(|l| l.iter().find(|x| x.0 == key).map(|x| x.1.clone())) {
+    let key = BuildHasherDefault::<DefaultHasher>::default().hash_one((id, key));
+    if let Some(x) = all.lock().ok().and_then(|l| l.iter().find(|x| x.0 == key).map(|x| x.2.clone())) {
         return x;
     }
     let made = std::sync::Arc::new(make());
     if let Ok(mut l) = all.lock() {
         l.retain(|x| x.0 != key);
-        l.push((key, made.clone()));
+        l.push((key, id, made.clone()));
         if l.len() > 2 {
             l.remove(0);
         }
@@ -1406,7 +1416,7 @@ impl Nook {
         let low = from.map(|v| v as f32 * block);
         let m = n.map(|v| v / 2);
         let all = loose.clone().next().is_none();
-        let held = kept(&NOOKS, (id, all, from, to, floor.map(f32::to_bits)), || {
+        let held = kept(&NOOKS, id, (all, from, to, floor.map(f32::to_bits)), || {
             let mut own = Nook { cell, low, n, near: vec![0.0f32; n[0] * n[1] * n[2]], mid: vec![[0.0f32; 4]; m[0] * m[1] * m[2]], far: vec![], floor };
             own.fill(still, &color);
             if all {
@@ -1918,7 +1928,7 @@ pub struct World {
     orbit: Option<f64>,
     drift: Option<(f32, f64)>,
     cell: f32,
-    id: u64,
+    id: Number,
     still: Vec<bool>,
     fixed: std::sync::OnceLock<Fixed>,
     skins: chip::Skins,
@@ -3696,7 +3706,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
         drift: None,
         orbit: a("orbit").map(|v| v.trim_end_matches('s').parse::<f64>().map_err(|_| format!("orbit=\"{v}\" is the time of one turn, like orbit=\"12s\""))).transpose()?,
         cell: 0.05,
-        id: 0,
+        id: Number(0),
         still: vec![],
         fixed: Default::default(),
         skins: chip::Skins::default(),
@@ -4153,7 +4163,7 @@ impl World {
         self.grained();
         self.liquids();
         self.fixed = Default::default();
-        self.id = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.id = Number(COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
         self.still = self.things.iter().zip(&self.shy).enumerate().map(|(k, (th, shy))| !shy && th.live.is_none() && self.stays(th) && !self.bound(k)).collect();
     }
 
@@ -4658,14 +4668,14 @@ impl World {
         let shadow = match &under {
             Some(u) => u.shadow,
             None => {
-                shadow_own = if self.shadows && casters.clone().next().is_some() { Some(ShadowMap::new(self.id, half(true), half(false), air.sun, air.soft)) } else { None };
+                shadow_own = if self.shadows && casters.clone().next().is_some() { Some(ShadowMap::new(self.id.0, half(true), half(false), air.sun, air.soft)) } else { None };
                 &shadow_own
             }
         };
         let nook_own;
         let nook = if let Some(u) = &under { u.nook } else {
             nook_own = Nook::new(
-            self.id,
+            self.id.0,
             around(true),
             around(false),
             |t| {
@@ -6692,7 +6702,7 @@ impl ShadowMap {
         let right = norm(cross(dir, if dir[1].abs() > 0.99 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
         let up = cross(right, dir);
         let all = loose.is_empty();
-        let held = kept(&MAPS, (id, all, lo.map(f32::to_bits), hi.map(f32::to_bits), sun.map(f32::to_bits), soft.to_bits()), || {
+        let held = kept(&MAPS, id, (all, lo.map(f32::to_bits), hi.map(f32::to_bits), sun.map(f32::to_bits), soft.to_bits()), || {
             let mut s = ShadowMap { size, depth: vec![f32::MAX; size * size], right, up, dir, centre, reach, soft, spans: vec![[u32::MAX, 0]; size], fine: vec![], rough: vec![], least: vec![], part: [0, size - 1, 0, size - 1] };
             s.cast(still.map(|t| t.p));
             if all {
@@ -7392,12 +7402,24 @@ mod tests {
     }
 
     #[test]
+    fn a_world_that_goes_takes_its_shadow_map_and_light_grid_along() {
+        let w = world(MIXED);
+        w.frame(0.2, 90, 60);
+        let id = w.id.0;
+        let seen = || (MAPS.lock().unwrap().iter().filter(|x| x.1 == id).count(), NOOKS.lock().unwrap().iter().filter(|x| x.1 == id).count());
+        let before = (0..50).map(|_| { w.frame(0.2, 90, 60); seen() }).find(|s| s.0 > 0 && s.1 > 0);
+        assert!(before.is_some(), "a drawn world keeps a map and a grid: {:?}", seen());
+        drop(w);
+        assert_eq!(seen(), (0, 0));
+    }
+
+    #[test]
     fn a_cut_shadow_map_gives_the_same_light_as_a_whole_one() {
         let w = world(MIXED);
         let lits = w.set(0.7, false);
         let tris = lits.of(|who| who > 0);
         for sun in [[0.4f32, 0.8, 0.45], [-0.9, 0.2, 0.3]] {
-            let cut = ShadowMap::new(w.id, tris.clone().filter(|l| w.still[l.who]), tris.clone().filter(|l| !w.still[l.who]), norm(sun), 0.06);
+            let cut = ShadowMap::new(w.id.0, tris.clone().filter(|l| w.still[l.who]), tris.clone().filter(|l| !w.still[l.who]), norm(sun), 0.06);
             let size = cut.size;
             let mut whole = ShadowMap { depth: vec![f32::MAX; size * size], spans: vec![[u32::MAX, 0]; size], part: [0, size - 1, 0, size - 1], ..(*cut).clone() };
             whole.cast(tris.clone().map(|l| l.p));
