@@ -4,8 +4,9 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 const MOST: f32 = 60_000.0;
 const ALL: f32 = 200_000.0;
-const LEAST: f32 = 1.3;
+const LEAST: f32 = 2.0;
 const FULL: f32 = 5.0;
+const ALIKE: f32 = 1.5;
 const FAINT: f32 = 0.25;
 const SHADES: [f32; 4] = [0.72, 0.84, 0.95, 1.06];
 const SHAPES: [&str; 11] = ["sphere", "box", "cylinder", "capsule", "cone", "torus", "wedge", "pyramid", "body", "lathe", "pipe"];
@@ -13,6 +14,7 @@ const SHAPES: [&str; 11] = ["sphere", "box", "cylinder", "capsule", "cone", "tor
 pub(super) struct Coat {
     pub mesh: Mesh,
     pub skin: usize,
+    pub points: usize,
 }
 
 pub(super) struct Fur {
@@ -111,17 +113,21 @@ impl Fur {
         Ok(Some(Fur { long, tones, lie: norm(lie), bare, thick, seed: (seed * 7919.0) as i32 as u32, first, gap: 0.0, wide: 0.0, tell: 1.0, small: None, thin: false, made: OnceLock::new() }))
     }
 
+    fn spec(&self, skin: &Mesh) -> u64 {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher, Hash, Hasher};
+        let mut h = BuildHasherDefault::<DefaultHasher>::default().build_hasher();
+        let bits = |v: &[f32], h: &mut DefaultHasher| v.iter().for_each(|x| x.to_bits().hash(h));
+        skin.pos.iter().chain(&skin.nor).for_each(|p| bits(p, &mut h));
+        skin.tri.hash(&mut h);
+        self.bare.iter().for_each(|b| bits(b, &mut h));
+        bits(&[self.long, self.thick, self.lie[0], self.lie[1], self.lie[2]], &mut h);
+        (self.tones.len(), self.seed, self.first).hash(&mut h);
+        h.finish()
+    }
+
     pub fn coat(&self, skin: &Mesh) -> &Coat {
         self.made.get_or_init(|| {
-            use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher, Hash, Hasher};
-            let mut h = BuildHasherDefault::<DefaultHasher>::default().build_hasher();
-            let bits = |v: &[f32], h: &mut DefaultHasher| v.iter().for_each(|x| x.to_bits().hash(h));
-            skin.pos.iter().chain(&skin.nor).for_each(|p| bits(p, &mut h));
-            skin.tri.hash(&mut h);
-            self.bare.iter().for_each(|b| bits(b, &mut h));
-            bits(&[self.long, self.gap, self.wide, self.tell, self.lie[0], self.lie[1], self.lie[2]], &mut h);
-            (self.tones.len(), self.seed, self.first).hash(&mut h);
-            let key = h.finish();
+            let key = crate::film::hash(&[self.spec(skin).to_le_bytes(), ((self.gap.to_bits() as u64) << 32 | self.wide.to_bits() as u64).to_le_bytes(), (self.tell.to_bits() as u64).to_le_bytes()].concat());
             let find = |all: &Vec<(u64, Weak<Coat>)>| all.iter().find(|c| c.0 == key).and_then(|c| c.1.upgrade());
             if let Some(c) = COATS.lock().ok().and_then(|all| find(&all)) {
                 return c;
@@ -187,7 +193,7 @@ impl Fur {
             m.tri.push(t);
             m.tri_mat.push(if far.iter().sum::<f32>() > 0.0 { under } else { mat });
         }
-        let skin = m.tri.len();
+        let (skin, points) = (m.tri.len(), m.pos.len());
         let mut dice = Dice(self.seed ^ 0x5bd1_e995);
         let (mut due, mut k) = (dice.next(), 0u32);
         let patch = 1.0 / (self.long * 5.0);
@@ -225,7 +231,7 @@ impl Fur {
                 let tip = add(mid, mul(high, long * 0.6));
                 let side = norm(add(cross(n, way), mul(n, r3 * 0.35)));
                 let half = self.wide * (0.5 + 0.12 * r4);
-                let tone = noise([q[0] * 0.5 + 30.0, q[1] * 0.5, q[2] * 0.5 + self.seed as f32 % 97.0]) * 0.8 + 0.5 + dice.side() * 0.14 * self.tell;
+                let tone = noise([q[0] * 0.5 + 30.0, q[1] * 0.5, q[2] * 0.5 + self.seed as f32 % 97.0]) * 0.8 + 0.5 + dice.side() * 0.14 * (0.4 + 0.6 * self.tell);
                 let tone = (tone.clamp(0.0, 0.999) * self.tones.len() as f32) as usize;
                 let light = 1 + (dice.next() * 1.999) as usize;
                 let from = m.pos.len() as u32;
@@ -243,7 +249,7 @@ impl Fur {
         m.nor.shrink_to_fit();
         m.tri.shrink_to_fit();
         m.tri_mat.shrink_to_fit();
-        Coat { mesh: m, skin }
+        Coat { mesh: m, skin, points }
     }
 }
 
@@ -287,6 +293,18 @@ impl World {
             return;
         }
         let near = self.reel.map(|reel| self.sized(&who, &reel)).unwrap_or(vec![None; who.len()]);
+        let specs: Vec<u64> = who.iter().map(|k| { let th = &self.things[*k]; th.fur.as_ref().map_or(0, |f| f.spec(&th.mesh)) }).collect();
+        let mut order: Vec<usize> = (0..who.len()).filter(|i| near[*i].is_some()).collect();
+        order.sort_by(|a, b| specs[*a].cmp(&specs[*b]).then(near[*a].map_or(0.0, |n| n.0).total_cmp(&near[*b].map_or(0.0, |n| n.0))));
+        let mut near = near;
+        let mut first: Option<(u64, f32)> = None;
+        for i in order {
+            let Some(n) = &mut near[i] else { continue };
+            match first {
+                Some((spec, px)) if spec == specs[i] && n.0 <= px * ALIKE => n.0 = px,
+                _ => first = Some((specs[i], n.0)),
+            }
+        }
         let mut want = vec![];
         for (k, near) in who.iter().zip(&near) {
             let th = &mut self.things[*k];
@@ -354,6 +372,27 @@ impl World {
         }
         Ok(())
     }
+
+    pub(super) fn combed(&self, v: &Moved, eye: V3, mut draw: impl FnMut([usize; 2], [[u32; 3]; 2], [V3; 4])) {
+        let (Some(seat), Some(fur)) = (&v.seat, &self.things[v.who].fur) else { return };
+        let coat = fur.coat(&self.things[v.who].mesh);
+        let m = &coat.mesh;
+        for (k, p) in m.pos[coat.points..].chunks_exact(4).enumerate() {
+            let from = coat.points + k * 4;
+            let root = seat.place(p[0]);
+            let to = sub(eye, root);
+            if dot(seat.way(m.nor[from]), to) < -0.55 * dot(to, to).sqrt() {
+                continue;
+            }
+            let at = coat.skin + k * 2;
+            draw([at, at + 1], [m.tri[at], m.tri[at + 1]], [root, seat.place(p[1]), seat.place(p[2]), seat.place(p[3])]);
+        }
+    }
+
+    pub(super) fn coated_points(&self, who: usize) -> usize {
+        let th = &self.things[who];
+        th.fur.as_ref().map_or(0, |f| f.coat(&th.mesh).points)
+    }
 }
 
 #[cfg(test)]
@@ -402,12 +441,22 @@ mod tests {
 
     #[test]
     fn two_equal_animals_hold_one_coat_and_let_it_go() {
-        let w = world(&format!("{BALL}<group pos=\"2 0 0\">{BALL}</group>{}", BALL.replace("0.05", "0.06"))).unwrap();
+        let w = world(&format!("{BALL}<group pos=\"2 0 0\">{BALL}</group>{}", BALL.replace("fur=\"0.05\"", "fur=\"0.06\""))).unwrap();
         let [a, b, c] = [0, 1, 2].map(|k| { coat(&w, k); w.things[k].fur.as_ref().unwrap().made.get().unwrap().clone() });
         assert!(Arc::ptr_eq(&a, &b) && !Arc::ptr_eq(&a, &c));
         let weak = Arc::downgrade(&a);
         drop((a, b, c, w));
         assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn hairs_of_a_small_animal_are_two_pixels_wide_and_it_is_said() {
+        for (scale, small) in [("1", false), ("0.1", true)] {
+            let w = world(&BALL.replace("fur=", &format!("scale=\"{scale}\" fur="))).unwrap();
+            let (px, _, _) = w.sized(&[0], &w.reel.unwrap())[0].unwrap();
+            let f = w.things[0].fur.as_ref().unwrap();
+            assert!(f.wide * px > LEAST - 0.01 && w.furs()[0].1.is_some() == small, "{scale}: {} px, {:?}", f.wide * px, w.furs());
+        }
     }
 
     #[test]

@@ -3586,7 +3586,7 @@ fn built(e: scraper::ElementRef, dir: &Path, long: f64, wide: f32, texts: &[Lett
             let pick = |k: &u32| mesh.pos[*k as usize];
             Mesh { pos: keep.iter().map(pick).collect(), nor: vec![[0.0, 1.0, 0.0]; keep.len()], uv: vec![], tri: (0..keep.len() as u32).map(|i| [i, i, i]).collect(), mats: mesh.mats.iter().take(1).cloned().collect(), tri_mat: vec![] }
         });
-        let grain = grain.filter(|x| outer.is_some() && live.is_none() && x.same(&mesh));
+        let grain = grain.filter(|x| fur.is_none() && outer.is_some() && live.is_none() && x.same(&mesh));
         let closed = tag == "mesh" && g("arc").is_none() && matches!(g("shape"), Some("box" | "sphere" | "cylinder" | "capsule" | "cone" | "torus" | "wedge" | "pyramid" | "body"));
         let block = if tag == "mesh" && g("shape") == Some("box") { 1 + g("round").and_then(|v| v.parse::<f32>().ok()).is_some_and(|v| v > 0.0) as u8 } else { 0 };
         things.push(Thing { live, shows, grain, mesh, closed, block, outer, surface, remake, bend: curl, tint, wave, sea, flame, size: grows, fade, inside, rig, speed, pos: ride.as_ref().map_or_else(|| num3("pos", "0 0 0", 0.0), |r| Ok(borne(r)))?, turn: ride.as_ref().and_then(|r| faced(r, c)).map_or_else(|| num3("turn", "0 0 0", 0.0), Ok)?, scale: num3("scale", "1", 1.0)?, shine, pourable, liquid: false, flat: g("flat").is_some(), ground: c.value().name() == "mesh" && matches!(g("shape"), Some("plane" | "sea" | "sweep")), endless, emit, show: shown(c), leafy: mirrored || g("shape").is_some_and(crate::scenery::leafy), slab: g("thin").is_some() && (closed || matches!(g("shape"), Some("cut" | "pressed"))), thin: g("thin").is_some() || g("shape").is_some_and(|s| s == "leaf" || crate::scenery::leafy(s)), shadow: !far && g("shadow") != Some("off") && air <= 0.0 && !night, oneside: g("oneside").is_some() || air > 0.0 || disc, soft, mirror: g("mirror").is_some(), coarse: scenery, fur, sway, kind: named(c), tone: g("color").and_then(|v| v.split_whitespace().next()).map_or(String::new(), |v| format!(" {v}")), bulky: g("size").unwrap_or("").to_string(), line: line_of(c), head: c.value().attrs().filter(|a| !["data-line", "data-called"].contains(&a.0)).fold(tag.to_string(), |s, (k, v)| format!("{s} {k}=\"{v}\"")), ask: if weave.is_some() { None } else { fall::letter(fall::ask(c)?, c, letter.map(|k| (k, texts[text].1[k].0.as_str())))? }, weave, letters: letter.map(|_| 100_000 + text), lamps: (lit, lamps.len()), glass, pool, wet, air, night });
@@ -4830,12 +4830,6 @@ impl World {
             let clear = mat_of(tri.who, tri.mat).blend || fades[tri.who] < 1.0;
             if some & 1 == 0 {
                 let hair = matches!(tri.from, From::Moved(v, ..) if v.seat.is_some() && at >= tris.skin(v));
-                if hair {
-                    let (n, to) = (tri.n()[0], sub(eye, tri.p[0]));
-                    if dot(n, to) < -0.55 * dot(to, to).sqrt() {
-                        return;
-                    }
-                }
                 if self.things[tri.who].closed && !clear && !hair {
                     let geo = cross(sub(tri.p[1], tri.p[0]), sub(tri.p[2], tri.p[0]));
                     let n = tri.n();
@@ -4891,12 +4885,20 @@ impl World {
                     spots.clear();
                     match &v.seat {
                         None => spots.extend(v.p.iter().map(|p| spot(*p))),
-                        Some(s) => spots.extend(m.pos.iter().map(|p| spot(s.place(*p)))),
+                        Some(s) => spots.extend(m.pos[..self.coated_points(v.who)].iter().map(|p| spot(s.place(*p)))),
                     }
-                    for (at, t) in m.tri.iter().enumerate() {
+                    for (at, t) in m.tri.iter().take(tris.skin(v)).enumerate() {
                         let k = t.map(|k| k as usize);
                         one(Place::Moved, at, Face { p: t.map(|k| v.point(m, k)), who: v.who, mat: m.tri_mat.get(at).copied().unwrap_or(0), from: From::Moved(v, m, at) }, k.map(|k| spots[k]));
                     }
+                    self.combed(v, eye, |at, hair, p| {
+                        let from = hair[0][0];
+                        let four = p.map(spot);
+                        for (at, t) in at.into_iter().zip(hair) {
+                            let k = t.map(|k| (k - from) as usize);
+                            one(Place::Moved, at, Face { p: k.map(|k| p[k]), who: v.who, mat: m.tri_mat[at], from: From::Moved(v, m, at) }, k.map(|k| four[k]));
+                        }
+                    });
                 }
             }
         }
