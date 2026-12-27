@@ -6648,27 +6648,66 @@ struct ShadowMap {
     rough: Vec<[f32; 4]>,
     least: Vec<f32>,
     part: [usize; 4],
+    base: Option<std::sync::Arc<ShadowMap>>,
+    lines: Vec<u32>,
 }
 
 impl ShadowMap {
-    fn trim(&mut self) {
+    fn seen(&self) -> Option<[usize; 4]> {
         let size = self.size;
         let rows = self.spans.iter().enumerate().filter(|s| s.1[0] < s.1[1]);
         let [x0, x1, y0, y1] = rows.fold([size, 0, size, 0], |b, (y, s)| [b[0].min(s[0] as usize), b[1].max(s[1] as usize), b[2].min(y), b[3].max(y + 1)]);
-        if x0 >= x1 {
-            return;
-        }
-        let part = [x0.saturating_sub(1), x1.min(size - 1), y0.saturating_sub(1), y1.min(size - 1)];
+        (x0 < x1).then(|| [x0.saturating_sub(1), x1.min(size - 1), y0.saturating_sub(1), y1.min(size - 1)])
+    }
+
+    fn trim(&mut self) {
+        let Some(part) = self.seen() else { return };
         let mut own = Vec::with_capacity((part[1] - part[0] + 1) * (part[3] - part[2] + 1));
-        self.depth.chunks_exact(size).take(part[3] + 1).skip(part[2]).for_each(|row| own.extend_from_slice(&row[part[0]..=part[1]]));
+        self.depth.chunks_exact(self.size).take(part[3] + 1).skip(part[2]).for_each(|row| own.extend_from_slice(&row[part[0]..=part[1]]));
         (self.depth, self.part) = (own, part);
+    }
+
+    fn over(base: std::sync::Arc<ShadowMap>, tris: &[[V3; 3]]) -> ShadowMap {
+        let size = base.size;
+        let mut s = ShadowMap { depth: vec![], spans: base.spans.clone(), fine: base.fine.clone(), rough: base.rough.clone(), least: vec![], lines: vec![u32::MAX; size], base: None, ..*base };
+        let (mut spans, mut lines, mut many) = (std::mem::take(&mut s.spans), std::mem::take(&mut s.lines), 0);
+        s.strokes(tris.iter().copied(), |y, xa, xb, _, _| {
+            spans[y] = [spans[y][0].min(xa as u32), spans[y][1].max(xb as u32 + 1)];
+            lines[y] = 0;
+        });
+        lines.iter_mut().filter(|l| **l == 0).for_each(|l| {
+            *l = many;
+            many += 1;
+        });
+        s.spans = spans;
+        s.part = s.seen().unwrap_or(s.part);
+        let [x0, x1, ..] = s.part;
+        let wide = x1 - x0 + 1;
+        let mut depth = Vec::with_capacity(many as usize * wide);
+        lines.iter().enumerate().filter(|l| *l.1 < u32::MAX).for_each(|(y, _)| depth.extend_from_slice(&base.depth[y * size + x0..=y * size + x1]));
+        s.strokes(tris.iter().copied(), |y, xa, xb, from, step| {
+            let at = lines[y] as usize * wide;
+            for (i, d) in depth[at + xa - x0..=at + xb - x0].iter_mut().enumerate() {
+                *d = d.min(from + step * i as f32);
+            }
+        });
+        (s.depth, s.base) = (depth, Some(base));
+        let bands: Vec<usize> = lines.chunks(16).enumerate().filter(|b| b.1.iter().any(|l| *l < u32::MAX)).map(|b| b.0).collect();
+        s.lines = lines;
+        s.sum(bands.into_iter());
+        s
     }
 
     #[inline(always)]
     fn row(&self, y: usize) -> &[f32] {
         let [x0, x1, y0, y1] = self.part;
         let wide = x1 - x0 + 1;
-        let from = (y.clamp(y0, y1) - y0) * wide;
+        let y = y.clamp(y0, y1);
+        let from = match &self.base {
+            None => (y - y0) * wide,
+            Some(b) if self.lines[y] == u32::MAX => return &b.depth[y * self.size + x0..=y * self.size + x1],
+            Some(_) => self.lines[y] as usize * wide,
+        };
         &self.depth[from..from + wide]
     }
 
@@ -6703,10 +6742,10 @@ impl ShadowMap {
         let up = cross(right, dir);
         let all = loose.is_empty();
         let held = kept(&MAPS, id, (all, lo.map(f32::to_bits), hi.map(f32::to_bits), sun.map(f32::to_bits), soft.to_bits()), || {
-            let mut s = ShadowMap { size, depth: vec![f32::MAX; size * size], right, up, dir, centre, reach, soft, spans: vec![[u32::MAX, 0]; size], fine: vec![], rough: vec![], least: vec![], part: [0, size - 1, 0, size - 1] };
+            let mut s = ShadowMap { size, depth: vec![f32::MAX; size * size], right, up, dir, centre, reach, soft, spans: vec![[u32::MAX, 0]; size], fine: vec![], rough: vec![], least: vec![], part: [0, size - 1, 0, size - 1], base: None, lines: vec![] };
             s.cast(still.map(|t| t.p));
+            s.sum(0..size.div_ceil(16));
             if all {
-                s.sum();
                 s.trim();
             }
             s
@@ -6714,14 +6753,22 @@ impl ShadowMap {
         if all {
             return held;
         }
-        let mut s = (*held).clone();
-        s.cast(loose.into_iter());
-        s.sum();
-        s.trim();
-        std::sync::Arc::new(s)
+        std::sync::Arc::new(ShadowMap::over(held, &loose))
     }
 
     fn cast(&mut self, tris: impl Iterator<Item = [V3; 3]>) {
+        let size = self.size;
+        let (mut depth, mut spans) = (std::mem::take(&mut self.depth), std::mem::take(&mut self.spans));
+        self.strokes(tris, |y, xa, xb, from, step| {
+            spans[y] = [spans[y][0].min(xa as u32), spans[y][1].max(xb as u32 + 1)];
+            for (i, d) in depth[y * size + xa..=y * size + xb].iter_mut().enumerate() {
+                *d = d.min(from + step * i as f32);
+            }
+        });
+        (self.depth, self.spans) = (depth, spans);
+    }
+
+    fn strokes(&self, tris: impl Iterator<Item = [V3; 3]>, mut put: impl FnMut(usize, usize, usize, f32, f32)) {
         let size = self.size;
         let s = self;
         tris.for_each(|t| {
@@ -6746,43 +6793,55 @@ impl ShadowMap {
             for y in y0..=y1 {
                 let Some((xa, xb)) = rows.at(&q, inv, y as f32 + 0.5, x0, x1) else { continue };
                 let from = dot(weights(&q, inv, xa as f32 + 0.5, y as f32 + 0.5), far);
-                s.spans[y] = [s.spans[y][0].min(xa as u32), s.spans[y][1].max(xb as u32 + 1)];
-                for (i, d) in s.depth[y * size + xa..=y * size + xb].iter_mut().enumerate() {
-                    *d = d.min(from + step * i as f32);
-                }
+                put(y, xa, xb, from, step);
             }
         });
     }
 
-    fn sum(&mut self) {
-        let size = self.size;
-        let s = self;
-        let n = size / 4;
-        s.fine = vec![[f32::MAX, f32::MIN, 0.0, 0.0]; n * n];
-        for (y, line) in s.depth.chunks_exact(size).take(n * 4).enumerate() {
-            let (from, to) = (s.spans[y][0] as usize / 4, (s.spans[y][1] as usize).div_ceil(4).min(n));
-            if from >= to {
-                continue;
-            }
-            for (e, part) in s.fine[y / 4 * n + from..y / 4 * n + to].iter_mut().zip(line[from * 4..to * 4].chunks_exact(4)) {
-                for d in part {
-                    let on = *d < f32::MAX;
-                    *e = [e[0].min(*d), if on { e[1].max(*d) } else { e[1] }, e[2] + if on { *d } else { 0.0 }, e[3] + if on { 1.0 } else { 0.0 }];
-                }
-            }
-        }
+    fn sum(&mut self, bands: impl Iterator<Item = usize>) {
+        const NONE: [f32; 4] = [f32::MAX, f32::MIN, 0.0, 0.0];
+        let n = self.size / 4;
         let m = n / 4;
-        s.rough = vec![[f32::MAX, f32::MIN, 0.0, 0.0]; m * m];
-        for (y, line) in s.fine.chunks_exact(n).take(m * 4).enumerate() {
-            for (e, part) in s.rough[y / 4 * m..(y / 4 + 1) * m].iter_mut().zip(line.chunks_exact(4)) {
-                for v in part {
-                    *e = [e[0].min(v[0]), e[1].max(v[1]), e[2] + v[2], e[3] + v[3]];
+        let (mut fine, mut rough) = (std::mem::take(&mut self.fine), std::mem::take(&mut self.rough));
+        fine.resize(n * n, NONE);
+        rough.resize(m * m, NONE);
+        let [x0, x1, ..] = self.part;
+        for b in bands {
+            let (first, last) = (b * 4, (b * 4 + 4).min(n));
+            for k in first..last {
+                let line = &mut fine[k * n..(k + 1) * n];
+                line.fill(NONE);
+                for y in k * 4..k * 4 + 4 {
+                    let (from, to) = (self.spans[y][0] as usize / 4, (self.spans[y][1] as usize).div_ceil(4).min(n));
+                    if from >= to {
+                        continue;
+                    }
+                    let row = self.row(y);
+                    for (x, e) in line[from..to].iter_mut().enumerate() {
+                        let at = (from + x) * 4;
+                        for d in &row[at.max(x0) - x0..(at + 4).min(x1 + 1) - x0] {
+                            let on = *d < f32::MAX;
+                            *e = [e[0].min(*d), if on { e[1].max(*d) } else { e[1] }, e[2] + if on { *d } else { 0.0 }, e[3] + if on { 1.0 } else { 0.0 }];
+                        }
+                    }
                 }
             }
+            if b < m {
+                let sums = &mut rough[b * m..(b + 1) * m];
+                sums.fill(NONE);
+                for line in fine[first * n..last * n].chunks_exact(n) {
+                    for (e, part) in sums.iter_mut().zip(line.chunks_exact(4)) {
+                        for v in part {
+                            *e = [e[0].min(v[0]), e[1].max(v[1]), e[2] + v[2], e[3] + v[3]];
+                        }
+                    }
+                }
+                sums.iter_mut().for_each(|e| *e = [e[0], e[1], e[2] / e[3].max(1.0), e[3] / 256.0]);
+            }
+            fine[(first * n).min(n * n)..last * n].iter_mut().for_each(|e| *e = [e[0], e[1], e[2] / e[3].max(1.0), e[3] / 16.0]);
         }
-        for (list, k) in [(&mut s.fine, 16.0), (&mut s.rough, 256.0)] {
-            list.iter_mut().for_each(|e| *e = [e[0], e[1], e[2] / e[3].max(1.0), e[3] / k]);
-        }
+        (self.fine, self.rough) = (fine, rough);
+        let s = self;
         let across: Vec<f32> = (0..m * m).map(|i| s.rough[i / m * m + (i % m).saturating_sub(2)..i / m * m + (i % m + 3).min(m)].iter().fold(f32::MAX, |a, e| a.min(e[0]))).collect();
         s.least = (0..m * m).map(|i| ((i / m).saturating_sub(2)..(i / m + 3).min(m)).fold(f32::MAX, |a, j| a.min(across[j * m + i % m]))).collect();
     }
@@ -7421,9 +7480,11 @@ mod tests {
         for sun in [[0.4f32, 0.8, 0.45], [-0.9, 0.2, 0.3]] {
             let cut = ShadowMap::new(w.id.0, tris.clone().filter(|l| w.still[l.who]), tris.clone().filter(|l| !w.still[l.who]), norm(sun), 0.06);
             let size = cut.size;
-            let mut whole = ShadowMap { depth: vec![f32::MAX; size * size], spans: vec![[u32::MAX, 0]; size], part: [0, size - 1, 0, size - 1], ..(*cut).clone() };
+            let mut whole = ShadowMap { depth: vec![f32::MAX; size * size], spans: vec![[u32::MAX, 0]; size], part: [0, size - 1, 0, size - 1], base: None, lines: vec![], fine: vec![], rough: vec![], ..(*cut).clone() };
             whole.cast(tris.clone().map(|l| l.p));
-            whole.sum();
+            whole.sum(0..size.div_ceil(16));
+            assert!(cut.fine == whole.fine && cut.rough == whole.rough && cut.least == whole.least);
+            assert!(cut.base.is_some() && cut.depth.len() * 2 < size * size, "only the rows of what moves are its own: {}", cut.depth.len());
             let mut back = vec![0.0; size * size];
             cut.whole(&mut back);
             assert!(back == whole.depth && cut.depth.len() < whole.depth.len(), "{} of {}", cut.depth.len(), whole.depth.len());
