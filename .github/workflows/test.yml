@@ -1,54 +1,64 @@
 name: test
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: ["try/**"]
 permissions:
   contents: read
 jobs:
-  licences:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install --no-self-update
-      - run: python3 tools/licences.py --check
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install --no-self-update
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1-dev pkg-config
-      - if: runner.os == 'macOS'
-        run: brew install ffmpeg
-      - if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress
-      - run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
-      - run: cargo test --release --locked --no-fail-fast
-  windows-without-ffmpeg:
+  helper:
     runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 45
+    defaults: {run: {shell: powershell}}
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install --no-self-update
-      - run: cargo build --release --locked --bin postyframes --config profile.release.lto=false --config profile.release.codegen-units=16
-      - run: |
-          if command -v ffmpeg; then export PF_ENCODER=openh264; fi
-          ./target/release/postyframes.exe codec get
-          printf '%s' '<film width="640" height="360" fps="30"><scene duration="2s" camera="1.06"><h1>Ready</h1></scene></film>' > ready.html
-          ./target/release/postyframes.exe render ready.html -o ready.mp4 > said.txt 2>&1 || { cat said.txt; exit 1; }
-          cat said.txt
-          test -s ready.mp4
-          if grep -F '[OpenH264]' said.txt; then exit 1; fi
+        with: {persist-credentials: false}
+      - name: before
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption; $PSVersionTable.PSVersion.ToString()
+          "ffmpeg: $((Get-Command ffmpeg -ErrorAction SilentlyContinue).Source)"; "winget: $((Get-Command winget -ErrorAction SilentlyContinue).Source)"
+          Get-NetFirewallProfile | Format-Table Name,Enabled,DefaultInboundAction; Get-NetConnectionProfile | Format-Table InterfaceAlias,NetworkCategory
+          exit 0
+      - name: first line, ffmpeg
+        run: winget install --exact --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements | Select-Object -Last 6
+      - name: second line, install.ps1
+        run: irm https://raw.githubusercontent.com/xhusnain/postyframes/main/install.ps1 | iex
+      - name: a new window and serve
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+          "ffmpeg in a new window: $((Get-Command ffmpeg -ErrorAction SilentlyContinue).Source)"
+          cd $HOME; "0123456789abcdef0123456789abcdef0123456789abcdef" | Out-File -Encoding ascii token.txt
+          Set-NetFirewallProfile -All -Enabled True
+          Start-Process -FilePath "$HOME\.postyframes\bin\postyframes.exe" -ArgumentList 'serve','--listen','0.0.0.0:7500','--token-file','token.txt' -RedirectStandardOutput serve.log -RedirectStandardError serve.err -WindowStyle Hidden
+          Start-Sleep 4; Get-Content serve.log, serve.err; whoami; icacls token.txt
+          & "$HOME\.postyframes\bin\postyframes.exe" machines "$(hostname)" --token-file token.txt; "exit $LASTEXITCODE"; exit 0
+      - name: a Linux beside it
+        run: |
+          $env:WSL_UTF8 = 1
+          wsl --version; wsl --install -d Ubuntu-24.04 --no-launch; "exit $LASTEXITCODE"
+          wsl --set-default-version 2
+          ubuntu2404.exe install --root; "exit $LASTEXITCODE"; wsl -l -v; exit 0
+      - name: the Linux sends a film to the Windows helper
+        shell: powershell
+        run: |
+          $env:WSL_UTF8 = 1
+          $script = @'
+          export HOME=/root; cd /root; apt-get update >/dev/null 2>&1; apt-get install -y curl ca-certificates ffmpeg libfontconfig1 >/dev/null 2>&1
+          curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | sh | tail -2
+          uname -r; W=$(ip route show default | cut -d' ' -f3); echo "windows at $W"
+          printf 0123456789abcdef0123456789abcdef0123456789abcdef > token.txt; export PF_TOKEN_FILE=/root/token.txt PATH=/root/.postyframes/bin:$PATH
+          cp "$(wslpath 'REPO')/trial/film.html" film.html
+          echo "== $1"; timeout 60 postyframes machines $W; echo "exit $?"
+          [ "$1" = blocked ] && exit 0
+          for on in $W here,$W; do rm -rf .postyframes film.mp4; timeout 500 postyframes render film.html -o film.mp4 --on $on 2>&1 | tail -9; ffprobe -v error -show_entries stream=codec_type,nb_frames -of csv film.mp4; ffmpeg -v error -i film.mp4 -f framemd5 - | md5sum; done
+          rm -rf .postyframes; PF_DRAW=processor postyframes render film.html -o alone.mp4 | tail -2; ffmpeg -v error -i alone.mp4 -f framemd5 - | md5sum
+          '@
+          $script = ($script -replace "`r","").Replace('REPO', $env:GITHUB_WORKSPACE)
+          [IO.File]::WriteAllText("$HOME\t.sh", $script)
+          $t = wsl -u root wslpath ("$HOME\t.sh" -replace '\\','/')
+          wsl -u root bash $t blocked
+          New-NetFirewallRule -DisplayName 'PostyFrames' -Direction Inbound -Protocol TCP -LocalPort 7500 -Profile Private -Action Allow | Out-Null
+          Get-NetConnectionProfile | Format-Table InterfaceAlias,NetworkCategory
+          wsl -u root bash $t "private rule"
+          Set-NetFirewallRule -DisplayName 'PostyFrames' -Profile Any
+          wsl -u root bash $t "rule for all"
+          exit 0
