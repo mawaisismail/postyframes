@@ -16327,6 +16327,7 @@ fn small_answers_leave_nothing_to_guess() {
     for (who, text) in [("voices", &voices), ("fetch --help", &fetch), ("guide sound", &guide)] {
         assert!(text.contains("2400 MB") && text.contains("1100 MB") && text.contains("1300 MB"), "{who}: {text}");
     }
+    assert!(run(&["parts"]).1.contains("only together with `position: absolute`"));
     assert!(run(&["guide"]).1.contains("<h1 count-from=\"0\" count-duration=\"2s\">57 °C</h1>"));
     let _ = std::fs::remove_dir_all(d);
 }

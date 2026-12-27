@@ -121,7 +121,7 @@ One line of code, already drawn and moving. Use them anywhere in a scene:
 
 `<solid>` shapes: `box`, `ball`, `cylinder`, `cone`, `pyramid`, `prism`, `gem`. `size="2 0.3 1.2"` is wide, high, deep. `sides="6"`. `spin="6s"` is one turn (`spin="-6s"` the other way, `spin="0"` still), `turn` the start angle, `tilt` how far you look down on it. Or drive it yourself: `ry="30 + 40*sin(t)"` and `rx="35"` are formulas in degrees. The colour is `--accent`; `colors="#ffb627, #ff5d73"` paints the sides in turn. A product box, a coin (`cylinder` with `size="1 0.12 1"`), a card, a gift, a planet.
 
-All take `at="1.2s"` and `style`, where `font-size` makes the whole part bigger or smaller. Colours come from variables on the film or a scene: `--accent`, `--on` (text on the accent), `--card`, `--card-ink`, `--soft`, `--bar`, `--round`.
+All take `at="1.2s"` and `style`, where `font-size` makes the whole part bigger or smaller. `top` and `left` move it only together with `position: absolute`, as on any element. Colours come from variables on the film or a scene: `--accent`, `--on` (text on the accent), `--card`, `--card-ink`, `--soft`, `--bar`, `--round`.
 
 Change a part with its variables, `style` and `look`. Use a part for a plain fact, and draw the one thing the film is about yourself.
 
@@ -884,7 +884,7 @@ Before you write, answer in one line each: what is the one object of this film, 
 - What the brief says moves, moves that way: slams use `slam` and `<camera shake>`, numbers count up, lines draw themselves (`draw`), a thing that becomes another morphs.
 - A word is never broken over two lines. A giant word that does not fit gets a smaller size or `fit="1"`, or is turned a quarter to run along the long side.
 - A label that is replaced is pushed off by the next one (`enter="push"`, or the two move together). It does not fade out.
-- The close is the largest picture of the film. Use `<ending name="Brand" line="What to do." font="film"> the film's main drawing </ending>` in a scene of its own (2 s or more): it sets the drawing large, the name edge to edge and the line under it, in any frame shape, and keeps it gently moving. `style="font-size: 216px"` on it sets the name, and the drawing takes what is left. `top` and `left` move it, like any element, only together with `position: absolute`. Build your own close only when the brief describes one.
+- The close is the largest picture of the film. Use `<ending name="Brand" line="What to do." font="film"> the film's main drawing </ending>` in a scene of its own (2 s or more): it sets the drawing large, the name edge to edge and the line under it, in any frame shape, and keeps it gently moving. `style="font-size: 216px"` on it sets the name, and the drawing takes what is left. Build your own close only when the brief describes one.
 
 **Size and place**
 - The line of words: 1 to 3 short lines at the top or in the middle, 120 to 190 px on a 1080 px wide film, tight (`letter-spacing: -0.04em`, `line-height: 1`). Colour the one word that matters.
