@@ -10261,38 +10261,6 @@ fn the_sheet_after_a_render_is_large_enough_to_judge_and_small_enough_to_send() 
 }
 
 #[test]
-fn start_names_the_numbers_it_did_not_place_and_reads_a_length_in_other_languages() {
-    let d = temp("unsaid");
-    let start = |brief: &str| {
-        let _ = std::fs::remove_file(d.join("film.html"));
-        std::fs::write(d.join("brief.md"), brief).unwrap();
-        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(["start", "brief.md", "-o", "film.html"]).current_dir(&d).output().unwrap();
-        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        String::from_utf8(o.stdout).unwrap()
-    };
-    let said = start("A 20 second advert in 9:16 for the Tidemug, a travel mug. It opens with the question \"Cold tea again?\". It holds 57 °C for 6 hours. It ends with the price, 49 euros, and the address tidemug.example.\n");
-    assert!(said.contains("not on screen: \"57 °C\", \"6 hours\", \"49 euros\", \"tidemug.example\". start places only") && !said.contains("Every word of the brief is placed"), "{said}");
-    let said = start("A 20 second advert in 9:16 at 30 fps, 1080x1920. At 3 s the lid turns, from 5 to 8 seconds it steams. Colours: #123d31, #f6eedd. The picture is mug.png. \"Warm for 6 hours\" \"49 € at tidemug.example\". It stays warm for 6 hours and costs 49 €, see tidemug.example.\n");
-    assert!(!said.contains("not on screen:"), "{said}");
-    for (brief, long) in [
-        ("Ein Werbefilm, 30 Sekunden, 9:16. \"Hallo\"", 30),
-        ("Ein Erklärfilm von 30 Sekunden auf Deutsch, 16:9. \"Hallo\"", 30),
-        ("Ein Werbefilm. Länge: 30 s. 9:16. \"Hallo\"", 30),
-        ("Dauer: 1 Minute. \"Hallo\"", 60),
-        ("Un film de 30 secondes, 9:16. \"Encore froid ?\"", 30),
-        ("Un vídeo de 25 segundos, 9:16. \"Hola\"", 25),
-        ("A film of 12 seconds, 9:16. \"Hello\"", 12),
-    ] {
-        let said = start(brief);
-        assert!(said.contains(&format!(", {long} s (\"")) && !said.contains("no length is named"), "{brief}: {said}");
-    }
-    let said = start("A film for a mug, 9:16. After 5 seconds the lid closes. \"Hello\"");
-    assert!(said.contains("Assumed: 10 s, because \"5 seconds\" is not clearly the length of the film"), "{said}");
-    let said = start("A film for a mug, 9:16. \"Hello\"");
-    assert!(said.contains("10 s, no length is named"), "{said}");
-}
-
-#[test]
 fn start_reads_a_chat_message_and_reels_as_they_come() {
     let d = temp("chat");
     let b = d.join("brief.md");
@@ -14900,6 +14868,38 @@ fn start_reads_further_only_when_a_film_has_few_scenes() {
     let full = start("<h2>Bright mornings without an alarm</h2><h2>Warm evenings for tired eyes</h2><h2>Runs a whole week on one charge</h2>");
     assert!(!full.contains("careful timer") && !full.contains("quiet") && !full.contains("3.2.1"), "{full}");
     std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn start_names_the_numbers_it_did_not_place_and_reads_a_length_in_other_languages() {
+    let d = temp("unsaid");
+    let start = |brief: &str| {
+        let _ = std::fs::remove_file(d.join("film.html"));
+        std::fs::write(d.join("brief.md"), brief).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(["start", "brief.md", "-o", "film.html"]).current_dir(&d).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let said = start("A 20 second advert in 9:16 for the Tidemug, a travel mug. It opens with the question \"Cold tea again?\". It holds 57 °C for 6 hours. It ends with the price, 49 euros, and the address tidemug.example.\n");
+    assert!(said.contains("not on screen: \"57 °C\", \"6 hours\", \"49 euros\", \"tidemug.example\". start places only") && !said.contains("Every word of the brief is placed"), "{said}");
+    let said = start("A 20 second advert in 9:16 at 30 fps, 1080x1920. At 3 s the lid turns, from 5 to 8 seconds it steams. Colours: #123d31, #f6eedd. The picture is mug.png. \"Warm for 6 hours\" \"49 € at tidemug.example\". It stays warm for 6 hours and costs 49 €, see tidemug.example.\n");
+    assert!(!said.contains("not on screen:"), "{said}");
+    for (brief, long) in [
+        ("Ein Werbefilm, 30 Sekunden, 9:16. \"Hallo\"", 30),
+        ("Ein Erklärfilm von 30 Sekunden auf Deutsch, 16:9. \"Hallo\"", 30),
+        ("Ein Werbefilm. Länge: 30 s. 9:16. \"Hallo\"", 30),
+        ("Dauer: 1 Minute. \"Hallo\"", 60),
+        ("Un film de 30 secondes, 9:16. \"Encore froid ?\"", 30),
+        ("Un vídeo de 25 segundos, 9:16. \"Hola\"", 25),
+        ("A film of 12 seconds, 9:16. \"Hello\"", 12),
+    ] {
+        let said = start(brief);
+        assert!(said.contains(&format!(", {long} s (\"")) && !said.contains("no length is named"), "{brief}: {said}");
+    }
+    let said = start("A film for a mug, 9:16. After 5 seconds the lid closes. \"Hello\"");
+    assert!(said.contains("Assumed: 10 s, because \"5 seconds\" is not clearly the length of the film"), "{said}");
+    let said = start("A film for a mug, 9:16. \"Hello\"");
+    assert!(said.contains("10 s, no length is named"), "{said}");
 }
 
 #[test]
