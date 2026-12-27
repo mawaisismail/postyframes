@@ -4662,16 +4662,28 @@ impl Ruler {
     }
 
     pub fn wide(&mut self, text: &str, size: f64, family: &str, weight: &str, italic: bool, lang: &str) -> f64 {
+        let (d, s) = self.one(text, family, weight, italic, lang);
+        let mut t = self.0.shape(text, &d, &s, 1.0);
+        t.break_all_lines(None);
+        t.full_width() as f64 * size / 100.0
+    }
+
+    pub fn ink(&mut self, text: &str, family: &str, weight: &str, italic: bool, lang: &str) -> Option<(f64, f64)> {
+        let (d, s) = self.one(text, family, weight, italic, lang);
+        let all = self.0.bake(text, &d, &s, Rect::new(0.0, 0.0, 1e6, 1e3), 1.0);
+        let ink = all.iter().map(|g| g.ink).filter(|r| r.area() > 0.0).reduce(|a, b| a.union(b))?;
+        Some((ink.y0 / 100.0, ink.y1 / 100.0))
+    }
+
+    fn one(&mut self, text: &str, family: &str, weight: &str, italic: bool, lang: &str) -> (Draft, Style) {
         self.0.lang = Some(lang).filter(|l| !l.is_empty() && !l.starts_with("en")).and_then(|l| parley::Language::parse(l).ok());
         let weight = match weight {
             "bold" => 700.0,
             w => w.parse().unwrap_or(400.0),
         };
-        let s = Style { size: 100.0, family: family.into(), weight, italic, nowrap: true, ..Style::root(1000.0) };
+        let s = Style { size: 100.0, line: 1.0, family: family.into(), weight, italic, nowrap: true, ..Style::root(1000.0) };
         let d = Draft { runs: vec![(0..text.len(), 0, 0)], text: text.into(), spans: vec![Span { style: s.clone(), moves: vec![], looks: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
-        let mut t = self.0.shape(text, &d, &s, 1.0);
-        t.break_all_lines(None);
-        t.full_width() as f64 * size / 100.0
+        (d, s)
     }
 }
 

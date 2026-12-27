@@ -16599,3 +16599,20 @@ fn start_brings_back_a_line_at_the_close_and_says_where_each_fact_is_from() {
     assert!(faults.is_empty(), "wrong at the lines {faults:?}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn start_keeps_nastaliq_rows_clear_of_a_latin_row_above_them() {
+    let d = temp("nastaliq");
+    let (f, out) = (d.join("page.html"), d.join("film.html"));
+    std::fs::create_dir_all(d.join("fonts")).unwrap();
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/films/fonts/NotoNastaliqUrdu.ttf"), d.join("fonts/NotoNastaliqUrdu.ttf")).unwrap();
+    std::fs::write(&f, "<!DOCTYPE html><html lang=\"ur\"><head><meta charset=\"utf-8\"><title>Lumopedia</title><meta property=\"og:site_name\" content=\"Lumopedia\"></head><body><main><h1>Lumopedia، الجھنیں، گنگناتی کتابیں</h1><h2>ہر گھر کے لیے چراغ</h2><h2>آگ سے محفوظ کتابیں</h2></main></body></html>").unwrap();
+    let (code, said) = run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap(), "--no-music"]);
+    assert_eq!(code, 0, "{said}");
+    let film = std::fs::read_to_string(&out).unwrap().replace("font: \"Bricolage Grotesque\",", "font: \"Bricolage Grotesque\\\", \\\"Noto Nastaliq Urdu\",");
+    assert!(film.contains("Noto Nastaliq Urdu"), "{film}");
+    std::fs::write(&out, film).unwrap();
+    let (code, checked) = run(&["check", out.to_str().unwrap()]);
+    assert!(code == 0 && !checked.contains("on top of each other") && !checked.contains("no-sign"), "{checked}");
+    let _ = std::fs::remove_dir_all(d);
+}

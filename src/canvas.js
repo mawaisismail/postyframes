@@ -1,4 +1,4 @@
-globalThis.__canvas = ({ HTMLElement, call, no, short, quoted, mark, wide, matrix }) => {
+globalThis.__canvas = ({ HTMLElement, call, no, short, quoted, mark, wide, inked, matrix }) => {
   const names = new Map(), defs = new Map();
   const named = (make) => { const body = make("%"); let id = names.get(body); if (!id) { id = `pf-c${names.size + 1}`; names.set(body, id); defs.set(id, make(id)); } return id; };
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -165,7 +165,7 @@ globalThis.__canvas = ({ HTMLElement, call, no, short, quoted, mark, wide, matri
     fillText(v, x, y, most) { this._word(v, x, y, most, "fill"); }
     strokeText(v, x, y, most) { this._word(v, x, y, most, "stroke"); }
     _face() { return { ...fontOf(this.font), lang: this.lang === "inherit" ? "" : String(this.lang) }; }
-    measureText(v) { const f = this._face(), w = wide(String(v), f), up = { top: 0, hanging: 0, middle: 0.5, bottom: 0.93 }[this.textBaseline] ?? 0.73, a = { center: 0.5, right: 1, end: 1 }[this.textAlign] ?? 0; return { width: w, actualBoundingBoxLeft: w * a, actualBoundingBoxRight: w * (1 - a), actualBoundingBoxAscent: f.size * up, actualBoundingBoxDescent: f.size * (0.93 - up), fontBoundingBoxAscent: f.size * 0.93, fontBoundingBoxDescent: f.size * 0.24, emHeightAscent: f.size * 0.8, emHeightDescent: f.size * 0.2 }; }
+    measureText(v) { const f = this._face(), w = wide(String(v), f), up = { top: 0, hanging: 0, middle: 0.5, bottom: 0.93 }[this.textBaseline] ?? 0.73, a = { center: 0.5, right: 1, end: 1 }[this.textAlign] ?? 0; return { get ink() { return inked(String(v), f); }, width: w, actualBoundingBoxLeft: w * a, actualBoundingBoxRight: w * (1 - a), actualBoundingBoxAscent: f.size * up, actualBoundingBoxDescent: f.size * (0.93 - up), fontBoundingBoxAscent: f.size * 0.93, fontBoundingBoxDescent: f.size * 0.24, emHeightAscent: f.size * 0.8, emHeightDescent: f.size * 0.2 }; }
     drawImage(src, ...n) {
       const from = src?.getContext && src._2d;
       if (!from || n.length === 8) no("drawImage()", "Put an <img> beside the canvas and move it with a transform. drawImage works with another canvas, whole");

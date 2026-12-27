@@ -351,6 +351,12 @@ fn native(op: &str, a: &str, b: &str, dir: &std::path::Path, ruler: &std::cell::
         "length" => Ok(format!("{:.4}", part(f64::INFINITY)?.0)),
         "point" => part(b.parse::<f64>().unwrap_or(0.0).max(0.0)).map(|p| format!("{:.4} {:.4}", p.1, p.2)),
         "box" => path().map(|p| p.bounding_box()).map(|r| format!("{} {} {} {}", r.x0, r.y0, r.x1, r.y1)),
+        "ink" => {
+            let mut held = ruler.borrow_mut();
+            let r = held.get_or_insert_with(|| crate::film::Ruler::new(dir));
+            let v: serde_json::Value = serde_json::from_str(b).unwrap_or_default();
+            Ok(r.ink(a, v[1].as_str().unwrap_or("Inter"), v[2].as_str().unwrap_or("400"), v[3].as_bool().unwrap_or(false), v[4].as_str().unwrap_or("")).map_or(String::new(), |(top, bottom)| format!("{top:.3} {bottom:.3}")))
+        }
         "text" => {
             let mut held = ruler.borrow_mut();
             let r = held.get_or_insert_with(|| crate::film::Ruler::new(dir));

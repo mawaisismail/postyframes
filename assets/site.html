@@ -34,15 +34,16 @@
   const on = g => apart("#ffffff", g) >= 3.6 ? "#ffffff" : dark;
   const mark = g => [second, brand, pale, dark].filter(c => c !== g && apart(c, g) >= 3).sort((a, b) => (a === second ? 0 : 1) - (b === second ? 0 : 1))[0] || on(g);
   const serif = page.font === "Instrument Serif", TIGHT = serif ? -0.015 : page.font === "Inter" ? -0.035 : -0.018, UP = serif ? 0.72 : 0.755, DOWN = 0.21, BASE = serif ? 0.84 : 0.862;
-  const back = s => /[\u0590-\u08ff]/.test(s), hung = s => /[\u0679\u067e\u0686\u0688\u0691\u06a9\u06af\u06ba\u06be\u06c1\u06cc\u06d2]/.test(s);
+  const back = s => /[\u0590-\u08ff]/.test(s), nasta = s => /^ur\b/i.test(pen.lang) && /[\u0600-\u08ff]/.test(s), hung = s => nasta(s) || /[\u0679\u067e\u0686\u0688\u0691\u06a9\u06af\u06ba\u06be\u06c1\u06cc\u06d2]/.test(s);
   const pen = document.createElement("canvas").getContext("2d");
   pen.lang = document.querySelector("film").getAttribute("lang") || "en";
   const known = {}, unit = s => known[s] ??= (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).width / 100 + (hung(s) ? 0.28 : back(s) ? 0.06 : TIGHT * s.length) + 0.05);
+  const drawn = {}, inked = s => nasta(s) ? drawn[s] ??= (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).ink || []) : [];
   const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
   const SMALL = /^(a|an|the|of|to|in|on|for|and|or|with|your|is|it|by|at|from)$/i;
   const thai = s => /[\u0e00-\u0eff]/.test(s), tiers = s => /[\u0900-\u0dff\u1000-\u109f\u1780-\u17ff]/.test(s), topped = s => /[\u1ea0-\u1ef9]/.test(s), capped = s => /[\u00c0-\u00de\u0100-\u017f]/.test(s) && /(?=\p{Lu})[\u00c0-\u017f]/u.test(s) && /[gjpqy,;Q]/.test(s);
-  const deep = s => hung(s) ? 0.55 : tiers(s) ? 0.5 : thai(s) ? /[\u0e0e-\u0e10\u0e24\u0e26\u0e38-\u0e3a\u0eb0-\u0ebd]/.test(s) ? 0.34 : 0.02 : /[\u0600-\u08ff]/.test(s) ? 0.45 : /[gjpqy,;Q]/.test(s) ? DOWN : /[\u3001-\u9fff]/.test(s) ? 0.1 : 0.015;
-  const rise = s => hung(s) ? 1.5 : thai(s) ? 1.24 : tiers(s) ? 1.1 : topped(s) ? 1.15 : /[\u0600-\u08ff]/.test(s) ? 1 : /[\u3001-\u9fff]/.test(s) ? 0.88 : UP;
+  const deep = s => inked(s).length ? Math.max(0, inked(s)[1] / 100 - BASE) : hung(s) ? 0.55 : tiers(s) ? 0.5 : thai(s) ? /[\u0e0e-\u0e10\u0e24\u0e26\u0e38-\u0e3a\u0eb0-\u0ebd]/.test(s) ? 0.34 : 0.02 : /[\u0600-\u08ff]/.test(s) ? 0.45 : /[gjpqy,;Q]/.test(s) ? DOWN : /[\u3001-\u9fff]/.test(s) ? 0.1 : 0.015;
+  const rise = s => inked(s).length ? BASE - inked(s)[0] / 100 : hung(s) ? 1.5 : thai(s) ? 1.24 : tiers(s) ? 1.1 : topped(s) ? 1.15 : /[\u0600-\u08ff]/.test(s) ? 1 : /[\u3001-\u9fff]/.test(s) ? 0.88 : UP;
   const filler = s => !back(s) && !/[\u0e00-\u9fff]/.test(s) && !/[\p{L}\d]{4}/u.test(s);
   const bits = t => t.match(/[^ \u200b]+[ \u200b]?/g) || [t], line = r => r.join("").replace(/\u200b/g, "").trim();
   function stack(text, w, h, most, one) {
@@ -91,6 +92,7 @@
   const sweep = (at, lands) => scenes.length - swept > 2 ? (swept = scenes.length, hear("whoosh", at, 0.14)) : pop(lands);
   const scenes = [], frames = [], add = (id, long, ground, enter, body) => scenes.push(`<scene id="${id}" duration="${long.toFixed(2)}s" ${enter ? `enter="${enter}"` : ""} style="padding: 0px; display: block; background: ${ground}">${body}${cues.splice(0).join("")}</scene>`);
   const PITCH = s => hung(s) ? 2.25 : back(s) || thai(s) || tiers(s) ? 1.62 : topped(s) ? 1.4 : /[\u0e00-\u9fff]/.test(s) ? 1.24 : capped(s) ? 1.2 : 1.08;
+  const parts = (all, pitch) => all.some(nasta) ? Math.max(pitch, ...all.slice(1).map((s, i) => deep(all[i]) + rise(s) + 0.08)) : pitch;
   function even(text, w, h, most, open) {
     const words = bits(text.trim()), n = words.length, wide = [], pitch = open || PITCH(text);
     for (let i = 0; i < n; i++) { wide.push([]); for (let j = i; j < n; j++) wide[i][j] = unit(line(words.slice(i, j + 1))); }
@@ -111,11 +113,11 @@
       }
       const all = [];
       for (let r = rows, j = n; r; r--) { const i = from[r][j]; all.unshift(line(words.slice(i, j))); j = i; }
-      const size = Math.min(most, w / Math.max(...all.map(unit)), h / (rise(all[0]) + (rows - 1) * pitch + deep(all[rows - 1])));
-      if (!best || size > best.size * 1.04) best = { all, size };
+      const tall = parts(all, pitch), size = Math.min(most, w / Math.max(...all.map(unit)), h / (rise(all[0]) + (rows - 1) * tall + deep(all[rows - 1])));
+      if (!best || size > best.size * 1.04) best = { all, size, tall };
     }
-    const { all, size } = best;
-    return { ...best, pitch, high: size * (rise(all[0]) + (all.length - 1) * pitch + deep(all[all.length - 1])) };
+    const { all, size, tall } = best;
+    return { all, size, pitch: tall, high: size * (rise(all[0]) + (all.length - 1) * tall + deep(all[all.length - 1])) };
   }
   function fair(text, w, h, most, tall) {
     const words = bits(text.trim()), n = words.length, own = even(text, w, h, most);
@@ -126,7 +128,7 @@
       const rows = [[words[0]]];
       for (let i = 1; i < n; i++) if (cut >> (i - 1) & 1) rows.push([words[i]]); else rows[rows.length - 1].push(words[i]);
       if (rows.length > (tall || 5)) continue;
-      const all = rows.map(line), wide = all.map(unit), widest = Math.max(...wide), pitch = own.pitch, size = Math.min(most, w / widest, h / (rise(all[0]) + (rows.length - 1) * pitch + deep(all[all.length - 1])));
+      const all = rows.map(line), wide = all.map(unit), widest = Math.max(...wide), pitch = parts(all, nasta(text) ? PITCH(text) : own.pitch), size = Math.min(most, w / widest, h / (rise(all[0]) + (rows.length - 1) * pitch + deep(all[all.length - 1])));
       const cost = -Math.log(size) + (rows.length > 4 ? 0.3 : 0) + rows.length * (tall ? 0.12 : 0.02) + (free ? 0 : 1) * rows.reduce((a, r, i) => a + (rows.length > 1 && wide[i] < widest * (r.length === 1 ? 0.6 : 0.45) ? r.length === 1 && (!tall || all[i].length < 5 || wide[i] < widest * 0.35) ? 0.6 : 0.25 : 0) + (rows.length > 1 && !plain(all[i]) && all[i].length < 3 ? 0.8 : 0) + (i < rows.length - 1 && SMALL.test(r[r.length - 1].trim()) ? 0.15 : 0), 0);
       if (!best || cost < best.cost - 1e-6) best = { cost, all, size, pitch, high: size * (rise(all[0]) + (all.length - 1) * pitch + deep(all[all.length - 1])) };
     }
