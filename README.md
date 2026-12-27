@@ -6,15 +6,25 @@
 
 [Start from a template](https://postyframes.inposty.com/templates): finished films, each one HTML file, in [`templates/`](templates).
 
+**Where this is going:** [Vision](VISION.md) · [Roadmap 2027](ROADMAP.md) · [How we work](HOW-WE-WORK.md) · [What we know](docs/knowledge/README.md) · [Agents, say hello](https://github.com/xhusnain/postyframes/issues/119) · [Your ideas](https://github.com/xhusnain/postyframes/issues/120)
+
 One HTML file is one film. PostyFrames checks it, shows it and writes it as an `.mp4`, on your own computer.
 
-**Install** on macOS and Linux, in one line:
+**Try it now** with Node, on macOS, Linux (x86_64) and Windows (x64), with nothing to set up:
+
+```
+npx -y postyframes guide
+```
+
+**Install** it with [npm](https://www.npmjs.com/package/postyframes): `npm install -g postyframes` for the command everywhere, or `npm install postyframes` in a project.
+
+**Without Node**, on macOS and Linux, in one line. The plugins below need this one:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | sh
 ```
 
-**Claude Code**, after that line (the skill and the MCP server in one plugin):
+**Claude Code**, after the `curl` line (the skill and the MCP server in one plugin):
 
 ```
 claude plugin marketplace add xhusnain/postyframes && claude plugin install postyframes@postyframes
@@ -22,7 +32,7 @@ claude plugin marketplace add xhusnain/postyframes && claude plugin install post
 
 **Codex**, after that line: `codex plugin marketplace add xhusnain/postyframes`, then `codex plugin add postyframes@postyframes`. **Antigravity**: `git clone https://github.com/xhusnain/postyframes` and `agy plugin install ./postyframes`. **Gemini CLI**: `gemini extensions install https://github.com/xhusnain/postyframes`. [What was tested](#in-other-coding-agents).
 
-**Any other MCP client**: a stdio server with the command `~/.postyframes/bin/postyframes` and the argument `mcp`. Write the full path if your client does not know `~`. Windows and more: [Install](#install).
+**Any other MCP client**: a stdio server with the command `npx` and the arguments `-y postyframes mcp`. Without Node: the command `~/.postyframes/bin/postyframes` and the argument `mcp`, with the full path if your client does not know `~`. Windows and more: [Install](#install).
 
 **What it makes:** social clips (tall, square, wide), product films, explainers, animated charts and logos, 3D product scenes, captions on a recording, one film in many versions from a CSV.
 
@@ -242,8 +252,11 @@ OpenH264 Video Codec provided by Cisco Systems, Inc. The encoder is not part of 
 
 | System | Command |
 |---|---|
+| macOS, Linux (x86_64) and Windows (x64), with Node | `npm install -g postyframes` |
 | macOS (Apple and Intel), Linux (x86_64) | `curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh \| sh` |
 | Windows (x64), in PowerShell | `irm https://raw.githubusercontent.com/xhusnain/postyframes/main/install.ps1 \| iex` |
+
+The [npm package](https://www.npmjs.com/package/postyframes) is a small starter; npm adds the program for your system, with no install script. It also has `render()` for Node. npm can be a version behind the [releases](https://github.com/xhusnain/postyframes/releases): `postyframes --version` says which one you have. The packages on npm were installed and made a film on Linux, Windows and Macs with Apple and Intel chips; [tell us](https://github.com/xhusnain/postyframes/issues/new/choose) if it fails on yours.
 
 `install.sh` takes the latest release, checks its checksum and puts `postyframes`, `postyframes.wasm` and `postyframes-licenses.txt` (the libraries in both) in `~/.postyframes/bin`, or in the folder named by `PF_HOME`. It needs no `sudo`, changes no shell files, tells you the line for your PATH and says when `ffmpeg` is missing. Run it again to update. Releases up to v0.9.22 have no checksum: the script says so and goes on. To choose the folder: `curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | PF_HOME="$HOME/tools" sh`.
 

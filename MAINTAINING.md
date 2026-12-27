@@ -33,6 +33,8 @@ The small program behind `postyframes cutout` has a release of its own, only whe
 2. The owner looks at the draft and publishes it, which makes the tag.
 3. The four sizes and checksums from the summary of the run go into `PROGRAMS` in `src/cutout.rs`, by pull request. A new tag also goes into `TAG` there. Until the next `vX` users see that the part is not available yet.
 
+Every day: when a repair is joined on any branch, its issue gets the label `done in a coming release` the same day and loses `good first issue` and `help wanted`. When somebody starts on an issue, it gets `taken`. At least three starter issues stay open that are really free.
+
 Never: a release with a red test, a force-push to `main`, a key in the repository.
 
 ## Co-maintainers
