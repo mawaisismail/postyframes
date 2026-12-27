@@ -6297,6 +6297,19 @@ fn every_built_in_voice_is_understood_when_it_is_there() {
 }
 
 #[test]
+fn an_arabic_voice_asks_for_numbers_in_words() {
+    let d = temp("arabic-numbers");
+    let f = d.join("f.html");
+    for (line, asks) in [("السعر 20 دولارا في الشهر.", true), ("السعر عشرون دولارا في الشهر.", false)] {
+        std::fs::write(&f, spoken_film("lang=\"ar\"", &format!("<voice>{line}</voice>"), "السعر")).unwrap();
+        let (code, text) = at_home(&["check", f.to_str().unwrap()], &d.join("store"), None);
+        assert!(code < 2 && text.contains("voice-away") && text.contains("the Arabic voice is not on this computer yet") && !text.contains("voice-language"), "{text}");
+        assert_eq!(text.contains("voice-words") && text.contains("Write numbers, prices and times in words"), asks, "{text}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn music_that_ends_before_the_film_is_named_with_the_gap() {
     let d = temp("musicshort");
     let f = d.join("f.html");
@@ -6314,16 +6327,18 @@ fn each_language_gets_its_own_voice_and_the_others_ask_for_a_recording() {
     let d = temp("voiced-languages");
     let f = d.join("f.html");
     std::fs::write(&f, r##"<film width="800" height="800" fps="30" voice="af_bella" lang="en"><style>film { background: #102040; color: #ffffff }</style><scene id="one" duration="5s"><voice src="{{voice|}}">{{say|Order now}}</voice><h1 id="big" at="{{say|Order now}}" style="font-size: 60px">{{say|Order now}}</h1></scene></film>"##).unwrap();
-    std::fs::write(d.join("words.csv"), "key,fr,nl,ar\nsay,Commandez 12 maintenant,Bestel nu,اطلب الآن\nvoice,,,\n").unwrap();
+    std::fs::write(d.join("words.csv"), "key,fr,nl,ar,ur\nsay,Commandez 12 maintenant,Bestel nu,اطلب الآن,آج ہی آرڈر کریں\nvoice,,,,\n").unwrap();
     let args = ["check", f.to_str().unwrap(), "--languages", d.join("words.csv").to_str().unwrap()].map(String::from);
     let (code, text) = at_home(&args.iter().map(String::as_str).collect::<Vec<_>>(), &d.join("store"), None);
-    assert!(code == 1 && text.contains("no built-in voice speaks ar: it needs a recording"), "{text}");
+    assert!(code == 1 && text.contains("no built-in voice speaks ur: it needs a recording"), "{text}");
     assert!(!text.contains("voice-digits") && !text.contains("voice-language"), "{text}");
     assert!(!text.contains("not on this computer"), "{text}");
     let one = |lang: &str| at_home(&["render", f.to_str().unwrap(), "--languages", d.join("words.csv").to_str().unwrap(), "--language", lang, "-o", d.join(format!("{lang}.mp4")).to_str().unwrap()], &d.join("store"), None).1;
     let dutch = one("nl");
     assert!(dutch.contains(if has_uv() { "postyframes fetch voice nl" } else { NEEDS_UV }), "{dutch}");
-    assert!(one("ar").contains("there is no built-in voice for lang=\"ar\"") && one("ar").contains("voice,ar.wav"), "{}", one("ar"));
+    assert!(one("ur").contains("there is no built-in voice for lang=\"ur\"") && one("ur").contains("voice,ur.wav"), "{}", one("ur"));
+    let arabic = one("ar");
+    assert!(arabic.contains(if has_uv() { "postyframes fetch voice ar" } else { NEEDS_UV }), "{arabic}");
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -8358,7 +8373,7 @@ fn a_voice_that_is_not_there_is_named_with_the_ones_that_are() {
         assert!(code == 1 && text.contains(want), "{want} missing in\n{text}");
     }
     let (_, text) = at_home(&["voices"], &d.join("store"), None);
-    for c in ["en-woman", "gb-man", "fr-woman", "de-man", "es-woman", "it-man", "pt-woman", "nl-man", "af_heart", "CC BY 4.0", "nobody's voice"] {
+    for c in ["en-woman", "gb-man", "fr-woman", "de-man", "es-woman", "it-man", "pt-woman", "nl-man", "ar-woman", "ar-man", "af_heart", "CC BY 4.0", "nobody's voice"] {
         assert!(text.contains(c), "{c} missing in\n{text}");
     }
     let _ = std::fs::remove_dir_all(d);

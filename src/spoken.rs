@@ -700,12 +700,23 @@ pub struct Doubt {
     pub letters: usize,
 }
 
+fn heard_alike(c: char) -> Option<char> {
+    match c {
+        '\u{0640}' | '\u{064b}'..='\u{065f}' | '\u{0670}' | 'ء' => None,
+        'أ' | 'إ' | 'آ' | 'ٱ' => Some('ا'),
+        'ى' | 'ئ' => Some('ي'),
+        'ؤ' => Some('و'),
+        'ة' => Some('ه'),
+        c => Some(c),
+    }
+}
+
 pub fn doubt(text: &str, heard: &str, lang: &str) -> Option<Doubt> {
     let letters = |s: &str| -> (Vec<char>, Vec<usize>, Vec<String>) {
         let words: Vec<String> = spoken(s, lang).split_whitespace().map(str::to_string).collect();
         let (mut all, mut home) = (vec![], vec![]);
         for (i, w) in words.iter().enumerate() {
-            for c in w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase) {
+            for c in w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).filter_map(|c| if lang == "ar" { heard_alike(c) } else { Some(c) }) {
                 all.push(c);
                 home.push(i);
             }
@@ -811,6 +822,17 @@ mod tests {
         }
         assert!(doubt("Bye bye, now now.", "Bye bye, now now.", "english").is_none());
         assert_eq!(doubt("Pas de file d'attente. Prêt à repartir ?", "Pas de file d'attente.", "fr").unwrap().missing, "Prêt à repartir");
+    }
+
+    #[test]
+    fn arabic_spelling_and_vowel_marks_are_not_heard_as_missing_words() {
+        let marked = "تُطَبِّقُ الشَّرِكَةُ الفِكْرَةَ الجَدِيدَةَ اليَوْمَ";
+        assert!(doubt(marked, "تطبق الشركه الفكره الجديده اليوم", "ar").is_none());
+        assert!(doubt(marked, "تطبق الشركه الفكره الجديده اليوم", "other").is_some());
+        let text = "قهوتك جاهزة قبل أن تصل، وما زالت ساخنة في فنجانك.";
+        assert!(doubt(text, "كهوتك جاهزه قبل ان تصل وما زالت ساخنه في فنجانك", "ar").is_none());
+        assert!(doubt(text, "قهوتك جاهزة قبل أن تصل", "ar").unwrap().missing.contains("ساخنة"));
+        assert!(doubt(text, "قهوتك جاهزة قبل أن تصل، وما زالت ساخنة في فنجانك. وما زالت ساخنة في فنجانك.", "ar").unwrap().missing.is_empty());
     }
 
     #[test]

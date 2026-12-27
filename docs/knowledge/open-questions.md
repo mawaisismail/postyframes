@@ -19,7 +19,7 @@ Say in an issue what you tried, on which version, and how you measured. A "no, t
 ## Languages and sound
 
 9. Do CJK, Arabic, Urdu and Hindi films look right to a native reader on a clean Linux or Windows machine?
-10. Which free voice with a clear origin works for Hindi, Urdu and Arabic?
+10. Which free voice with a clear origin works for Hindi and Urdu? Do `ar-woman` and `ar-man` sound right to somebody who speaks Arabic?
 11. What music level under an effect do sound people use in film? We found no figure.
 
 ## Engine

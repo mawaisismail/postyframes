@@ -4151,6 +4151,9 @@ fn voices(l: &mut Loader, root: ElementRef, cache: &Path) -> Result<Vec<Voice>, 
             if let Some(m) = voice::foreign(&text, &lang) {
                 l.problems.push(Problem { error: false, code: "voice-language", text: format!("\"{}\": {m}", text.chars().take(40).collect::<String>()), place: "voice".into(), time: None });
             }
+            if let Some(m) = voice::unread(&text, &lang) {
+                l.problems.push(Problem { error: false, code: "voice-words", text: format!("\"{}\": {m}", text.chars().take(40).collect::<String>()), place: "voice".into(), time: None });
+            }
             for c in voice::credits(&speaker) {
                 if !l.credits.iter().any(|x| x == c) {
                     l.credits.push(c.into());

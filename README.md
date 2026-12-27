@@ -86,7 +86,7 @@ Most wanted: checks that catch mistakes agents really make, templates, 3D places
 
 ## What it does
 
-- Voice in seven languages, free music and effects. Things can appear on the exact word that is spoken.
+- Voice in eight languages, free music and effects. Things can appear on the exact word that is spoken.
 - Things fly along a path from one element to another and turn with it. Scene changes: push, slide, flip, clock, blinds, flash, blur, glitch, colour split, ripple, whip, dissolve, and a circle that opens out of an element.
 - A camera: push in, go to an element, follow it, shake, with layers at different depths.
 - Frosted glass (`backdrop-filter`) and every CSS blend mode.
@@ -207,14 +207,15 @@ What an agent gets that it would otherwise need pictures or guesswork for:
 
 ## Voice
 
-Seven languages, all on your computer: `<film lang="fr">` picks the voice. The first `render` downloads it: Kokoro about 1.3 GB, all invented voices together about 0.7 GB, the word times about 0.4 GB. It says so first and then shows how far it is. `check` and the other reading commands never download: they estimate the times of the words from the text and name the command, `postyframes fetch voice fr`. Your own recordings need nothing extra.
+Eight languages, all on your computer: `<film lang="fr">` picks the voice. The first `render` downloads it: Kokoro about 1.3 GB, all invented voices together about 0.7 GB, the word times about 0.4 GB. It says so first and then shows how far it is. `check` and the other reading commands never download: they estimate the times of the words from the text and name the command, `postyframes fetch voice fr`. Your own recordings need nothing extra.
 
 | Language | Speakers | Whose voice it is | Licence, read at its source on 23 December 2026 |
 |---|---|---|---|
 | English | `af_heart` (the default) and five more | The makers of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) do not document the origin of each voice; training used public domain audio, openly licensed audio and synthetic speech | Apache 2.0 |
 | English (US and UK), French, German, Spanish (Spain), Italian, Portuguese (Brazil), Dutch | `en-woman`, `en-man`, `gb-woman`, `gb-man`, `fr-woman`, `fr-man`, `de-woman` and so on | Nobody's: each was made from a written description, with [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) or [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2). No person's recording was used as its sample | Apache 2.0, both |
+| Arabic (Modern Standard) | `ar-woman`, `ar-man` | Nobody's: made from a written description with [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2), read on 27 December 2026. Its makers do not state which recordings it was trained on. No person who speaks Arabic has judged these two voices yet | Apache 2.0 |
 
-All but the Kokoro voices are spoken by [Pokka](https://huggingface.co/bgub/pokka) (Apache 2.0, with the Mimi codec by Kyutai, CC BY 4.0), so a film with them owes one credit line; `check` and `render` print it. The voices need [uv](https://docs.astral.sh/uv/). Numbers, prices, dates and times are said as people say them (with Kokoro, write them in words), and a line with a missing or doubled phrase is said again.
+All but the Kokoro voices are spoken by [Pokka](https://huggingface.co/bgub/pokka) (Apache 2.0, with the Mimi codec by Kyutai, CC BY 4.0), so a film with them owes one credit line; `check` and `render` print it. The voices need [uv](https://docs.astral.sh/uv/). Numbers, prices, dates and times are said as people say them (with Kokoro and in Arabic, write them in words), and a line with a missing or doubled phrase is said again.
 
 A silence that falls inside a phrase, where a person would not stop, is shortened, and the word times move with it. A film that names a voice from an older version keeps working: `check` says which voice speaks now.
 

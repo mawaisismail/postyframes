@@ -36,5 +36,5 @@ The engine reports loudness, true peak, silence, each effect with its time, and 
 
 ## Open
 
-- A free voice with clear origin for Hindi, Urdu and Arabic.
+- A free voice with clear origin for Hindi and Urdu, and an Arabic speaker who judges the two Arabic ones.
 - One loudness meter for render and `hear` (planned).

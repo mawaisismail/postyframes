@@ -51,7 +51,7 @@ macro_rules! invented {
     };
 }
 
-pub const VOICES: [Voice; 16] = [
+pub const VOICES: [Voice; 18] = [
     invented!("en", "woman", "a woman, US", "Qwen3-TTS VoiceDesign"),
     invented!("en", "man", "a man, US", "VoxCPM2"),
     invented!("en", "gb", "woman", "a woman, UK", "Qwen3-TTS VoiceDesign"),
@@ -68,6 +68,8 @@ pub const VOICES: [Voice; 16] = [
     invented!("pt", "man", "a man, Brazil", "VoxCPM2"),
     invented!("nl", "woman", "a woman", "VoxCPM2"),
     invented!("nl", "man", "a man", "VoxCPM2"),
+    invented!("ar", "woman", "a woman", "VoxCPM2"),
+    invented!("ar", "man", "a man", "VoxCPM2"),
 ];
 
 const GONE: [(&str, &str); 8] = [("lola", "es-woman"), ("lola", "pt-woman"), ("giovanni", "it-man"), ("giovanni", "pt-man"), ("daan", "nl-man"), ("bill_boerst", "de-man"), ("estelle", "fr-woman"), ("estelle", "de-woman")];
@@ -78,7 +80,7 @@ struct Tongue {
     common: &'static str,
 }
 
-const TONGUES: [Tongue; 7] = [
+const TONGUES: [Tongue; 8] = [
     Tongue {
         code: "en",
         name: "English",
@@ -114,6 +116,7 @@ const TONGUES: [Tongue; 7] = [
         name: "Dutch",
         common: "de het een en is van je jouw jij uw we wij onze ons niet met voor op te zijn dat die dit deze in aan bij uit naar om nog al alle elk elke geen maar of wordt worden zich ik als wat hoe zonder vandaag meer over onder door tijdens terwijl eigen per drie hij zij ze er",
     },
+    Tongue { code: "ar", name: "Arabic", common: "" },
 ];
 
 const RECORDING: &str = "your own recording: <voice src=\"me.wav\" words=\"me.json\">";
@@ -277,16 +280,34 @@ pub fn foreign(text: &str, lang: &str) -> Option<String> {
     let own = tongue(lang)?;
     let words: Vec<String> = text.to_lowercase().replace('’', "'").split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| w.chars().any(char::is_alphabetic)).map(str::to_string).collect();
     let far = words.iter().filter(|w| w.chars().any(|c| c.is_alphabetic() && c as u32 > 0x24f && !('\u{1e00}'..='\u{1eff}').contains(&c))).count();
+    let arabic = text.chars().filter(|c| c.is_alphabetic()).filter(|c| ('\u{0600}'..='\u{06ff}').contains(c)).count() * 2 > text.chars().filter(|c| c.is_alphabetic()).count();
+    let near = crate::lang::of_letters(text).filter(|l| *l != "ar");
+    if arabic && near.is_none() {
+        return (lang != "ar").then(|| format!("{far} of its {} words are in Arabic letters, but the voice speaks {}. If they are Arabic, write lang=\"ar\" on <film> or on this <voice>", words.len(), own.name));
+    }
     if far * 2 > words.len() {
         return Some(format!("{far} of its {} words are in letters that no built-in voice can read. Use {RECORDING}", words.len()));
     }
     let hits = |t: &Tongue| words.iter().filter(|w| t.common.split(' ').any(|c| c == *w)).count();
     let mine = hits(own);
-    let (best, n) = TONGUES.iter().filter(|t| t.code != lang).map(|t| (t, hits(t))).max_by_key(|x| x.1)?;
+    let (best, n) = TONGUES.iter().filter(|t| t.code != lang && !t.common.is_empty()).map(|t| (t, hits(t))).max_by_key(|x| x.1)?;
     if n < mine + 2 || n < mine * 2 || n * 5 < words.len() {
         return None;
     }
     Some(format!("{n} of its {} words are common {} words and {mine} are {}, but the voice speaks {}. Write lang=\"{}\" on <film> or on this <voice>", words.len(), best.name, own.name, own.name, best.code))
+}
+
+pub fn unread(text: &str, lang: &str) -> Option<String> {
+    let first = text.split_whitespace().find(|w| w.chars().any(|c| c.is_numeric() || "%٪€$£".contains(c))).filter(|_| lang == "ar")?;
+    Some(format!("the Arabic voice has not learned to say \"{first}\" the way people do. Write numbers, prices and times in words, as they should be heard"))
+}
+
+fn variety(lang: &str, speaker: &str) -> Option<&'static str> {
+    match lang {
+        "pt" => Some("pt-BR"),
+        "ar" => Some("ar-MSA"),
+        _ => speaker.starts_with("gb-").then_some("en-GB"),
+    }
 }
 
 struct Worker {
@@ -583,7 +604,7 @@ fn say(dir: &Path, lines: &[(&Line, &(PathBuf, PathBuf))]) -> Result<(), String>
                 return Err(format!("\"{}\" has no words that can be said", l.text));
             }
             let (wav, json) = (trial(&f.0, take), trial(&f.1, take));
-            speech.push(json!({"voice": shape, "lang": l.lang, "variety": if l.lang == "pt" { Some("pt-BR") } else if l.speaker.starts_with("gb-") { Some("en-GB") } else { None }, "text": text, "take": take, "pace": l.speed, "wav": wav}));
+            speech.push(json!({"voice": shape, "lang": l.lang, "variety": variety(&l.lang, &l.speaker), "text": text, "take": take, "pace": l.speed, "wav": wav}));
             hearing.push(json!({"sound": wav, "json": json, "media": sound::MEDIA, "text": text, "language": l.lang, "check": true}));
         }
         let lang = lines[open[0]].0.lang.as_str();
@@ -857,6 +878,33 @@ mod tests {
     }
 
     #[test]
+    fn arabic_words_and_numbers_get_their_own_advice() {
+        assert!(foreign("اطلب الآن", "en").unwrap().contains("the voice speaks English. If they are Arabic, write lang=\"ar\""));
+        assert!(foreign("Order ahead, and skip the line.", "ar").unwrap().contains("lang=\"en\""));
+        assert!(foreign("آج ہی آرڈر کریں", "ar").unwrap().contains("no built-in voice can read"));
+        for (text, first) in [("السعر 20 دولارا", "20"), ("السعر ٢٠ دولارا", "٢٠"), ("خصم كبير، ١٥٪ اليوم", "١٥٪")] {
+            assert!(unread(text, "ar").unwrap().contains(&format!("\"{first}\"")), "{text}");
+            assert_eq!(unread(text, "fr"), None);
+        }
+        assert_eq!(unread("السعر عشرون دولارا في الشهر.", "ar"), None);
+    }
+
+    #[test]
+    fn the_older_speakers_keep_their_sound_their_settings_and_their_kept_files() {
+        let mut all = Sha256::new();
+        for v in VOICES.iter().filter(|v| v.lang != "ar") {
+            all.update(v.name);
+            all.update(v.sound);
+            all.update(variety(v.lang, v.name).unwrap_or("none"));
+            all.update(kept(Path::new(""), &Line { lang: v.lang.into(), speaker: v.name.into(), text: "Radio 9:30, 49,90 €.".into(), speed: 0.87 }).0.to_string_lossy().as_bytes());
+        }
+        for name in ENGLISH {
+            all.update(kept(Path::new(""), &Line { lang: "en".into(), speaker: name.into(), text: "Radio 9:30.".into(), speed: 0.87 }).0.to_string_lossy().as_bytes());
+        }
+        assert_eq!(all.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>(), "39cd390875e216864c89f0c7a6b180b4c5c5db0b1363e1b02f37184930d4db2e");
+    }
+
+    #[test]
     fn a_language_or_a_name_picks_the_voice() {
         let pick = |l, s| choose(l, s).map(|x| format!("{} {}", x.0, x.1));
         assert_eq!(pick(None, None).unwrap(), "en af_heart");
@@ -867,7 +915,8 @@ mod tests {
         let line = |speaker: &str| Line { lang: "en".into(), speaker: speaker.into(), text: "At 9:30.".into(), speed: 1.0 };
         assert!(kokoro(&line("af_heart")) && !kokoro(&line("en-man")) && line("en-man").words() != "en" && line("af_heart").words() == "en");
         assert_eq!(pick(Some("de"), Some("af_bella")).unwrap(), "en af_bella");
-        assert!(pick(Some("ar"), None).unwrap_err().contains("me.json"));
+        assert_eq!(pick(Some("ar-EG"), None).unwrap(), "ar ar-woman");
+        assert!(pick(Some("ur"), None).unwrap_err().contains("me.json"));
         assert_eq!(pick(Some("fr"), None).unwrap(), "fr fr-man");
         assert!(pick(None, Some("nobody")).unwrap_err().contains("es-woman (es)"));
         for (old, lang, new) in [("lola", None, Some("es-woman")), ("lola", Some("pt-BR"), Some("pt-woman")), ("estelle", Some("de"), Some("de-woman")), ("giovanni", Some("nl"), Some("it-man")), ("af_heart", None, None)] {
