@@ -20,7 +20,8 @@ jobs:
           git worktree add ../base $base
           export CARGO_TARGET_DIR=$PWD/../target
           cargo build --release --locked --bin postyframes && cp ../target/release/postyframes ../new
-          (cd ../base && cargo build --release --locked --bin postyframes && cp ../target/release/postyframes ../old)
+          (cd ../base && CARGO_TARGET_DIR=$PWD/../target-old cargo build --release --locked --bin postyframes && cp ../target-old/release/postyframes ../old)
+          if cmp ../old ../new; then echo the same program twice; exit 1; fi
       - run: |
           mkdir out
           for f in $(git ls-files '*.html' | grep -v '^src/\|^assets/'); do
