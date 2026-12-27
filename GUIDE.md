@@ -836,7 +836,7 @@ A number that can change belongs in a file beside the film, not in the film. `<s
 | CSV | `Pro.price`: the row whose first column says Pro, then the column. `[plan=Pro,region=EU].price` when that is not enough |
 | first, last, all | `last.orders`, `*.orders` (joined with a comma) |
 
-`as` writes the number: `$0` as it is in the file, `0,000 users`, `$0.00`. `times="100"` with `as="0%"` turns 0.42 into 42%, `round="0"` leaves whole numbers. A chart takes a whole file: `<source name="orders" from="sales.csv" at="*" as="{month}: {orders}"/>` and `<bars data="{{orders}}"/>`. A wrong path or an empty field is an error that lists the names there are; nothing is guessed. Two braces: `{price}` with one is shown as it stands, and `check` calls it an error.
+`as` writes the number: `$0` as it is in the file, `0,000 users`, `$0.00`. `times="100"` with `as="0%"` turns 0.42 into 42%, `round="0"` leaves whole numbers. A chart takes a whole file: `<source name="orders" from="sales.csv" at="*" as="{month}: {orders}"/>` and `<bars data="{{orders}}"/>`. `from="{{csv}}"` takes the file name from a value written in the film (`<source name="csv" value="house_a.csv"/>`), so `--set csv=house_b.csv` picks another file. A wrong path or an empty field is an error that lists the names there are; nothing is guessed. Two braces: `{price}` with one is shown as it stands, and `check` calls it an error.
 
 `render` writes `film.said.json` beside the film: what the video says and from where. Keep it. Months later:
 

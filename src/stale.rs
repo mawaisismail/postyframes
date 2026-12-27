@@ -515,7 +515,9 @@ fn study(file: &Path, v: &Video) -> Report {
     };
     r.edited = format!("{:016x}", film::hash(text.as_bytes())) != v.film;
     let new = given(&v.way, &dir);
-    let (_, asked) = truth::split(&text);
+    let mut ways = new.as_ref().map_or(vec![], |r| r.clone());
+    ways.extend(v.way.set.iter().cloned());
+    let asked = truth::named(truth::split(&text).1, &ways);
     let set = |n: &str| v.way.set.iter().any(|s| s.0.eq_ignore_ascii_case(n));
     let mut now: Vec<(String, String, String, Result<String, String>)> = vec![];
     for a in asked {
@@ -799,7 +801,7 @@ fn sweep(places: &[String]) -> Result<Sweep, String> {
         if made.is_empty() {
             match template(&f) {
                 Ok(t) if t.contains("<source") && truth::split(&t).1.iter().any(|a| a.as_ref().is_ok_and(|a| !a.from.is_empty())) => {
-                    let bad: Vec<String> = truth::split(&t).1.into_iter().filter_map(|a| a.and_then(|a| a.read(&home(&f))).err()).collect();
+                    let bad: Vec<String> = truth::named(truth::split(&t).1, &[]).into_iter().filter_map(|a| a.and_then(|a| a.read(&home(&f))).err()).collect();
                     if bad.is_empty() { out.fresh.push(name) } else { out.broken.push((name, bad.join("; "))) }
                 }
                 Err(m) => out.broken.push((name, m)),

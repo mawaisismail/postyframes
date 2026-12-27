@@ -461,6 +461,38 @@ pub fn split(src: &str) -> (String, Vec<Result<Asked, String>>) {
     (out + rest, found)
 }
 
+fn put(text: &str, all: &[(String, String, bool)], deep: u8) -> Result<String, String> {
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(i) = rest.find("{{") {
+        let Some(j) = rest[i..].find("}}").map(|j| i + j) else { break };
+        let (name, or) = rest[i + 2..j].split_once('|').map_or((rest[i + 2..j].trim(), None), |(n, d)| (n.trim(), Some(d.trim())));
+        let found = all.iter().find(|a| a.0.eq_ignore_ascii_case(name));
+        if found.is_some_and(|a| a.2) {
+            return Err(format!("{{{{{name}}}}} stands in a file itself. A source takes only a name whose value is written in the film: <source name=\"{name}\" value=\"…\"/>"));
+        }
+        let said = found.map(|a| a.1.as_str()).or(or).ok_or(format!("there is no value for {{{{{name}}}}}. Write it once: <source name=\"{name}\" value=\"…\"/>, or give `--set {name}=value`"))?;
+        out += &rest[..i];
+        out += &if deep < 3 && said.contains("{{") { put(said, all, deep + 1)? } else { said.to_string() };
+        rest = &rest[j + 2..];
+    }
+    Ok(out + rest)
+}
+
+pub fn named(found: Vec<Result<Asked, String>>, given: &[(String, String)]) -> Vec<Result<Asked, String>> {
+    let own = found.iter().flatten().map(|a| (a.name.clone(), a.value.clone().unwrap_or_default(), a.value.is_none()));
+    let all: Vec<(String, String, bool)> = given.iter().rev().filter(|g| !g.1.trim().is_empty()).map(|g| (g.0.clone(), g.1.clone(), false)).chain(own).collect();
+    let fill = |mut a: Asked| -> Result<Asked, String> {
+        if a.value.is_some() {
+            return Ok(a);
+        }
+        let put = |v: &str| put(v, &all, 0).map_err(|m| format!("source {}: {m}", a.name));
+        let (from, at, form) = (put(&a.from)?, put(&a.at)?, a.form.as_deref().map(put).transpose()?);
+        (a.from, a.at, a.form) = (from, at, form);
+        Ok(a)
+    };
+    found.into_iter().map(|f| f.and_then(fill)).collect()
+}
+
 pub fn begin(src: &str, path: &Path, given: &[(String, String)]) -> Result<String, String> {
     USED.with_borrow_mut(Vec::clear);
     if !src.contains("<source") {
@@ -470,7 +502,8 @@ pub fn begin(src: &str, path: &Path, given: &[(String, String)]) -> Result<Strin
     let (text, found) = split(&whole);
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let (mut used, mut bad) = (vec![], vec![]);
-    for f in found {
+    let asked: Vec<String> = found.iter().flatten().flat_map(|a| [a.from.clone(), a.at.clone(), a.form.clone().unwrap_or_default()]).filter(|t| t.contains("{{")).collect();
+    for f in named(found, given) {
         let a = match f {
             Ok(a) => a,
             Err(m) => {
@@ -483,7 +516,7 @@ pub fn begin(src: &str, path: &Path, given: &[(String, String)]) -> Result<Strin
         }
         let old = OLD.with_borrow(|o| o.get(&a.name).cloned()).filter(|_| a.value.is_none());
         match old.map_or_else(|| a.read(dir), Ok) {
-            Ok(said) => used.push(Fact { name: a.name, from: a.from, at: a.at, said, used: false }),
+            Ok(said) => used.push(Fact { used: asked.iter().any(|t| asks(t, &a.name)), name: a.name, from: a.from, at: a.at, said }),
             Err(m) => bad.push(format!("source {}: {m}", a.name)),
         }
     }

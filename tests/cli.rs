@@ -5271,6 +5271,70 @@ fn an_agent_keeps_films_true_over_mcp() {
 }
 
 #[test]
+fn a_source_takes_its_file_from_a_name() {
+    let d = temp("sourcename");
+    let f = d.join("f.html");
+    let name = f.to_str().unwrap();
+    std::fs::write(d.join("house_a.csv"), "month,before\nJan,620\nFeb,560\n").unwrap();
+    std::fs::write(d.join("house_b.csv"), "month,before\nMar,100\nApr,200\n").unwrap();
+    let write = |sources: &str| std::fs::write(&f, format!("<film width=\"640\" height=\"640\" fps=\"10\">{sources}<scene id=\"s\" duration=\"2s\"><p id=\"said\">{{{{rows}}}}</p></scene></film>")).unwrap();
+    let rows = "<source name=\"rows\" from=\"{{csv}}\" at=\"*\" as=\"{month}: {before}\"/>";
+    let csv = "<source name=\"csv\" value=\"house_a.csv\"/>";
+    for sources in [format!("{csv}{rows}"), format!("{rows}{csv}"), rows.replace("{{csv}}", "{{csv | house_a.csv}}"), rows.replace("{{csv}}", "house_{{which}}.csv") + "<source name=\"which\" value=\"a\"/>"] {
+        write(&sources);
+        let (_, text) = run(&["facts", name, "--at", "1"]);
+        assert!(text.contains("Jan: 620 | Feb: 560"), "{sources}: {text}");
+        let (_, text) = run(&["check", name]);
+        assert!(!text.contains("is not used in this film"), "{sources}: {text}");
+    }
+    write(&format!("{csv}{rows}"));
+    let (_, text) = run(&["facts", name, "--at", "1", "--set", "csv=house_b.csv"]);
+    assert!(text.contains("Mar: 100 | Apr: 200"), "{text}");
+    write(rows);
+    let (code, text) = run(&["check", name]);
+    assert!(code != 0 && text.contains("source rows: there is no value for {{csv}}") && text.contains("--set csv=value"), "{text}");
+    write(&format!("<source name=\"csv\" from=\"house_a.csv\" at=\"0.month\"/>{rows}"));
+    let (code, text) = run(&["check", name]);
+    assert!(code != 0 && text.contains("{{csv}} stands in a file itself"), "{text}");
+    std::fs::create_dir_all(d.join("in")).unwrap();
+    let deep = d.join("in/f.html");
+    let film = |from: &str, value: &str| std::fs::write(&deep, format!("<film width=\"640\" height=\"640\" fps=\"10\"><source name=\"csv\" value=\"{value}\"/>{}<scene id=\"s\" duration=\"2s\"><p>{{{{rows}}}}</p></scene></film>", rows.replace("{{csv}}", from))).unwrap();
+    let ask = |more: &[&str]| run(&[&["check", deep.to_str().unwrap()][..], more].concat());
+    for (from, value, set, said) in [
+        ("{{csv}}", "../house_a.csv", "", "\"../house_a.csv\" is outside the film's folder"),
+        ("{{csv}}", "here.csv", "csv=../house_a.csv", "\"../house_a.csv\" is outside the film's folder"),
+        ("{{csv}}/house_a.csv", "..", "", "\"../house_a.csv\" is outside the film's folder"),
+        ("{{csv}}", "here.csv", "csv=https://example.com/a.csv", "is on the web"),
+    ] {
+        film(from, value);
+        let (code, text) = if set.is_empty() { ask(&[]) } else { ask(&["--set", set]) };
+        assert!(code != 0 && text.contains(said) && !text.contains("620"), "{from} {value} {set}: {text}");
+    }
+    film("../house_a.csv", "x");
+    assert!(ask(&[]).1.contains("\"../house_a.csv\" is outside the film's folder"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+#[test]
+fn going_back_leaves_a_data_file_that_a_name_picked() {
+    let d = temp("backnamed");
+    let f = d.join("f.html");
+    let p = f.to_str().unwrap();
+    let film = |word: &str| std::fs::write(&f, format!("<film width=\"320\" height=\"180\" fps=\"10\"><source name=\"csv\" value=\"a.csv\"/><source name=\"rows\" from=\"{{{{csv}}}}\" at=\"*\" as=\"{{n}}\"/><scene id=\"a\" duration=\"1s\"><p id=\"p\">{word} {{{{rows}}}}</p></scene></film>")).unwrap();
+    film("Only");
+    std::fs::write(d.join("a.csv"), "n\n12\n").unwrap();
+    std::fs::write(d.join("b.csv"), "n\n34\n").unwrap();
+    let (code, text) = run(&["render", p, "--set", "csv=b.csv", "-o", d.join("v.mp4").to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    film("Just");
+    std::fs::write(d.join("b.csv"), "n\n56\n").unwrap();
+    let (code, text) = run(&["back", p, "1"]);
+    assert!(code == 0 && text.contains("b.csv changed since then and was not taken back"), "{text}");
+    assert!(std::fs::read_to_string(&f).unwrap().contains("Only"));
+    assert_eq!(std::fs::read_to_string(d.join("b.csv")).unwrap(), "n\n56\n");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn going_back_keeps_the_data_file_and_can_be_undone() {
     let d = temp("backdata");
     let f = d.join("f.html");
@@ -6044,6 +6108,7 @@ fn why_shows_the_tested_change_of_check_and_names_the_decision() {
     assert!(text.contains("   decide     what belongs in the empty part"), "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
+
 
 #[test]
 fn bars_with_two_numbers_for_one_name_are_named() {
