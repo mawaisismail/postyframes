@@ -1,3 +1,6 @@
+mod common;
+
+use common::{dated, twin};
 use std::{path::PathBuf, process::Command};
 
 fn run(args: &[&str]) -> (i32, String) {
@@ -1170,7 +1173,7 @@ fn notes_of_a_person_never_leave_with_the_film() {
     let bin = d.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let tool = bin.join(if cfg!(windows) { "postyframes.exe" } else { "postyframes" });
-    std::fs::copy(env!("CARGO_BIN_EXE_postyframes"), &tool).unwrap();
+    twin(&tool);
     std::fs::write(bin.join("postyframes.wasm"), "\0asm").unwrap();
     let go = |args: &[&str]| {
         let o = Command::new(&tool).args(args).output().unwrap();
@@ -7078,7 +7081,7 @@ fn every_plugin_form_starts_the_server() {
     let d = temp("plugin-home");
     let bin = d.join(".postyframes/bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::copy(env!("CARGO_BIN_EXE_postyframes"), bin.join("postyframes")).unwrap();
+    twin(&bin.join("postyframes"));
     let home = d.to_string_lossy().to_string();
     let own = |f: &str, key: &str| read(f)["mcpServers"]["postyframes"]["args"][0].as_str().unwrap().replace("${/}", "/").replace(key, root.to_str().unwrap());
     let script = [own("gemini-extension.json", "${extensionPath}"), own(".claude-plugin/plugin.json", "${CLAUDE_PLUGIN_ROOT}")];
@@ -13552,9 +13555,9 @@ fn another_build_of_the_same_version_keeps_nothing_of_the_old_one() {
     std::fs::write(&f, FILM.replace("</scene></film>", "<sound name=\"ding\" start=\"0.5s\"/></scene></film>")).unwrap();
     let programs = ["one", "two"].map(|n| d.join(format!("{n}{}", std::env::consts::EXE_SUFFIX)));
     for (i, p) in programs.iter().enumerate() {
-        std::fs::copy(env!("CARGO_BIN_EXE_postyframes"), p).unwrap();
+        twin(p);
         let day = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + 86_400 * i as u64);
-        std::fs::File::options().append(true).open(p).unwrap().set_modified(day).unwrap();
+        dated(p, day);
     }
     let make = |p: &PathBuf| {
         let run = Command::new(p).args(["render", f.to_str().unwrap(), "-o", out.to_str().unwrap(), "--draft"]).output().unwrap();
@@ -16118,7 +16121,7 @@ fn a_live_page_brings_the_licences_of_its_engine() {
     let bin = d.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let tool = bin.join(if cfg!(windows) { "postyframes.exe" } else { "postyframes" });
-    std::fs::copy(env!("CARGO_BIN_EXE_postyframes"), &tool).unwrap();
+    twin(&tool);
     std::fs::write(bin.join("postyframes.wasm"), "\0asm").unwrap();
     let film = d.join("f.html");
     std::fs::write(&film, r#"<film width="160" height="90" fps="10"><scene duration="1s"><h1>Hello</h1></scene></film>"#).unwrap();
