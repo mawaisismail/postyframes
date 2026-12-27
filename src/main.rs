@@ -260,8 +260,8 @@ Several machines
 Set up
   fetch   voice fr | music | fonts ja | object forklift
                                     download once what voices, music, a language or a 3D object need, for films made later without
-                                    network. fetch voice en: English, about 2400 MB; fr, de, es, it, pt or nl: about 1100 MB for
-                                    all six together; without a name, all. object with -o assets: into the film's folder.
+                                    network. fetch voice en: English, about 2400 MB (a film with the default voice: 1300 MB); fr, de,
+                                    es, it, pt or nl: about 1100 MB for all six together; without a name, all. object with -o assets: into the film's folder.
                                     PF_STORE sets the folder
   mcp                               let an AI agent use all of this over MCP
   codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
