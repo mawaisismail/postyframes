@@ -643,6 +643,7 @@ pub fn rests(words: &[Word], l: &Loud, turns: &[f64], tuned: impl Fn(f64, f64) -
         10.0 * (part.iter().map(|v| 10f64.powf(v / 10.0)).sum::<f64>() / part.len().max(1) as f64).max(1e-9).log10()
     };
     let heard = l.speech - 40.0;
+    let (mut music, mut all) = (0, 0);
     for (x, y) in l.calm(0.0, l.long).into_iter().filter(|p| p.1 - p.0 >= LONG) {
         let mut sorted = l.level[step(x)..step(y)].to_vec();
         sorted.sort_by(f64::total_cmp);
@@ -679,11 +680,14 @@ pub fn rests(words: &[Word], l: &Loud, turns: &[f64], tuned: impl Fn(f64, f64) -
         inner.sort_by(f64::total_cmp);
         let spread = inner[inner.len() * 9 / 10] - inner[inner.len() / 10];
         let loud = inner[inner.len() * 9 / 10] > heard;
+        let song = (loud && spread > 9.0) || (ground > heard - 10.0 && tuned(from, to));
+        all += 1;
+        music += usize::from(song);
         let why = if let Some(w) = soft {
             Some(format!("\"{}\" is said softly there", w.0))
         } else if let Some(t) = turn {
             Some(format!("the picture changes at {t:.1} s"))
-        } else if (loud && spread > 9.0) || (ground > heard - 10.0 && tuned(from, to)) {
+        } else if song {
             Some("something else is heard there: music, or a sound".to_string())
         } else if !opens && !closes && a.max(b) > heard && (a - b).abs() > 4.0 {
             Some(format!("the sound under the voice is {:.0} dB {} after it: the cut would be heard", (a - b).abs(), if b > a { "louder" } else { "softer" }))
@@ -698,7 +702,9 @@ pub fn rests(words: &[Word], l: &Loud, turns: &[f64], tuned: impl Fn(f64, f64) -
         let i = words.iter().position(|w| (w.1 + w.2) / 2.0 > to).unwrap_or(words.len());
         r.out.push(Rest { from, to, before: near(i.saturating_sub(3), i), after: near(i, (i + 3).min(words.len())) });
     }
-    if r.out.is_empty() && r.left.is_empty() {
+    if music * 2 >= all && music > 0 {
+        r = Rests { why: Some("music, or another sound, goes on under the voice, and it would jump at every cut".into()), ..Rests::default() };
+    } else if r.out.is_empty() && r.left.is_empty() {
         r.why = Some(format!("no quiet moment is longer than {LONG} s. Either nobody pauses that long, or music or noise goes on under the voice and fills the pauses"));
     }
     r

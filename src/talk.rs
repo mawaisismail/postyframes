@@ -35,7 +35,7 @@ fn tuned(wave: &[f32], from: f64, to: f64) -> bool {
     for part in wave[at(from)..at(to)].as_chunks::<1200>().0 {
         let first = (8..400).find(|lag| alike(part, *lag) < 0.3).unwrap_or(400);
         let best = (first..400).map(|lag| alike(part, lag)).fold(0.0, f64::max);
-        let mains = alike(part, RATE / 50).max(alike(part, RATE * 3 / 60));
+        let mains = alike(part, RATE / 50).max(alike(part, RATE / 60));
         all += 1;
         sung += usize::from(best > 0.6 && mains < 0.9 * best);
     }

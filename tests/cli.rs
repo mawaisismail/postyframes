@@ -17708,7 +17708,7 @@ fn a_talking_clip_becomes_a_film_without_its_long_pauses() {
     let first = list.split('|').nth(1).unwrap().trim().to_string();
     std::fs::write(&film, page.replace(&first, "").replace("|  |", "|")).unwrap();
     let facts = run(&["facts", film.to_str().unwrap()]).1;
-    assert!(facts.contains("kept in 3 pieces") && !facts.contains(&format!("out {}", first.split('s').next().unwrap())), "{first} {facts}");
+    assert!(facts.contains("kept in 2 pieces") && !facts.contains(&format!("out {}", first.split('s').next().unwrap())), "{first} {facts}");
     let (code, text) = begin("360x640.html", &[]);
     assert!(code != 0 && text.contains("is already there"), "{text}");
     talker(&d, "640x360", HISS, "", None);
@@ -17731,7 +17731,7 @@ fn a_clip_without_a_quiet_pause_or_a_speaker_is_told_so() {
     for (name, under, music) in [("pad", "0.006*(sin(2*PI*220*t)+sin(2*PI*277.18*t)+sin(2*PI*329.63*t))", true), ("hum", "0.006*(sin(2*PI*150*t)+0.6*sin(2*PI*250*t))+0.002*(random(0)-0.5)", false)] {
         talker(&d, "320x240", under, "", None);
         let (code, text, page) = begin(&format!("{name}.html"));
-        assert!(code == 0 && text.contains("because something else is heard there: music") == music && page.contains("drop=") != music, "{name}: {text}");
+        assert!(code == 0 && text.contains("No pause was taken out: music") == music && page.contains("drop=") != music, "{name}: {text}");
     }
     talker(&d, "320x240", HISS, ",drawbox=c=orange:t=fill:enable='gte(t,7)'", None);
     let (code, text, page) = begin("turn.html");
