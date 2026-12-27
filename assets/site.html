@@ -34,10 +34,12 @@
   const on = g => apart("#ffffff", g) >= 3.6 ? "#ffffff" : dark;
   const mark = g => [second, brand, pale, dark].filter(c => c !== g && apart(c, g) >= 3).sort((a, b) => (a === second ? 0 : 1) - (b === second ? 0 : 1))[0] || on(g);
   const serif = page.font === "Instrument Serif", TIGHT = serif ? -0.015 : page.font === "Inter" ? -0.035 : -0.018, UP = serif ? 0.72 : 0.755, DOWN = 0.21, BASE = serif ? 0.84 : 0.862;
-  const back = s => /[\u0590-\u08ff]/.test(s), nasta = s => /^ur\b/i.test(pen.lang) && /[\u0600-\u08ff]/.test(s), hung = s => nasta(s) || /[\u0679\u067e\u0686\u0688\u0691\u06a9\u06af\u06ba\u06be\u06c1\u06cc\u06d2]/.test(s);
+  const back = s => /[\u0590-\u08ff]/.test(s), nasta = s => /[\u0600-\u08ff]/.test(s) && cascades(), hung = s => nasta(s) || /[\u0679\u067e\u0686\u0688\u0691\u06a9\u06af\u06ba\u06be\u06c1\u06cc\u06d2]/.test(s);
   const pen = document.createElement("canvas").getContext("2d");
   pen.lang = document.querySelector("film").getAttribute("lang") || "en";
   const known = {}, unit = s => known[s] ??= (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).width / 100 + (inked(s).length ? past(s, 0) + past(s, 1) + 0.01 : hung(s) ? 0.28 : back(s) ? 0.06 : TIGHT * s.length) + 0.05);
+  let slants;
+  const cascades = () => slants ??= (pen.font = `${page.weight} 100px "${page.font}"`, (i => !!i && i[3] - i[1] > 105)(pen.measureText("ببببببب").ink));
   const drawn = {}, inked = s => nasta(s) ? drawn[s] ??= (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).ink || []) : [];
   const past = (s, right) => inked(s).length ? Math.max(0, right ? inked(s)[2] / 100 - (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).width / 100) : -inked(s)[0] / 100) : 0;
   const lean = s => inked(s).length ? past(s, 1) : hung(s) ? 0.22 : 0;
