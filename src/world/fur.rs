@@ -21,6 +21,8 @@ pub(super) struct Fur {
     long: f32,
     tones: Vec<V3>,
     lie: V3,
+    top: V3,
+    side: bool,
     bare: Vec<[f32; 4]>,
     thick: f32,
     seed: u32,
@@ -60,6 +62,14 @@ fn area(m: &Mesh, t: &[u32; 3]) -> f32 {
     let [a, b, c] = t.map(|k| m.pos[k as usize]);
     let x = cross(sub(b, a), sub(c, a));
     dot(x, x).sqrt() / 2.0
+}
+
+fn beside(lie: V3, up: V3) -> (V3, bool) {
+    let up = up.map(|v| (v * 8.0).round() / 8.0);
+    let flat = |v: V3| sub(v, mul(lie, dot(v, lie)));
+    let top = flat(up);
+    let side = dot(top, top) > 0.3;
+    (norm(if side { top } else { flat(if lie[2].abs() < 0.7 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] }) }), side)
 }
 
 fn hidden(bare: &[[f32; 4]], p: V3) -> f32 {
@@ -104,13 +114,14 @@ impl Fur {
         let thick = one("thick", 0.3, 3.0, "how close the hairs stand, from 0.3 to 3, and 1 is usual")?;
         let seed = one("seed", -1e6, 1e6, "a number, and another one spreads the hairs another way")?;
         let skin = mesh.mats[0].clone();
+        let (top, side) = beside(norm(lie), [0.0; 3]);
         let tones = g("tones").map_or(Ok(vec![skin.color]), |v| v.split_whitespace().map(|c| colour(c).map_err(|m| format!("tones: {m}"))).collect::<Result<Vec<_>, _>>())?;
         if tones.is_empty() {
             return Err("tones is a list of colours, like tones=\"#dcc19a #cfae84\"".into());
         }
         let first = mesh.mats.len();
         mesh.mats.extend((0..=tones.len() * SHADES.len()).map(|_| skin.clone()));
-        Ok(Some(Fur { long, tones, lie: norm(lie), bare, thick, seed: (seed * 7919.0) as i32 as u32, first, gap: 0.0, wide: 0.0, tell: 1.0, small: None, thin: false, made: OnceLock::new() }))
+        Ok(Some(Fur { long, tones, lie: norm(lie), top, side, bare, thick, seed: (seed * 7919.0) as i32 as u32, first, gap: 0.0, wide: 0.0, tell: 1.0, small: None, thin: false, made: OnceLock::new() }))
     }
 
     fn spec(&self, skin: &Mesh) -> u64 {
@@ -120,8 +131,8 @@ impl Fur {
         skin.pos.iter().chain(&skin.nor).for_each(|p| bits(p, &mut h));
         (&skin.tri, &skin.tri_mat).hash(&mut h);
         self.bare.iter().for_each(|b| bits(b, &mut h));
-        bits(&[self.long, self.thick, self.lie[0], self.lie[1], self.lie[2]], &mut h);
-        (self.tones.len(), self.seed, self.first).hash(&mut h);
+        bits(&[self.long, self.thick, self.lie[0], self.lie[1], self.lie[2], self.top[0], self.top[1], self.top[2]], &mut h);
+        (self.tones.len(), self.seed, self.first, self.side).hash(&mut h);
         h.finish()
     }
 
@@ -156,7 +167,7 @@ impl Fur {
         let k = |v: f32| 0.92 + (v - 0.92) * self.tell;
         let mean = mul(self.tones.iter().fold([0.0; 3], |a, b| add(a, *b)), 1.0 / self.tones.len() as f32);
         let tones = self.tones.iter().flat_map(|t| SHADES.map(|s| mul(add(mean, mul(sub(*t, mean), 0.5 + 0.5 * self.tell)), k(s))));
-        for (m, c) in mats[self.first..].iter_mut().zip(std::iter::once(mul(mean, k(0.66))).chain(tones)) {
+        for (m, c) in mats[self.first..].iter_mut().zip(std::iter::once(mul(mean, k(0.74))).chain(tones)) {
             m.color = c.map(|v| v.min(1.0));
         }
     }
@@ -169,6 +180,15 @@ impl Fur {
     fn usual(&self, skin: &Mesh) -> f32 {
         let all = skin.tri.iter().map(|t| area(skin, t)).sum::<f32>();
         (self.long * 0.14).min(all.sqrt() * 0.01)
+    }
+
+    fn flow(&self, n: V3) -> (V3, f32) {
+        let k = dot(n, self.lie);
+        let plain = norm(sub(self.lie, mul(n, k)));
+        let round = sub(self.lie, mul(add(n, self.top), k / (1.0 + dot(n, self.top)).max(1e-4)));
+        let steep = if self.side { smooth(0.12, 0.56, k.abs()) } else { smooth(0.5, 0.9, k.abs()) };
+        let way = add(mul(plain, 1.0 - steep), mul(round, steep));
+        (norm(way), dot(way, way).sqrt())
     }
 
     fn grow(&self, from: &Mesh) -> Coat {
@@ -197,7 +217,6 @@ impl Fur {
         let mut dice = Dice(self.seed ^ 0x5bd1_e995);
         let (mut due, mut k) = (dice.next(), 0u32);
         let patch = 1.0 / (self.long * 5.0);
-        let other = norm(cross(self.lie, if self.lie[0].abs() < 0.7 { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] }));
         for i in 0..skin {
             let t = m.tri[i].map(|k| k as usize);
             due += area(&m, &m.tri[i]) / (self.gap * self.gap);
@@ -216,11 +235,8 @@ impl Fur {
                 if free <= 0.0 {
                     continue;
                 }
-                let long = self.long * (0.82 + 0.26 * r0) * if self.bare.is_empty() { 1.0 } else { 0.35 + 0.65 * smooth(0.0, self.long * 1.5, free) };
-                let flat = |v: V3| sub(v, mul(n, dot(v, n)));
-                let comb = flat(self.lie);
-                let sure = smooth(0.15, 0.75, dot(comb, comb).sqrt());
-                let comb = norm(add(mul(norm(comb), sure), mul(norm(flat(other)), 1.0 - sure)));
+                let (comb, calm) = self.flow(n);
+                let long = self.long * (0.82 + 0.26 * r0) * (0.6 + 0.4 * smooth(0.0, 0.8, calm)) * if self.bare.is_empty() { 1.0 } else { 0.35 + 0.65 * smooth(0.0, self.long * 1.5, free) };
                 let across = cross(n, comb);
                 let q = root.map(|v| v * patch);
                 let bend = noise([q[0], q[1] + 7.0, q[2]]) * 0.55 + r1 * 0.3;
@@ -291,6 +307,13 @@ impl World {
         let who: Vec<usize> = (0..self.things.len()).filter(|k| self.things[*k].fur.is_some()).collect();
         if who.is_empty() {
             return;
+        }
+        let at = self.poses(0.0);
+        for k in &who {
+            let seat = self.seated(*k, 0.0, &at);
+            if let Some(fur) = &mut self.things[*k].fur {
+                (fur.top, fur.side) = beside(fur.lie, seat.p.map(|v| v[1] / dot(v, v).sqrt().max(1e-9)));
+            }
         }
         let near = self.reel.map(|reel| self.sized(&who, &reel)).unwrap_or(vec![None; who.len()]);
         let specs: Vec<u64> = who.iter().map(|k| { let th = &self.things[*k]; th.fur.as_ref().map_or(0, |f| f.spec(&th.mesh)) }).collect();
@@ -451,6 +474,26 @@ mod tests {
         let weak = Arc::downgrade(&a);
         drop((a, b, c, w));
         assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn hairs_part_only_on_the_underside() {
+        for turn in ["0 0 0", "0 70 0", "0 0 180", "90 0 0"] {
+            let w = world(&BALL.replace("0 -1 -0.1", "-1 -0.2 0").replace("color=", &format!("turn=\"{turn}\" color="))).unwrap();
+            let seat = w.seated(0, 0.0, &w.poses(0.0));
+            let fur = w.things[0].fur.as_ref().unwrap();
+            let mut least: f32 = 1.0;
+            for i in 0..4000 {
+                let y = 1.0 - 2.0 * (i as f32 + 0.5) / 4000.0;
+                let a = i as f32 * 2.399_963_2;
+                let n = [(1.0 - y * y).sqrt() * a.cos(), y, (1.0 - y * y).sqrt() * a.sin()];
+                let (way, calm) = fur.flow(n);
+                assert!(dot(way, n).abs() < 1e-3 && (dot(way, way) - 1.0).abs() < 1e-3, "{n:?}");
+                assert!(calm > 0.5 || seat.way(n)[1] < -0.5, "{turn}: the hairs part at {:?}, {calm}", seat.way(n));
+                least = least.min(calm);
+            }
+            assert!(least < 0.3, "{turn}: {least}");
+        }
     }
 
     #[test]
