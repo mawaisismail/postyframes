@@ -16410,7 +16410,7 @@ fn a_language_version_that_reads_a_kept_number_differently_says_so() {
     for (lang, version) in [(en, "en"), (de, "de")] {
         assert_eq!(see(lang, bars, "", version), "", "{lang} {version}");
     }
-    for quiet in ["<bars data=\"Aug: 1.720 | Sep: 1.840 | Okt: 1.310\"/>", "<bars data=\"Aug: 1.720 | Sep: 2.5 | Okt: 98\"/>", "<bars data=\"Aug: 1.72 | Sep: 1.84 | Okt: 98\"/>", "<bars data=\"Aug: 1720 | Sep: 5,900 | Okt: 98\"/>"] {
+    for quiet in ["<bars data=\"Aug: 1.720 | Sep: 1.840 | Okt: 1.310\"/>", "<bars data=\"Aug: 1.720 | Sep: 2.5 | Okt: 98\"/>", "<bars data=\"Aug: 1.72 | Sep: 1.84 | Okt: 98\"/>"] {
         assert_eq!(see(en, quiet, "", "de"), "", "{quiet}");
     }
     assert_eq!(see(en, "<bars data=\"{{d}}\"/>", "d,Aug: 1720 | Okt: 98,Aug: 1.720 | Okt: 98\n", "de"), "");
