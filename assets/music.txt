@@ -1,202 +1,316 @@
-= inspiration | Inspiration | Rafael Krux | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Inspiration.mp3 | 5530068 | a254227da398809c79a0c753073a3a92c7341672abc92bb0166b6326e126f0b4 | safe: Inspiration Rafael Krux (orchestralis.net)
+= inspiration | Inspiration | Rafael Krux | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Inspiration.mp3 | 5530068 | a254227da398809c79a0c753073a3a92c7341672abc92bb0166b6326e126f0b4 | safe: Inspiration Rafael Krux (orchestralis.net) | 23 December 2026
 positive, inspiring, corporate, uplifting, piano
 120 beats a minute, clear pulse; beats at 0.35 s and every 0.500 s. Dark (506 Hz), medium full (3.2 notes a second), 66% of its power is bass.
 Quiet at first (-36 dB under its loud parts), full from 1.5 s. Rises at 2.85 s (+4 dB).
 Best 10 s: skip="113.83s". Best 15 s: skip="113.83s".
 138.37 s, does not loop: it dies away from 132 s.
 
-= advertime | Advertime | Rafael Krux | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Advertime.mp3 | 5360940 | 6f0d4433cf788304d60add551cc460dd877865e6d84a2ab3fa7d15ba3f55d6ce | safe: Advertime Rafael Krux (orchestralis.net)
+= advertime | Advertime | Rafael Krux | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Advertime.mp3 | 5360940 | 6f0d4433cf788304d60add551cc460dd877865e6d84a2ab3fa7d15ba3f55d6ce | safe: Advertime Rafael Krux (orchestralis.net) | 23 December 2026
 positive, light, warm, guitar, piano
 120 beats a minute, clear pulse; beats at 0.21 s and every 0.500 s. Warm (963 Hz), medium full (2.5 notes a second), 56% of its power is bass.
 Quiet at first (-9 dB under its loud parts), full from 12 s. Rises at 29.21 s (+3 dB).
 Best 10 s: skip="84.7s". Best 15 s: skip="60.7s".
 134.14 s, does not loop: it dies away from 129.5 s.
 
-= city-sunshine | City Sunshine | Kevin MacLeod | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/City%20Sunshine.mp3 | 7402093 | e05c1bd683174cff77d492b7ac77262ff4617f99f69d82564b66831cf48352d6 |
+= city-sunshine | City Sunshine | Kevin MacLeod | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/City%20Sunshine.mp3 | 7402093 | e05c1bd683174cff77d492b7ac77262ff4617f99f69d82564b66831cf48352d6 | | 23 December 2026
 positive, corporate, modern, bass
 85 beats a minute, clear pulse; beats at 0.02 s and every 0.706 s. Medium bright (1146 Hz), medium full (2.3 notes a second), 87% of its power is bass.
 Quiet at first (-10 dB under its loud parts), full from 21 s. Rises at 22.6 s (+8 dB), 89.65 s (+9 dB).
 Best 10 s: skip="22.58s". Best 15 s: skip="91.04s".
 185 s, does not loop: it dies away from 181.5 s.
 
-= from-page-to-practice | From Page to Practice | Bryan Teoh | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/From%20Page%20to%20Practice.mp3 | 2733479 | dd20cb51c948a14e45d71b9a03b9d6afc48a4b7fd7b5020da623fbd86390b519 | safe: "From Page to Practice" by Bryan Teoh (sleepfacingwest.com)
+= from-page-to-practice | From Page to Practice | Bryan Teoh | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/From%20Page%20to%20Practice.mp3 | 2733479 | dd20cb51c948a14e45d71b9a03b9d6afc48a4b7fd7b5020da623fbd86390b519 | safe: "From Page to Practice" by Bryan Teoh (sleepfacingwest.com) | 23 December 2026
 hopeful, light, story, strings
 80 beats a minute, clear pulse; beats at 0.62 s and every 0.751 s. Medium bright (1088 Hz), busy (3.7 notes a second), 42% of its power is bass.
 Quiet at first (-15 dB under its loud parts), full from 36 s. Rises at 35.91 s (+3 dB), 59.18 s (+5 dB).
 Best 10 s: skip="95.95s". Best 15 s: skip="71.92s".
 136.56 s, does not loop: it dies away from 128 s.
 
-= inventing-flight | Inventing Flight | Bryan Teoh | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Inventing%20Flight.mp3 | 2840034 | 916e736efa3caed4ea8534e727670dbac41af0fb44f00fa667aebaab9b2b6407 | safe: "Inventing Flight" by Bryan Teoh (sleepfacingwest.com)
+= inventing-flight | Inventing Flight | Bryan Teoh | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Inventing%20Flight.mp3 | 2840034 | 916e736efa3caed4ea8534e727670dbac41af0fb44f00fa667aebaab9b2b6407 | safe: "Inventing Flight" by Bryan Teoh (sleepfacingwest.com) | 23 December 2026
 uplifting, cinematic, discovery, orchestra
 97 beats a minute, soft pulse; no steady beat to cut on. Medium bright (1163 Hz), medium full (2.9 notes a second), 42% of its power is bass.
 Quiet at first (-13 dB under its loud parts), full from 6.5 s. Rises at 6.5 s (+8 dB).
 Best 10 s: skip="69.98s". Best 15 s: skip="63.48s".
 141.89 s, does not loop: it dies away from 116.5 s.
 
-= trip-up-north | Trip Up North | Bryan Teoh | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Trip%20Up%20North.mp3 | 3358764 | 63236bb0ea47287aca97c98aeeeb8a0364fc83d341a50f375831a5fe31be89b1 | safe: "Trip Up North" by Bryan Teoh (sleepfacingwest.com)
+= trip-up-north | Trip Up North | Bryan Teoh | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Trip%20Up%20North.mp3 | 3358764 | 63236bb0ea47287aca97c98aeeeb8a0364fc83d341a50f375831a5fe31be89b1 | safe: "Trip Up North" by Bryan Teoh (sleepfacingwest.com) | 23 December 2026
 joyful, travel, guitar, groove
 95 beats a minute, soft pulse; beats at 0.09 s and every 0.632 s. Bright (2198 Hz), busy (3.3 notes a second), 62% of its power is bass.
 Quiet at first (-11 dB under its loud parts), full from 8.5 s. Rises at 10.19 s (+7 dB).
 Best 10 s: skip="114.42s". Best 15 s: skip="104.31s".
 167.83 s, does not loop: it dies away from 165.5 s.
 
-= ukulele-song | Ukulele Song | Rafael Krux | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Ukulele%20Song.mp3 | 5547793 | ad54684b7dffd48dcc09c12a0093d375ea1edcaa418bad714d4f54b16a95c81d | asks: Ukulele Song Rafael Krux (orchestralis.net)
+= ukulele-song | Ukulele Song | Rafael Krux | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Ukulele%20Song.mp3 | 5547793 | ad54684b7dffd48dcc09c12a0093d375ea1edcaa418bad714d4f54b16a95c81d | asks: Ukulele Song Rafael Krux (orchestralis.net) | 23 December 2026
 happy, cheerful, playful, food, ukulele
 90 beats a minute, soft pulse; no steady beat to cut on. Medium bright (1337 Hz), busy (3.7 notes a second), 52% of its power is bass.
 Quiet at first (-9 dB under its loud parts), full from 1.5 s. Rises at 12.5 s (+3 dB), 24 s (+5 dB), 119 s (+3 dB).
 Best 10 s: skip="39.48s". Best 15 s: skip="36.48s".
 138.71 s, does not loop: it dies away from 131.5 s.
 
-= happy-whistling-ukulele | Happy Whistling Ukulele | Rafael Krux | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Happy%20Whistling%20Ukulele.mp3 | 4932877 | ed4059c8fba8673d657e85175ff54eaa32cef9e43f688f164bef585e6e65cf15 | asks: Happy Whistling Ukulele Rafael Krux (orchestralis.net)
+= happy-whistling-ukulele | Happy Whistling Ukulele | Rafael Krux | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Happy%20Whistling%20Ukulele.mp3 | 4932877 | ed4059c8fba8673d657e85175ff54eaa32cef9e43f688f164bef585e6e65cf15 | asks: Happy Whistling Ukulele Rafael Krux (orchestralis.net) | 23 December 2026
 happy, cheerful, summer, whistling, ukulele
 130 beats a minute, clear pulse; beats at 0.19 s and every 0.462 s. Bright (2494 Hz), busy (3.4 notes a second), 55% of its power is bass.
 Full from the start. Rises at 14.96 s (+4 dB).
 Best 10 s: skip="44.48s". Best 15 s: skip="44.48s".
 123.32 s, does not loop: it dies away from 119.5 s.
 
-= pickled-pink | Pickled Pink | Kevin MacLeod | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Pickled%20Pink.mp3 | 7164179 | 3eacbde6e5322792cec71bc4942c4f7bff86f6b33e1836a1520db198c475b904 |
+= pickled-pink | Pickled Pink | Kevin MacLeod | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Pickled%20Pink.mp3 | 7164179 | 3eacbde6e5322792cec71bc4942c4f7bff86f6b33e1836a1520db198c475b904 | | 23 December 2026
 happy, playful, kids, ukulele, flute
 100 beats a minute, clear pulse; beats at 0.55 s and every 0.600 s. Bright (1539 Hz), busy (4.2 notes a second), 57% of its power is bass.
 Full from the start. Rises at 114.52 s (+6 dB).
 Best 10 s: skip="0.53s". Best 15 s: skip="57.51s".
 175.26 s, does not loop: it dies away from 173 s.
 
-= and-just-like-that | And Just Like That | Bryan Teoh | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/And%20Just%20Like%20That.mp3 | 2287556 | 75e6438a8d6d1dcb54dd42cc02f4944b484e73dac48502eb78514c438cada914 | safe: "And Just Like That" by Bryan Teoh (sleepfacingwest.com)
+= and-just-like-that | And Just Like That | Bryan Teoh | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/And%20Just%20Like%20That.mp3 | 2287556 | 75e6438a8d6d1dcb54dd42cc02f4944b484e73dac48502eb78514c438cada914 | safe: "And Just Like That" by Bryan Teoh (sleepfacingwest.com) | 23 December 2026
 playful, kids, toys, pets, clean
 124 beats a minute, clear pulse; beats at 0.29 s and every 0.485 s. Bright (1707 Hz), busy (3.5 notes a second), 10% of its power is bass.
 Full from the start. Stays even: no rise over 3 dB.
 Best 10 s: skip="72.51s". Best 15 s: skip="74.45s".
 114.26 s, does not loop: it dies away from 109 s.
 
-= arpent | Arpent | Kevin MacLeod | web.archive.org/web/20241217205507/https://freepd.com/electronic.php | https://archive.org/download/freepd/electronic/Arpent.mp3 | 6486643 | ef06d8b524c196a31954dfb1f3261e7d37459e43f4afd9df31ee2965c6094a56 |
+= arpent | Arpent | Kevin MacLeod | web.archive.org/web/20241217205507/https://freepd.com/electronic.php | https://archive.org/download/freepd/electronic/Arpent.mp3 | 6486643 | ef06d8b524c196a31954dfb1f3261e7d37459e43f4afd9df31ee2965c6094a56 | | 23 December 2026
 modern, technology, uplifting, synth
 120 beats a minute, clear pulse; beats at 0.08 s and every 0.500 s. Medium bright (1199 Hz), busy (4.1 notes a second), 55% of its power is bass.
 Full from the start. Rises at 32.06 s (+3 dB), 127.02 s (+11 dB).
 Best 10 s: skip="128s". Best 15 s: skip="128s".
 162.06 s, does not loop: it dies away from 160.5 s.
 
-= limit-70 | Limit 70 | Kevin MacLeod | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Limit%2070.mp3 | 12201274 | b3d2463a32cd6e87a2e0bdb9056113f3702883acbe617a6b029cc14c85561f33 |
+= limit-70 | Limit 70 | Kevin MacLeod | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Limit%2070.mp3 | 12201274 | b3d2463a32cd6e87a2e0bdb9056113f3702883acbe617a6b029cc14c85561f33 | | 23 December 2026
 modern, confident, cool, driving, synth
 103 beats a minute, clear pulse; beats at 0.03 s and every 0.584 s. Medium bright (1189 Hz), medium full (3.0 notes a second), 56% of its power is bass.
 Full from the start. Rises at 36.85 s (+5 dB), 93.54 s (+3 dB), 261.28 s (+4 dB).
 Best 10 s: skip="280.54s". Best 15 s: skip="93.52s".
 301.66 s, does not loop: it dies away from 299.5 s.
+Also: incompetech.com
 
-= goodnightmare | Goodnightmare | Kevin MacLeod | web.archive.org/web/20241217205507/https://freepd.com/electronic.php | https://archive.org/download/freepd/electronic/Goodnightmare.mp3 | 7684215 | b3793f15317a70bbbd857fa4a77872a42bcdc27445f25bce397bb7a442f91b9c |
+= goodnightmare | Goodnightmare | Kevin MacLeod | web.archive.org/web/20241217205507/https://freepd.com/electronic.php | https://archive.org/download/freepd/electronic/Goodnightmare.mp3 | 7684215 | b3793f15317a70bbbd857fa4a77872a42bcdc27445f25bce397bb7a442f91b9c | | 23 December 2026
 modern, driving, software, dark, synth, bass
 130 beats a minute, clear pulse; no steady beat to cut on. Bright (2460 Hz), busy (4.0 notes a second), 73% of its power is bass.
 Full from the start. Stays even: no rise over 3 dB.
 Best 10 s: skip="26.48s". Best 15 s: skip="26.48s".
 240.07 s, does not loop: it dies away from 238 s.
 
-= beat-one | Beat One | Kevin MacLeod | web.archive.org/web/20241217205507/https://freepd.com/electronic.php | https://archive.org/download/freepd/electronic/Beat%20One.mp3 | 5835821 | 930dd4c6c88a2abb153f52e56a7c74bd041008f5afa4835602469dba3676aed8 |
+= beat-one | Beat One | Kevin MacLeod | web.archive.org/web/20241217205507/https://freepd.com/electronic.php | https://archive.org/download/freepd/electronic/Beat%20One.mp3 | 5835821 | 930dd4c6c88a2abb153f52e56a7c74bd041008f5afa4835602469dba3676aed8 | | 23 December 2026
 modern, dark, minimal, sport, drums, bass
 120 beats a minute, soft pulse; no steady beat to cut on. Warm (903 Hz), medium full (3.0 notes a second), 94% of its power is bass.
 Quiet at first (-11 dB under its loud parts), full from 1.5 s. Rises at 131 s (+4 dB), 147 s (+4 dB), 163 s (+4 dB).
 Best 10 s: skip="145.98s". Best 15 s: skip="145.98s".
 179.98 s, does not loop: it dies away from 176.5 s.
 
-= driving-concern | Driving Concern | Kevin MacLeod | web.archive.org/web/20250108092110/https://freepd.com/scoring.php | https://archive.org/download/freepd/scoring/Driving%20Concern.mp3 | 8018584 | 35407f04ab4e982883a62b5bf559cace11404d979e3ebe59e404aef4e988832f |
+= driving-concern | Driving Concern | Kevin MacLeod | web.archive.org/web/20250108092110/https://freepd.com/scoring.php | https://archive.org/download/freepd/scoring/Driving%20Concern.mp3 | 8018584 | 35407f04ab4e982883a62b5bf559cace11404d979e3ebe59e404aef4e988832f | | 23 December 2026
 energetic, driving, technology, drums
 112 beats a minute, clear pulse; beats at 0.02 s and every 0.536 s. Warm (810 Hz), busy (3.5 notes a second), 96% of its power is bass.
 Full from the start. Rises at 103.41 s (+13 dB).
 Best 10 s: skip="51.42s". Best 15 s: skip="23.03s".
 200.41 s, does not loop: it dies away from 190.5 s.
 
-= funky-energy-loop | Funky Energy Loop | Kevin MacLeod | web.archive.org/web/20250108092110/https://freepd.com/scoring.php | https://archive.org/download/freepd/scoring/Funky%20Energy%20Loop.mp3 | 8102178 | b7990b4287cc345b2f42af743c96e26e126b2b03adfad661961a28640fb94c55 |
+= funky-energy-loop | Funky Energy Loop | Kevin MacLeod | web.archive.org/web/20250108092110/https://freepd.com/scoring.php | https://archive.org/download/freepd/scoring/Funky%20Energy%20Loop.mp3 | 8102178 | b7990b4287cc345b2f42af743c96e26e126b2b03adfad661961a28640fb94c55 | | 23 December 2026
 energetic, modern, bass, drums
 115 beats a minute, soft pulse; beats at 0.5 s and every 0.522 s. Bright (2409 Hz), medium full (3.3 notes a second), 93% of its power is bass.
 Full from the start. Rises at 3.11 s (+4 dB), 161.73 s (+3 dB).
 Best 10 s: skip="2.04s". Best 15 s: skip="2.04s".
 202.5 s, loops: it starts and ends at full level on a whole number of beats.
 
-= hold-on-a-sec | Hold on a Sec | Bryan Teoh | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Hold%20on%20a%20Sec.mp3 | 2512598 | c87d50579aa12c8c2f44f0129bf8ec9cb4b5cc856a8afdf2620ef57bf96fc53c | safe: "Hold on a Sec" by Bryan Teoh (sleepfacingwest.com)
+= hold-on-a-sec | Hold on a Sec | Bryan Teoh | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Hold%20on%20a%20Sec.mp3 | 2512598 | c87d50579aa12c8c2f44f0129bf8ec9cb4b5cc856a8afdf2620ef57bf96fc53c | safe: "Hold on a Sec" by Bryan Teoh (sleepfacingwest.com) | 23 December 2026
 funk, groovy, happy, retro
 95 beats a minute, soft pulse; no steady beat to cut on. Medium bright (1157 Hz), medium full (3.1 notes a second), 71% of its power is bass.
 Full from the start. Stays even: no rise over 3 dB.
 Best 10 s: skip="0.48s". Best 15 s: skip="56.48s".
 125.52 s, does not loop: it dies away from 123 s.
 
-= patron-saint-of-heists | Patron Saint of Heists | Bryan Teoh | web.archive.org/web/20250108092110/https://freepd.com/scoring.php | https://archive.org/download/freepd/scoring/Patron%20Saint%20of%20Heists.mp3 | 3740520 | b82e8b44ce3dbd44c05d70d87130cef0eb323ee3a0d29ea3f92ad45f2c72fd9d | safe: "Patron Saint of Heists" by Bryan Teoh (sleepfacingwest.com)
+= patron-saint-of-heists | Patron Saint of Heists | Bryan Teoh | web.archive.org/web/20250108092110/https://freepd.com/scoring.php | https://archive.org/download/freepd/scoring/Patron%20Saint%20of%20Heists.mp3 | 3740520 | b82e8b44ce3dbd44c05d70d87130cef0eb323ee3a0d29ea3f92ad45f2c72fd9d | safe: "Patron Saint of Heists" by Bryan Teoh (sleepfacingwest.com) | 23 December 2026
 jazz, groovy, cool, elegant
 85 beats a minute, clear pulse; no steady beat to cut on. Bright (1703 Hz), busy (3.5 notes a second), 62% of its power is bass.
 Full from the start. Rises at 111 s (+5 dB), 122.5 s (+8 dB).
 Best 10 s: skip="123.48s". Best 15 s: skip="123.48s".
 186.91 s, does not loop: it dies away from 175 s.
 
-= bass-meant-jazz | Bass Meant Jazz | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Bass%20Meant%20Jazz.mp3 | 4479938 | c876b42602e23df4e46b1c4a686e4e155d32852ea852b77a2e76fdc0c5e71745 |
+= bass-meant-jazz | Bass Meant Jazz | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Bass%20Meant%20Jazz.mp3 | 4479938 | c876b42602e23df4e46b1c4a686e4e155d32852ea852b77a2e76fdc0c5e71745 | | 23 December 2026
 jazz, relaxed, warm, marimba, bass
 124 beats a minute, loose pulse; beats at 0.07 s and every 0.484 s. Dark (541 Hz), medium full (2.6 notes a second), 89% of its power is bass.
 Quiet at first (-90 dB under its loud parts), full from 1 s. Rises at 112.81 s (+4 dB), 209.57 s (+3 dB), 259.89 s (+4 dB).
 Best 10 s: skip="119.56s". Best 15 s: skip="112.79s".
 279.75 s, does not loop: it dies away from 273.5 s.
 
-= 3-am-west-end | 3 am West End | statusq | web.archive.org/web/20241217205507/https://freepd.com/electronic.php | https://archive.org/download/freepd/electronic/3%20am%20West%20End.mp3 | 5826013 | 590bb9833cfb0d6610a6ac00093f9b3d062d604863d6e44bdac61d526d33cab8 | safe: "3 am West End" by statusq
+= 3-am-west-end | 3 am West End | statusq | web.archive.org/web/20241217205507/https://freepd.com/electronic.php | https://archive.org/download/freepd/electronic/3%20am%20West%20End.mp3 | 5826013 | 590bb9833cfb0d6610a6ac00093f9b3d062d604863d6e44bdac61d526d33cab8 | safe: "3 am West End" by statusq | 23 December 2026
 chill, relaxed, night, groove, trumpet
 91 beats a minute, soft pulse; beats at 0.58 s and every 0.659 s. Bright (1594 Hz), busy (3.8 notes a second), 52% of its power is bass.
 Quiet at first (-17 dB under its loud parts), full from 5 s. Rises at 5.19 s (+12 dB), 172.67 s (+4 dB).
 Best 10 s: skip="100.12s". Best 15 s: skip="173.31s".
 291.1 s, does not loop: it dies away from 283.5 s.
 
-= la-citadelle | La Citadelle | Komiku | web.archive.org/web/20241128211244/https://freepd.com/romantic.php | https://archive.org/download/freepd/romantic/La%20Citadelle.mp3 | 6637096 | 20e8c0245d5205af455d0b32c05e2a5402a35ab165c0d4ee3cd3b177d34446f6 |
+= la-citadelle | La Citadelle | Komiku | web.archive.org/web/20241128211244/https://freepd.com/romantic.php | https://archive.org/download/freepd/romantic/La%20Citadelle.mp3 | 6637096 | 20e8c0245d5205af455d0b32c05e2a5402a35ab165c0d4ee3cd3b177d34446f6 | | 23 December 2026
 warm, relaxed, home, guitar
 130 beats a minute, soft pulse; beats at 0.25 s and every 0.462 s. Dark (571 Hz), medium full (2.9 notes a second), 65% of its power is bass.
 Full from the start. Rises at 5.79 s (+5 dB), 21.02 s (+3 dB), 74.56 s (+3 dB).
 Best 10 s: skip="77.31s". Best 15 s: skip="77.31s".
 161.89 s, does not loop: it dies away from 156.5 s.
 
-= river-meditation | River Meditation | Jason Shaw | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/River%20Meditation.mp3 | 2677213 | de0dc7fc73e83312bc5d3ef13f197f0900cedd904ed46b50cc2ee74b4db3dc3f | asks: "River Meditation" by Jason Shaw (audionautix.com), CC BY 4.0, creativecommons.org/licenses/by/4.0/, cut from the original
+= river-meditation | River Meditation | Jason Shaw | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/River%20Meditation.mp3 | 2677213 | de0dc7fc73e83312bc5d3ef13f197f0900cedd904ed46b50cc2ee74b4db3dc3f | asks: "River Meditation" by Jason Shaw (audionautix.com), CC BY 4.0, creativecommons.org/licenses/by/4.0/, cut from the original | 23 December 2026
 warm, summer, travel, guitar, drums
 90 beats a minute, soft pulse; beats at 0.39 s and every 0.667 s. Medium bright (1419 Hz), busy (3.7 notes a second), 65% of its power is bass.
 Quiet at first (-9 dB under its loud parts), full from 10 s. Rises at 11.05 s (+4 dB), 23.72 s (+4 dB), 49.04 s (+5 dB).
 Best 10 s: skip="35.03s". Best 15 s: skip="31.03s".
 167.08 s, does not loop: it dies away from 158 s.
 
-= lovely-piano-song | Lovely Piano Song | Rafael Krux | web.archive.org/web/20241128211244/https://freepd.com/romantic.php | https://archive.org/download/freepd/romantic/Lovely%20Piano%20Song.mp3 | 3831480 | 4c8e8fbda8f2e6cbfa22db6689faa4eb0fd1bb7f3163ade72aff37fdd0fb9388 | safe: Lovely Piano Song Rafael Krux (orchestralis.net)
+= lovely-piano-song | Lovely Piano Song | Rafael Krux | web.archive.org/web/20241128211244/https://freepd.com/romantic.php | https://archive.org/download/freepd/romantic/Lovely%20Piano%20Song.mp3 | 3831480 | 4c8e8fbda8f2e6cbfa22db6689faa4eb0fd1bb7f3163ade72aff37fdd0fb9388 | safe: Lovely Piano Song Rafael Krux (orchestralis.net) | 23 December 2026
 calm, romantic, elegant, piano
 100 beats a minute, clear pulse; beats at 0.12 s and every 0.600 s. Dark (541 Hz), few notes (1.6 notes a second), 18% of its power is bass.
 Full from the start. Rises at 21.72 s (+3 dB), 57.72 s (+5 dB), 72.72 s (+5 dB).
 Best 10 s: skip="30.1s". Best 15 s: skip="21.7s".
 95.87 s, does not loop: it dies away from 89 s.
 
-= motions | Motions | Rafael Krux | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Motions.mp3 | 4677248 | af6380fde14f41dc4762a0a69c558bfd03a8a88c10cb5c8f578a6d0bcb4750be | safe: Motions Rafael Krux (orchestralis.net)
+= motions | Motions | Rafael Krux | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Motions.mp3 | 4677248 | af6380fde14f41dc4762a0a69c558bfd03a8a88c10cb5c8f578a6d0bcb4750be | safe: Motions Rafael Krux (orchestralis.net) | 23 December 2026
 calm, emotional, warm, piano, strings
 120 beats a minute, loose pulse; beats at 0.26 s and every 0.500 s. Dark (403 Hz), few notes (1.0 notes a second), 45% of its power is bass.
 Full from the start. Rises at 15.76 s (+10 dB), 33.76 s (+17 dB), 83.76 s (+9 dB).
 Best 10 s: skip="33.74s". Best 15 s: skip="33.74s".
 117.03 s, does not loop: it dies away from 104 s.
 
-= pond | Pond | Rafael Krux | web.archive.org/web/20241128211244/https://freepd.com/romantic.php | https://archive.org/download/freepd/romantic/Pond.mp3 | 6090696 | 68bf0d67ca7c3304bfecad346547dda5a5d95c7d2f5631d6e4e8bd3d3b87fb8c | safe: Pond Rafael Krux (orchestralis.net)
+= pond | Pond | Rafael Krux | web.archive.org/web/20241128211244/https://freepd.com/romantic.php | https://archive.org/download/freepd/romantic/Pond.mp3 | 6090696 | 68bf0d67ca7c3304bfecad346547dda5a5d95c7d2f5631d6e4e8bd3d3b87fb8c | safe: Pond Rafael Krux (orchestralis.net) | 23 December 2026
 calm, gentle, nature, piano
 120 beats a minute, clear pulse; beats at 0.38 s and every 0.500 s. Warm (810 Hz), medium full (2.4 notes a second), 14% of its power is bass.
 Quiet at first (-9 dB under its loud parts), full from 17 s. Rises at 5.88 s (+4 dB), 16.88 s (+4 dB), 41.88 s (+4 dB).
 Best 10 s: skip="89.36s". Best 15 s: skip="89.86s".
 152.4 s, does not loop: it dies away from 145.5 s.
 
-= painting-room | Painting Room | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Painting%20Room.mp3 | 3395954 | ddfb9a5aa5420f1894902b290b7afc421ae644f6b5f4d4d9e24e5d464d95b1d1 |
+= painting-room | Painting Room | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Painting%20Room.mp3 | 3395954 | ddfb9a5aa5420f1894902b290b7afc421ae644f6b5f4d4d9e24e5d464d95b1d1 | | 23 December 2026
 calm, gentle, beauty, harp
 125 beats a minute, loose pulse; no steady beat to cut on. Dark (482 Hz), few notes (1.6 notes a second), 13% of its power is bass.
 Quiet at first (-9 dB under its loud parts), full from 7 s. Rises at 7 s (+8 dB), 51 s (+6 dB), 94.5 s (+11 dB).
 Best 10 s: skip="29.98s". Best 15 s: skip="29.98s".
 106.06 s, does not loop: it dies away from 100 s.
 
-= ice-and-snow | Ice and Snow | Rafael Krux | web.archive.org/web/20250108092110/https://freepd.com/scoring.php | https://archive.org/download/freepd/scoring/Ice%20and%20Snow.mp3 | 5660213 | 61e8c88cff9d24eb03ffa8ab55adfefcaaf3f4e2dabf3dec6816d315f49aa99a | safe: Ice and Snow Rafael Krux (orchestralis.net)
+= ice-and-snow | Ice and Snow | Rafael Krux | web.archive.org/web/20250108092110/https://freepd.com/scoring.php | https://archive.org/download/freepd/scoring/Ice%20and%20Snow.mp3 | 5660213 | 61e8c88cff9d24eb03ffa8ab55adfefcaaf3f4e2dabf3dec6816d315f49aa99a | safe: Ice and Snow Rafael Krux (orchestralis.net) | 23 December 2026
 calm, dreamy, cinematic, atmospheric
 90 beats a minute, loose pulse; no steady beat to cut on. Medium bright (1362 Hz), flowing, no single notes stand out, 21% of its power is bass.
 Quiet at first (-28 dB under its loud parts), full from 43 s. Rises at 44 s (+21 dB), 52.5 s (+5 dB), 67 s (+3 dB).
 Best 10 s: skip="51.98s". Best 15 s: skip="44.48s".
 141.51 s, does not loop: it dies away from 85.5 s.
 
-= infinite-wonder | Infinite Wonder | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Infinite%20Wonder.mp3 | 7606774 | 490f745de87525dd6da563da266c8823804a3f787573ff317b4788d6d5566e54 |
+= infinite-wonder | Infinite Wonder | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Infinite%20Wonder.mp3 | 7606774 | 490f745de87525dd6da563da266c8823804a3f787573ff317b4788d6d5566e54 | | 23 December 2026
 dreamy, space, inspiring, synth
 91 beats a minute, loose pulse; no steady beat to cut on. Warm (822 Hz), flowing, no single notes stand out, 41% of its power is bass.
 Quiet at first (-13 dB under its loud parts), full from 25 s. Rises at 28 s (+5 dB), 167.5 s (+5 dB), 183 s (+5 dB).
 Best 10 s: skip="28.48s". Best 15 s: skip="28.48s".
 190.07 s, does not loop: it dies away from 188 s.
 
-= kings-trailer | Kings Trailer | Rafael Krux | web.archive.org/web/20250107032731/https://freepd.com/epic.php | https://archive.org/download/freepd/epic/Kings%20Trailer.mp3 | 6523298 | 872747c75bd9dcb12134e7d6b4870238eb72c5557753a77232ee22fa1d2fd21a | asks: Kings Trailer Rafael Krux (orchestralis.net)
+= kings-trailer | Kings Trailer | Rafael Krux | web.archive.org/web/20250107032731/https://freepd.com/epic.php | https://archive.org/download/freepd/epic/Kings%20Trailer.mp3 | 6523298 | 872747c75bd9dcb12134e7d6b4870238eb72c5557753a77232ee22fa1d2fd21a | asks: Kings Trailer Rafael Krux (orchestralis.net) | 23 December 2026
 epic, trailer, powerful, orchestra, drums
 80 beats a minute, soft pulse; beats at 0 s and every 0.750 s. Bright (1683 Hz), medium full (2.9 notes a second), 61% of its power is bass.
 Full from the start. Rises at 154.5 s (+8 dB).
 Best 10 s: skip="134.98s". Best 15 s: skip="98.23s".
 163.08 s, does not loop: it dies away from 158.5 s.
+
+= energizing | Energizing | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Energizing.mp3 | 3040798 | 6b6f002c9721debbdb4a870fd7a084ec920761a064ca0333ad603e6348a538a4 | | 25 December 2026
+positive, uplifting, light, corporate, synth
+90 beats a minute, soft pulse; beats at 0.42 s and every 0.667 s. Warm (965 Hz), medium full (2.6 notes a second), 18% of its power is bass.
+Quiet at first (-10 dB under its loud parts), full from 5 s. Rises at 5.08 s (+4 dB), 37.74 s (+5 dB), 47.74 s (+5 dB).
+Best 10 s: skip="96.37s". Best 15 s: skip="96.37s".
+133.36 s, does not loop: it dies away from 124.5 s.
+Also: incompetech.com
+
+= wisdom-in-the-sun | Wisdom in the Sun | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Wisdom%20in%20the%20Sun.mp3 | 4953366 | 07ac4ab1f6d54893615d48aeee8bb3f2e5c1f2d16c6385973c97b28ef83c7ee0 | | 25 December 2026
+warm, relaxed, positive, light, guitar, bells
+125 beats a minute, loose pulse; no steady beat to cut on. Warm (983 Hz), flowing, no single notes stand out, 56% of its power is bass.
+Full from the start. Rises at 21.5 s (+9 dB), 36.5 s (+9 dB), 80 s (+9 dB).
+Best 10 s: skip="79.98s". Best 15 s: skip="79.98s".
+154.57 s, does not loop: it dies away from 149.5 s.
+
+= night-in-venice | Night in Venice | Kevin MacLeod | web.archive.org/web/20241128211244/https://freepd.com/romantic.php | https://archive.org/download/freepd/romantic/Night%20in%20Venice.mp3 | 8860758 | c61435f6f86853b5aefcf4479f3a1266f8887da97d8022c8f1137798076129e4 | | 25 December 2026
+jazz, relaxed, night, warm, saxophone
+115 beats a minute, soft pulse; beats at 0.05 s and every 0.522 s. Dark (634 Hz), medium full (2.5 notes a second), 70% of its power is bass.
+Full from the start. Rises at 36.57 s (+5 dB), 95.54 s (+5 dB), 201.46 s (+6 dB).
+Best 10 s: skip="36.55s". Best 15 s: skip="136.21s".
+218.15 s, does not loop: it dies away from 215.5 s.
+Also: incompetech.com
+
+= a-good-bass-for-gambling | A Good Bass for Gambling | Komiku | freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_3/Komiku_-_Its_time_for_adventure_vol_3_-_06_A_good_bass_for_gambling | https://archive.org/download/freepd/misc/A%20Good%20Bass%20for%20Gambling.mp3 | 2500020 | dfaea2fa74a35bcbccd64eed8b47a5058f358a2aa1ea976eebaf654344e6ce10 | | 25 December 2026
+jazz, groovy, cool, relaxed, guitar, drums
+120 beats a minute, soft pulse; beats at 0.03 s and every 0.500 s. Dark (671 Hz), medium full (2.8 notes a second), 47% of its power is bass.
+Quiet at first (-10 dB under its loud parts), full from 2 s. Rises at 3.02 s (+4 dB), 49.51 s (+3 dB), 75.5 s (+3 dB).
+Best 10 s: skip="91.97s". Best 15 s: skip="75.48s".
+156 s, does not loop: it dies away from 150.5 s.
+Says: A good bass for gambling by Komiku is licensed under a CC0 1.0 Universal License.
+
+= goldberg-aria | Goldberg Variations, Aria (Bach) | Kimiko Ishizaka | web.archive.org/web/20140101121824/http://www.opengoldbergvariations.org/ | https://archive.org/download/The_Open_Goldberg_Variations-11823/Kimiko_Ishizaka_-_01_-_Aria.mp3 | 7847216 | 6412a52127ef4c16b6cf7e4abc134ba3fbdb7419e542690135d5def80c09cfb4 | | 25 December 2026
+calm, elegant, romantic, classical, piano
+165 beats a minute, loose pulse; beats at 0.27 s and every 0.364 s. Dark (594 Hz), few notes (2.0 notes a second), 9% of its power is bass.
+Quiet at first (-13 dB under its loud parts), full from 10 s. Rises at 10.45 s (+12 dB), 84.64 s (+10 dB), 148.65 s (+14 dB).
+Best 10 s: skip="277.37s". Best 15 s: skip="148.63s".
+299.52 s, does not loop: it dies away from 293.5 s.
+Says: The Open Goldberg Variations by Kimiko Ishizaka are free to download and share. They are governed by the Creative Commons Zero license, which means that they are a part of the public domain.
+
+= night-vigil | Night Vigil | Kevin MacLeod | web.archive.org/web/20250107032731/https://freepd.com/epic.php | https://archive.org/download/freepd/epic/Night%20Vigil.mp3 | 11667276 | 315009fda5154a093570b9f49c1d98202ab5ba4906078713380d130710ada442 | | 25 December 2026
+cinematic, dreamy, atmospheric, sad, choir, strings
+82 beats a minute, loose pulse; no steady beat to cut on. Medium bright (1128 Hz), flowing, no single notes stand out, 17% of its power is bass.
+Quiet at first (-16 dB under its loud parts), full from 4 s. Rises at 3.5 s (+15 dB), 75.5 s (+17 dB), 150 s (+10 dB).
+Best 10 s: skip="93.48s". Best 15 s: skip="75.98s".
+288.26 s, does not loop: it dies away from 271.5 s.
+Also: incompetech.com
+
+= still-pickin | Still Pickin | Kevin MacLeod | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Still%20Pickin.mp3 | 12041331 | 12e9061971fb64798468d54c27b3a0b762bda15a8898b8b5b7ee9efa706f5db3 | | 25 December 2026
+joyful, travel, summer, groove, country, banjo
+100 beats a minute, clear pulse; beats at 0.04 s and every 0.600 s. Bright (1945 Hz), medium full (2.9 notes a second), 50% of its power is bass.
+Full from the start. Rises at 24.04 s (+4 dB), 139.84 s (+5 dB), 197.44 s (+4 dB).
+Best 10 s: skip="0.62s". Best 15 s: skip="256.82s".
+297.67 s, does not loop: it dies away from 291 s.
+Also: incompetech.com
+
+= connecting-rainbows | Connecting Rainbows | Kevin MacLeod | web.archive.org/web/20241215182328/https://freepd.com/world.php | https://archive.org/download/freepd/world/Connecting%20Rainbows.mp3 | 4646578 | 85f77462ba2ff846ed5bfa911a267f8a8ea0b2c579b58278a2bcef1e26efb81a | | 25 December 2026
+calm, gentle, nature, relaxed, harp
+89 beats a minute, loose pulse; beats at 0.04 s and every 0.678 s. Warm (964 Hz), few notes (1.4 notes a second), 0% of its power is bass.
+Quiet at first (-10 dB under its loud parts), full from 40.5 s. Rises at 25.78 s (+10 dB), 50.85 s (+8 dB), 67.79 s (+13 dB).
+Best 10 s: skip="53.54s". Best 15 s: skip="36.6s".
+116.06 s, does not loop: it dies away from 96 s.
+
+= icicles-melting | Icicles Melting | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Icicles%20Melting.mp3 | 7127166 | 88e18af61d663b2b0e3b8f3acdcdaf93654be852a54b214cdc21991eddc54bf3 | | 25 December 2026
+hopeful, inspiring, uplifting, story, classical, strings
+80 beats a minute, soft pulse; beats at 0.1 s and every 0.748 s. Dark (725 Hz), medium full (3.0 notes a second), 40% of its power is bass.
+Quiet at first (-7 dB under its loud parts), full from 6 s. Stays even: no rise over 3 dB.
+Best 10 s: skip="128.73s". Best 15 s: skip="128.73s".
+178.08 s, does not loop: it dies away from 177 s.
+
+= burning-trapezoid-of-fire | Burning Trapezoid of Fire | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Burning%20Trapezoid%20of%20Fire.mp3 | 3863325 | d37087db6907783ec9e9dcb2aa824ea43943f470fe5f74aeec8518cfeda855ad | | 25 December 2026
+positive, travel, summer, country, guitar, drums
+105 beats a minute, clear pulse; beats at 0.35 s and every 0.571 s. Medium bright (1366 Hz), busy (3.4 notes a second), 79% of its power is bass.
+Full from the start. Stays even: no rise over 3 dB.
+Best 10 s: skip="228.31s". Best 15 s: skip="0.91s".
+241.21 s, does not loop: it dies away from 241.5 s.
+
+= funkeriffic | Funkeriffic | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Funkeriffic.mp3 | 5045938 | e30cdab0e7e3c0d9fd7169f51c187356bed5d48b69ddd68a0ce5847e3929b235 | | 25 December 2026
+funk, groovy, driving, cool, bass
+112 beats a minute, soft pulse; beats at 0 s and every 0.536 s. Medium bright (1319 Hz), busy (3.3 notes a second), 56% of its power is bass.
+Full from the start. Rises at 10.72 s (+7 dB), 78.75 s (+3 dB), 182.15 s (+8 dB).
+Best 10 s: skip="43.91s". Best 15 s: skip="43.91s".
+210.08 s, does not loop: it dies away from 206 s.
+
+= strength-of-the-titans | Strength of the Titans | Kevin MacLeod | web.archive.org/web/20250107032731/https://freepd.com/epic.php | https://archive.org/download/freepd/epic/Strength%20of%20the%20Titans.mp3 | 2612191 | 7b97a9253a244cb1d279c3294269bde3cc4e5971d389df0af0ec969b03fbd52c | | 25 December 2026
+epic, trailer, powerful, orchestra, drums
+85 beats a minute, soft pulse; beats at 0.03 s and every 0.703 s. Bright (1964 Hz), few notes (1.8 notes a second), 41% of its power is bass.
+Full from the start. Stays even: no rise over 3 dB.
+Best 10 s: skip="14.06s". Best 15 s: skip="0.71s".
+61.89 s, does not loop: it dies away from 56 s.
+Also: incompetech.com
+
+= funshine | Funshine | Kevin MacLeod | web.archive.org/web/20250106221458/https://freepd.com/upbeat.php | https://archive.org/download/freepd/upbeat/Funshine.mp3 | 6756665 | b98b226927367a977377fe4f75d1cf59e4366ca2f444c2c7d23d13e7f506f532 | | 25 December 2026
+happy, cheerful, playful, food, ukulele, synth
+96 beats a minute, clear pulse; beats at 0.43 s and every 0.625 s. Bright (1901 Hz), busy (3.4 notes a second), 64% of its power is bass.
+Full from the start. Stays even: no rise over 3 dB.
+Best 10 s: skip="39.79s". Best 15 s: skip="39.79s".
+165.07 s, does not loop: it dies away from 160.5 s.
+
+= royal-coupling | Royal Coupling | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Royal%20Coupling.mp3 | 5497154 | 893735fa4e3b0f275a642f5660d3c42402c9ba7bc4d3b2ff9df5c35a2616bbbb | | 25 December 2026
+uplifting, light, discovery, cinematic, orchestra
+120 beats a minute, soft pulse; beats at 0.03 s and every 0.500 s. Warm (945 Hz), few notes (1.4 notes a second), 34% of its power is bass.
+Quiet at first (-14 dB under its loud parts), full from 15.5 s. Rises at 15.53 s (+11 dB), 112.05 s (+6 dB).
+Best 10 s: skip="67.52s". Best 15 s: skip="67.52s".
+134.01 s, does not loop: it dies away from 128 s.
+Also: incompetech.com
+
+= compy-jazz | Compy Jazz | Kevin MacLeod | web.archive.org/web/20241216000928/https://freepd.com/misc.php | https://archive.org/download/freepd/misc/Compy%20Jazz.mp3 | 9895100 | bd7e017374891f01dc5ffad74880ecb773131ffe3706f60c49c1aa79cc2e3f24 | | 25 December 2026
+jazz, light, elegant, relaxed, piano
+100 beats a minute, soft pulse; beats at 0.02 s and every 0.600 s. Warm (882 Hz), medium full (2.4 notes a second), 83% of its power is bass.
+Full from the start. Rises at 37.22 s (+4 dB), 114.62 s (+4 dB), 225.02 s (+5 dB).
+Best 10 s: skip="64.2s". Best 15 s: skip="64.2s".
+247.28 s, does not loop: it dies away from 235 s.
