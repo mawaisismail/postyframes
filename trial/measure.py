@@ -46,7 +46,7 @@ for lang, lines in LINES.items():
             h, a = ask(hear, {"sound": wav, "json": js, "media": MEDIA, "text": text, "language": lang, "check": True})
             if "error" in a: bad.append(a["error"]); continue
             T["hear"] += h; got = json.load(open(js))
-            parts, _ = big.transcribe(wav, language=lang, word_timestamps=True); words = [w for p in parts for w in p.words]
+            parts, _ = big.transcribe(np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',wav,'-f','f32le','-ac','1','-ar','16000','-'],capture_output=True).stdout,np.float32), language=lang, word_timestamps=True); words = [w for p in parts for w in p.words]
             said = "".join(w.word for w in words)
             small.append(far(bare(text), bare(got["heard"]))); large.append(far(bare(text), bare(said)))
             ref = [w for w in words if bare(w.word)]
