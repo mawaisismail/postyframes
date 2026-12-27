@@ -441,7 +441,7 @@ pub fn worlds(film: &Film) -> impl Iterator<Item = &crate::world::Lend> {
 }
 
 #[cfg(test)]
-static HELD: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(vec![]);
+static HELD: std::sync::Mutex<Vec<(usize, HashSet<u64>)>> = std::sync::Mutex::new(vec![]);
 
 struct Needs(std::sync::Mutex<Vec<HashSet<u64>>>);
 
@@ -872,9 +872,14 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
                     continue;
                 }
                 let made = one(lane, i);
+                #[cfg(test)]
+                let mut seen = HELD.lock().unwrap();
                 needs.done(i);
                 #[cfg(test)]
-                HELD.lock().unwrap().push(worlds(film).filter(|w| room::holds(w.key())).map(|w| w.key()).collect::<HashSet<u64>>().len());
+                {
+                    seen.push((i, worlds(film).map(|w| w.key()).filter(|k| room::holds(*k)).collect()));
+                    drop(seen);
+                }
                 if let Err(e) = made {
                     if let Ok(mut f) = failed.lock() {
                         f.get_or_insert(e);
@@ -1071,7 +1076,12 @@ mod tests {
         let set = Set { blur: false, draft: true, small: false, light: false, part: None, only: None, plain: false };
         render(&film, &dir.join("film.mp4"), &dir.join("cache"), &set).unwrap();
         room::shrink(144 * MB, 64 * MB);
-        assert_eq!(*HELD.lock().unwrap(), [4, 3, 2, 1, 0]);
+        let seen = HELD.lock().unwrap().clone();
+        assert_eq!(seen.len(), keys.len());
+        for n in 1..=seen.len() {
+            let left: HashSet<u64> = (0..keys.len()).filter(|i| seen[..n].iter().all(|s| s.0 != *i)).map(|i| keys[i]).collect();
+            assert!(seen[n - 1].1 == left, "after {n} seconds {} worlds are held and {} are still needed", seen[n - 1].1.len(), left.len());
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 
