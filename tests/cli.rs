@@ -16367,3 +16367,24 @@ fn a_number_from_a_file_is_written_the_german_way_or_said() {
     assert_eq!(see("", "power", "0,000"), ("1,840".into(), false));
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn an_unclear_column_of_a_file_is_named() {
+    let d = temp("numbers-column");
+    let f = d.join("f.html");
+    std::fs::write(d.join("sales.csv"), "month,orders\nAug,1.720\nSep,1.840\nOkt,980\n").unwrap();
+    let see = |lang: &str, form: &str| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080"{lang}><source name="n" from="sales.csv" at="*" as="{{month}}: {form}"/><scene duration="3s"><bars data="{{{{n}}}}"/></scene></film>"##)).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap()]);
+        said.lines().filter(|l| l.starts_with("warning number")).collect::<Vec<_>>().join("\n")
+    };
+    for form in ["{orders}", "{orders:0}"] {
+        let said = see("", form);
+        assert!(said.lines().count() == 1 && said.contains("1.720 is read as 1.72") && said.contains("\"orders\" in sales.csv"), "{form}: {said}");
+        assert_eq!(see(" lang=\"en\"", form), "", "{form}");
+    }
+    assert_eq!(see(" lang=\"de\"", "{orders}"), "");
+    std::fs::write(d.join("sales.csv"), "month,orders\nAug,1.720\nSep,1.840\nOkt,1.310\n").unwrap();
+    assert_eq!(see("", "{orders:0}"), "");
+    std::fs::remove_dir_all(d).unwrap();
+}

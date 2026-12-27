@@ -25,6 +25,7 @@ pub struct Asked {
 
 thread_local! {
     pub static USED: RefCell<Vec<Fact>> = const { RefCell::new(Vec::new()) };
+    static CELLS: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
     static SIDE: Cell<Option<Side>> = const { Cell::new(None) };
     pub static SAID: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
     pub static OLD: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
@@ -346,7 +347,22 @@ fn written(raw: &str, form: &str, times: f64, round: Option<usize>) -> Result<St
     Ok(format!("{}{}{out}{rest}{}", if minus { "-" } else { "" }, &form[..a], &form[a + body.len()..]))
 }
 
+pub fn whence(text: &str) -> Option<String> {
+    CELLS.with_borrow(|c| c.iter().find(|c| c.0 == text).map(|c| c.1.clone()))
+}
+
 impl Asked {
+    fn cells(&self, key: &str, all: &[&Value], shaped: bool) {
+        let texts: Vec<&str> = all.iter().filter_map(|v| v.as_str()).collect();
+        let name = format!("\"{key}\" in {}", self.from);
+        if !(shaped || self.times != 1.0 || self.round.is_some()) {
+            return CELLS.with_borrow_mut(|c| c.extend(texts.iter().map(|t| (t.trim().to_string(), name.clone()))));
+        }
+        if let Some(m) = figures::unclear(&texts, figures::told(&texts, None)).filter(|_| SIDE.get() != Some(Side::Point)) {
+            SAID.with_borrow_mut(|s| s.push(("source".into(), format!("{name}: {}", m.split(", or lang=").next().unwrap_or(&m)))));
+        }
+    }
+
     fn field(&self, v: &Value, spot: &str, form: Option<&str>) -> Result<String, String> {
         match v {
             Value::Null => Err(format!("{spot} is empty (null)")),
@@ -385,22 +401,29 @@ impl Asked {
             return Err(format!("{spot} is an empty list"));
         }
         let Some(form) = self.form.as_deref().filter(|f| f.contains('{')) else {
+            self.cells(self.at.rsplit('.').next().unwrap_or(&self.at), &found.iter().collect::<Vec<_>>(), self.form.is_some());
             let all: Vec<String> = found.iter().map(|v| self.field(v, &spot, self.form.as_deref())).collect::<Result<_, _>>()?;
             return Ok(all.join(self.join.as_deref().unwrap_or(", ")));
         };
         let mut out = vec![];
+        let mut columns: Vec<(&str, bool, Vec<Value>)> = vec![];
         for v in &found {
             let (mut said, mut rest) = (String::new(), form);
             while let Some(i) = rest.find('{') {
                 let j = rest[i..].find('}').map(|j| i + j).ok_or(format!("as=\"{form}\" has a {{ without its }}"))?;
                 let (key, shape) = rest[i + 1..j].split_once(':').map_or((rest[i + 1..j].trim(), None), |(k, f)| (k.trim(), Some(f)));
                 let here = Walk { from: &self.from, head: head.as_deref() }.go(v, &steps(key), &self.at)?;
+                match columns.iter_mut().find(|c| c.0 == key && c.1 == shape.is_some()) {
+                    Some(c) => c.2.extend(here.first().cloned()),
+                    None => columns.push((key, shape.is_some(), here.first().cloned().into_iter().collect())),
+                }
                 said += &rest[..i];
                 said += &self.field(here.first().unwrap_or(&Value::Null), &format!("{spot}, {key}"), shape)?;
                 rest = &rest[j + 1..];
             }
             out.push(said + rest);
         }
+        columns.iter().for_each(|(key, shaped, all)| self.cells(key, &all.iter().collect::<Vec<_>>(), *shaped));
         Ok(out.join(self.join.as_deref().unwrap_or(" | ")))
     }
 }
@@ -483,6 +506,7 @@ pub fn split(src: &str) -> (String, Vec<Result<Asked, String>>) {
 pub fn begin(src: &str, path: &Path, given: &[(String, String)]) -> Result<String, String> {
     USED.with_borrow_mut(Vec::clear);
     SAID.with_borrow_mut(Vec::clear);
+    CELLS.with_borrow_mut(Vec::clear);
     if !src.contains("<source") {
         return Ok(src.to_string());
     }
