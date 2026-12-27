@@ -502,7 +502,7 @@ pub fn watch() {
                 let rss = number(&std::fs::read_to_string("/proc/self/status").unwrap_or_default(), "RssAnon:").unwrap_or(0) / 1024;
                 let (maps, nooks, n) = crate::world::keeps();
                 let held = STORE.lock().map_or(0, |s| s.held.len());
-                eprintln!("LEDGER {name}: in use {} MB, resident {rss}, shelf {}, store says {} in {held}, shadow maps kept {maps}, light grids kept {nooks} ({n}), flat pictures {}", now / MB, shelf() / MB, stored() / MB, crate::reuse::held() / MB);
+                eprintln!("LEDGER {name}: in use {} MB, resident {rss}, shelf {}, store says {} in {held}, shadow maps kept {maps}, light grids kept {nooks} ({n}), flat pictures {}, finished world pictures {} in {}", now / MB, shelf() / MB, stored() / MB, crate::reuse::held() / MB, crate::clip::recent().0 / MB, crate::clip::recent().1);
             }
         }
     });

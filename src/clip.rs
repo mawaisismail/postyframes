@@ -221,6 +221,10 @@ impl Pic {
 pub static RECALL: AtomicUsize = AtomicUsize::new(24);
 pub static EACH: AtomicUsize = AtomicUsize::new(24);
 
+pub fn recent() -> (usize, usize) {
+    RECENT.lock().map_or((0, 0), |r| (r.iter().map(|x| x.1.data_as_u8_slice().len()).sum(), r.len()))
+}
+
 type Seen = VecDeque<((u64, usize), Arc<Pixmap>)>;
 static RECENT: Mutex<Seen> = Mutex::new(VecDeque::new());
 
