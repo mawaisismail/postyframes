@@ -339,6 +339,36 @@ fn a_clip_in_a_small_box_is_kept_small_and_a_zoomed_one_stays_whole() {
 }
 
 #[test]
+fn a_clip_that_grows_in_other_ways_stays_whole() {
+    let d = temp("clip-other");
+    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:d=8:r=10", "-pix_fmt", "yuv420p"]).arg(d.join("c.mp4")).status().unwrap();
+    assert!(made.success());
+    let f = d.join("f.html");
+    let store = d.join(".postyframes/clips");
+    let mut wrong = vec![];
+    let small = "width: 320px; height: 180px";
+    for (name, scene, css, story) in [
+        ("plain", "duration=\"6s\"", "", ""),
+        ("story look", "duration=\"6s\"", "", "<story>at 1s: look #v</story>"),
+        ("story mark", "duration=\"6s\"", "#v.big { width: 960px; height: 540px }", "<story>at 1s: mark #v big</story>"),
+        ("scene camera", "duration=\"6s\" camera=\"3\"", "", ""),
+        ("story becomes", "duration=\"6s\"", "", "<div id=\"w\" style=\"width: 960px; height: 540px; background: #203040\"><p style=\"font-size: 60px\">Next</p></div><story>at 1s: #v becomes #w</story>"),
+    ] {
+        let _ = std::fs::remove_dir_all(&store);
+        std::fs::write(&f, format!("<film width=\"1080\" height=\"1920\" fps=\"10\"><style>{css}</style><scene id=\"a\" {scene}><video id=\"v\" src=\"c.mp4\" style=\"{small}\"></video>{story}</scene></film>")).unwrap();
+        let (code, text) = run(&["check", f.to_str().unwrap()]);
+        let sizes: Vec<_> = std::fs::read_dir(&store).into_iter().flatten().flatten().filter_map(|x| image::image_dimensions(x.path().join("0/000001.jpg")).ok()).collect();
+        let widest = ["0.5", "2.5", "5"].map(|t| { let s = run(&["facts", f.to_str().unwrap(), "--at", t]).1; s.lines().filter(|l| l.contains("video") || l.contains("#v") || l.starts_with("camera")).take(3).collect::<Vec<_>>().join(" / ") });
+        println!("CASE {name}: code {code}, clip kept at {sizes:?}\n  {}\n  check: {}", widest.join("\n  "), text.lines().filter(|l| l.contains("error") || l.contains("warning")).take(3).collect::<Vec<_>>().join(" | "));
+        if name != "plain" && sizes.iter().any(|s| s.0 < 1280) {
+            wrong.push(name);
+        }
+    }
+    let _ = std::fs::remove_dir_all(d);
+    panic!("a trial, always red so that its lines are shown. Kept small although it grows: {wrong:?}");
+}
+
+#[test]
 fn an_agent_can_use_it_over_mcp() {
     use std::io::Write;
     let mut p = Command::new(env!("CARGO_BIN_EXE_postyframes")).current_dir(env!("CARGO_MANIFEST_DIR")).arg("mcp").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
