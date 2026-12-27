@@ -1,6 +1,7 @@
 "Infinite Wonder" by Kevin MacLeod
 CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0
 Licence and author as stated on web.archive.org/web/20241216000928/https://freepd.com/misc.php, read on 23 December 2026
+The site says of all its music: "This music is all licensed CC0 1.0 Universal Public Domain Dedication." (web.archive.org/web/20241202211023/https://freepd.com/)
 File: https://archive.org/download/freepd/misc/Infinite%20Wonder.mp3
 sha256 490f745de87525dd6da563da266c8823804a3f787573ff317b4788d6d5566e54
 This file is a cut of the original: from 28.48 s, 10.8 s long.

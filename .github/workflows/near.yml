@@ -9,6 +9,9 @@ on:
       film:
         description: "A film in the repository to check and draw, for example examples/kite.html"
         default: ""
+      browser:
+        description: "yes: also build the version for the browser"
+        default: "no"
 permissions:
   contents: read
 concurrency:
@@ -39,6 +42,8 @@ jobs:
             near-${{ hashFiles('Cargo.lock') }}-${{ github.ref_name }}-
             near-${{ hashFiles('Cargo.lock') }}-
       - run: rustup update stable --no-self-update && cargo check --release --locked --tests
+      - if: inputs.browser == 'yes'
+        run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
       - if: inputs.tests != ''
         shell: bash
         run: |
