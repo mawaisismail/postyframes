@@ -539,7 +539,8 @@ pub fn command(raw: &[String]) -> Result<bool, String> {
     lines.push(format!("{text} Films stay in {} for an hour after their last use.", root.display()));
     lines.push(format!("Use it: postyframes render film.html -o film.mp4 --on {}", if to.ip() == IpAddr::from([0, 0, 0, 0]) { format!("<name of this machine>:{}", real.port()) } else { real.to_string() }));
     if pack::ffmpeg() == "none" {
-        lines.push("ffmpeg was not found here. Without it this machine can't help a computer that renders with ffmpeg. Install it; this server finds it without a new start.".into());
+        let then = if cfg!(windows) { "Install it, then start this server again in a new window" } else { "Install it; this server finds it without a new start" };
+        lines.push(format!("ffmpeg was not found here. Without it this machine can't help a computer that renders with ffmpeg. {then}."));
     }
     if !real.ip().is_loopback() {
         lines.push("The connection is not encrypted. Keep it on a private network (WireGuard, Tailscale) or behind a proxy with TLS, never open on the internet.".into());
