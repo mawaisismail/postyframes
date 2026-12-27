@@ -16639,3 +16639,35 @@ fn a_line_close_keeps_the_name_large_and_gives_way_where_the_line_would_be_small
     assert!(size(&long, "Light for every house on the water") == 0.0, "{long}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn start_writes_the_language_of_a_page_that_names_none_only_when_its_letters_are_clear() {
+    let d = temp("tongue");
+    let (f, out) = (d.join("page.html"), d.join("film.html"));
+    let urdu = "ہر گھر کے لیے چراغ اور روشنی";
+    let persian = "روشنایی برای هر خانه چراغ\u{200c}های کهنه را پیک می‌کنیم";
+    let arabic = "نور لكل بيت في المدينة القديمة";
+    let mut wrong = vec![];
+    for (html, head, want) in [
+        ("", urdu, "<film lang=\"ur\" "),
+        ("", persian, "<film lang=\"fa\" "),
+        ("", arabic, "<film lang=\"ar\" "),
+        (" lang=\"sd\"", urdu, "<film lang=\"sd\" "),
+        (" lang=\"ar\"", persian, "<film lang=\"ar\" "),
+        (" lang=\"en\"", arabic, "<film width"),
+        ("", "Light for every house, also written نور", "<film width"),
+        ("", "ښار ته ډېر ښه راغلاست ټولو ته", "<film width"),
+        ("", "نور", "<film width"),
+    ] {
+        let _ = std::fs::remove_file(&out);
+        std::fs::write(&f, format!("<!DOCTYPE html><html{html}><head><meta charset=\"utf-8\"><title>Lumo</title></head><body><main><h1>{head}</h1><h2>{head}</h2></main></body></html>")).unwrap();
+        let (code, said) = run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap(), "--no-music"]);
+        assert_eq!(code, 0, "{said}");
+        let film = std::fs::read_to_string(&out).unwrap();
+        if !film.starts_with(want) {
+            wrong.push(format!("{html} {head}: {}", film.lines().next().unwrap_or("")));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let _ = std::fs::remove_dir_all(d);
+}
