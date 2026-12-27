@@ -5,6 +5,13 @@ use std::{
     process::{Command, Stdio},
 };
 
+pub const CODE: u8 = 3;
+const FAULT: &str = "FAULT";
+
+pub fn told(error: &str) -> bool {
+    error.starts_with(FAULT)
+}
+
 const MOST: usize = 32;
 const LEAST: usize = 16;
 

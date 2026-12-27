@@ -2317,7 +2317,7 @@ fn main() -> ExitCode {
         Ok(false) => ExitCode::from(guard::done(1)),
         Err(e) => {
             eprintln!("{e}");
-            ExitCode::from(guard::done(2))
+            ExitCode::from(guard::done(if proof::told(&e) { proof::CODE } else { 2 }))
         }
     }
 }

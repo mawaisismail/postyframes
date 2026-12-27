@@ -6206,7 +6206,7 @@ fn a_second_that_leaves_the_encoder_wrong_is_drawn_again_and_told() {
         empty();
         std::fs::remove_file(&out).unwrap();
         let (code, text) = with(&args, &[("PATH", &path), ("HARM", &format!("always:{harm}"))]);
-        assert!(code == 1 && text.contains("FAULT at ") && text.contains("came out of the encoder twice") && !out.exists(), "{harm}: {text}");
+        assert!(code == 3 && text.contains("FAULT at ") && text.contains("came out of the encoder twice") && !out.exists(), "{harm}: {text}");
         assert!(pieces(&d).is_empty(), "{harm}");
     }
     let _ = std::fs::remove_dir_all(d);
@@ -6223,7 +6223,7 @@ fn a_video_put_together_wrongly_names_the_second_and_stays_there() {
         let out = d.join(format!("{harm}.mp4"));
         let args = ["render", f.to_str().unwrap(), "-o", out.to_str().unwrap()];
         let (code, text) = with(&args, &[("PATH", &path), ("HARM", harm)]);
-        assert!(code == 1 && text.contains("FAULT") && text.contains(said) && out.exists(), "{harm}: {text}");
+        assert!(code == 3 && text.contains("FAULT") && text.contains(said) && out.exists(), "{harm}: {text}");
         let (code, text) = with(&args, &[]);
         assert!(code == 0 && text.contains("Made 0 of 3 pieces") && text.contains("Tested: the 90 pictures"), "{harm}: {text}");
     }
