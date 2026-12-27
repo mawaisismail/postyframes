@@ -15,14 +15,14 @@ fn a_copied_program_starts_while_other_programs_are_being_started() {
     std::fs::create_dir_all(&d).unwrap();
     let done = AtomicBool::new(false);
     let runs = std::thread::scope(|s| {
-        for _ in 0..4 {
+        for _ in 0..8 {
             s.spawn(|| {
-                for _ in 0..200 {
+                for _ in 0..1000 {
                     if done.load(Ordering::Relaxed) {
                         break;
                     }
                     let mut slow = Command::new("true");
-                    unsafe { slow.pre_exec(|| Ok(std::thread::sleep(Duration::from_millis(100)))) };
+                    unsafe { slow.pre_exec(|| Ok(std::thread::sleep(Duration::from_millis(20)))) };
                     slow.status().unwrap();
                 }
             });
