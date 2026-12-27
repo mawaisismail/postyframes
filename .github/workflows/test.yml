@@ -20,7 +20,7 @@ jobs:
         with: {persist-credentials: false}
       - run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1-dev openssh-server; else choco install ffmpeg -y --no-progress; fi
       - run: cargo build --release --locked
-      - run: cargo test --release --locked --bin postyframes key:: -- --nocapture
+      - run: "cargo test --release --locked --bin postyframes key:: -- --nocapture"
         if: always()
       - run: cargo test --release --locked --test farm
         if: always()
