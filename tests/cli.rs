@@ -17689,6 +17689,22 @@ fn a_clip_file_says_where_its_faces_are() {
     std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/words-behind/clip.mp4"), &clip).unwrap();
     let (code, text) = run(&["facts", clip.to_str().unwrap()]);
     assert!(code == 0 && text.contains("Faces (only where one is") && text.contains("% of the picture"), "{text}");
+    let box_of = |file: &str| {
+        let (code, text) = run(&["facts", d.join(file).to_str().unwrap()]);
+        let line = text.lines().find(|l| l.contains("% of the picture")).unwrap_or_else(|| panic!("{code} {text}")).to_string();
+        line.split(|c: char| !c.is_ascii_digit() && c != '.').filter_map(|w| w.parse::<f64>().ok()).collect::<Vec<_>>()
+    };
+    let make = |args: &[&str]| assert!(Command::new("ffmpeg").current_dir(&d).args(["-v", "error", "-y"]).args(args).status().unwrap().success());
+    make(&["-f", "lavfi", "-i", "color=black:s=1280x720:r=30:d=1.1", "-i", "clip.mp4", "-filter_complex", "[1:v]fps=30,scale=1280:720,setsar=1[b];[0:v]setsar=1[a];[a][b]concat=n=2:v=1", "-pix_fmt", "yuv420p", "late.mp4"]);
+    let late = box_of("late.mp4");
+    assert!((1.1..=1.5).contains(&late[0]), "{late:?}");
+    let plain = box_of("clip.mp4");
+    for (turn, how) in [("90", "transpose=1"), ("180", "hflip,vflip"), ("270", "transpose=2")] {
+        make(&["-i", "clip.mp4", "-vf", how, "-crf", "18", "-pix_fmt", "yuv420p", "raw.mp4"]);
+        make(&["-display_rotation", turn, "-i", "raw.mp4", "-c", "copy", "turned.mp4"]);
+        let turned = box_of("turned.mp4");
+        assert!(plain[2..6].iter().zip(&turned[2..6]).all(|(a, b)| (a - b).abs() < 5.0), "{turn}: {plain:?} {turned:?}");
+    }
     let none = d.join("none.mp4");
     assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:d=1:r=10", "-pix_fmt", "yuv420p"]).arg(&none).status().unwrap().success());
     let (code, text) = run(&["facts", none.to_str().unwrap()]);
