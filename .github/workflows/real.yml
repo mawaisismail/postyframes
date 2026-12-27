@@ -1,0 +1,62 @@
+name: cutout-real
+on:
+  push:
+    branches: ["try/cutout-real"]
+permissions:
+  contents: read
+jobs:
+  real:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1-dev pkg-config
+      - if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - run: (cd cutout && cargo build --release --locked) & a=$!; cargo build --release --locked --bin postyframes --config profile.release.lto=false --config profile.release.codegen-units=16 && wait $a
+      - name: The model of the fixed revision, with its checksums
+        run: |
+          mkdir parts
+          cp cutout/target/release/postyframes-cutout* parts/
+          u=https://huggingface.co/Longpipe/longpipe/resolve/521aefefe13e238aeb8bab0916e6dfe2456bbdd1/onnx/xl
+          curl -fsSL --retry 3 -o parts/longpipe-xl-wide.onnx $u/matting_landscape.onnx
+          curl -fsSL --retry 3 -o parts/longpipe-xl-tall.onnx $u/matting_portrait.onnx
+          cd parts
+          echo "9ee02f5a73df90d5b62af667eaf57ca85a4065e7fe676e845d4a28d410f56daa  longpipe-xl-wide.onnx" | sha256sum -c
+          echo "4dd089eb2d4257f055fb782eda71cf7339a996c517cc73fb48a996bdc7261771  longpipe-xl-tall.onnx" | sha256sum -c
+      - name: Cut out the clip of the example, lying and standing
+        run: |
+          export PF_CUTOUT="$PWD/parts"
+          p=target/release/postyframes
+          ffmpeg -v error -i examples/words-behind/clip.mp4 -vf "crop=trunc(ih*9/16/2)*2:ih" -an tall.mp4
+          time $p cutout examples/words-behind/clip.mp4 -o wide.webm
+          time $p cutout tall.mp4 -o tall.webm
+          $p check examples/words-behind/film.html
+      - name: How far it is from the cut-out made on an Apple chip
+        run: |
+          a() { ffmpeg -v error -c:v libvpx-vp9 -i "$1" -vf alphaextract,format=gray -f rawvideo -pix_fmt gray "$2"; }
+          a examples/words-behind/person.webm mac.raw; a wide.webm here.raw
+          cat > near.py <<'P'
+          a, b = open("mac.raw", "rb").read(), open("here.raw", "rb").read()
+          assert len(a) == len(b) and a, (len(a), len(b))
+          n = sum(abs(x - y) for x, y in zip(a, b))
+          far = sum(abs(x - y) > 32 for x, y in zip(a, b))
+          print(f"NEAR mean difference {n / len(a):.4f} of 255, {100 * far / len(a):.4f} % of the points differ by more than 32")
+          assert n / len(a) < 1 and far / len(a) < 0.005
+          P
+          python near.py || python3 near.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cutouts-${{ matrix.os }}
+          path: "*.webm"
