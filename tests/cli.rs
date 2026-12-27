@@ -17753,3 +17753,19 @@ fn a_clip_without_a_quiet_pause_or_a_speaker_is_told_so() {
     assert!(code != 0 && text.contains("has no picture") && !d.join("film.html").exists(), "{text}");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn a_word_whose_time_runs_through_a_pause_keeps_its_caption_when_the_pause_goes() {
+    let d = temp("bridge");
+    let list = "{\"words\": [[\"Open\", 1.0, 1.4], [\"the\", 1.5, 1.7], [\"box.\", 1.8, 2.3], [\"So\", 2.3, 4.3], [\"then\", 4.5, 4.8], [\"turn\", 4.9, 5.2], [\"it.\", 5.3, 5.7], [\"Done.\", 8.0, 8.6]], \"length\": 10}";
+    talker(&d, "320x240", HISS, "", Some(list));
+    let film = d.join("f.html");
+    std::fs::write(&film, "<film width=\"640\" height=\"480\" fps=\"30\"><scene duration=\"video\"><video src=\"talk.mov\" words=\"talk.json\" pauses=\"out\" style=\"position: absolute; inset: 0px\"/><captions/></scene></film>").unwrap();
+    let srt = d.join("f.srt");
+    let (code, text) = run(&["captions", film.to_str().unwrap(), "-o", srt.to_str().unwrap()]);
+    let said = std::fs::read_to_string(&srt).unwrap_or_default();
+    assert!(code == 0 && said.contains("So then turn it."), "{text}{said}");
+    let (code, text) = run(&["start", d.join("talk.mov").to_str().unwrap(), "-o", d.join("s.html").to_str().unwrap()]);
+    assert!(code == 0 && text.contains("Taken out: 4 pauses") && text.contains("and \"So then turn\"") && !text.contains("said softly"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
