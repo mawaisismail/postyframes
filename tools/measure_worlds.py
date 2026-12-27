@@ -1,5 +1,12 @@
 import pathlib, re, shutil, subprocess, sys
-import measure_a as m
+import types
+
+here = pathlib.Path(__file__).resolve().parent
+m = types.ModuleType("measured")
+m.__file__ = str(here / "measure.py")
+text = (here / "measure_a.py").read_text()
+assert text.rstrip().endswith("\nmain()")
+exec(compile(text.rstrip()[:-6], "measure_a.py", "exec"), m.__dict__)
 
 SIZE, KINDS = sys.argv.pop(1), sys.argv.pop(1).split(",")
 

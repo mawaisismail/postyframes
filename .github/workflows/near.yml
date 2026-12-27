@@ -69,9 +69,6 @@ jobs:
         run: |
           cargo build --release --locked --bin postyframes
           p=$PWD/target/release/postyframes
-          python3 tools/worlds16.py /tmp/w 540x960
-          python3 tools/worlds16.py /tmp/b 1080x1920
-          one() { echo "=== $1"; (cd "$1" && PF_LEDGER=$2 PF_CORES=$3 /usr/bin/time -v $p render film.html -o /tmp/x.mp4 2>&1 | grep -E 'LEDGER|Maximum resident|Elapsed|drew|warning|rror' | awk '/picture in scene/ { if (seen[$0]++) next } { print }'); rm -rf "$1/.postyframes"; }
-          for c in 2 4; do for k in same shots different; do one /tmp/b/$k 1 $c; done; done
-          one /tmp/w/long 1 4
-          for k in nursery planet-reveal product-demo-3d film-title travel-product; do mkdir -p /tmp/r/$k; if [ $k = nursery ]; then cp examples/nursery.html /tmp/r/$k/film.html; else cp -r templates/$k/. /tmp/r/$k/; fi; one /tmp/r/$k 1 4; done
+          cd tools
+          python3 measure_worlds.py 1080x1920 same,shots,four,different $p --runs 3 --cores 2
+          python3 measure_worlds.py 1080x1920 different,nursery,planet-reveal,product-demo-3d,film-title $p --runs 3 --cores 4
