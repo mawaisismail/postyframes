@@ -386,10 +386,12 @@ struct Event {
     times: usize,
     joined: bool,
     lands: Option<bool>,
+    under: bool,
 }
 
 const LEAST: f64 = 0.02;
 const RESTS: f64 = 0.2;
+const UNDER: f64 = 0.2;
 
 fn lands(film: &Film, r: &[&Sample]) -> Option<bool> {
     let w = r[0].word;
@@ -445,6 +447,7 @@ fn events(film: &Film, list: &[&Sample], pace: f64) -> Vec<Event> {
         let little = most < 0.045 && (most < 0.03 || long < 0.4 || whole);
         let joined = name_and_joined(film, &r);
         let settles = joined && b.t > gone - 0.1 && long >= 0.5 && b.lost > most * 0.8 && !swallowed;
+        let under = front && b.t > gone - 0.1 && long >= 0.5 && read < need && b.lost >= UNDER && b.lost > most * 0.8;
         let lands = lands(film, &r).filter(|_| front);
         let rests = b.lost;
         if lands.is_some() && (rests < RESTS || long < 0.1) {
@@ -453,10 +456,10 @@ fn events(film: &Film, list: &[&Sample], pace: f64) -> Vec<Event> {
         let struck = struck && lands.is_none();
         let leaves = leaves && lands.is_none();
         let swallowed = swallowed && lands.is_none();
-        if gone - born < 0.3 || r.len() < 2 || little || !settles && (enters || bared || leaves || struck) || swallowed || arrives(film, list, &r, pace, need) {
+        if gone - born < 0.3 || r.len() < 2 || little || !settles && !under && (enters || bared || leaves || struck) || swallowed || arrives(film, list, &r, pace, need) {
             return None;
         }
-        Some(Event { word: list[0].word, from: a.t, to: b.t + pace, most, long, front, by: makers(&r), life: (born, gone + pace), times: 1, joined, lands })
+        Some(Event { word: list[0].word, from: a.t, to: b.t + pace, most, long, front, by: makers(&r), life: (born, gone + pace), times: 1, joined, lands, under })
     }).collect()
 }
 
@@ -571,6 +574,6 @@ pub fn find(film: &Film, all: &[Sample]) -> Vec<Cover> {
         let clear = (life - e.long).max(0.0);
         let tail = if e.lands == Some(false) && things.len() == 1 { "It comes to rest there with its middle. Is it a pointer? Write tip on it, and its point lands beside the words" } else if e.lands.is_some() { "Let its path end beside the words, or make it smaller" } else if stays { "Move the words or the drawing to a free place" } else { "Let it pass before the words come or after they go, or lead it around them" };
         let text = format!("{}{} {} up to {:.0}% of {} letters{}: {thing}, {how} {}{}. Clear for {clear:.1} of {life:.1} s, reading needs {need:.1}. {tail}", words.join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }, if words.len() > 1 { "lose" } else { "loses" }, e.most * 100.0, if words.len() > 1 { "their" } else { "its" }, if e.times > 1 { format!(", {} times", e.times) } else { String::new() }, if words.len() > 1 { "them" } else { "it" }, if e.front { "" } else { " in nearly their colour" });
-        Cover { place: film.scenes[e.word.0].id.clone(), time: (from, to), word: e.word, thing: e.by[0].0, words: g.iter().map(|x| x.word).collect(), joined: g.iter().any(|x| x.joined), text, error: e.most > 0.3 && e.long > 0.3 && g.iter().any(|x| x.most > 0.3 && x.long > 0.3 && !read(film, x)) }
+        Cover { place: film.scenes[e.word.0].id.clone(), time: (from, to), word: e.word, thing: e.by[0].0, words: g.iter().map(|x| x.word).collect(), joined: g.iter().any(|x| x.joined), text, error: e.most > 0.3 && e.long > 0.3 && g.iter().any(|x| !x.under && x.most > 0.3 && x.long > 0.3 && !read(film, x)) }
     }).collect()
 }
