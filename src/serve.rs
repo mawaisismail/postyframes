@@ -509,14 +509,21 @@ pub fn start(listen: SocketAddr, token: Option<String>, limits: Limits, at: Opti
     Ok((real, root))
 }
 
+fn lan() -> Option<IpAddr> {
+    let probe = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    probe.connect("192.0.2.1:9").ok()?;
+    Some(probe.local_addr().ok()?.ip()).filter(|ip| !ip.is_unspecified() && !ip.is_loopback())
+}
+
 pub fn command(raw: &[String]) -> Result<bool, String> {
-    let (mut listen, mut limits, mut at, mut file) = (format!("127.0.0.1:{}", net::PORT), Limits::default(), None, None);
+    let (mut listen, mut limits, mut at, mut file, mut share) = (None, Limits::default(), None, None, false);
     let mut it = raw.iter();
     while let Some(x) = it.next() {
         let mut value = |what: &str| it.next().cloned().ok_or(format!("{x} needs {what}"));
         let number = |v: String| v.parse::<f64>().ok().filter(|n| *n > 0.0 && n.is_finite()).ok_or(format!("{x} {v} is not a number above 0"));
         match x.as_str() {
-            "--listen" => listen = value("an address, like --listen 0.0.0.0:7500")?,
+            "--listen" => listen = Some(value("an address, like --listen 0.0.0.0:7500")?),
+            "--share" => share = true,
             "--token-file" => file = Some(value("a file that holds the token")?),
             "--folder" => at = Some(PathBuf::from(value("a folder for the films while they are drawn")?)),
             "--max-mb" => limits.mb = number(value("megabytes for one film")?)? as u64,
@@ -525,19 +532,34 @@ pub fn command(raw: &[String]) -> Result<bool, String> {
             "--max-length" => limits.length = number(value("seconds of film")?)?,
             "--jobs" => limits.jobs = (number(value("how many jobs at once")?)? as usize).clamp(1, 64),
             "--max-waiting" => limits.waiting = number(value("how many jobs may wait")?)? as usize,
-            _ => return Err(format!("serve does not know {x}. It knows --listen 0.0.0.0:7500, --token-file, --folder, --jobs, --max-waiting, --max-mb, --max-disk, --max-minutes and --max-length")),
+            _ => return Err(format!("serve does not know {x}. It knows --share, --listen 0.0.0.0:7500, --token-file, --folder, --jobs, --max-waiting, --max-mb, --max-disk, --max-minutes and --max-length")),
         }
     }
+    let listen = listen.unwrap_or(format!("{}:{}", if share { "0.0.0.0" } else { "127.0.0.1" }, net::PORT));
     let listen = if listen.contains(':') { listen } else { format!("{listen}:{}", net::PORT) };
     let to: SocketAddr = listen.replace("localhost", "127.0.0.1").parse().map_err(|_| format!("\"{listen}\" is not an address to listen on. Use 127.0.0.1:7500 for this computer only, or 0.0.0.0:7500 for all networks"))?;
-    let token = net::token(file.as_deref())?;
+    let token = match net::token(file.as_deref())? {
+        None if share => Some(net::secret()),
+        t => t,
+    };
     let locked = token.is_some();
+    let key = token.clone().filter(|_| share);
     let text = format!("Limits: {} MB for one film, {} s of film, {} minutes for one job, {} at once, {} waiting.", limits.mb, limits.length, limits.minutes, limits.jobs, limits.waiting);
     let (real, root) = start(to, token, limits, at)?;
     let mut lines = vec![];
     lines.push(format!("postyframes {} draws films for other machines on {real}{}", pack::VERSION, if locked { ", with the token" } else { ". Only this computer can reach it, no token is needed" }));
     lines.push(format!("{text} Films stay in {} for an hour after their last use.", root.display()));
-    lines.push(format!("Use it: postyframes render film.html -o film.mp4 --on {}", if to.ip() == IpAddr::from([0, 0, 0, 0]) { format!("<name of this machine>:{}", real.port()) } else { real.to_string() }));
+    let reach = if to.ip().is_unspecified() { format!("{}:{}", lan().map_or("<name of this machine>".into(), |ip| ip.to_string()), real.port()) } else { real.to_string() };
+    match key {
+        Some(k) => {
+            let set = if cfg!(windows) { format!("$env:PF_TOKEN=\"{k}\"; ") } else { format!("PF_TOKEN={k} ") };
+            lines.push("On the computer with the film, check this machine, then render with it and that computer together:".into());
+            lines.push(format!("  {set}postyframes machines {reach}"));
+            lines.push(format!("  {set}postyframes render film.html -o film.mp4 --on here,{reach}"));
+            lines.push("More machines: run `postyframes serve --share` on each and add them after a comma, with the token of each in --token-file or one token for all in PF_TOKEN.".into());
+        }
+        None => lines.push(format!("Use it: postyframes render film.html -o film.mp4 --on {reach}")),
+    }
     if pack::ffmpeg() == "none" {
         let then = if cfg!(windows) { "Install it, then start this server again in a new window" } else { "Install it; this server finds it without a new start" };
         lines.push(format!("ffmpeg was not found here. Without it this machine can't help a computer that renders with ffmpeg. {then}."));

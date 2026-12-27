@@ -927,6 +927,8 @@ A film is drawn in pieces of one second, numbered from 0. Any machine with the s
 
 **Does it pay?** Before a film is shared, its work is measured and printed in seconds of one processor core, with the heaviest piece. `pack` prints it too. Under about 5 s of work, render on one computer. Measured with several servers of 3 cores each on one busy computer, without a real network between them, so take the ratios and not the seconds: a flat film with 4 s of work took 29 s alone, 26 s on two machines and 22 s on three; a 3D film with 29 s of work took 277 s alone, 164 s on two and 115 s on three.
 
+**The quick way.** On each helper machine: `postyframes serve --share`. It makes its own token, listens on the network and prints the two lines to run where the film is: one that checks the machine, one that renders with it, address and token filled in. Keep to a private network (see Safety below).
+
 **Machines that wait for work.** On each: `PF_TOKEN=<secret> postyframes serve --listen 0.0.0.0:7500`. Then, where the film is, with the same `PF_TOKEN`:
 
 ```

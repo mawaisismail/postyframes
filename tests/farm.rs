@@ -727,3 +727,30 @@ fn a_sign_from_another_font_is_drawn_from_the_font_in_the_pack() {
     }
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn a_shared_machine_makes_its_token_and_says_how_to_use_it() {
+    let d = temp("share");
+    let mut run = pf().args(["serve", "--share", "--listen", "127.0.0.1:0", "--folder", s(&d.join("x"))]).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().unwrap();
+    let mut out = BufReader::new(run.stdout.take().unwrap());
+    let mut said = String::new();
+    while !said.contains("--on here,") {
+        let mut line = String::new();
+        if out.read_line(&mut line).unwrap() == 0 {
+            break;
+        }
+        said.push_str(&line);
+    }
+    let server = Server(run, String::new());
+    assert!(said.contains("with the token") && !said.contains("<name of this machine>"), "{said}");
+    let check = said.lines().find(|l| l.contains("postyframes machines")).unwrap_or_else(|| panic!("{said}"));
+    let token = check.split("PF_TOKEN=").nth(1).unwrap().split([' ', '"']).next().unwrap();
+    let at = check.rsplit(' ').next().unwrap();
+    assert!(token.len() >= 24 && at.starts_with("127.0.0.1:"), "{said}");
+    let (code, text) = { let o = pf().env("PF_TOKEN", token).args(["machines", at]).output().unwrap(); (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)) };
+    assert!(code == 0 && text.contains("ready"), "{text}");
+    let o = pf().env("PF_TOKEN", TOKEN).args(["machines", at]).output().unwrap();
+    assert!(!o.status.success(), "a wrong token must not be let in");
+    drop(server);
+    let _ = std::fs::remove_dir_all(d);
+}
