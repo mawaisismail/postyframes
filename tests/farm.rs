@@ -1,3 +1,5 @@
+mod common;
+
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
@@ -630,8 +632,8 @@ fn two_builds_of_one_version_never_mix_their_pieces() {
     let (pack, part, out) = (d.join("f.pack"), d.join("all.part"), d.join("o.mp4"));
     assert_eq!(run(&["pack", s(&f), "-o", s(&pack)]).0, 0);
     let twin = d.join(format!("twin{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(env!("CARGO_BIN_EXE_postyframes"), &twin).unwrap();
-    std::fs::File::options().append(true).open(&twin).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    common::twin(&twin);
+    common::dated(&twin, std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000));
     let o = Command::new(&twin).args(["part", s(&pack), "--part", "1/1", "-o", s(&part)]).output().unwrap();
     assert!(o.status.success(), "the same program, installed at another time, may help: {}", String::from_utf8_lossy(&o.stderr));
 
