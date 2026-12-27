@@ -6825,12 +6825,19 @@ impl ShadowMap {
                         continue;
                     }
                     let row = self.row(y);
-                    for (x, e) in line[from..to].iter_mut().enumerate() {
-                        let at = (from + x) * 4;
-                        for d in &row[at.max(x0) - x0..(at + 4).min(x1 + 1) - x0] {
+                    let add = |e: &mut [f32; 4], part: &[f32]| {
+                        for d in part {
                             let on = *d < f32::MAX;
                             *e = [e[0].min(*d), if on { e[1].max(*d) } else { e[1] }, e[2] + if on { *d } else { 0.0 }, e[3] + if on { 1.0 } else { 0.0 }];
                         }
+                    };
+                    let (a, z) = (x0.div_ceil(4).clamp(from, to), ((x1 + 1) / 4).clamp(from, to));
+                    let z = z.max(a);
+                    for x in (from..a).chain(z..to) {
+                        add(&mut line[x], &row[(x * 4).max(x0) - x0..(x * 4 + 4).min(x1 + 1) - x0]);
+                    }
+                    if a < z {
+                        line[a..z].iter_mut().zip(row[a * 4 - x0..z * 4 - x0].as_chunks::<4>().0).for_each(|(e, part)| add(e, part));
                     }
                 }
             }
