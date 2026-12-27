@@ -17883,6 +17883,9 @@ fn a_close_up_comes_closer_to_the_face_and_an_upright_film_keeps_it() {
     assert!(page.contains("width=\"1080\" height=\"1920\""), "{page}");
     let (code, seen) = run(&["check", out.to_str().unwrap()]);
     assert!(code == 0 && !seen.contains("face-covered"), "{text}{seen}");
+    std::fs::write(d.join("bad.html"), page.replace(" punch=\"", " data-was=\"").replace("<video ", "<video punch=\"1.3 nose\" ")).unwrap();
+    let (code, text) = run(&["check", d.join("bad.html").to_str().unwrap()]);
+    assert!(code == 1 && text.contains("punch=\"1.3 face\""), "{text}");
     let pair = Command::new("ffmpeg").args(["-v", "error", "-y", "-i"]).arg(&old).args(["-f", "lavfi", "-i", "aevalsrc='0.4*sin(2*PI*400*t)*between(t,0.2,2.8)+0.0006*(random(0)-0.5)':s=48000:d=3", "-filter_complex", "[0:v]crop=720:720:400:0,split[a][b];[b]hflip[c];[a][c]hstack,scale=1920:960[v]", "-map", "[v]", "-map", "1:a", "-pix_fmt", "yuv420p"]).arg(&clip).status().unwrap();
     assert!(pair.success());
     std::fs::write(d.join("talk.json"), "{\"words\": [[\"Both.\", 0.2, 2.8]], \"length\": 3}").unwrap();
@@ -17890,9 +17893,6 @@ fn a_close_up_comes_closer_to_the_face_and_an_upright_film_keeps_it() {
     assert!(text.contains("2 FACES WERE FOUND AND ONLY ONE FITS") && !pair.contains("punch="), "{text}");
     let (_, text, _) = film("both", &[]);
     assert!(!text.contains("ONLY ONE FITS"), "{text}");
-    std::fs::write(d.join("bad.html"), page.replace(" punch=\"", " data-was=\"").replace("<video ", "<video punch=\"1.3 nose\" ")).unwrap();
-    let (code, text) = run(&["check", d.join("bad.html").to_str().unwrap()]);
-    assert!(code == 1 && text.contains("punch=\"1.3 face\""), "{text}");
     std::fs::remove_dir_all(d).unwrap();
 }
 
