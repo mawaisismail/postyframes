@@ -6,6 +6,7 @@ use crate::{
     review,
     serve::equal,
     sound,
+    watching::{self, Pages},
 };
 use serde_json::{Value, json};
 use std::{
@@ -13,10 +14,11 @@ use std::{
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 const MOST: u64 = 8192;
+const HERE: u64 = 4096;
 
 struct State {
     path: PathBuf,
@@ -25,6 +27,7 @@ struct State {
     told: Mutex<Option<(u64, Arc<String>)>>,
     token: String,
     nonce: String,
+    pages: Pages,
 }
 
 struct Loaded {
@@ -46,7 +49,7 @@ fn load(s: &State) -> Arc<Loaded> {
         Ok((_, p)) if !p.is_empty() => Loaded { film: None, info: json!({"version": version, "problems": list(&p)}).to_string() },
         Ok((f, _)) => {
             let scenes: Vec<_> = f.scenes.iter().map(|s| json!({"id": s.id, "start": s.start})).collect();
-            let info = json!({"version": version, "duration": f.dur, "fps": f.fps, "width": f.w, "height": f.h, "scenes": scenes, "sound": !f.cues.is_empty(), "problems": list(&check::check(&f))}).to_string();
+            let info = json!({"version": version, "duration": f.dur, "fps": f.fps, "width": f.w, "height": f.h, "scenes": scenes, "sound": !f.cues.is_empty(), "loop": f.back > 0.0, "problems": list(&check::check(&f))}).to_string();
             Loaded { film: Some(f), info }
         }
     };
@@ -71,28 +74,39 @@ fn no(s: &TcpStream, code: u16, text: &str) -> std::io::Result<()> {
     answer(s, code, JSON, json!({"error": text}).to_string().as_bytes())
 }
 
-fn note(state: &State, s: &TcpStream, a: &Ask, r: &mut BufReader<&TcpStream>, host: &str) -> std::io::Result<()> {
-    let one = |k: &str| (a.heads.iter().filter(|h| h.0 == k).count() == 1).then(|| a.head(k)).flatten();
+fn one<'a>(a: &'a Ask, k: &str) -> Option<&'a str> {
+    (a.heads.iter().filter(|h| h.0 == k).count() == 1).then(|| a.head(k)).flatten()
+}
+
+fn written(state: &State, a: &Ask, r: &mut BufReader<&TcpStream>, host: &str, most: u64, long: &str) -> Result<Value, review::Fail> {
+    let no = |code: u16, text: &str| Err((code, text.to_string()));
     if a.method != "POST" {
-        return no(s, 405, "a note is sent with POST");
+        return no(405, "this is sent with POST");
     }
-    if one("origin") != Some(&format!("http://{host}")) {
-        return no(s, 403, "only the preview page itself can write a note");
+    if one(a, "origin") != Some(&format!("http://{host}")) {
+        return no(403, "only the preview page itself can write this");
     }
-    if !one("x-postyframes-token").is_some_and(|t| equal(t, &state.token)) {
-        return no(s, 403, "this page is from an earlier preview. Copy your text, then load the page again");
+    if !one(a, "x-postyframes-token").is_some_and(|t| equal(t, &state.token)) {
+        return no(403, "this page is from an earlier preview. Copy your text, then load the page again");
     }
-    if !one("content-type").is_some_and(|k| k == JSON) {
-        return no(s, 415, "a note is sent as application/json");
+    if !one(a, "content-type").is_some_and(|k| k == JSON) {
+        return no(415, "this is sent as application/json");
     }
-    if a.size > MOST {
-        return no(s, 413, &format!("a note is at most {} letters", review::LONG));
+    if a.size > most {
+        return no(413, long);
     }
     let mut body = vec![0; a.size as usize];
     if r.read_exact(&mut body).is_err() {
-        return no(s, 400, "the note is not complete");
+        return no(400, "what was sent is not complete");
     }
-    let Ok(v) = serde_json::from_slice::<Value>(&body) else { return no(s, 400, "the note is not JSON") };
+    serde_json::from_slice(&body).or_else(|_| no(400, "what was sent is not JSON"))
+}
+
+fn note(state: &State, s: &TcpStream, a: &Ask, r: &mut BufReader<&TcpStream>, host: &str) -> std::io::Result<()> {
+    let v = match written(state, a, r, host, MOST, &format!("a note is at most {} letters", review::LONG)) {
+        Ok(v) => v,
+        Err((c, m)) => return no(s, c, &m),
+    };
     let made = match (v["reopen"].as_u64(), v["remove"].as_u64()) {
         (Some(n), None) => review::reopen(&state.path, n),
         (None, Some(n)) => review::remove(&state.path, n),
@@ -102,6 +116,22 @@ fn note(state: &State, s: &TcpStream, a: &Ask, r: &mut BufReader<&TcpStream>, ho
         Ok(n) => answer(s, 200, JSON, json!({"n": n}).to_string().as_bytes()),
         Err((c, m)) => no(s, c, &m),
     }
+}
+
+fn here(state: &State, s: &TcpStream, a: &Ask, r: &mut BufReader<&TcpStream>, host: &str) -> std::io::Result<()> {
+    if a.method != "GET" {
+        return match written(state, a, r, host, HERE, "this is too long").and_then(|v| state.pages.hear(&v, Instant::now())) {
+            Ok(()) => answer(s, 200, JSON, b"{}"),
+            Err((c, m)) => no(s, c, &m),
+        };
+    }
+    if a.heads.iter().any(|h| h.0 == "origin" && h.1 != format!("http://{host}")) || one(a, watching::ASKS) != Some("1") {
+        return no(s, 403, "only the command `postyframes preview film.html --state` asks for this");
+    }
+    if a.value("film") != watching::mark(&state.path) {
+        return no(s, 404, "this is the preview of another film");
+    }
+    answer(s, 200, JSON, json!({"size": state.size.map(|z| [z.0, z.1]), "pages": state.pages.told(Instant::now())}).to_string().as_bytes())
 }
 
 fn notes(state: &State) -> Arc<String> {
@@ -149,6 +179,9 @@ fn route(state: &State, s: &TcpStream, a: &Ask, r: &mut BufReader<&TcpStream>, p
     if a.path == "/note" {
         return note(state, s, a, r, &host);
     }
+    if a.path == "/here" {
+        return here(state, s, a, r, &host);
+    }
     if a.method != "GET" {
         return no(s, 405, "this is only read");
     }
@@ -191,7 +224,7 @@ fn route(state: &State, s: &TcpStream, a: &Ask, r: &mut BufReader<&TcpStream>, p
         "/sound" => {
             let l = load(state);
             let home = state.path.parent().unwrap_or(Path::new("")).join(".postyframes");
-            let made = l.film.as_ref().filter(|f| !f.cues.is_empty()).and_then(|f| std::fs::create_dir_all(&home).ok().and_then(|_| sound::track(&f.cues, f.loud, f.dur, &home).ok())).and_then(|p| std::fs::read(p).ok());
+            let made = l.film.as_ref().filter(|f| !f.cues.is_empty()).and_then(|f| std::fs::create_dir_all(&home).ok().and_then(|_| sound::track(&f.cues, f.loud, f.dur, f.back > 0.0, &home).ok())).and_then(|p| std::fs::read(p).ok());
             match made {
                 Some(b) => answer(s, 200, "audio/mp4", &b),
                 None => answer(s, 404, "text/plain", b""),
@@ -202,8 +235,8 @@ fn route(state: &State, s: &TcpStream, a: &Ask, r: &mut BufReader<&TcpStream>, p
 }
 
 pub fn serve(path: &str, size: Option<(u32, u32)>) -> Result<bool, String> {
-    let (listener, port) = (4700..4720).find_map(|p| TcpListener::bind(("127.0.0.1", p)).ok().map(|l| (l, p))).ok_or("no free port between 4700 and 4719")?;
-    let state = Arc::new(State { path: path.into(), size, seen: Mutex::new(None), told: Mutex::new(None), token: token(), nonce: token() });
+    let (listener, port) = watching::PORTS.into_iter().find_map(|p| TcpListener::bind(("127.0.0.1", p)).ok().map(|l| (l, p))).ok_or("no free port between 4700 and 4719")?;
+    let state = Arc::new(State { path: path.into(), size, seen: Mutex::new(None), told: Mutex::new(None), token: token(), nonce: token(), pages: Pages::default() });
     println!("Open http://127.0.0.1:{port}  It updates when you save the film. What you type there for the film, `postyframes review {path}` tells. Stop with Ctrl+C");
     for s in listener.incoming().flatten() {
         let state = state.clone();

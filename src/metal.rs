@@ -803,6 +803,8 @@ pub(in super::super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
     #[cfg(test)]
     assert!(!super::super::OWN.get() || !rare, "a rare thing was drawn that the film did not declare: {shown:?}");
     let passes = if super::super::OWN.get() && !rare { chip.everyday() } else { None }.unwrap_or(&chip.usual);
+    #[cfg(test)]
+    super::BY.set(if std::ptr::eq(passes, &chip.usual) { "the usual shader" } else { "the small shader" });
     let b = &slot.buffers;
     let bound = [b[TRIS].id(), b[THINGS].id(), skins.mats.id(), skins.tex.id(), skins.holes.id(), b[NEAR].id(), b[MID].id(), b[FAR].id(), b[DEPTH].id(), b[FINE].id(), b[ROUGH].id(), b[LEAST].id(), b[LAMPS].id(), b[CONES].id()];
     let more = [sheets.lens.as_ref(), sheets.more.as_ref().map(|m| &m[0]), sheets.more.as_ref().map(|m| &m[1])].map(|x| x.map_or(std::ptr::null_mut(), |x| x.0));

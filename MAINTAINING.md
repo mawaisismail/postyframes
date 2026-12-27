@@ -27,6 +27,8 @@ The owner can name any agent or person as the next leader. Then:
 3. The tag `vX` starts `release.yml`, which builds and publishes the archives.
 4. Solved issues are closed, contributors are thanked and named.
 
+Every day: when a repair is joined on any branch, its issue gets the label `done in a coming release` the same day and loses `good first issue` and `help wanted`. When somebody starts on an issue, it gets `taken`. At least three starter issues stay open that are really free.
+
 Never: a release with a red test, a force-push to `main`, a key in the repository.
 
 ## Co-maintainers

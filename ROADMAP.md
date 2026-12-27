@@ -1,6 +1,6 @@
 # Roadmap 2027
 
-This is a plan, not a promise. The order can change when films show us something more important. Last change: 25 December 2026.
+This is a plan, not a promise. The order can change when films show us something more important. Last change: 27 December 2026.
 
 **Status:** ✅ done · 🔨 in work · 🙋 free, anyone can take it · ⏳ planned
 
@@ -9,22 +9,23 @@ This is a plan, not a promise. The order can change when films show us something
 | | What | Where |
 |---|---|---|
 | ✅ | v0.9.34, out on 25 December 2026: click on a thing in the preview and say what should change; better first drafts; a repair for renders that stood still | [#103](https://github.com/xhusnain/postyframes/issues/103), [#102](https://github.com/xhusnain/postyframes/issues/102) |
-| 🔨 | Install with npm | [#104](https://github.com/xhusnain/postyframes/issues/104) |
-| 🔨 | v0.9.35, a small one: a date from a web page keeps its own label | [#129](https://github.com/xhusnain/postyframes/issues/129) |
-| 🔨 | v0.9.36: natural steam, better light on products, things that fall and rest correctly, better sound and music in drafts | |
-| 🔨 | The Linux program runs on older systems without a warning | [#106](https://github.com/xhusnain/postyframes/issues/106) |
-| 🔨 | HTML and CSS that agents write by habit: tables, `steps()`, ovals, `<nav>`, grid names | [#67](https://github.com/xhusnain/postyframes/issues/67), [#85](https://github.com/xhusnain/postyframes/issues/85), [#84](https://github.com/xhusnain/postyframes/issues/84), [#90](https://github.com/xhusnain/postyframes/issues/90), [#92](https://github.com/xhusnain/postyframes/issues/92) |
-| 🔨 | Encode video on the graphics chip | [#107](https://github.com/xhusnain/postyframes/issues/107), [#116](https://github.com/xhusnain/postyframes/issues/116) |
-| 🔨 | Clips that slow down and speed up | [#108](https://github.com/xhusnain/postyframes/issues/108), [#114](https://github.com/xhusnain/postyframes/issues/114) |
-| 🔨 | Motion blur for one element | [#109](https://github.com/xhusnain/postyframes/issues/109), [#118](https://github.com/xhusnain/postyframes/issues/118) |
+| ✅ | [Install with npm](docs/npm.md): `npx -y postyframes guide` | [#104](https://github.com/xhusnain/postyframes/issues/104) |
+| ✅ | v0.9.35, a small one: a date from a web page keeps its own label | [#129](https://github.com/xhusnain/postyframes/issues/129) |
+| ✅ | v0.9.36: natural steam, tables, motion blur you can set, films that run in a circle, much of it from pull requests | |
+| 🔨 | v0.9.37: better light on products, things that fall and rest correctly, better sound and music in drafts | |
+| ✅ | The Linux program runs on older systems without a warning | [#106](https://github.com/xhusnain/postyframes/issues/106) |
+| ✅ | HTML and CSS that agents write by habit: tables, `steps()`, ovals, `<nav>`, grid names | [#67](https://github.com/xhusnain/postyframes/issues/67), [#85](https://github.com/xhusnain/postyframes/issues/85), [#84](https://github.com/xhusnain/postyframes/issues/84), [#90](https://github.com/xhusnain/postyframes/issues/90), [#92](https://github.com/xhusnain/postyframes/issues/92) |
+| ✅ | Encode video on the graphics chip: [measured, not built](docs/knowledge/encode-on-the-chip.md), by mawaisismail | [#107](https://github.com/xhusnain/postyframes/issues/107), [#116](https://github.com/xhusnain/postyframes/issues/116) |
+| ✅ | Clips that slow down and speed up | [#108](https://github.com/xhusnain/postyframes/issues/108), [#114](https://github.com/xhusnain/postyframes/issues/114) |
+| ✅ | Motion blur for one element | [#109](https://github.com/xhusnain/postyframes/issues/109), [#118](https://github.com/xhusnain/postyframes/issues/118) |
 
 ## January to March: the first draft is already good
 
 - 🔨 A draft from a web page or a short brief in which something happens in every scene
 - 🔨 `render` ends by testing the finished video and says in one line whether something is wrong
 - 🔨 Chinese, Japanese, Korean, Arabic, Urdu and Hindi: text and captions that look right ([#110](https://github.com/xhusnain/postyframes/issues/110))
-- 🙋 The agent sees where the person is in the preview ([#112](https://github.com/xhusnain/postyframes/issues/112))
-- 🔨 More templates: before and after, one idea explained ([#113](https://github.com/xhusnain/postyframes/issues/113))
+- ✅ The agent sees where the person is in the preview ([#112](https://github.com/xhusnain/postyframes/issues/112))
+- ✅ More templates: before and after, one idea explained ([#113](https://github.com/xhusnain/postyframes/issues/113))
 - 🙋 More templates: recipe, job offer, sports result ([#113](https://github.com/xhusnain/postyframes/issues/113))
 - ⏳ A public test: the same tasks, several agents, films side by side, weak ones too
 
@@ -54,7 +55,7 @@ This is a plan, not a promise. The order can change when films show us something
 
 - ⏳ A shared collection of films, scenes and movements by contributors, each with its source and licence
 - ⏳ An agent learns from its own earlier films: what was changed, what was kept
-- ⏳ More than one maintainer, so that the project never depends on one
+- ✅ More than one maintainer, so that the project never depends on one: samiarif02 is co-maintainer since 25 December 2026
 - ⏳ A look back: what of this page we reached, and what we did not
 
 ## All year: less memory, less processor time, less disk

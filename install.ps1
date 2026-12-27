@@ -60,6 +60,8 @@
         New-Item -ItemType Directory -Force $folder | Out-Null
         $folder = (Resolve-Path $folder).Path
         Copy-Item -Force (Join-Path $new 'postyframes.exe'), (Join-Path $new 'postyframes.wasm') $folder
+        $licences = Join-Path $new 'THIRD-PARTY.txt'
+        if (Test-Path $licences) { Copy-Item -Force $licences (Join-Path $folder 'postyframes-licenses.txt') }
         Write-Host "Installed: $folder\postyframes.exe ($shown)"
 
         if (($env:Path -split ';') -notcontains $folder) {

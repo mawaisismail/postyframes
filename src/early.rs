@@ -45,7 +45,7 @@ pub fn problems(film: &Film, src: &str) -> Vec<Problem> {
         }
         let (n, g, from) = found[0];
         let here = |t: f64| crate::see::standing(film, k, n, g, s.start + t);
-        if from >= s.dur || !here(from - 0.05) {
+        if from >= film.reads(s) || !here(from - 0.05) {
             continue;
         }
         let first = (0..).map(|i| i as f64 * 0.1).take_while(|t| *t < from).find(|t| here(*t)).unwrap_or(0.0);

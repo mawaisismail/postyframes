@@ -80,7 +80,7 @@ pub fn all(film: &Film, most: usize) -> Vec<Mid> {
     found.extend(builds(film));
     let mut out: Vec<Mid> = vec![];
     for m in found {
-        if out.len() < most && m.t > 0.1 && m.t < film.dur - 0.1 && out.iter().all(|o| (o.t - m.t).abs() > 0.25) {
+        if out.len() < most && m.t > 0.1 && m.t < film.end() - 0.1 && out.iter().all(|o| (o.t - m.t).abs() > 0.25) {
             out.push(m);
         }
     }

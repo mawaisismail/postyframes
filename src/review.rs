@@ -40,6 +40,15 @@ pub struct Spot {
     loose: Rect,
 }
 
+impl Spot {
+    pub fn origin(&self) -> ((usize, usize), Option<usize>) {
+        ((self.which.scene(), self.node), match self.which {
+            Who::Piece(.., p) | Who::Prop(.., p) => Some(p),
+            _ => None,
+        })
+    }
+}
+
 enum Now {
     Here(Box<Spot>),
     Away,
@@ -61,7 +70,7 @@ pub fn clean(text: &str) -> String {
     text.chars().filter(|c| !hidden(*c)).map(|c| if c == '\u{2028}' || c == '\u{2029}' || c.is_control() && c != '\n' { ' ' } else { c }).collect::<String>().trim().to_string()
 }
 
-fn line(text: &str, most: usize) -> String {
+pub fn line(text: &str, most: usize) -> String {
     crate::tree::short(&clean(text).split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "'"), most)
 }
 
@@ -79,7 +88,7 @@ fn place(r: Rect, frame: Rect) -> &'static str {
     [["at the top left", "at the top", "at the top right"], ["at the left", "near the middle", "at the right"], ["at the bottom left", "at the bottom", "at the bottom right"]][third(c.y.max(0.0), frame.height())][third(c.x.max(0.0), frame.width())]
 }
 
-fn scene_at(film: &Film, t: f64) -> usize {
+pub fn scene_at(film: &Film, t: f64) -> usize {
     film.scenes.iter().rposition(|s| t >= s.start - 1e-9).unwrap_or(0)
 }
 
@@ -215,11 +224,27 @@ pub fn under(film: &Film, all: Vec<Spot>, x: f64, y: f64) -> Vec<Spot> {
     hits
 }
 
+pub fn thing(s: &Spot) -> Value {
+    json!({"who": s.who, "key": s.key, "kind": s.kind, "shows": s.shows, "in": s.inside, "name": s.human})
+}
+
+pub fn called(thing: &Value) -> String {
+    let who = thing["who"].as_str().unwrap_or("");
+    let mut out = if thing["kind"] == "thing" && !who.starts_with('#') { "something in the 3D scene without an id".into() } else { line(who, 60) };
+    if let Some(s) = thing["shows"].as_str().filter(|s| !s.is_empty()) {
+        out += &format!(" \"{}\"", line(s, 60));
+    }
+    if let Some(i) = thing["in"].as_str() {
+        out += &format!(" in {}", line(i, 40));
+    }
+    out
+}
+
 fn tag(who: &str) -> &str {
     who.split(' ').next().unwrap_or("")
 }
 
-fn values(film: &Film, s: &Spot) -> Value {
+pub fn values(film: &Film, s: &Spot) -> Value {
     let round = |v: f64| (v * 100.0).round() / 100.0;
     let mut v = json!({"box": [s.rect.x0.round(), s.rect.y0.round(), s.rect.width().round(), s.rect.height().round()], "opacity": round(s.shown)});
     if s.size > 0.0 {
@@ -236,7 +261,7 @@ fn values(film: &Film, s: &Spot) -> Value {
     v
 }
 
-fn told(v: &Value) -> Vec<String> {
+pub fn told(v: &Value) -> Vec<String> {
     let mut out = vec![];
     if let Some(n) = v["font_size"].as_f64() {
         out.push(format!("{n:.0} px"));
@@ -342,7 +367,7 @@ pub fn add(path: &Path, film: Option<&Film>, ask: &Value) -> Result<u64, Fail> {
         if let Some(key) = ask["key"].as_str() {
             let all = spots(f, t);
             let s = all.iter().find(|s| s.key == key).ok_or((409, "The film has changed and this thing is no longer there at this second. Your text is kept: click the thing again, or save it without one".to_string()))?;
-            note["thing"] = json!({"who": s.who, "key": s.key, "kind": s.kind, "shows": s.shows, "in": s.inside, "name": s.human});
+            note["thing"] = thing(s);
             note["then"] = values(f, s);
         }
     }
@@ -449,14 +474,8 @@ fn tell(film: Option<&Film>, n: &Value) -> String {
     if let Some(s) = n["scene"].as_str() {
         out += &format!(", scene {}", line(s, 40));
     }
-    if let Some(who) = n["thing"]["who"].as_str() {
-        out += &format!(", {}", if nameless(n) { "something in the 3D scene without an id".into() } else { line(who, 60) });
-        if let Some(s) = n["thing"]["shows"].as_str().filter(|s| !s.is_empty()) {
-            out += &format!(" \"{}\"", line(s, 60));
-        }
-        if let Some(i) = n["thing"]["in"].as_str() {
-            out += &format!(" in {}", line(i, 40));
-        }
+    if n["thing"]["who"].is_string() {
+        out += &format!(", {}", called(&n["thing"]));
     } else {
         out += ", about no single thing";
     }
@@ -540,8 +559,9 @@ pub fn run(file: &str, size: Option<(u32, u32)>, close_it: Option<(u64, bool)>, 
     let list = read(path)?.map_or(vec![], |mut v| std::mem::take(notes(&mut v)));
     let closed = list.iter().filter(|n| n["state"] != "open").count();
     let list = sorted(film.as_ref(), list.into_iter().filter(|n| all || n["state"] == "open").collect());
+    let (watching, here) = crate::watching::beside(path);
     if as_json {
-        println!("{}", json!({"about": HEAD, "notes": list, "closed": closed}));
+        println!("{}", json!({"about": HEAD, "notes": list, "closed": closed, "watching": watching}));
         return Ok(true);
     }
     if film.is_none() {
@@ -549,6 +569,7 @@ pub fn run(file: &str, size: Option<(u32, u32)>, close_it: Option<(u64, bool)>, 
     }
     if list.is_empty() {
         println!("No note is open.{} A person writes them while watching: postyframes preview {file}", if closed > 0 { format!(" {closed} closed, --all shows them.") } else { String::new() });
+        here.iter().for_each(|l| println!("{l}"));
         return Ok(true);
     }
     println!("{HEAD}:");
@@ -559,6 +580,7 @@ pub fn run(file: &str, size: Option<(u32, u32)>, close_it: Option<(u64, bool)>, 
     if closed > 0 && !all {
         println!("{closed} closed, --all shows them");
     }
+    here.iter().for_each(|l| println!("{l}"));
     Ok(true)
 }
 

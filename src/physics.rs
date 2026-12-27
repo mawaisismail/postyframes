@@ -2349,7 +2349,7 @@ pub fn tell(film: &Film) -> String {
         for n in s.nodes.iter().filter(|_| !t.limbs.is_empty()) {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
             if let Some(w) = spots.world.get().as_ref() {
-                w.fronted(&t.limbs, s.dur).into_iter().for_each(|l| out += &format!("{l}\n"));
+                w.fronted(&t.limbs, film.reads(s)).into_iter().for_each(|l| out += &format!("{l}\n"));
             }
         }
     }

@@ -6,7 +6,7 @@ on:
         description: Release to make packages from, for example v0.9.34. Empty takes the latest
         required: false
   pull_request:
-    paths: ["npm/**", ".github/workflows/npm.yml"]
+    paths: ["npm/**", "install.sh", "tools/bare.sh", ".github/workflows/npm.yml"]
 permissions:
   contents: read
 jobs:
@@ -84,6 +84,23 @@ jobs:
           "apt-get update && apt-get install -y --no-install-recommends nodejs npm ffmpeg libfontconfig1 ca-certificates procps && node npm/test.mjs out"
       - name: Alpine is refused clearly
         run: docker run --rm --init -v "$PWD:/work:ro" -w /work node:24-alpine node npm/test.mjs out musl
+      - name: Without fontconfig the command that brings it is named, and it works
+        run: |
+          for image in node:24-bookworm-slim node:24-trixie-slim; do
+            docker run --rm --init -v "$PWD:/work:ro" -w /work "$image" node npm/test.mjs out bare
+          done
+  bare:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04", "fedora:latest", "archlinux:latest"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: install.sh with the latest release names what is missing, and the command works
+        run: docker run --rm -v "$PWD:/src:ro" ${{ matrix.image }} sh /src/tools/bare.sh
   arm:
     needs: pack
     runs-on: ubuntu-24.04-arm
@@ -100,7 +117,7 @@ jobs:
           path: out
       - run: node npm/test.mjs out arm
   stage:
-    needs: [systems, images, arm]
+    needs: [systems, images, bare, arm]
     if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && inputs.tag != '' && vars.NPM_PUBLISH == 'yes'
     runs-on: ubuntu-24.04
     environment: npm

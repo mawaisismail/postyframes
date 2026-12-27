@@ -34,7 +34,7 @@ pub fn aim(film: &Film, spot: &str) -> Result<Aim, String> {
         let all = film.falls.iter().find(|(s, told)| film.scenes[*s].start <= at && told.knocks.iter().any(|n| n.label == k.label)).map_or(&[][..], |f| &f.1.knocks);
         cues::fitted(k, all).ok()
     });
-    let scene = film.scenes.iter().find(|s| at >= s.start - 1e-6 && at < s.start + s.dur).map_or(film.dur, |s| s.start + s.dur);
+    let scene = film.scenes.iter().find(|s| at >= s.start - 1e-6 && at < s.start + film.reads(s)).map_or(film.end(), |s| s.start + film.reads(s));
     let mut next: Vec<f64> = film.falls.iter().flat_map(|(k, told)| told.events.iter().filter(|e| matches!(e.what, "lands" | "meets")).map(|e| film.scenes[*k].start + e.at)).chain(film.cues.iter().filter(|c| !c.speech && !c.repeat && c.end - c.start < 4.0).map(|c| c.start)).filter(|t| *t > at + 0.12).collect();
     next.sort_by(f64::total_cmp);
     let voice = film.cues.iter().any(|c| c.speech && c.start < at + 0.5 && c.end > at - 0.1);

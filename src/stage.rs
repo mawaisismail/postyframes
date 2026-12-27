@@ -364,7 +364,7 @@ impl Stage<'_> {
         let long = format!("({} - {}*({full}))*line(t, {}, {})", num(top - q[1] - 0.2 * c), num(0.34 * c), num(start), num(start + 0.15));
         self.props += &format!("    <mesh id=\"tea\" shape=\"cylinder\" size=\"{{0.045*(1 - line(t, {}, {}))}} {{{long}}} {{0.045*(1 - line(t, {}, {}))}}\" pos=\"{} {{{} - 0.5*{long}}} {}\" color=\"#{color}\" shine=\"0.25\" from=\"{}s\" to=\"{}s\"/>\n", num(end - 0.2), num(end), num(end - 0.2), num(end), num(q[0]), num(top), num(q[2]), num(start), num(end));
         let cause = "#tea starts + 0.4s".to_string();
-        self.props += &format!("    <particles id=\"steam\" avoid=\"words\" pos=\"{} {} {}\" rate=\"12\" life=\"2.2\" speed=\"0 0.55 0\" spread=\"0.21\" size=\"0.1\" grow=\"3.4\" color=\"#ffffff\" opacity=\"0.34\" from=\"{cause}\"/>\n", num(q[0]), num(q[1] + 0.55 * c), num(q[2]));
+        self.props += &format!("    <steam id=\"steam\" on=\"#{}\" from=\"{cause}\"/>\n", self.cast[cup].id);
         self.plot.causes.push((cause, format!("{}s", num(start + 0.4))));
         self.plot.links.push(("#tea starts".into(), "#steam".into()));
         self.did.push("pours".into());
@@ -981,9 +981,8 @@ impl Stage<'_> {
                 return Some(from);
             }
         }
-        if says(&["steam"]) && !self.fills() && !self.props.contains("grow=\"3.4\"") {
-            let (p, big) = (self.cast[i].at, self.cast[i].size);
-            self.props += &format!("    <particles avoid=\"words\" pos=\"{} {} {}\" rate=\"12\" life=\"2.2\" speed=\"0 0.55 0\" spread=\"{}\" size=\"0.1\" grow=\"3.4\" color=\"#ffffff\" opacity=\"0.34\" from=\"{}s\"/>\n", num(p[0]), num(p[1] + big[1] * 0.92), num(p[2]), num((big[0] * 0.12).clamp(0.08, 0.3)), num(a - 1.5));
+        if says(&["steam"]) && !self.fills() && !self.props.contains("<steam ") {
+            self.props += &format!("    <steam on=\"#{}\" from=\"{}s\"/>\n", self.cast[i].id, num(a - 1.5));
         }
         let parts: [(&[&str], &[&str], &str); 14] = [(&["handle"], &["handle"], "handle_up"), (&["slice"], &["slice"], "slice_out"), (&["lid", "flaps", "cover"], &["lid", "open"], "open_up"), (&["door"], &["door"], "door_open"), (&["tape"], &["tape"], "tape_on"), (&["soil", "fills"], &["soil", "fill"], "fill_up"), (&["stem", "leaves", "grows"], &["grow", "flowers"], "grow_up"), (&["blades"], &["spin"], ""), (&["tube", "barrel"], &["tilt"], "tilt_up"), (&["headlight"], &["light"], "light_on"), (&["wobbles"], &[], ""), (&["unfolds"], &["arm"], "unfold"), (&["opens", "rises", "unfolds"], &["open"], "open_up"), (&["opens"], &["lid"], "open_up")];
         for (said, on, name) in parts {

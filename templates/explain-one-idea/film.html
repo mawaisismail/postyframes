@@ -1,0 +1,53 @@
+<film width="1920" height="1080" fps="30" feel="playful">
+  <script>
+  const look = {
+    question: "{{question | How does a boat climb a hill?}}",
+    step1:    "{{step1 | Dig a room with two doors.}}",
+    step2:    "{{step2 | Boat in. Door shut.}}",
+    step3:    "{{step3 | Let water run down, and the boat goes up.}}",
+    step4:    "{{step4 | Then the next one. And the next.}}",
+    remember: "{{remember | The boat never climbs. The water lifts it.}}",
+    name:     "{{name | Towpath School}}",
+    higher:   "{{higher | up, by water alone}}",
+    unit:     "{{unit | m}}",
+    rise:     +"{{rise | 3}}",
+    locks:    +"{{locks | 4}}",
+
+    sky:      "{{sky | #ffc23d}}",
+    words:    "{{words | #35173f}}",
+    earth:    "{{earth | #35173f}}",
+    on_earth: "{{on_earth | #ffe9c4}}",
+    brick:    "{{brick | #e8573f}}",
+    water:    "{{water | #35b8c4}}",
+    boat:     "{{boat | #d81e4a}}",
+    water2:   "{{second_boat | #1c6e5a}}",
+    cabin:    "{{cabin | #fff4df}}"
+  };
+  </script>
+  <script src="drawing.js"></script>
+  <script>
+  const said = [look.question, look.step1, look.step2, look.step3, look.step4, look.remember], at = [0];
+  said.forEach((w, i) => at.push(at[i] + Math.max(least[i], 0.6 + 0.27 * w.split(" ").length)));
+  const whole = at[6], paint = t => drawing(t, at) + gauge(t);
+  emit(`<style>film { background: ${look.sky}; color: ${look.words}; font-family: "Bricolage Grotesque" } .say { position: absolute; left: 84px; top: 64px; margin: 0px; font-weight: 800; letter-spacing: -0.035em; line-height: 0.98 } .low { position: absolute; margin: 0px; color: ${look.on_earth}; font-weight: 800; letter-spacing: -0.04em; line-height: 1 }</style>`);
+  </script>
+  <audio src="pickled-pink-cut.mp3" volume="0.3" fade-out="1.6s"/>
+  <script>
+  const high = t => metres(t, at);
+  const picture = n => `<svg viewBox="0 0 1920 1080" style="position: absolute; left: 0px; top: 0px; width: 1920px; height: 1080px"><draw js="${n}"/></svg>`;
+  const lines = said.map((w, i) => `<h1 class="say" fit="${w.length > 48 ? 3 : 2}" ${i ? `split="words" stagger="0.07s" at="${(at[i] + 0.08).toFixed(2)}s"` : ""} ${i < 5 ? `until="${(at[i + 1] + 0.05).toFixed(2)}s"` : ""} style="width: ${i === 5 ? 1752 : 1240}px; height: ${w.length > 48 ? 300 : 330}px; ${i ? "animation: rise 0.4s both" : ""}">${w}</h1>`);
+  const heard = noises(at).map(([s, make, v]) => `<sound make="${make}" at="${s.toFixed(2)}s" volume="${v}"/>`);
+  emit(`<scene id="idea" duration="${whole.toFixed(2)}s">${picture("paint")}${lines.join("")}<p class="low" at="${(at[5] + 1.1).toFixed(2)}s" style="left: 84px; top: 976px; font-size: 60px; animation: rise 0.4s both">${look.name}</p>${heard.join("")}</scene>`);
+  function gauge(t) {
+    const say = (x, y, s, c, w, side, o) => `<text x="${x}" y="${y}" font-size="${s}" font-weight="800" letter-spacing="${(-0.045 * s).toFixed(1)}" fill="${c}" text-anchor="${side}" opacity="${o.toFixed(2)}">${w}</text>`;
+    let s = "";
+    const n = high(t);
+    if (n === null) return "";
+    const digits = look.rise < 10 ? 1 : 0;
+    if (t > at[3] + 0.5 && t < at[4] + 0.3) s += say(620, 730, 230, look.words, `${n.toFixed(digits)} ${look.unit}`, "end", clamp((t - at[3] - 0.5) / 0.2, 0, 1) * (1 - clamp((t - at[4]) / 0.25, 0, 1)));
+    const a = clamp((t - at[4] - 1.5) / 0.3, 0, 1);
+    if (a > 0) s += say(1836, 936, 200, look.on_earth, `${Math.round(n)} ${look.unit}`, "end", a) + say(1836, 1024, Math.min(66, 900 / (0.5 * look.higher.length)), look.on_earth, look.higher, "end", a);
+    return s;
+  }
+  </script>
+</film>

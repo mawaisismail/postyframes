@@ -376,7 +376,12 @@ pub fn prepare() {
     }
 }
 
+#[cfg(test)]
+thread_local!(pub static BY: Cell<&'static str> = const { Cell::new("nobody") });
+
 pub(super) fn draw(world: &World, job: &Job) -> Option<Drawn> {
+    #[cfg(test)]
+    BY.set("the shared way");
     let _going = Going::new();
     linger(job.t);
     let made = if by_shared() { shared::draw(world, job) } else { metal::draw(world, job) };

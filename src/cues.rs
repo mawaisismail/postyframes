@@ -429,7 +429,7 @@ pub fn finish(film: &mut Film, mut all: Vec<Later>) -> Vec<(bool, String, String
         };
         let at = (at + x.plus).max(0.0);
         if EFFECTS.contains(&x.words.as_str()) {
-            film.cues.push(crate::sound::Cue { source: Source::Effect(x.words.clone()), start: at, end: at + 2.0, skip: 0.0, volume: x.volume, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], under: None, from: x.from.clone() });
+            film.cues.push(crate::sound::Cue { source: Source::Effect(x.words.clone()), start: at, end: at + 2.0, skip: 0.0, volume: x.volume, fade: (0.0, 0.0), speech: false, repeat: false, round: None, cuts: vec![], pace: None, under: None, from: x.from.clone() });
             continue;
         }
         let k = knock.unwrap_or_default();

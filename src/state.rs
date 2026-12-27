@@ -75,7 +75,7 @@ fn scenes(s: &Story, room: usize) -> String {
             let Some(b) = t.calm_at() else { continue };
             let share = meet(b.r, frame) / area(frame);
             let (from, to) = (s.time(t.from()), t.to() as f64 * s.step);
-            let whole = from < scene.start + 0.15 && to > scene.start + scene.dur - 0.15;
+            let whole = from < scene.start + 0.15 && to > scene.start + s.film.reads(scene) - 0.15;
             let when = if whole { String::new() } else { format!(" {from:.1}–{to:.1}") };
             let go = moves(s, t);
             if t.sort == Sort::Words {

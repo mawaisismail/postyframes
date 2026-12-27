@@ -6,18 +6,18 @@ use crate::{
 use std::{collections::BTreeMap, path::Path};
 
 const EVERY: &str = "id class style title lang role tabindex translate spellcheck contenteditable draggable slot part is nonce itemprop itemscope itemtype";
-const HTML: &str = "at until sound depth decorative join path time ease arc turn tip loop motion split stagger fit count-from count-duration count-delay count-ease mirror becomes tips falls lands push hang solid bounce mass grip made soft moves goal volume";
+const HTML: &str = "at dir until sound depth decorative join path time ease arc turn tip loop motion split stagger fit count-from count-duration count-delay count-ease mirror becomes tips falls lands push hang solid bounce mass grip made soft moves goal volume shutter";
 const PLAIN: &str = "alt loading decoding fetchpriority crossorigin referrerpolicy srcset sizes href target rel download type start value reversed cite datetime for name";
 pub const FLAT: &str = "at until join sound motion decorative tips falls lands push hang solid bounce mass grip made soft moves goal volume over-music stagger morph each hold level liquid level-time";
 const SVG: &str = "accumulate additive alignment-baseline amplitude attributename attributetype azimuth basefrequency baseline-shift baseprofile begin bias by calcmode clip clip-path clip-rule clippathunits color color-interpolation color-interpolation-filters color-rendering cursor cx cy d diffuseconstant direction display divisor dominant-baseline dur dx dy edgemode elevation end enable-background exponent fill fill-opacity fill-rule filter filterunits flood-color flood-opacity font font-family font-feature-settings font-size font-size-adjust font-stretch font-style font-variant font-variant-numeric font-weight fr from fx fy glyph-orientation-vertical gradienttransform gradientunits height href image-rendering in in2 intercept isolation k1 k2 k3 k4 kernelmatrix kerning keypoints keysplines keytimes lengthadjust letter-spacing lighting-color limitingconeangle marker marker-end marker-mid marker-start markerheight markerunits markerwidth mask mask-type maskcontentunits maskunits max media method min mix-blend-mode mode numoctaves offset opacity operator order orient origin overflow paint-order path pathlength patterncontentunits patterntransform patternunits pointer-events points pointsatx pointsaty pointsatz preservealpha preserveaspectratio primitiveunits r radius refx refy repeatcount repeatdur result rotate rx ry scale seed shape-rendering side slope spacing specularconstant specularexponent spreadmethod startoffset stddeviation stitchtiles stop-color stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width surfacescale systemlanguage tablevalues targetx targety text-anchor text-decoration text-rendering textlength to transform transform-box transform-origin type unicode-bidi values vector-effect version viewbox visibility white-space width word-spacing writing-mode x x1 x2 xchannelselector y y1 y2 ychannelselector z zoomandpan";
 const SHAPES: [(&str, &str); 7] = [("circle", "cx cy r"), ("ellipse", "cx cy rx ry"), ("rect", "x y width height rx ry"), ("line", "x1 y1 x2 y2"), ("path", "d"), ("polyline", "points"), ("polygon", "points")];
 const SIZES: &str = "cx cy r rx ry x y width height x1 y1 x2 y2 d points";
-const CSS: &str = "align-content align-items align-self animation animation-delay animation-duration aspect-ratio backdrop-filter background background-clip background-color background-image border border-bottom border-color border-left border-radius border-right border-style border-top bottom box-shadow box-sizing clip-path color display draw filter flex flex-basis flex-direction flex-grow flex-shrink flex-wrap font-family font-size font-style font-variant-numeric font-weight gap grid-column grid-row grid-template-columns grid-template-rows height inset justify-content justify-items justify-self left letter-spacing line-height margin margin-bottom margin-left margin-right margin-top mask-image max-height max-width min-height min-width mix-blend-mode object-fit object-position opacity outline outline-offset overflow padding padding-bottom padding-left padding-right padding-top place-content place-items position right text-align text-decoration text-shadow text-transform text-wrap top transform transform-origin white-space width z-index";
+const CSS: &str = "align-content align-items align-self animation animation-delay animation-duration aspect-ratio backdrop-filter background background-clip background-color background-image border border-bottom border-color border-left border-radius border-right border-style border-top bottom box-shadow box-sizing clip-path color display draw filter flex flex-basis flex-direction flex-grow flex-shrink flex-wrap font-family font-size font-style font-variant-numeric font-weight gap grid-column grid-row grid-template-columns grid-template-rows height inset justify-content justify-items justify-self left letter-spacing line-height margin margin-bottom margin-left margin-right margin-top mask-image max-height max-width min-height min-width mix-blend-mode object-fit object-position opacity outline outline-offset overflow padding padding-bottom padding-left padding-right padding-top place-content place-items position right text-align text-decoration text-shadow text-transform text-wrap top transform transform-origin white-space width z-index word-break";
 const SKIP: [&str; 14] = ["moves", "world", "mark", "let", "source", "expect", "camera", "set", "script", "style", "story", "note", "title", "mood"];
 const STILL: [&str; 5] = ["row", "backdrop", "meter", "phone", "browser"];
 
-const OWN: [(&str, &str); 38] = [
-    ("film", "width height fps feel grain alive brand dir voice sound for"),
+const OWN: [(&str, &str); 40] = [
+    ("film", "width height fps feel grain shutter alive loop brand dir voice sound for"),
     ("scene", "duration enter camera gravity src"),
     ("img", "src"),
     ("video", "src skip start speed loop volume keep drop pauses punch words autoplay muted playsinline controls preload poster"),
@@ -55,6 +55,8 @@ const OWN: [(&str, &str); 38] = [
     ("browser", "title"),
     ("backdrop", "look"),
     ("ending", "name line icon font"),
+    ("td", "colspan rowspan headers"),
+    ("th", "colspan rowspan headers scope abbr"),
 ];
 
 const MEANT: [(&str, &str); 26] = [
@@ -86,7 +88,7 @@ const MEANT: [(&str, &str); 26] = [
     ("autofit", "fit"),
 ];
 
-const WISHES: [(&str, &str); 14] = [
+const WISHES: [(&str, &str); 13] = [
     ("matte", "PostyFrames cannot cut a person or a thing out of a picture. Use a picture or a clip that is already cut out"),
     ("cutout", "PostyFrames cannot cut a person or a thing out of a picture. Use a picture or a clip that is already cut out"),
     ("chroma-key", "PostyFrames has no green screen. Use a clip that is already cut out"),
@@ -94,7 +96,6 @@ const WISHES: [(&str, &str); 14] = [
     ("lut", "PostyFrames has no colour tables. Grade the clip before you use it"),
     ("grade", "PostyFrames has no colour grading. Grade the clip before you use it"),
     ("hidden", "the element is shown. Write style=\"display: none\", or take it out"),
-    ("dir", "only <film dir=\"rtl\"> turns the direction, for the whole film"),
     ("onclick", "nobody can click in a film"),
     ("keyframes", "write @keyframes in <style> and name them in style=\"animation: name 1s both\""),
     ("fill", "it works only inside an <svg>. Write style=\"background: …\" for a box or style=\"color: …\" for words"),
@@ -227,6 +228,16 @@ fn say(tag: &str, name: &str, value: &str, flat: bool, own_names: &[&str]) -> Op
     to(String::new())
 }
 
+fn strays(name: &str, over: &str, inside: &dyn Fn(&str) -> bool) -> Option<String> {
+    let groups = ["thead", "tbody", "tfoot"];
+    let (row, cell) = (name == "tr" || groups.contains(&name), matches!(name, "td" | "th"));
+    if row && !inside("table") || cell && !(inside("table") && inside("tr")) {
+        return Some(format!("<{name}> is lost here: it works only as <table><tr><td>…</td></tr></table>"));
+    }
+    let fits = row || cell || matches!(name, "caption" | "col" | "colgroup" | "script" | "style" | "template" | "repeat");
+    (!fits && (matches!(over, "table" | "tr") || groups.contains(&over))).then(|| format!("<{name}> straight inside <{over}> is moved out, in front of the table. Put it into a <td>"))
+}
+
 fn bound(t: &Tag, name: &str, story: bool) -> Option<&'static str> {
     let own = |k: &str| t.attrs.iter().any(|a| a.name == k);
     match name {
@@ -286,6 +297,9 @@ pub fn read(src: &str, path: &Path) -> Vec<Problem> {
             continue;
         }
         let flat = inside("svg") && !inside("foreignobject");
+        if let Some(m) = strays(name, up(i).map(|u| tags[u].name.as_str()).find(|u| *u != "repeat").unwrap_or(""), &inside).filter(|_| !flat) {
+            told.entry((t.file, m)).or_default().push((near, i));
+        }
         let drawn = flat || name == "svg" || crate::film::known(name) || own(name).is_some();
         if !drawn {
             continue;

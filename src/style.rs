@@ -69,12 +69,17 @@ pub enum Ease {
     Spring,
     Bounce,
     Elastic,
+    Steps { count: f64, first: f64, jumps: f64 },
 }
 
 impl Ease {
     pub fn at(self, x: f64) -> f64 {
+        if x < 0.0 {
+            return 0.0;
+        }
         let x = x.clamp(0.0, 1.0);
         match self {
+            Ease::Steps { count, first, jumps } => ((x * count + 1e-9).floor() + first).min(jumps) / jumps,
             _ if x <= 0.0 => 0.0,
             Ease::Linear => x,
             Ease::Spring if x >= 1.0 => 1.0,
@@ -123,6 +128,7 @@ pub enum Align {
 pub enum Cut {
     Inset([Len; 4], Len),
     Circle(Len, Len, Len),
+    Ellipse(Len, Len, Len, Len),
     Shape(Arc<[(Len, Len)]>),
 }
 
@@ -171,6 +177,8 @@ pub struct Style {
     pub case: u8,
     pub nowrap: bool,
     pub balance: bool,
+    pub breaks: Option<parley::WordBreak>,
+    pub rtl: Option<bool>,
     pub tabular: bool,
     pub cover: bool,
     pub spot: (Len, Len),
@@ -190,6 +198,8 @@ pub struct Style {
     pub origin: (Len, Len),
     pub anims: Vec<Anim>,
     pub flip: bool,
+    pub joined: bool,
+    pub apart: (f64, f64),
     pub vars: Arc<HashMap<String, String>>,
 }
 
@@ -239,6 +249,8 @@ impl Style {
             case: 0,
             nowrap: false,
             balance: false,
+            breaks: None,
+            rtl: None,
             tabular: false,
             cover: true,
             spot: (Len::Pct(0.5), Len::Pct(0.5)),
@@ -258,6 +270,8 @@ impl Style {
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
             anims: vec![],
             flip: false,
+            joined: false,
+            apart: (0.0, 0.0),
             vars: Arc::default(),
         }
     }
@@ -306,6 +320,8 @@ impl Style {
             origin: (Len::Pct(0.5), Len::Pct(0.5)),
             anims: vec![],
             flip: false,
+            joined: false,
+            apart: (0.0, 0.0),
             ..self.clone()
         }
     }
@@ -818,6 +834,24 @@ fn plain() -> Ease {
     }
 }
 
+fn stairs(s: &str) -> Option<Ease> {
+    let words = split_top(args(s, "steps")?, ',');
+    let (count, side) = match &words[..] {
+        [n] => (n, "end"),
+        [n, side] => (n, side.as_str()),
+        _ => return None,
+    };
+    let count = f64::from(count.parse::<u32>().ok()?);
+    let (first, jumps) = match side {
+        "end" | "jump-end" => (0.0, count),
+        "start" | "jump-start" => (1.0, count),
+        "jump-none" => (0.0, count - 1.0),
+        "jump-both" => (1.0, count + 1.0),
+        _ => return None,
+    };
+    (count >= 1.0 && jumps >= 1.0).then_some(Ease::Steps { count, first, jumps })
+}
+
 pub fn ease(s: &str) -> Option<Ease> {
     let s = match (FEEL.get(), s) {
         (1 | 2, "spring" | "bounce" | "elastic" | "overshoot") => "soft",
@@ -836,6 +870,9 @@ pub fn ease(s: &str) -> Option<Ease> {
         "elastic" => Ease::Elastic,
         "overshoot" => Ease::Bezier(0.34, 1.56, 0.64, 1.0),
         "anticipate" => Ease::Bezier(0.36, 0.0, 0.66, -0.56),
+        "step-start" => stairs("steps(1, start)")?,
+        "step-end" => stairs("steps(1, end)")?,
+        s if s.starts_with("steps(") => stairs(s)?,
         s => {
             let v: Vec<f64> = split_top(args(s, "cubic-bezier")?, ',').iter().filter_map(|x| x.parse().ok()).collect();
             match v[..] {
@@ -870,6 +907,7 @@ fn animation(v: &str) -> Result<Vec<Anim>, String> {
                         if times == 0 { a.dur = seconds(w)? } else { a.delay = seconds(w)? }
                         times += 1;
                     }
+                    w if w.starts_with("steps(") => return Err(format!("\"{w}\" is not understood in animation. steps() takes a whole number from 1, then start or end: steps(4) or steps(4, start)")),
                     w if w.parse::<f64>().is_ok() => a.count = number(w)?,
                     w if a.name.is_empty() && !w.contains('(') => a.name = w.to_string(),
                     w => return Err(format!("\"{w}\" is not understood in animation")),
@@ -997,6 +1035,15 @@ pub fn cut(v: &str, u: &Units) -> Result<Option<Cut>, String> {
         let at = position(&split_top(at, ' '), u)?;
         return Ok(Some(Cut::Circle(u.len(r)?, at.0, at.1)));
     }
+    if let Some(a) = args(v, "ellipse") {
+        let (sizes, at) = a.split_once("at ").unwrap_or((a, "center"));
+        let sizes = split_top(sizes, ' ');
+        if sizes.len() != 2 || sizes.iter().any(|s| s.starts_with('-') || s.ends_with("-side")) {
+            return Err(format!("\"{v}\" needs two sizes, half the width and half the height of the oval: ellipse(50% 40% at 50% 50%)"));
+        }
+        let at = position(&split_top(at, ' '), u)?;
+        return Ok(Some(Cut::Ellipse(u.len(&sizes[0])?, u.len(&sizes[1])?, at.0, at.1)));
+    }
     if let Some(a) = args(v, "polygon") {
         let mut p = split_top(a, ',');
         if p.first().is_some_and(|f| f == "nonzero") {
@@ -1012,7 +1059,7 @@ pub fn cut(v: &str, u: &Units) -> Result<Option<Cut>, String> {
         }
         return Ok(Some(Cut::Shape(all.into())));
     }
-    Err(format!("\"{v}\" is not supported. Use inset(), circle() or polygon()"))
+    Err(format!("\"{v}\" is not supported. Use inset(), circle(), ellipse() or polygon()"))
 }
 
 pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units) -> Result<(), String> {
@@ -1170,6 +1217,21 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
             }
             s.radius[i] = *a;
         }
+        "border-collapse" => s.joined = match v {
+            "collapse" => true,
+            "separate" => false,
+            _ => return Err(format!("{v} is not known. Use collapse or separate")),
+        },
+        "border-spacing" => {
+            let p = split_top(v, ' ').iter().map(|x| u.px(x)).collect::<Result<Vec<_>, _>>()?;
+            s.apart = match p[..] {
+                [a] => (a, a),
+                [a, b] => (a, b),
+                _ => return Err(format!("{v} is not one or two sizes, like border-spacing: 12px 4px: between columns, then between rows")),
+            };
+        }
+        "table-layout" if v == "auto" => {}
+        "table-layout" => return Err(format!("{v} is not supported: columns fit their content. Give the cells of one row a width: th {{ width: 25% }}")),
         "border-color" => s.border.1 = if v.eq_ignore_ascii_case("currentcolor") { s.color } else { color(v)? },
         "border-style" => s.dashes = match v {
             "solid" | "none" => 0,
@@ -1295,6 +1357,14 @@ pub fn apply(s: &mut Style, l: &mut taffy::Style, name: &str, v: &str, u: &Units
         "text-decoration-style" => return Err(format!("a {v} line is not supported, only a solid one. Leave the word out, or draw the line with an <svg> under the words")),
         "text-decoration-skip-ink" | "background-attachment" if matches!(v, "none" | "auto" | "scroll" | "local") => {}
         "white-space" => s.nowrap = v == "nowrap",
+        "word-break" => {
+            s.breaks = Some(match v {
+                "normal" => parley::WordBreak::Normal,
+                "keep-all" => parley::WordBreak::KeepAll,
+                "break-all" => parley::WordBreak::BreakAll,
+                _ => return Err(format!("\"{v}\" is not supported. Use normal, keep-all (Korean breaks only between words) or break-all")),
+            });
+        }
         "text-wrap" => {
             s.balance = v == "balance";
             s.nowrap = v == "nowrap";

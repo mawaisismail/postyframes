@@ -97,7 +97,7 @@ fn small(px: &[u8], w: usize, h: usize) -> Vec<[u8; 3]> {
 
 fn drawn(film: &Film, times: &[f64]) -> Vec<Vec<[u8; 3]>> {
     let _small = Small::on();
-    let last = film.dur - 0.5 / film.fps as f64;
+    let last = film.end() - 0.5 / film.fps as f64;
     times.par_iter().map_init(|| Canvas::new(film), |c, t| small(&c.measured(film, t.min(last)), film.w as usize, film.h as usize)).collect()
 }
 
@@ -106,7 +106,7 @@ fn apart(a: &[[u8; 3]], b: &[[u8; 3]]) -> f64 {
 }
 
 fn quarters(film: &Film, from: usize) -> Vec<Vec<[u8; 3]>> {
-    drawn(film, &(from..=(film.dur / STEP + 0.02) as usize).map(|k| k as f64 * STEP).collect::<Vec<_>>())
+    drawn(film, &(from..=(film.end() / STEP + 0.02) as usize).map(|k| k as f64 * STEP).collect::<Vec<_>>())
 }
 
 fn steps(all: &[Vec<[u8; 3]>]) -> Vec<f64> {
@@ -222,13 +222,13 @@ pub fn tell(film: &Film, seen: &[Look]) -> String {
     }
     let mut out = String::from("\nHow much of the picture changes in a quarter second:\n");
     for (a, b, v) in stretches(&all) {
-        let (from, to) = (a as f64 * STEP, (b as f64 * STEP).min(film.dur));
+        let (from, to) = (a as f64 * STEP, (b as f64 * STEP).min(film.end()));
         let (lo, hi) = all[a..b].iter().fold((f64::MAX, 0.0f64), |(l, h), v| (l.min(*v), h.max(*v)));
         let spread = if hi - lo > 0.03 { format!(" ({} to {})", share(lo), share(hi)) } else { String::new() };
         let camera = turned(film, from, to).map_or(String::new(), |d| format!(", the 3D camera turns {d:.1}° a second"));
         out += &format!("  {from:.1}–{to:.1} s  {}{spread}{camera}\n", share(v));
     }
-    out + &rests(&all, film.dur) + &format!("  The first quarter second: {}.\n", share(all[0]))
+    out + &rests(&all, film.end()) + &format!("  The first quarter second: {}.\n", share(all[0]))
 }
 
 fn boxes(film: &Film, i: usize, j: usize, t: f64) -> (Vec<Rect>, Vec<Rect>) {
@@ -321,7 +321,7 @@ fn covered(film: &Film) -> f64 {
     let frame = film.w as f64 * film.h as f64;
     let area = |r: Rect| r.width().max(0.0) * r.height().max(0.0);
     draw::TELL.store(true, Ordering::Relaxed);
-    let all = (0..(film.dur * 4.0) as usize).map(|k| {
+    let all = (0..(film.end() * 4.0) as usize).map(|k| {
         let shot = draw::shot(film, k as f64 * STEP + 0.01);
         let (mut ink, mut things) = (vec![], vec![]);
         for f in &shot.facts {
@@ -508,7 +508,7 @@ fn legible(text: String, path: &Path) -> (String, String) {
     if spots.is_empty() || spots.len() != who.len() {
         return (text, String::new());
     }
-    let n = (film.dur / 0.5) as usize;
+    let n = (film.end() / 0.5) as usize;
     let seen: Vec<_> = (0..n).into_par_iter().map_init(|| Canvas::new(&film), |c, k| behind(&film, c, k as f64 * 0.5 + 0.35, &who)).flatten().collect();
     let mut lines: Vec<(Rect, Vec<f64>)> = vec![(Rect::ZERO, vec![]); who.len()];
     for (id, r, l) in seen {
@@ -644,7 +644,7 @@ fn solid(text: String, path: &Path) -> (String, String) {
     let mut seen = read(&text).map_or(vec![], |f| quarters(&f, 0));
     let mut all = steps(&seen);
     for _ in 0..2 {
-        let still = quiet(&all, film.dur - 1.5);
+        let still = quiet(&all, film.end() - 1.5);
         if still.is_empty() {
             break;
         }

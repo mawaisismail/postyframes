@@ -53,7 +53,6 @@ pub fn passing(line: &str) -> bool {
 
 pub const TRIAL: &str = include_str!("../assets/chip.html");
 const LOOK: u32 = 25;
-const SHUTTER: f64 = 0.3;
 
 pub fn try_chip() {
     chip::suit(true);
@@ -210,7 +209,7 @@ pub const LOOKS: usize = 12;
 pub const MIDS: usize = 4;
 
 pub fn moments(film: &Film) -> Vec<f64> {
-    let mut all: Vec<f64> = (0..LOOKS).map(|i| if i == 0 { 0.0 } else { film.dur * (i as f64 + 0.4) / LOOKS as f64 }).collect();
+    let mut all: Vec<f64> = (0..LOOKS).map(|i| if i == 0 { 0.0 } else { film.end() * (i as f64 + 0.4) / LOOKS as f64 }).collect();
     let mids = crate::midway::all(film, MIDS);
     let mut turns = events(film);
     turns.retain(|t| !mids.iter().any(|m| (m.t - t).abs() < 0.3));
@@ -236,7 +235,7 @@ fn events(film: &Film) -> Vec<f64> {
         }
     }
     let mut out: Vec<f64> = vec![];
-    for t in clicks.into_iter().chain(lands).filter(|t| *t < film.dur - 0.05) {
+    for t in clicks.into_iter().chain(lands).filter(|t| *t < film.end() - 0.05) {
         if !out.iter().any(|o| (o - t).abs() < 0.3) {
             out.push(t);
         }
@@ -495,29 +494,56 @@ fn weight(path: &Path) -> u64 {
     }
 }
 
+pub fn using(film: &Film, plan: &[(Vec<(u64, usize)>, PathBuf)], cache: &Path) -> crate::using::Using {
+    let total = (film.dur * film.fps as f64).round();
+    let clips = film.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| if let Kind::Clip(c) = &n.kind { Some(c) } else { None });
+    let clips = clips.flat_map(|c| c.cuts.iter().map(|x| x.dir.clone()).chain([c.dir.clone()]));
+    let all = plan.iter().map(|p| p.1.clone()).chain([crate::sound::place(&film.cues, film.loud, total / film.fps as f64, film.back > 0.0, cache)]).chain(clips);
+    crate::using::mark(cache, all.filter_map(|p| Some(p.file_name()?.to_string_lossy().to_string())).collect::<HashSet<_>>())
+}
+
 pub fn tidy(cache: &Path, used: &HashSet<PathBuf>, most: u64, calm: Duration) {
     let now = SystemTime::now();
     let age = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).unwrap_or_default();
     let list = |d: &Path| fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path()).collect::<Vec<_>>();
     let name = |p: &Path| p.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+    let door = crate::using::door(cache);
+    if let crate::using::Door::Shut = door {
+        return;
+    }
+    let held = crate::using::held(cache);
     let mut old: Vec<(Duration, u64, PathBuf)> = vec![];
     for p in list(cache) {
         let n = name(&p);
-        if half(&n) && age(&p) > calm {
+        if half(&n) && age(&p) > calm && !held.unsure && !held.makes(&n) {
             let _ = fs::remove_file(&p);
-        } else if (piece(&n) || n.starts_with("sound-") && n.ends_with(".m4a")) && !used.contains(&p) {
+        } else if (piece(&n) || n.starts_with("sound-") && n.ends_with(".m4a")) && !used.contains(&p) && !held.has(&n) {
             old.push((age(&p), weight(&p), p));
         }
     }
-    for p in list(&cache.join("clips")).into_iter().filter(|p| p.is_dir() && name(p).len() == 16 && name(p).bytes().all(|c| c.is_ascii_hexdigit())) {
+    let clips = list(&cache.join("clips"));
+    if !held.unsure {
+        clips.iter().filter(|p| name(p).ends_with(".gone")).for_each(|p| drop(fs::remove_dir_all(p)));
+    }
+    for p in clips.into_iter().filter(|p| p.is_dir() && name(p).len() == 16 && name(p).bytes().all(|c| c.is_ascii_hexdigit()) && !held.has(&name(p))) {
         old.push((age(&p), weight(&p), p));
     }
     old.sort();
     let mut sum = 0;
     for (age, size, path) in old {
         sum += size;
-        if sum > most && age > calm {
-            let _ = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+        if sum <= most || age <= calm {
+            continue;
+        }
+        if held.unsure {
+            eprintln!("Nothing old was deleted in {}: it can't be seen here whether another render still uses it (a network drive?). The folder may grow. Delete it when nothing renders", cache.display());
+            return;
+        }
+        if path.is_dir() {
+            let gone = path.with_extension("gone");
+            let _ = fs::rename(&path, &gone).and_then(|_| fs::remove_dir_all(&gone));
+        } else {
+            let _ = fs::remove_file(&path);
         }
     }
 }
@@ -549,7 +575,7 @@ pub fn coder(kind: &str) -> Result<(Option<std::path::PathBuf>, &str), String> {
 pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
     let fps = film.fps as usize;
     let total = (film.dur * film.fps as f64).round() as usize;
-    let open = SHUTTER / film.fps as f64;
+    let open = film.widest() / film.fps as f64;
     let pieces: Vec<(usize, usize)> = (0..total).step_by(fps).map(|a| (a, (a + fps).min(total))).collect();
     let solid = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
     let keys: Vec<Vec<(u64, usize)>> = pieces
@@ -557,9 +583,9 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
         .map(|&(a, b)| {
             (a..b)
                 .map(|f| {
-                    let t = f as f64 / fps as f64;
+                    let t = film.turned(f as f64 / fps as f64);
                     let x = shot(film, t);
-                    let y = shot(film, t + open);
+                    let y = crate::draw::closing(film, t, open);
                     let n = if set.blur { samples(&x, &y) } else { 1 };
                     (if n > 1 { fingerprint(&x.ops) ^ fingerprint(&y.ops).rotate_left(17) } else { fingerprint(&x.ops) }, n)
                 })
@@ -598,6 +624,10 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
 }
 
 pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, String> {
+    again(film, out, cache, set, 3)
+}
+
+fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Result<Done, String> {
     fs::create_dir_all(cache).map_err(|e| format!("can't use {}: {e}. The finished seconds are kept beside the film: copy the film's folder to a place you can write to and render there", cache.display()))?;
     let title = out.display().to_string();
     crate::beat::now(format!("finding what has to be drawn for {title}"));
@@ -627,8 +657,9 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     }
     let fps = film.fps as usize;
     let total = (film.dur * film.fps as f64).round() as usize;
-    let open = SHUTTER / film.fps as f64;
+    let open = film.widest() / film.fps as f64;
     let (pieces, plan, chip) = plan(film, cache, set, saved);
+    let _using = using(film, &plan, cache);
     let solid = film.scenes.iter().flat_map(|s| &s.nodes).any(|n| matches!(&n.kind, Kind::Clip(c) if c.spots.is_some()));
     if solid {
         chip::choose(chip);
@@ -867,7 +898,7 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     if able && !chip::able() {
         CANVAS.take();
         drop(hands);
-        return render(film, out, cache, set);
+        return again(film, out, cache, set, left);
     }
     if let Some(e) = failed.into_inner().ok().flatten() {
         return Err(e);
@@ -914,7 +945,11 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         }
         Ok(())
     };
+    let lost = |sound: Option<&PathBuf>| left > 0 && plan.iter().map(|p| &p.1).chain(sound).any(|p| !there(p));
     if own.is_some() {
+        if lost(None) {
+            return again(film, out, cache, set, left - 1);
+        }
         let target = mp4.as_deref().unwrap_or(&fresh);
         let mut file = std::io::BufWriter::new(fs::File::create(target).map_err(|e| failed(e.to_string()))?);
         crate::h264::mp4(plan.len(), &|i| fs::read(&plan[i].1).map_err(|e| e.to_string()), (film.w as u32, film.h as u32, film.fps), &mut file).map_err(&failed)?;
@@ -932,9 +967,9 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
     crate::guard::file(&list);
     let names: String = plan.iter().filter_map(|p| p.1.file_name()).map(|n| format!("file '{}'\n", n.to_string_lossy())).collect();
     fs::write(&list, names).map_err(|e| e.to_string())?;
-    let sound = if gif || film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, film.loud, total as f64 / film.fps as f64, cache)?) };
+    let sound = if gif || film.cues.is_empty() { None } else { Some(crate::sound::track(&film.cues, film.loud, total as f64 / film.fps as f64, film.back > 0.0, cache)?) };
     used.extend(sound.clone());
-    let (list_name, sound_name) = (list.to_string_lossy().to_string(), sound.map(|s| s.to_string_lossy().to_string()));
+    let (list_name, sound_name) = (list.to_string_lossy().to_string(), sound.as_ref().map(|s| s.to_string_lossy().to_string()));
     let mut join = vec!["-f", "concat", "-safe", "0", "-i", &list_name];
     if let Some(s) = &sound_name {
         join.extend(["-i", s, "-map", "0:v", "-map", "1:a"]);
@@ -958,6 +993,10 @@ pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, 
         down -= peak - crate::sound::TOP + 0.3;
     }
     let _ = fs::remove_file(&list);
+    if lost(sound.as_ref()) {
+        let _ = fs::remove_file(target);
+        return again(film, out, cache, set, left - 1);
+    }
     if !ok {
         return Err(failed("is the disk full?".into()));
     }

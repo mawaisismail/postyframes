@@ -462,6 +462,12 @@ fn fill(body: &str, names: &Names) -> Result<String, String> {
     Ok(out + rest)
 }
 
+pub fn moment(v: &str) -> Option<&str> {
+    let words = v.trim().trim_start_matches('{').trim_end_matches('}').trim().strip_prefix("said")?;
+    let phrase = words.trim_start();
+    (phrase.len() < words.len() && phrase.starts_with(char::is_alphanumeric)).then_some(phrase)
+}
+
 pub fn tidy(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut rest = src;
@@ -475,7 +481,7 @@ pub fn tidy(src: &str) -> String {
                 Some(q) if q == c => {
                     let word = name.trim_end_matches('=').split_whitespace().last().unwrap_or("").to_string();
                     let sum = value.trim().strip_prefix('{').and_then(|v| v.strip_suffix('}')).filter(|v| !v.contains('{')).unwrap_or(&value).replace('{', "(").replace('}', ")");
-                    out += &if all || word == "x" || word == "y" { format!("{{{sum}}}") } else { value.clone() };
+                    out += &if all && moment(&value).is_some() { value.clone() } else if all || word == "x" || word == "y" { format!("{{{sum}}}") } else { value.clone() };
                     out.push(c);
                     (quote, name, value) = (None, String::new(), String::new());
                 }
@@ -558,6 +564,8 @@ mod tests {
     fn names_may_use_the_counter() {
         let made = repeat(&tidy(r#"<repeat n="2"><let y="400 + i*48" far="({10 * i} - s) > 2"/><curve u="0 1" x="{u*i}" y="u"/></repeat>"#), &Names::new(), &mut 9999).unwrap();
         assert!(made.ends_with(r#"<let y="448" far="{((10 * (1)) - s) > 2}"/><curve u="0 1" x="{u*(1)}" y="{u}"/>"#), "{made}");
+        let made = repeat(&tidy(r#"<repeat n="1"><let a="said i am in" b="said * i"/></repeat>"#), &Names::new(), &mut 9999).unwrap();
+        assert!(made.contains(r#"a="said i am in" b="{said * (0)}""#), "{made}");
         assert_eq!(tidy("<letter a=\"{\"><let"), "<letter a=\"{\"><let");
     }
 

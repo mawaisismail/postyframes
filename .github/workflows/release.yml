@@ -36,9 +36,9 @@ jobs:
         with:
           persist-credentials: false
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev pkg-config
-      - run: rustup target add ${{ matrix.target }}
-      - run: cargo build --release --locked --bin postyframes --target ${{ matrix.target }}
+        run: tools/linux.sh
+      - if: runner.os != 'Linux'
+        run: rustup target add ${{ matrix.target }} && cargo build --release --locked --bin postyframes --target ${{ matrix.target }}
       - run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
       - if: runner.os != 'Windows'
         run: |
