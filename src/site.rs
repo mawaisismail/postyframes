@@ -1138,7 +1138,8 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     let thing = reasons.iter().filter(|_| shots.is_empty()).find_map(|(s, _)| drawn(s).map(|t| (s.clone(), t)));
     let set = |s: &str| cut(&tight(s));
     let broken = |s: &str| if s.chars().any(crate::lang::close_script) { cut(s) } else { s.to_string() };
-    let spoken_in = every(&all, "html[lang]").first().and_then(|h| h.value().attr("lang")).unwrap_or("").to_string();
+    let stated = every(&all, "html[lang]").first().and_then(|h| h.value().attr("lang")).map(str::trim).filter(|l| !l.is_empty()).map(str::to_string);
+    let spoken_in = stated.or_else(|| crate::lang::of_letters(&format!("{full_title} {}", page.text)).map(str::to_string)).unwrap_or_default();
     let part = |shown: usize, of: usize| (of > shown).then(|| crate::lang::part(&spoken_in, shown, of));
     let kinds: Vec<Value> = reasons.iter().zip(&days).map(|((s, p), day)| row.filter(|r| r.says() == *s).map_or_else(|| thoughts::kind(s, day, p.is_some()), |r| json!({"kind": "list", "items": r.items, "lead": format!("{}:", r.lead), "part": part(r.items.len(), r.of)}))).collect();
     let told_again = |s: &str| {
@@ -1202,7 +1203,7 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
             rows.push(format!("    {k}: {}", brief[k]));
         }
     }
-    let tongue = every(&all, "html[lang]").first().and_then(|h| h.value().attr("lang")).filter(|l| !l.to_lowercase().starts_with("en") && l.starts_with(|c: char| c.is_ascii_alphabetic()) && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).map_or(String::new(), |l| format!("<film lang=\"{l}\""));
+    let tongue = Some(spoken_in.as_str()).filter(|l| !l.to_lowercase().starts_with("en") && l.starts_with(|c: char| c.is_ascii_alphabetic()) && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).map_or(String::new(), |l| format!("<film lang=\"{l}\""));
     let film = if tongue.is_empty() { FILM.to_string() } else { FILM.replacen("<film", &tongue, 1) }.replace("__PAGE__", &format!("{{\n{}\n  }}", rows.join(",\n").replace("</", "<\\/")));
     let list = |v: &[String]| v.join(", ");
     let unseen = !plain(&page.text).contains(&plain(promise.strip_prefix(&format!("{name}: ")).unwrap_or(&promise)));

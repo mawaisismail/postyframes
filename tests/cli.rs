@@ -17118,15 +17118,96 @@ fn start_keeps_nastaliq_rows_clear_of_a_latin_row_above_them() {
     let (f, out) = (d.join("page.html"), d.join("film.html"));
     std::fs::create_dir_all(d.join("fonts")).unwrap();
     std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/films/fonts/NotoNastaliqUrdu.ttf"), d.join("fonts/NotoNastaliqUrdu.ttf")).unwrap();
-    std::fs::write(&f, "<!DOCTYPE html><html lang=\"ur\"><head><meta charset=\"utf-8\"><title>Lumopedia</title><meta property=\"og:site_name\" content=\"Lumopedia\"></head><body><main><h1>Lumopedia، الجھنیں، گنگناتی کتابیں</h1><h2>ہر گھر کے لیے چراغ</h2><h2>آگ سے محفوظ کتابیں</h2></main></body></html>").unwrap();
-    let (code, said) = run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap(), "--no-music"]);
-    assert_eq!(code, 0, "{said}");
-    let film = std::fs::read_to_string(&out).unwrap().replace("font: \"Bricolage Grotesque\",", "font: \"Bricolage Grotesque\\\", \\\"Noto Nastaliq Urdu\",");
-    assert!(film.contains("Noto Nastaliq Urdu"), "{film}");
-    std::fs::write(&out, film).unwrap();
-    let (code, checked) = run(&["check", out.to_str().unwrap()]);
-    assert!(code == 0 && !checked.contains("on top of each other") && !checked.contains("no-sign"), "{checked}");
+    for lang in [" lang=\"ur\"", "", " lang=\"pa-Arab\""] {
+        let _ = std::fs::remove_file(&out);
+        std::fs::write(&f, format!("<!DOCTYPE html><html{lang}><head><meta charset=\"utf-8\"><title>Lumopedia</title><meta property=\"og:site_name\" content=\"Lumopedia\"></head><body><main><h1>Lumopedia، الجھنیں، گنگناتی کتابیں</h1><h2>ہر گھر کے لیے چراغ</h2><h2>آگ سے محفوظ کتابیں</h2></main></body></html>")).unwrap();
+        let (code, said) = run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap(), "--no-music"]);
+        assert_eq!(code, 0, "{said}");
+        let film = std::fs::read_to_string(&out).unwrap().replace("font: \"Bricolage Grotesque\",", "font: \"Bricolage Grotesque\\\", \\\"Noto Nastaliq Urdu\",");
+        assert!(film.contains("Noto Nastaliq Urdu"), "{film}");
+        std::fs::write(&out, film).unwrap();
+        let (code, checked) = run(&["check", out.to_str().unwrap()]);
+        assert!(code == 0 && !checked.contains("on top of each other") && !checked.contains("no-sign"), "{checked}");
+    }
     let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_line_close_keeps_the_name_large_and_gives_way_where_the_line_would_be_small() {
+    let d = temp("lineclose");
+    let (f, out) = (d.join("page.html"), d.join("film.html"));
+    let seen = |name: &str, head: &str| {
+        let _ = std::fs::remove_file(&out);
+        std::fs::write(&f, format!("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{name}</title><meta property=\"og:site_name\" content=\"{name}\"></head><body><main><h1>{head}</h1><h2>Every order is free to return</h2><h2>Made by our own people</h2></main></body></html>")).unwrap();
+        let (code, said) = run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap(), "--no-music"]);
+        assert!(code == 0 && said.contains("the close shows again: the line it opens with"), "{said}");
+        run(&["read", out.to_str().unwrap()]).1
+    };
+    let size = |read: &str, words: &str| read.lines().filter(|l| l.contains(&format!("\"{words}\""))).filter_map(|l| l.strip_suffix(" px")?.rsplit(' ').next()?.parse::<f64>().ok()).fold(0.0, f64::max);
+    let short = seen("Lumo Lamps", "Light for every house");
+    let (name, line) = (size(&short, "Lumo Lamps"), size(&short, "Light for every house"));
+    assert!(name >= 300.0 && line >= 130.0 && line <= name * 0.75, "{short}");
+    let long = seen("The Old Harbour Lamp and Lantern Company", "Light for every house on the water");
+    assert!(size(&long, "Light for every house on the water") == 0.0, "{long}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn start_writes_the_language_of_a_page_that_names_none_only_when_its_letters_are_clear() {
+    let d = temp("tongue");
+    let (f, out) = (d.join("page.html"), d.join("film.html"));
+    let urdu = "ہر گھر کے لیے چراغ اور روشنی";
+    let persian = "روشنایی برای هر خانه چراغ\u{200c}های کهنه را پیک می‌کنیم";
+    let arabic = "نور لكل بيت في المدينة القديمة";
+    let mut wrong = vec![];
+    for (html, head, want) in [
+        ("", urdu, "<film lang=\"ur\" "),
+        ("", persian, "<film lang=\"fa\" "),
+        ("", arabic, "<film lang=\"ar\" "),
+        (" lang=\"sd\"", urdu, "<film lang=\"sd\" "),
+        (" lang=\"ar\"", persian, "<film lang=\"ar\" "),
+        (" lang=\"en\"", arabic, "<film width"),
+        ("", "Light for every house, also written نور", "<film width"),
+        ("", "ښار ته ډېر ښه راغلاست ټولو ته", "<film width"),
+        ("", "دار العلوم والسلام الدائم", "<film width"),
+    ] {
+        let _ = std::fs::remove_file(&out);
+        std::fs::write(&f, format!("<!DOCTYPE html><html{html}><head><meta charset=\"utf-8\"><title>Lumo</title></head><body><main><h1>{head}</h1><h2>{head}</h2></main></body></html>")).unwrap();
+        let (code, said) = run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap(), "--no-music"]);
+        assert_eq!(code, 0, "{said}");
+        let film = std::fs::read_to_string(&out).unwrap();
+        if !film.starts_with(want) {
+            wrong.push(format!("{html} {head}: {}", film.lines().next().unwrap_or("")));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_first_thing_falls_into_its_own_close_shot_however_many_come_after_it() {
+    let d = temp("first-fall");
+    let (b, f) = (d.join("b.md"), d.join("f.html"));
+    let write = |seen: &str| {
+        std::fs::write(&b, format!("# Boxes\n\n- **Size:** 1920x1080, 8 seconds\n- **Colours:** cream #f6ead8, navy #17324d, red #c13724\n- **On-screen words, in order:** \"Look at this\" \"All for one\"\n- **What is seen and moves:** A 3D film in a real 3D world. {seen}\n- **Close:** \"Boxes\"\n")).unwrap();
+        let _ = std::fs::remove_file(&f);
+        let (code, said) = run(&["start", b.to_str().unwrap(), "-o", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        std::fs::read_to_string(&f).unwrap()
+    };
+    let part = |line: &str, key: &str| line.split(&format!(" {key}=\"")).nth(1).map(|v| v.split('"').next().unwrap().to_string());
+    for (things, seen) in [(1, "A box lands on the floor."), (3, "Three boxes land on the floor."), (5, "Five boxes land on the floor."), (8, "Five boxes land on the floor. Three gifts land beside them.")] {
+        let film = write(seen);
+        let shots: Vec<&str> = film.lines().filter(|l| l.trim_start().starts_with("<shot")).collect();
+        assert_eq!(part(shots[0], "on").as_deref(), Some("box"), "{things}: {film}");
+        let fall = film.lines().find(|l| l.contains(" id=\"box\"")).and_then(|l| part(l, "lands")).unwrap();
+        let high: f64 = fall.split(' ').nth(1).map_or(1.0, |h| h.parse().unwrap());
+        assert!(high < 5.0, "{things}: the first box starts just above its own picture, not at {high}: {film}");
+        if things > 1 {
+            assert!(part(shots[1], "on").unwrap().split(' ').count() >= things, "{things}: the camera widens for the others: {film}");
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
 }
 
 #[test]

@@ -23,6 +23,34 @@ pub fn base(lang: &str) -> String {
     lang.split(['-', '_']).next().unwrap_or("").to_lowercase()
 }
 
+pub fn of_letters(text: &str) -> Option<&'static str> {
+    let (mut all, mut ours, mut urdu, mut persian, mut joined, mut arabic, mut others) = (0, 0, 0, 0, 0, 0, 0);
+    for c in text.chars().filter(|c| c.is_alphabetic()) {
+        all += 1;
+        if !matches!(c, '\u{0600}'..='\u{06ff}' | '\u{0750}'..='\u{077f}') {
+            continue;
+        }
+        ours += 1;
+        match c {
+            'ٹ' | 'ڈ' | 'ڑ' | 'ں' | 'ہ' | 'ۂ' | 'ے' | 'ۓ' => urdu += 1,
+            'پ' | 'چ' | 'ژ' | 'گ' => persian += 1,
+            'ک' | 'ی' => joined += 1,
+            'ة' | 'ك' | 'ي' => arabic += 1,
+            '\u{0621}'..='\u{065f}' | '\u{0670}' | '\u{0671}' | 'ھ' | 'ۃ' | 'ۀ' => {}
+            _ => others += 1,
+        }
+    }
+    if ours * 2 <= all || others * 100 > ours {
+        None
+    } else if urdu * 50 >= ours {
+        Some("ur")
+    } else if urdu == 0 && persian * 100 >= ours {
+        Some("fa")
+    } else {
+        (urdu == 0 && persian == 0 && joined * 100 < ours && arabic * 50 >= ours).then_some("ar")
+    }
+}
+
 pub fn part(lang: &str, shown: usize, of: usize) -> String {
     let rest = of.saturating_sub(shown);
     let word = match base(lang).as_str() {
