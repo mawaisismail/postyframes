@@ -336,7 +336,7 @@ pub fn lacking(cache: &Path, lines: &[Line]) -> Option<String> {
         return None;
     }
     let names: Vec<&str> = langs.iter().map(|l| language(l)).collect();
-    Some(format!("the {} voice is not on this computer yet, and only commands that make the film download it. So {} of {} spoken lines {} not heard: word times and scene lengths are estimated from the text and can shift, and the sound was not measured. {}", names.join(" and "), open.len(), lines.len(), if open.len() == 1 { "was" } else { "were" }, command(&langs)))
+    Some(format!("the {} voice is not on this computer yet, and only commands that make the film download it. So {} of {} spoken lines {} not heard: word times and scene lengths are estimated from the text and can shift, and the sound was not measured. {}", names.join(" and "), open.len(), lines.len(), if open.len() == 1 { "was" } else { "were" }, command(&langs)) + ". Without a download: your own recording, <voice src=\"me.wav\" words=\"me.json\">")
 }
 
 pub fn note(text: &str) {
@@ -705,6 +705,8 @@ pub fn list() -> String {
     for v in VOICES.iter().filter(|v| !v.credit.is_empty()) {
         out += &format!("With {} also: {}\n", v.name, v.credit);
     }
+    let own = TALKER.size + LISTENER.size;
+    out += &format!("What they download, once: `postyframes fetch voice en` about {} MB, any other language about {own} MB, and a second one nothing more. A film with only the voices by Kokoro fetches about {} MB by itself.\n", SPEAKER.size + own, SPEAKER.size);
     out + "`check` and `render` print the credits a film owes.\nAnother language, or your own voice: record it, <voice src=\"me.wav\" words=\"me.json\">; `postyframes hear me.wav -o me.json` writes down its words.\nWithout network: run `postyframes fetch voice fr` during setup (`fetch voice` for all). PF_STORE sets the folder.\n"
 }
 

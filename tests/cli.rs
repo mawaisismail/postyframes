@@ -5704,7 +5704,7 @@ fn reading_a_film_downloads_nothing_and_says_what_is_missing() {
         std::fs::write(&f, spoken_film(head, "<voice>Say the word Radio and wait.</voice><captions/>", "Radio")).unwrap();
         let (code, text) = see(&["check", p]);
         assert!(code == 0 && text.contains(" 0 errors") && text.matches("voice-away").count() == 1, "{text}");
-        assert!([fetch, size, "1 of 1 spoken lines was not heard", "estimated"].iter().all(|c| text.contains(c)) && !text.contains("never says"), "{text}");
+        assert!([fetch, size, "1 of 1 spoken lines was not heard", "estimated", "<voice src=\"me.wav\" words=\"me.json\">"].iter().all(|c| text.contains(c)) && !text.contains("never says"), "{text}");
         let png = d.join("a.png");
         std::fs::write(d.join("brief.md"), "Words: \"Radio\"\n").unwrap();
         for args in [vec!["facts", p], vec!["read", p], vec!["motion", p], vec!["hear", p], vec!["glance", p], vec!["state", p], vec!["look", p, "-o", png.to_str().unwrap()], vec!["still", p, "-o", png.to_str().unwrap()], vec!["brief", d.join("brief.md").to_str().unwrap(), p]] {
@@ -16289,4 +16289,59 @@ fn glass_that_moves_or_turns_under_focus_is_drawn_alike_by_the_chip_and_the_proc
     let far = own.as_raw().iter().zip(plain.as_raw()).filter(|(a, b)| a.abs_diff(**b) > 24).count() as f64 / own.as_raw().len() as f64;
     assert!(far < 0.005, "{far}");
     let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn small_answers_leave_nothing_to_guess() {
+    let d = temp("small-answers");
+    let f = d.join("f.html");
+    let p = f.to_str().unwrap();
+    let film = |body: &str| std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\"><scene id=\"a\" duration=\"4s\">\n{body}\n</scene></film>")).unwrap();
+    film("<let a=\"ramp(t, 0, 1)\"/><h1>Hello</h1>");
+    let (code, text) = run(&["check", p]);
+    assert!(code == 1 && text.contains("(line 2): <let> names a value only inside an <svg> or a <world>") && !text.contains("is not a known element"), "{text}");
+    film("<svg viewBox=\"0 0 100 100\"><let a=\"20 + t\"/><circle cx=\"50\" cy=\"50\" r=\"{a}\"/></svg>");
+    assert!(!run(&["check", p]).1.contains("<let>"));
+    film("<h1>{{name}}</h1>");
+    let data = d.join("people.csv");
+    let rows = data.to_str().unwrap();
+    std::fs::write(&data, "name\nAnna\n").unwrap();
+    let (_, text) = run(&["check", p, "--data", rows]);
+    assert!(text.contains("1 row of") && !text.contains("--row 2") && !text.contains("all 1 rows") && text.contains("row 1 (Anna): "), "{text}");
+    std::fs::write(&data, "name\nAnna\nBen\n").unwrap();
+    let (_, text) = run(&["check", p, "--data", rows]);
+    assert!(text.contains("2 rows of") && text.contains("One row alone: `--row 2`") && text.contains("all 2 rows: "), "{text}");
+    std::fs::write(d.join("me.json"), r#"{"words": [["Hello", 0.1, 0.4], ["you", 0.5, 0.8], ["there", 0.9, 1.3], ["my", 1.4, 1.7], ["friend", 1.8, 2.4]], "length": 3}"#).unwrap();
+    quiet_wav(&d.join("me.wav"));
+    film("<voice src=\"me.wav\" words=\"me.json\">Hello you there my friend</voice><captions look=\"box\"/><h1 style=\"position: absolute; left: 90px; bottom: 210px; font-size: 90px\">The words here below the box</h1>");
+    let (_, text) = run(&["doubts", p]);
+    assert!(text.contains("captions lies over \"The words here below the box\"") && !text.contains("pf-"), "{text}");
+    for look in ["box", "karaoke", "plain", "word"] {
+        film(&format!("<voice src=\"me.wav\" words=\"me.json\">Hello you there my friend</voice><captions look=\"{look}\"/>"));
+        let (_, text) = run(&["motion", p]);
+        assert!(text.contains("captions") && !text.contains("pf-"), "{look}: {text}");
+    }
+    let (_, voices) = at_home(&["voices"], &d.join("store"), None);
+    let (_, fetch) = run(&["fetch", "--help"]);
+    let guide = run(&["guide", "sound"]).1;
+    for (who, text) in [("voices", &voices), ("fetch --help", &fetch), ("guide sound", &guide)] {
+        assert!(text.contains("2400 MB") && text.contains("1100 MB"), "{who}: {text}");
+    }
+    assert!(run(&["guide"]).1.contains("<h1 count-from=\"0\" count-duration=\"2s\">57 °C</h1>"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+fn quiet_wav(to: &std::path::Path) {
+    let n = 48_000u32 * 3 * 2;
+    let mut b = b"RIFF".to_vec();
+    b.extend((36 + n).to_le_bytes());
+    b.extend(b"WAVEfmt ");
+    b.extend(16u32.to_le_bytes());
+    for v in [1u16, 1] { b.extend(v.to_le_bytes()); }
+    for v in [48_000u32, 96_000] { b.extend(v.to_le_bytes()); }
+    for v in [2u16, 16] { b.extend(v.to_le_bytes()); }
+    b.extend(b"data");
+    b.extend(n.to_le_bytes());
+    b.resize(44 + n as usize, 0);
+    std::fs::write(to, b).unwrap();
 }

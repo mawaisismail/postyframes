@@ -260,7 +260,8 @@ Several machines
 Set up
   fetch   voice fr | music | fonts ja | object forklift
                                     download once what voices, music, a language or a 3D object need, for films made later without
-                                    network. fetch voice en: English; without a name, all. object with -o assets: into the film's folder.
+                                    network. fetch voice en: English, about 2400 MB; fr, de, es, it, pt or nl: about 1100 MB for
+                                    all six together; without a name, all. object with -o assets: into the film's folder.
                                     PF_STORE sets the folder
   mcp                               let an AI agent use all of this over MCP
   codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
@@ -1249,10 +1250,11 @@ fn check_rows(a: &Args) -> Result<bool, String> {
     same.sort_by_key(|s| (!s.0.starts_with("error"), s.1.len() == total));
     for (line, who) in &same {
         let more = who.len().saturating_sub(6);
-        println!("{}: {line}", if who.len() == total { format!("all {total} rows") } else { format!("{}{}", who[..who.len() - more].join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }) });
+        println!("{}: {line}", if total > 1 && who.len() == total { format!("all {total} rows") } else { format!("{}{}", who[..who.len() - more].join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }) });
     }
     let bad: std::collections::BTreeSet<&String> = same.iter().filter(|s| s.0.starts_with("error")).flat_map(|s| &s.1).collect();
-    println!("{total} rows of {data} checked: {} with errors, {} without any remark. One row alone: `--row 2`", bad.len(), good.len());
+    let (rows, alone) = if total == 1 { ("row", "") } else { ("rows", ". One row alone: `--row 2`") };
+    println!("{total} {rows} of {data} checked: {} with errors, {} without any remark{alone}", bad.len(), good.len());
     Ok(fine)
 }
 
