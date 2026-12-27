@@ -551,7 +551,9 @@ fn spoken(prose: &str) -> Option<String> {
 }
 
 fn moving(prose: &str) -> String {
-    let all: Vec<&str> = prose.split_inclusive(['.', '!', '?']).map(str::trim).filter(|s| s.chars().any(char::is_alphabetic)).collect();
+    let mut ends: Vec<usize> = prose.match_indices(['.', '!', '?']).map(|m| m.0 + 1).filter(|i| !prose[*i..].starts_with(|c: char| c.is_ascii_digit())).collect();
+    ends.push(prose.len());
+    let all: Vec<&str> = ends.iter().scan(0, |from, to| Some(&prose[std::mem::replace(from, *to)..*to])).map(str::trim).filter(|s| s.chars().any(char::is_alphabetic)).collect();
     let told = |s: &str| {
         let words = tokens(s);
         let about = words.iter().any(|w| NOUNS.contains(&w.as_str())) && words.iter().any(|w| ["need", "want", "make", "create", "for", "like", "please"].contains(&w.as_str()));
