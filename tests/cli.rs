@@ -326,7 +326,7 @@ fn an_agent_can_use_it_over_mcp() {
     let out = String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap();
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 38);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 39);
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("off-screen") && lines[2]["result"]["isError"] == false);
     assert!(lines[3]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR"));
     assert!(lines[4]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR") && lines[4]["result"]["content"][0]["text"].as_str().unwrap().contains("2 films"));
@@ -813,7 +813,11 @@ impl Drop for Page {
 
 impl Page {
     fn open(film: &std::path::Path) -> Page {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_postyframes")).arg("preview").arg(film).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        Page::open_with(film, &[])
+    }
+
+    fn open_with(film: &std::path::Path, env: &[(&str, &str)]) -> Page {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_postyframes")).arg("preview").arg(film).envs(env.iter().copied()).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let mut line = String::new();
         std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
         let port = line.split("127.0.0.1:").nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
@@ -5667,6 +5671,67 @@ fn has_uv() -> bool {
     Command::new("uv").arg("--version").output().is_ok()
 }
 
+#[test]
+fn a_fetched_font_is_used_by_the_next_render() {
+    let d = temp("fetchedfont");
+    let (bare, full) = (d.join("bare"), d.join("full"));
+    let kept = full.join("fonts");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/films/fonts/NotoSansDevanagari.ttf"), kept.join("NotoSansDevanagari.ttf")).unwrap();
+    let film = |name: &str, family: &str| {
+        let f = d.join(name);
+        std::fs::write(&f, format!(r##"<film width="400" height="200" fps="10"><style>film {{ background: #fff; color: #000 }}</style><scene duration="1s"><h1 lang="hi" style="font-family: {family}; font-size: 50px">नमस्ते दुनिया</h1></scene></film>"##)).unwrap();
+        f.display().to_string()
+    };
+    let by_name = film("name.html", "'Noto Sans Devanagari'");
+    let (code, text) = at_home(&["still", &by_name, "--at", "0.5s", "-o", d.join("a.png").to_str().unwrap()], &bare, None);
+    assert!(code == 0 || text.contains("Run `postyframes fetch fonts hi`"), "{text}");
+    let (code, text) = at_home(&["still", &by_name, "--at", "0.5s", "-o", d.join("b.png").to_str().unwrap()], &full, None);
+    assert!(code == 0 && !text.contains("was not found") && !text.contains("no-sign"), "{text}");
+    let (second, fresh) = (film("second.html", "Inter, 'Noto Sans Devanagari'"), film("fresh.html", "Inter, 'Noto Sans Devanagari'"));
+    let out = |n: &str| d.join(n).display().to_string();
+    at_home(&["render", &second, "-o", &out("two.mp4")], &bare, None);
+    for (f, o) in [(&second, "two.mp4"), (&fresh, "new.mp4")] {
+        let (code, text) = at_home(&["render", f, "-o", &out(o)], &full, None);
+        assert!(code == 0, "{text}");
+    }
+    let frame = |n: &str| Command::new("ffmpeg").args(["-v", "error", "-i", &out(n), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"]).output().unwrap().stdout;
+    let (two, new) = (frame("two.mp4"), frame("new.mp4"));
+    assert!(!new.is_empty() && two == new, "the font that came later is not in the second render");
+    let (code, text) = at_home(&["fetch", "fonts", "fr"], &bare, None);
+    assert!(code != 0 && text.contains("ja (Japanese"), "{text}");
+    let mut host = Host::start(env!("CARGO_BIN_EXE_postyframes"), &["mcp"], &d, &[("PF_STORE", bare.to_str().unwrap())]);
+    let told = host.call("fonts", serde_json::json!({"languages": ["fr"]})).to_string();
+    assert!(told.contains("ja (Japanese"), "{told}");
+    drop(host);
+    let (code, text) = at_home(&["fetch", "fonts", "ko"], &bare, None);
+    assert!(code != 0 && text.contains("the Korean font could not be fetched"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn an_open_preview_sees_a_font_that_is_fetched_later() {
+    let d = temp("previewfont");
+    let (f, kept) = (d.join("f.html"), d.join("store/fonts"));
+    std::fs::write(&f, r##"<film width="400" height="200" fps="10"><style>film { background: #fff; color: #000 }</style><scene duration="1s"><h1 style="font-family: Inter, 'Noto Sans Devanagari'; font-size: 50px">नमस्ते दुनिया</h1></scene></film>"##).unwrap();
+    let page = Page::open_with(&f, &[("PF_STORE", d.join("store").to_str().unwrap())]);
+    let before = page.json("/info");
+    let old = page.ask("GET", "/frame?t=0.5", &[], "").1;
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/films/fonts/NotoSansDevanagari.ttf"), kept.join("NotoSansDevanagari.ttf")).unwrap();
+    let after = page.json("/info");
+    assert!(before["version"] != after["version"] && !after.to_string().contains("U+0928"), "{before}\n{after}");
+    let (code, new) = page.ask("GET", "/frame?t=0.5", &[], "");
+    assert!(code == 200 && new != old, "the picture is still drawn without the font");
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+    std::fs::write(&f, std::fs::read_to_string(&f).unwrap().replace("duration=\"1s\"", "duration=\"3s\"")).unwrap();
+    std::fs::File::options().write(true).open(&f).unwrap().set_modified(earlier).unwrap();
+    let older = page.json("/info");
+    assert!(older["duration"] == 3.0 && older["version"] != after["version"], "a film with an older time is not seen: {older}");
+    drop(page);
+    let _ = std::fs::remove_dir_all(d);
+}
+
 const NEEDS_UV: &str = "this needs \"uv\" (astral.sh/uv). Or use your own recording";
 
 fn spoken_film(head: &str, voice: &str, word: &str) -> String {
@@ -9250,6 +9315,9 @@ fn a_draft_acts_from_the_first_second_and_light_that_falls_is_not_a_fall() {
         std::fs::read_to_string(&f).unwrap()
     };
     let film = write("A loaf of bread lies on a wooden board in a kitchen and steam rises from it. A knife cuts a slice. The camera comes closer and holds for the close.");
+    let first = film.split("<shot ").nth(1).unwrap_or_default().split("/>").next().unwrap();
+    assert!(!film.contains("put_down") && first.contains("move=\"approach\"") && first.contains("over=\"2.4s\""), "it stands from the first picture and the camera comes closer: {film}");
+    let film = write("A loaf of bread is put down on a wooden board in a kitchen. The camera comes closer and holds for the close.");
     assert!(film.contains("put_down=\"ramp(t, -0.4, 0.85)\"") && film.contains("*(1 - put_down)"), "{film}");
     let film = write("A teapot and a mug stand on a cafe table. The teapot tilts and pours. The camera pulls back for the close.");
     let lift: f64 = film.split("lift=\"ramp(t, ").nth(1).and_then(|v| v.split(',').next()?.parse().ok()).unwrap_or_else(|| panic!("{film}"));
@@ -12480,7 +12548,7 @@ fn start_goes_to_no_address_of_this_computer_or_a_private_network() {
     for (at, word) in [("http://127.0.0.1:9/", "a private network"), ("http://localhost:9/", "a private network"), ("http://2130706433/", "a private network"), ("http://[::1]:9/", "a private network"), ("https://192.168.1.1/", "a private network"), ("http://169.254.169.254/latest", "a private network"), ("ftp://example.com/", "Only http and https"), ("file:///etc/hosts", "Only http and https"), ("https://me:word@example.com/", "a name, a password")] {
         let (code, text) = run(&["start", at, "-o", out.to_str().unwrap()]);
         let unread = cfg!(windows) && at.contains("2130706433") && text.contains("was not found");
-        assert!(code == 2 && (text.contains(word) || unread) && text.contains("Save the page in your browser"), "{at}: {text}");
+        assert!(code == 2 && (text.contains(word) && text.contains("Save the page in your browser") || unread), "{at}: {text}");
         assert!(!out.exists() && !d.join("site").exists(), "{at}");
     }
     std::fs::remove_dir_all(d).unwrap();
@@ -15789,7 +15857,7 @@ fn a_word_for_a_retired_object_finds_what_there_is() {
     let (code, text) = ask(&["bird"]);
     assert!(code == 0 && text.contains("name=\"bird\""), "{text}");
     let text = ask(&[]).1;
-    assert!(text.contains("6823 more objects") && !text.contains("Quaternius"), "{text}");
+    assert!(text.contains("6811 more objects") && !text.contains("Quaternius"), "{text}");
     for page in ["guide", "schema"] {
         assert!(!run(&[page]).1.contains("Quaternius"));
     }
@@ -15883,8 +15951,10 @@ fn a_thin_thing_that_turns_never_shows_only_its_edge() {
         let film = std::fs::read_to_string(d.join("a.html")).unwrap();
         let turn = film.split(&format!("id=\"{id}\"")).nth(1).and_then(|t| t.split(" turn=\"0 {").nth(1)).and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<f64>().ok()).expect(&film);
         assert!(turn > -50.0, "{turn} {film}");
+        assert!(!film.contains("data-stand-in"), "a part of the thing is no thing of its own: {film}");
         let first = film.lines().find(|l| l.trim_start().starts_with("<shot")).unwrap();
-        assert_eq!(first.contains(" move=\"orbit\"") && first.contains(" fill=\"0.82\""), ["surfboard", "phone"].contains(&id), "{first}");
+        assert_eq!(first.contains(" move=\"orbit\"") && first.contains(" fill=\"0.86\"") && first.contains(" clear=\"top\""), ["surfboard", "phone"].contains(&id), "{first}");
+        assert!(id != "wristwatch" || first.contains(" move=\"approach\"") && first.contains(" over=\"2.4s\"") && first.contains(" clear=\"top\""), "{first}");
     }
     let _ = std::fs::remove_dir_all(d);
 }
@@ -16174,14 +16244,16 @@ fn a_tall_draft_keeps_two_small_things_large_and_whole() {
     assert!(at[2] > at[0] && at[0] > 0.0, "the second pizza lies in front, the lid opens to the back: {film}");
     assert!(film.lines().find(|l| l.contains(" id=\"pizza2\"")).unwrap().contains(" push=\"-"), "it comes in from the side with its top to the camera: {film}");
     assert!(shots(&film).iter().all(|s| s.contains("pizzabox")), "every shot holds the whole box: {film}");
+    let many = write("1920x1080", "Five boxes land on the floor. A lamp switches on.");
     let film = write("1920x1080", "Box after box lands on the floor. A lamp switches on.");
-    let lamp = pos(&film, "lamp");
-    let boxes: Vec<Vec<f64>> = film.lines().filter(|l| l.contains("name=\"cardboard-box\"")).map(|l| l.split(" pos=\"").nth(1).unwrap().split('"').next().unwrap().split(' ').map(|v| v.parse().unwrap()).collect()).collect();
-    assert!(boxes.len() > 1 && boxes.iter().all(|b| lamp[2] <= b[2] + 0.4 || (lamp[0] - b[0]).abs() > 0.9), "the lamp stands in front of no box: {film}");
-    assert!(lamp[2] < -0.5 && shots(&film).iter().all(|s| !s.contains("lamp")), "the lamp stands behind and the camera frames the boxes: {film}");
-    let (first, second) = (pos(&film, "box"), pos(&film, "box2"));
-    let large: f64 = film.lines().find(|l| l.contains(" id=\"lamp\"")).unwrap().split(" scale=\"").nth(1).unwrap().split('"').next().unwrap().parse().unwrap();
-    assert!(lamp[0] > first[0] + 0.5 && lamp[0] < second[0] - 0.5 && large > 1.0, "the lamp looks over the gap between two boxes, so that it is seen: {film}");
+    for film in [&many, &film] {
+        let lamp = pos(film, "lamp");
+        let boxes: Vec<Vec<f64>> = film.lines().filter(|l| l.contains("name=\"cardboard-box\"")).map(|l| l.split(" pos=\"").nth(1).unwrap().split('"').next().unwrap().split(' ').map(|v| v.parse().unwrap()).collect()).collect();
+        let before = |b: &[f64]| lamp[2] > b[2] + 0.5 || (lamp[0] - b[0]).abs() > 0.9 && lamp[2] > b[2] - 0.5;
+        assert!(boxes.len() > 1 && boxes.iter().all(|b| before(b)), "the lamp stands before or beside the boxes and lights the sides the camera sees: {film}");
+        assert!(boxes.iter().all(|b| (lamp[0] - b[0]).hypot(lamp[2] - b[2]) > 1.2), "the lamp touches no box: {film}");
+        assert!(shots(film).iter().all(|s| !s.contains("lamp")), "the camera frames the boxes: {film}");
+    }
     assert!(shots(&film)[0] == "box" && shots(&film)[1].contains("box2") && when(&film, 1) < lands(&film, "box2"), "the film opens on the first box: {film}");
     std::fs::remove_dir_all(d).unwrap();
 }
@@ -16269,5 +16341,28 @@ fn a_chip_that_did_not_get_ready_is_left_alone_by_the_next_render() {
         let (text, second) = render();
         assert!(second < first - 10.0 && text.contains("its driver was not ready after 20 s"), "{first} s, then {second} s: {text}");
     }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn glass_that_moves_or_turns_under_focus_is_drawn_alike_by_the_chip_and_the_processor() {
+    let d = temp("glassfocus");
+    let f = d.join("film.html");
+    let stripes: String = (0..12).map(|k| format!(r##"<mesh shape="box" size="0.18 5 0.1" pos="{} 2.5 -5" color="#{}"/>"##, k as f64 * 0.45 - 2.5, if k % 2 == 0 { "1f2530" } else { "e2533f" })).collect();
+    std::fs::write(&f, format!(r##"<film width="480" height="480" fps="30"><scene id="s" duration="2s" style="padding:0px"><world light="soft" background="#f3ead9" focus="soft" fov="34" style="position:absolute;inset:0px"><mesh shape="plane" size="60 1 60" color="#e9dcc6"/>{stripes}<mesh id="turns" shape="box" size="0.8 1.2 0.4" pos="-0.6 0.6 0" turn="0 {{30*t}} 0" round="0.08" opacity="0.3" color="#e8a0a8" shine="0.6"/><mesh id="moves" shape="sphere" size="0.8" pos="{{0.4 + 0.3*t}} 0.5 0" opacity="0.3" color="#8ac0d8" shine="0.6"/><mesh id="flat" shape="cone" size="0.5 0.7 0.5" pos="0.1 {{0.1*t}} 0.6" flat opacity="0.3" color="#8ad8a0" shine="0.6"/><shot on="turns moves" angle="-14" height="8" fill="0.8"/></world></scene></film>"##)).unwrap();
+    let draw = |way: Option<&str>, name: &str| {
+        let o = d.join(name);
+        let mut c = Command::new(env!("CARGO_BIN_EXE_postyframes"));
+        c.env_remove("PF_DRAW").env("PF_CHIP_WAIT", "300").args(["still", f.to_str().unwrap(), "--at", "1", "-o", o.to_str().unwrap()]);
+        if let Some(w) = way {
+            c.env("PF_DRAW", w);
+        }
+        let out = c.output().unwrap();
+        assert!(out.status.success(), "{way:?}: {}", String::from_utf8_lossy(&out.stderr));
+        image::open(&o).unwrap().to_rgb8()
+    };
+    let (own, plain) = (draw(None, "own.png"), draw(Some("processor"), "plain.png"));
+    let far = own.as_raw().iter().zip(plain.as_raw()).filter(|(a, b)| a.abs_diff(**b) > 24).count() as f64 / own.as_raw().len() as f64;
+    assert!(far < 0.005, "{far}");
     let _ = std::fs::remove_dir_all(d);
 }

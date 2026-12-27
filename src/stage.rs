@@ -150,6 +150,18 @@ fn words(s: &str) -> Vec<String> {
     s.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '-').filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
+fn ending(w: &str, k: &str) -> bool {
+    w.strip_prefix(k).is_some_and(|e| matches!(e, "" | "s" | "ed" | "ing") || e == "es" && k.ends_with(['s', 'x', 'z', 'h', 'o']) || e == "d" && k.ends_with('e')) || k.strip_suffix('e').is_some_and(|k| w.strip_suffix("ing") == Some(k))
+}
+
+pub fn told(text: &str, list: &[&str]) -> bool {
+    let all = words(text);
+    list.iter().any(|k| {
+        let k = words(k);
+        k.split_last().is_some_and(|(last, before)| all.windows(k.len()).any(|w| w[..before.len()] == *before && ending(&w[before.len()], last)))
+    })
+}
+
 pub fn one(w: &str) -> String {
     for (many, single) in [("leaves", "leaf"), ("knives", "knife"), ("boxes", "box"), ("glasses", "glass"), ("branches", "branch"), ("buses", "bus"), ("bus", "bus"), ("glass", "glass"), ("chess", "chess"), ("scissors", "scissors"), ("dice", "dice"), ("headphones", "headphones"), ("lens", "lens")] {
         if w == many {
@@ -419,7 +431,7 @@ impl Stage<'_> {
         }
     }
 
-    fn settles(&mut self, i: usize, place: Place) {
+    fn settles(&mut self, i: usize, place: Place, said: &str) -> Option<f64> {
         let a = &self.cast[i];
         let own: Vec<&String> = a.go.iter().flatten().chain(a.joints.iter().map(|j| &j.1)).chain(&a.grow).collect();
         let first = |v: &str| v.split("(t, ").nth(1).and_then(|r| r.split(',').next()).and_then(|n| n.trim().parse::<f64>().ok());
@@ -427,12 +439,17 @@ impl Stage<'_> {
         let still = crate::meant::stays(&a.kind) || a.fall.is_some() || a.raw.is_some() || a.from.is_some_and(|f| f > 0.0);
         let small = a.size[0].max(a.size[2]) < 2.6 && a.size[1] < 2.2;
         if soon || still || !small || !matches!(place, Place::Plain | Place::Table | Place::Terrace | Place::Room) {
-            return;
+            return None;
+        }
+        let spills = crate::things::solids().into_iter().find(|s| s.name == a.kind).is_some_and(|s| s.body.contains("<flame") || s.joints.iter().any(|j| j.0 == "fill"));
+        if spills || !told(said, &SET_DOWN) {
+            return Some(if place == Place::Plain { 1.4 } else { 2.4 });
         }
         let up = num((a.size[1] * 0.55).clamp(0.25, 0.7));
         self.lets.push(("put_down".into(), "ramp(t, -0.4, 0.85)".into()));
         self.cast[i].go[1].push(format!("{up}*(1 - put_down)"));
         self.cast[i].go[5].push("7*(1 - put_down)".into());
+        None
     }
 
     fn unmoved(&self, m: &Mark) -> bool {
@@ -734,29 +751,18 @@ impl Stage<'_> {
             }
         }
         let aside = self.aside();
-        let [x, _, z] = self.cast[self.hero].at;
-        let next = self.cast.iter().filter(|a| a.fall.is_some() && a.at[0] > x + 0.5).min_by(|a, b| a.at[0].total_cmp(&b.at[0])).map(|a| [a.at[0], a.at[2]]);
-        let between = aside.zip(next);
-        if let Some((j, to)) = between {
-            self.cast[j].k = 1.15;
-            let taken: Vec<([f64; 2], f64)> = self.cast.iter().enumerate().filter(|(i, a)| *i != j && apart(a, &self.cast[j])).map(|(_, a)| ([a.at[0], a.at[2]], need(a, &self.cast[j]))).collect();
-            let (mid, back) = ((x + to[0]) / 2.0, z.min(to[1]) - 1.25);
-            let back = (0..12).map(|k| back - k as f64 * 0.2).find(|b| taken.iter().all(|(at, r)| (mid - at[0]).hypot(b - at[1]) >= *r)).unwrap_or(back);
-            (self.cast[j].at[0], self.cast[j].at[2]) = ((mid * 100.0).round() / 100.0, (back * 100.0).round() / 100.0);
-        }
-        for j in (0..self.cast.len()).filter(|j| *j != self.hero && between.is_none_or(|b| b.0 != *j)) {
+        for j in (0..self.cast.len()).filter(|j| *j != self.hero) {
             let b = &self.cast[j];
             let taken: Vec<([f64; 2], f64)> = self.cast.iter().enumerate().filter(|(i, a)| *i != j && apart(a, b)).map(|(_, a)| ([a.at[0], a.at[2]], need(a, b))).collect();
             let gap = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
             let free = |p: [f64; 2]| taken.iter().all(|(at, r)| gap(p, *at) >= r - 0.01);
             let here = [b.at[0], b.at[2]];
-            let front = if aside == Some(j) { self.cast[self.hero].at[2] - 0.9 } else if b.fall.is_none() { self.cast[self.hero].at[2] + 0.2 } else { f64::MAX };
-            let cost = |p: [f64; 2]| gap(p, here) + (p[1] - front).max(0.0) * 3.0;
-            let right = self.cast.iter().filter(|a| a.fall.is_some()).map(|a| a.at[0]).fold(f64::MIN, f64::max);
-            let set = aside == Some(j) && !self.props.contains(" cone=\"120\"");
-            if !free(here) || set {
-                let round = taken.iter().flat_map(|(at, r)| (if aside == Some(j) { -3 } else { 0 }..=12).map(move |k| (k as f64 * 15.0).to_radians()).map(move |a| [at[0] + r * a.cos(), at[1] + r * a.sin()]));
-                if let Some(p) = round.filter(|p| free(*p) && (aside != Some(j) || p[0] > right)).min_by(|p, q| cost(*p).total_cmp(&cost(*q))) {
+            let main = self.cast[self.hero].at[2];
+            let (least, most) = if aside == Some(j) { (main + 0.5, f64::MAX) } else if b.fall.is_none() { (f64::MIN, main + 0.2) } else { (f64::MIN, f64::MAX) };
+            let cost = |p: [f64; 2]| gap(p, here) + (p[1] - most).max(least - p[1]).max(0.0) * 3.0;
+            if !free(here) {
+                let round = taken.iter().flat_map(|(at, r)| (0..=12).map(move |k| (k as f64 * 15.0).to_radians()).map(move |a| [at[0] + r * a.cos(), at[1] + r * a.sin()]));
+                if let Some(p) = round.filter(|p| free(*p)).min_by(|p, q| cost(*p).total_cmp(&cost(*q))) {
                     (self.cast[j].at[0], self.cast[j].at[2]) = ((p[0] * 100.0).round() / 100.0, (p[1] * 100.0).round() / 100.0);
                 }
             }
@@ -1030,7 +1036,7 @@ impl Stage<'_> {
     fn act(&mut self, clause: &str, who: usize, a: f64, b: f64, chess: bool) -> Option<usize> {
         let all = words(clause);
         let has = |k: &[&str]| k.iter().any(|k| all.iter().any(|w| w == k));
-        let says = |k: &[&str]| k.iter().any(|k| clause.contains(k));
+        let says = |k: &[&str]| told(clause, k);
         let mut subject = None;
         let mut target = None;
         let mut alone = None;
@@ -1076,7 +1082,7 @@ impl Stage<'_> {
                 let mid = a + (b - a) * 0.5;
                 self.drive(i, d[0], d[2] + 1.35, a, mid, false);
                 self.drive(i, d[0], d[2] + 0.28, mid, b, true);
-            } else if let Some(p) = self.cast.iter().find(|c| c.kind == "chair" && says(&["chair"])).map(|c| c.at) {
+            } else if let Some(p) = self.cast.iter().find(|c| c.kind == "chair" && says(&["chair", "armchair"])).map(|c| c.at) {
                 self.drive(i, p[0], p[2] + 1.15, a, a + (b - a) * 0.45, false);
                 self.drive(i, p[0], p[2] - 0.95, a + (b - a) * 0.45, b, false);
                 self.did.push(format!("chair {}", num(a + (b - a) * 0.3)));
@@ -1538,8 +1544,18 @@ struct View {
     fill: f64,
 }
 
+const SET_DOWN: [&str; 16] = ["put down", "puts down", "set down", "sets down", "is put on", "is placed on", "lands", "drops onto", "falls onto", "jumps", "leaps", "floats", "weightless", "light on your feet", "light as", "lightweight"];
+
+thread_local! {
+    static OPENED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn opened() -> bool {
+    OPENED.get()
+}
+
 fn course(s: &str) -> Option<(&'static str, f64)> {
-    let has = |k: &[&str]| k.iter().any(|k| s.contains(k));
+    let has = |k: &[&str]| told(s, k);
     Some(if has(&["above to", "comes down", "lowers", "sinks"]) {
         ("lower", 8.0)
     } else if has(&["circle", "swings around", "orbit", "goes around", "moves around", "turns around"]) {
@@ -1567,7 +1583,7 @@ pub fn build(ask: &Ask) -> Made {
     let sees = |k: &[&str]| k.iter().any(|k| all.iter().any(|w| w == k || one(w) == *k));
     let chess = sees(&["chess", "queen", "bishop", "rook", "pawn"]);
     let place = if chess { Place::Board } else if sees(&["beach", "sea", "shore"]) { Place::Beach } else if sees(&["street", "road", "traffic"]) { Place::Street } else if sees(&["forest", "clearing", "pine", "woods", "campsite"]) { Place::Forest } else if sees(&["hill", "valley", "field", "meadow"]) { Place::Hill } else if sees(&["terrace", "balcony", "roof", "rooftop"]) { Place::Terrace } else if sees(&["room", "living-room", "kitchen", "wall", "bedroom", "hallway"]) && !sees(&["desk"]) { Place::Room } else if ["on a table", "on a wooden table", "on the table", "on a desk", "on the desk", "on a counter", "on a wooden board", "onto a table", "onto a wooden table", "onto the table", "onto a desk", "onto the desk", "onto a counter"].iter().any(|k| low.contains(k)) { Place::Table } else { Place::Plain };
-    let bare = ["plain ", "white background", "empty background", "nothing else", "no background", "bare floor"].iter().any(|k| low.contains(k));
+    let bare = told(&low, &["plain", "white background", "empty background", "nothing else", "no background", "bare floor"]);
     let found = crate::sets::seen(ask.seen).map(|p| p.name).filter(|n| *n != "lake" || sees(&["lake"])).filter(|n| *n != "forest" || place == Place::Forest).or(crate::meant::place()).map(|n| if n == "desk" && sees(&["workbench", "workshop"]) { "workshop" } else { n });
     let afloat = crate::meant::afloat();
     let place = match found {
@@ -1592,7 +1608,7 @@ pub fn build(ask: &Ask) -> Made {
         Place::Beach => "beach",
         _ => "stage",
     })).map(|n| (n, if n == "cafe-table" { 1.7 } else if n == "stage" && (sees(&["roll", "slide", "hop", "drive", "stool", "floor"])) { 3.0 } else { 1.0 }));
-    let hour = if low.contains("day to evening") || low.contains("day to night") || low.contains("evening falls") || low.contains("gets dark") || low.contains("sun sets") {
+    let hour = if told(&low, &["day to evening", "day to night", "evening falls", "gets dark", "sun sets"]) {
         Hour::Turning
     } else if sees(&["night", "star", "midnight"]) && (!ask.fresh || place == Place::Terrace) {
         Hour::Night
@@ -1677,7 +1693,7 @@ pub fn build(ask: &Ask) -> Made {
         let mut out: Vec<String> = vec![];
         for c in x.to_lowercase().replace(", and ", "|").replace(" and ", "|").replace("; ", "|").replace(", ", "|").replace(" as it ", "|it ").replace("tilts|pours", "pours").split('|') {
             let c = c.trim();
-            let fresh = words(c).iter().any(|w| verbs.contains(&w.as_str())) || is_camera(c) || ["steam", "spark", "vanish", "handle"].iter().any(|k| c.contains(k));
+            let fresh = words(c).iter().any(|w| verbs.contains(&w.as_str())) || is_camera(c) || told(c, &["steam", "spark", "sparkle", "vanish", "vanishes", "handle"]);
             let mut first = c.split(' ').skip_while(|w| *w == "then");
             let on = out.last().is_some_and(|l| is_camera(l)) && first.next().is_some_and(|w| leads.contains(&w));
             match out.last_mut() {
@@ -1786,9 +1802,6 @@ pub fn build(ask: &Ask) -> Made {
     let (outside, day) = (matches!(place, Place::Hill | Place::Forest | Place::Terrace | Place::Street | Place::Beach), lit::insists(&low));
     let hour = if lamp.is_some() && hour == Hour::Bright && !day { if outside { Hour::Dusk } else { Hour::Dim } } else { hour };
     s.hour = hour;
-    if s.aside().is_some() {
-        s.spread(None);
-    }
     if let Some(i) = lamp {
         s.light_up(&low, i, hour == Hour::Bright);
     }
@@ -1812,9 +1825,7 @@ pub fn build(ask: &Ask) -> Made {
     if let Some(f) = pair.filter(|_| s.cast[hero].fall.is_none() && ask.main >= 4.0 && s.cast[hero].kind != "pizza").and_then(|j| s.cast[j].fall.as_mut()).filter(|f| f.0 == "lands" && f.2.is_none()) {
         f.1 = f.1.max(1.6);
     }
-    if !bears {
-        s.settles(hero, place);
-    }
+    let eased = if bears { None } else { s.settles(hero, place, &format!("{low} {} {}", ask.head, ask.body.join(" ")).to_lowercase()) };
     if !moving && !bears && place != Place::Board && lamp.is_none_or(|i| s.cast[i].kind != "shop") {
         let pace = s.pace(32.0, 4.0);
         s.cast[hero].go[4].push(format!("-12 + {}*t", num(pace)));
@@ -1869,12 +1880,13 @@ pub fn build(ask: &Ask) -> Made {
     let boxed_in = s.cast.iter().any(|a| a.kind == "pizza-box");
     let next = s.next() && !views.iter().any(|v| v.0 > 1 && v.0 + 1 < n);
     let opening = s.opening(up, pair, next).filter(|_| !ride);
+    OPENED.set(opening.is_some());
     let first_on = opening.as_ref().map_or(first_on, |o| ids(&o.0));
     let beside = s.on.iter().find(|p| p.0 != me && p.1 != me).map(|p| p.1.clone()).filter(|to| !tall && !first_on.split(' ').any(|w| w == to));
     let first_on = beside.map_or(first_on.clone(), |to| format!("{first_on} {to}"));
     let kind = if tall && boxed_in && opening.is_some() { "orbit" } else { kind };
     let soon = (pair.is_some() && !ride && kind == "approach" && !boxed_in).then_some(1.3);
-    shots.push(View { at: 0.0, on: first_on, course: kind, angle: if s.legs.is_empty() && s.cast.iter().any(|a| a.kind == "frame") { -5.0 } else if !s.legs.is_empty() { -14.0 } else if ride { 24.0 } else { -28.0 }, height: if s.cast.iter().any(|a| a.kind == "frame") { 7.0 } else if place == Place::Street { 3.0 } else { height }, by: if kind == "orbit" { 56.0 } else if !s.legs.is_empty() { -20.0 } else { 24.0 }, over: soon, time: 0.0, fill: if let Some(o) = &opening { o.1 } else if place == Place::Hill { 0.84 } else if from_above { 0.86 } else if s.legs.is_empty() || few { 0.95 } else { 0.68 } });
+    shots.push(View { at: 0.0, on: first_on, course: kind, angle: if s.legs.is_empty() && s.cast.iter().any(|a| a.kind == "frame") { -5.0 } else if !s.legs.is_empty() { -14.0 } else if ride { 24.0 } else { -28.0 }, height: if s.cast.iter().any(|a| a.kind == "frame") { 7.0 } else if place == Place::Street { 3.0 } else { height }, by: if kind == "orbit" { 56.0 } else if !s.legs.is_empty() { -20.0 } else if found == Some("kitchen") { 13.0 } else { 24.0 }, over: soon.or(eased.filter(|_| kind == "approach")), time: 0.0, fill: if let Some(o) = &opening { o.1 } else if place == Place::Hill { 0.84 } else if from_above { 0.86 } else if s.legs.is_empty() || few { 0.95 } else { 0.68 } });
     let boxed = s.cast.iter().any(|a| a.kind == "frame");
     let mut mids: Vec<(f64, String, &'static str, f64, f64)> = vec![];
     for (j, t, what) in views.iter().filter(|v| v.0 > 1 && v.0 + 1 < n) {
@@ -2020,4 +2032,42 @@ pub fn build(ask: &Ask) -> Made {
     let lost = s.absent.iter().fold(lost, |l, c| format!("{l}. Not on stage as the brief counts it, so another one of its kind moves instead: \"{c}\""));
     let lost = s.arc().map_or(lost.clone(), |j| format!("{lost}. #{} comes in from the right in an arc and not straight down, so that its top is seen", s.cast[j].id));
     Made { plot: std::mem::take(&mut s.plot), world, light, ink, second: third, left, foot, clear, said: format!("On stage: {}. {}", s.cast.iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", "), if story.is_empty() { "No movement of the brief could be built: write it yourself, and check that every object it names is there".to_string() } else { format!("The brief's beats: {}", story.join("; ")) }) + &lost }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_word_is_never_found_inside_a_longer_one() {
+        for (word, other, own) in [
+            ("low", "the camera moves slowly closer to the yellow flower below the window", "the camera stays low"),
+            ("over the", "we discover the harbour", "the camera flies over the harbour"),
+            ("flies", "the camera comes closer to the butterflies", "it flies past"),
+            ("rises", "two sunrises", "the camera rises"),
+            ("circle", "a semicircle of stones", "the camera is circling it"),
+            ("wall", "a wallet lies on the wallpaper", "it hangs on the walls"),
+            ("base", "a basement with a baseball", "back on its base"),
+            ("close", "the camera comes closer", "the lid is closing"),
+            ("light", "it moves slightly, a delight", "the light"),
+            ("steam", "a steamboat passes", "it is steaming"),
+            ("grow", "for grown-ups", "the plant grows"),
+            ("spark", "a sparkling drink", "sparks fly"),
+            ("plain", "we explain it", "on a plain ground"),
+            ("noon", "in the afternoon", "at noon"),
+            ("in the sun", "in the sunset", "it lies in the sun"),
+            ("by day", "by daybreak", "open by day"),
+            ("lands", "islands in the bay", "the box lands"),
+            ("cup", "a cupboard", "two cups"),
+            ("ring", "in spring, during the day", "two rings"),
+            ("car", "a card for your care", "cars"),
+            ("pan", "our company", "a pan"),
+            ("top", "a laptop that never stops", "on top"),
+        ] {
+            assert!(!told(other, &[word]), "{word}: {other}");
+            assert!(told(own, &[word]), "{word}: {own}");
+        }
+        assert_eq!(course("the camera moves slowly closer"), Some(("approach", 10.0)));
+        assert_eq!(course("the camera stays low and comes closer"), Some(("approach", 4.0)));
+    }
 }

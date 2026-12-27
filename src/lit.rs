@@ -19,7 +19,7 @@ fn heads(kind: &str) -> bool {
 }
 
 pub(super) fn insists(low: &str) -> bool {
-    ["daylight", "sunny", "noon", "midday", "bright day", "by day", "in the sun"].iter().any(|k| low.contains(k))
+    crate::stage::told(low, &["daylight", "sunny", "noon", "afternoon", "midday", "bright day", "by day", "in the sun"])
 }
 
 pub(super) fn pool(a: &Actor, attrs: &str) -> String {

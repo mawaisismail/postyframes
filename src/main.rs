@@ -65,6 +65,7 @@ mod page;
 mod shown;
 mod site;
 mod fetch;
+mod fonts;
 mod parts;
 mod outline;
 mod over;
@@ -257,8 +258,8 @@ Several machines
   join    film.pack *.part -o film.mp4      put the parts together. It names what is missing; --fill draws that here
 
 Set up
-  fetch   voice fr | music | object forklift
-                                    download once what voices, music or a 3D object need, for films made later without
+  fetch   voice fr | music | fonts ja | object forklift
+                                    download once what voices, music, a language or a 3D object need, for films made later without
                                     network. fetch voice en: English; without a name, all. object with -o assets: into the film's folder.
                                     PF_STORE sets the folder
   mcp                               let an AI agent use all of this over MCP
@@ -1289,7 +1290,8 @@ fn drafted(text: &str, pick: Option<usize>, out: &Path) -> Result<Drafted, Strin
     let (film, wishes) = wish::first(&film, &asked::around(text, pick)?, &part);
     let film = loft::seen_at_rest(clear::broad(alive::swings(&film, out), out), out, clear::mend);
     let (film, lively) = alive::start(&film, out);
-    let film = clear::broad(clear::close_up(film, out), out);
+    let film = if stage::opened() { film } else { clear::close_up(film, out) };
+    let film = clear::broad(film, out);
     let (film, lost) = loft::prove(film, &plot.deeds, done, out);
     let film = clear::firm(film, out);
     let (film, more) = plot::renew(film, out);
@@ -1476,8 +1478,9 @@ fn run() -> Result<bool, String> {
         let said = match a.files.first().map(String::as_str) {
             Some("voice" | "voices") => voice::fetch(&a.files[1..])?,
             Some("music") => music::fetch(&a.files[1..])?,
+            Some("font" | "fonts") => fonts::fetch(&a.files[1..])?,
             Some("object" | "objects") => objects::fetch(&a.files[1..], a.out.as_deref())?,
-            _ => return Err("fetch what? postyframes fetch voice (all), postyframes fetch voice fr de, postyframes fetch music, or postyframes fetch object forklift. PF_STORE sets the folder".into()),
+            _ => return Err("fetch what? postyframes fetch voice (all), postyframes fetch voice fr de, postyframes fetch music, postyframes fetch fonts ja, or postyframes fetch object forklift. PF_STORE sets the folder".into()),
         };
         println!("{said}");
         return Ok(true);

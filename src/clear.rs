@@ -576,6 +576,7 @@ const KEPT: f32 = 28.0;
 const AS_BROAD: f32 = 0.98;
 const SLIM: f32 = 1.7;
 const TALL: f32 = 0.7;
+const WIDE: f32 = 0.5;
 const THIN: f32 = 0.6;
 const FIRST: f32 = 0.85;
 const LAST: f32 = 0.75;
@@ -659,12 +660,18 @@ pub fn close_up(src: String, path: &Path) -> String {
         let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { return None };
         let b = spots.world.get().as_ref().as_ref()?.shown(id, 0.0, film.w as usize, film.h as usize)?;
         let (wide, tall) = (b[2] - b[0], b[3] - b[1]);
-        Some(tall > SLIM * wide && tall < TALL * (1.0 - taken) * film.h as f32)
+        let high = tall / ((1.0 - taken) * film.h as f32);
+        let slim = tall > SLIM * wide;
+        (high < TALL && (slim || wide < WIDE * film.w as f32)).then_some(slim)
     });
-    if small != Some(true) {
-        return src;
-    }
-    src.replacen(line, &with(&with(line, "move", "orbit"), "fill", "0.82"), 1)
+    let Some(slim) = small else { return src };
+    let near = match get("over") {
+        Some(_) => src.clone(),
+        None if slim => src.replacen(line, &with(&with(line, "move", "orbit"), "fill", "0.86"), 1),
+        None => src.replacen(line, &line.replacen(" fill=", " over=\"2.4s\" fill=", 1), 1),
+    };
+    let side = clear.split(' ').next().filter(|s| ["top", "bottom"].contains(s)).unwrap_or(clear);
+    near.lines().map(|l| if l.trim_start().starts_with("<shot") && crate::things::value(l, "clear") == Some(clear) { with(l, "clear", side) + "\n" } else { format!("{l}\n") }).collect()
 }
 
 const FRONTS: [(&str, &str, &str); 3] = [
