@@ -234,9 +234,11 @@ fn says(words: &std::collections::BTreeSet<String>, w: &str) -> bool {
     words.contains(w) || words.contains(&format!("{w}s"))
 }
 
-fn chosen<'a>(shelf: &'a [Tune], told: &Told, secs: f64, page: &str) -> Option<(&'a Tune, String)> {
+type Weighed = (usize, bool, &'static str, &'static [&'static str], Option<&'static str>);
+
+fn weighed(told: &Told) -> Vec<Weighed> {
     let (lines, about, rest) = (split(&told.lines), split(&told.about), split(&told.rest));
-    let mut marks: Vec<(usize, bool, &str, &[&str], Option<&str>)> = SUBJECTS.iter().map(|(name, words, fit)| {
+    let mut marks: Vec<Weighed> = SUBJECTS.iter().map(|(name, words, fit)| {
         let told: Vec<&&str> = words.iter().filter(|w| says(&lines, w) || says(&about, w)).collect();
         let small = words.iter().filter(|w| says(&rest, w) && !told.contains(w)).count();
         let lone = match told[..] { [one] if EVERYDAY.contains(one) => Some(*one), _ => None };
@@ -246,6 +248,15 @@ fn chosen<'a>(shelf: &'a [Tune], told: &Told, secs: f64, page: &str) -> Option<(
     if marks.iter().any(|m| m.1) {
         marks.iter_mut().filter(|m| !m.1).for_each(|m| m.0 = m.0.min(3));
     }
+    marks
+}
+
+pub fn subject(told: &Told) -> Option<&'static str> {
+    weighed(told).into_iter().filter(|m| m.1).max_by_key(|m| m.0).map(|m| m.2)
+}
+
+fn chosen<'a>(shelf: &'a [Tune], told: &Told, secs: f64, page: &str) -> Option<(&'a Tune, String)> {
+    let (marks, lines) = (weighed(told), split(&told.lines));
     let most = marks.iter().map(|m| m.0).max().unwrap_or(0);
     let against: Vec<&str> = AGAINST.iter().filter(|a| a.0.iter().any(|w| lines.contains(*w))).flat_map(|a| a.1).copied().collect();
     let able: Vec<&Tune> = shelf.iter().filter(|t| t.proven() && t.lasts() >= secs + 2.0 && !t.feel.split(", ").chain(t.name.split('-')).any(|f| against.contains(&f))).collect();

@@ -1,6 +1,8 @@
 <film width="1080" height="1920" fps="30" feel="snappy">
   <script>
   const page = __PAGE__;
+  const title = page.address_only && page.host ? page.host.replace(/([-\/])/g, "$1\u200b").replace(/\.(?=[^.]*$)/, "\u200b.") : page.name;
+  page.name = page.name.replace(/\u200b/g, "");
   </script>
   <style>
     .fill { position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px }
@@ -115,8 +117,23 @@
     const { all, size } = best;
     return { ...best, pitch, high: size * (rise(all[0]) + (all.length - 1) * pitch + deep(all[all.length - 1])) };
   }
+  function fair(text, w, h, most, tall) {
+    const words = bits(text.trim()), n = words.length, own = even(text, w, h, most);
+    if (n < 2 || n > 12) return own;
+    const free = page.address_only && text === title;
+    let best = null;
+    for (let cut = 0; cut < 1 << (n - 1); cut++) {
+      const rows = [[words[0]]];
+      for (let i = 1; i < n; i++) if (cut >> (i - 1) & 1) rows.push([words[i]]); else rows[rows.length - 1].push(words[i]);
+      if (rows.length > (tall || 5)) continue;
+      const all = rows.map(line), wide = all.map(unit), widest = Math.max(...wide), pitch = own.pitch, size = Math.min(most, w / widest, h / (rise(all[0]) + (rows.length - 1) * pitch + deep(all[all.length - 1])));
+      const cost = -Math.log(size) + (rows.length > 4 ? 0.3 : 0) + rows.length * (tall ? 0.12 : 0.02) + (free ? 0 : 1) * rows.reduce((a, r, i) => a + (rows.length > 1 && wide[i] < widest * (r.length === 1 ? 0.6 : 0.45) ? r.length === 1 && (!tall || all[i].length < 5 || wide[i] < widest * 0.35) ? 0.6 : 0.25 : 0) + (rows.length > 1 && !plain(all[i]) && all[i].length < 3 ? 0.8 : 0) + (i < rows.length - 1 && SMALL.test(r[r.length - 1].trim()) ? 0.15 : 0), 0);
+      if (!best || cost < best.cost - 1e-6) best = { cost, all, size, pitch, high: size * (rise(all[0]) + (all.length - 1) * pitch + deep(all[all.length - 1])) };
+    }
+    return best;
+  }
   function lines(text, x, y, w, h, colour, o = {}) {
-    const s = even(text, w, h, o.most || 220, o.pitch), top = y + (o.low ? h - s.high : o.mid ? (h - s.high) / 2 : 0), move = o.move || "rise", from = o.from ?? 0.12, step = o.step ?? 0.1;
+    const s = (o.fair ? fair : even)(text, w, h, o.most || 220, o.pitch), top = y + (o.low ? h - s.high : o.mid ? (h - s.high) / 2 : 0), move = o.move || "rise", from = o.from ?? 0.12, step = o.step ?? 0.1;
     const at = i => top + s.size * (rise(s.all[0]) + i * s.pitch);
     const out = s.all.map((r, i) => `<h1 class="row" style="${back(text) && !o.centre ? `right: ${((o.frame || W) - x - w + (hung(r) ? s.size * 0.22 : 0)).toFixed(0)}` : `left: ${(x + (o.centre ? (w - unit(r) * s.size) / 2 : 0)).toFixed(0)}`}px; top: ${(at(i) - s.size * BASE).toFixed(0)}px; font-size: ${s.size.toFixed(1)}px; color: ${colour}; ${o.still ? "" : `animation: ${move} 0.4s ${(from + i * step).toFixed(2)}s both`}">${esc(r)}</h1>`).join("");
     const last = s.all.length - 1, side = o.centre ? 0.5 : back(text) ? 1 : 0, bar = (from, long, c) => rule(s.all[last], x + w * side, at(last), s.size, side, from, long, c);
@@ -364,17 +381,17 @@
         const z = Math.min(210, (W - 2 * M) / most), room = H - 420;
         return [g, items.map((x, k) => { const w = unit(x) * z, left = M + (W - 2 * M - w) * k / (n - 1), y = 170 + room * (k + 0.5) / n - z * 0.6; return lines(x, left, y, w + 4, z * 1.2, k % 2 ? mark(g) : on(g), { most: z, move: "rise", from: begins[k], step: 0 }).out + box(left, y + z * 1.12, w, 14, mark(g), `transform-origin: 0% 50%; animation: sweep ${Math.max(0.4, step1).toFixed(2)}s ${(begins[k] + 0.15).toFixed(2)}s soft both`); }).join(""), begins];
       }
-      if (!r.picture && plain(r.words) && n > 2 && n < 5 && most < 7.6) {
+      if (!r.picture && !r.part && plain(r.words) && n > 2 && n < 5 && most < 7.6) {
         const s = r.lead ? even(r.lead, W - 2 * M, 300, 150) : null, top = s ? 130 + s.high + 80 : 130, two = n === 4, cols = two ? 2 : 1, rows = two ? 2 : 3, gap = 28, w = (W - 2 * 48 - (cols - 1) * gap) / cols, h = Math.min(two ? 760 : 520, (H - 190 - top - (rows - 1) * gap) / rows), set = [brand, second, pale, dark, mix(brand, "#ffffff", 0.75)].filter((c, i, a) => c !== g && a.indexOf(c) === i && apart(c, g) >= 1.15), z = Math.min(170, (w - 90) / most), shift = Math.max(0, (H - 190 - top - rows * h - (rows - 1) * gap) / 2);
         if (z >= 84) return [g, (s ? lines(r.lead, M, 130 + shift, W - 2 * M, s.high + 1, on(g), { most: s.size, still: true }).out : "") + items.map((x, k) => { const c = set[(two && k > 1 ? 5 - k : k) % set.length]; return box(48 + k % cols * (w + gap), top + shift + Math.floor(k / cols) * (h + gap), w, h, c, `border-radius: 48px; animation: drop 0.4s ${begins[k].toFixed(2)}s both`, lines(x, 45, 0, w - 90, h - 45, on(c), { most: z, low: true, still: true }).out); }).join(""), begins];
       }
-      const at = beside(r.picture, long), lead = r.lead ? even(r.lead, W - 2 * M, at.h * 0.2, 130) : null, head = lead ? lead.high + 90 : 0, room = at.h - head;
+      const at = beside(r.picture, long), lead = r.lead ? even(r.lead, W - 2 * M, at.h * 0.2, 130) : null, head = lead ? lead.high + 90 : 0, room = at.h - head - (r.part ? 200 : 0);
       const inner = W - 2 * M - 40, one = Math.min(200, ...items.map(x => inner / unit(x))), size = one >= 140 ? one : Math.min(190, ...items.map(x => even(x, inner, room / n * 0.8, 190).size)), sets = items.map(x => even(x, inner, one >= 140 ? size * 0.9 : room / n * 0.86, size)), row = Math.min(room / n, Math.max(...sets.map(s => s.high)) + 260);
-      const y = at.y + (at.h - head - row * n) / 2, top = y + head, step = (long - 0.75) / n, start = k => 0.05 + k * step;
+      const y = at.y + (at.h - head - row * n - (r.part ? 200 : 0)) / 2, top = y + head, step = (long - 0.75) / n, start = k => 0.05 + k * step;
       let out = at.out + (lead ? lines(r.lead, M, y, W - 2 * M, lead.high + 1, on(g), { most: lead.size, still: true }).out : "");
       const name = "steps" + scenes.length, hold = items.map((x, k) => `${(start(k) / long * 100).toFixed(1)}% { transform: translateY(${(Math.max(0, k - 1) * row).toFixed(1)}px) } ${((start(k) + 0.3) / long * 100).toFixed(1)}% { transform: translateY(${(k * row).toFixed(1)}px) }`).join(" ");
       frames.push(`@keyframes ${name} { ${hold} 100% { transform: translateY(${((n - 1) * row).toFixed(1)}px) } }`);
-      out += marker(0, top, W, row, soft(g), `animation: ${name} ${long.toFixed(2)}s linear both`) + Array.from({ length: n + 1 }, (_, k) => box(M, top + k * row - 3, W - 2 * M, 6, mix(g, on(g), 0.45), `transform-origin: 0% 50%; animation: sweep 0.5s ${(k * 0.08).toFixed(2)}s soft both`)).join("") + items.map((x, k) => lines(x, M + 20, top + k * row, inner, row, on(g), { most: sets[k].size, mid: true, move: "from-left", from: start(k), step: 0 }).out).join("");
+      out += marker(0, top, W, row, soft(g), `animation: ${name} ${long.toFixed(2)}s linear both`) + Array.from({ length: n + 1 }, (_, k) => box(M, top + k * row - 3, W - 2 * M, 6, mix(g, on(g), 0.45), `transform-origin: 0% 50%; animation: sweep 0.5s ${(k * 0.08).toFixed(2)}s soft both`)).join("") + items.map((x, k) => lines(x, M + 20, top + k * row, inner, row, on(g), { most: sets[k].size, mid: true, move: "from-left", from: start(k), step: 0 }).out).join("") + (r.part ? lines(r.part, M + 20, top + n * row + 50, inner, 150, on(g), { most: 120, move: "from-left", from: start(n - 1), step: 0 }).out : "");
       return [g, out, items.map((x, k) => start(k))];
     },
     claim(r, g, long, was) {
@@ -419,7 +436,7 @@
     add("price", 2.7, g, arrive("number"), `<h1 class="row" style="left: ${((W - unit(page.price) * z) / 2).toFixed(0)}px; top: ${(y + high - z * BASE).toFixed(0)}px; font-size: ${z.toFixed(0)}px; color: ${mark(g)}">${esc(page.price)}</h1>` + (w ? lines(w, M, y + high + 90, W - 2 * M, s.high + 1, on(g), { centre: true, most: s.size, from: 0.3 }).out : ""));
   }
   {
-    const told = page.reasons.map(r => r.picture), seen = [...told.slice(0, -1), page.picture, ...told.slice(-1)].filter(Boolean), offered = page.close_picture, fresh = offered && !seen.some(q => q.src === offered.src) ? offered : null, bright = q => good(q) && !plainly(q) && !q.flat && !q.drawn && !q.dim, p = fresh && (bright(fresh) || fresh.clear && !fresh.drawn && !fresh.whole) ? fresh : seen.find(bright) || null, l = page.logo, b = page.button, long = 3, host = page.host && page.host.toLowerCase() !== page.name.toLowerCase() ? page.host : "";
+    const told = page.reasons.map(r => r.picture), seen = [...told.slice(0, -1), page.picture, ...told.slice(-1)].filter(Boolean), offered = page.close_picture, fresh = offered && !seen.some(q => q.src === offered.src) ? offered : null, bright = q => good(q) && !plainly(q) && !q.flat && !q.drawn && !q.dim, p = fresh && (bright(fresh) || fresh.clear && !fresh.drawn && !fresh.whole) ? fresh : seen.find(bright) || null, l = page.logo, b = page.button, long = 3, host = page.address_only ? null : page.host && page.host.toLowerCase() !== page.name.toLowerCase() ? page.host : "";
     const push = (x, y, w, g) => { const z = Math.min(hung(b) ? 62 : 92, (w - 160) / unit(b)), m = mark(g), bw = unit(b) * z + 160; return [bw, x => box(x, y, bw, 190, "#00000000", "animation: press 0.4s 1.9s both", box(0, 0, bw, 190, m, "border-radius: 95px; animation: pop 0.45s 0.4s both", `<div style="position: absolute; left: 0px; top: 0px; width: ${bw.toFixed(0)}px; height: 190px; display: flex; align-items: center; justify-content: center"><p style="margin: 0px 0px ${hung(b) ? 0 : 14}px 0px; white-space: nowrap; font-size: ${z.toFixed(0)}px; font-weight: ${page.weight}; letter-spacing: ${TIGHT}em; color: ${on(m)}">${esc(b)}</p></div>`))]; };
     const ground = c => last === c ? c === brand ? dark : brand : c;
     const foot = (x, y, w, g, centre) => {
@@ -430,22 +447,42 @@
       return { out, high: Math.max(0, at - y - (host ? 0 : b ? 70 : 0)) };
     };
     const ends = {
-      full: g => { g = dark; const s = even(page.name, W - 2 * M, 460, 300), f = foot(M, 0, W - 2 * M, g).high, y = H - 190 - f - 80 - s.high; return [g, cover(p, 0, 0, W, H, LIVELY ? "leave" : "near", long.toFixed(2)) + shade(y - 420, H - y + 420, g) + (l ? sign(M, y - 260, 200, g) : "") + lines(page.name, M, y, W - 2 * M, s.high + 1, on(g), { most: s.size, move: "reveal", from: 0.05 }).out + foot(M, y + s.high + 80, W - 2 * M, g).out]; },
-      band: g => { g = ground(dark); const f = foot(M, 0, W - 2 * M, g).high, fits = up => even(page.name, W - 2 * M, Math.max(150, Math.min(420, H / 2 - up - f - 200)), 280), signed = l && fits(150).size >= Math.min(200, fits(80).size), up = signed ? 150 : 80, s = fits(up), h = Math.max(H / 2, Math.min(1240, W * p.h / p.w * 1.3, H - 130 - f - 70 - s.high - up)), y = h + up + Math.max(0, (H - 130 - h - up - s.high - 70 - f) * 0.4); return [g, strip(p, 0, h, long, LIVELY ? "leave" : "near") + (signed ? sign(back(page.name) ? W - M - 200 : M, h - 100, 200, g) : "") + lines(page.name, M, y, W - 2 * M, s.high + 1, on(g), { most: s.size, move: "reveal", from: 0.05 }).out + foot(M, y + s.high + 70, W - 2 * M, g).out]; },
+      full: g => { g = dark; const s = fair(title, W - 2 * M, 460, 300), f = foot(M, 0, W - 2 * M, g).high, y = H - 190 - f - 80 - s.high; return [g, cover(p, 0, 0, W, H, LIVELY ? "leave" : "near", long.toFixed(2)) + shade(y - 420, H - y + 420, g) + (l ? sign(M, y - 260, 200, g) : "") + lines(title, M, y, W - 2 * M, s.high + 1, on(g), { most: s.size, fair: true, move: "reveal", from: 0.05 }).out + foot(M, y + s.high + 80, W - 2 * M, g).out]; },
+      band: g => { g = ground(dark); const f = foot(M, 0, W - 2 * M, g).high, fits = up => fair(title, W - 2 * M, Math.max(150, Math.min(420, H / 2 - up - f - 200)), 280), signed = l && fits(150).size >= Math.min(200, fits(80).size), up = signed ? 150 : 80, s = fits(up), h = Math.max(H / 2, Math.min(1240, W * p.h / p.w * 1.3, H - 130 - f - 70 - s.high - up)), y = h + up + Math.max(0, (H - 130 - h - up - s.high - 70 - f) * 0.4); return [g, strip(p, 0, h, long, LIVELY ? "leave" : "near") + (signed ? sign(back(page.name) ? W - M - 200 : M, h - 100, 200, g) : "") + lines(title, M, y, W - 2 * M, s.high + 1, on(g), { most: s.size, fair: true, move: "reveal", from: 0.05 }).out + foot(M, y + s.high + 70, W - 2 * M, g).out]; },
       panel: g => {
         g = ground(brand);
-        const k = Math.min(780 / l.w, 420 / l.h), lw = l.w * k, lh = l.h * k, top = 760, s = even(page.name, W - 2 * M, 460, 300), f = foot(M, 0, W - 2 * M, g).high, y = top + (H - 190 - top - s.high - 80 - f) / 2 + 40;
-        return [g, box(0, 0, W, top, l.pale ? dark : "#ffffff", "animation: falls 0.45s soft both", `<img src="${l.src}" style="position: absolute; left: ${((W - lw) / 2).toFixed(0)}px; top: ${((top - lh) / 2 + 20).toFixed(0)}px; width: ${lw.toFixed(0)}px; height: ${lh.toFixed(0)}px; animation: calm ${long}s linear both"/>`) + lines(page.name, M, y, W - 2 * M, s.high + 1, on(g), { most: s.size, move: "reveal", from: 0.2 }).out + foot(M, y + s.high + 80, W - 2 * M, g).out];
+        const k = Math.min(780 / l.w, 420 / l.h), lw = l.w * k, lh = l.h * k, top = 760, s = fair(title, W - 2 * M, 460, 300), f = foot(M, 0, W - 2 * M, g).high, y = top + (H - 190 - top - s.high - 80 - f) / 2 + 40;
+        return [g, box(0, 0, W, top, l.pale ? dark : "#ffffff", "animation: falls 0.45s soft both", `<img src="${l.src}" style="position: absolute; left: ${((W - lw) / 2).toFixed(0)}px; top: ${((top - lh) / 2 + 20).toFixed(0)}px; width: ${lw.toFixed(0)}px; height: ${lh.toFixed(0)}px; animation: calm ${long}s linear both"/>`) + lines(title, M, y, W - 2 * M, s.high + 1, on(g), { most: s.size, fair: true, move: "reveal", from: 0.2 }).out + foot(M, y + s.high + 80, W - 2 * M, g).out];
       },
       name: g => {
         g = ground(brand);
-        const pic = p && p.clear ? Math.min(620, wide(p)) : 0, s = even(page.name, W - 2 * M, pic ? 420 : 900, pic ? 300 : 460), f = foot(M, 0, W - 2 * M, g, true).high, tile = l && !pic ? 260 : 0, all = (pic ? pic + 60 : tile ? tile + 80 : 0) + s.high + 100 + f, y = (H - 60 - all) / 2, ty = y + (pic ? pic + 60 : tile ? tile + 80 : 0);
-        return [g, (pic ? entire(p, y, pic, long, 0.1, "drop") : tile ? sign((W - tile) / 2, y, tile, g) : "") + (t => t.out + (host || b ? "" : t.bar(0.9, long, mark(g))))(lines(page.name, M, ty, W - 2 * M, s.high + 1, on(g), { most: s.size, centre: true, move: "reveal", from: 0.05 })) + foot(M, ty + s.high + 100, W - 2 * M, g, true).out];
+        const pic = p && p.clear ? Math.min(620, wide(p)) : 0, s = fair(title, W - 2 * M, pic ? 420 : 900, pic ? 300 : 460), f = foot(M, 0, W - 2 * M, g, true).high, tile = l && !pic ? 260 : 0, all = (pic ? pic + 60 : tile ? tile + 80 : 0) + s.high + 100 + f, y = (H - 60 - all) / 2, ty = y + (pic ? pic + 60 : tile ? tile + 80 : 0);
+        return [g, (pic ? entire(p, y, pic, long, 0.1, "drop") : tile ? sign((W - tile) / 2, y, tile, g) : "") + (t => t.out + (host || b ? "" : t.bar(0.9, long, mark(g))))(lines(title, M, ty, W - 2 * M, s.high + 1, on(g), { most: s.size, centre: true, fair: true, move: "reveal", from: 0.05 })) + foot(M, ty + s.high + 100, W - 2 * M, g, true).out];
       },
     };
-    const pick = p && !p.clear ? (tall(p) ? "full" : "band") : !p && l && l.w >= l.h * 1.4 ? "panel" : "name";
+    ends.back = g => {
+      g = ground(brand);
+      const b = page.again, c = (b.items ? [pale, second, dark, brand] : [second, pale, dark, brand]).find(c => c !== g && apart(c, g) >= 1.7) || on(g), s = fair(title, W - 2 * M, page.address_only ? 640 : 460, 300), f = foot(M, 0, W - 2 * M, g).high, high = Math.max(760, Math.min(1220, H - 130 - f - 70 - s.high - 110)), y = high + 110 + Math.max(0, H - 130 - high - 110 - s.high - 70 - f) * 0.4, room = high - 230, flip = back(title);
+      const once = (r, x, y, c, more) => `<h1 class="row" style="${flip ? `right: ${x}px; text-align: right` : `left: ${x}px`}; top: ${(y + rise(r.all[0]) * r.size - (BASE + (r.pitch - 1) / 2) * r.size).toFixed(0)}px; font-size: ${r.size.toFixed(1)}px; line-height: ${r.pitch}; color: ${c}; ${more || ""}">${r.all.map(esc).join("<br/>")}</h1>`;
+      const push = inner => `<div style="position: absolute; left: 0px; top: 0px; width: ${W}px; height: ${high.toFixed(0)}px; transform-origin: ${flip ? 100 : 0}% 50%; animation: swell ${long}s linear both">${inner}</div>`;
+      frames.push("@keyframes swell { from { transform: scale(0.94) } to { transform: scale(1) } }");
+      let inner = "";
+      if (b.line) { const r = fair(b.line, W - 2 * M, room, Math.min(200, s.size * 0.86), 3); inner = push(once(r, M, 130 + (room - r.high) / 2, on(c))); }
+      else if (b.items) {
+        const n = b.items.length, tail = b.part ? 190 : 0, row = Math.min(210, (room - tail) / n), z = Math.min(130, row * 0.62, ...b.items.map(x => (W - 2 * M - 30) / unit(x))), top = 130 + (room - tail - row * n) / 2, name = "goes" + scenes.length, step = (long - 0.9) / n;
+        frames.push(`@keyframes ${name} { 0% { transform: translateY(0px) } ${b.items.map((x, i) => i ? `${((0.6 + i * step) / long * 100).toFixed(1)}% { transform: translateY(${((i - 1) * row).toFixed(1)}px) } ${((0.85 + i * step) / long * 100).toFixed(1)}% { transform: translateY(${(i * row).toFixed(1)}px) }` : "").join(" ")} 100% { transform: translateY(${((n - 1) * row).toFixed(1)}px) } }`);
+        const high = (row - (rise(b.items[0]) + deep(b.items[0])) * z) / 2;
+        inner = marker(0, top, W, row, soft(c), `animation: ${name} ${long}s linear both`) + b.items.map((x, i) => i ? box(M, top + i * row - 3, W - 2 * M, 6, mix(c, on(c), 0.45)) : "").join("") + once({ all: b.items, size: z, pitch: row / z }, M + 15, top + high, on(c)) + (b.part ? once({ all: [b.part], size: 110, pitch: 1 }, M + 15, top + n * row + 60, on(c)) : "");
+      } else if (b.figure) {
+        const z = Math.min(480, room * 0.55, (W - 2 * M) / unit(b.figure)), t = b.label ? fair(b.label, W - 2 * M, room - z * UP - 80, 140) : null, y = 130 + (room - z * UP - (t ? t.high + 80 : 0)) / 2;
+        inner = push(once({ all: [b.figure], size: z, pitch: 1 }, M, y, mark(c)) + (t ? once(t, M, y + z * UP + 80, on(c)) : ""));
+      } else inner = `<svg viewBox="0 0 1080 1000" style="position: absolute; left: ${((W - high * 1.08) / 2).toFixed(0)}px; top: 20px; width: ${(high * 1.08).toFixed(0)}px; height: ${high.toFixed(0)}px"><thing name="${b.thing}" x="540" y="500" size="820" colors="${[brand, second, pale].find(k => k !== c && apart(k, c) >= 1.8) || on(c)} ${pale === c ? dark : pale} ${mix(pale, "#ffffff", 0.6)} ${dark}" style="transform-origin: 540px 900px; animation: rock ${long}s soft both"/></svg>`;
+      const under = host || page.button ? "" : rule(s.all[s.all.length - 1], flip ? W - M : M, y + s.high - deep(s.all[s.all.length - 1]) * s.size, s.size, flip ? 1 : 0, 0.9, long, mark(g));
+      return [g, box(0, 0, W, high, c, "overflow: hidden; animation: falls 0.45s soft both", inner) + once(s, M, y, on(g), "animation: reveal 0.4s 0.2s both") + under + foot(M, y + s.high + 70, W - 2 * M, g).out];
+    };
+    const pick = p && !p.clear ? (tall(p) ? "full" : "band") : !p && l && l.w >= l.h * 1.4 ? "panel" : !p && !l && page.again ? "back" : "name";
     const made = ends[pick]();
-    hear("ding", { panel: 0.2 }[pick] ?? 0.05, crowned ? 0.15 : 0.26, true);
+    hear("ding", { panel: 0.2, back: 0.2 }[pick] ?? 0.05, crowned ? 0.15 : 0.26, true);
     if (b) hear("click", 1.95, 0.2);
     add("close", long, made[0], arrive("close"), made[1]);
   }
