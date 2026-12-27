@@ -75,6 +75,7 @@ mod past;
 mod plot;
 mod preview;
 mod review;
+mod proof;
 mod render;
 mod retell;
 mod room;
@@ -954,6 +955,7 @@ fn render_one(film: &Film, file: &str, out: &str, a: &Args) -> Result<(), String
     beat::now(format!("comparing {file} with the version before"));
     let after = past::checked(film, Path::new(file), a.size, "render", None, Some(out));
     println!("{out}  {:.1}s of film in {:.2}s. Made {} of {} pieces, drew {} of {} frames{way}", film.dur, start.elapsed().as_secs_f64(), d.made, d.pieces, d.drawn, d.frames);
+    println!("{}", d.tested);
     beat::now(format!("listening to the sound of {out}"));
     if let Some(w) = if out.ends_with(".gif") { None } else { hear::kept(film) } {
         println!("Sound: {w}");

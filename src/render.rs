@@ -34,6 +34,7 @@ pub struct Done {
     pub drawn: usize,
     pub chip: Option<bool>,
     pub times: String,
+    pub tested: String,
     pub looks: Vec<(f64, Look)>,
 }
 
@@ -484,7 +485,7 @@ pub fn using(film: &Film, plan: &[(Vec<(u64, usize)>, PathBuf)], cache: &Path) -
     let total = (film.dur * film.fps as f64).round();
     let clips = film.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| if let Kind::Clip(c) = &n.kind { Some(c) } else { None });
     let clips = clips.flat_map(|c| c.cuts.iter().map(|x| x.dir.clone()).chain([c.dir.clone()]));
-    let all = plan.iter().map(|p| p.1.clone()).chain([crate::sound::place(&film.cues, film.loud, total / film.fps as f64, film.back > 0.0, cache)]).chain(clips);
+    let all = plan.iter().flat_map(|p| [p.1.clone(), crate::proof::beside(&p.1)]).chain([crate::sound::place(&film.cues, film.loud, total / film.fps as f64, film.back > 0.0, cache)]).chain(clips);
     let names: HashSet<String> = all.filter_map(|p| Some(p.file_name()?.to_string_lossy().to_string())).collect();
     let mark = crate::using::mark(cache, names.iter().cloned());
     crate::tidy::note(cache, &names);
@@ -567,10 +568,10 @@ pub fn plan(film: &Film, cache: &Path, set: &Set, saved: &str) -> Seconds {
 }
 
 pub fn render(film: &Film, out: &Path, cache: &Path, set: &Set) -> Result<Done, String> {
-    again(film, out, cache, set, 3)
+    again(film, out, cache, set, 3, &mut BTreeMap::new())
 }
 
-fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Result<Done, String> {
+fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize, twice: &mut BTreeMap<usize, &'static str>) -> Result<Done, String> {
     fs::create_dir_all(cache).map_err(|e| format!("can't use {}: {e}. The finished seconds are kept beside the film: copy the film's folder to a place you can write to and render there", cache.display()))?;
     let title = out.display().to_string();
     crate::beat::now(format!("finding what has to be drawn for {title}"));
@@ -610,15 +611,18 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
     }
     let able = chip && chip::able();
     let (made, drawn) = (AtomicUsize::new(0), AtomicUsize::new(0));
-    let spent: [AtomicU64; 4] = Default::default();
+    let spent: [AtomicU64; 6] = Default::default();
+    let farthest: std::sync::Mutex<[f32; 3]> = Default::default();
+    let form = crate::proof::Form::kept(saved);
+    let sides = (film.w as usize, film.h as usize);
     let add = |k: usize, since: Instant| {
         spent[k].fetch_add(since.elapsed().as_micros() as u64, Ordering::Relaxed);
     };
     let times = || {
-        let [frames, colours, encoder, end] = [0, 1, 2, 3].map(|k| spent[k].load(Ordering::Relaxed) as f64 / 1e6);
+        let [frames, colours, encoder, end, notes, back] = [0, 1, 2, 3, 4, 5].map(|k| spent[k].load(Ordering::Relaxed) as f64 / 1e6);
         let [ready, chip, read] = chip::spent();
         let [held, lists] = chip::stored().map(|b| b as f64 / 1048576.0);
-        format!("{frames:.2} s making frames (added over all threads; of it {ready:.2} handing over to the chip, {chip:.2} waiting for the chip, {read:.2} reading back), {colours:.2} s changing colours, {encoder:.2} s waiting for the encoder to take frames, {end:.2} s for it to finish; memory held on the chip {held:.0} MB, {lists:.0} of it for see-through things; the chip was started {} times", chip::starts())
+        format!("{frames:.2} s making frames (added over all threads; of it {ready:.2} handing over to the chip, {chip:.2} waiting for the chip, {read:.2} reading back), {colours:.2} s changing colours, {encoder:.2} s waiting for the encoder to take frames, {end:.2} s for it to finish; memory held on the chip {held:.0} MB, {lists:.0} of it for see-through things; the chip was started {} times; notes for the test {notes:.2} s, reading the finished seconds {back:.2} s, farthest field {:.2?} of 255", chip::starts(), farthest.lock().map_or([0.0; 3], |f| *f))
     };
     let spare: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(vec![]);
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -681,14 +685,14 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
     let caught: std::sync::Mutex<HashMap<(usize, usize), RgbaImage>> = std::sync::Mutex::new(HashMap::new());
     let next = AtomicUsize::new(0);
     let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-    let one = |lane: usize, i: usize| -> Result<(), String> {
+    let wrong = std::sync::Mutex::new(std::mem::take(twice));
+    let one = |lane: usize, i: usize| -> Result<bool, String> {
         {
             {
                 let ((a, _), (frames, path)) = (pieces[i], &plan[i]);
                 if there(path) || first.get(path.as_path()) != Some(&i) || set.part.is_some_and(|(k, n)| i % n != k - 1) {
-                    return Ok(());
+                    return Ok(true);
                 }
-                made.fetch_add(1, Ordering::Relaxed);
                 let part = path.with_extension(format!("{}-{i}.part.{saved}", std::process::id()));
                 crate::guard::file(&part);
                 let name = part.to_string_lossy().to_string();
@@ -711,6 +715,8 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
                     Some(e) => Some(e.stdin.take().ok_or("ffmpeg did not start")?),
                     None => None,
                 };
+                let given = if input == "rgba" { crate::proof::Form::Rgba } else { crate::proof::Form::Yuv420 };
+                let notes: std::sync::Mutex<BTreeMap<usize, crate::proof::Note>> = Default::default();
                 let jobs: Vec<(usize, usize)> = frames.iter().enumerate().filter(|(k, key)| *k == 0 || frames[k - 1] != **key).map(|(k, key)| (k, key.1)).collect();
                 let picture = |k: usize, n: usize| -> Vec<u8> {
                     let t = (a + k) as f64 / fps as f64;
@@ -743,6 +749,14 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
                             yuv_into(seen, film.w as usize, film.h as usize, &mut image);
                         }
                         add(1, begun);
+                        if own.is_none() {
+                            let begun = Instant::now();
+                            let note = crate::proof::note(&image, given, sides.0, sides.1);
+                            add(4, begun);
+                            if let Ok(mut all) = notes.lock() {
+                                all.insert(k, note);
+                            }
+                        }
                         c.hold = rgba;
                         image
                     })
@@ -809,19 +823,35 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
                     let _ = fs::remove_file(&part);
                     return Err(String::new());
                 }
+                if own.is_none() {
+                    let begun = Instant::now();
+                    let notes = notes.into_inner().unwrap_or_default();
+                    let each: Vec<&crate::proof::Note> = (0..frames.len()).filter_map(|k| notes.range(..=k).next_back().map(|x| x.1)).collect();
+                    let read = crate::proof::read(&part, form, sides, &each)?;
+                    add(5, begun);
+                    if let Ok(mut f) = farthest.lock() {
+                        *f = std::array::from_fn(|k| f[k].max(read.far[k]));
+                    }
+                    if read.wrong.is_some() || read.count != frames.len() || read.packets.len() != frames.len() {
+                        let _ = fs::remove_file(&part);
+                        return Ok(false);
+                    }
+                    crate::proof::keep(path, &crate::proof::Sums { compared: true, packets: read.packets })?;
+                }
                 fs::rename(&part, path).map_err(|e| e.to_string())?;
+                made.fetch_add(1, Ordering::Relaxed);
                 let done = told.fetch_add(1, Ordering::Relaxed) + 1;
                 let (todo, tenth) = (pieces.len() - ready, (pieces.len() - ready).div_ceil(10));
                 if far && set.part.is_none() && done % tenth == 0 && done < todo {
                     eprintln!("{} of {} seconds drawn", ready + done, pieces.len());
                 }
-                Ok(())
+                Ok(true)
             }
         }
     };
     std::thread::scope(|s| {
         for lane in 0..lanes.min(pieces.len()).max(1) {
-            let (one, next, pieces, failed) = (&one, &next, &pieces, &failed);
+            let (one, next, pieces, failed, wrong) = (&one, &next, &pieces, &failed, &wrong);
             s.spawn(move || loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 if i >= pieces.len() || failed.lock().is_ok_and(|f| f.is_some()) {
@@ -830,24 +860,35 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
                 if set.only.as_ref().is_some_and(|o| !o.contains(&i)) {
                     continue;
                 }
-                if let Err(e) = one(lane, i) {
-                    if let Ok(mut f) = failed.lock() {
-                        f.get_or_insert(e);
+                let mut good = one(lane, i);
+                if let Ok(false) = good {
+                    if let Ok(mut all) = wrong.lock() {
+                        all.insert(i, "came out of the encoder wrong");
                     }
+                    good = one(lane, i);
+                }
+                let why = match good {
+                    Ok(true) => continue,
+                    Ok(false) => format!("FAULT at {i}.0 s: this second of {title} came out of the encoder twice with other pictures than the film draws, so no video was written. The seconds before it are kept. Is another ffmpeg installed, or is the memory of this machine faulty?", title = out.display()),
+                    Err(e) => e,
+                };
+                if let Ok(mut f) = failed.lock() {
+                    f.get_or_insert(why);
                 }
             });
         }
     });
+    *twice = wrong.into_inner().unwrap_or_default();
     if able && !chip::able() {
         CANVAS.take();
         drop(hands);
-        return again(film, out, cache, set, left);
+        return again(film, out, cache, set, left, twice);
     }
     if let Some(e) = failed.into_inner().ok().flatten() {
         return Err(e);
     }
     if set.part.is_some() || set.only.is_some() {
-        return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), times: times(), looks: vec![] });
+        return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), times: times(), tested: String::new(), looks: vec![] });
     }
     crate::beat::now(format!("putting {title} together"));
     CANVAS.take();
@@ -856,7 +897,7 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
     crate::reuse::shrink(0);
     let caught = caught.into_inner().unwrap_or_default();
     let looks = spots.iter().map(|&(i, k)| ((i * fps + k) as f64 / fps as f64, caught.get(&source(i, k)).map_or_else(|| Look::Kept(plan[i].1.clone(), k), |x| Look::Drawn(x.clone())))).collect();
-    let done = Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), times: times(), looks };
+    let mut done = Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), times: times(), tested: String::new(), looks };
     let ending = if gif { "gif".into() } else { out.extension().map_or("mp4".into(), |e| e.to_string_lossy().to_string()) };
     let fresh = out.with_file_name(format!(".{}-{}.{ending}", out.file_stem().map_or("film".into(), |s| s.to_string_lossy().to_string()), std::process::id()));
     let mp4 = gif.then(|| cache.join(format!("gif-{}.mp4", std::process::id())));
@@ -868,7 +909,7 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
         }
         format!("could not write {}: {e}", out.display())
     };
-    let mut used: HashSet<PathBuf> = plan.iter().map(|p| p.1.clone()).collect();
+    let mut used: HashSet<PathBuf> = plan.iter().flat_map(|p| [p.1.clone(), crate::proof::beside(&p.1)]).collect();
     let end = |used: &HashSet<PathBuf>| -> Result<(), String> {
         fs::rename(&fresh, out).map_err(|e| failed(e.to_string()))?;
         let now = SystemTime::now();
@@ -891,7 +932,7 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
     let lost = |sound: Option<&PathBuf>| left > 0 && plan.iter().map(|p| &p.1).chain(sound).any(|p| !there(p));
     if own.is_some() {
         if lost(None) {
-            return again(film, out, cache, set, left - 1);
+            return again(film, out, cache, set, left - 1, twice);
         }
         let target = mp4.as_deref().unwrap_or(&fresh);
         let mut file = std::io::BufWriter::new(fs::File::create(target).map_err(|e| failed(e.to_string()))?);
@@ -904,6 +945,7 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
         if !film.cues.is_empty() && !gif {
             eprintln!("warning: the film's sound was left out. Mixing sound needs ffmpeg; the picture was written with Cisco's OpenH264 encoder");
         }
+        done.tested = "Not tested: a video of the OpenH264 encoder can't be compared with the film yet. Look at it before you hand it over".into();
         return Ok(done);
     }
     let list = cache.join(format!("list-{}.txt", std::process::id()));
@@ -939,11 +981,67 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
     let _ = fs::remove_file(&list);
     if lost(sound.as_ref()) {
         let _ = fs::remove_file(target);
-        return again(film, out, cache, set, left - 1);
+        return again(film, out, cache, set, left - 1, twice);
     }
-    if !ok {
-        return Err(failed("is the disk full?".into()));
+    crate::beat::now(format!("testing {title} against the film"));
+    let drawn_once: Vec<usize> = (0..plan.len()).filter(|i| first.get(plan[*i].1.as_path()) == Some(i)).collect();
+    let unread: Vec<usize> = drawn_once
+        .par_iter()
+        .copied()
+        .filter(|i| crate::proof::known(&plan[*i].1).is_none())
+        .filter(|i| match crate::proof::read(&plan[*i].1, form, sides, &[]) {
+            Ok(r) => r.count != plan[*i].0.len() || r.packets.len() != r.count || crate::proof::keep(&plan[*i].1, &crate::proof::Sums { compared: false, packets: r.packets }).is_err(),
+            Err(_) => true,
+        })
+        .collect();
+    let known: Vec<Option<crate::proof::Sums>> = plan.iter().map(|p| crate::proof::known(&p.1)).collect();
+    let copied = !set.small;
+    let same_sound = kind != "webm";
+    let found = if !unread.is_empty() || !ok {
+        Err(None)
+    } else {
+        let packets = copied.then(|| known.iter().flatten().flat_map(|s| s.packets.iter().cloned()).collect());
+        crate::proof::whole(target, &crate::proof::Film { form, size: sides, fps, frames: total, packets, sound: sound.as_deref(), same_sound }).map_err(Some)
+    };
+    if let Err(fault) = found {
+        let harmed: Vec<usize> = drawn_once.par_iter().copied().filter(|i| unread.contains(i) || crate::proof::harmed(&plan[*i].1, form)).collect();
+        if left > 0 && !harmed.is_empty() {
+            let _ = fs::remove_file(target);
+            for i in harmed {
+                let _ = fs::remove_file(&plan[i].1);
+                crate::proof::forget(&plan[i].1);
+                twice.insert(i, "was damaged on the disk");
+            }
+            return again(film, out, cache, set, left - 1, twice);
+        }
+        let Some(fault) = fault else { return Err(failed("is the disk full?".into())) };
+        let place = fault.at.map_or(String::new(), |t| format!(" at {t:.1} s"));
+        if let Some(m) = &mp4 {
+            let _ = fs::remove_file(m);
+        } else {
+            end(&used)?;
+        }
+        return Err(format!("FAULT{place} in {title}: {}. The finished seconds are kept: run the same command again, and if it says the same, tell us", fault.what));
     }
+    let foreign = drawn_once.iter().filter(|i| known[**i].as_ref().is_some_and(|s| !s.compared)).count();
+    let mut tested = match (copied, sound.is_some()) {
+        (true, true) => format!("Tested: the {total} pictures are the ones the film drew, and its sound is there"),
+        (true, false) => format!("Tested: the {total} pictures are the ones the film drew"),
+        (false, _) => "Tested: size, length and number of pictures. Not tested: how the pictures look after --small packed them again".into(),
+    };
+    if sound.is_some() && !same_sound {
+        tested += ". Of the sound only its length was tested";
+    }
+    if gif {
+        tested += ". The .gif made from them is not tested";
+    }
+    if foreign > 0 {
+        tested += &format!(". Not compared with the film: {foreign} second{} drawn by another machine, only that {} can be read", if foreign == 1 { "" } else { "s" }, if foreign == 1 { "it" } else { "they" });
+    }
+    for (i, why) in twice.iter() {
+        tested += &format!(". The second at {i}.0 s {why} and was drawn again");
+    }
+    done.tested = tested;
     if let Some(m) = &mp4 {
         finish_gif(m)?;
     }

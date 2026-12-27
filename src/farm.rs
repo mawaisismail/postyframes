@@ -116,9 +116,10 @@ fn spread_out(a: &Args, tasks: &[Task], on: &str) -> Result<bool, String> {
         let sheet = crate::overview(&film, &t.out, &pack::home(&t.file), d.looks)?;
         let notes = crate::past::checked(&film, Path::new(&t.file), a.size, "render", None, Some(&t.out)).notes.into_iter().chain(crate::owes(&film)).collect::<Vec<_>>();
         if a.json {
-            made.push(json!({"film": t.out, "length": film.dur, "pieces": d.pieces, "drawn_here": d.made, "sheet": sheet, "notes": notes}));
+            made.push(json!({"film": t.out, "length": film.dur, "pieces": d.pieces, "drawn_here": d.made, "tested": d.tested, "sheet": sheet, "notes": notes}));
         } else {
             println!("{}  {:.1}s of film, joined from {} piece{}{}", t.out, film.dur, d.pieces, if d.pieces == 1 { "" } else { "s" }, if d.made > 0 { format!(", {} of them drawn here", d.made) } else { String::new() });
+            println!("{}", d.tested);
             notes.iter().for_each(|n| println!("{n}"));
             println!("Look at the whole film before you hand it over: {}", sheet.display());
         }
@@ -284,6 +285,7 @@ fn join(a: &Args) -> Result<bool, String> {
         let pieces: HashMap<usize, &[u8]> = found.iter().filter(|x| x.0.0 == o.sum).map(|x| (x.0.1, x.1.1.data.as_slice())).collect();
         let d = pack::finish(o, &pieces, Path::new(&out))?;
         println!("{out}  {:.1}s of film, joined from {} piece{} in {:.1} s{}", o.about.frames as f64 / o.about.fps as f64, d.pieces, if d.pieces == 1 { "" } else { "s" }, begun.elapsed().as_secs_f64(), if d.made > 0 { format!(", {} of them drawn here", d.made) } else { String::new() });
+        println!("{}", d.tested);
         let _ = std::fs::remove_dir_all(&o.dir);
     }
     if places.len() > 1 {

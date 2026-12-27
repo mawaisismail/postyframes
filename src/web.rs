@@ -59,6 +59,7 @@ mod outline;
 mod over;
 mod physics;
 mod matter;
+mod proof;
 mod render;
 mod room;
 mod using;

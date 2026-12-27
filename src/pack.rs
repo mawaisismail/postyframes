@@ -685,6 +685,7 @@ pub fn finish(p: &Open, pieces: &HashMap<usize, &[u8]>, out: &Path) -> Result<re
     let plan = render::plan(&film, &cache, &p.about.set(None), p.about.saved()).1;
     for (i, place) in plan.iter().enumerate() {
         if let Some(b) = pieces.get(&p.about.first(i)) {
+            crate::proof::forget(&place.1);
             fs::write(&place.1, b).map_err(|e| format!("can't write {}: {e}", place.1.display()))?;
         }
     }

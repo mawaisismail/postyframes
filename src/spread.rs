@@ -285,6 +285,7 @@ impl Run {
             let _ = fs::remove_file(&tmp);
             return Err(Fail::Out("its ffmpeg writes video that does not fit to the pieces of the others. Use the same ffmpeg version everywhere, for example the Docker image".into()));
         }
+        crate::proof::forget(&path);
         fs::rename(&tmp, &path).map_err(|e| Fail::Out(format!("can't keep what it drew: {e}")))?;
         b.heads[film] = Some(head);
         b.units[u].done = true;

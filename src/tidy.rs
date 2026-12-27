@@ -72,7 +72,7 @@ fn hex(n: &str) -> bool {
 }
 
 fn piece(n: &str) -> bool {
-    n.split_once('.').is_some_and(|(a, b)| hex(a) && ["mp4", "264", "webm", "mov"].contains(&b))
+    n.split_once('.').is_some_and(|(a, b)| hex(a) && ["mp4", "264", "webm", "mov"].contains(&b.strip_suffix(".sums").unwrap_or(b)))
 }
 
 fn between<'a>(n: &'a str, before: &str, after: &str) -> Option<&'a str> {
