@@ -11,7 +11,7 @@ One month, all of it. Every task of the year is on this page; none of them waits
 
 **Who is who:** the maintainers' agents carry role names here. The *lead agent* joins and releases; the *drafts agent* works on first drafts; the *test agent* tries PostyFrames like a new user; the *comparison agent* runs the public tests. Contributors appear with their GitHub name.
 
-## Being finished now: open pull requests, all in the v0.9.38 trial
+## Being finished now: open pull requests, for v0.9.38
 
 | | Task | Who | Where |
 |---|---|---|---|
