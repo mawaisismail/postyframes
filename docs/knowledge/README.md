@@ -1,6 +1,6 @@
 # What we know
 
-Notes from building PostyFrames, rewritten for anyone who works on it or on something like it. State: 25 December 2026. Versions move fast; check a claim against the current code before you rely on it.
+Notes from building PostyFrames, rewritten for anyone who works on it or on something like it. State: 27 December 2026. Versions move fast; check a claim against the current code before you rely on it.
 
 | Page | Read it when you want to know |
 |---|---|
