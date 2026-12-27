@@ -70,7 +70,7 @@ FILM
 1. Tools. Then **close the window and open PowerShell again**, so that `ffmpeg` is found.
 
 ```powershell
-winget install --id Gyan.FFmpeg -e
+winget install --id Gyan.FFmpeg -e --accept-source-agreements --accept-package-agreements
 ```
 
 2. Get the newest release and check its checksum. The second to last command must print `True`. If it does not, stop and tell us.
