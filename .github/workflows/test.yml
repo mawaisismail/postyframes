@@ -45,7 +45,7 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | sh | tail -2
           uname -r; W=$(ip route show default | cut -d' ' -f3); echo "windows at $W"
           printf 0123456789abcdef0123456789abcdef0123456789abcdef > token.txt; export PF_TOKEN_FILE=/root/token.txt PATH=/root/.postyframes/bin:$PATH
-          cp "$(wslpath 'REPO')/trial/film.html" film.html
+          cp "$(wslpath 'REPO')/trial/film.html" /tmp/film.html; mkdir -p /root/work; cd /root/work; cp /tmp/film.html .
           echo "== $1"; timeout 60 postyframes machines $W; echo "exit $?"
           [ "$1" = blocked ] && exit 0
           for on in $W here,$W; do rm -rf .postyframes film.mp4; timeout 500 postyframes render film.html -o film.mp4 --on $on 2>&1 | tail -9; ffprobe -v error -show_entries stream=codec_type,nb_frames -of csv film.mp4; ffmpeg -v error -i film.mp4 -f framemd5 - | md5sum; done
@@ -54,6 +54,11 @@ jobs:
           $script = ($script -replace "`r","").Replace('REPO', $env:GITHUB_WORKSPACE)
           [IO.File]::WriteAllText("$HOME\t.sh", $script)
           $t = wsl -d Ubuntu-24.04 -u root -- wslpath ("$HOME\t.sh" -replace '\\','/')
+          "alive: $((Get-Process postyframes -ErrorAction SilentlyContinue).Id)"; netstat -ano | Select-String ':7500'
+          & "$HOME\.postyframes\bin\postyframes.exe" machines 127.0.0.1 --token-file "$HOME\token.txt"
+          Get-NetFirewallRule | Where-Object { $_.DisplayName -like '*postyframes*' } | Format-Table DisplayName,Action,Profile,Direction
+          Get-NetFirewallProfile | Format-Table Name,Enabled,DefaultInboundAction,AllowInboundRules,AllowLocalFirewallRules
+          Get-NetIPAddress -AddressFamily IPv4 | Format-Table InterfaceAlias,IPAddress
           wsl -d Ubuntu-24.04 -u root -- bash $t blocked
           New-NetFirewallRule -DisplayName 'PostyFrames' -Direction Inbound -Protocol TCP -LocalPort 7500 -Profile Private -Action Allow | Out-Null
           Get-NetConnectionProfile | Format-Table InterfaceAlias,NetworkCategory
