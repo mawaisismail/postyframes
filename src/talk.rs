@@ -1,0 +1,118 @@
+use crate::{clip, film, hear, past, sound, trim, watch};
+use std::path::{Path, PathBuf};
+
+pub fn is(file: &str) -> bool {
+    let low = file.to_ascii_lowercase();
+    ["mp4", "mov", "webm", "mkv", "m4v", "mp3", "wav", "m4a", "aac", "flac", "ogg"].iter().any(|e| low.ends_with(&format!(".{e}")))
+}
+
+fn stage(w: f64, h: f64) -> (u32, u32) {
+    let k = (1920.0 / w.max(h)).min(1080.0 / w.min(h));
+    let even = |v: f64| ((v * k / 2.0).round() as u32 * 2).max(2);
+    (even(w), even(h))
+}
+
+fn listed(rests: &[trim::Rest]) -> String {
+    let all: Vec<String> = rests.iter().map(|r| format!("{:.2}s-{:.2}s", r.from, r.to)).collect();
+    all.chunks(5).map(|c| c.join(" | ")).collect::<Vec<_>>().join(" |\n      ")
+}
+
+struct Known {
+    words: Vec<trim::Word>,
+    list: Option<String>,
+    missing: Option<String>,
+}
+
+fn known(file: &Path, dir: &Path, name: &str) -> Result<Known, String> {
+    let list = file.with_extension("json");
+    if list.exists() {
+        let words = sound::list(&list).map_err(|m| format!("{} lies beside the clip but holds no list of its words: {m}. Write it again with: postyframes hear {} -o {}", list.display(), file.display(), list.display()))?;
+        return Ok(Known { words, list: Path::new(name).with_extension("json").to_str().map(str::to_string), missing: None });
+    }
+    let cache = dir.join(".postyframes");
+    if let Some(m) = sound::unheard(dir, &cache, name) {
+        return Ok(Known { words: vec![], list: None, missing: Some(m) });
+    }
+    Ok(Known { words: sound::heard(dir, &cache, name)?.words, list: None, missing: None })
+}
+
+pub fn start(file: &Path, out: Option<&str>, size: Option<(u32, u32)>) -> Result<String, String> {
+    let shown = file.display();
+    if !file.is_file() {
+        return Err(format!("can't read {shown}: there is no such file"));
+    }
+    let long = sound::length(file)?;
+    let (w, h) = clip::shape(file).ok_or(format!("{shown} has no picture. start makes a film of a clip in which someone is seen speaking. For a sound file write a film with <voice src=\"…\">: postyframes guide sound"))?;
+    if hear::silent(file) {
+        return Err(format!("{shown} has no sound track, so there are no pauses and no words to go by. To show it in a film: <video src=\"…\"/>, postyframes guide sound"));
+    }
+    let beside = file.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let out = out.map_or_else(|| file.with_file_name("film.html"), PathBuf::from);
+    if out.exists() {
+        return Err(format!("{} is already there. Give another name with -o, or remove it first", out.display()));
+    }
+    let dir = out.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let whole = |p: &Path| std::fs::canonicalize(p).map_err(|e| format!("can't read {}: {e}", p.display()));
+    let name = dir.is_dir().then(|| whole(dir)).transpose()?.and_then(|d| whole(file).ok()?.strip_prefix(d).ok().map(|p| p.to_string_lossy().replace('\\', "/")));
+    let name = name.ok_or(format!("a film only uses files in its own folder, and {shown} is not in the folder of {}. Write it beside the clip: -o {}", out.display(), beside.join("film.html").display()))?;
+    let known = known(file, dir, &name)?;
+    if known.missing.is_none() && known.words.is_empty() {
+        return Err(format!("nobody is heard speaking in {shown}, so no film was written. To show the clip in a film: <video src=\"{name}\" volume=\"1\"/>"));
+    }
+    let loud = trim::loud(file, &known.words)?;
+    let turns: Vec<f64> = watch::watch(file).map(|w| w.seen.into_iter().filter(|s| s.kind == watch::Kind::Big).map(|s| s.from).collect()).unwrap_or_default();
+    let rests = trim::rests(&known.words, &loud, &turns);
+
+    let own = stage(w, h);
+    let (fw, fh) = size.unwrap_or(own);
+    let fps = clip::rate(file).map_or(30, |r| r.round().clamp(24.0, 60.0) as u32);
+    let attr = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
+    let words = known.list.as_ref().map_or(String::new(), |l| format!(" words=\"{}\"", attr(l)));
+    let drop = if rests.out.is_empty() { String::new() } else { format!("\n    drop=\"{}\"", listed(&rests.out)) };
+    let captions = if known.words.is_empty() { "" } else { "\n  <captions/>" };
+    let text = format!("<film width=\"{fw}\" height=\"{fh}\" fps=\"{fps}\">\n<scene id=\"talk\" duration=\"video\">\n  <video id=\"clip\" src=\"{}\"{words} volume=\"1\"{drop}\n    style=\"position: absolute; left: 0px; top: 0px; width: {fw}px; height: {fh}px; object-fit: cover\"/>{captions}\n</scene>\n</film>\n", attr(&name));
+    film::room_for(&out)?;
+    std::fs::write(&out, text).map_err(|e| format!("can't write {}: {e}", out.display()))?;
+    past::start(&out, file);
+
+    let gone: f64 = rests.out.iter().map(|r| r.to - r.from).sum();
+    let mut said = format!("Wrote {}: {fw}×{fh}, {:.1} s of the {long:.1} s of {shown}. The clip itself is unchanged.\n", out.display(), long - gone);
+    if !rests.out.is_empty() {
+        said += &format!("Taken out: {} pause{}, {gone:.1} s. To put one back, delete it from drop=\"…\" in the film:\n", rests.out.len(), if rests.out.len() == 1 { "" } else { "s" });
+        for r in &rests.out {
+            let place = match (r.before.is_empty(), r.after.is_empty()) {
+                (true, true) => String::new(),
+                (true, false) => format!("  before \"{}\"", r.after),
+                (false, true) => format!("  after \"{}\"", r.before),
+                (false, false) => format!("  between \"{}\" and \"{}\"", r.before, r.after),
+            };
+            said += &format!("  {:.2}s-{:.2}s  {:.1} s{place}\n", r.from, r.to, r.to - r.from);
+        }
+        said += &format!("At each cut at least {:.1} s of rest stays, half after the last sound and half before the next, so that a word can fade and the speaker can breathe; a breath before a word stays whole. Pauses under {} s were left alone\n", trim::REST * 2.0, trim::LONG);
+    }
+    for (a, b, why) in &rests.left {
+        said += &format!("Left in: the pause {a:.2}s-{b:.2}s, because {why}\n");
+    }
+    if let Some(why) = &rests.why {
+        said += &format!("No pause was taken out: {why}\n");
+    }
+    said += "Only the sound was judged, and changes of the whole picture. What someone does or shows without a word was not looked at: postyframes facts lists each cut, postyframes sheet shows it\n";
+    match &known.missing {
+        Some(m) => said += &format!("No captions, because {m} Then write <captions/> under the <video>. Whether someone speaks was not judged either\n"),
+        None => {
+            let hints = trim::hints(&known.words, Some(&loud));
+            if !hints.is_empty() {
+                said += &format!("Not cut, only suggested. Add what is in drop=\"…\" to the drop of the film, with | between:\n{hints}");
+            }
+        }
+    }
+    let (clip, stage) = (w / h, fw as f64 / fh as f64);
+    if size.is_some() && (clip / stage - 1.0).abs() > 0.02 {
+        said += &format!("The clip is cropped around its middle to fit {fw}×{fh}. Nobody checked where the speaker is: look at it with postyframes sheet {}\n", out.display());
+    } else if size.is_none() && clip > 0.8 {
+        said += "For a phone: --size 1080x1920. The clip is then cropped around its middle, so look whether the speaker is still in the picture\n";
+    }
+    let o = out.display();
+    said += &format!("Next: postyframes check {o}, look at it with postyframes sheet {o}, then postyframes render {o} -o film.mp4\n");
+    Ok(said)
+}

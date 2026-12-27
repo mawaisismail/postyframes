@@ -586,6 +586,16 @@ pub fn talk(words: &[Word], l: Option<&Loud>) -> String {
             from = i + 1;
         }
     }
+    out += &hints(words, l);
+    let pauses: Vec<f64> = (0..words.len().saturating_sub(1)).map(gap).filter(|g| *g > 0.5).collect();
+    if !pauses.is_empty() {
+        out += &format!("{} pause{} over 0.5 s, {:.1} s in all. To shorten them: pauses=\"out\"\n", pauses.len(), if pauses.len() == 1 { "" } else { "s" }, pauses.iter().sum::<f64>());
+    }
+    out
+}
+
+pub fn hints(words: &[Word], l: Option<&Loud>) -> String {
+    let mut out = String::new();
     let um: Vec<&Word> = words.iter().filter(|w| FILLERS.contains(&plain(&w.0).concat().as_str())).collect();
     if !um.is_empty() {
         let mut kinds: Vec<String> = um.iter().map(|w| plain(&w.0).concat()).collect();
@@ -599,11 +609,99 @@ pub fn talk(words: &[Word], l: Option<&Loud>) -> String {
     for (i, j, n) in again(words).into_iter().take(12) {
         out += &format!("Said again: \"{}\" at {:.2} s and at {:.2} s. To keep only the later one: drop=\"{:.2}s-{:.2}s\"\n", brief(&words[i..i + n]), words[i].1, words[j].1, words[i].1, words[j - 1].2);
     }
-    let pauses: Vec<f64> = (0..words.len().saturating_sub(1)).map(gap).filter(|g| *g > 0.5).collect();
-    if !pauses.is_empty() {
-        out += &format!("{} pause{} over 0.5 s, {:.1} s in all. To shorten them: pauses=\"out\"\n", pauses.len(), if pauses.len() == 1 { "" } else { "s" }, pauses.iter().sum::<f64>());
-    }
     out
+}
+
+pub const LONG: f64 = 0.6;
+pub const REST: f64 = 0.2;
+
+pub struct Rest {
+    pub from: f64,
+    pub to: f64,
+    pub before: String,
+    pub after: String,
+}
+
+#[derive(Default)]
+pub struct Rests {
+    pub out: Vec<Rest>,
+    pub left: Vec<(f64, f64, String)>,
+    pub why: Option<String>,
+}
+
+pub fn rests(words: &[Word], l: &Loud, turns: &[f64]) -> Rests {
+    let words = &snug(words, l)[..];
+    let mut r = Rests::default();
+    let deep = l.speech - l.floor;
+    if deep < 12.0 {
+        r.why = Some(format!("the quietest moments are only {deep:.0} dB under the loud ones, so something sounds all the time: music, noise, or nobody speaks"));
+        return r;
+    }
+    let step = |t: f64| ((t / HOP).round().max(0.0) as usize).min(l.level.len());
+    let mean = |a: f64, b: f64| {
+        let part = &l.level[step(a)..step(b).max(step(a) + 1).min(l.level.len())];
+        10.0 * (part.iter().map(|v| 10f64.powf(v / 10.0)).sum::<f64>() / part.len().max(1) as f64).max(1e-9).log10()
+    };
+    let heard = l.speech - 40.0;
+    for (x, y) in l.calm(0.0, l.long).into_iter().filter(|p| p.1 - p.0 >= LONG) {
+        let mut sorted = l.level[step(x)..step(y)].to_vec();
+        sorted.sort_by(f64::total_cmp);
+        let ground = sorted[sorted.len() / 4];
+        let over = |k: usize| l.level[k] > ground + 6.0;
+        let (first, last) = (step(x), step(y).min(l.level.len() - 1));
+        let gap = |s: f64| (s / HOP) as usize;
+        let mut end = first;
+        for k in first..last {
+            if over(k) {
+                end = k;
+            } else if k - end > gap(0.05) {
+                break;
+            }
+        }
+        let mut begin = last;
+        let (mut k, mut wait) = (last, gap(0.25));
+        while k > end && begin - k <= wait && last - k < gap(1.2) {
+            if over(k) {
+                (begin, wait) = (k, gap(0.1));
+            }
+            k -= 1;
+        }
+        let (opens, closes) = (x < 0.05, y > l.long - 0.05);
+        let from = if opens { 0.0 } else { (x + REST).max(end as f64 * HOP + 0.1) + if closes { REST } else { 0.0 } };
+        let to = if closes { l.long } else { (y - REST).min(begin as f64 * HOP - 0.05) };
+        if to - from < 0.15 {
+            continue;
+        }
+        let soft = words.iter().find(|w| (from..to).contains(&((w.1 + w.2) / 2.0)));
+        let turn = turns.iter().find(|t| (from..to).contains(*t));
+        let (a, b) = (mean(from - 0.1, from), mean(to, to + 0.1));
+        let mut inner = l.level[step(from)..step(to)].to_vec();
+        inner.sort_by(f64::total_cmp);
+        let spread = inner[inner.len() * 9 / 10] - inner[inner.len() / 10];
+        let loud = inner[inner.len() * 9 / 10] > heard;
+        let why = if let Some(w) = soft {
+            Some(format!("\"{}\" is said softly there", w.0))
+        } else if let Some(t) = turn {
+            Some(format!("the picture changes at {t:.1} s"))
+        } else if loud && spread > 9.0 {
+            Some("something else is heard there: music, or a sound".to_string())
+        } else if !opens && !closes && a.max(b) > heard && (a - b).abs() > 4.0 {
+            Some(format!("the sound under the voice is {:.0} dB {} after it: the cut would be heard", (a - b).abs(), if b > a { "louder" } else { "softer" }))
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            r.left.push((x, y, why));
+            continue;
+        }
+        let near = |from: usize, to: usize| said(&words[from..to]);
+        let i = words.iter().position(|w| (w.1 + w.2) / 2.0 > to).unwrap_or(words.len());
+        r.out.push(Rest { from, to, before: near(i.saturating_sub(3), i), after: near(i, (i + 3).min(words.len())) });
+    }
+    if r.out.is_empty() && r.left.is_empty() {
+        r.why = Some(format!("no pause is longer than {LONG} s"));
+    }
+    r
 }
 
 impl Loud {

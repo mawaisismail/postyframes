@@ -124,6 +124,7 @@ mod travel;
 mod watch;
 mod watching;
 mod trim;
+mod talk;
 mod zones;
 mod tree;
 mod tongues;
@@ -184,6 +185,8 @@ Begin
           https://example.com       a first film of a web page: its words, colours, logo and pictures, fetched once into
                                     site/ beside the film. No script of it runs. With a free piece of music that
                                     suits it: --no-music leaves it out. A saved page works too: start page.html
+          talk.mp4                  a first film of a clip in which someone speaks: the long pauses are out, with captions
+                                    when its words are known. The clip itself stays as it is. --size 1080x1920: upright
   style   [name]                    finished films in three styles, to learn from
 
 Find
@@ -1622,6 +1625,10 @@ fn run() -> Result<bool, String> {
         let file = a.files.first().ok_or("start needs the brief: postyframes start brief.md --film 2 -o film2.html")?;
         if let Some(at) = page::address(file) {
             return sited(&at, None, &a.out.clone().unwrap_or("film.html".into()), a.tune);
+        }
+        if talk::is(file) {
+            print!("{}", talk::start(Path::new(file), a.out.as_deref(), a.size)?);
+            return Ok(true);
         }
         let text = std::fs::read_to_string(file).map_err(|e| format!("can't read {file}: {e}"))?;
         if page::is(file, &text) {

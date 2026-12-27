@@ -332,6 +332,17 @@ impl Known {
     }
 }
 
+pub fn shape(file: &Path) -> Option<(f64, f64)> {
+    let o = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", crate::sound::MEDIA, "-select_streams", "v:0", "-show_entries", "stream=width,height,sample_aspect_ratio:stream_side_data=rotation:stream_tags=rotate", "-of", "json"]).arg(file).output().ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).ok()?;
+    let s = &v["streams"][0];
+    let number = |v: &serde_json::Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+    let wide = s["sample_aspect_ratio"].as_str().and_then(|r| r.split_once(':')).and_then(|(a, b)| Some(a.parse::<f64>().ok()? / b.parse::<f64>().ok()?)).filter(|r| r.is_finite() && *r > 0.0).unwrap_or(1.0);
+    let (w, h) = (number(&s["width"])? * wide, number(&s["height"])?);
+    let turned = s["side_data_list"].as_array().and_then(|l| l.iter().find_map(|d| number(&d["rotation"]))).or_else(|| number(&s["tags"]["rotate"])).unwrap_or(0.0);
+    (w > 0.0 && h > 0.0).then_some(if (turned / 90.0).round() as i64 % 2 == 0 { (w, h) } else { (h, w) })
+}
+
 pub fn rate(file: &Path) -> Option<f64> {
     let o = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", &format!("{},gif,apng", crate::sound::MEDIA), "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0"]).arg(file).output().ok()?;
     let said = String::from_utf8_lossy(&o.stdout).into_owned();
