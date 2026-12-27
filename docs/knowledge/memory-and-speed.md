@@ -69,6 +69,7 @@ Two measurements in a row, 25 numbers each (five films, five numbers), 26 Decemb
 | Apple M1 Max with other work on it (load 17 to 26 on 10 processors), v0.9.36 | 20 of 25 | processor seconds up to 8.6 %, time up to 23 % |
 
 - Memory and disk stayed under 4 % everywhere, also on the busy Mac. Disk was the same to the last digit shown.
+- One day later, on another GitHub Linux machine, two measurements of v0.9.35 gave 400 and 378 MB for the words, 5.5 % apart. So the table for a release (`tools/release_table.py`) calls memory "same" up to 7 %, processor seconds and time up to 5 % (time on Windows 10 %) and disk up to 1 %.
 - Processor seconds are not steady on a busy Mac. A likely reason, not checked: its fast and slow cores need a different time for the same work.
 - Single runs vary more than medians: memory of the words and of the long film by up to 14 % on the Mac, because it depends on how many frames wait for the encoder at one moment (a guess). Do not judge by one run.
 - The output says for each program whether the graphics chip or the processor drew the 3D film, and warns when that was not the same everywhere: such numbers cannot be compared. Each program remembers a stopped chip in a folder of its own, so one cannot slow the other.

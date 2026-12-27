@@ -6,7 +6,7 @@ RUNS = 5
 
 
 def limits(system):
-    return {"together": 5, "processor": 5, "disk": 1, "time": 10 if system.startswith("Windows") else 5}
+    return {"together": 7, "processor": 5, "disk": 1, "time": 10 if system.startswith("Windows") else 5}
 
 
 def load(path):

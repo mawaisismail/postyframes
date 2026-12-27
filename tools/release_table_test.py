@@ -53,7 +53,7 @@ class ReleaseTable(unittest.TestCase):
         self.assertIn("| Only words | 400 → 500 MB, **+25.0 %, worse** | 20.0 → 20.0 s, same | 6.00 → 6.00 MB, same | 8.00 → 6.00 s, **-25.0 %, better** |", out)
         self.assertIn("20.0 → 20.9 s, same", out)
         self.assertIn("6.00 → 6.12 MB, **+2.0 %, worse**", out)
-        self.assertIn("memory 5 %; processor 5 %; disk 1 %; time 5 %", out)
+        self.assertIn("memory 7 %; processor 5 %; disk 1 %; time 5 %", out)
         self.assertNotIn("Note:", out)
         self.assertEqual(sum(l.startswith("|") for l in out.splitlines()), 7)
 
