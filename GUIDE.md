@@ -205,6 +205,7 @@ Fix every error. Think about a warning. The check also reads the words inside an
 ```html
 <scene duration="7s" camera="1.1">                    pushes in slowly by 10% while the scene lasts
   <camera to="#plan" at="1s"/>                        goes to that element and fills the frame with it
+  <camera to="#jan" at="1s"/>                         a shape inside an <svg> works too: it goes where the shape stands when it arrives
   <camera to="#ship" at="3s" time="0.6s" zoom="2"/>   your own zoom (1 to 8) and travel time (default 0.8s)
   <camera follow="#car" at="4s"/>                     stays on an element while it moves
   <camera shake="20" at="5s" time="0.4s"/>            a hit: shakes by 20 px and settles

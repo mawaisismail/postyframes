@@ -17332,3 +17332,41 @@ fn camera_can_go_to_and_follow_a_shape_inside_svg() {
     assert!(text.contains("\"#nope\" is not in this scene") && text.contains("#jan"), "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn the_camera_goes_to_a_shape_in_a_drawing_and_follows_it() {
+    let d = temp("camera-shape");
+    let f = d.join("f.html");
+    let facts = |shape: &str, camera: &str, t: &str| {
+        std::fs::write(&f, format!("<film width=\"640\" height=\"640\" fps=\"30\"><scene id=\"s\" duration=\"4s\"><svg id=\"plot\" viewBox=\"0 0 320 320\" style=\"position: absolute; inset: 0px\"><circle cx=\"280\" cy=\"280\" r=\"20\" fill=\"#224466\"/><g transform=\"translate(20 10)\">{shape}</g></svg>{camera}</scene></film>")).unwrap();
+        run(&["facts", f.to_str().unwrap(), "--at", t]).1
+    };
+    let still = "<rect id=\"jan\" class=\"bar\" x=\"100\" y=\"60\" width=\"40\" height=\"40\" fill=\"#d9542b\"/>";
+    for to in ["#jan", ".bar"] {
+        let text = facts(still, &format!("<camera to=\"{to}\" at=\"1s\" time=\"0.5s\"/>"), "2");
+        assert!(text.contains(&format!("camera  zoom 4.00  centre 280,180  on {to}")), "{text}");
+    }
+    let grows = "<rect id=\"jan\" x=\"100\" y=\"{100 - 40*ramp(t, 0, 1)}\" width=\"40\" height=\"{40*ramp(t, 0, 1)}\" fill=\"#d9542b\"/>";
+    let text = facts(grows, "<camera to=\"#jan\" at=\"1s\" time=\"0.5s\"/>", "2");
+    assert!(text.contains("zoom 4.00  centre 280,180"), "{text}");
+    let moves = "<rect id=\"jan\" x=\"{20 + 40*t}\" y=\"60\" width=\"40\" height=\"40\" fill=\"#d9542b\"/>";
+    let follow = "<camera follow=\"#jan\" at=\"0.5s\" time=\"0.5s\"/>";
+    for (t, x) in [("2", 280), ("3", 360)] {
+        let text = facts(moves, follow, t);
+        assert!(text.contains(&format!("zoom 4.00  centre {x},180")), "{t}: {text}");
+    }
+    let text = facts("<g id=\"jan\"><rect x=\"100\" y=\"60\" width=\"40\" height=\"40\" fill=\"#d9542b\"/><path d=\"\" fill=\"#000\"/></g>", "<camera to=\"#jan\" at=\"1s\" time=\"0.5s\"/>", "2");
+    assert!(text.contains("zoom 4.00  centre 280,180"), "{text}");
+    facts("<rect id=\"jan\" x=\"100\" y=\"60\" width=\"{40*ramp(t, 3, 1)}\" height=\"{40*ramp(t, 3, 1)}\" fill=\"#d9542b\"/>", "<camera to=\"#jan\" at=\"1s\" time=\"0.5s\"/>", "2");
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code == 1 && text.contains("has no size when the camera arrives at 1.5 s"), "{text}");
+    facts(still, "<camera to=\"#feb\" at=\"1s\"/>", "2");
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(code == 1 && text.contains("\"#feb\" is not in this scene") && text.contains("#plot, #jan"), "{text}");
+    facts(still, "<camera to=\"#jan\" at=\"1s\" zoom=\"8\"/>", "2");
+    assert!(!run(&["check", f.to_str().unwrap()]).1.contains("does not fit"));
+    facts(&still.replace("width=\"40\"", "width=\"160\""), "<camera to=\"#jan\" at=\"1s\" zoom=\"8\"/>", "2");
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(text.contains("#jan is 320×80 px, so at zoom 8 it does not fit in the frame. Use zoom up to 2.0"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
