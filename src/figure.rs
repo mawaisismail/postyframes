@@ -262,7 +262,7 @@ impl Build {
         let joints: Vec<usize> = foot.map_or(chain.clone(), |k| chain[..k].to_vec());
         let end = foot.map_or(sole, |k| place(chain[k]));
         let toes = foot.and_then(|k| chain.get(k + 1).copied()).filter(|t| dot(sub(place(*t), end), self.ahead) > 0.3 * dot(sub(tiptoe, end), self.ahead));
-        let ball = toes.map_or(add(mul(tiptoe, 0.75), mul(heel, 0.25)), |t| { let p = place(t); [p[0], self.floor, p[2]] });
+        let ball = toes.map_or(tiptoe, |t| { let p = place(t); [p[0], self.floor, p[2]] });
         let line: Vec<V> = joints.iter().map(|k| place(*k)).chain([end]).collect();
         let lean = |v: V| exact::atan2(dot(v, self.ahead), -v[1]);
         let angles: Vec<f64> = line.windows(2).map(|w| lean(sub(w[1], w[0]))).collect();
@@ -468,10 +468,11 @@ impl Build {
         self.origin(self.arms[arm].joints[0])
     }
 
-    pub fn carries(&self, arm: usize) -> V {
+    pub fn carries(&self, arm: usize, seen: bool) -> V {
         let a = &self.arms[arm];
         let inward = if a.left { self.side } else { mul(self.side, -1.0) };
         let (ahead, down, across) = if a.joints.len() == 1 { (0.88, 0.45, 0.1) } else { (0.56, 0.42, 0.12) };
+        let down = if seen { 0.4 * down } else { down };
         add(self.shoulder(arm), mul(add(add(mul(self.ahead, ahead), mul(UP, -down)), mul(inward, across)), a.long))
     }
 
@@ -480,7 +481,8 @@ impl Build {
         let last = arm.joints[arm.joints.len() - 1];
         let hand = put(&joined(&now[last], &back(&self.bones[last].at)), arm.end);
         let at = origin(&now[arm.joints[0]]);
-        let goal = add(hand, mul(sub(h.to, hand), h.much));
+        let over = arm.long * h.much * (1.0 - h.much);
+        let goal = add(add(hand, mul(sub(h.to, hand), h.much)), mul(UP, over));
         let (near, far) = self.span(h.arm);
         let own = self.under(arm.joints[0]);
         let Some(low) = arm.joints.get(1).copied() else {

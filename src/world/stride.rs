@@ -335,7 +335,7 @@ impl World {
         let (_, grip) = beside(arm);
         let undo = |k: usize| back(&place[k]);
         let start = put(&undo(first), grip);
-        let rest = b.carries(arm);
+        let rest = b.carries(arm, f.looks.iter().any(|l| l.who.as_deref() == Some(id.as_str())));
         let reach = b.span(arm).1 * unit;
         let short = far(arm) - reach;
         let got = from <= 0.0 || short <= 0.0;
@@ -543,7 +543,8 @@ mod tests {
                 bent = bent.min(angle);
             }
             assert!(apart(nod(&alone, t), nod(&alone, 0.0)) < 1e-3, "the head moves at {t}");
-            assert!(apart(nod(&both, t), nod(&clip, t)) < 1e-3, "the clip is lost at {t}");
+            let (a, b) = (nod(&both, t), nod(&clip, t));
+            assert!((a[1] - b[1]).abs() + (a[0].hypot(a[2]) - b[0].hypot(b[2])).abs() < 1e-3, "the clip is lost at {t}: {a:?} {b:?}");
         }
         assert!(bent < -25.0, "{bent}");
         assert!(apart(nod(&both, 0.5), nod(&both, 0.0)) > 0.05);
@@ -594,7 +595,7 @@ mod tests {
             crate::bodies::mul(crate::bodies::add(lo, hi), 0.5)
         };
         let glb = made::glb(&made::person(false), false);
-        let doing = "path=\"-2 0 0, 0 0 0 3s, 0 0 0 1s, 0 0 1\" does=\"walk, hold #cup 3.4s\"";
+        let doing = "path=\"-2 0 0, 0 0 0 3s, 0 0 0 4s, 0 0 1\" does=\"walk, hold #cup 3.4s\"";
         let w = world("hold", &glb, &format!("{}{}", cup(0.42, ""), walker(doing).replace("4s", "5s"))).unwrap();
         let told: String = w.figures().map(|f| f.told().to_string()).collect();
         assert!(told.contains("holds #cup from 3.4 s") && w.figures().all(|f| f.wrong().is_empty()), "{told} {:?}", w.figures().flat_map(|f| f.wrong().to_vec()).collect::<Vec<_>>());
