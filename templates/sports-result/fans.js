@@ -13,20 +13,17 @@ function fan(i, team, mood, eyes, t, up, card) {
   let h = "";
   if (style === 1) h += shape("M5.6 9Q5.4 0.6 13.5 0.6Q21.6 0.6 21.4 9L22.6 19.4H4.4Z", hair);
   if (style === 3) h += ball(13.5, 0.8, 3.4, hair);
-  h += ball(6.6 - dx * 0.4, 9.8, 1.5, dark) + ball(20.4 - dx * 0.4, 9.8, 1.5, dark) + `<ellipse cx="13.5" cy="9.4" rx="6.9" ry="7.7" fill="${skin}"/>`;
+  h += line(`M${f(6.6 - dx * 0.4)} 9.8H${f(20.4 - dx * 0.4)}`, dark, 3) + `<ellipse cx="13.5" cy="9.4" rx="6.9" ry="7.7" fill="${skin}"/>`;
   if (style === 2) h += shape(`M6.7 10.4Q7.4 18.4 13.5 18.2Q19.6 18.4 20.3 10.4Q${f(17 + dx)} 13 ${f(13.5 + dx)} 12.6Q${f(10 + dx)} 13 6.7 10.4Z`, hair);
   else if (style === 4) h += shape("M6.4 6.8Q6.4 0.8 13.5 0.8Q20.6 0.8 20.6 6.8Z", main) + shape(`M${f(7.4 + dx * 1.6)} 6Q${f(13.5 + dx * 2)} 3.8 ${f(19.6 + dx * 1.6)} 6L${f(20.4 + dx * 2)} 8.1Q${f(13.5 + dx * 2)} 6 ${f(6.6 + dx * 2)} 8.1Z`, tone(main, ink, 0.35));
   else if (style === 5) h += shape("M6.2 7.4Q5.8 0.2 13.5 0.2Q21.2 0.2 20.8 7.4Z", ink) + rect(5.6, 4.9, 15.8, 3.1, main, 1.4) + ball(13.5, 0.2, 2, main);
   else h += shape(`M6.4 9.4Q5.2 0.9 13.5 0.9Q21.8 0.9 20.6 9.4Q${f(19.4 + dx)} 5.6 ${f(15 + dx)} 5.2Q${f(9 + dx)} 5.4 6.4 9.4Z`, hair);
   const ex = 13.5 + dx, ey = 9.7 + dy, blink = Math.sin(t * 1.4 + 6.28 * r(9)) > 0.985;
-  for (const k of [-1, 1]) {
-    const x = ex + 2.75 * k;
-    if (wild && r(10) < 0.45) h += line(`M${f(x - 1.2)} ${f(ey + 0.3)}Q${f(x)} ${f(ey - 1.3)} ${f(x + 1.2)} ${f(ey + 0.3)}`, "#2a1420", 0.75);
-    else if (blink) h += line(`M${f(x - 1.1)} ${f(ey)}H${f(x + 1.1)}`, "#2a1420", 0.6);
-    else h += ball(x, ey, 1.55, "#ffffff") + ball(x + eyes[0] * 0.75, ey + eyes[1] * 0.75, 0.86, "#2a1420");
-    const b = ey - (wild ? 3.1 : 2.7);
-    h += line(`M${f(x - 1.3)} ${f(b + (sad ? 0.5 * k + 0.2 : 0.2))}L${f(x + 1.3)} ${f(b - (sad ? 0.5 * k - 0.2 : -0.2))}`, hair, 0.7);
-  }
+  const both = make => make(ex - 2.75, -1) + make(ex + 2.75, 1), look_x = eyes[0] * 0.75, look_y = eyes[1] * 0.75, b = ey - (wild ? 3.1 : 2.7), droop = sad ? 0.5 : 0;
+  if (wild && r(10) < 0.45) h += line(both(x => `M${f(x - 1.2)} ${f(ey + 0.3)}Q${f(x)} ${f(ey - 1.3)} ${f(x + 1.2)} ${f(ey + 0.3)}`), "#2a1420", 0.75);
+  else if (blink) h += line(both(x => `M${f(x - 1.1)} ${f(ey)}h2.2`), "#2a1420", 0.6);
+  else h += line(both(x => `M${f(x)} ${f(ey)}h0.01`), "#ffffff", 3.1) + line(both(x => `M${f(x + look_x)} ${f(ey + look_y)}h0.01`), "#2a1420", 1.75);
+  h += line(both((x, k) => `M${f(x - 1.3)} ${f(b + 0.2 + droop * k)}L${f(x + 1.3)} ${f(b + 0.2 - droop * k)}`), hair, 0.7);
   if (r(11) < 0.3) h += line(`M${f(ex - 4.6)} ${f(ey + 3)}h2M${f(ex + 2.6)} ${f(ey + 3)}h2`, main, 1) + line(`M${f(ex - 4.6)} ${f(ey + 4)}h2M${f(ex + 2.6)} ${f(ey + 4)}h2`, ink, 1);
   const my = 13.6 + dy * 0.6;
   if (wild) h += shape(`M${f(ex - 2.9)} ${f(my - 1)}H${f(ex + 2.9)}Q${f(ex + 2.6)} ${f(my + 2.9)} ${f(ex)} ${f(my + 2.9)}Q${f(ex - 2.6)} ${f(my + 2.9)} ${f(ex - 2.9)} ${f(my - 1)}Z`, "#5a1322") + rect(ex - 2.3, my - 1, 4.6, 1, "#ffffff", 0.3) + `<ellipse cx="${f(ex)}" cy="${f(my + 2.1)}" rx="1.4" ry="0.7" fill="#e8596b"/>`;

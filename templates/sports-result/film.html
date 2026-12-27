@@ -12,7 +12,7 @@
     minute:     "{{minute | 90+2'}}",
 
     title:      "{{title | Watch the stand.}}",
-    story:      "{{story | Two each. Two minutes left.}}",
+    story:      "{{story | Two each. / Two minutes left.}}",
     after:      "{{after | Saltmere win the cup!}}",
     place:      "{{place | Quayside Park}}",
     date:       "{{date | 14 June 2027}}",
@@ -29,7 +29,7 @@
   <script src="fans.js"></script>
   <script>
   const read = w => 0.7 + 0.25 * w.trim().split(/\s+/).length;
-  const UP = 1.05, COUNT = 2.15, RUN = first[0] + first[1] > 12 ? 1.9 : 0.5 + 0.33 * (first[0] + first[1]), PLAY = COUNT + Math.max(RUN + 0.75, read(look.story) + 0.3), GOAL = PLAY + HIT, WILD = GOAL + 0.5, BACK = WILD + 1.55, TURN = BACK + 0.85, END = TURN + Math.max(3.1, read(look.after) + 2.3);
+  const UP = 1.05, COUNT = 2.15, RUN = first[0] + first[1] > 12 ? 1.9 : 0.5 + 0.33 * (first[0] + first[1]), PLAY = COUNT + Math.max(RUN + 0.75, read(look.story) + 0.3), GOAL = PLAY + HIT, WILD = GOAL + 0.65, BACK = WILD + 1.55, TURN = BACK + 0.85, END = TURN + Math.max(3.1, read(look.after) + 2.3);
   const TICK = 15, seen = new Map();
   const steps = (() => { const all = []; for (let i = 0; i < first[0]; i++) all.push([(i + 0.6) / first[0], 0]); for (let i = 0; i < first[1]; i++) all.push([(i + 1) / first[1], 1]); return all.sort((a, b) => a[0] - b[0]).map(([p, k], i, l) => [COUNT + 0.3 + (RUN - 0.3) * (l.length > 12 ? 1 - Math.pow(1 - p, 1.6) : (i + 0.5) / l.length), k]); })();
   const told = t => [0, 1].map(k => steps.filter(s => s[1] === k && s[0] <= t).length);
@@ -46,8 +46,8 @@
       g = moment(t - PLAY);
       const edge = (t - PLAY) * 150;
       if (edge < 60) { const old = scene(Math.ceil(PLAY * TICK) - 1); for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (x + y * 0.3 > edge) g[y * COLS + x] = old[y * COLS + x]; }
-      const r = (t - GOAL) * 110;
-      if (r > 0) for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) { const d = Math.hypot(x - source[0], y - source[1]); if (d < r) g[y * COLS + x] = d > r - 3.5 ? WHITE : d < 6 && t < GOAL + 0.3 ? g[y * COLS + x] : star ? AWAY : HOME; }
+      const r = (t - GOAL - 0.2) * 130;
+      if (r > 0) for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) { const d = Math.hypot(x - source[0], y - source[1]); if (d < r) g[y * COLS + x] = d > r - 3.5 ? WHITE : d < 6 && t < GOAL + 0.42 ? g[y * COLS + x] : star ? AWAY : HOME; }
     } else if (t < BACK) g = grid(NONE);
     else {
       g = board(...(t < TURN ? first : last));
@@ -59,7 +59,8 @@
     seen.set(n, g);
     return g;
   }
-  const zoom = t => { const a = 5.1 + 0.25 * cl(t), b = 4.7; return t < WILD ? Math.exp(mix(Math.log(a), 0, ease((t - UP - 0.1) / 1.05))) : Math.exp(mix(0, Math.log(b), ease((t - WILD + 0.15) / 0.4) - ease((t - BACK) / 0.85))); };
+  const zoomed = t => { const a = 5.2, b = 4.7; return t < WILD ? Math.exp(mix(Math.log(a), 0, ease((t - UP - 0.1) / 1.05))) : Math.exp(mix(0, Math.log(b), ease((t - WILD + 0.15) / 0.4) - ease((t - BACK) / 0.85))); };
+  const zoom = t => { const z = zoomed(t); return z < 1.004 ? 1 : +z.toFixed(4); };
   const flying = t => { const p = t / 0.9; return [mix(150, 1290, p), 760 - 330 * Math.sin(Math.PI * (0.18 + 0.62 * p)) + 200 * p, 128]; };
   const energy = (t, side) => {
     if (t < COUNT) return 0.12;
@@ -67,33 +68,57 @@
     if (t < TURN) return side === star ? 1 : 0.1;
     return win === -1 ? 0.55 : side === win ? 0.75 : 0.06;
   };
+  const lot = { a: [], b: [], skin: [], hair: [], tint: [], lean: [] };
+  for (let i = 0; i < 3800; i++) { lot.a.push(random(i)); lot.b.push(random(i + 5000)); lot.skin.push(skins[Math.floor(random(i * 7 + 1) * 4)]); lot.hair.push(hairs[Math.floor(random(i * 7 + 2) * 6)]); lot.lean.push(1.6 * (random(i + 9000) - 0.5)); lot.tint.push(Math.floor(lot.b[i] * 3)); }
+  const men = [], carded = [], n1 = v => Math.round(v * 10) / 10;
+  const grip = (x, y) => `M${n1(x - 2)} ${n1(y)}l1.3-1.8h1.4l1.3 1.8-1.3 1.8h-1.4z`;
+  const cardAt = (x, y, h, lean) => `M${n1(x + 1.5)} ${n1(y + 18.2 - h - lean)}l24 ${n1(2 * lean)}l${n1(-lean)} ${2 * h}l-24 ${n1(-2 * lean)}z`;
   function stand(t) {
-    const z = zoom(t), near = z > 2.1, n = Math.floor(t * TICK), now = t * TICK, shake = t > GOAL ? 14 * Math.exp(-5 * (t - GOAL)) * Math.sin(60 * t) : 0, ox = 540 - 540 * z + shake, oy = H / 2 - H / 2 * z;
+    if (zoom(t) === zoom(t - 1 / 30)) t = Math.floor(t * TICK + 0.01) / TICK;
+    const z = zoom(t), near = z > 2.1, now = t * TICK, shake = z > 1 && t > GOAL ? 14 * Math.exp(-5 * (t - GOAL)) * Math.sin(60 * t) : 0, ox = 540 - 540 * z + shake, oy = H / 2 - H / 2 * z;
     const [bx, by] = t < UP + 0.6 ? flying(t) : [1500, 200], happy = [energy(t, 0), energy(t, 1)];
-    const x0 = Math.floor(-ox / z / C) - 1, x1 = Math.ceil((1080 - ox) / z / C) + 1, y0 = Math.floor(-oy / z / C) - 2, y1 = Math.ceil((H - oy) / z / C) + 1;
+    const x0 = Math.floor(-ox / z / C) - 1, x1 = Math.ceil((1080 - ox) / z / C) + (near ? 0 : 1), y0 = Math.floor(-oy / z / C) - 1, y1 = Math.ceil((H - oy) / z / C);
     let s = `<rect width="1080" height="${H + 30}" fill="${tone(look.night, "#000000", 0.25)}"/>`, close = "";
-    const cards = {}, heads = {}, tops = {}, shirts = ["", ""];
+    const cards = {}, heads = {}, tops = {}, coats = {}, hands = {};
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-      const id = (y + 5) * 61 + x + 9, a = random(id), b = random(id + 5000), at = Math.max(0, Math.min(ROWS - 1, y)) * COLS + Math.max(0, Math.min(COLS - 1, x)), local = now - 0.9 * a, k = Math.floor(local), p = local - k, side = y < SEAM - 0.5 ? 0 : 1;
+      const id = (y + 5) * 61 + x + 9, a = lot.a[id], b = lot.b[id], at = Math.max(0, Math.min(ROWS - 1, y)) * COLS + Math.max(0, Math.min(COLS - 1, x)), local = now - 0.9 * a, k = Math.floor(local), p = local - k, side = y < SEAM - 0.5 ? 0 : 1;
       const cur = scene(Math.max(0, k))[at], old = scene(Math.max(0, k - 1))[at], e = happy[side], hop = -8 * e * Math.abs(Math.sin(t * (7.5 + 1.5 * a) + 6 * b));
       let c = cur, flat = 1;
-      if (cur !== old) { c = p < 0.5 ? old : cur; flat = Math.max(0.12, Math.abs(1 - 2 * p)); }
+      if (cur !== old) { c = p < 0.5 ? old : cur; flat = Math.min(1, Math.max(0.15, Math.abs(1 - 2 * p) * 1.6)); }
       if (near) {
         const u = cur === NONE && old === NONE ? 0 : cur === NONE ? 1 - p : old === NONE ? p : 1, col = shades[c || cur || old], fx = (x + (y & 1 ? 0.5 : 0)) * C, sx = ox + (fx + 13.5) * z, sy = oy + (y * C + 9) * z, l = Math.hypot(bx - sx, by - sy) + 60;
         const mood = t < GOAL ? "watch" : win === -1 && last[0] === first[0] ? (side === star ? "joy" : "sad") : side === star ? "joy" : "sad";
-        close += `<g transform="translate(${f(ox + fx * z)} ${f(oy + (y * C + hop * (mood === "joy" ? 1 : 0.3)) * z)}) scale(${z.toFixed(3)})">${fan(id, side, mood, mood === "watch" ? [(bx - sx) / l, (by - sy) / l] : mood === "joy" ? [0.2 * Math.sin(id), -0.5] : [0, 0.75], t, u, col ? col[Math.floor(b * 3)] : look.paper)}</g>`;
+        close += `<g transform="translate(${f(ox + fx * z)} ${f(oy + (y * C + hop * (mood === "joy" ? 1 : 0.3)) * z)}) scale(${z.toFixed(3)})">${fan(id, side, mood, mood === "watch" ? [(bx - sx) / l, (by - sy) / l] : mood === "joy" ? [0.2 * Math.sin(id), -0.5] : [0, 0.75], t, u, col ? col[lot.tint[id]] : look.paper)}</g>`;
         continue;
       }
-      const X = ox + x * C * z, Y = oy + (y * C + hop * 0.7) * z, sk = skins[Math.floor(random(id * 7 + 1) * 4)], ha = hairs[Math.floor(random(id * 7 + 2) * 6)], R = 6.6 * z, cx = X + 13.5 * z;
-      heads[sk] = (heads[sk] || "") + `M${f(cx - R)} ${f(Y + 8 * z)}a${f(R)} ${f(R)} 0 1 0 ${f(2 * R)} 0a${f(R)} ${f(R)} 0 1 0 ${f(-2 * R)} 0z`;
-      tops[ha] = (tops[ha] || "") + `M${f(cx - R)} ${f(Y + 7 * z)}a${f(R)} ${f(R)} 0 0 1 ${f(2 * R)} 0z`;
-      if (c === NONE) shirts[side] += `M${f(X + 2 * z)} ${f(Y + 15 * z)}h${f(23 * z)}v${f(13 * z)}h${f(-23 * z)}z`;
-      else { const h = 20.5 * z * flat, tint = shades[c][Math.floor(b * 3)]; cards[tint] = (cards[tint] || "") + `M${f(X + 1.2 * z)} ${f(Y + 16.6 * z - h / 2 + (a - 0.5) * z)}h${f(24.6 * z)}v${f(h)}h${f(-24.6 * z)}z`; }
+      const flatten = Math.round(18 * flat), up = Math.round(hop * 0.7), sk = lot.skin[id], ha = lot.hair[id], own = id * 8 - up;
+      let man = men[own];
+      if (!man) { const X = (x + (y & 1 ? 0.25 : -0.25)) * C, Y = y * C + up; man = men[own] = [X, Y, `M${n1(X + 7)} ${Y + 5}v5l3 4h7l3-4v-5z`, `M${n1(X + 6.8)} ${n1(Y + 6)}a6.7 6.7 0 0 1 13.4 0z`, `M${n1(X + 1)} ${Y + 29}v-12l4-4h17l4 4v12z`, grip(X + 2.6, Y + 21 - lot.lean[id]) + grip(X + 24.4, Y + 21 + lot.lean[id])]; }
+      heads[sk] = (heads[sk] || "") + man[2];
+      tops[ha] = (tops[ha] || "") + man[3];
+      coats[side] = (coats[side] || "") + man[4];
+      if (c === NONE) continue;
+      const tint = shades[c][lot.tint[id]], key = own * 32 + flatten;
+      cards[tint] = (cards[tint] || "") + (carded[key] || (carded[key] = cardAt(man[0], man[1], flatten / 2, lot.lean[id])));
+      hands[sk] = (hands[sk] || "") + man[5];
     }
     if (near) return s + close;
-    shirts.forEach((d, i) => { if (d) s += shape(d, kit[i].ground); });
-    for (const m of [heads, tops, cards]) for (const c in m) s += shape(m[c], c);
-    return s;
+    const shown = t > PLAY && t < GOAL + 0.2;
+    let far = "";
+    for (const c in coats) far += shape(coats[c], tone(kit[c].ground, look.night, shown ? 0.8 : 0.3));
+    for (const m of [heads, tops, cards, hands]) for (const c in m) far += shape(m[c], c);
+    return s + (z === 1 ? far : `<g transform="translate(${f(ox)} ${f(oy)}) scale(${z})">${far}</g>`);
+  }
+  const hung = [[COUNT - 0.05, PLAY + 0.05], [BACK + 0.55, END + 9]];
+  function cloths(t) {
+    const now = hung.find(([a, b]) => t >= a && t < b + 0.3);
+    if (!now) return "";
+    return [0, 1].map(i => {
+      const p = ease((t - now[0] - 0.08 * i) / 0.4), q = ease((t - now[1]) / 0.3), top = i ? 716 : 570, w = 1100 * (p - q), x = i ? 1090 - 1100 * p : -10 + 1100 * q, edge = (y, back) => Array.from({ length: 23 }, (_, k) => { const u = back ? 22 - k : k, X = x + w * u / 22; return `${f(X)} ${f(y + 5 * Math.sin(X / 90 + t * 3 + 2 * i) + 3 * Math.sin(X / 37 - t * 4))}`; }).join("L");
+      if (w < 4) return "";
+      const folds = [0, 1, 2, 3, 4, 5, 6].map(k => { const X = 80 + k * 155 + 26 * Math.sin(t * 1.5 + k); return X > x + 30 && X < x + w - 30 ? shape(`M${f(X)} ${top + 10}q16 60 -8 126h34q22 -66 6 -126z`, tone(kit[i].ink, kit[i].ground, 0.09)) : ""; }).join("");
+      return shape(`M${edge(top)}L${edge(top + 146, true)}Z`, kit[i].ink) + folds + line(`M${edge(top + 9)}`, kit[i].ground, 5) + line(`M${edge(top + 137)}`, kit[i].ground, 5);
+    }).join("");
   }
   function front(t) {
     let s = "";
@@ -103,17 +128,18 @@
       if (q > 0 && y < 1460) s += `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(turn)}) scale(1 ${flat.toFixed(3)})">${rect(-w / 2, -w * 0.4, w, w * 0.8, [kit[star].ground, kit[star].ink, look.ball][i % 3], 7)}</g>`;
     }
     const grass = look.ground, edge = 1678;
-    s += rect(0, edge, 1080, 1920 - edge, grass) + [0, 2, 4].map(i => shape(`M${f(-60 + i * 240 + 60)} ${edge}h200L${f(i * 300 + 120)} 1920h-300Z`, tone(grass, "#ffffff", 0.09))).join("") + rect(0, edge + 34, 1080, 12, tone(grass, "#ffffff", 0.85));
+    s += rect(0, edge, 1080, 1920 - edge, grass) + [0, 2, 4].map(i => shape(`M${f(-60 + i * 240 + 60)} ${edge}h200L${f(i * 300 + 120)} 1920h-300Z`, tone(grass, "#000000", 0.08))).join("") + rect(0, edge + 34, 1080, 12, tone(grass, "#ffffff", 0.85));
     s += rect(0, H - 8, 1080, edge - H + 8, tone(look.night, "#000000", 0.35)) + rect(0, H - 8, 1080, 16, tone(look.night, look.paper, 0.75)) + rect(0, edge - 14, 1080, 14, "#000000");
     const q = t - TURN - 0.2;
-    if (q > 0) { const stop = 1 - Math.exp(-2.1 * q), x = mix(-140, 890, stop), r = 74, y = edge + 118 - r - 210 * Math.abs(Math.cos(q * 5.2)) * Math.exp(-2.6 * q); s += `<ellipse cx="${f(x)}" cy="${edge + 122}" rx="70" ry="14" fill="${tone(grass, "#000000", 0.35)}"/>` + realBall(x, y, r, x / r); }
+    if (q > 0) { const stop = 1 - Math.exp(-2.1 * q), x = mix(1240, 910, stop), r = 74, y = edge + 118 - r - 90 * Math.abs(Math.cos(q * 5.2)) * Math.exp(-2.6 * q); s += `<ellipse cx="${f(x)}" cy="${edge + 122}" rx="70" ry="14" fill="${tone(grass, "#000000", 0.35)}"/>` + realBall(x, y, r, (x - 910) / r); }
     return s;
   }
-  emit(`<style>film { background: ${look.night}; color: ${look.paper}; font-family: "Bricolage Grotesque" } h1, p { margin: 0px; font-weight: 800; line-height: 1; letter-spacing: -0.03em } .board { position: absolute; left: 50px; top: 1462px; width: 980px; height: 190px; display: flex; align-items: center; justify-content: center; text-align: center } .board h1 { width: 980px; max-height: 190px } .cloth { position: absolute; left: 0px; width: 1080px; height: 118px; display: flex; align-items: center; justify-content: center; text-align: center } .cloth p { width: 960px; max-height: 104px } .where { position: absolute; left: 60px; top: 1764px; width: 700px; height: 110px; color: ${best(look.ground, look.paper, look.night)} }</style>`);
+  emit(`<style>film { background: ${look.night}; color: ${look.paper}; font-family: "Bricolage Grotesque" } h1, p { margin: 0px; font-weight: 800; line-height: 1; letter-spacing: -0.03em } .board { position: absolute; left: 50px; top: 1462px; width: 980px; height: 190px; display: flex; align-items: center; justify-content: center; text-align: center } .board h1 { width: 980px; max-height: 190px } .cloth { position: absolute; left: 0px; width: 1080px; height: 140px; display: flex; align-items: center; justify-content: center; text-align: center } .cloth p { width: 960px; max-height: 132px } .where { position: absolute; left: 90px; top: 1752px; width: 640px; height: 130px; color: ${inkOn(look.ground)} }</style>`);
   const s2 = n => n.toFixed(2) + "s";
-  const says = (w, from, to, move, color, lines) => `<div class="board" ${from ? `at="${s2(from)}"` : ""} ${to ? `until="${s2(to)}"` : ""} ${from ? `style="animation: ${move} 0.3s both"` : ""}><h1 fit="${lines || (w.length > 22 ? 2 : 1)}" style="color: ${color}">${w}</h1></div>`;
-  const cloth = (w, i, from, to) => `<div class="cloth" at="${s2(from)}" ${to ? `until="${s2(to)}"` : ""} style="top: ${i ? 716 : 598}px; background: ${kit[i].ink}; color: ${kit[i].ground}; animation: ${i ? "from-right" : "from-left"} 0.35s both"><p fit="1">${w}</p></div>`;
+  const lined = w => w.replace(/ \/ /g, "<br/>");
+  const says = (w, from, to, move, color) => `<div class="board" ${from ? `at="${s2(from)}"` : ""} ${to ? `until="${s2(to)}"` : ""} ${from ? `style="animation: ${move} 0.3s both"` : ""}><h1 fit="${w.length > 22 || / \/ /.test(w) ? 2 : 1}" style="color: ${color}">${lined(w)}</h1></div>`;
+  const cloth = (w, i, from, to) => `<div class="cloth" at="${s2(from + 0.12)}" ${to ? `until="${s2(to)}"` : ""} style="top: ${i ? 718 : 574}px; color: ${kit[i].ground}; animation: ${i ? "from-right" : "from-left"} 0.3s both"><p fit="1">${w}</p></div>`;
   const layer = n => `<svg viewBox="0 0 1080 1920" style="position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px"><draw js="${n}"/></svg>`;
-  emit(`<scene id="stand" duration="${s2(END)}">${layer("stand")}${[[COUNT - 0.05, PLAY], [BACK + 0.55, 0]].map(([a, b]) => cloth(look.home, 0, a, b) + cloth(look.away, 1, a + 0.08, b)).join("")}${layer("front")}${says(look.title, 0, COUNT - 0.1, "", look.paper)}${says(look.story, COUNT - 0.05, PLAY, "rise", look.paper)}${says(look.minute, PLAY + 0.05, GOAL, "rise", look.ball)}${says(look.scorer, GOAL + 0.03, TURN - 0.05, "slam", look.ball)}${says(look.after, TURN, 0, "slam", look.paper)}<p class="where" fit="2" at="${s2(TURN + 0.35)}" style="animation: rise 0.4s both">${look.place}<br/>${look.date}</p></scene>`);
+  emit(`<scene id="stand" duration="${s2(END)}">${layer("stand")}${layer("cloths")}${hung.map(([a, b]) => [a, b > END ? 0 : b]).map(([a, b]) => cloth(look.home, 0, a, b) + cloth(look.away, 1, a + 0.08, b)).join("")}${layer("front")}${says(look.title, 0, COUNT - 0.1, "", look.paper)}${says(look.story, COUNT - 0.05, PLAY, "rise", look.paper)}${says(look.minute, PLAY + 0.05, GOAL, "rise", look.ball)}${says(look.scorer, GOAL + 0.03, TURN - 0.05, "slam", look.ball)}${says(look.after, TURN, 0, "slam", look.paper)}<p class="where" fit="2" at="${s2(TURN + 0.35)}" style="animation: rise 0.4s both">${look.place}<br/>${look.date}</p></scene>`);
   </script>
 </film>

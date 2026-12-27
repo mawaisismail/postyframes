@@ -4,16 +4,17 @@ const light = c => { const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= 0
 const contrast = (a, b) => { const x = light(a) + 0.05, y = light(b) + 0.05; return x > y ? x / y : y / x; };
 const apart = (a, b) => { const A = rgb(a), B = rgb(b), m = (A[0] + B[0]) / 2; return Math.sqrt((2 + m / 256) * (A[0] - B[0]) ** 2 + 4 * (A[1] - B[1]) ** 2 + (2 + (255 - m) / 256) * (A[2] - B[2]) ** 2); };
 const best = (ground, ...inks) => inks.reduce((a, b) => contrast(ground, b) > contrast(ground, a) ? b : a);
+const inkOn = ground => contrast(ground, look.paper) >= 2.9 ? look.paper : best(ground, look.paper, look.night);
 const pair = (text, what) => { const m = String(text).trim().match(/^(\d{1,3})\s*[:\-–]\s*(\d{1,3})$/); if (!m) throw new Error(`${what} "${text}" is no score: write it like 3:2`); return [+m[1], +m[2]]; };
 
 const alike = apart(look.home_color, look.away_color) < 190;
 const kit = [
-  { ground: look.home_color, ink: best(look.home_color, look.paper, look.night) },
-  alike ? { ground: apart(look.home_color, look.paper) > 190 ? look.paper : look.night, ink: look.away_color } : { ground: look.away_color, ink: best(look.away_color, look.paper, look.night) }
+  { ground: look.home_color, ink: inkOn(look.home_color) },
+  alike ? { ground: apart(look.home_color, look.paper) > 190 ? look.paper : look.night, ink: look.away_color } : { ground: look.away_color, ink: inkOn(look.away_color) }
 ];
 const last = pair(look.score, "score"), first = pair(look.before, "before");
 const star = look.best_by === "away" ? 1 : 0, win = last[0] === last[1] ? -1 : last[0] > last[1] ? 0 : 1;
-const pitch = [kit[0].ground, kit[1].ground], stage = best(look.night, look.night), skins = ["#f3c9a5", "#d99a6c", "#a8673f", "#6f4229"], hairs = ["#2a1b16", "#6b3f22", "#c98b3f", "#1a1a22", "#a8432a", "#d8d2c8"];
+const skins = ["#f3c9a5", "#d99a6c", "#a8673f", "#6f4229"], hairs = ["#2a1b16", "#6b3f22", "#c98b3f", "#1a1a22", "#a8432a", "#d8d2c8"];
 
 const C = 27, COLS = 40, ROWS = 53, SEAM = 26.5, W = COLS * C, H = ROWS * C;
 const NONE = 0, HOME = 1, AWAY = 2, HOMEINK = 3, AWAYINK = 4, DARK = 5, WHITE = 6, BALL = 7, SKIN = 8, HAIR = 9, HOMELOW = 10, AWAYLOW = 11, NET = 12, WOOD = 13;
@@ -37,7 +38,7 @@ const strokes = {
   0: [[...arc(0.5, 0.3, 0.5, 0.3, 180, 360), ...arc(0.5, 0.7, 0.5, 0.3, 0, 180), [0, 0.3]]],
   1: [[[0.08, 0.24], [0.56, 0], [0.56, 1]]],
   2: [[...arc(0.5, 0.29, 0.5, 0.29, 190, 375), [0, 1], [1, 1]]],
-  3: [[...arc(0.46, 0.25, 0.48, 0.25, 205, 440)], [...arc(0.46, 0.73, 0.54, 0.27, 280, 515)]],
+  3: [[...arc(0.47, 0.25, 0.47, 0.25, 200, 435), [0.34, 0.48]], [[0.34, 0.48], ...arc(0.47, 0.735, 0.53, 0.265, 290, 520)]],
   4: [[[0.74, 1], [0.74, 0], [0, 0.7], [1, 0.7]]],
   5: [[[0.94, 0], [0.1, 0], [0.04, 0.46], ...arc(0.48, 0.69, 0.52, 0.31, 235, 510)]],
   6: [[[0.8, 0], [0.12, 0.5], ...arc(0.5, 0.69, 0.5, 0.31, 200, 560)]],
@@ -46,15 +47,15 @@ const strokes = {
   9: [[[0.2, 1], [0.88, 0.5], ...arc(0.5, 0.31, 0.5, 0.31, 20, 380)]]
 };
 function number(g, n, y, h, c) {
-  const s = String(n).split(""), k = s.length, r = k > 2 ? 1.75 : k > 1 ? 2.2 : 2.6, w = k > 2 ? 10.6 : k > 1 ? 13.6 : 15, gap = k > 2 ? 1.6 : 2.6, one = d => d === "1" ? 0.62 : 1;
+  const s = String(n).split(""), k = s.length, r = k > 2 ? 1.75 : k > 1 ? 2 : 2.25, w = k > 2 ? 10.6 : k > 1 ? 13.6 : 15.6, gap = k > 2 ? 1.6 : 2.6, one = d => d === "1" ? 0.62 : 1;
   let x = 20 - (s.reduce((a, d) => a + w * one(d), 0) + gap * (k - 1)) / 2;
   s.forEach(d => { const own = w * one(d); strokes[d].forEach(l => { for (let i = 1; i < l.length; i++) cap(g, x + r + l[i - 1][0] * (own - 2 * r), y + r + l[i - 1][1] * (h - 2 * r), x + r + l[i][0] * (own - 2 * r), y + r + l[i][1] * (h - 2 * r), r, c); }); x += own + gap; });
 }
 function board(a, b) {
   const g = grid(HOME);
   box(g, 0, SEAM, COLS, ROWS, AWAY);
-  number(g, a, 3.5, 17.5, HOMEINK);
-  number(g, b, 32, 17.5, AWAYINK);
+  number(g, a, 3, 17.4, HOMEINK);
+  number(g, b, 33, 17.4, AWAYINK);
   return g;
 }
 
