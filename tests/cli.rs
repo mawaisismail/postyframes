@@ -16290,3 +16290,33 @@ fn glass_that_moves_or_turns_under_focus_is_drawn_alike_by_the_chip_and_the_proc
     assert!(far < 0.005, "{far}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn a_side_without_a_position_is_named() {
+    let d = temp("side-idle");
+    let f = d.join("f.html");
+    let see = |css: &str, body: &str| {
+        std::fs::write(&f, format!("<film width=\"540\" height=\"540\"><style>{css}</style><scene id=\"a\" duration=\"3s\">{body}</scene></film>")).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    for (css, body, side) in [
+        ("", "<ending name=\"Harbor\" style=\"top: 100px\"/>", "top"),
+        ("", "<h1 style=\"left: 0\">Hello</h1>", "left"),
+        ("p { bottom: 40px }", "<p>Hello</p>", "bottom"),
+        ("p { position: static; right: 40px }", "<p>Hello</p>", "right"),
+    ] {
+        let text = see(css, body);
+        assert!(text.contains(&format!("{side} does nothing without a position")) && text.contains("warning no-effect"), "{side} missing in\n{text}");
+    }
+    for (css, body) in [
+        ("", "<ending name=\"Harbor\" style=\"position: absolute; top: 100px\"/>"),
+        ("", "<h1 style=\"position: relative; left: 20px\">Hello</h1>"),
+        ("h1 { position: absolute } .up { top: 40px }", "<h1 class=\"up\">Hello</h1>"),
+        ("", "<h1 style=\"top: auto\">Hello</h1><ending name=\"Harbor\"/>"),
+        ("", "<bars data=\"a: 3, b: 5\"/><steps items=\"One, Two\"/><phone><p>Hi</p></phone>"),
+    ] {
+        let text = see(css, body);
+        assert!(!text.contains("without a position"), "{body}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
