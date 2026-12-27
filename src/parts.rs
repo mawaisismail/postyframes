@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use crate::figures::{self, Side, amount};
+use std::{cell::Cell, collections::HashMap};
 
 pub const LIST: &str = "Parts: one line of code, already drawn and moving. Use them anywhere inside a scene.
 
@@ -69,6 +70,8 @@ struct Part<'a> {
     n: usize,
     wide: bool,
     size: (f64, f64),
+    side: Option<Side>,
+    sure: Cell<Option<Side>>,
 }
 
 pub fn attrs(mut s: &str) -> Get<'_> {
@@ -90,12 +93,6 @@ pub fn attrs(mut s: &str) -> Get<'_> {
     out
 }
 
-fn amount(s: &str) -> Option<f64> {
-    let a = s.find(|c: char| c.is_ascii_digit())?;
-    let t: String = s[a..].chars().take_while(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | ':')).filter(|c| !matches!(c, ',' | ':')).collect();
-    t.trim_end_matches('.').parse().ok()
-}
-
 impl<'a> Part<'a> {
     fn get(&self, k: &str) -> Option<&'a str> {
         self.a.get(k).copied().filter(|v| !v.trim().is_empty())
@@ -111,7 +108,34 @@ impl<'a> Part<'a> {
     }
 
     fn pairs(&self, k: &str) -> Result<Vec<(&'a str, &'a str, f64)>, String> {
-        self.list(k)?.into_iter().map(|x| x.split_once(": ").and_then(|(a, b)| Some((a.trim(), b.trim(), amount(b)?))).ok_or(format!("\"{x}\" must be a name, a colon, a space and a number, like \"Germany: 5,900\""))).collect()
+        let all = self.list(k)?;
+        let told = self.told(&all.iter().filter_map(|x| x.split_once(": ")).map(|x| x.1).collect::<Vec<_>>());
+        all.into_iter().map(|x| x.split_once(": ").and_then(|(a, b)| Some((a.trim(), b.trim(), amount(b, told)?))).ok_or(format!("\"{x}\" must be a name, a colon, a space and a number, like \"Germany: 5,900\""))).collect()
+    }
+
+    fn told(&self, all: &[&str]) -> Option<Side> {
+        let told = figures::told(all, self.side);
+        self.sure.set(told);
+        told
+    }
+
+    fn unclear(&self, name: &str) {
+        let data = self.get("data").or(self.get("items")).unwrap_or("");
+        let mut all: Vec<&str> = match name {
+            "bars" | "levels" | "trend" | "reorder" => data.split('|').filter_map(|x| x.split_once(": ")).map(|x| x.1).collect(),
+            "ring" | "dial" | "share" => self.get("value").into_iter().collect(),
+            _ => return,
+        };
+        if all.len() == 1 && self.get("value").is_some() {
+            all.push(self.get("of").filter(|_| name == "ring").unwrap_or("100"));
+        }
+        if let Some(m) = figures::unclear(&all, figures::told(&all, self.side)) {
+            figures::UNCLEAR.with_borrow_mut(|u| u.push((format!("<{name}>"), m)));
+        }
+    }
+
+    fn way(&self) -> String {
+        self.sure.get().map_or(String::new(), |s| format!(" data-number=\"{}\"", s.name()))
     }
 
     fn go(&self, anim: &str, delay: f64) -> String {
@@ -121,10 +145,10 @@ impl<'a> Part<'a> {
     }
 
     fn count(&self, delay: f64, value: &str) -> String {
-        if value.chars().filter(|c| c.is_ascii_digit()).count() == 0 || value.contains(':') || value.matches(|c: char| c.is_ascii_digit()).count() != value.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit() || matches!(c, ',' | '.')).filter(char::is_ascii_digit).count() {
+        if value.contains(':') || figures::read(value, self.sure.get()).is_none_or(|f| value[f.to..].contains(|c: char| c.is_ascii_digit())) {
             return String::new();
         }
-        format!(" at=\"{}\" count-from=\"0\" count-duration=\"1.1s\" count-delay=\"{delay:.2}s\"", self.get("at").unwrap_or("0s"))
+        format!("{} at=\"{}\" count-from=\"0\" count-duration=\"1.1s\" count-delay=\"{delay:.2}s\"", self.way(), self.get("at").unwrap_or("0s"))
     }
 
     fn root(&self, css: &str, inner: &str) -> String {
@@ -209,8 +233,9 @@ impl<'a> Part<'a> {
 
     fn ring(&self) -> Result<String, String> {
         let v = self.get("value").ok_or("needs value=\"72%\"")?;
-        let x = amount(v).ok_or(format!("value=\"{v}\" has no number"))?;
-        let of = self.get("of").and_then(amount).unwrap_or(100.0);
+        let told = self.told(&[v, self.get("of").unwrap_or("")]);
+        let x = amount(v, told).ok_or(format!("value=\"{v}\" has no number"))?;
+        let of = self.get("of").and_then(|v| amount(v, told)).unwrap_or(100.0);
         let k = (x / of).clamp(0.005, 1.0);
         let a = k * std::f64::consts::TAU;
         let arc = if k > 0.998 { "M50 8 A42 42 0 1 1 49.99 8".to_string() } else { format!("M50 8 A42 42 0 {} 1 {:.3} {:.3}", (k > 0.5) as u8, 50.0 + 42.0 * a.sin(), 50.0 - 42.0 * a.cos()) };
@@ -700,7 +725,7 @@ impl<'a> Part<'a> {
 
     fn dial(&self) -> Result<String, String> {
         let v = self.get("value").ok_or("needs value=\"90\"")?;
-        let n = amount(v).map(|x| x.round() as usize).filter(|n| (2..=120).contains(n)).ok_or(format!("value=\"{v}\" must hold a number from 2 to 120"))?;
+        let n = amount(v, self.told(&[v])).map(|x| x.round() as usize).filter(|n| (2..=120).contains(n)).ok_or(format!("value=\"{v}\" must hold a number from 2 to 120"))?;
         let time = self.secs("time", 1.6)?;
         let names = if self.get("names").is_some() { self.list("names")? } else { vec![] };
         if !names.is_empty() && (names.len() != n || n > 12) {
@@ -735,7 +760,7 @@ impl<'a> Part<'a> {
 
     fn share(&self) -> Result<String, String> {
         let v = self.get("value").ok_or("needs value=\"30%\"")?;
-        let k = amount(v).map(|x| x / 100.0).filter(|k| (0.01..=0.99).contains(k)).ok_or(format!("value=\"{v}\" must be a percentage from 1% to 99%"))?;
+        let k = amount(v, self.told(&[v])).map(|x| x / 100.0).filter(|k| (0.01..=0.99).contains(k)).ok_or(format!("value=\"{v}\" must be a percentage from 1% to 99%"))?;
         let names = if self.get("names").is_some() { self.list("names")? } else { vec![] };
         let n = self.get("n").map_or(Ok(if names.is_empty() { 12 } else { names.len() }), |v| v.parse::<usize>().map_err(|_| format!("n=\"{v}\" is not a whole number")))?;
         if !(1..=24).contains(&n) || !names.is_empty() && names.len() != n {
@@ -754,14 +779,15 @@ impl<'a> Part<'a> {
 
     fn goal(&self) -> Result<String, String> {
         let (from, to) = (self.get("from").unwrap_or("0"), self.get("to").ok_or("needs to=\"$50\"")?);
-        amount(to).ok_or(format!("to=\"{to}\" has no number"))?;
+        let told = self.told(&[from, to]);
+        amount(to, told).ok_or(format!("to=\"{to}\" has no number"))?;
         let time = self.secs("time", 2.0)?;
         let at = self.get("at").unwrap_or("0s");
-        let start = amount(from).unwrap_or(0.0);
+        let start = amount(from, told).unwrap_or(0.0);
         let label = self.get("label").unwrap_or("");
         let face = |ink: &str, number: String, bar: String, mark: &str, q: &str| format!("<div {q} style=\"font-weight: 600; opacity: 0.8; color: {ink}\">{label}</div><div {q} {number} color: {ink}\">{to}</div><div decorative style=\"position: relative; width: 100%; height: 0.62em; border-radius: 1em; background: #8a8a9a3d; margin-top: 0.5em; overflow: hidden\"><div {bar}position: absolute; inset: 0px; border-radius: 1em\"></div></div>{mark}");
         let big = "font-size: 3.4em; line-height: 1.1; font-weight: 800; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; white-space: nowrap;";
-        let first = face(INK, format!("at=\"{at}\" count-from=\"{start}\" count-duration=\"{time}s\" count-delay=\"0.2s\" count-ease=\"ease-in-out\" style=\"{big}"), format!("{}transform-origin: left center; background: {ACCENT}; ", self.go(&format!("stretch {time}s ease-in-out"), 0.2)), "", "");
+        let first = face(INK, format!("at=\"{at}\"{} count-from=\"{start}\" count-duration=\"{time}s\" count-delay=\"0.2s\" count-ease=\"ease-in-out\" style=\"{big}", self.way()), format!("{}transform-origin: left center; background: {ACCENT}; ", self.go(&format!("stretch {time}s ease-in-out"), 0.2)), "", "");
         let check = format!("<div decorative {}position: absolute; right: 1em; top: 1em; width: 2.3em; height: 2.3em; border-radius: 50%; background: {ON}; display: flex; align-items: center; justify-content: center\"><icon name=\"check\" stroke-width=\"3\" style=\"width: 1.4em; color: {ACCENT}\"/></div>", self.go("pop 0.4s spring", time + 0.35));
         let second = face(ON, format!("style=\"{big}"), format!("style=\"background: {ON}; "), &check, "decorative");
         let pad = "display: flex; flex-direction: column; padding: 1em 1.1em 1.2em";
@@ -857,10 +883,12 @@ fn traced(h: &str, mark: &str) -> String {
 pub fn expand(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: bool) -> String {
     let film = src.find("<film").and_then(|i| tag_end(&src[i + 1..]).map(|e| attrs(&src[i + 5..i + 1 + e])));
     let side = |k: &str, or: f64| film.as_ref().and_then(|a| a.get(k)).and_then(|v| v.trim_end_matches("px").parse().ok()).unwrap_or(or);
-    grow(src, bad, n, wide, (side("width", 1080.0), side("height", 1920.0)))
+    figures::UNCLEAR.with_borrow_mut(Vec::clear);
+    let tongue = figures::of_film(src);
+    grow(src, bad, n, wide, (side("width", 1080.0), side("height", 1920.0)), tongue)
 }
 
-fn grow(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: bool, size: (f64, f64)) -> String {
+fn grow(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: bool, size: (f64, f64), side: Option<Side>) -> String {
     let mut out = String::with_capacity(src.len() * 2);
     let mut rest = src;
     while let Some(i) = rest.find('<') {
@@ -884,11 +912,14 @@ fn grow(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: bool, s
         let shut = format!("</{name}>");
         let (inner, after) = if closed { ("", body) } else { body.find(&shut).map_or(("", body), |k| (&body[..k], &body[k + shut.len()..])) };
         let lines = tail[..end].matches('\n').count();
-        let inside = grow(inner, bad, n, wide, size);
+        let inside = grow(inner, bad, n, wide, size, side);
         *n += 1;
-        let part = Part { a: attrs(head.trim_end_matches('/')), inner: &inside, n: *n, wide, size };
+        let part = Part { a: attrs(head.trim_end_matches('/')), inner: &inside, n: *n, wide, size, side, sure: Cell::new(None) };
         match part.make(name) {
-            Ok(h) => out += &part.a.get("data-src").map_or(h.clone(), |m| traced(&h, m)),
+            Ok(h) => {
+                part.unclear(name);
+                out += &part.a.get("data-src").map_or(h.clone(), |m| traced(&h, m));
+            }
             Err(m) => bad.push((format!("<{name}>"), m)),
         }
         out.push_str(&"\n".repeat(lines));
@@ -901,8 +932,6 @@ fn grow(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: bool, s
 mod tests {
     #[test]
     fn values_are_read() {
-        assert_eq!(super::amount("$1,250.50 a year"), Some(1250.5));
-        assert_eq!(super::amount("9:30"), Some(930.0));
         assert_eq!(super::attrs(" a=\"x > y\" b='2' c").len(), 3);
     }
 }

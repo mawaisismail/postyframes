@@ -1,6 +1,7 @@
 mod table;
 
 use crate::{
+    figures,
     formula::{self, Live, Names, Now},
     sound::{self, Cue, EFFECTS, Source, Speech},
     voice,
@@ -504,7 +505,7 @@ struct Draft {
     spans: Vec<Span>,
     stagger: Vec<f64>,
     split: bool,
-    count: Option<(f64, f64, f64, f64, String, String, usize, bool, Ease)>,
+    count: Option<(f64, f64, f64, f64, String, String, usize, (Option<char>, figures::Side), Ease)>,
     fit: usize,
 }
 
@@ -1682,7 +1683,7 @@ impl Loader<'_> {
             let steps = (0..n)
                 .map(|q| {
                     let v = from + (to - from) * pace.at(q as f64 / n as f64);
-                    let t = format!("{pre}{}{post}", number(v, dec, group));
+                    let t = format!("{pre}{}{post}", figures::write(v, dec, group.0, group.1));
                     let one = Draft { runs: vec![(0..t.len(), 0, 0)], text: t.clone(), spans: vec![Span { style: style.clone(), moves: vec![], looks: vec![] }], stagger: vec![], split: false, count: None, fit: 0 };
                     self.fonts.bake(&t, &one, &Style { nowrap: true, ..style.clone() }, inner, k)
                 })
@@ -3028,12 +3029,14 @@ impl Loader<'_> {
         }
         if let Some(from) = e.value().attr("count-from") {
             let t = d.text.clone();
-            let digits = |c: char| c.is_ascii_digit();
-            let parsed = t.find(digits).zip(t.rfind(digits)).and_then(|(a, b)| {
-                let body = &t[a..=b];
-                let plain = body.replace(',', "");
-                let dec = plain.split_once('.').map_or(0, |x| x.1.len());
-                Some((from.replace(',', "").parse().ok()?, plain.parse::<f64>().ok()?, t[..a].to_string(), t[b + 1..].to_string(), dec, body.contains(',')))
+            let way = e.value().attr("data-number").and_then(figures::Side::named);
+            let told = way.or_else(|| figures::speaks(e.ancestors().filter_map(ElementRef::wrap).find(|x| x.value().name() == "film")?.value().attr("lang")?));
+            let parsed = figures::read(&t, told).filter(|f| !t[f.to..].contains(|c: char| c.is_ascii_digit())).and_then(|f| {
+                let first = from.trim().parse().ok().filter(|_| way.is_some()).or_else(|| {
+                    let (sign, rest) = from.trim().strip_prefix('-').map_or((1.0, from.trim()), |r| (-1.0, r));
+                    figures::read(rest, told).filter(|x| x.from == 0 && x.to == rest.len()).map(|x| x.value * sign).or(rest.parse::<f64>().ok().map(|v| v * sign))
+                })?;
+                Some((first, f.value, t[..f.from].to_string(), t[f.to..].to_string(), f.digits, (f.group, f.side)))
             });
             let times = attr_seconds(e, "count-duration").and_then(|a| attr_seconds(e, "count-delay").map(|b| (a.unwrap_or(1.2), b.map_or_else(|| style.anims.iter().filter(|a| a.name != "leave").map(|a| a.delay).reduce(f64::min).unwrap_or(at), |b| at + b))));
             let pace = e.value().attr("count-ease").map_or(Some(Ease::Bezier(0.16, 1.0, 0.3, 1.0)), |v| style::ease(v.trim()));
@@ -4905,6 +4908,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
     };
     bad.into_iter().for_each(|(p, m)| l.fail("part", p, m));
     lone.into_iter().for_each(|(n, m)| l.fail("style", format!("line {n}"), m));
+    l.problems.extend(figures::UNCLEAR.take().into_iter().chain(crate::truth::SAID.with_borrow(Vec::clone)).map(|(place, text)| Problem { error: false, code: "number", text, place, time: None }));
     for s in dom.select(&pick("style")?) {
         let text: String = s.text().collect();
         let line = src.find(&text).map_or(1, |i| src[..i].matches('\n').count() + 1);

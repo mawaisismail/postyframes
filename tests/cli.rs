@@ -16290,3 +16290,80 @@ fn glass_that_moves_or_turns_under_focus_is_drawn_alike_by_the_chip_and_the_proc
     assert!(far < 0.005, "{far}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn a_chart_reads_numbers_as_its_film_writes_them() {
+    let d = temp("numbers-chart");
+    let f = d.join("f.html");
+    let see = |lang: &str, part: &str| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080" fps="30"{lang}><scene id="s" duration="3s">{part}</scene></film>"##)).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap()]);
+        let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "2.9"]);
+        assert_eq!(code, 0, "{facts}");
+        let size = |l: &str| l.split("  text ").nth(1).and_then(|x| x.split("px").next()?.parse::<f64>().ok());
+        let main = facts.lines().filter_map(|l| Some((l.split('"').nth(1)?.to_string(), size(l)?))).reduce(|a, b| if b.1 > a.1 { b } else { a }).unwrap().0;
+        (main, said.lines().filter(|l| l.starts_with("warning number")).collect::<Vec<_>>().join("\n"))
+    };
+    let german = r#"<bars data="Aug: 1.720 | Sep: 1.840 | Okt: 980"/>"#;
+    assert_eq!(see(r#" lang="de""#, german), ("1.840".into(), String::new()));
+    let (main, said) = see("", german);
+    assert!(main == "980" && said.contains("1.720 is read as 1.72") && said.contains("1720 or 1,720") && said.lines().count() == 1, "{main} {said}");
+    assert_eq!(see(r#" lang="en""#, german), ("980".into(), String::new()));
+    for (data, want) in [
+        ("Aug: 63,5 | Sep: 7,25 | Okt: 98", "98"),
+        ("Aug: 63,5 | Sep: 1.840 | Okt: 980", "1.840"),
+        ("Aug: 2.5 | Sep: 1.840 | Okt: 980", "980"),
+        ("Aug: 1 720 | Sep: 1 840 | Okt: 980", "1 840"),
+        ("Aug: 1'720 | Sep: 1'840 | Okt: 980", "1'840"),
+        ("Aug: 1.720 | Sep: 1.840 | Okt: 1.310", "1.840"),
+        ("Germany: 5,900 | Spain: 3,100 | Malta: 980", "5,900"),
+    ] {
+        assert_eq!(see("", &format!(r#"<bars data="{data}"/>"#)), (want.into(), String::new()), "{data}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_count_goes_through_numbers_of_the_same_kind() {
+    let d = temp("numbers-count");
+    let f = d.join("f.html");
+    let see = |lang: &str, body: &str| {
+        std::fs::write(&f, format!(r##"<film width="600" height="200"{lang}><scene duration="4s">{body}</scene></film>"##)).unwrap();
+        let png = d.join("s.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{body}: {text}");
+        std::fs::read(png).unwrap()
+    };
+    for (lang, end, half) in [
+        ("", "64,6 °C", "32,3 °C"),
+        ("", "2.468,6 kg", "1.234,3 kg"),
+        ("", "2 468 kg", "1 234 kg"),
+        ("", "2'468.50", "1'234.25"),
+        ("", "$48,250", "$24,125"),
+        ("", "2.468", "1.234"),
+        (" lang=\"de\"", "1.840 Stück", "920 Stück"),
+    ] {
+        assert!(see(lang, &format!("<p count-from=\"0\" count-duration=\"1s\" count-ease=\"linear\">{end}</p>")) == see(lang, &format!("<p>{half}</p>")), "{end} is not {half} in the middle");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_number_from_a_file_is_written_the_german_way_or_said() {
+    let d = temp("numbers-file");
+    let f = d.join("f.html");
+    std::fs::write(d.join("data.json"), r#"{"power": 1840, "exact": 1840.5, "small": 1.84}"#).unwrap();
+    let see = |lang: &str, at: &str, form: &str| {
+        std::fs::write(&f, format!(r##"<film width="600" height="200"{lang}><source name="n" from="data.json" at="{at}" as="{form}"/><scene duration="2s"><p>{{{{n}}}}</p></scene></film>"##)).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap()]);
+        let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "1"]);
+        assert_eq!(code, 0, "{facts}");
+        (facts.lines().find_map(|l| l.split('"').nth(1).filter(|t| t.contains(|c: char| c.is_ascii_digit()))).unwrap_or("").to_string(), said.contains("warning number"))
+    };
+    assert_eq!(see("", "power", "0.000"), ("1840.000".into(), true));
+    assert_eq!(see(" lang=\"de\"", "power", "0.000 kW"), ("1.840 kW".into(), false));
+    assert_eq!(see("", "exact", "0.000,00 €"), ("1.840,50 €".into(), false));
+    assert_eq!(see("", "small", "0.000"), ("1.840".into(), false));
+    assert_eq!(see("", "power", "0,000"), ("1,840".into(), false));
+    std::fs::remove_dir_all(d).unwrap();
+}

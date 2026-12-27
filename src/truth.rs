@@ -1,5 +1,6 @@
 use serde_json::{Map, Value};
-use std::{cell::RefCell, collections::HashMap, path::Path};
+use crate::figures::{self, Side};
+use std::{cell::{Cell, RefCell}, collections::HashMap, path::Path};
 
 #[derive(Clone, Debug)]
 pub struct Fact {
@@ -24,6 +25,8 @@ pub struct Asked {
 
 thread_local! {
     pub static USED: RefCell<Vec<Fact>> = const { RefCell::new(Vec::new()) };
+    static SIDE: Cell<Option<Side>> = const { Cell::new(None) };
+    pub static SAID: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
     pub static OLD: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
 }
 
@@ -293,6 +296,9 @@ impl Walk<'_> {
 pub fn amount(raw: &str) -> Option<f64> {
     let t = raw.trim();
     let plain: String = t.chars().filter(|c| *c != ',').collect();
+    if let Some(f) = figures::read(t.trim_start_matches('-'), None).filter(|f| f.side == Side::Comma && f.group == Some('.') && f.from == 0 && f.to == t.trim_start_matches('-').len()) {
+        return Some(if t.starts_with('-') { -f.value } else { f.value });
+    }
     if t.contains(',') {
         let whole = t.trim_start_matches('-').split('.').next().unwrap_or("");
         if whole.split(',').enumerate().any(|(i, g)| if i == 0 { g.is_empty() || g.len() > 3 } else { g.len() != 3 }) {
@@ -311,6 +317,19 @@ fn written(raw: &str, form: &str, times: f64, round: Option<usize>) -> Result<St
     let a = form.find('0').ok_or(format!("as=\"{form}\" needs a 0 where the number goes, like as=\"$0\", as=\"$0,000.00\" or as=\"0%\""))?;
     let body: String = form[a..].chars().take_while(|c| matches!(c, '0' | ',' | '.')).collect();
     let body = body.trim_end_matches(['.', ',']);
+    if body == "0.000" || body.split_once(',').is_some_and(|b| b.0.contains('.') && !b.1.contains(['.', ','])) {
+        let v = amount(raw).unwrap_or(0.0) * times;
+        let large = v.fract() == 0.0 && v.abs() >= 1000.0;
+        if body != "0.000" || large && SIDE.get() == Some(Side::Comma) {
+            let swap = |s: &str| s.chars().map(|c| match c { '.' => ',', ',' => '.', c => c }).collect::<String>();
+            let shown = written(raw, &swap(body), times, round)?;
+            return Ok(format!("{}{}{}{}", if shown.starts_with('-') { "-" } else { "" }, &form[..a], swap(shown.trim_start_matches('-')), &form[a + body.len()..]));
+        }
+        if large {
+            let whole = crate::film::number(v, 0, true);
+            SAID.with_borrow_mut(|s| s.push(("source".into(), format!("as=\"{form}\" writes three digits after the point, so {raw} is written {v:.3}. For {whole} write as=\"{}\". For {} put lang=\"de\" on <film>, or the language of the film", form.replacen("0.000", "0,000", 1), whole.replace(',', ".")))));
+        }
+    }
     let v = amount(raw).ok_or(format!("is \"{raw}\", which is not a number, so as=\"{form}\" can't write it"))? * times;
     let digits = body.split_once('.').map(|b| b.1.len()).or(round);
     let shown = digits.map_or_else(|| exact(v), |d| format!("{v:.d$}"));
@@ -463,10 +482,12 @@ pub fn split(src: &str) -> (String, Vec<Result<Asked, String>>) {
 
 pub fn begin(src: &str, path: &Path, given: &[(String, String)]) -> Result<String, String> {
     USED.with_borrow_mut(Vec::clear);
+    SAID.with_borrow_mut(Vec::clear);
     if !src.contains("<source") {
         return Ok(src.to_string());
     }
     let whole = crate::film::joined(src, path)?;
+    SIDE.set(crate::lang::NOW.with_borrow(|l| l.as_deref().map(figures::speaks)).unwrap_or_else(|| figures::of_film(&whole)));
     let (text, found) = split(&whole);
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let (mut used, mut bad) = (vec![], vec![]);
