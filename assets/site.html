@@ -37,13 +37,15 @@
   const back = s => /[\u0590-\u08ff]/.test(s), nasta = s => /^ur\b/i.test(pen.lang) && /[\u0600-\u08ff]/.test(s), hung = s => nasta(s) || /[\u0679\u067e\u0686\u0688\u0691\u06a9\u06af\u06ba\u06be\u06c1\u06cc\u06d2]/.test(s);
   const pen = document.createElement("canvas").getContext("2d");
   pen.lang = document.querySelector("film").getAttribute("lang") || "en";
-  const known = {}, unit = s => known[s] ??= (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).width / 100 + (hung(s) ? 0.28 : back(s) ? 0.06 : TIGHT * s.length) + 0.05);
+  const known = {}, unit = s => known[s] ??= (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).width / 100 + (inked(s).length ? past(s, 0) + past(s, 1) + 0.01 : hung(s) ? 0.28 : back(s) ? 0.06 : TIGHT * s.length) + 0.05);
   const drawn = {}, inked = s => nasta(s) ? drawn[s] ??= (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).ink || []) : [];
+  const past = (s, right) => inked(s).length ? Math.max(0, right ? inked(s)[2] / 100 - (pen.font = `${page.weight} 100px "${page.font}"`, pen.measureText(s).width / 100) : -inked(s)[0] / 100) : 0;
+  const lean = s => inked(s).length ? past(s, 1) : hung(s) ? 0.22 : 0;
   const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
   const SMALL = /^(a|an|the|of|to|in|on|for|and|or|with|your|is|it|by|at|from)$/i;
   const thai = s => /[\u0e00-\u0eff]/.test(s), tiers = s => /[\u0900-\u0dff\u1000-\u109f\u1780-\u17ff]/.test(s), topped = s => /[\u1ea0-\u1ef9]/.test(s), capped = s => /[\u00c0-\u00de\u0100-\u017f]/.test(s) && /(?=\p{Lu})[\u00c0-\u017f]/u.test(s) && /[gjpqy,;Q]/.test(s);
-  const deep = s => inked(s).length ? Math.max(0, inked(s)[1] / 100 - BASE) : hung(s) ? 0.55 : tiers(s) ? 0.5 : thai(s) ? /[\u0e0e-\u0e10\u0e24\u0e26\u0e38-\u0e3a\u0eb0-\u0ebd]/.test(s) ? 0.34 : 0.02 : /[\u0600-\u08ff]/.test(s) ? 0.45 : /[gjpqy,;Q]/.test(s) ? DOWN : /[\u3001-\u9fff]/.test(s) ? 0.1 : 0.015;
-  const rise = s => inked(s).length ? BASE - inked(s)[0] / 100 : hung(s) ? 1.5 : thai(s) ? 1.24 : tiers(s) ? 1.1 : topped(s) ? 1.15 : /[\u0600-\u08ff]/.test(s) ? 1 : /[\u3001-\u9fff]/.test(s) ? 0.88 : UP;
+  const deep = s => inked(s).length ? Math.max(0, inked(s)[3] / 100 - BASE) : hung(s) ? 0.55 : tiers(s) ? 0.5 : thai(s) ? /[\u0e0e-\u0e10\u0e24\u0e26\u0e38-\u0e3a\u0eb0-\u0ebd]/.test(s) ? 0.34 : 0.02 : /[\u0600-\u08ff]/.test(s) ? 0.45 : /[gjpqy,;Q]/.test(s) ? DOWN : /[\u3001-\u9fff]/.test(s) ? 0.1 : 0.015;
+  const rise = s => inked(s).length ? BASE - inked(s)[1] / 100 : hung(s) ? 1.5 : thai(s) ? 1.24 : tiers(s) ? 1.1 : topped(s) ? 1.15 : /[\u0600-\u08ff]/.test(s) ? 1 : /[\u3001-\u9fff]/.test(s) ? 0.88 : UP;
   const filler = s => !back(s) && !/[\u0e00-\u9fff]/.test(s) && !/[\p{L}\d]{4}/u.test(s);
   const bits = t => t.match(/[^ \u200b]+[ \u200b]?/g) || [t], line = r => r.join("").replace(/\u200b/g, "").trim();
   function stack(text, w, h, most, one) {
@@ -76,7 +78,7 @@
     const s = stack(text, w, h, o.most, o.one), heavy = s.all.map((r, i) => /^(after|before|never|more|without|from|every|each|until|when|while|into|over|than|their|have|does|will|still)$|^\S{1,2}$/i.test(r) || filler(r) ? s.sizes[i] * 0.3 : s.sizes[i]), top = y + (o.low ? h - s.high : o.mid ? (h - s.high) / 2 : 0), key = heavy.indexOf(Math.max(...heavy));
     const out = s.all.map((r, i) => {
       const size = s.sizes[i], move = o.moves ? o.moves[i % o.moves.length] : i % 2 ? "from-right" : "from-left";
-      return `<h1 class="row" style="${back(text) && !o.centre ? `right: ${(W - x - w + (hung(r) ? size * 0.22 : 0)).toFixed(0)}` : `left: ${(x + (o.centre ? (w - unit(r) * size) / 2 : 0)).toFixed(0)}`}px; top: ${(top + s.at[i] - size * BASE).toFixed(0)}px; font-size: ${size.toFixed(1)}px; color: ${o.turn && i === key ? o.turn : colour}; ${o.ink && i === key ? "animation: ink 0.25s 0.15s both" : move === "none" ? "" : `animation: ${move} 0.42s ${(from + i * 0.09).toFixed(2)}s both`}">${esc(r)}</h1>`;
+      return `<h1 class="row" style="${back(text) && !o.centre ? `right: ${(W - x - w + lean(r) * size).toFixed(0)}` : `left: ${(x + (o.centre ? (w - unit(r) * size) / 2 : 0) + past(r, 0) * size).toFixed(0)}`}px; top: ${(top + s.at[i] - size * BASE).toFixed(0)}px; font-size: ${size.toFixed(1)}px; color: ${o.turn && i === key ? o.turn : colour}; ${o.ink && i === key ? "animation: ink 0.25s 0.15s both" : move === "none" ? "" : `animation: ${move} 0.42s ${(from + i * 0.09).toFixed(2)}s both`}">${esc(r)}</h1>`;
     }).join("");
     const last = s.all.length - 1, bar = (at, long, c) => rule(s.all[last], back(text) && !o.centre ? x + w : x + (o.centre ? w / 2 : 0), top + s.at[last], s.sizes[last], back(text) && !o.centre ? 1 : o.centre ? 0.5 : 0, at, long, c);
     return { ...s, out, top, key, bar };
@@ -137,7 +139,7 @@
   function lines(text, x, y, w, h, colour, o = {}) {
     const s = (o.fair ? fair : even)(text, w, h, o.most || 220, o.pitch), top = y + (o.low ? h - s.high : o.mid ? (h - s.high) / 2 : 0), move = o.move || "rise", from = o.from ?? 0.12, step = o.step ?? 0.1;
     const at = i => top + s.size * (rise(s.all[0]) + i * s.pitch);
-    const out = s.all.map((r, i) => `<h1 class="row" style="${back(text) && !o.centre ? `right: ${((o.frame || W) - x - w + (hung(r) ? s.size * 0.22 : 0)).toFixed(0)}` : `left: ${(x + (o.centre ? (w - unit(r) * s.size) / 2 : 0)).toFixed(0)}`}px; top: ${(at(i) - s.size * BASE).toFixed(0)}px; font-size: ${s.size.toFixed(1)}px; color: ${colour}; ${o.still ? "" : `animation: ${move} 0.4s ${(from + i * step).toFixed(2)}s both`}">${esc(r)}</h1>`).join("");
+    const out = s.all.map((r, i) => `<h1 class="row" style="${back(text) && !o.centre ? `right: ${((o.frame || W) - x - w + lean(r) * s.size).toFixed(0)}` : `left: ${(x + (o.centre ? (w - unit(r) * s.size) / 2 : 0) + past(r, 0) * s.size).toFixed(0)}`}px; top: ${(at(i) - s.size * BASE).toFixed(0)}px; font-size: ${s.size.toFixed(1)}px; color: ${colour}; ${o.still ? "" : `animation: ${move} 0.4s ${(from + i * step).toFixed(2)}s both`}">${esc(r)}</h1>`).join("");
     const last = s.all.length - 1, side = o.centre ? 0.5 : back(text) ? 1 : 0, bar = (from, long, c) => rule(s.all[last], x + w * side, at(last), s.size, side, from, long, c);
     return { ...s, out, top, at, bar };
   }
@@ -465,7 +467,7 @@
     ends.back = g => {
       g = ground(brand);
       const b = page.again, c = (b.items ? [pale, second, dark, brand] : [second, pale, dark, brand]).find(c => c !== g && apart(c, g) >= 1.7) || on(g), s = fair(title, W - 2 * M, page.address_only ? 640 : 460, 300), f = foot(M, 0, W - 2 * M, g).high, high = Math.max(760, Math.min(1220, H - 130 - f - 70 - s.high - 110)), y = high + 110 + Math.max(0, H - 130 - high - 110 - s.high - 70 - f) * 0.4, room = high - 230, flip = back(title);
-      const once = (r, x, y, c, more) => `<h1 class="row" style="${flip ? `right: ${x}px; text-align: right` : `left: ${x}px`}; top: ${(y + rise(r.all[0]) * r.size - (BASE + (r.pitch - 1) / 2) * r.size).toFixed(0)}px; font-size: ${r.size.toFixed(1)}px; line-height: ${r.pitch}; color: ${c}; ${more || ""}">${r.all.map(esc).join("<br/>")}</h1>`;
+      const once = (r, x, y, c, more) => `<h1 class="row" style="${flip ? `right: ${x + Math.max(...r.all.map(s => past(s, 1))) * r.size}px; text-align: right` : `left: ${x + Math.max(...r.all.map(s => past(s, 0))) * r.size}px`}; top: ${(y + rise(r.all[0]) * r.size - (BASE + (r.pitch - 1) / 2) * r.size).toFixed(0)}px; font-size: ${r.size.toFixed(1)}px; line-height: ${r.pitch}; color: ${c}; ${more || ""}">${r.all.map(esc).join("<br/>")}</h1>`;
       const push = inner => `<div style="position: absolute; left: 0px; top: 0px; width: ${W}px; height: ${high.toFixed(0)}px; transform-origin: ${flip ? 100 : 0}% 50%; animation: swell ${long}s linear both">${inner}</div>`;
       frames.push("@keyframes swell { from { transform: scale(0.94) } to { transform: scale(1) } }");
       let inner = "";

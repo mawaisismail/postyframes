@@ -4668,11 +4668,13 @@ impl Ruler {
         t.full_width() as f64 * size / 100.0
     }
 
-    pub fn ink(&mut self, text: &str, family: &str, weight: &str, italic: bool, lang: &str) -> Option<(f64, f64)> {
+    pub fn ink(&mut self, text: &str, family: &str, weight: &str, italic: bool, lang: &str) -> Option<Rect> {
         let (d, s) = self.one(text, family, weight, italic, lang);
-        let all = self.0.bake(text, &d, &s, Rect::new(0.0, 0.0, 1e6, 1e3), 1.0);
+        let mut t = self.0.shape(text, &d, &s, 1.0);
+        t.break_all_lines(None);
+        let all = self.0.bake(text, &d, &s, Rect::new(0.0, 0.0, t.full_width() as f64, 1e3), 1.0);
         let ink = all.iter().map(|g| g.ink).filter(|r| r.area() > 0.0).reduce(|a, b| a.union(b))?;
-        Some((ink.y0 / 100.0, ink.y1 / 100.0))
+        Some(ink.scale_from_origin(0.01))
     }
 
     fn one(&mut self, text: &str, family: &str, weight: &str, italic: bool, lang: &str) -> (Draft, Style) {
