@@ -380,23 +380,3 @@ mod tests {
         assert_eq!(unpack(&pack(&all)), all);
     }
 }
-
-#[cfg(test)]
-mod bench {
-    #[test]
-    #[ignore]
-    fn raw() {
-        let dir = std::env::var("FACES").unwrap();
-        let mut out = String::new();
-        let mut all: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "png")).collect();
-        all.sort();
-        let start = std::time::Instant::now();
-        for p in &all {
-            let i = image::open(p).unwrap().to_rgb8();
-            let faces = super::Photo { w: i.width() as usize, h: i.height() as usize, step: 3, px: i.as_raw() }.faces();
-            out += &format!("{}\t{}\n", p.file_name().unwrap().to_string_lossy(), faces.iter().map(|f| format!("{:.5} {:.5} {:.5} {:.5} {:.4}", f.x, f.y, f.w, f.h, f.sure)).collect::<Vec<_>>().join("\t"));
-        }
-        println!("{} pictures {:?}", all.len(), start.elapsed());
-        std::fs::write(std::env::var("FACES_OUT").unwrap(), out).unwrap();
-    }
-}

@@ -44,6 +44,8 @@ Pixels can give when, where, how long still and roughly what kind of change. The
 - **Left out:** YuNet is MIT, but was trained on WIDER FACE, whose terms are CC BY-NC-ND. We used it only to compare.
 - **8 bits are enough:** on 279 NASA pictures YuNet marked 351 larger faces. BlazeFace found 333 of them with 16-bit and 333 with 8-bit weights. YuNet is no truth: some of its marks were a knee or a reflection.
 - **Missed:** faces upside down, bowed heads with a mask, heads seen far from the side, some small faces in groups.
+- **Our network is the same:** 581 of 589 boxes agree with Google's own runner (LiteRT) on those pictures, and both find 333 faces.
+- **Large faces need a second limit.** One thin line of words over the eyes hides less than 15% of a close-up. So 12% of the middle of a face is enough too.
 - **How a cover is measured:** what lies above the clip is drawn alone, in the window of the face. So a see-through veil counts by what it really hides. Words count with the box of their letters.
 
 ## Not proven
