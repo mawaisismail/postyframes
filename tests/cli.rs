@@ -17727,11 +17727,15 @@ fn a_clip_without_a_quiet_pause_or_a_speaker_is_told_so() {
     };
     talker(&d, "320x240", "0.08*sin(2*PI*(220+55*floor(mod(t*2,6)))*t)", "", None);
     let (code, text, page) = begin("music.html");
-    assert!(code == 0 && text.contains("No pause was taken out") && text.contains("music") && page.contains("<video") && !page.contains("drop="), "{text}");
+    assert!(code == 0 && text.contains("No pause was taken out") && text.contains("music") && page.contains("<video") && page.contains("drop=\"\"") && page.contains("<captions/>"), "{text}");
+    let srt = d.join("music.srt");
+    let (code, text) = run(&["captions", d.join("music.html").to_str().unwrap(), "-o", srt.to_str().unwrap()]);
+    let said = std::fs::read_to_string(&srt).unwrap_or_default();
+    assert!(code == 0 && said.contains("turn it."), "{text}{said}");
     for (name, under, music) in [("pad", "0.006*(sin(2*PI*220*t)+sin(2*PI*277.18*t)+sin(2*PI*329.63*t))", true), ("hum", "0.006*(sin(2*PI*150*t)+0.6*sin(2*PI*250*t))+0.002*(random(0)-0.5)", false)] {
         talker(&d, "320x240", under, "", None);
         let (code, text, page) = begin(&format!("{name}.html"));
-        assert!(code == 0 && text.contains("No pause was taken out: music") == music && page.contains("drop=") != music, "{name}: {text}");
+        assert!(code == 0 && text.contains("No pause was taken out: music") == music && page.contains("drop=\"\"") == music, "{name}: {text}");
     }
     talker(&d, "320x240", HISS, ",drawbox=c=orange:t=fill:enable='gte(t,7)'", None);
     let (code, text, page) = begin("turn.html");
