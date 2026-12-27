@@ -1,9 +1,10 @@
 use crate::using::{self, Door, Held};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     fs,
-    io::Write,
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
@@ -93,6 +94,45 @@ fn notes(n: &str) -> bool {
     between(n, "heard-", ".bin").is_some_and(hex) || between(n, "key-", ".txt").is_some_and(key)
 }
 
+const END: [u8; 12] = [0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82];
+const WORD: &[u8] = b"tEXtpostyframes overview\0";
+const MARK: usize = 4 + WORD.len() + 64 + 4;
+
+fn crc(b: &[u8]) -> u32 {
+    !b.iter().fold(!0, |c, x| (0..8).fold(c ^ *x as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xedb8_8320 } else { c >> 1 }))
+}
+
+fn mark(name: &str, size: u64, last: &[u8]) -> Vec<u8> {
+    let seal = Sha256::new().chain_update(size.to_be_bytes()).chain_update(last).chain_update(name).finalize();
+    let said: Vec<u8> = WORD.iter().copied().chain(seal.iter().flat_map(|b| format!("{b:02x}").into_bytes())).collect();
+    [&(said.len() as u32 - 4).to_be_bytes()[..], &said, &crc(&said).to_be_bytes()].concat()
+}
+
+pub fn overview(picture: image::RgbImage, to: &Path) -> Result<(), String> {
+    let mut b = std::io::Cursor::new(vec![]);
+    picture.write_to(&mut b, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    let mut b = b.into_inner();
+    if b.ends_with(&END) {
+        b.truncate(b.len() - END.len());
+        let mark = mark(&name(to), b.len() as u64, &b[b.len() - 4..]);
+        b.extend(mark);
+        b.extend(END);
+    }
+    fs::write(to, b).map_err(|e| e.to_string())
+}
+
+fn ours(p: &Path) -> bool {
+    let read = || -> std::io::Result<bool> {
+        let mut f = fs::File::open(p)?;
+        let mut tail = [0; 4 + MARK + END.len()];
+        let Some(size) = f.metadata()?.len().checked_sub((MARK + END.len()) as u64).filter(|s| *s >= 4) else { return Ok(false) };
+        f.seek(SeekFrom::Start(size - 4))?;
+        f.read_exact(&mut tail)?;
+        Ok(tail[4..] == [mark(&name(p), size, &tail[..4]), END.to_vec()].concat())
+    };
+    read().unwrap_or(false)
+}
+
 fn kind(n: &str, store: bool) -> Kind {
     match n {
         _ if half(n) => Half,
@@ -167,7 +207,11 @@ fn items(cache: &Path, store: bool) -> Vec<Item> {
             }
             continue;
         }
-        out.push(item(p, kind(&n, store)));
+        let kind = match kind(&n, store) {
+            Overviews if !ours(&p) => Other,
+            k => k,
+        };
+        out.push(item(p, kind));
     }
     out
 }
@@ -441,6 +485,12 @@ mod tests {
             fs::File::options().read(true).append(p.is_file()).open(&p).unwrap().set_modified(when).unwrap();
         }
 
+        fn draw(&self, n: &str, seconds: u64) {
+            let p = self.0.join(n);
+            overview(image::RgbImage::from_fn(40, 30, |x, y| image::Rgb([x as u8 * 6, y as u8 * 8, 90])), &p).unwrap();
+            fs::File::options().append(true).open(&p).unwrap().set_modified(SystemTime::now() - Duration::from_secs(seconds)).unwrap();
+        }
+
         fn has(&self, n: &str) -> bool {
             self.0.join(n).exists()
         }
@@ -509,8 +559,39 @@ mod tests {
         let go = ["film-sheet.png", "heard-0123456789abcdef.bin", "key-0123456789abcdef-0.5-0123456789abcdef.txt", "list-7.txt", "gif-7.mp4", "sound-0123456789abcdef.7.raw", "sound-0123456789abcdef.7.part.m4a", "sound-0123456789abcdef.m4a", "0123456789abcdef.7-1.part.mp4"];
         let stay = ["notes.txt", "film.mp4", "asked.json", "numbers.bin", "voice.wav", "gif-demo.mp4", "list-shots.txt", "sound-intro.m4a", "sound-intro.part.m4a", "sound-take.raw", "heard-it.bin", "key-notes.txt", "key-a-b-c.txt"];
         go.iter().chain(&stay).for_each(|n| s.put(n, 100, 9000));
+        s.draw("film-sheet.png", 9000);
         s.limit(0);
         assert!(go.iter().all(|n| !s.has(n)) && stay.iter().all(|n| s.has(n)));
+    }
+
+    #[test]
+    fn only_an_overview_the_program_wrote_itself_goes() {
+        let s = Shelf::new("overviews");
+        let at = |n: &str| s.0.join(n);
+        s.draw("film-sheet.png", 9000);
+        s.draw("übersicht 日本-sheet.png", 9000);
+        assert_eq!(image::open(at("film-sheet.png")).unwrap().to_rgb8().get_pixel(3, 5).0, [18, 40, 90]);
+        let own = image::open(at("film-sheet.png")).unwrap();
+        own.save(at("logo-sheet.png")).unwrap();
+        fs::copy(at("film-sheet.png"), at("copy-sheet.png")).unwrap();
+        let drawn = fs::read(at("film-sheet.png")).unwrap();
+        let body = drawn.len() - MARK - END.len();
+        let mut other = drawn.clone();
+        other[body - 1] ^= 1;
+        fs::write(at("painted-sheet.png"), [&other[..body], &mark("painted-sheet.png", body as u64, &drawn[body - 4..body]), &END].concat()).unwrap();
+        fs::write(at("longer-sheet.png"), [&drawn[..body], &[0; 9], &drawn[body..]].concat()).unwrap();
+        fs::write(at("cut-sheet.png"), &drawn[..drawn.len() - 5]).unwrap();
+        fs::write(at("empty-sheet.png"), "").unwrap();
+        fs::create_dir(at("folder-sheet.png")).unwrap();
+        let (_, go, _) = look(&s.0, false, true);
+        let mut names: Vec<String> = go.iter().map(|i| name(&i.path)).collect();
+        names.sort();
+        assert_eq!(names, ["film-sheet.png", "übersicht 日本-sheet.png"]);
+        within(&s.0, &HashSet::new(), 0, Duration::ZERO, 7);
+        assert!(!s.has("film-sheet.png") && !s.has("übersicht 日本-sheet.png"));
+        for n in ["logo", "copy", "painted", "longer", "cut", "empty", "folder"] {
+            assert!(s.has(&format!("{n}-sheet.png")), "{n}");
+        }
     }
 
     #[test]

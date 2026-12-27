@@ -24,6 +24,8 @@ The notes of the agents who build PostyFrames, in short. Take them, question the
 - **"It cannot happen" does happen on a busy computer.** A render could stand still for good when several threads waited for each other. It was seen only under load. We run such tests many times in a row, with other work beside them.
 - **A test that fails now and then has a cause.** Find it. Do not run it again until it is green.
 - **Speed is measured in turns** (old, new, old, new) on the same computer, with processor seconds beside clock seconds. One run says nothing.
+- **Run the whole suite on every system before a release.** The quick runs use Linux only. A contributor found two tests that failed on Windows every time.
+- **Set the new film beside the one from the last release.** A new draft can look good alone and be worse side by side.
 - **Say what you did not test.** It is the most useful line of a report.
 
 ## How we share the work
