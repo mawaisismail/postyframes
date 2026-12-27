@@ -81,7 +81,15 @@ fn plain(name: &str) -> String {
 
 pub fn data(t: &Text) -> std::collections::BTreeSet<String> {
     let html = t.parts.iter().filter(|p| p.0.ends_with(".html")).map(|p| p.1);
-    std::iter::once(&t.film).chain(html).flat_map(|s| truth::split(s).1).filter_map(|a| a.ok().filter(|a| !a.from.is_empty()).map(|a| plain(&a.from))).collect()
+    let mut all = std::collections::BTreeSet::new();
+    for a in std::iter::once(&t.film).chain(html).flat_map(|s| truth::split(s).1).flatten().filter(|a| !a.from.is_empty()) {
+        if a.from.contains("{{") {
+            all.extend(t.parts.keys().filter(|p| [".csv", ".json"].iter().any(|e| p.to_ascii_lowercase().ends_with(e))).cloned());
+        } else {
+            all.insert(plain(&a.from));
+        }
+    }
+    all
 }
 
 fn home(file: &Path) -> PathBuf {

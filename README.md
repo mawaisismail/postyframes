@@ -207,7 +207,7 @@ What an agent gets that it would otherwise need pictures or guesswork for:
 
 ## Voice
 
-Seven languages, all on your computer: `<film lang="fr">` picks the voice. The first use downloads it: Kokoro about 1.3 GB, all invented voices together about 0.7 GB, the word times about 0.4 GB. It says so first and then shows how far it is. Your own recordings need nothing extra.
+Seven languages, all on your computer: `<film lang="fr">` picks the voice. The first `render` downloads it: Kokoro about 1.3 GB, all invented voices together about 0.7 GB, the word times about 0.4 GB. It says so first and then shows how far it is. `check` and the other reading commands never download: they estimate the times of the words from the text and name the command, `postyframes fetch voice fr`. Your own recordings need nothing extra.
 
 | Language | Speakers | Whose voice it is | Licence, read at its source on 23 December 2026 |
 |---|---|---|---|
@@ -220,7 +220,7 @@ A silence that falls inside a phrase, where a person would not stop, is shortene
 
 The speakers are computer voices. Let somebody who speaks the language listen before a film goes out.
 
-`postyframes music calm` finds free music described in numbers. `music get <name>` puts it beside the film with its licence: CC0, or the credit to give.
+`postyframes music calm` finds free music described in numbers. `music get <name>` puts it beside the film with its licence (CC0, no credit needed).
 
 For a machine without network, see [Closed machines](#closed-machines).
 
@@ -235,7 +235,7 @@ Nothing else is needed: no browser, no Node. [compose.yml](recipes/compose.yml) 
 
 **Cores.** `render` draws with all but one of the machine's cores. Write `--threads 4` (or set `PF_CORES=4`) to use fewer and keep the machine free for other work, and `PF_LANES` for how many parts of the film are drawn side by side (2 is usually the fastest). `--light` uses few cores and little memory.
 
-**Memory and disk.** `PF_MEMORY=800` sets how many megabytes a render may use; without it, `render` plans with 70% of the free memory. Less memory means fewer frames at a time, not more work: a one-minute film needed 373 MB at 700 and 278 MB at 400, with the same processor time. `.postyframes` keeps the pieces of the film you render and up to 1,000 MB of older ones; the oldest go first, and never what another running render needs. `PF_DISK=5000` keeps more.
+**Memory and disk.** `PF_MEMORY=800` sets how many megabytes a render may use; without it, `render` plans with 70% of the free memory. Less memory means fewer frames at a time, not more work: a one-minute film needed 373 MB at 700 and 278 MB at 400, with the same processor time. `.postyframes` keeps the pieces of the film you render and up to 1,000 MB of older ones; the oldest go first, cut-out video pictures before finished seconds, and never what another running render needs. In a busy hour, when nothing is old yet, it can reach one and a half times that. `PF_DISK=5000` keeps more. `postyframes tidy` shows what takes the space, there and in `~/.postyframes`, and what getting it back costs; `postyframes tidy --yes` deletes what the next render can make again. Spoken lines, opened packs, saved web pages and earlier versions of a film always stay.
 
 ## Without ffmpeg
 
@@ -271,7 +271,7 @@ cargo build --release --lib --target wasm32-unknown-unknown
 cargo test --release
 ```
 
-The second line builds the engine for the browser (`rustup target add wasm32-unknown-unknown` first); only `embed --live` needs it.
+The second line builds the engine for the browser (`rustup` brings the target for it, named in `rust-toolchain.toml`); only `embed --live` needs it.
 
 On Linux, building needs `pkg-config` and the fontconfig headers first (`sudo apt-get install pkg-config libfontconfig1-dev` on Debian and Ubuntu).
 

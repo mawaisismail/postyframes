@@ -30,6 +30,9 @@ const GENERIC: [&str; 42] = ["launch", "video", "film", "ad", "spot", "teaser", 
 const HUES: [(&str, &str); 32] = [("navy", "14213d"), ("black", "111111"), ("white", "ffffff"), ("cream", "fff4dc"), ("beige", "efe3cf"), ("orange", "f77f00"), ("red", "d62828"), ("blue", "1d4ed8"), ("green", "2a7d4f"), ("yellow", "ffcb2e"), ("purple", "6d28d9"), ("pink", "f472a6"), ("teal", "0f766e"), ("brown", "5c3a21"), ("grey", "6b7280"), ("gray", "6b7280"), ("gold", "c9a15a"), ("silver", "c7cdd3"), ("mint", "a7e8c8"), ("coral", "ff6f59"), ("charcoal", "26282c"), ("turquoise", "2ec4b6"), ("lavender", "c4b5fd"), ("burgundy", "7a1f35"), ("maroon", "6b1d1d"), ("olive", "6b7a2a"), ("mustard", "e0a526"), ("indigo", "3730a3"), ("violet", "7c3aed"), ("lime", "a3e635"), ("peach", "ffcba4"), ("sand", "e6d3b1")];
 const SHADES: [&str; 14] = ["dark", "light", "pale", "deep", "bright", "soft", "warm", "neon", "off", "pastel", "sky", "royal", "forest", "hot"];
 
+pub const SECONDS: [&str; 15] = ["s", "sec", "secs", "second", "seconds", "sek", "sekunde", "sekunden", "seconde", "secondes", "segundo", "segundos", "secondo", "secondi", "sekündiger"];
+const MINUTES: [&str; 9] = ["min", "mins", "minute", "minutes", "minuten", "minuto", "minutos", "minuti", "minütiger"];
+
 struct Part {
     number: Option<usize>,
     text: String,
@@ -64,6 +67,7 @@ pub struct Asked {
     pub size: Option<Size>,
     pub long: Option<f64>,
     pub words: Vec<String>,
+    facts: Vec<String>,
     said: String,
     guessed: Vec<String>,
     unused: Vec<String>,
@@ -155,7 +159,7 @@ fn kind(key: &str, strict: bool) -> Option<Kind> {
         return None;
     }
     let has = |k: &[&str]| all.iter().any(|w| k.contains(w));
-    Some(if has(&["length", "duration", "runtime", "long"]) || low == "time" {
+    Some(if has(&["length", "duration", "runtime", "long", "länge", "dauer", "laufzeit", "durée", "duración", "durata"]) || low == "time" {
         Kind::Length
     } else if has(&["shape", "format", "size", "shapes", "formats", "sizes", "aspect", "ratio", "dimensions", "dimension", "resolution", "orientation", "platform"]) {
         Kind::Shape
@@ -265,7 +269,7 @@ fn amount(w: &str) -> Option<(f64, String)> {
 }
 
 fn unit(w: &str) -> Option<f64> {
-    if matches!(w, "s" | "sec" | "secs" | "second" | "seconds") { Some(1.0) } else if matches!(w, "min" | "mins" | "minute" | "minutes") { Some(60.0) } else { None }
+    if SECONDS.contains(&w) { Some(1.0) } else if MINUTES.contains(&w) { Some(60.0) } else { None }
 }
 
 fn lengths(all: &[String], bare: bool) -> Vec<(f64, String, usize, usize)> {
@@ -296,6 +300,53 @@ fn lengths(all: &[String], bare: bool) -> Vec<(f64, String, usize, usize)> {
     out
 }
 
+fn noun(w: &str) -> bool {
+    NOUNS.contains(&w) || ["film", "video", "vidéo", "vídeo", "spot", "clip"].iter().any(|n| w.ends_with(n))
+}
+
+fn outside(text: &str) -> String {
+    text.replace(['“', '”'], "\"").split('"').step_by(2).collect::<Vec<_>>().join(" \" ")
+}
+
+fn said_facts(prose: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for line in prose {
+        let bare = outside(line);
+        let all: Vec<&str> = bare.split_whitespace().collect();
+        let edge = |c: char| ",;:!?()[]…".contains(c);
+        let mut i = 0;
+        while i < all.len() {
+            let w = all[i].trim_matches(edge).trim_end_matches('.');
+            i += 1;
+            let low = w.to_lowercase();
+            let site = low.split('/').next().is_some_and(|h| h.rsplit_once('.').is_some_and(|(a, b)| a.chars().any(char::is_alphabetic) && b.chars().count() > 1 && b.chars().all(char::is_alphabetic)));
+            let file = low.rsplit('.').next().is_some_and(|e| ["csv", "json", "png", "jpg", "jpeg", "svg", "mp4", "mov", "webm", "mp3", "wav", "glb", "gltf", "pdf", "ttf", "otf", "html", "md", "txt"].contains(&e));
+            if site && !file {
+                out.push(w.to_string());
+                continue;
+            }
+            if !w.trim_start_matches(['$', '€', '£', '¥', '+', '-', '−']).starts_with(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
+            let ends = all[i - 1].ends_with([',', ';', ':', '.', '!', '?', ')']);
+            let next = all.get(i).map(|n| n.trim_matches(edge).trim_end_matches('.')).filter(|n| !ends && !n.is_empty());
+            let digits = low.trim_end_matches(|c: char| c.is_alphabetic() || "%°-".contains(c));
+            let glued = low[digits.len()..].trim_start_matches('-');
+            let by = if glued.is_empty() { next.map(|n| n.to_lowercase()).unwrap_or_default() } else { glued.split('-').next().unwrap_or("").to_string() };
+            let place = exact(&low).is_some() || shaped(&low).is_some() || low.contains(':') || glued == "d" || unit(&by) == Some(1.0) || ["px", "fps", "x", "k"].contains(&by.as_str());
+            let range = next.is_some_and(|n| ["-", "–", "—", "to", "bis", "x", "×"].contains(&n));
+            if place || range || low.chars().any(|c| "-–—x×".contains(c)) && low.chars().filter(char::is_ascii_digit).count() > 1 && glued.is_empty() {
+                continue;
+            }
+            let more = next.filter(|n| glued.is_empty() && (n.chars().any(char::is_alphabetic) || ["%", "€", "$", "£", "°"].contains(n)) && !["and", "und", "et", "y", "in", "on", "the", "is", "are", "for", "or", "as"].contains(&n.to_lowercase().as_str()));
+            out.push(more.map_or(w.to_string(), |m| format!("{w} {m}")));
+        }
+    }
+    let mut met: Vec<String> = vec![];
+    out.retain(|w| !met.contains(w) && { met.push(w.clone()); true });
+    out
+}
+
 fn facts(n: &mut Notes, text: &str, sure: bool) -> bool {
     let all = tokens(text);
     if all.iter().any(|w| w == "assumed") {
@@ -303,7 +354,7 @@ fn facts(n: &mut Notes, text: &str, sure: bool) -> bool {
     }
     let sized = sizes(&all, sure);
     let long = lengths(&all, sure && sized.is_empty());
-    let own = |f: &(f64, String, usize, usize)| sure || all.get(f.3).is_some_and(|w| w == "long") || all[f.3..].iter().take(3).any(|w| NOUNS.contains(&w.as_str()));
+    let own = |f: &(f64, String, usize, usize)| sure || all.get(f.3).is_some_and(|w| w == "long") || all[f.3..].iter().take(3).any(|w| noun(w)) || f.2 > 1 && ["of", "von", "de", "di"].contains(&all[f.2 - 1].as_str()) && noun(&all[f.2 - 2]);
     let long = long.into_iter().find(own);
     let some = !sized.is_empty() || long.is_some();
     if n.size.is_none() && !sized.is_empty() {
@@ -551,7 +602,9 @@ fn spoken(prose: &str) -> Option<String> {
 }
 
 fn moving(prose: &str) -> String {
-    let all: Vec<&str> = prose.split_inclusive(['.', '!', '?']).map(str::trim).filter(|s| s.chars().any(char::is_alphabetic)).collect();
+    let mut ends: Vec<usize> = prose.match_indices(['.', '!', '?']).map(|m| m.0 + 1).filter(|i| !prose[*i..].starts_with(|c: char| c.is_ascii_digit())).collect();
+    ends.push(prose.len());
+    let all: Vec<&str> = ends.iter().scan(0, |from, to| Some(&prose[std::mem::replace(from, *to)..*to])).map(str::trim).filter(|s| s.chars().any(char::is_alphabetic)).collect();
     let told = |s: &str| {
         let words = tokens(s);
         let about = words.iter().any(|w| NOUNS.contains(&w.as_str())) && words.iter().any(|w| ["need", "want", "make", "create", "for", "like", "please"].contains(&w.as_str()));
@@ -625,6 +678,7 @@ fn ask(common: &str, part: &Part, whole: &str) -> Asked {
     let long = n.long.clone().or(all.long.clone());
     let fits = long.clone().filter(|l| (3.0..=120.0).contains(&l.0));
     let free = n.seen.is_empty();
+    let loose = said_facts(&n.prose);
     let seen = if free { std::mem::take(&mut n.prose) } else { std::mem::take(&mut n.seen) }.join(". ").replace("..", ".");
     let mut hues = if n.colours.is_empty() { all.colours.clone() } else { n.colours.clone() };
     if hues.is_empty() && hexes(&text).is_empty() {
@@ -691,7 +745,10 @@ fn ask(common: &str, part: &Part, whole: &str) -> Asked {
         guessed.push("tall 1080x1920, no shape is named (`Shape: square`, `wide`, `9:16` or `1080x1350`)".to_string());
     }
     match (&long, &fits) {
-        (None, _) => guessed.push("10 s, no length is named (`Length: 15 s`)".into()),
+        (None, _) => guessed.push(match lengths(&tokens(&outside(&text)), false).into_iter().next() {
+            Some(l) => format!("10 s, because \"{}\" is not clearly the length of the film (`Length: 15 s`)", l.1),
+            None => "10 s, no length is named (`Length: 15 s`)".into(),
+        }),
         (Some(l), None) => guessed.push(format!("10 s, because start drafts 3 to 120 s and the brief says \"{}\": change the duration of the scenes", l.1)),
         _ => {}
     }
@@ -722,7 +779,7 @@ fn ask(common: &str, part: &Part, whole: &str) -> Asked {
         from(&fits), n.words.len(), if n.words.len() == 1 { "" } else { "s" }, if count == 1 { "" } else { "s" },
         if seen.is_empty() { String::new() } else { format!(". Moves: \"{}\"", cut(&moving(&seen), 110)) }
     );
-    Asked { text: canonical, size: size.map(|s| s.0), long: fits.map(|l| l.0), words: n.words, said, guessed, unused: rest }
+    Asked { text: canonical, size: size.map(|s| s.0), long: fits.map(|l| l.0), words: n.words, facts: loose, said, guessed, unused: rest }
 }
 
 fn pick(w: &Whole, n: Option<usize>) -> Result<usize, String> {
@@ -753,6 +810,39 @@ pub fn around(text: &str, n: Option<usize>) -> Result<String, String> {
     Ok(format!("{}\n{}", w.common, ask(&lent(&w, i), &w.parts[i], "").text))
 }
 
+pub fn apart(text: &str, n: Option<usize>, skip: &[&str]) -> Result<Vec<String>, String> {
+    let w = split(text);
+    let i = pick(&w, n)?;
+    let asked = ask(&lent(&w, i), &w.parts[i], "");
+    let own = hexes(text);
+    let mut out: Vec<String> = vec![];
+    for line in w.common.lines().chain(asked.text.lines()) {
+        if line.trim_start().starts_with('#') || skip.contains(&line) {
+            continue;
+        }
+        for p in pieces(&bullet(line).1) {
+            let bare = p.replace(['“', '”'], "\"").split('"').step_by(2).collect::<Vec<_>>().join(" ");
+            let value = bare.split_once(':').map_or(bare.as_str(), |v| v.1);
+            let done = match label(&p, false).map(|l| l.0) {
+                Some(Kind::Shape) => asked.size.is_some() || p.contains("assumed"),
+                Some(Kind::Length) => asked.long.is_some() || p.contains("assumed"),
+                Some(Kind::Words | Kind::Last) => !asked.words.is_empty() && !value.chars().any(char::is_alphanumeric),
+                Some(Kind::Colours) => !hexes(&p).is_empty() && hexes(&p).iter().all(|h| own.contains(h)),
+                _ => !bare.chars().any(char::is_alphanumeric),
+            };
+            if done {
+                continue;
+            }
+            let kept: Vec<&str> = if label(&p, false).is_some() { vec![p.as_str()] } else { p.split_inclusive(". ").map(str::trim).filter(|s| !s.trim_end_matches('.').split(',').all(|x| only_facts(x))).collect() };
+            for k in kept {
+                let k = hexes(k).iter().filter(|h| !own.contains(h)).fold(k.to_string(), |k, h| k.replace(&format!(" (#{h})"), ""));
+                if !out.contains(&k) { out.push(k) }
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub fn apps(text: &str, n: Option<usize>) -> Vec<&'static str> {
     let w = split(text);
     let Ok(i) = pick(&w, n) else { return vec![] };
@@ -768,6 +858,30 @@ pub fn count(text: &str) -> usize {
 pub fn holds(text: &str, n: usize) -> bool {
     let w = split(text);
     w.parts.iter().any(|p| p.number == Some(n)) || (1..=w.parts.len()).contains(&n)
+}
+
+pub fn unsaid(text: &str, n: Option<usize>, film: &str) -> Result<Vec<String>, String> {
+    let seen = format!(" {} ", on_screen(film));
+    let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    let there = |f: &str| seen.match_indices(&f.to_lowercase()).any(|(i, m)| edge(seen[..i].chars().next_back()) && edge(seen[i + m.len()..].chars().next()));
+    Ok(one(text, n)?.facts.into_iter().filter(|f| !there(f)).collect())
+}
+
+fn on_screen(film: &str) -> String {
+    let (mut out, mut rest) = (String::new(), film);
+    while let Some(i) = rest.find('<') {
+        out += &rest[..i];
+        let tail = &rest[i..];
+        let shut = [("<!--", "-->"), ("<style", "</style>"), ("<note", "</note>"), ("<expect", "</expect>")].iter().find(|k| tail.starts_with(k.0)).map_or(">", |k| k.1);
+        let end = tail.find(shut).map_or(tail.len(), |k| k + shut.len());
+        if tail.starts_with("<ending") {
+            out += &format!(" {} ", &tail[..end]);
+        } else {
+            out.push(' ');
+        }
+        rest = &tail[end..];
+    }
+    (out + rest).replace("&amp;", "&").split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
 pub fn told(file: &str, text: &str, jobs: &[(Option<usize>, String)]) -> Result<String, String> {

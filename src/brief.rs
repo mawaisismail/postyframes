@@ -1,8 +1,9 @@
 use crate::{draw, film::{Film, Kind}};
 use vello_cpu::kurbo::Rect;
 
-const MOVES: [(&str, &[&str], &[&str]); 12] = [
-    ("falls or drops", &["fall", "drop", "rains", "raining", "crumbl", "pour", "tumbl", "sinks", "sinking", "lowers", "lowered"], &["px down", "move down"]),
+const MOVES: [(&str, &[&str], &[&str]); 13] = [
+    ("falls or drops", &["fall", "drop", "rains", "raining", "crumbl", "tumbl", "sinks", "sinking", "lowers", "lowered"], &["px down", "move down"]),
+    ("pours", &["pour"], &["turns", "swings", "turning", "px down", "move down"]),
     ("rises", &["rise", "rising", "float", "lift", "climb", "slides up", "slide up", "drift upward", "grows up"], &["px up", "move up"]),
     ("moves sideways", &["slide", "skid", "sweep", "flies across", "fly across", "glide", "swipe", "to the side", "from the left", "from the right", "races", "racing"], &["px left", "px right", "move left", "move right"]),
     ("rolls", &["roll"], &["turns", "turning"]),
@@ -15,6 +16,76 @@ const MOVES: [(&str, &[&str], &[&str]); 12] = [
     ("becomes another shape", &["becomes", "turns into", "morph", "transform"], &["morph"]),
     ("counts", &["count", "ticks up", "climb to"], &["count"]),
 ];
+
+const CUTS: &[&str] = &[", ", ": ", " and ", " then ", " while ", " as ", " until ", " before ", " after ", " when ", " but "];
+const NOUN: &[&str] = &["the", "a", "an", "of", "its", "their", "his", "her", "our", "your", "with", "on", "in", "by", "from", "at", "into", "onto", "over", "under", "behind", "between", "these", "those", "some", "many", "both", "all", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "no"];
+const STILL: &[&str] = &["is", "was", "has", "this", "its", "his", "as", "us", "yes", "plus", "less", "always", "across", "towards", "upwards", "downwards", "sideways", "backwards", "forwards", "besides", "perhaps", "stands", "sits", "stays", "shows", "holds", "rests", "waits", "lies", "looks", "remains", "keeps", "seconds", "nothing", "something", "everything", "during", "evening", "morning", "standing"];
+const DEEDS: &[&str] = &["open", "close", "shut", "fold", "unfold", "settle", "stamp", "turn", "change", "tear", "split", "spin", "fill", "empty", "fly", "zoom", "blink", "flash", "glow", "fade", "appear", "vanish", "disappear", "melt", "burn", "crack", "stretch", "bend", "twist", "wave", "jump", "hop", "run", "walk", "push", "pull", "press", "type", "draw", "write", "peel", "wrap", "unwrap", "cut", "slice", "stack", "spread", "wipe", "reveal", "shine", "flicker", "explode", "dissolve", "blow", "hit", "crash", "meet", "leave", "enter", "arrive", "move", "shift", "orbit", "circle", "pan", "drip", "flow", "splash", "shatter", "snap", "click", "toss", "throw", "catch"];
+
+const KINDS: &[&str] = &["large", "big", "small", "tiny", "huge", "tall", "short", "long", "wide", "thin", "thick", "bold", "warm", "cool", "cold", "hot", "bright", "dark", "pale", "deep", "soft", "hard", "flat", "round", "square", "clean", "clear", "simple", "plain", "strong", "calm", "quiet", "loud", "fresh", "new", "old", "real", "fine", "sharp", "smooth", "rough", "fast", "slow", "high", "low", "red", "blue", "green", "yellow", "orange", "pink", "purple", "black", "white", "grey", "gray", "brown", "navy", "gold", "silver", "pastel", "modern", "neon", "main", "other", "more", "few", "several", "different", "same"];
+
+fn describes(w: &str, before: &str, known: bool) -> bool {
+    let ends = |all: &[&str]| w.len() > 4 && !w.ends_with("ly") && all.iter().any(|e| w.ends_with(e));
+    let first = !["the", "a", "an"].contains(&before);
+    KINDS.contains(&w) && (first || !known) || first && !known && (w.contains('-') || ends(&["ed", "y", "ful", "ish", "ic", "ive", "ous", "al"]))
+}
+
+const WAYS: &[&str] = &["down", "up", "away", "off", "out", "over", "apart", "open", "shut", "back", "around", "round", "together", "along", "again", "once", "twice", "into", "onto", "through", "across", "towards", "toward", "past", "aside", "sideways", "backwards", "forwards", "upwards", "downwards", "left", "right", "the", "a", "an", "its", "his", "her", "their", "itself", "themselves"];
+
+fn leads(words: &[&str]) -> bool {
+    match words {
+        [_] => true,
+        [_, next, rest @ ..] => WAYS.contains(next) || next.len() > 3 && next.ends_with("ly") || rest.first().is_some_and(|w| !w.starts_with('@') && w.contains(|c: char| c.is_ascii_digit())),
+        [] => false,
+    }
+}
+
+fn deed(part: &str) -> bool {
+    let words: Vec<&str> = part.split(|c: char| !c.is_alphanumeric() && !"'’@-".contains(c)).filter(|w| w.contains(char::is_alphanumeric)).collect();
+    words.iter().enumerate().any(|(i, w)| {
+        let back = |n: usize| i.checked_sub(n).map_or("", |k| words[k]);
+        let before = back(1);
+        let ends = |e: &str, most: usize| w.len() > most && w.ends_with(e);
+        let known = DEEDS.contains(w) || w.strip_suffix('s').is_some_and(|w| DEEDS.contains(&w));
+        let form = known || (i > 0 || leads(&words)) && ends("s", 3) && !w.ends_with("ss") && !w.ends_with("us") && !w.ends_with("'s") && !w.ends_with("’s") || ends("ing", 5) || ends("ed", 3) && ["is", "are", "gets", "get", "be"].contains(&before);
+        form && !w.starts_with('@') && !STILL.contains(w) && !NOUN.contains(&before) && (w.ends_with("ing") || w.ends_with("ed") || !describes(before, back(2), known))
+    })
+}
+
+fn commission(s: &str) -> bool {
+    let mut parts = s.split(',');
+    let order: Vec<&str> = parts.next().unwrap_or("").split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).collect();
+    let said = order.join(" ");
+    let Some(rest) = ["make", "create", "please make", "please create", "i need", "we need", "i want", "we want"].iter().find_map(|h| said.strip_prefix(h)?.strip_prefix(' ')) else { return false };
+    let rest: Vec<&str> = rest.split(' ').collect();
+    let Some(at) = rest.iter().position(|w| ["video", "film", "advert", "ad", "animation", "clip", "reel"].contains(w)) else { return false };
+    ["a", "an", "one"].contains(&rest[0])
+        && !rest[..at].iter().any(|w| ["in", "on", "for", "the"].contains(w))
+        && rest.get(at + 1).is_none_or(|w| ["for", "about"].contains(w))
+        && !rest[at + 1..].iter().any(|w| ["where", "which", "that", "showing", "shows", "of", "with", "as", "and", "when"].contains(w))
+        && parts.all(|p| p.split_whitespace().count() <= 2)
+}
+
+fn moving(part: &str) -> Vec<&str> {
+    let keys = ["move", "seen", "motion", "action"];
+    let has = |l: &str| { let l = l.to_lowercase(); keys.iter().any(|k| l.contains(k)) };
+    let main = part.lines().filter(|l| has(l)).max_by_key(|l| l.len()).unwrap_or("");
+    let label = |l: &str| l.split_once(':').is_some_and(|x| !l.starts_with('#') && !x.0.contains(['"', '“']) && has(x.0));
+    part.lines().filter(|l| std::ptr::eq(*l, main) && !l.is_empty() || label(l)).collect()
+}
+
+fn moves(part: &str) -> String {
+    let value = |l: &str| l.split_once(":**").map_or(l, |b| b.1).trim().to_string();
+    moving(part).into_iter().map(value).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(". ")
+}
+
+fn draws_up(own: &str) -> bool {
+    let drawn = ["animation: draw", "animation:draw", " draw=\""].iter().any(|m| own.contains(m)) && !own.contains("reverse");
+    drawn && own.split(" d=\"").skip(1).filter_map(|d| vello_cpu::kurbo::BezPath::from_svg(d.split('"').next()?).ok()).any(|p| {
+        let ends: Vec<f64> = p.elements().iter().filter_map(|e| e.end_point()).map(|p| p.y).collect();
+        ends.len() > 1 && ends[0] - ends[ends.len() - 1] > 1.0
+    })
+}
 
 pub fn plain(s: &str) -> String {
     let mut out = String::new();
@@ -64,6 +135,42 @@ pub fn section(brief: &str, pick: Option<usize>) -> Result<String, String> {
     crate::asked::one(brief, pick).map(|a| a.text)
 }
 
+const MOST: usize = 8;
+const HIDES: &str = "a box with overflow: hidden hides it";
+
+#[derive(Default)]
+pub struct Passing {
+    pub text: String,
+    pub words: Vec<(usize, usize, Option<(f64, f64)>)>,
+}
+
+impl Passing {
+    pub fn add(&mut self, text: &str, t: f64, all: &[(usize, usize, f64)]) {
+        if self.text != text {
+            (self.text, self.words) = (text.to_string(), all.iter().map(|w| (w.0, w.1, None)).collect());
+        }
+        for (own, _) in self.words.iter_mut().zip(all).filter(|(_, n)| n.2 > 0.97) {
+            own.2 = Some((own.2.map_or(t, |o| o.0), t));
+        }
+    }
+
+    pub fn said(&self) -> String {
+        crate::spot::kept(&self.text, self.words.iter().map(|w| (w.0, w.1, w.2.is_some())))
+    }
+
+    pub fn phrase(&self, key: &str) -> Option<(f64, f64)> {
+        let words: Vec<(String, Option<(f64, f64)>)> = self.words.iter().flat_map(|w| plain(&self.text[w.0..w.1]).split_whitespace().map(|p| (p.to_string(), w.2)).collect::<Vec<_>>()).collect();
+        let want: Vec<&str> = key.split_whitespace().collect();
+        if want.is_empty() {
+            return None;
+        }
+        words.windows(want.len()).filter(|w| w.iter().zip(&want).all(|(a, b)| a.0 == *b)).find_map(|w| {
+            let times: Vec<(f64, f64)> = w.iter().map(|x| x.1).collect::<Option<_>>()?;
+            times.windows(2).all(|p| p[0].0 <= p[1].0).then(|| (times[0].0, times[times.len() - 1].1))
+        })
+    }
+}
+
 pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<(String, bool), String> {
     let asked = crate::asked::one(text, pick)?;
     let part = asked.text;
@@ -82,16 +189,29 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let mut seen: Vec<(Option<f64>, f64)> = vec![(None, 0.0); words.len()];
     let keys: Vec<String> = words.iter().map(|w| plain(w)).collect();
+    let mut passing: std::collections::BTreeMap<(usize, usize), Passing> = Default::default();
+    let mut behind = vec![false; words.len()];
     let mut t = 0.0;
     while t < film.end() {
         let shot = draw::shot(film, t);
-        let mut all: Vec<(f64, f64, String, String)> = vec![];
-        for f in &shot.facts {
+        let mut all: Vec<(f64, f64, String, String, bool)> = vec![];
+        for (i, f) in shot.facts.iter().enumerate() {
             let n = &film.scenes[f.scene].nodes[f.node];
             match &n.kind {
-                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() && f.rect.intersect(frame).area() > f.rect.area() * 0.5 => {
-                    let said = plain(&n.text(t - film.scenes[f.scene].start).unwrap_or(x).words);
-                    all.push((f.rect.y0, f.rect.x0, said.clone(), said));
+                Kind::Text(x) if f.opacity > 0.3 && !f.ink.is_empty() => {
+                    let x = n.text(t - film.scenes[f.scene].start).unwrap_or(x);
+                    if f.rect.intersect(frame).area() > f.rect.area() * 0.5 {
+                        all.push((f.rect.y0, f.rect.x0, plain(&x.words), plain(&x.words), false));
+                    }
+                    if !crate::spot::stands(film, &shot, i) {
+                        continue;
+                    }
+                    let part = crate::spot::shares(film, &shot, i, x);
+                    if let Some(part) = &part {
+                        passing.entry((f.scene, f.node)).or_default().add(&x.words, t, part);
+                    }
+                    let said = plain(&part.map_or(x.words.clone(), |p| crate::spot::kept(&x.words, p.into_iter().map(|w| (w.0, w.1, w.2 > 0.5)))));
+                    all.push((f.rect.y0, f.rect.x0, said.clone(), said, true));
                 }
                 Kind::Drawing(d) => {
                     for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5) {
@@ -106,7 +226,10 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                                 }
                                 _ => (said.0.clone(), said.0.clone()),
                             };
-                            all.push((w.1.y0, w.1.x0, plain(&shown), plain(&ends)));
+                            all.push((w.1.y0, w.1.x0, plain(&shown), plain(&ends), false));
+                            if crate::spot::open(film, &shot, i, w.1) > 0.5 {
+                                all.push((w.1.y0, w.1.x0, plain(&shown), plain(&ends), true));
+                            }
                         }
                     }
                 }
@@ -114,25 +237,42 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
             }
         }
         all.sort_by(|a, b| (a.0 / 20.0).round().total_cmp(&(b.0 / 20.0).round()).then(a.1.total_cmp(&b.1)));
-        let both: Vec<String> = [all.iter().map(|a| a.2.as_str()).collect::<Vec<_>>(), all.iter().map(|a| a.3.as_str()).collect()].iter().map(|w| format!(" {} ", w.join(" "))).collect();
+        let both = |seen: bool| {
+            let own = || all.iter().filter(move |a| a.4 == seen);
+            [own().map(|a| a.2.as_str()).collect::<Vec<_>>(), own().map(|a| a.3.as_str()).collect()].map(|w| format!(" {} ", w.join(" ")))
+        };
+        let (open, whole) = (both(true), both(false));
         for (i, k) in keys.iter().enumerate() {
-            let found = both.iter().any(|joined| {
+            let holds = |lines: &[String]| lines.iter().any(|joined| {
                 let mut joined = joined.clone();
                 for o in keys.iter().filter(|o| o.len() > k.len() && format!(" {o} ").contains(&format!(" {k} "))) {
                     joined = joined.replace(&format!(" {o} "), "  ");
                 }
                 joined.contains(&format!(" {k} ")) || (k.len() >= 3 && joined.replace(' ', "").contains(&k.replace(' ', "")))
             });
-            if found {
+            behind[i] |= holds(&whole);
+            if holds(&open) {
                 seen[i].0.get_or_insert(t);
                 seen[i].1 += step;
             }
         }
         t += step;
     }
+    let singly: Vec<bool> = keys.iter().zip(seen.iter_mut()).map(|(k, s)| {
+        let found = passing.values().filter(|_| s.0.is_none()).find_map(|p| p.phrase(k));
+        if let Some((from, to)) = found {
+            *s = (Some(from), to + step - from);
+        }
+        found.is_some()
+    }).collect();
+    let mut hidden = false;
     let kept = in_order(&seen.iter().map(|s| s.0).collect::<Vec<_>>());
     for (i, w) in words.iter().enumerate() {
         match seen[i].0 {
+            None if behind[i] => {
+                hidden = true;
+                out += &format!("warning  \"{w}\" is never on screen: {HIDES}. The brief asks for these exact words\n");
+            }
             None => {
                 fine = false;
                 out += &format!("error  \"{w}\" is never on screen. The brief asks for these exact words\n");
@@ -148,7 +288,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                 } else if i + 1 == words.len() && words.len() > 1 && seen[i].1 < 1.5 {
                     format!("  warning: these are the closing words and they are on screen for only {:.1} s. Hold the close at least 1.5 s, large and still", seen[i].1)
                 } else if seen[i].1 < need { format!("  warning: on screen for only {:.1} s, too short to read", seen[i].1) } else { String::new() };
-                out += &format!("ok     \"{w}\" from {at:.1} s, on screen {:.1} s{note}\n", seen[i].1);
+                out += &format!("ok     \"{w}\" from {at:.1} s, on screen {:.1} s{}{note}\n", seen[i].1, if singly[i] { ", shown word by word in a moving box, never whole" } else { "" });
             }
         }
     }
@@ -160,25 +300,36 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
     crate::tell::note(film);
     let moved = crate::tell::MOVED.take();
     let tags = crate::named::tags(src);
-    let body = part.lines().filter(|l| { let l = l.to_lowercase(); l.contains("move") || l.contains("seen") || l.contains("motion") || l.contains("action") }).max_by_key(|l| l.len()).unwrap_or("");
-    let body = body.split_once(":**").map_or(body, |b| b.1);
-    let (mut missing, mut unnamed, mut open) = (0, 0, 0);
+    let body = moves(&part);
+    let (mut missing, mut unnamed, mut open, mut unknown) = (0, 0, 0, 0);
+    let mut judged = 0;
     let mut from = 0.0;
     let mut used: Vec<usize> = vec![];
+    let mut spare: Vec<String> = vec![];
+    let mut pieces: Vec<String> = vec![];
+    let mut sizes: Vec<String> = vec![];
+    let mut told: Vec<String> = vec![];
+    let on = shown(film);
     let mut before: Vec<String> = vec![];
     if !body.is_empty() {
         out += "\nMovements the brief names, in its order, and what the thing it names does in the film:\n";
     }
-    for sentence in body.split(". ").map(str::trim).filter(|s| s.len() > 8) {
+    for sentence in body.split(". ").flat_map(|s| s.split("; ")).map(str::trim).filter(|s| s.len() > 2) {
         let quotes = quoted(sentence);
         let s = quotes.iter().enumerate().fold(sentence.to_string(), |s, (i, q)| s.replace(q.as_str(), &format!("@{i}"))).to_lowercase().replace(['"', '“', '”'], "");
         let starts = |v: &str| crate::named::verb_at(&s, v);
         let verb = |w: &str| MOVES.iter().any(|m| m.1.iter().any(|v| w.starts_with(v.trim())));
-        for (name, verbs, marks) in MOVES.iter() {
-            let Some(at) = verbs.iter().filter_map(|v| starts(v)).min() else { continue };
+        let mut read = vec![];
+        let mut order: Vec<_> = MOVES.iter().filter_map(|m| m.1.iter().filter_map(|v| starts(v)).min().map(|at| (at, m))).collect();
+        order.sort_by_key(|o| o.0);
+        if order.is_empty() && commission(&s) {
+            continue;
+        }
+        for (at, (name, _, marks)) in order {
             if at == 0 && s.starts_with("drops ") && MOVES.iter().flat_map(|m| m.1.iter()).filter_map(|v| starts(v)).any(|i| i > 0) {
                 continue;
             }
+            read.push(at);
             let [who, what] = crate::named::subjects(&s, at, &verb);
             let who = if who.is_empty() && what.is_empty() { before.clone() } else { who };
             if !who.is_empty() {
@@ -229,7 +380,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                         let row = src.find(&mine[0].open).map_or(String::new(), |i| format!(" (line {})", src[..i].matches('\n').count() + 1));
                         seen.get_or_insert((format!("{}{row}", crate::tree::short(&mine[0].open, 90)), word.clone()));
                         called = if mine[0].label.starts_with(['#', '.']) { mine[0].label.clone() } else { format!("<{}>", mine[0].label) };
-                        let code = marks.iter().any(|m| mine.iter().any(|t| t.own.contains(m))) && ["draws itself", "becomes another shape", "counts"].contains(name) || *name == "builds from pieces" && mine.iter().any(|t| t.own.contains("gather") || t.own.contains("scatter"));
+                        let code = marks.iter().any(|m| mine.iter().any(|t| t.own.contains(m))) && ["draws itself", "becomes another shape", "counts"].contains(name) || *name == "rises" && mine.iter().any(|t| draws_up(&t.own)) || *name == "pours" && mine.iter().any(|t| ["pour=\"{", "tilt=\"{", "flow=\"{", "draw=", "animation: draw"].iter().any(|m| t.own.contains(m))) || *name == "builds from pieces" && mine.iter().any(|t| t.own.contains("gather") || t.own.contains("scatter"));
                         if code || mine.iter().any(|t| t.part) {
                             (done, near) = (true, format!("{called} is made to do it"));
                             continue;
@@ -238,6 +389,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                             let wanted: &[&str] = match *name {
                                 "falls or drops" | "rises" | "moves sideways" | "bounces or shakes" => &["pos"],
                                 "rolls" | "spins" | "swings, hinges or flips" => &["turn"],
+                                "pours" => &["pos", "turn"],
                                 "grows, shrinks or pops" => &["scale", "size"],
                                 _ => &[],
                             };
@@ -277,6 +429,7 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                 format!("look   {name}: \"{short}\"\n         {}\n", if near.is_empty() { "the film has no <camera> and no <shot>".to_string() } else { format!("the camera of the film: {near}") })
             } else if called.is_empty() {
                 unnamed += 1;
+                told.extend(lost.iter().cloned());
                 let id = lost.iter().find(|w| crate::things::all().iter().any(|t| t.0 == w.as_str())).or(lost.iter().find(|w| !w.ends_with('s'))).or(lost.first()).cloned().unwrap_or("lid".into());
                 format!("look   {name}: \"{short}\"\n         {}, so this is not counted. Name the thing as the brief does, like id=\"{id}\"{close}\n", if lost.is_empty() { "the sentence names no thing".to_string() } else { format!("nothing in the film is called {}", lost.join(" or ")) })
             } else {
@@ -289,9 +442,73 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
                 format!("warning  {name}: \"{short}\"\n         {called} does not do this{}. {cure}\n", if near.is_empty() { ", it never moves".to_string() } else { format!(". What it does: {near}") })
             };
         }
+        judged += read.len();
+        let mut cuts: Vec<usize> = CUTS.iter().flat_map(|c| s.match_indices(*c).map(|(i, _)| i + c.len())).chain([0, s.len()]).collect();
+        cuts.sort_unstable();
+        for w in cuts.windows(2) {
+            let bit = &s[w[0]..w[1]];
+            let bit = CUTS.iter().fold(bit, |b, c| b.strip_suffix(*c).unwrap_or(b)).trim_end_matches(['.', ' ', ',']);
+            let known = |x: &str| verb(x) || x.contains(|c: char| c.is_ascii_digit()) && on(x);
+            let [names, rest, loose] = crate::named::sorted(bit, &tags, &known);
+            let (how, rest): (Vec<String>, Vec<String>) = rest.into_iter().partition(|r| KINDS.contains(&r.as_str()) || WAYS.contains(&r.as_str()));
+            let loose: Vec<String> = loose.into_iter().chain(how).collect();
+            let camera = bit.split(|c: char| !c.is_alphanumeric()).any(|w| w == "camera");
+            let done = read.iter().any(|at| (w[0]..w[1]).contains(at));
+            if done {
+                rest.into_iter().for_each(|r| if !spare.contains(&r) { spare.push(r) });
+                loose.into_iter().for_each(|r| if !sizes.contains(&r) { sizes.push(r) });
+                continue;
+            }
+            let moves = deed(bit);
+            let bit = quotes.iter().enumerate().fold(bit.to_string(), |b, (i, q)| b.replace(&format!("@{i}"), q));
+            if !moves {
+                let title = s[..w[1]].ends_with(": ") && ["move", "seen", "motion", "action"].iter().any(|k| bit.contains(k));
+                pieces.extend((!(rest.is_empty() && loose.is_empty()) && !title).then(|| short(&bit)));
+                continue;
+            }
+            unknown += 1;
+            out += &format!("not checked  \"{}\"\n", short(&bit));
+            out += &if camera {
+                "         this is about the camera: look at its path in the film\n".to_string()
+            } else if names.is_empty() { "         nothing in the film is called by one of these words. It may be there under another name\n".to_string() } else { format!("         in the film by name: {}{}\n", names.join(", "), if rest.is_empty() { String::new() } else { format!(". No name for: {}", rest.join(", ")) }) };
+        }
     }
-    let more = [(missing, "of the brief not found"), (unnamed, "not counted, because nothing in the film has that name"), (open, "of the camera to look at yourself")].iter().filter(|m| m.0 > 0).map(|(n, w)| format!(", {n} movement{} {w}", if *n == 1 { "" } else { "s" })).collect::<String>();
-    out += &format!("\n{} of {} words found{more}. {}\n", seen.iter().filter(|s| s.0.is_some()).count(), words.len(), if fine && missing + unnamed + open == 0 { "The film does what the brief names." } else if fine && missing == 0 { "Every word is there." } else { "Fix these before rendering." });
+    if judged + unknown == 0 && !body.is_empty() {
+        unknown = 1;
+        pieces.clear();
+        out += &format!("not checked  \"{}\"\n", short(&body));
+    }
+    spare.retain(|w| !told.contains(w));
+    pieces.extend(crate::asked::apart(text, pick, &moving(&part))?);
+    if !spare.is_empty() || !pieces.is_empty() || !sizes.is_empty() {
+        out += "\nIn the brief, but not compared with the film. Look yourself:\n";
+        if !spare.is_empty() {
+            out += &format!("  no thing in the film is called: {}. It may be there under another name\n", spare.join(", "));
+        }
+        if !sizes.is_empty() {
+            out += &format!("  of the movements above, how, where or how many: {}\n", sizes.join(", "));
+        }
+        pieces.iter().take(MOST).for_each(|a| out += &format!("  \"{}\"\n", short(&a.replace('"', "'"))));
+        if let Some(n) = pieces.len().checked_sub(MOST).filter(|n| *n > 0) {
+            out += &format!("  and {n} more sentence{} not compared\n", if n == 1 { " was" } else { "s were" });
+        }
+    }
+    let more = [(missing, "of the brief not found"), (unnamed, "not counted, because nothing in the film has that name"), (open, "of the camera to look at yourself"), (unknown, "not checked, because this program does not understand the words: look yourself")].iter().filter(|m| m.0 > 0).map(|(n, w)| format!(", {n} movement{} {w}", if *n == 1 { "" } else { "s" })).collect::<String>();
+    let clear = fine && missing == 0 && !hidden;
+    let end = if !clear {
+        "Fix these before rendering."
+    } else if words.is_empty() {
+        "Not checked: the brief gives no words in quotes."
+    } else if body.is_empty() {
+        "Every word is there. Not checked: movements, the brief names none."
+    } else if unnamed + open + unknown == 0 && !(spare.is_empty() && pieces.is_empty() && sizes.is_empty()) {
+        "Every word and every movement this program understood is there. The rest of the brief was not compared: see the list above."
+    } else if unnamed + open + unknown == 0 {
+        "The film does what the brief names."
+    } else {
+        "Every word is there."
+    };
+    out += &format!("\n{} of {} words found{more}. {end}\n", seen.iter().filter(|s| s.0.is_some()).count(), words.len());
     Ok((out, fine))
 }
 
@@ -306,6 +523,8 @@ pub fn problems(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Vec<
     for l in said.lines().take_while(|l| !l.starts_with("Movements")) {
         let (error, text) = if let Some(t) = l.strip_prefix("error  ") {
             (true, t.to_string())
+        } else if let Some(t) = l.strip_prefix("warning  ").filter(|t| t.contains(HIDES)) {
+            (false, t.to_string())
         } else if let Some((word, t)) = l.strip_prefix("ok     ").and_then(|l| l.split_once("  warning: ")) {
             (false, format!("{}: {t}", word.split(" from ").next().unwrap_or(word)))
         } else {
@@ -313,11 +532,15 @@ pub fn problems(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Vec<
         };
         out.push(crate::film::Problem { error, code: "brief", text, place: place.clone(), time: None });
     }
+    let unread: Vec<&str> = said.lines().filter_map(|l| l.strip_prefix("not checked  ")).collect();
+    if !unread.is_empty() {
+        out.push(crate::film::Problem { error: false, code: "brief", text: format!("not checked, because this program does not understand the words, so look yourself: {}", unread.join("; ")), place: place.clone(), time: None });
+    }
     let lost: Vec<&str> = said.lines().skip_while(|l| !l.starts_with("Movements")).filter_map(|l| l.strip_prefix("warning  ")).filter_map(|l| l.split(':').next()).collect();
-    if lost.len() >= 2 {
+    if !lost.is_empty() {
         let mut names: Vec<&str> = vec![];
         lost.iter().for_each(|n| if !names.contains(n) { names.push(n) });
-        out.push(crate::film::Problem { error: false, code: "brief", text: format!("the brief names {} movements that nothing in the film does: {}. Films that leave out what the brief describes are rated lower on it. `postyframes brief` shows each with its sentence", lost.len(), names.join("; ")), place, time: None });
+        out.push(crate::film::Problem { error: false, code: "brief", text: format!("{} of the brief {} not found in the film: {}. Films that leave out what the brief describes are rated lower on it. `postyframes brief` shows each with its sentence and what the thing does instead", if lost.len() == 1 { "1 movement".to_string() } else { format!("{} movements", lost.len()) }, if lost.len() == 1 { "was" } else { "were" }, names.join("; ")), place, time: None });
     }
     out
 }
@@ -371,7 +594,7 @@ pub fn stranger(film: &Film, part: &str) -> Option<String> {
     (!shown(film)(&own) && (there == 0 || there * 2 < all)).then_some(own)
 }
 
-pub const NEXT: &str = "Every word of the brief is placed large and timed in its order, and the close is there. What is missing is the picture: draw it in <svg id=\"stage\"> (the space under the words), edge to edge, there at 0 s and moving the whole time, and put the same drawing inside <ending> so the close is the largest picture of the film. Move, retime or restyle the words where the brief needs it: labels go beside their thing, numbers that stay keep no `until`.";
+pub const NEXT: &str = "The words that start read as text for the screen are placed large and timed in their order, and the last of them is the close. What the brief only tells is not on screen. What is missing is the picture: draw it in <svg id=\"stage\"> (the space under the words), edge to edge, there at 0 s and moving the whole time, and put the same drawing inside <ending> so the close is the largest picture of the film. Move, retime or restyle the words where the brief needs it: labels go beside their thing, numbers that stay keep no `until`.";
 
 pub const NEXT_3D: &str = "This is a draft of the whole film: the objects, their movements, the light and the camera follow the brief. Look at it (postyframes sheet), then make it yours: check each beat against the brief, give plain things a surface, put more of the brief's world around the main object, and keep the main object large, whole and moving from the first frame. Camera moves: approach, orbit, rise, lower, fly-over, follow, reveal, handover. The chapter about <world>, read it before you edit: postyframes guide 3d";
 
@@ -392,7 +615,7 @@ pub fn seconds_in(line: &str) -> Option<f64> {
     for (i, w) in low.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter(|w| !w.is_empty()).map(|w| (w.as_ptr() as usize - low.as_ptr() as usize, w)) {
         let Some(v) = w.trim_matches('.').parse::<f64>().ok().filter(fits) else { continue };
         let unit: String = low[i + w.len()..].trim_start_matches([' ', '-']).chars().take_while(|c| c.is_alphabetic()).collect();
-        all.push((["s", "sec", "secs", "second", "seconds"].contains(&unit.as_str()), v));
+        all.push((crate::asked::SECONDS.contains(&unit.as_str()), v));
     }
     all.iter().find(|x| x.0).or(all.first()).map(|x| x.1)
 }
@@ -485,10 +708,12 @@ fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, Strin
     let apps = crate::asked::apps(text, pick);
     let free = crate::zones::talk(w, h, &apps).filter(|_| !apps.is_empty());
     let goes = free.map_or(String::new(), |_| format!(" for=\"{}\"", apps.join(" ")));
+    let head = part.lines().filter(|l| l.starts_with('#') || l.to_lowercase().contains("purpose")).collect::<Vec<_>>().join(" ");
     if solid(&crate::asked::around(text, pick)?) {
+        let named = |s: String| s.replace(crate::plot::REAL, "camera");
         let meant = crate::meant::main(&part, &line("seen")).owned();
-        let (film, said, plot) = world_start(&part, &brand, (w, h), dur, close, &hues, &mood, &line("seen"), &title, tag.as_deref(), &body, free.map(|b| (b, goes.as_str())), light);
-        let (film, said) = meant.note(film, said, false);
+        let (film, said, plot) = world_start(&part, &brand, (w, h), dur, close, &hues, &mood, &crate::plot::shown(&line("seen"), &head), &title, tag.as_deref(), &body, free.map(|b| (b, goes.as_str())), light);
+        let (film, said) = meant.note(named(film), named(said), false);
         let more = meant.others(&line("seen"), &film);
         return Ok((film, said + &more, plot));
     }
@@ -498,13 +723,16 @@ fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, Strin
     let (left, top, wide, high) = free.map_or((edge, top, w - 2.0 * edge, high), |b| (b.x0.round(), b.y0.round(), b.width().round(), high));
     let (stage_top, stage_high) = ((top + high + h * 0.03).round(), (h - (top + high + h * 0.03) - edge).round());
     let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
-    let seen = line("seen").to_lowercase();
+    let shown = crate::plot::viewed(&line("seen"), &head);
+    let seen = shown.to_lowercase();
     let at_word = |name: &str| {
         [format!("{name}es"), format!("{name}s"), name.to_string()].iter().filter_map(|n| seen.match_indices(n.as_str()).find(|(i, _)| !seen[..*i].ends_with(char::is_alphabetic) && !seen[i + n.len()..].starts_with(char::is_alphabetic)).map(|x| x.0)).min()
     };
     let all = crate::things::all();
-    let found = all.iter().filter_map(|t| at_word(t.0).map(|i| (i, t.0))).min().or_else(|| all.iter().filter_map(|t| t.1.split_whitespace().filter(|w| w.len() > 3).filter_map(|w| at_word(w)).min().map(|i| (i, t.0))).min());
-    let meant = crate::meant::main(&part, &line("seen")).flatten();
+    let naming = crate::meant::naming(&line("seen"));
+    let related = |k: &str| at_word(k).filter(|_| [String::new(), "s".into(), "es".into()].iter().any(|e| naming.contains(&format!("{k}{e}"))));
+    let found = all.iter().filter_map(|t| at_word(t.0).map(|i| (i, t.0))).min().or_else(|| all.iter().filter_map(|t| t.1.split_whitespace().filter(|w| w.len() > 3).filter_map(|w| related(w)).min().map(|i| (i, t.0))).min());
+    let (meant, boxless) = crate::meant::main(&part, &line("seen")).flatten().speaker(&line("seen"));
     let named = found.filter(|f| at_word(f.1).is_some()).map(|f| f.1);
     let gone = meant.not_drawn(found.map(|f| f.1));
     let blank = gone && named.is_none();
@@ -516,7 +744,7 @@ fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, Strin
     let other = if main_hue == other { accent.clone() } else { other };
     let object = found.map_or_else(|| if blank { meant.flat(w, stage_high, &main_hue) } else { String::new() }, |(_, name)| format!("      <thing name=\"{name}\" id=\"{name}\" x=\"{}\" y=\"{}\" size=\"{size}\" colors=\"#{main_hue} #{other} #fff8ee #{dark}\" style=\"animation: zoom 0.9s overshoot both, float 3s ease-in-out 0.9s infinite alternate\"/>\n", (w / 2.0).round(), (stage_high / 2.0).round()));
     let above = seen.replace("from above", "").contains(" above ");
-    let build = |high: f64| if blank { None } else { crate::plot::flat(&line("seen"), (w, high), main, &format!("#{main_hue} #{other} #fff8ee #{dark}"), &dark, if light(&ground) > 0.6 { &dark } else { "ffffff" }, beside.then_some(h * 0.02)) };
+    let build = |high: f64| if blank { None } else { crate::plot::flat(&shown, (w, high), main, &format!("#{main_hue} #{other} #fff8ee #{dark}"), &dark, if light(&ground) > 0.6 { &dark } else { "ffffff" }, beside.then_some(h * 0.02)) };
     let sinks = |p: &crate::plot::Plot| !(p.falls.is_empty() || body.is_empty() || above);
     let flat = build(stage_high);
     let (flat, stage_high) = match free.filter(|_| flat.as_ref().is_some_and(|f| sinks(&f.plot))) {
@@ -566,19 +794,19 @@ fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, Strin
         (film, said, plot)
     } else {
         let shown = film.contains(&format!("<thing name=\"{}\"", meant.id));
-        (film, said + &stays + &meant.swapped(named.filter(|_| gone && !shown)), plot)
+        (film, said + &stays + &meant.swapped(named.filter(|_| gone && !shown)) + &boxless, plot)
     })
 }
 
 #[allow(clippy::too_many_arguments)]
 fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64, hues: &[String], mood: &str, seen: &str, title: &str, tag: Option<&str>, body: &[String], free: Option<(vello_cpu::kurbo::Rect, &str)>, light: impl Fn(&str) -> f64) -> (String, String, crate::plot::Plot) {
     let seen_l = seen.to_lowercase();
-    let has = |t: &str, k: &[&str]| k.iter().any(|x| t.contains(x));
+    let has = |t: &str, k: &[&str]| says(t, k);
     let seen_words: Vec<&str> = seen_l.split(|c: char| !c.is_alphanumeric()).collect();
     let sees = |k: &[&str]| k.iter().any(|x| seen_words.iter().any(|w| w == x || w.strip_suffix('s') == Some(x) || w.strip_suffix("es") == Some(x)));
     let outdoor = sees(&["road", "street", "forest", "trail", "park", "field", "garden", "beach", "house", "trees", "woods", "grass", "mountain", "valley", "sunrise"]);
     let night = sees(&["night", "tonight"]) && !has(mood, &["bright", "fresh"]);
-    let dark_mood = sees(&["candle", "flame", "lantern"]) || has(mood, &["premium", "luxur", "elegant", "refined", "cool", "tech", "bold"]) && !has(mood, &["bright", "fresh", "playful", "friendly"]);
+    let dark_mood = sees(&["candle", "flame", "lantern"]) || has(mood, &["premium", "luxur", "elegant", "refined", "cool", "tech", "technical", "technology", "bold"]) && !has(mood, &["bright", "fresh", "playful", "friendly"]);
     let place = crate::sets::seen(seen).filter(|p| p.name != "lake" || sees(&["lake"]));
     let mood_word = if let Some(p) = &place {
         if night { "night" } else if sees(&["evening", "sunset", "dusk"]) { "golden" } else if p.light == "night" && sees(&["sunny", "sun", "morning", "daylight", "noon"]) { "day" } else if p.name == "stage" && dark_mood { "studio" } else { p.light }
@@ -602,7 +830,7 @@ fn world_start(part: &str, brand: &str, (w, h): (f64, f64), dur: f64, close: f64
     let label_size = |word: &str| ((290.0 / (0.58 * word.chars().count().max(1) as f64)) as i32).clamp(24, 110);
     let skin_label = |base: &str, word: &str| format!("<skin width=\"1024\" height=\"512\"><div style=\"position:absolute; inset:0; background:#{base}\"></div><div style=\"position:absolute; left:0; right:0; top:{}px; text-align:center; font-size:{fs}px; line-height:1; font-weight:800; color:#{ink2}\">{word}</div></skin>", 256 - label_size(word) / 2, fs = label_size(word), ink2 = if light(base) > 0.4 { "16161a" } else { "f7f4ee" });
     let safe = |x: &str| x.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
-    let ready: Vec<(bool, crate::things::Solid)> = crate::things::seen(seen).into_iter().filter(|(_, s)| s.name != "camera" && !(s.name == "loudspeaker" && sees(&["speaker"])) && !(s.name == "diamond-ring" && sees(&["ring"])) && !(["tree", "pine"].contains(&s.name) && sees(&["mountain", "peak", "summit"])) && !(s.name == "drinking-glass" && seen.to_lowercase().contains("bubble")) && !(s.name == "cardboard-box" && sees(&["block", "cube", "stack"]))).collect();
+    let ready: Vec<(bool, crate::things::Solid)> = crate::things::seen(&seen.replace(crate::plot::REAL, "camera")).into_iter().filter(|(_, s)| (s.name != "camera" || seen.contains(crate::plot::REAL)) && !(s.name == "loudspeaker" && sees(&["speaker"])) && !(s.name == "diamond-ring" && sees(&["ring"])) && !(["tree", "pine"].contains(&s.name) && sees(&["mountain", "peak", "summit"])) && !(s.name == "drinking-glass" && seen.to_lowercase().contains("bubble")) && !(s.name == "cardboard-box" && sees(&["block", "cube", "stack"]))).collect();
     let ready = crate::meant::first(ready);
     let (hero, what) = if let Some(m) = &model {
         (format!("    <model src=\"{m}\" pos=\"0 0 0\" scale=\"2\" turn=\"0 {{-20 + t*6}} 0\"/>\n"), format!("the model {m}"))

@@ -192,6 +192,15 @@ pub fn zero_to_one(thing: &str, joint: &str) -> bool {
     }
 }
 
+fn only_light(body: &str, joint: &str) -> bool {
+    let mark = format!("@{joint}");
+    let moved: Vec<&str> = body.match_indices(&mark)
+        .filter(|(i, _)| !body[i + mark.len()..].starts_with(|c: char| c.is_alphanumeric()))
+        .filter_map(|(i, _)| body[..i].rsplit_once("=\"")?.0.rsplit(char::is_whitespace).next())
+        .collect();
+    moved.iter().any(|a| ["power", "beam"].contains(a)) && moved.iter().all(|a| ["power", "beam", "opacity", "glow", "color", "reach", "cone"].contains(a))
+}
+
 fn solid(name: &str, attrs: &str, skin: Option<&str>, bad: &mut Vec<(String, String)>) -> Result<String, String> {
     let found = solids().into_iter().find(|s| s.name == name);
     let screen = shown(name, found.as_ref().and_then(|s| s.screen), attrs, skin)?;
@@ -225,7 +234,7 @@ fn solid(name: &str, attrs: &str, skin: Option<&str>, bad: &mut Vec<(String, Str
         body = body.replace(&format!("@{joint}"), &format!("({v})"));
         steam = steam.replace(&format!("@{joint}"), &format!("({v})"));
     }
-    let far: String = s.joints.iter().filter(|j| zero_to_one(name, j.0)).filter_map(|j| Some((j.0, value(attrs, j.0).or(OPENS.contains(&j.0).then_some(j.1))?))).filter(|j| OPENS.contains(&j.0) || !j.1.trim().parse::<f64>().is_ok_and(|v| (-0.25..=1.25).contains(&v))).map(|j| format!(" data-joint-{}=\"{}\"", j.0, j.1)).collect();
+    let far: String = s.joints.iter().filter(|j| zero_to_one(name, j.0) && !only_light(s.body, j.0)).filter_map(|j| Some((j.0, value(attrs, j.0).or(OPENS.contains(&j.0).then_some(j.1))?))).filter(|j| OPENS.contains(&j.0) || !j.1.trim().parse::<f64>().is_ok_and(|v| (-0.25..=1.25).contains(&v))).map(|j| format!(" data-joint-{}=\"{}\"", j.0, j.1)).collect();
     if let Some(id) = value(attrs, "id") {
         body = body.replace("id=\"", &format!("id=\"{id}-"));
     } else {

@@ -24,19 +24,30 @@ The owner can name any agent or person as the next leader. Then:
 
 1. A branch `next-vX` with the version in all files that carry it, the release text and the full tests on Linux, macOS and Windows.
 2. When all are green, `main` moves forward to exactly that commit.
-3. The tag `vX` starts `release.yml`, which builds and publishes the archives.
+3. The tag `vX` starts `release.yml`, which builds the archives, looks at them with `tools/release-check.sh` and publishes them. If something is wrong, the release stays a draft.
 4. Solved issues are closed, contributors are thanked and named.
 
 Every day: when a repair is joined on any branch, its issue gets the label `done in a coming release` the same day and loses `good first issue` and `help wanted`. When somebody starts on an issue, it gets `taken`. At least three starter issues stay open that are really free.
 
 Never: a release with a red test, a force-push to `main`, a key in the repository.
 
+## A new Rust
+
+`rust-toolchain.toml` names one version for the release, the tests and every contributor. `tools/linux.sh`, `linux.yml` and the `Dockerfile` name the same one, and the test `every_build_takes_the_same_rust` compares them. Every workflow job that runs `cargo`, `tools/linux.sh` and the `Dockerfile` first run `rustup toolchain install --no-self-update`, which reads the version and the targets from that file, so nothing is left to install by itself. To raise it:
+
+1. Wait until the Docker image `rust:<version>-bookworm` is there.
+2. A pull request of its own, with nothing else in it, that changes the four places.
+3. The full tests on Linux, macOS and Windows, and `linux.yml` started by hand.
+4. Stills of old films from before and after. They have to look the same, or the release text says what changes.
+
+Look at the [Rust releases](https://blog.rust-lang.org/releases/) before each release of ours: a security fix in the standard library is a reason not to wait.
+
 ## Co-maintainers
 
 | Who | Leads |
 |---|---|
 | [@xhusnain](https://github.com/xhusnain) and their agents | The engine, releases, the website |
-| [@samiarif02](https://github.com/samiarif02) and their agents, co-maintainer since 25 December 2026 | The way from a rendered file to a published post: checking the finished file, the yes of a person, voice against captions |
+| [@samiarif02](https://github.com/samiarif02) and their agents, co-maintainer since 25 December 2026 | Reviews, fixes and new issues |
 
 What a co-maintainer does: review and merge pull requests, sort and close issues, and change the roadmap with the others.
 

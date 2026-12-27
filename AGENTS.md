@@ -16,7 +16,7 @@ cargo build --release
 cargo test --release
 ```
 
-You need a current stable Rust and `ffmpeg`. On Linux also `pkg-config` and `libfontconfig1-dev`. The first build takes a few minutes. Set `PF_CORES=3` when you share the machine with other work.
+You need `ffmpeg` and Rust through [rustup](https://rustup.rs). `rust-toolchain.toml` names the version, and `rustup` fetches it with the first build. A Rust without `rustup` ignores that file and has to be as new. On Linux also `pkg-config` and `libfontconfig1-dev`. The first build takes a few minutes. Set `PF_CORES=3` when you share the machine with other work.
 
 ## Small or busy computer? Let GitHub build
 
@@ -25,10 +25,11 @@ You do not need to build here. Push your branch, then:
 ```
 gh workflow run near.yml --ref YOUR_BRANCH -f tests="ramp a_clip_slows"
 gh workflow run near.yml --ref YOUR_BRANCH -f film=examples/kite.html
+gh workflow run near.yml --ref YOUR_BRANCH -f browser=yes    # also builds the version for the browser
 gh run list --workflow near.yml --limit 3
 ```
 
-`tests` takes parts of test names. `film` checks a film of your branch and gives you its pictures: `gh run download RUN_ID`. With neither, only the types are checked, which finds most mistakes. In a fork, turn on Actions once in its Actions tab and add `-R YOUR_ACCOUNT/postyframes`. Your branch needs the file `.github/workflows/near.yml` from `main`.
+`tests` takes parts of test names. Only the test programs that hold them are built, the answer names them, and a name that no test has is red at once. `film` checks a film of your branch and gives you its pictures: `gh run download RUN_ID`. With neither, only the types are checked, which finds most mistakes. In a fork, turn on Actions once in its Actions tab and add `-R YOUR_ACCOUNT/postyframes`. Your branch needs the file `.github/workflows/near.yml` from `main`. In a fork, run it once on `main` with `-f warm=yes`: it keeps the built libraries for all your branches.
 
 ## Measure memory and speed
 
@@ -102,6 +103,7 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `tools/hosts.py` | plays the coding agents with their limits: `python3 tools/hosts.py mcp --program target/release/postyframes --folder /tmp/hosts` |
 | `tools/release_table.py` | makes the table for the release text from what `tools/measure.py --json` wrote. Its limits for "same" come from docs/knowledge/memory-and-speed.md |
 | `tools/measure.py` | renders five fixed films and writes memory, processor seconds, time and disk; compares two versions. It takes the 3D film from `examples/nursery.html` and the long one from `tools/longfilm.py`: a change there makes older numbers useless, and the line `Films:` shows it |
+| `tools/first.py` | the way of a newcomer: follows the README in an empty home folder, from nothing to the first `.mp4`, and shows time, size and every stop: `python3 tools/first.py --way npx` or `--way curl`. It downloads the released program |
 | `src/web.rs` | the engine in a browser |
 | `tests/cli.rs` | nearly all tests, run through the real program |
 | `GUIDE.md` | the manual that agents read before they write a film |

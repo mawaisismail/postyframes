@@ -386,7 +386,7 @@ const make = (tag, ns) => {
   return new (low === "img" ? HTMLImageElement : low === "style" ? HTMLStyleElement : low === "template" ? HTMLTemplateElement : HTMLElement)(tag, ns);
 };
 let canvasClass = null;
-const HTMLCanvasElement = () => canvasClass ||= G.__canvas ? G.__canvas({ HTMLElement, call, no, short, quoted, mark, wide, matrix, image: HTMLImageElement, clock: () => frame }) : class extends HTMLElement { getContext() { no("canvas", "Draw with svg"); } };
+const HTMLCanvasElement = () => canvasClass ||= G.__canvas ? G.__canvas({ HTMLElement, call, no, short, quoted, mark, wide, inked, matrix, image: HTMLImageElement, clock: () => frame }) : class extends HTMLElement { getContext() { no("canvas", "Draw with svg"); } };
 
 function parse(s, ns, parent) {
   const top = new DocumentFragment(), open = [];
@@ -564,7 +564,8 @@ const outline = (el) => {
 const face = (el) => ({ size: num(px(down(el, "font-size"), 16)) || 16, family: down(el, "font-family") || "Inter", weight: down(el, "font-weight") || "400", italic: down(el, "font-style") === "italic", space: 0 });
 const spaced = (el, f) => { const v = down(el, "letter-spacing"); return !v || v === "normal" ? 0 : /em$/.test(v) ? num(v) * f.size : num(v); };
 const px = (v, em) => /em$/.test(v) ? num(v) * em : v;
-const wide = (text, f) => text ? (f.space ? f.space * [...text].length : 0) + +call("text", text, JSON.stringify([f.size, f.family, String(f.weight), f.italic])) : 0;
+const inked = (text, f) => call("ink", text, JSON.stringify([f.size, f.family, String(f.weight), f.italic, f.lang || ""])).split(" ").filter(Boolean).map((v) => v * f.size);
+const wide = (text, f) => text ? (f.space ? f.space * [...text].length : 0) + +call("text", text, JSON.stringify([f.size, f.family, String(f.weight), f.italic, f.lang || ""])) : 0;
 const bounds = (el, own) => {
   let r = null;
   const add = (b, m) => { if (!b) return; for (const [x, y] of [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]]) { const p = m ? [x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]] : [x, y]; r = r ? [Math.min(r[0], p[0]), Math.min(r[1], p[1]), Math.max(r[2], p[0]), Math.max(r[3], p[1])] : [p[0], p[1], p[0], p[1]]; } };

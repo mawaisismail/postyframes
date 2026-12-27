@@ -262,6 +262,11 @@ fn in_rows(s: &crate::film::Scene, me: usize, seen: impl Fn(usize) -> bool) -> b
 
 const SMEAR: f64 = 0.35;
 
+pub fn legible(side: f64, brief: bool) -> (f64, f64) {
+    let (least, good) = if brief { (0.043, 0.047) } else { (0.035, 0.04) };
+    (side * least, (side * good).ceil())
+}
+
 fn gone(n: &crate::film::Node, end: f64) -> String {
     let comes = n.moves.iter().map(|m| &m.anim).filter(|a| !["leave", "pf-out"].contains(&a.name.as_str())).map(|a| a.delay).reduce(f64::min);
     let leaves = n.moves.iter().map(|m| &m.anim).filter(|a| a.name == "leave").min_by(|a, b| a.delay.total_cmp(&b.delay));
@@ -300,6 +305,7 @@ fn still(a: &Fact, b: Option<&Fact>) -> bool {
 
 #[derive(Default)]
 struct Word {
+    rested: f64,
     from: f64,
     to: f64,
     size: f64,
@@ -456,6 +462,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     let mut blank: Option<f64> = None;
     let mut ears = crate::clear::ears(film);
     let mut bars: BTreeMap<usize, (usize, f64, f64, bool)> = BTreeMap::new();
+    let mut borne: BTreeMap<Id, Vec<(usize, f64, f64)>> = BTreeMap::new();
     let mut cut3d: BTreeMap<(Id, usize), (usize, f64, f64, f64, Rect)> = BTreeMap::new();
     let mut arriving: HashMap<Id, (Rect, usize, f64)> = HashMap::new();
     let mut settled: HashMap<Id, bool> = HashMap::new();
@@ -654,12 +661,18 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 let rests = a.4 >= 0.6 && calm(i, a.0, a.1, a.2);
                 if a.4 >= 0.6 {
                     let e = lettered.entry((a.0, a.1)).or_insert(Word { from: m.t, size: f64::INFINITY, ..Default::default() });
-                    (e.to, e.size) = (m.t + step, if e.size.is_finite() { e.size.max(a.3) } else { a.3 });
+                    e.to = m.t + step;
                     let cut = (-a.2.x0).max(-a.2.y0).max(a.2.x1 - w).max(a.2.y1 - h);
                     let room = a.2.x0.min(w - a.2.x1).min(a.2.y0).min(h - a.2.y1);
                     let least = if h > w * 1.2 { if a.2.x0.min(w - a.2.x1) < a.2.y0.min(h - a.2.y1) { w * 0.035 } else { h * 0.03 } } else { w.min(h) * 0.03 };
                     let inside = area(a.2.intersect(frame)) > area(a.2) * 0.15;
                     e.inside |= inside;
+                    if inside {
+                        e.size = if e.size.is_finite() { e.size.max(a.3) } else { a.3 };
+                        if rests {
+                            e.rested = e.rested.max(a.3);
+                        }
+                    }
                     if m.lens && !film.scenes[a.0.0].looks.is_empty() {
                     } else if rests && cut > 3.0 && !inside {
                         (e.away, e.far) = (e.away + step, e.far.max(cut));
@@ -717,6 +730,11 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                     }
                     let share = crate::tell::share(*full, *seen, w, h);
                     if share > 0.2 && share < 0.9 && area(*full) < w * h * 1.5 {
+                        let now = m.t - film.scenes[f.scene].start;
+                        let list = borne.entry((f.scene, f.node)).or_insert_with(|| s.world.get().as_ref().as_ref().map_or(vec![], |x| x.upholds()));
+                        if list.iter().any(|x| x.0 == *i && now >= x.1 && now < x.2) {
+                            continue;
+                        }
                         let e = cut3d.entry(((f.scene, f.node), *i)).or_insert((0, m.t, m.t, 1.0, *full));
                         e.0 += 1;
                         e.2 = m.t;
@@ -933,7 +951,8 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     }
     let mut inked: Vec<(Id, usize, f64)> = vec![];
     let seen: std::collections::BTreeSet<String> = lettered.iter().filter(|(_, w)| w.inside).map(|((id, piece), _)| said(*id, *piece)).collect();
-    for ((id, piece), Word { from, to, size, cut, by, near, tight, calm, away, far, inside }) in &lettered {
+    for ((id, piece), Word { from, to, size, rested, cut, by, near, tight, calm, away, far, inside }) in &lettered {
+        let size = if *rested > 0.0 { rested } else { size };
         let (one, place) = (said(*id, *piece), film.scenes[id.0].id.clone());
         let real = one.contains('{') || one.chars().filter(|c| c.is_alphanumeric()).count() >= 2;
         if let Some(t) = calm.filter(|_| real && !node(*id).quiet) {
@@ -946,8 +965,16 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         } else if *near >= 0.5 && real {
             out.push(Problem { error: false, code: "edge", text: format!("\"{one}\" in the drawing is {tight:.0} px too close to the edge of the film. Move it further in"), place: place.clone(), time: Some((*from, *to)) });
         }
-        if to - from >= 0.3 && *size < w.min(h) * 0.055 && one.chars().any(char::is_alphanumeric) {
-            let text = format!("\"{one}\" in the drawing is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", (w.min(h) * 0.06).ceil());
+        let short = |s: &str| s.split_whitespace().count() <= 4;
+        let row = short(&one) && lettered.iter().filter(|((o, p), x)| o == id && x.from < *to && x.to > *from && (x.size - size).abs() < size * 0.02 && short(&said(*o, *p))).count() >= 3;
+        let brief = one.split_whitespace().count() > 1 && one.chars().any(char::is_lowercase) && to - from < film.end() * 0.9 && !row;
+        let (least, good) = legible(w.min(h), brief);
+        if to - from >= 0.3 && *size < least && one.chars().any(char::is_alphanumeric) {
+            let own = match &node(*id).kind {
+                Kind::Drawing(d) => d.pieces[*piece].word.as_ref().map(|x| (x.1 * good / size.max(0.1)).ceil()),
+                _ => None,
+            };
+            let text = format!("\"{one}\" in the drawing is only {size:.0} px tall on a {w:.0} px wide film. Use at least {good:.0} px{}", own.filter(|o| (o - good).abs() > 1.5).map_or(String::new(), |o| format!(", so font-size {o:.0} in this drawing")));
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
         }
     }
@@ -1055,12 +1082,13 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             let text = format!("{} has {} but is readable for only {:.1} s. It needs about {need:.1} s", name(*id), if crate::lang::foreign("", &x.words) { crate::lang::size(&x.words) } else { format!("{words} words") }, to - from);
             out.push(Problem { error: false, code: "too-fast", text, place: place.clone(), time: Some((*from, *to)) });
         }
-        let least = if words > 1 && x.words.chars().any(char::is_lowercase) && to - from < film.end() * 0.9 && !caption && !in_rows(scene, id.1, |k| shown.get(&(id.0, k)).is_some_and(|s| s.0 < *to && s.1 > *from)) { 0.043 } else { 0.033 };
-        if size.is_finite() && *size < w.min(h) * least {
-            let text = format!("{} is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", name(*id), (w.min(h) * (least + 0.004)).ceil());
+        let brief = words > 1 && x.words.chars().any(char::is_lowercase) && to - from < film.end() * 0.9 && !caption && !in_rows(scene, id.1, |k| shown.get(&(id.0, k)).is_some_and(|s| s.0 < *to && s.1 > *from));
+        let (least, good) = legible(w.min(h), brief);
+        if size.is_finite() && *size < least {
+            let text = format!("{} is only {size:.0} px tall on a {w:.0} px wide film. Use at least {good:.0} px", name(*id));
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
-        } else if let Some((size, said, tag)) = raised.get(id).filter(|r| r.0 < w.min(h) * least * 0.65) {
-            let text = format!("the {} \"{said}\" in {} is only {size:.0} px tall on a {w:.0} px wide film. Give {} at least {:.0} px", match *tag { Some("sub") => "lowered", Some(_) => "raised", None => "small" }, name(*id), tag.map_or("these words".into(), |t| format!("its <{t}>")), (w.min(h) * (least + 0.004) * 0.65).ceil());
+        } else if let Some((size, said, tag)) = raised.get(id).filter(|r| r.0 < least * 0.65) {
+            let text = format!("the {} \"{said}\" in {} is only {size:.0} px tall on a {w:.0} px wide film. Give {} at least {:.0} px", match *tag { Some("sub") => "lowered", Some(_) => "raised", None => "small" }, name(*id), tag.map_or("these words".into(), |t| format!("its <{t}>")), (good * 0.65).ceil());
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
         }
     }
@@ -1213,15 +1241,6 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 out.push(Problem { error: d >= 3.0, code: "dead-time", text: format!("nothing moves for {d:.1} s. Give the scene camera=\"1.06\" for a slow drift, let the drawing keep doing something, or shorten the scene"), place: s, time: Some((t, t + d)) });
             }
             from = i;
-        }
-    }
-    for s in &film.scenes {
-        for n in &s.nodes {
-            let Kind::Drawing(d) = &n.kind else { continue };
-            let k = (n.rect.width() / d.view.width()).min(n.rect.height() / d.view.height());
-            if let Some((t, size)) = d.labels.iter().map(|l| (&l.0, l.1 * k)).filter(|l| l.1 < w.min(h) * 0.03).min_by(|a, b| a.1.total_cmp(&b.1)).filter(|_| !n.quiet) {
-                out.push(Problem { error: false, code: "too-small", text: format!("the text \"{t}\" in {} is only {size:.0} px tall. Use at least {:.0} px, so font-size {:.0} in this drawing", n.label, (w.min(h) * 0.037).ceil(), (w.min(h) * 0.037 / k).ceil()), place: s.id.clone(), time: Some((s.start, s.start + s.dur)) });
-            }
         }
     }
     for (i, s) in film.scenes.iter().enumerate() {
@@ -1385,6 +1404,7 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                         crate::vector::Ink::Current => f.color,
                         _ => continue,
                     };
+                    let lent = p.fill == crate::vector::Ink::Current && (f.lent || p.groups.iter().any(|g| !d.groups[*g].style.hues.is_empty()));
                     let ring = w.1.inflate(3.0, 3.0);
                     let spots = (0..24).flat_map(|i| {
                         let x = ring.x0 + ring.width() * (i as f64 + 0.5) / 24.0;
@@ -1407,7 +1427,7 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                     let read = Read { id: *id, piece: Some(*piece), t, ratio, need, top: std::array::from_fn(|j| ink.components[j] as f64), back };
                     out.push((None, Some(read)));
                     if ratio < need - 0.05 {
-                        out.push((Some(Problem { error: ratio < 2.0, code: "contrast", text: format!("\"{said}\" in the drawing is hard to read on its background (contrast {ratio:.1}, needs {need})"), place: film.scenes[id.0].id.clone(), time: Some((t, t)) }), None));
+                        out.push((Some(Problem { error: ratio < 2.0 && !lent, code: "contrast", text: format!("\"{said}\" in the drawing is hard to read on its background (contrast {ratio:.1}, needs {need})"), place: film.scenes[id.0].id.clone(), time: Some((t, t)) }), None));
                     }
                 }
                 for id in ids {
@@ -1438,7 +1458,7 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                     out.push((None, Some(Read { id: *id, piece: None, t, ratio, need, top: std::array::from_fn(|j| f.color.components[j] as f64), back })));
                     if ratio < need - 0.05 {
                         out.push((Some(Problem {
-                            error: ratio < 2.0,
+                            error: ratio < 2.0 && !f.lent,
                             code: "contrast",
                             text: format!("{} is hard to read on its background (contrast {ratio:.1}, needs {need})", n.label),
                             place: film.scenes[id.0].id.clone(),

@@ -194,7 +194,7 @@ pub enum Glide {
     Sheet(Range<usize>, Vec<usize>, Vec<Vec2>),
 }
 
-fn close(ops: &[Op], i: usize) -> usize {
+pub fn close(ops: &[Op], i: usize) -> usize {
     let mut deep = 0;
     ops[i..]
         .iter()
@@ -213,22 +213,30 @@ fn plain(ops: &[Op]) -> bool {
     !ops.iter().any(|o| matches!(o, Op::Blend(..) | Op::Frost(..) | Op::Mix(_) | Op::Fx(..)))
 }
 
-pub fn loose(ops: &mut Vec<Op>, full: Rect) {
-    let mut i = 0;
-    while i < ops.len() {
+pub fn loose(ops: &mut Vec<Op>, full: Rect) -> Vec<usize> {
+    let mut gone = vec![false; ops.len()];
+    for i in 0..ops.len() {
         let wide = matches!(&ops[i], Op::Clip(p, m) if {
             let (c, b) = (m.as_coeffs(), p.bounding_box());
             let r = m.transform_rect_bbox(b);
             c[1] == 0.0 && c[2] == 0.0 && p.elements().len() <= 5 && (p.area().abs() - b.area()).abs() < 1e-6 * b.area() && r.x0 <= full.x0 && r.y0 <= full.y0 && r.x1 >= full.x1 && r.y1 >= full.y1
         });
+        if !wide {
+            continue;
+        }
         let end = close(ops, i);
-        if wide && plain(&ops[i + 1..end]) && matches!(ops[end - 1], Op::Pop) {
-            ops.remove(end - 1);
-            ops.remove(i);
-        } else {
-            i += 1;
+        if plain(&ops[i + 1..end]) && matches!(ops[end - 1], Op::Pop) {
+            (gone[i], gone[end - 1]) = (true, true);
         }
     }
+    if !gone.contains(&true) {
+        return vec![];
+    }
+    let mut at = vec![0];
+    gone.iter().for_each(|g| at.push(at[at.len() - 1] + !g as usize));
+    let mut old = gone.iter();
+    ops.retain(|_| old.next() == Some(&false));
+    at
 }
 
 impl Glide {

@@ -45,14 +45,15 @@ pub const THING: [&str; 42] = ["screen", "screen-start", "screen-skip", "screen-
 const READY: [Row; 3] = [("name", Free), ("colors", Free), ("float", Flag)];
 const MESH: [Row; 3] = [("shape", Free), ("size", Size), ("night", Flag)];
 const MOVES: [Row; 2] = [("name", Free), ("values", Free)];
-const SHAPED: [(Row, &str); 36] = [
-    (("round", Plain), "box cut sweep"),
+const SHAPED: [(Row, &str); 37] = [
+    (("round", Plain), "box cut sweep body"),
     (("tube", Number), "torus pipe rope chain"),
     (("arc", Plain), "torus"),
     (("inner", Plain), "disc"),
     (("air", Plain), "sphere"),
-    (("detail", Whole), "sphere cylinder cone capsule torus disc lathe pipe mountain"),
+    (("detail", Whole), "sphere cylinder cone capsule torus disc lathe body pipe mountain"),
     (("profile", Free), "lathe"),
+    (("cuts", Free), "body"),
     (("path", Free), "pipe rope chain"),
     (("sharp", Flag), "pipe"),
     (("bend", Live), "leaf"),
@@ -363,8 +364,8 @@ fn look(tag: &str, place: &str, attrs: &[(&str, &str)], out: &mut Vec<Said>) {
             if tag == "mesh" && shape == "pipe" && own("size").is_some_and(|v| !v.contains('{')) {
                 say(false, "size does nothing on a pipe. Its size comes from path and tube; use scale to make it larger".to_string());
             }
-            if tag == "mesh" && shape == "lathe" && size.iter().any(|v| v.parse::<f32>().ok() != size[0].parse::<f32>().ok()) {
-                say(false, format!("size=\"{}\": a lathe takes only the first number. Use scale=\"1 2 1\" to stretch it", size.join(" ")));
+            if tag == "mesh" && matches!(shape, "lathe" | "body") && size.iter().any(|v| v.parse::<f32>().ok() != size[0].parse::<f32>().ok()) {
+                say(false, format!("size=\"{}\": a {shape} takes only the first number. Use scale=\"1 2 1\" to stretch it", size.join(" ")));
             }
         }
         _ => {}

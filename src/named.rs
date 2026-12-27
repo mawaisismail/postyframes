@@ -22,6 +22,7 @@ const PLAIN: [&str; 36] = ["div", "p", "span", "g", "svg", "h1", "h2", "h3", "h4
 const SPLIT: [&str; 14] = [", ", "; ", ": ", " and ", " while ", " then ", " as ", " until ", " when ", " before ", " after ", " but ", " so ", " which "];
 const PLACE: [&str; 25] = ["round", "of", "on", "in", "into", "with", "from", "at", "by", "under", "over", "inside", "beside", "near", "behind", "above", "below", "to", "onto", "across", "through", "off", "around", "along", "between"];
 const EMPTY: [&str; 64] = ["and", "then", "while", "as", "but", "so", "when", "until", "a", "an", "the", "its", "their", "his", "her", "this", "that", "these", "those", "it", "they", "he", "she", "one", "two", "three", "four", "five", "six", "each", "every", "both", "all", "another", "other", "first", "second", "last", "is", "are", "be", "has", "have", "just", "next", "now", "once", "again", "also", "slowly", "up", "down", "out", "away", "in", "big", "small", "large", "new", "whole", "left", "right", "top", "bottom"];
+const LOOSE: [&str; 25] = ["seconds", "two", "three", "four", "five", "six", "first", "second", "last", "once", "again", "slowly", "big", "small", "large", "whole", "left", "right", "top", "bottom", "behind", "above", "below", "under", "over"];
 const POINTS: [&str; 7] = ["a", "an", "the", "its", "their", "two", "three"];
 const TEXT: [&str; 8] = ["word", "words", "headline", "title", "text", "letter", "letters", "sentence"];
 
@@ -127,15 +128,22 @@ pub fn tags(src: &str) -> Vec<Tag> {
     out
 }
 
+fn drop_of(before: Option<&str>, word: Option<&str>, of: Option<&str>, what: Option<&str>) -> bool {
+    before.is_some_and(|w| POINTS.contains(&w)) && matches!(word, Some("drop" | "drops")) && of == Some("of") && !what.is_some_and(|w| w.contains(|c: char| c.is_ascii_digit()))
+}
+
 fn clause(before: &str, verb: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut cuts: Vec<usize> = SPLIT.iter().flat_map(|s| before.match_indices(s).map(|(i, _)| i + s.len()).collect::<Vec<_>>()).collect();
     cuts.push(0);
     cuts.sort_unstable();
     for from in cuts.into_iter().rev() {
         let all: Vec<&str> = before[from..].split(|c: char| !(c.is_alphanumeric() || "@'’-".contains(c))).filter(|w| !w.is_empty()).collect();
-        let good = |w: &&str| w.starts_with('@') || (w.len() > 1 && !EMPTY.contains(w) && !PLACE.contains(w) && !w.ends_with("ly") && !w.ends_with("'s") && !w.ends_with("’s") && !verb(w));
-        let stop = all.iter().enumerate().position(|(i, w)| PLACE.contains(w) && all[..i].iter().any(good)).unwrap_or(all.len());
-        let found: Vec<String> = all[..stop].iter().rev().filter(|w| good(w)).map(|w| w.to_string()).collect();
+        let part = |i: usize| drop_of(i.checked_sub(1).map(|k| all[k]), Some(all[i]), all.get(i + 1).copied(), all.get(i + 2).copied());
+        let good = |i: usize| { let w = all[i]; w.starts_with('@') || part(i) || (w.len() > 1 && !EMPTY.contains(&w) && !PLACE.contains(&w) && !w.ends_with("ly") && !w.ends_with("'s") && !w.ends_with("’s") && !verb(w)) };
+        let stop = (0..all.len()).position(|i| PLACE.contains(&all[i]) && (0..i).any(good) && !(i > 0 && part(i - 1))).unwrap_or(all.len());
+        let mut at: Vec<usize> = (0..stop).rev().filter(|i| good(*i)).collect();
+        at.sort_by_key(|i| !part(*i));
+        let found: Vec<String> = at.iter().map(|i| all[*i].to_string()).collect();
         let deed = from > 0 && found.len() == 1 && found[0].ends_with(['s', 'd', 'g']) && !all.iter().any(|w| POINTS.contains(w) || w.starts_with('@'));
         if !found.is_empty() && !deed {
             return found;
@@ -161,7 +169,9 @@ pub fn verb_at(s: &str, verb: &str) -> Option<usize> {
         let from = if verb.starts_with(' ') { *i + 1 } else { s[..*i].rfind(|c: char| !c.is_alphabetic()).map_or(0, |k| k + s[k..].chars().next().map_or(1, char::len_utf8)) };
         let word = s[from..].trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or("").trim_end_matches('s');
         let noun = (word.ends_with("er") && !verb.trim_end_matches('s').ends_with("er")) || matches!(word, "building" | "country" | "popular" | "popcorn" | "rolling");
-        (verb.starts_with(' ') || from == *i) && !noun
+        let mut after = s[from..].split_whitespace();
+        let water = drop_of(s[..from].split_whitespace().next_back(), after.next(), after.next(), after.next());
+        (verb.starts_with(' ') || from == *i) && !noun && !water
     }).collect();
     all.iter().find(|i| **i > 0).or(all.first()).copied()
 }
@@ -184,6 +194,29 @@ pub fn find(words: &[String], quotes: &[String], tags: &[Tag]) -> Found {
         }
     }
     Found::None(words.iter().filter(|w| !w.starts_with('@')).take(3).cloned().collect())
+}
+
+pub fn sorted(bit: &str, tags: &[Tag], known: &dyn Fn(&str) -> bool) -> [Vec<String>; 3] {
+    let [mut named, mut rest, mut loose]: [Vec<String>; 3] = Default::default();
+    for w in bit.split(|c: char| !(c.is_alphanumeric() || "@'’-:.$€£%".contains(c))).map(|w| w.trim_matches([':', '.', '-', '\'', '’'])) {
+        if LOOSE.contains(&w) || w.contains(|c: char| c.is_ascii_digit()) && !w.starts_with('@') && !known(w) {
+            if !loose.iter().any(|l| l == w) { loose.push(w.to_string()) }
+            continue;
+        }
+        if w.is_empty() || w.starts_with('@') || EMPTY.contains(&w) || PLACE.contains(&w) || known(w) {
+            continue;
+        }
+        match find(&[w.to_string()], &[], tags) {
+            Found::Things(_, hit) => {
+                let label = &tags[hit[0]].label;
+                let said = if label.starts_with(['#', '.']) { format!("{w} ({label})") } else { format!("{w} (<{label}>)") };
+                if !named.contains(&said) { named.push(said) }
+            }
+            Found::None(_) if !rest.iter().any(|r| r == w) => rest.push(w.to_string()),
+            _ => {}
+        }
+    }
+    [named, rest, loose]
 }
 
 pub fn drives(tag: &Tag, wanted: &[&str]) -> (Vec<String>, Vec<String>) {

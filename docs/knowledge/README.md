@@ -1,6 +1,6 @@
 # What we know
 
-Notes from building PostyFrames, rewritten for anyone who works on it or on something like it. State: 25 December 2026. Versions move fast; check a claim against the current code before you rely on it.
+Notes from building PostyFrames, rewritten for anyone who works on it or on something like it. State: 27 December 2026. Versions move fast; check a claim against the current code before you rely on it.
 
 | Page | Read it when you want to know |
 |---|---|
@@ -15,6 +15,7 @@ Notes from building PostyFrames, rewritten for anyone who works on it or on some
 | [memory-and-speed.md](memory-and-speed.md) | Encoder, memory, determinism, how to time a change |
 | [encode-on-the-chip.md](encode-on-the-chip.md) | Video encoding on the graphics chip: numbers, and why it was left out |
 | [npm-and-agents.md](npm-and-agents.md) | How agents find and run the tool, host limits, npm and the MCP registry |
+| [what-people-notice.md](what-people-notice.md) | What studies say people notice, where our numbers missed a fault, how to test with real people |
 | [tests.md](tests.md) | How films are judged blind, how far the results reach, test traps |
 
 ## How to read the marks

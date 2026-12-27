@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashMap, sync::OnceLock};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, sync::OnceLock};
 
 const NOUNS: &str = include_str!("../assets/nouns.txt");
 const MARK: &str = "data-stand-in";
@@ -52,6 +52,32 @@ const DRIVES: [(&str, &str, &str, &str); 41] = [
     ("dog", "wags tail", "wag", "32*sin(t*13)"),
     ("piggy-bank", "coin coins", "coin", "ramp(t, A, C)"),
 ];
+
+const UNDER: [&str; 8] = ["table", "desk", "shelf", "shelve", "sideboard", "floor", "counter", "wall"];
+
+fn loud(all: &[String]) -> bool {
+    let at = all.iter().position(|w| crate::stage::one(w) == "speaker");
+    at.is_some_and(|i| crate::stage::known("speaker", all, i, false) == Some("loudspeaker"))
+}
+
+pub fn naming(text: &str) -> HashSet<String> {
+    let low = text.to_lowercase();
+    let boxed = loud(&split(&low));
+    let mut out = HashSet::new();
+    for clause in low.split(['.', ',', ';', ':', '!', '?', '(', ')', '"']) {
+        let all = split(clause);
+        for (i, w) in all.iter().enumerate() {
+            let one = crate::stage::one(w);
+            let tells = PLAIN.contains(&w.as_str()) && all.get(i + 1).is_some_and(|n| !ENDS.contains(&n.as_str()) && !ENDS.contains(&crate::stage::one(n).as_str()) && !crate::plot::deed(n) && !n.ends_with("ly"));
+            if tells || UNDER.contains(&one.as_str()) || boxed && one == "speaker" {
+                continue;
+            }
+            out.extend(w.split('-').map(str::to_string));
+            out.insert(w.clone());
+        }
+    }
+    out
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Means {
@@ -182,6 +208,9 @@ fn phrase(sentence: &str) -> Option<Vec<String>> {
     if ["on", "in", "at", "under", "inside", "outside", "from", "behind", "over", "when", "as", "above"].contains(all.first()?) {
         let cut = all.iter().position(|w| *w == "|")?;
         all.drain(..=cut);
+        if ["its", "their", "his", "her", "which", "while", "where", "with", "and"].contains(all.first()?) {
+            return None;
+        }
     }
     let first = *all.first()?;
     let counted = COUNTS.contains(&first);
@@ -382,6 +411,18 @@ impl Main {
     fn offer(&self) -> String {
         let Some(o) = crate::objects::closer(&self.word) else { return String::new() };
         format!(" A closer one is free, a real one by NVIDIA: `postyframes fetch object {}`, then {} in its place", o.name, o.sized(self.long()))
+    }
+
+    pub fn speaker(self, seen: &str) -> (Main, String) {
+        if !loud(&split(seen)) || self.word == "speaker" {
+            return (self, String::new());
+        }
+        if !self.word.is_empty() {
+            return (self, "  Also in the brief and not in the draft, because the library has no such drawing: speaker\n".into());
+        }
+        let out = Main { word: "speaker".into(), id: "speaker".into(), listed: true, solid: Some("loudspeaker"), ..Main::default() };
+        MAIN.set(out.clone());
+        (out, String::new())
     }
 
     pub fn lacks(&self) -> bool {

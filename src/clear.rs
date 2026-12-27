@@ -347,7 +347,7 @@ fn with(line: &str, key: &str, value: &str) -> String {
 const TRIES: usize = 32;
 const ENOUGH: f64 = 0.15;
 
-pub fn mend(src: String, path: &Path) -> String {
+pub fn mend(src: String, path: &Path, close: bool) -> String {
     let sum = |t: &[(f64, f64, f64)]| t.iter().map(|f| f.2).sum::<f64>();
     let get = |line: &str, key: &str| crate::things::value(line, key).map(str::to_string);
     let (mut best, Some(mut left)) = (src.clone(), if src.contains("<shot") { trouble(&src, path, f64::MAX) } else { None }) else { return src };
@@ -368,7 +368,7 @@ pub fn mend(src: String, path: &Path) -> String {
                     tries.push((rank, *i, l));
                 }
             };
-            let wide = with(line, "on", &all.join(" "));
+            let wide = if k == 0 && close { line.clone() } else { with(line, "on", &all.join(" ")) };
             put(wide.clone());
             let num = |key: &str| get(line, key).and_then(|v| v.parse::<f64>().ok());
             if let Some(h) = num("height") {
@@ -576,6 +576,7 @@ const KEPT: f32 = 28.0;
 const AS_BROAD: f32 = 0.98;
 const SLIM: f32 = 1.7;
 const TALL: f32 = 0.7;
+const WIDE: f32 = 0.5;
 const THIN: f32 = 0.6;
 const FIRST: f32 = 0.85;
 const LAST: f32 = 0.75;
@@ -659,12 +660,18 @@ pub fn close_up(src: String, path: &Path) -> String {
         let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { return None };
         let b = spots.world.get().as_ref().as_ref()?.shown(id, 0.0, film.w as usize, film.h as usize)?;
         let (wide, tall) = (b[2] - b[0], b[3] - b[1]);
-        Some(tall > SLIM * wide && tall < TALL * (1.0 - taken) * film.h as f32)
+        let high = tall / ((1.0 - taken) * film.h as f32);
+        let slim = tall > SLIM * wide;
+        (high < TALL && (slim || wide < WIDE * film.w as f32)).then_some(slim)
     });
-    if small != Some(true) {
-        return src;
-    }
-    src.replacen(line, &with(&with(line, "move", "orbit"), "fill", "0.82"), 1)
+    let Some(slim) = small else { return src };
+    let near = match get("over") {
+        Some(_) => src.clone(),
+        None if slim => src.replacen(line, &with(&with(line, "move", "orbit"), "fill", "0.86"), 1),
+        None => src.replacen(line, &line.replacen(" fill=", " over=\"2.4s\" fill=", 1), 1),
+    };
+    let side = clear.split(' ').next().filter(|s| ["top", "bottom"].contains(s)).unwrap_or(clear);
+    near.lines().map(|l| if l.trim_start().starts_with("<shot") && crate::things::value(l, "clear") == Some(clear) { with(l, "clear", side) + "\n" } else { format!("{l}\n") }).collect()
 }
 
 const FRONTS: [(&str, &str, &str); 3] = [
@@ -745,7 +752,7 @@ pub fn hanging(film: &Film) -> Vec<Problem> {
         for n in &s.nodes {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
             let held = spots.world.get();
-            let Some(world) = held.as_ref().as_ref().filter(|w| w.holds(&STANDS)) else { continue };
+            let Some(world) = held.as_ref().as_ref().filter(|w| w.holds(&STANDS) && w.has_floor()) else { continue };
             for l in world.resting(film.reads(s)).0.into_iter().filter(|l| l.to - l.from.max(l.free) > HANGS && l.seen >= LARGE && STANDS.contains(&l.kind.as_str())) {
                 let Some((gap, on)) = l.gap.filter(|g| g.0 >= GAP) else { continue };
                 let text = format!("{} hangs in the air for {:.1} s: it stands still {gap:.2} above {on} and touches nothing. Set it down with {gap:.2} less in pos y. If it is meant to float, let it move a little: pos y {{{gap:.2} + 0.04*sin(t*2)}}", l.who, l.to - l.from);
@@ -756,29 +763,32 @@ pub fn hanging(film: &Film) -> Vec<Problem> {
     out
 }
 
-pub fn resting(film: &Film) -> (Vec<String>, Vec<String>) {
-    let (mut loose, mut inside) = (vec![], vec![]);
+pub fn resting(film: &Film) -> [Vec<String>; 3] {
+    let (mut loose, mut inside, mut edges) = (vec![], vec![], vec![]);
     for s in &film.scenes {
         for n in &s.nodes {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
             let held = spots.world.get();
             let Some(world) = held.as_ref() else { continue };
-            let (a, b) = world.resting(film.reads(s));
+            let (a, b, c) = world.resting(film.reads(s));
             for l in a {
                 let gap = l.gap.map_or(", with nothing below it".to_string(), |(g, on)| format!(": {g:.2} above {on}, {g:.2} less in pos y sets it down"));
                 loose.push(format!("{:.1}–{:.1} s  {}{gap}", s.start + l.from, s.start + l.to, l.who));
+            }
+            for x in c {
+                edges.push(format!("{:.1}–{:.1} s  {}: {:.0}% of its foot is on {}, the rest is over the edge. Move it in, or make what carries it larger", s.start + x.from, s.start + x.to, x.who, x.part * 100.0, x.on));
             }
             for x in b {
                 inside.push(format!("{:.1}–{:.1} s  {} and {}: {:.0}% of {} is inside the other, \"{}\" more in its pos parts them", s.start + x.from, s.start + x.to, x.a, x.b, x.part * 100.0, x.a, x.way.map(|v| format!("{v:.2}").replace("-0.00", "0").replace("0.00", "0")).join(" ")));
             }
         }
     }
-    for all in [&mut loose, &mut inside] {
+    for all in [&mut loose, &mut inside, &mut edges] {
         let more = all.len().saturating_sub(MOST);
         all.truncate(MOST);
         if more > 0 {
             all.push(format!("and {more} more"));
         }
     }
-    (loose, inside)
+    [loose, inside, edges]
 }

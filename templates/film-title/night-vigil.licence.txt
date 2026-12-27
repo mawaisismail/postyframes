@@ -1,0 +1,8 @@
+"Night Vigil" by Kevin MacLeod
+CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0
+Licence and author as stated on web.archive.org/web/20250107032731/https://freepd.com/epic.php, read on 25 December 2026
+The site says of all its music: "This music is all licensed CC0 1.0 Universal Public Domain Dedication." (web.archive.org/web/20241202211023/https://freepd.com/)
+The composer offers this title on incompetech.com too, there under CC BY 4.0, which asks for a credit. Should anyone ask for one, show the page above
+File: https://archive.org/download/freepd/epic/Night%20Vigil.mp3
+sha256 315009fda5154a093570b9f49c1d98202ab5ba4906078713380d130710ada442
+This file is a cut of the original: from 146.6 s, 10 s long.

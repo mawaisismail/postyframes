@@ -625,7 +625,7 @@ note: A gooseneck pour-over kettle with a lid and a wooden-grip handle, 1.15 hig
 <mesh shape="pipe" tube="0.055" path="0.4 0.22 0, 0.6 0.23 0, 0.69 0.34 0, 0.72 0.52 0, 0.73 0.68 0, 0.8 0.81 0, 0.9 0.84 0, 0.99 0.8 0" color="$a" shine="0.75"/>
 <mesh shape="lathe" profile="0.47 0.125, 0.496 0.125, 0.49 0.175, 0.465 0.175" color="$c" shine="0.6"/>
 <group id="dial" pos="0 0.44 0.446" turn="-13 0 0">
-<mesh shape="cylinder" size="0.27 0.05 0.27" turn="90 0 0" color="#c9ccd2" metal="1" shine="0.8"/>
+<mesh shape="lathe" profile="0 -0.025, 0.133 -0.025, 0.135 0.01, 0.132 0.023, 0.125 0.029, 0.117 0.026, 0.114 0.02" turn="90 0 0" color="#c9ccd2" metal="1" shine="0.8"/>
 <mesh shape="cylinder" size="0.23 0.056 0.23" turn="90 0 0" color="#fbf8ef" shine="0.5"/>
 <mesh shape="box" size="0.01 0.024 0.006" pos="-0.071 -0.041 0.029" turn="0 0 120" color="$b"/>
 <mesh shape="box" size="0.01 0.024 0.006" pos="-0.071 0.041 0.029" turn="0 0 60" color="$b"/>
@@ -7389,7 +7389,7 @@ note: A wooden marble run: a funnel, three sloping tracks and a bowl, 2.62 high,
 = boot | boot boots hiking walking work leather footwear shoe cobbler outdoor trail mountain winter
 colors: #a8642f #f0b23e #4a3324 #23252a
 front: +x
-note: A laced hiking boot in side view, toe towards +x, with a padded collar, toe cap and deep tread, 1.52 high and 1.8 long. Colours: leather, laces and welt, collar and caps, sole.
+note: A laced hiking boot in side view, toe towards +x, with a padded collar, toe cap and deep tread, 1.52 high and 1.8 long. Colours: leather, laces and stitches, trim from collar to welt, sole.
 <group pos="-0.4 0 0" scale="1 1 0.74">
 <mesh shape="lathe" color="$a" profile="0 0.2, 0.33 0.2, 0.36 0.3, 0.355 0.5, 0.325 0.8, 0.325 1.05, 0.348 1.352, 0.35 1.38, 0.33 1.4, 0.3 1.36, 0.27 1.2, 0 1.18" detail="56" shine="0.3"/>
 </group>
@@ -7402,14 +7402,14 @@ note: A laced hiking boot in side view, toe towards +x, with a padded collar, to
 <mesh shape="torus" size="0.74" color="$c" tube="0.2" detail="36" shine="0.12"/>
 </group>
 <group pos="-0.4 1.18 0" scale="1 1 0.75">
-<mesh shape="torus" size="0.665" color="$b" tube="0.022" detail="40" shine="0.2"/>
+<mesh shape="torus" size="0.682" color="$b" tube="0.022" detail="40" shine="0.2"/>
 </group>
 <group pos="-0.4 0.98 0" scale="1 1 0.75">
-<mesh shape="torus" size="0.655" color="$b" tube="0.022" detail="40" shine="0.2"/>
+<mesh shape="torus" size="0.662" color="$b" tube="0.022" detail="40" shine="0.2"/>
 </group>
 <mesh shape="sphere" size="0.13 0.5 0.3" pos="-0.02 1.34 0" turn="0 0 -8" color="$c" shine="0.12" detail="26"/>
 <mesh shape="cut" size="1.86 0.6 0.1" pos="0.01 0.13 0.3" turn="-90 0 0" color="$d" d="M3 29 L5 22.49 L9 12 L17 6.73 L30 4 L55 4.63 L75 6 L95 5.66 L115 3.63 L135 1 L150 1.19 L165 4 L175 9.67 L183 17 L187 24.57 L189 29 L189 33 L187 37.43 L183 45 L175 52.33 L165 58 L150 60.81 L135 61 L115 58.37 L95 56.34 L75 56 L55 57.37 L30 58 L17 55.27 L9 50 L5 39.51 L3 33 Z" shine="0.2"/>
-<mesh shape="cut" size="1.832 0.591 0.045" pos="0.01 0.205 0.295" turn="-90 0 0" color="$b" d="M4.38 29.03 L6.35 22.61 L10.29 12.28 L18.17 7.1 L30.97 4.4 L55.6 5.03 L75.3 6.38 L95 6.04 L114.7 4.04 L134.4 1.45 L149.18 1.63 L163.95 4.4 L173.8 9.99 L181.68 17.21 L185.62 24.67 L187.59 29.03 L187.59 32.97 L185.62 37.33 L181.68 44.79 L173.8 52.01 L163.95 57.59 L149.18 60.37 L134.4 60.55 L114.7 57.96 L95 55.96 L75.3 55.62 L55.6 56.97 L30.97 57.59 L18.17 54.9 L10.29 49.71 L6.35 39.39 L4.38 32.97 Z" shine="0.2"/>
+<mesh shape="cut" size="1.832 0.591 0.045" pos="0.01 0.205 0.295" turn="-90 0 0" color="$c" d="M4.38 29.03 L6.35 22.61 L10.29 12.28 L18.17 7.1 L30.97 4.4 L55.6 5.03 L75.3 6.38 L95 6.04 L114.7 4.04 L134.4 1.45 L149.18 1.63 L163.95 4.4 L173.8 9.99 L181.68 17.21 L185.62 24.67 L187.59 29.03 L187.59 32.97 L185.62 37.33 L181.68 44.79 L173.8 52.01 L163.95 57.59 L149.18 60.37 L134.4 60.55 L114.7 57.96 L95 55.96 L75.3 55.62 L55.6 56.97 L30.97 57.59 L18.17 54.9 L10.29 49.71 L6.35 39.39 L4.38 32.97 Z" shine="0.2"/>
 <mesh shape="box" size="0.12 0.12 0.36" pos="-0.8 0.06 0" color="$d" round="0.02" shine="0.1"/>
 <mesh shape="box" size="0.12 0.12 0.52" pos="-0.62 0.06 0" color="$d" round="0.02" shine="0.1"/>
 <mesh shape="box" size="0.12 0.12 0.52" pos="-0.44 0.06 0" color="$d" round="0.02" shine="0.1"/>
@@ -7444,7 +7444,9 @@ note: A laced hiking boot in side view, toe towards +x, with a padded collar, to
 <mesh shape="pipe" color="$b" tube="0.017" path="-0.02 1.29 0, 0.08 1.18 0.1, 0.09 1.04 0.17" detail="8"/>
 <mesh shape="pipe" color="$b" tube="0.018" path="-0.03 1.3 -0.02, 0.07 1.36 -0.14, 0.1 1.27 -0.24, 0.05 1.2 -0.16, 0 1.28 -0.03" detail="8"/>
 <mesh shape="pipe" color="$b" tube="0.017" path="-0.02 1.29 0, 0.08 1.18 -0.1, 0.09 1.04 -0.17" detail="8"/>
-<mesh shape="pipe" color="$b" tube="0.03" path="-0.76 1.3 0, -0.84 1.36 0, -0.8 1.47 0, -0.68 1.5 0" detail="10"/>
+<group scale="1 1 3.4">
+<mesh shape="pipe" color="$c" tube="0.012" path="-0.738 1.235 0, -0.768 1.3 0, -0.788 1.39 0, -0.778 1.47 0, -0.738 1.52 0, -0.692 1.5 0, -0.672 1.44 0" detail="12" shine="0.12"/>
+</group>
 = pottery-wheel | pottery wheel potter clay ceramics pot vase craft studio class workshop handmade kiln
 colors: #b9704a #a9794c #6f8f9c
 joints: spin=0 shape=1

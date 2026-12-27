@@ -1,5 +1,6 @@
 use serde_json::{Map, Value};
-use std::{cell::RefCell, collections::HashMap, path::Path};
+use crate::figures::{self, Side};
+use std::{cell::{Cell, RefCell}, collections::HashMap, path::Path};
 
 #[derive(Clone, Debug)]
 pub struct Fact {
@@ -24,6 +25,10 @@ pub struct Asked {
 
 thread_local! {
     pub static USED: RefCell<Vec<Fact>> = const { RefCell::new(Vec::new()) };
+    static CELLS: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
+    static MADE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static SIDE: Cell<Option<Side>> = const { Cell::new(None) };
+    pub static SAID: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
     pub static OLD: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
 }
 
@@ -293,6 +298,9 @@ impl Walk<'_> {
 pub fn amount(raw: &str) -> Option<f64> {
     let t = raw.trim();
     let plain: String = t.chars().filter(|c| *c != ',').collect();
+    if let Some(f) = figures::read(t.trim_start_matches('-'), None).filter(|f| f.side == Side::Comma && f.group == Some('.') && f.from == 0 && f.to == t.trim_start_matches('-').len()) {
+        return Some(if t.starts_with('-') { -f.value } else { f.value });
+    }
     if t.contains(',') {
         let whole = t.trim_start_matches('-').split('.').next().unwrap_or("");
         if whole.split(',').enumerate().any(|(i, g)| if i == 0 { g.is_empty() || g.len() > 3 } else { g.len() != 3 }) {
@@ -311,6 +319,20 @@ fn written(raw: &str, form: &str, times: f64, round: Option<usize>) -> Result<St
     let a = form.find('0').ok_or(format!("as=\"{form}\" needs a 0 where the number goes, like as=\"$0\", as=\"$0,000.00\" or as=\"0%\""))?;
     let body: String = form[a..].chars().take_while(|c| matches!(c, '0' | ',' | '.')).collect();
     let body = body.trim_end_matches(['.', ',']);
+    if body == "0.000" || body.split_once(',').is_some_and(|b| b.0.contains('.') && !b.1.contains(['.', ','])) {
+        let v = amount(raw).unwrap_or(0.0) * times;
+        let large = v.fract() == 0.0 && v.abs() >= 1000.0;
+        if body != "0.000" || large && SIDE.get() == Some(Side::Comma) {
+            let swap = |s: &str| s.chars().map(|c| match c { '.' => ',', ',' => '.', c => c }).collect::<String>();
+            let shown = written(raw, &swap(body), times, round)?;
+            MADE.with_borrow_mut(|m| m.push(swap(shown.trim_start_matches('-'))));
+            return Ok(format!("{}{}{}{}", if shown.starts_with('-') { "-" } else { "" }, &form[..a], swap(shown.trim_start_matches('-')), &form[a + body.len()..]));
+        }
+        if large {
+            let whole = crate::film::number(v, 0, true);
+            SAID.with_borrow_mut(|s| s.push(("source".into(), format!("as=\"{form}\" writes three digits after the point, so {raw} is written {v:.3}. For {whole} write as=\"{}\". For {} put lang=\"de\" on <film>, or the language of the film", form.replacen("0.000", "0,000", 1), whole.replace(',', ".")))));
+        }
+    }
     let v = amount(raw).ok_or(format!("is \"{raw}\", which is not a number, so as=\"{form}\" can't write it"))? * times;
     let digits = body.split_once('.').map(|b| b.1.len()).or(round);
     let shown = digits.map_or_else(|| exact(v), |d| format!("{v:.d$}"));
@@ -327,7 +349,26 @@ fn written(raw: &str, form: &str, times: f64, round: Option<usize>) -> Result<St
     Ok(format!("{}{}{out}{rest}{}", if minus { "-" } else { "" }, &form[..a], &form[a + body.len()..]))
 }
 
+pub fn made(text: &str) -> bool {
+    MADE.with_borrow(|m| m.iter().any(|x| x == text))
+}
+
+pub fn whence(text: &str) -> Option<String> {
+    CELLS.with_borrow(|c| c.iter().find(|c| c.0 == text).map(|c| c.1.clone()))
+}
+
 impl Asked {
+    fn cells(&self, key: &str, all: &[&Value], shaped: bool) {
+        let texts: Vec<&str> = all.iter().filter_map(|v| v.as_str()).collect();
+        let name = format!("\"{key}\" in {}", self.from);
+        if !(shaped || self.times != 1.0 || self.round.is_some()) {
+            return CELLS.with_borrow_mut(|c| c.extend(texts.iter().map(|t| (t.trim().to_string(), name.clone()))));
+        }
+        if let Some(m) = figures::unclear(&texts, figures::told(&texts, None)).filter(|_| SIDE.get() != Some(Side::Point)) {
+            SAID.with_borrow_mut(|s| s.push(("source".into(), format!("{name}: {}", m.split(", or lang=").next().unwrap_or(&m)))));
+        }
+    }
+
     fn field(&self, v: &Value, spot: &str, form: Option<&str>) -> Result<String, String> {
         match v {
             Value::Null => Err(format!("{spot} is empty (null)")),
@@ -366,22 +407,29 @@ impl Asked {
             return Err(format!("{spot} is an empty list"));
         }
         let Some(form) = self.form.as_deref().filter(|f| f.contains('{')) else {
+            self.cells(self.at.rsplit('.').next().unwrap_or(&self.at), &found.iter().collect::<Vec<_>>(), self.form.is_some());
             let all: Vec<String> = found.iter().map(|v| self.field(v, &spot, self.form.as_deref())).collect::<Result<_, _>>()?;
             return Ok(all.join(self.join.as_deref().unwrap_or(", ")));
         };
         let mut out = vec![];
+        let mut columns: Vec<(&str, bool, Vec<Value>)> = vec![];
         for v in &found {
             let (mut said, mut rest) = (String::new(), form);
             while let Some(i) = rest.find('{') {
                 let j = rest[i..].find('}').map(|j| i + j).ok_or(format!("as=\"{form}\" has a {{ without its }}"))?;
                 let (key, shape) = rest[i + 1..j].split_once(':').map_or((rest[i + 1..j].trim(), None), |(k, f)| (k.trim(), Some(f)));
                 let here = Walk { from: &self.from, head: head.as_deref() }.go(v, &steps(key), &self.at)?;
+                match columns.iter_mut().find(|c| c.0 == key && c.1 == shape.is_some()) {
+                    Some(c) => c.2.extend(here.first().cloned()),
+                    None => columns.push((key, shape.is_some(), here.first().cloned().into_iter().collect())),
+                }
                 said += &rest[..i];
                 said += &self.field(here.first().unwrap_or(&Value::Null), &format!("{spot}, {key}"), shape)?;
                 rest = &rest[j + 1..];
             }
             out.push(said + rest);
         }
+        columns.iter().for_each(|(key, shaped, all)| self.cells(key, &all.iter().collect::<Vec<_>>(), *shaped));
         Ok(out.join(self.join.as_deref().unwrap_or(" | ")))
     }
 }
@@ -461,16 +509,53 @@ pub fn split(src: &str) -> (String, Vec<Result<Asked, String>>) {
     (out + rest, found)
 }
 
+fn put(text: &str, all: &[(String, String, bool)], deep: u8) -> Result<String, String> {
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(i) = rest.find("{{") {
+        let Some(j) = rest[i..].find("}}").map(|j| i + j) else { break };
+        let (name, or) = rest[i + 2..j].split_once('|').map_or((rest[i + 2..j].trim(), None), |(n, d)| (n.trim(), Some(d.trim())));
+        let found = all.iter().find(|a| a.0.eq_ignore_ascii_case(name));
+        if found.is_some_and(|a| a.2) {
+            return Err(format!("{{{{{name}}}}} stands in a file itself. A source takes only a name whose value is written in the film: <source name=\"{name}\" value=\"…\"/>"));
+        }
+        let said = found.map(|a| a.1.as_str()).or(or).ok_or(format!("there is no value for {{{{{name}}}}}. Write it once: <source name=\"{name}\" value=\"…\"/>, or give `--set {name}=value`"))?;
+        out += &rest[..i];
+        out += &if deep < 3 && said.contains("{{") { put(said, all, deep + 1)? } else { said.to_string() };
+        rest = &rest[j + 2..];
+    }
+    Ok(out + rest)
+}
+
+pub fn named(found: Vec<Result<Asked, String>>, given: &[(String, String)]) -> Vec<Result<Asked, String>> {
+    let own = found.iter().flatten().map(|a| (a.name.clone(), a.value.clone().unwrap_or_default(), a.value.is_none()));
+    let all: Vec<(String, String, bool)> = given.iter().rev().filter(|g| !g.1.trim().is_empty()).map(|g| (g.0.clone(), g.1.clone(), false)).chain(own).collect();
+    let fill = |mut a: Asked| -> Result<Asked, String> {
+        if a.value.is_some() {
+            return Ok(a);
+        }
+        let put = |v: &str| put(v, &all, 0).map_err(|m| format!("source {}: {m}", a.name));
+        let (from, at, form) = (put(&a.from)?, put(&a.at)?, a.form.as_deref().map(put).transpose()?);
+        (a.from, a.at, a.form) = (from, at, form);
+        Ok(a)
+    };
+    found.into_iter().map(|f| f.and_then(fill)).collect()
+}
+
 pub fn begin(src: &str, path: &Path, given: &[(String, String)]) -> Result<String, String> {
     USED.with_borrow_mut(Vec::clear);
+    SAID.with_borrow_mut(Vec::clear);
+    CELLS.with_borrow_mut(Vec::clear);
+    MADE.with_borrow_mut(Vec::clear);
     if !src.contains("<source") {
         return Ok(src.to_string());
     }
     let whole = crate::film::joined(src, path)?;
+    SIDE.set(crate::lang::NOW.with_borrow(|l| l.as_deref().map(figures::speaks)).unwrap_or_else(|| figures::of_film(&whole)));
     let (text, found) = split(&whole);
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let (mut used, mut bad) = (vec![], vec![]);
-    for f in found {
+    let asked: Vec<String> = found.iter().flatten().flat_map(|a| [a.from.clone(), a.at.clone(), a.form.clone().unwrap_or_default()]).filter(|t| t.contains("{{")).collect();
+    for f in named(found, given) {
         let a = match f {
             Ok(a) => a,
             Err(m) => {
@@ -483,7 +568,7 @@ pub fn begin(src: &str, path: &Path, given: &[(String, String)]) -> Result<Strin
         }
         let old = OLD.with_borrow(|o| o.get(&a.name).cloned()).filter(|_| a.value.is_none());
         match old.map_or_else(|| a.read(dir), Ok) {
-            Ok(said) => used.push(Fact { name: a.name, from: a.from, at: a.at, said, used: false }),
+            Ok(said) => used.push(Fact { used: asked.iter().any(|t| asks(t, &a.name)), name: a.name, from: a.from, at: a.at, said }),
             Err(m) => bad.push(format!("source {}: {m}", a.name)),
         }
     }

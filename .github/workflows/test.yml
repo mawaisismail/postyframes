@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: rustup toolchain install --no-self-update
       - run: python3 tools/licences.py --check
   test:
     strategy:
@@ -23,6 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: rustup toolchain install --no-self-update
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1-dev pkg-config
       - if: runner.os == 'macOS'
@@ -40,6 +42,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: rustup toolchain install --no-self-update
       - run: cargo build --release --locked --bin postyframes --config profile.release.lto=false --config profile.release.codegen-units=16
       - run: |
           if command -v ffmpeg; then export PF_ENCODER=openh264; fi

@@ -233,7 +233,11 @@ mod engine {
                 drop(unsafe { Value::from_raw(ctx.clone(), v) });
                 Ok(())
             });
-            made.map_err(|m| self.wrong(m))?;
+            made.map_err(|m| {
+                let said = self.wrong(m);
+                let more = if module || name != "film" { "" } else { super::waits(said.split(". It happened in").next().unwrap_or(""), &said) };
+                said + more
+            })?;
             self.settle()
         }
 
@@ -351,11 +355,17 @@ fn native(op: &str, a: &str, b: &str, dir: &std::path::Path, ruler: &std::cell::
         "length" => Ok(format!("{:.4}", part(f64::INFINITY)?.0)),
         "point" => part(b.parse::<f64>().unwrap_or(0.0).max(0.0)).map(|p| format!("{:.4} {:.4}", p.1, p.2)),
         "box" => path().map(|p| p.bounding_box()).map(|r| format!("{} {} {} {}", r.x0, r.y0, r.x1, r.y1)),
+        "ink" => {
+            let mut held = ruler.borrow_mut();
+            let r = held.get_or_insert_with(|| crate::film::Ruler::new(dir));
+            let v: serde_json::Value = serde_json::from_str(b).unwrap_or_default();
+            Ok(r.ink(a, v[1].as_str().unwrap_or("Inter"), v[2].as_str().unwrap_or("400"), v[3].as_bool().unwrap_or(false), v[4].as_str().unwrap_or("")).map_or(String::new(), |r| format!("{:.3} {:.3} {:.3} {:.3}", r.x0, r.y0, r.x1, r.y1)))
+        }
         "text" => {
             let mut held = ruler.borrow_mut();
             let r = held.get_or_insert_with(|| crate::film::Ruler::new(dir));
             let v: serde_json::Value = serde_json::from_str(b).unwrap_or_default();
-            Ok(r.wide(a, v[0].as_f64().unwrap_or(16.0), v[1].as_str().unwrap_or("Inter"), v[2].as_str().unwrap_or("400"), v[3].as_bool().unwrap_or(false)).to_string())
+            Ok(r.wide(a, v[0].as_f64().unwrap_or(16.0), v[1].as_str().unwrap_or("Inter"), v[2].as_str().unwrap_or("400"), v[3].as_bool().unwrap_or(false), v[4].as_str().unwrap_or("")).to_string())
         }
         "layout" => {
             let (src, dir) = (a.to_string(), dir.to_path_buf());
@@ -726,12 +736,21 @@ fn draw(js: &mut engine::Js, tag: &str, fps: f64, out: &mut String, groups: &mut
     }
 }
 
+fn waits(said: &str, line: &str) -> &'static str {
+    let slip = ["nexpected", "xpecting", "await"].iter().any(|w| said.contains(w)) && !said.contains("JSON");
+    if slip && word_in(line, "await") { " (await outside an async function needs <script type=\"module\">)" } else { "" }
+}
+
+fn word_in(line: &str, word: &str) -> bool {
+    line.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')).any(|w| w == word)
+}
+
 fn spotted(m: &str, src: &str) -> String {
     let line = m.split_once("eval_script:").and_then(|x| x.1.split(':').next()?.parse::<usize>().ok());
     let Some(n) = line.filter(|n| *n > 0) else { return m.to_string() };
     let said = m.split("    at ").next().unwrap_or(m).trim();
     let near: String = src.lines().nth(n - 1).unwrap_or("").trim().chars().take(60).collect();
-    format!("{said}. It happened in film line {n}{}", if near.is_empty() { String::new() } else { format!(": {near}") })
+    format!("{said}{}. It happened in film line {n}{}", waits(said, src.lines().nth(n - 1).unwrap_or("")), if near.is_empty() { String::new() } else { format!(": {near}") })
 }
 
 fn write(src: &str, dir: &std::path::Path, bad: &mut Vec<(String, String)>) -> String {
