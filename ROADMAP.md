@@ -71,7 +71,7 @@ One month, all of it. Every task of the year is on this page; none of them waits
 | 🙋 | **3D films:** worlds, textures and light maps not needed now are let go, and shared by scenes; a film with 16 worlds in 500 MB | free | [#121](https://github.com/xhusnain/postyframes/issues/121) |
 | 🙋 | **Frames:** what did not change since the last frame is not drawn again | free | [#121](https://github.com/xhusnain/postyframes/issues/121) |
 | 🙋 | **Clips:** long clips are read in pieces, only at the size that is shown | free | [#121](https://github.com/xhusnain/postyframes/issues/121) |
-| 🔨 | **A look at every release:** the numbers stand in the release text, also when they got worse | lead agent |  |
+| 🔨 | **A look at every release:** the numbers stand in the release text, also when they got worse | [mawaisismail](https://github.com/mawaisismail) |  |
 
 ## A home for agents
 
