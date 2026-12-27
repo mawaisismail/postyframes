@@ -694,7 +694,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64], buttons: usize) -> Result<Se
             }
         }
         for (who, r) in crate::veil::seen(film, &now) {
-            out += &format!("  face in {who}  x {:.0} y {:.0}, {:.0}×{:.0}\n", r.x0, r.y0, r.width(), r.height());
+            out += &format!("  {}\n", crate::veil::line(&who, r));
         }
         let solids = things.iter().any(|x| x.sort == Sort::Solid && x.named);
         let mut show: Vec<&Thing> = things.iter().filter(|x| x.shown > 0.05 && !x.calm && (x.sort != Sort::Words || !x.said.is_empty()) && !(x.sort == Sort::Solid && solids && !x.named) && (x.sort == Sort::Words || x.named || x.part(film) > 0.01) && x.part(film) < 0.97).collect();
