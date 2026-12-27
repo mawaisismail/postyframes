@@ -118,7 +118,7 @@ impl Fur {
         let mut h = BuildHasherDefault::<DefaultHasher>::default().build_hasher();
         let bits = |v: &[f32], h: &mut DefaultHasher| v.iter().for_each(|x| x.to_bits().hash(h));
         skin.pos.iter().chain(&skin.nor).for_each(|p| bits(p, &mut h));
-        skin.tri.hash(&mut h);
+        (&skin.tri, &skin.tri_mat).hash(&mut h);
         self.bare.iter().for_each(|b| bits(b, &mut h));
         bits(&[self.long, self.thick, self.lie[0], self.lie[1], self.lie[2]], &mut h);
         (self.tones.len(), self.seed, self.first).hash(&mut h);
@@ -444,6 +444,10 @@ mod tests {
         let w = world(&format!("{BALL}<group pos=\"2 0 0\">{BALL}</group>{}", BALL.replace("fur=\"0.05\"", "fur=\"0.06\""))).unwrap();
         let [a, b, c] = [0, 1, 2].map(|k| { coat(&w, k); w.things[k].fur.as_ref().unwrap().made.get().unwrap().clone() });
         assert!(Arc::ptr_eq(&a, &b) && !Arc::ptr_eq(&a, &c));
+        let mut other = w.things[0].mesh.clone();
+        let fur = w.things[0].fur.as_ref().unwrap();
+        other.tri_mat[0] += 1;
+        assert!(fur.spec(&other) != fur.spec(&w.things[0].mesh));
         let weak = Arc::downgrade(&a);
         drop((a, b, c, w));
         assert!(weak.upgrade().is_none());
