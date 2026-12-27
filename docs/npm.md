@@ -1,10 +1,8 @@
 # PostyFrames on npm
 
-State on 25 December 2026: the packages of v0.9.34 are tested on every system, nothing is published. The first publish by the owner is next. The switch for publishing from GitHub is off.
+State on 26 December 2026: version 0.9.34 is published, all five packages. It was put there by hand; publishing from GitHub is still switched off.
 
 ## How people install it
-
-These work once the packages are on npm.
 
 | Command | What it does |
 |---|---|
@@ -59,12 +57,11 @@ Linux: the program of v0.9.33 needs glibc 2.35 or later, `libgcc_s` and `libfont
 
 ## Assumptions
 
-- npm accepts the name `postyframes`. It answers 404 today, which proves only that nobody uses it.
 - `npm stage publish` takes a path to a `.tgz` as `npm publish` does. Its help shows `<package-spec>`; it was not tried.
 
 ## First publish, by the owner
 
-`npm trust` needs packages that exist, so the first version goes up by hand. It has no provenance; later ones do.
+The first version, 0.9.34, went up by hand on 26 December 2026. `npm trust` needs packages that exist, so that was the only way. It has no provenance; later ones do.
 
 1. The organisation is there. The account needs two-factor authentication.
 2. In a clone of the public repository, on the tag of the release (it must hold the folder `npm/`). Write the number of the release for VERSION:
