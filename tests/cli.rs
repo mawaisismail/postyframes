@@ -6046,6 +6046,21 @@ fn why_shows_the_tested_change_of_check_and_names_the_decision() {
 }
 
 #[test]
+fn bars_with_two_numbers_for_one_name_are_named() {
+    let d = temp("twonumbers");
+    let f = d.join("f.html");
+    let check = |part: &str| {
+        std::fs::write(&f, format!("<film width=\"640\" height=\"640\" fps=\"10\"><scene id=\"s\" duration=\"2s\">{part}</scene></film>")).unwrap();
+        run(&["check", f.to_str().unwrap()]).1.lines().filter(|l| l.contains("two numbers")).map(str::to_string).collect::<Vec<_>>()
+    };
+    let said = check("<bars look=\"columns\" data=\"Jan: 620, 410 | Feb: 560, 372\"/>");
+    assert!(said.len() == 2 && said[0].starts_with("warning part") && said[0].contains("\"Jan: 620, 410\" has two numbers") && said[0].contains("only 620 is drawn") && said[1].contains("Feb"), "{said:?}");
+    assert!(check("<bars data=\"Jan: 1,250 | Feb: 2,300.50 | Mar: 12 km\"/>").is_empty());
+    assert!(check("<!-- <bars data=\"Jan: 620, 410\"/> --><bars data=\"Jan: 620 | Feb: 410\"/>").is_empty());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_change_is_tried_and_written_in_a_film_with_sources_and_a_script() {
     let d = temp("why-source");
     let f = d.join("f.html");
