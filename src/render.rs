@@ -660,6 +660,12 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
         format!("{frames:.2} s making frames (added over all threads; of it {ready:.2} handing over to the chip, {chip:.2} waiting for the chip, {read:.2} reading back), {colours:.2} s changing colours, {encoder:.2} s waiting for the encoder to take frames, {end:.2} s for it to finish; memory held on the chip {held:.0} MB, {lists:.0} of it for see-through things; the chip was started {} times", chip::starts())
     };
     let spare: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(vec![]);
+    if std::env::var("PF_LEDGER").is_ok_and(|v| v == "worlds") {
+        room::phase("ledger");
+        crate::world::ledger(film);
+    }
+    room::phase("begin");
+    eprintln!("LEDGER before drawing: in use {} MB, store says {}", room::sum() / MB, room::stored() / MB);
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());
     let free = room::free();
     let limit = room::asked().unwrap_or(free.unwrap_or((4096 * MB as u64).min(usize::MAX as u64) as usize) / 10 * 7);
@@ -697,6 +703,8 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
     let mine = |i: usize| set.only.as_ref().is_none_or(|o| o.contains(&i)) && set.part.is_none_or(|(k, n)| i % n == k - 1);
     let frames = |ready: bool| plan.iter().enumerate().filter(|(i, p)| mine(*i) && !(ready && !there(&p.1) && first.get(p.1.as_path()) == Some(i))).map(|(_, p)| p.0.len()).sum();
     let needs = Needs::new(film, &pieces, open, |i| mine(i) && !there(&plan[i].1) && first.get(plan[i].1.as_path()) == Some(&i));
+    room::phase("draw");
+    eprintln!("LEDGER plan: {cores} cores, {lanes} lanes, store {}, shelf {}, room for frames {}, limit {}", plan_room.store / MB, plan_room.shelf / MB, plan_room.room / MB, limit / MB);
     room::relieve();
     crate::beat::count(format!("drawing {title}"), frames(true), frames(false));
     let told = AtomicUsize::new(0);
@@ -764,6 +772,7 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
                         let (seen, peak) = room::peak(|| c.picture(film, t, n, open, &mut rgba));
                         add(0, begun);
                         gate.learn(scene, peak + px * 8);
+                        if k == 10 { eprintln!("LEDGER picture in scene {scene} needs {} MB of its own", peak / MB); }
                         if peak > plan_room.room + plan_room.limit / 8 && !heavy.swap(true, Ordering::Relaxed) {
                             eprintln!("warning: one frame of scene \"{}\" needs about {} of memory, more than the {} this render may use. It is drawn alone. Fewer or smaller things in that <world> need less", film.scenes[scene].id, amount(plan_room.rest + peak), amount(limit));
                         }
@@ -900,10 +909,18 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
         return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), times: times(), looks: vec![] });
     }
     crate::beat::now(format!("putting {title} together"));
+    let rest = || std::thread::sleep(std::time::Duration::from_millis(if std::env::var_os("PF_LEDGER").is_some() { 400 } else { 0 }));
+    room::phase("after");
+    room::point("1-drawn");
     CANVAS.take();
     drop(hands);
+    rest();
+    room::point("2-workers-gone");
     room::shrink(0, 8 * MB);
     crate::reuse::shrink(0);
+    room::point("3-store-empty");
+    if std::env::var_os("PF_LEDGER").is_some() { room::relieve(); }
+    room::point("4-given-back");
     let caught = caught.into_inner().unwrap_or_default();
     let looks = spots.iter().map(|&(i, k)| ((i * fps + k) as f64 / fps as f64, caught.get(&source(i, k)).map_or_else(|| Look::Kept(plan[i].1.clone(), k), |x| Look::Drawn(x.clone())))).collect();
     let done = Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), times: times(), looks };

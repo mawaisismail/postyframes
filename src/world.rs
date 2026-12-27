@@ -1346,6 +1346,74 @@ fn kept<T>(all: &Kept<T>, id: u64, key: impl std::hash::Hash, make: impl FnOnce(
     made
 }
 
+pub fn keeps() -> (usize, usize, usize) {
+    let m = MAPS.lock().map_or(0, |l| l.iter().map(|x| x.2.heft()).sum::<usize>());
+    let (n, k) = NOOKS.lock().map_or((0, 0), |l| (l.iter().map(|x| x.2.heft()).sum::<usize>(), l.len()));
+    (m >> 20, n >> 20, k)
+}
+
+impl ShadowMap {
+    fn heft(&self) -> usize {
+        self.depth.len() * 4 + self.spans.len() * 8 + self.fine.len() * 16 + self.rough.len() * 16 + self.least.len() * 4
+    }
+}
+
+impl Nook {
+    fn heft(&self) -> usize {
+        self.near.len() * 4 + self.mid.len() * 16 + self.far.len() * 16
+    }
+}
+
+pub fn ledger(film: &crate::film::Film) {
+    use crate::room::sum;
+    let mut told = std::collections::HashSet::new();
+    let k = |b: usize| format!("{:.1}", b as f64 / 1048576.0);
+    let all: Vec<&Lend> = crate::render::worlds(film).collect();
+    let tags: Vec<u64> = all.iter().map(|l| l.tag).collect();
+    eprintln!("LEDGER {} worlds, {} different by tag", tags.len(), tags.iter().collect::<std::collections::HashSet<_>>().len());
+    let spots: usize = film.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| if let crate::film::Kind::Clip(c) = &n.kind { c.spots.as_ref() } else { None }).map(|s| s.at.iter().map(|a| a.len() * 16 + 24).sum::<usize>() + s.eye.len() * 28).sum();
+    eprintln!("LEDGER places of the things in every frame: {} MB", k(spots));
+    let mut meshes: std::collections::HashMap<u64, usize> = Default::default();
+    let (mut mesh_all, mut rests) = (0, 0);
+    for l in all {
+        let held = l.get();
+        let a = sum();
+        let r = Rest::of(held.as_ref().as_ref().unwrap());
+        let b = sum();
+        let sets: usize = r.shots.iter().flat_map(|s| &s.0).flatten().map(|p| p.len() * 12 + 24).sum();
+        eprintln!("LEDGER rest of {:x}: {} MB, camera points {}, words {}, html {}", l.tag, k(b.saturating_sub(a)), k(sets), k(r.said.iter().map(|s| s.boxes.len() * 16 + 40).sum()), k(l.script.html.len()));
+        rests += b.saturating_sub(a);
+        drop(r);
+        drop(held);
+        if !told.insert(l.tag) {
+            continue;
+        }
+        let a = sum();
+        let w = l.again().unwrap();
+        let b = sum();
+        let mesh = |m: &Mesh| m.pos.len() * 32 + m.tri.len() * 14;
+        let bodies: usize = w.things.iter().map(|t| mesh(&t.mesh) + t.outer.as_ref().map_or(0, &mesh)).sum();
+        for t in &w.things {
+            let key = crate::film::hash(&t.mesh.pos.iter().flatten().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+            meshes.insert(key, mesh(&t.mesh));
+        }
+        mesh_all += bodies;
+        let mut seen = std::collections::HashSet::new();
+        let tex: usize = w.things.iter().flat_map(|t| &t.mesh.mats).filter_map(|m| m.texture.as_ref()).filter(|x| seen.insert(std::sync::Arc::as_ptr(x))).map(|x| x.px.weight() + x.a.as_ref().map_or(0, |a| a.len())).sum();
+        let sets: usize = w.shots.iter().flat_map(|s| &s.sets).flatten().map(|p| p.len() * 12 + 24).sum();
+        let (maps, nooks, _) = keeps();
+        let c = sum();
+        let begun = std::time::Instant::now();
+        let px = w.frame(0.3, film.w as usize, film.h as usize);
+        let once = begun.elapsed().as_secs_f64();
+        drop(px);
+        let d = sum();
+        let (maps2, nooks2, _) = keeps();
+        eprintln!("LEDGER world {:x}: store says {}, really {} before its first frame (meshes {}, textures {}, camera points {}), {} more after it (kept maps {maps}->{maps2}, light grids {nooks}->{nooks2}), rest {}, things {}, triangles {}, frame {once:.2} s", l.tag, k(l.size), k(b.saturating_sub(a)), k(bodies), k(tex), k(sets), k(d.saturating_sub(c)), k(0), w.things.len(), w.things.iter().map(|t| t.mesh.tri.len()).sum::<usize>());
+    }
+    eprintln!("LEDGER what stays for every world (rest) {} MB; meshes in different worlds {} MB, of them different {} MB", k(rests), k(mesh_all), k(meshes.values().sum()));
+}
+
 #[derive(Clone)]
 struct Nook {
     cell: f32,

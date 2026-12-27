@@ -63,35 +63,14 @@ jobs:
         run: cargo check --release --locked --tests
       - if: inputs.browser == 'yes'
         run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
-      - name: Run the tests that are asked for
-        id: tests
-        if: env.WARM != 'yes' && inputs.tests != ''
+      - name: Measure
+        timeout-minutes: 100
         shell: bash
         run: |
-          read -ra names <<< "$TESTS"
-          python3 -B tools/near_test.py
-          python3 -B tools/near.py "${names[@]}"
-      - if: inputs.film != ''
-        run: |
+          export CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
           cargo build --release --locked --bin postyframes
-          mkdir -p seen
-          target/release/postyframes check "$FILM" | tee seen/check.txt
-          target/release/postyframes sheet "$FILM" -o seen/sheet.png
-      - if: inputs.film != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: seen
-          path: seen
-          retention-days: 5
-      - name: Leave out what belongs to one branch
-        id: tidy
-        if: "!cancelled() && ((env.WARM == 'yes' && success() && steps.libraries.outputs.cache-hit != 'true') || (steps.tests.outputs.built == 'yes' && steps.libraries.outputs.cache-matched-key == ''))"
-        run: cargo clean --release --locked -p postyframes && du -sh target
-      - name: Keep the built libraries
-        if: "!cancelled() && steps.tidy.outcome == 'success'"
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: ${{ steps.libraries.outputs.cache-primary-key }}
+          p=$PWD/target/release/postyframes
+          python3 tools/worlds16.py /tmp/b 1080x1920
+          one() { (cd "$1" && env $3 PF_LEDGER=1 PF_CORES=$2 $p render film.html -o /tmp/x.mp4 2>&1 | grep -E 'LEDGER (draw|point)|warning|rror' | cut -c1-400); rm -rf "$1/.postyframes"; }
+          for k in different shots; do for c in 1 4; do echo "=== $k cores $c"; one /tmp/b/$k $c A=1; done; done
+          echo "=== sites different"; one /tmp/b/different 4 PF_SITES=/tmp/s; python3 tools/sites.py /tmp/s $p | head -40
