@@ -318,7 +318,7 @@ pub fn faces(file: &Path, from: f64, to: f64) -> Result<Vec<Face>, String> {
         if let Some(d) = memo::shelf(key) {
             return Ok(unpack(&d).into_iter().flat_map(|x| x.1).collect());
         }
-        let shape = format!("fps={PACE}:round=down,scale='if(gt(iw*sar,ih),640,-2)':'if(gt(iw*sar,ih),trunc(640*ih/(iw*sar)/2)*2,640)':flags=area,setsar=1,format=rgb24");
+        let shape = format!("fps={PACE}:round=up,scale='if(gt(iw*sar,ih),640,-2)':'if(gt(iw*sar,ih),trunc(640*ih/(iw*sar)/2)*2,640)':flags=area,setsar=1,format=rgb24");
         let o = Command::new("ffmpeg").args(["-v", "error", "-nostdin", "-protocol_whitelist", "file", "-format_whitelist", crate::sound::MEDIA, "-ss", &from.max(0.0).to_string(), "-t", &(to - from).max(0.05).to_string(), "-i"]).arg(file).args(["-an", "-vf", &shape, "-f", "image2pipe", "-c:v", "ppm", "-"]).output().map_err(|_| "ffmpeg was not found")?;
         if !o.status.success() {
             return Err(format!("\"{}\" could not be looked at: {}", file.display(), String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("ffmpeg gave no reason")));
