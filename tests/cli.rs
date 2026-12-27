@@ -16626,9 +16626,9 @@ fn a_line_close_keeps_the_name_large_and_gives_way_where_the_line_would_be_small
     let (f, out) = (d.join("page.html"), d.join("film.html"));
     let seen = |name: &str, head: &str| {
         let _ = std::fs::remove_file(&out);
-        std::fs::write(&f, format!("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{name}</title><meta property=\"og:site_name\" content=\"{name}\"></head><body><main><h1>{head}</h1><h2>Every lamp is mended for free</h2><h2>Shades sewn in our own shop</h2></main></body></html>")).unwrap();
+        std::fs::write(&f, format!("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{name}</title><meta property=\"og:site_name\" content=\"{name}\"></head><body><main><h1>{head}</h1><h2>Every order is free to return</h2><h2>Made by our own people</h2></main></body></html>")).unwrap();
         let (code, said) = run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap(), "--no-music"]);
-        assert!(code == 0 && said.contains("the close shows again: "), "{said}");
+        assert!(code == 0 && said.contains("the close shows again: the line it opens with"), "{said}");
         run(&["read", out.to_str().unwrap()]).1
     };
     let size = |read: &str, words: &str| read.lines().filter(|l| l.contains(&format!("\"{words}\""))).filter_map(|l| l.strip_suffix(" px")?.rsplit(' ').next()?.parse::<f64>().ok()).fold(0.0, f64::max);
@@ -16657,7 +16657,7 @@ fn start_writes_the_language_of_a_page_that_names_none_only_when_its_letters_are
         (" lang=\"en\"", arabic, "<film width"),
         ("", "Light for every house, also written نور", "<film width"),
         ("", "ښار ته ډېر ښه راغلاست ټولو ته", "<film width"),
-        ("", "نور", "<film width"),
+        ("", "دار العلوم والسلام الدائم", "<film width"),
     ] {
         let _ = std::fs::remove_file(&out);
         std::fs::write(&f, format!("<!DOCTYPE html><html{html}><head><meta charset=\"utf-8\"><title>Lumo</title></head><body><main><h1>{head}</h1><h2>{head}</h2></main></body></html>")).unwrap();

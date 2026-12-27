@@ -470,11 +470,11 @@
     let again;
     const plan = () => {
       const b = page.again, s = fair(title, W - 2 * M, page.address_only ? 640 : b.items ? 500 : 720, page.address_only ? 300 : 500), f = foot(M, 0, W - 2 * M, brand).high, high = Math.max(760, Math.min(1220, H - 130 - f - 70 - s.high - 110)), room = high - 230;
-      if (s.size < 0.9 * sized(900, 460).size) return null;
+      if (!page.address_only && s.size < 0.9 * sized(900, 460).size) return null;
       const made = { b, s, f, high, room, y: high + 110 + Math.max(0, H - 130 - high - 110 - s.high - 70 - f) * 0.4 };
-      if (b.line) { made.line = fair(b.line, W - 2 * M, room, Math.min(230, s.size * 0.72), 4); return made.line.size >= 130 ? made : null; }
-      if (b.items) { made.tail = b.part ? 190 : 0; made.row = Math.min(250, (room - made.tail) / b.items.length); made.z = Math.min(150, s.size * 0.72, made.row * 0.64, ...b.items.map(x => (W - 2 * M - 30) / unit(x))); return made.z >= 88 ? made : null; }
-      if (b.figure) { made.z = Math.min(480, room * 0.55, (W - 2 * M) / unit(b.figure), s.size * 0.95); return made.z >= 150 ? made : null; }
+      if (b.line) { made.line = fair(b.line, W - 2 * M, room, Math.min(230, s.size * 0.72), 4); return page.address_only || made.line.size >= 130 ? made : null; }
+      if (b.items) { made.tail = b.part ? 190 : 0; made.row = Math.min(250, (room - made.tail) / b.items.length); made.z = Math.min(150, s.size * 0.72, made.row * 0.64, ...b.items.map(x => (W - 2 * M - 30) / unit(x))); return page.address_only || made.z >= 88 ? made : null; }
+      if (b.figure) { made.z = Math.min(480, room * 0.55, (W - 2 * M) / unit(b.figure), s.size * 0.95); return page.address_only || made.z >= 150 ? made : null; }
       return made;
     };
     ends.back = g => {
