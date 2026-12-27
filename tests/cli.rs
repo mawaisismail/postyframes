@@ -3156,6 +3156,33 @@ fn every_ready_3d_object_explains_its_colours_and_joints() {
     assert!(guide.contains(&format!("lists {} finished objects", names.len())), "GUIDE.md does not say {}", names.len());
 }
 
+fn close_still(name: &str, film: &str, at: &str) -> image::RgbImage {
+    let d = temp(name);
+    let (f, png) = (d.join("f.html"), d.join("f.png"));
+    std::fs::write(&f, film).unwrap();
+    let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "--big", "-o", png.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let pic = image::open(&png).unwrap().to_rgb8();
+    let _ = std::fs::remove_dir_all(d);
+    pic
+}
+
+#[test]
+fn the_dial_of_the_kettle_keeps_its_rim() {
+    let tea = r##"<film width="1080" height="1080" fps="30"><scene duration="8s" style="padding: 0px"><world light="soft" fov="34" style="position: absolute; inset: 0px"><set name="kitchen"/><thing name="kettle" id="kettle" turn="0 {-12 + 4*t} 0" colors="#b8693d #2f4a3c #f6ebdb"/><shot on="kettle" move="approach" by="34" angle="-28" height="4" clear="top 33%" fill="0.95"/><shot at="2.5s" time="1.3" on="kettle" move="orbit" by="-33" angle="20" height="14" clear="top 33%" fill="0.95"/></world></scene></film>"##;
+    let pic = close_still("kettle-rim", tea, "3");
+    let white = (480..780).flat_map(|x| (600..900).map(move |y| (x, y))).filter(|(x, y)| pic.get_pixel(*x, *y).0.iter().all(|c| *c >= 250)).count();
+    assert!(white < 1000, "the rim is as white as the dial: {white}");
+}
+
+#[test]
+fn the_boot_has_a_plain_welt_and_heel_loop() {
+    let boot = r##"<film width="400" height="400" fps="30"><style>film { background: #808080 }</style><scene duration="1s" style="padding: 0px"><world light="studio" background="#808080" fov="30" style="position: absolute; inset: 0px"><thing name="boot" id="it" colors="#777777 #00ff00 #333333 #222222"/><shot on="it" angle="22" height="14" fill="0.86"/></world></scene></film>"##;
+    let pic = close_still("boot-welt", boot, "0.5");
+    let green = |from: u32, to: u32| pic.enumerate_pixels().filter(|(_, y, p)| (from..to).contains(y) && p.0[1] as i32 > p.0[0] as i32 + 60).count();
+    assert!(green(0, 235) > 300 && green(235, 400) == 0, "{} {}", green(0, 235), green(235, 400));
+}
+
 #[test]
 fn product_objects_move_their_joints() {
     let d = temp("products");
