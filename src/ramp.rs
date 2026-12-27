@@ -116,19 +116,18 @@ const HOP: usize = 960;
 const SEEK: i64 = 480;
 const QUIET: f64 = 0.1;
 
-struct Tape<F> {
-    read: F,
+#[derive(Default)]
+struct Tape {
     from: usize,
     held: Vec<[f32; 2]>,
 }
 
-impl<F: FnMut(usize) -> [f32; 2]> Tape<F> {
-    fn reach(&mut self, from: i64, to: i64) {
+impl Tape {
+    fn reach(&mut self, from: i64, to: i64, read: &mut dyn FnMut(usize) -> [f32; 2]) {
         let from = from.max(0) as usize;
         while self.from + self.held.len() < to.max(0) as usize {
             let k = self.from + self.held.len();
-            let s = (self.read)(k);
-            self.held.push(s);
+            self.held.push(read(k));
         }
         if from > self.from + 48000 {
             self.held.drain(..(from - self.from).min(self.held.len()));
@@ -152,40 +151,62 @@ impl<F: FnMut(usize) -> [f32; 2]> Tape<F> {
     }
 }
 
-pub fn heard(ramp: &Ramp, long: usize, read: impl FnMut(usize) -> [f32; 2]) -> Vec<[f32; 2]> {
-    let mut tape = Tape { read, from: 0, held: vec![] };
-    let mut out = vec![[0f32; 2]; long];
-    let hop = HOP as i64;
-    let mut last: Option<i64> = None;
-    for m in 0..=long.div_ceil(HOP) {
-        let want = (ramp.place((m * HOP) as f64 / RATE) * RATE).round() as i64 - hop;
-        let next = last.map(|l| l + hop);
-        tape.reach((want - SEEK).min(next.unwrap_or(want)), (want + SEEK).max(next.unwrap_or(want)) + 2 * hop);
-        let from = match next {
-            None => want,
-            Some(n) if n == want => want,
-            Some(n) => {
-                let best = |all: &mut dyn Iterator<Item = i64>, step: usize| all.map(|c| (tape.alike(c, n, step), c)).max_by(|a, b| a.0.total_cmp(&b.0).then((b.1 - want).abs().cmp(&(a.1 - want).abs()))).map_or(want, |x| x.1);
-                let near = best(&mut (want - SEEK..=want + SEEK).step_by(4), 4);
-                best(&mut ((near - 4).max(want - SEEK)..=(near + 4).min(want + SEEK)).chain((n - want).abs().le(&SEEK).then_some(n)), 1)
+pub struct Paced {
+    ramp: Ramp,
+    long: usize,
+    tape: Tape,
+    grain: usize,
+    over: Vec<[f32; 2]>,
+    picks: Vec<i64>,
+}
+
+impl Paced {
+    pub fn new(ramp: &Ramp, long: usize) -> Paced {
+        Paced { ramp: ramp.clone(), long, tape: Tape::default(), grain: 0, over: vec![[0.0; 2]; HOP], picks: vec![] }
+    }
+
+    pub fn rest(&mut self) {
+        (self.tape, self.grain, self.over) = (Tape::default(), 0, vec![[0.0; 2]; HOP]);
+    }
+
+    fn pick(&self, want: i64, next: Option<i64>) -> i64 {
+        let Some(n) = next.filter(|n| *n != want) else { return want };
+        let best = |all: &mut dyn Iterator<Item = i64>, step: usize| all.map(|c| (self.tape.alike(c, n, step), c)).max_by(|a, b| a.0.total_cmp(&b.0).then((b.1 - want).abs().cmp(&(a.1 - want).abs()))).map_or(want, |x| x.1);
+        let near = best(&mut (want - SEEK..=want + SEEK).step_by(4), 4);
+        best(&mut ((near - 4).max(want - SEEK)..=(near + 4).min(want + SEEK)).chain((n - want).abs().le(&SEEK).then_some(n)), 1)
+    }
+
+    pub fn next(&mut self, read: &mut dyn FnMut(usize) -> [f32; 2]) -> Vec<[f32; 2]> {
+        let hop = HOP as i64;
+        while self.grain <= self.long.div_ceil(HOP) {
+            let m = self.grain;
+            let want = (self.ramp.place((m * HOP) as f64 / RATE) * RATE).round() as i64 - hop;
+            let next = m.checked_sub(1).map(|k| self.picks[k] + hop);
+            self.tape.reach((want - SEEK).min(next.unwrap_or(want)), (want + SEEK).max(next.unwrap_or(want)) + 2 * hop, read);
+            if self.picks.len() == m {
+                self.picks.push(self.pick(want, next));
             }
-        };
-        let start = (m * HOP) as i64 - hop;
-        for i in 0..2 * hop {
-            let Some(o) = usize::try_from(start + i).ok().and_then(|k| out.get_mut(k)) else { continue };
-            let k = 0.5 - 0.5 * (std::f64::consts::PI * (i as f64 + 0.5) / HOP as f64).cos();
-            let s = tape.at(from + i);
-            (o[0], o[1]) = (o[0] + s[0] * k as f32, o[1] + s[1] * k as f32);
+            let from = self.picks[m];
+            let mut out = std::mem::replace(&mut self.over, vec![[0.0; 2]; HOP]);
+            for i in 0..2 * HOP {
+                let o = if i < HOP { &mut out[i] } else { &mut self.over[i - HOP] };
+                let k = 0.5 - 0.5 * (std::f64::consts::PI * (i as f64 + 0.5) / HOP as f64).cos();
+                let s = self.tape.at(from + i as i64);
+                (o[0], o[1]) = (o[0] + s[0] * k as f32, o[1] + s[1] * k as f32);
+            }
+            self.grain += 1;
+            let Some(first) = m.checked_sub(1).map(|k| k * HOP) else { continue };
+            out.truncate(self.long - first);
+            for (k, s) in out.iter_mut().enumerate() {
+                let g = (self.ramp.at((first + k) as f64 / RATE) / QUIET).min(1.0) as f32;
+                if g < 1.0 {
+                    (s[0], s[1]) = (s[0] * g, s[1] * g);
+                }
+            }
+            return out;
         }
-        last = Some(from);
+        vec![]
     }
-    for (k, s) in out.iter_mut().enumerate() {
-        let g = (ramp.at(k as f64 / RATE) / QUIET).min(1.0) as f32;
-        if g < 1.0 {
-            (s[0], s[1]) = (s[0] * g, s[1] * g);
-        }
-    }
-    out
 }
 
 pub fn tell(film: &Film) -> String {
@@ -280,6 +301,76 @@ mod tests {
         for (v, why) in [("fast", "\"fast\" is not a speed"), ("1 0s 3 1s", "put a comma"), ("1 0s, 3", "\"3\" has no second"), ("1 0s, 9 1s", "\"9\" is not a speed from 0"), ("1 0s, -1 1s", "\"-1\" is not a speed"), ("1 1s, 3 0.5s", "go forward"), ("0s 1, 1s 3", "\"0s\" is not a speed"), ("1 0s,", "is empty"), ("1 0s, 3 1", "\"1\" is not a time"), ("9", "from 0.1 to 8")] {
             let m = Ramp::read(v).unwrap_err();
             assert!(m.contains(why) && m.contains("speed=\"1 0s, 3 1s\""), "{v}: {m}");
+        }
+    }
+
+    fn at_once(ramp: &Ramp, long: usize, mut read: impl FnMut(usize) -> [f32; 2]) -> Vec<[f32; 2]> {
+        let mut tape = Tape::default();
+        let mut out = vec![[0f32; 2]; long];
+        let hop = HOP as i64;
+        let mut last: Option<i64> = None;
+        for m in 0..=long.div_ceil(HOP) {
+            let want = (ramp.place((m * HOP) as f64 / RATE) * RATE).round() as i64 - hop;
+            let next = last.map(|l| l + hop);
+            tape.reach((want - SEEK).min(next.unwrap_or(want)), (want + SEEK).max(next.unwrap_or(want)) + 2 * hop, &mut read);
+            let from = match next {
+                None => want,
+                Some(n) if n == want => want,
+                Some(n) => {
+                    let best = |all: &mut dyn Iterator<Item = i64>, step: usize| all.map(|c| (tape.alike(c, n, step), c)).max_by(|a, b| a.0.total_cmp(&b.0).then((b.1 - want).abs().cmp(&(a.1 - want).abs()))).map_or(want, |x| x.1);
+                    let near = best(&mut (want - SEEK..=want + SEEK).step_by(4), 4);
+                    best(&mut ((near - 4).max(want - SEEK)..=(near + 4).min(want + SEEK)).chain((n - want).abs().le(&SEEK).then_some(n)), 1)
+                }
+            };
+            let start = (m * HOP) as i64 - hop;
+            for i in 0..2 * hop {
+                let Some(o) = usize::try_from(start + i).ok().and_then(|k| out.get_mut(k)) else { continue };
+                let k = 0.5 - 0.5 * (std::f64::consts::PI * (i as f64 + 0.5) / HOP as f64).cos();
+                let s = tape.at(from + i);
+                (o[0], o[1]) = (o[0] + s[0] * k as f32, o[1] + s[1] * k as f32);
+            }
+            last = Some(from);
+        }
+        for (k, s) in out.iter_mut().enumerate() {
+            let g = (ramp.at(k as f64 / RATE) / QUIET).min(1.0) as f32;
+            if g < 1.0 {
+                (s[0], s[1]) = (s[0] * g, s[1] * g);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_changed_speed_sounds_the_same_in_blocks_as_at_once() {
+        let mut seed = 7u32;
+        let source: Vec<[f32; 2]> = (0..9 * 48000)
+            .map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let (t, n) = (i as f32 / 48000.0, seed as f32 / u32::MAX as f32 - 0.5);
+                [(t * 1382.0 * (1.0 + t * 0.1)).sin() * 0.4 + n * 0.1, (t * 911.0).sin() * 0.3 - n * 0.2]
+            })
+            .collect();
+        for (v, long) in [("1.7", 200_000), ("0.5", 200_000), ("1 0s, 3 1s", 199_681), ("2 0.5s, 0 1s, 0 2s, 1 3s, 8 4s", 240_000), ("0 0s, 1 1s", 96_960), ("3", 1), ("3", 0), ("1", 5000)] {
+            let ramp = Ramp::read(v).unwrap();
+            for round in [usize::MAX, 70_001] {
+                let mut read = |k: usize| source.get(k % round).copied().unwrap_or([0.0; 2]);
+                let want = at_once(&ramp, long, &mut read);
+                let mut paced = Paced::new(&ramp, long);
+                for turn in 0..2 {
+                    let mut out: Vec<[f32; 2]> = vec![];
+                    loop {
+                        let got = paced.next(&mut read);
+                        if got.is_empty() {
+                            break;
+                        }
+                        assert!(got.len() <= HOP && paced.tape.held.len() < 5 * 48000);
+                        out.extend(got);
+                    }
+                    let bits = |x: &[[f32; 2]]| x.iter().flatten().map(|v| v.to_bits()).collect::<Vec<_>>();
+                    assert!(out.len() == long && bits(&out) == bits(&want), "{v}, {long} samples, turn {turn}");
+                    paced.rest();
+                }
+            }
         }
     }
 }

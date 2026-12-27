@@ -1,5 +1,7 @@
 "Limit 70" by Kevin MacLeod
 CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0
 Licence and author as stated on web.archive.org/web/20250106221458/https://freepd.com/upbeat.php, read on 23 December 2026
+The site says of all its music: "This music is all licensed CC0 1.0 Universal Public Domain Dedication." (web.archive.org/web/20241202211023/https://freepd.com/)
+The composer offers this title on incompetech.com too, there under CC BY 4.0, which asks for a credit. Should anyone ask for one, show the page above
 File: https://archive.org/download/freepd/upbeat/Limit%2070.mp3
 sha256 b3d2463a32cd6e87a2e0bdb9056113f3702883acbe617a6b029cc14c85561f33

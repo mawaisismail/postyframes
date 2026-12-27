@@ -1,5 +1,6 @@
 "Painting Room" by Kevin MacLeod
 CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0
 Licence and author as stated on web.archive.org/web/20241216000928/https://freepd.com/misc.php, read on 23 December 2026
+The site says of all its music: "This music is all licensed CC0 1.0 Universal Public Domain Dedication." (web.archive.org/web/20241202211023/https://freepd.com/)
 File: https://archive.org/download/freepd/misc/Painting%20Room.mp3
 sha256 ddfb9a5aa5420f1894902b290b7afc421ae644f6b5f4d4d9e24e5d464d95b1d1
