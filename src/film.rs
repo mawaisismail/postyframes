@@ -4784,6 +4784,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
     let draft = crate::cause::draft();
     let mut src = story::expand(src);
     src = crate::moves::expand(&src, &mut bad);
+    let doubled = crate::parts::doubled(&src);
     src = crate::parts::expand(&src, &mut bad, &mut 0, wide);
     src = crate::alive::expand(&src);
     src = crate::sets::expand(&src, &mut bad);
@@ -4904,6 +4905,7 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         posts: posts.clone(),
     };
     bad.into_iter().for_each(|(p, m)| l.fail("part", p, m));
+    l.problems.extend(doubled.into_iter().map(|(place, text)| Problem { error: false, code: "part", text, place, time: None }));
     lone.into_iter().for_each(|(n, m)| l.fail("style", format!("line {n}"), m));
     for s in dom.select(&pick("style")?) {
         let text: String = s.text().collect();

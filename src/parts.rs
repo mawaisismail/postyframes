@@ -854,6 +854,36 @@ fn traced(h: &str, mark: &str) -> String {
     at.map_or(h.to_string(), |i| format!("{} data-src=\"{mark}\"{}", &h[..i], &h[i..]))
 }
 
+fn second(value: &str) -> Option<&str> {
+    let b = value.as_bytes();
+    let i = (1..b.len()).find(|i| matches!(b[*i], b',' | b';') && b[i - 1].is_ascii_digit() && b.get(i + 1).is_some_and(u8::is_ascii_whitespace) && value[i + 1..].trim_start().starts_with(|c: char| c.is_ascii_digit()))?;
+    Some(value[..i].trim())
+}
+
+pub fn doubled(src: &str) -> Vec<(String, String)> {
+    let (mut out, mut rest) = (vec![], src);
+    while let Some(i) = rest.find('<') {
+        let tail = &rest[i + 1..];
+        let skip = if tail.starts_with("style") { tail.find("</style>") } else if tail.starts_with("!--") { tail.find("-->") } else { None };
+        if let Some(k) = skip {
+            rest = &tail[k..];
+            continue;
+        }
+        let name = &tail[..tail.find(|c: char| !c.is_ascii_alphanumeric() && c != '-').unwrap_or(tail.len())];
+        let Some(end) = ["bars", "levels", "trend", "funnel"].contains(&name).then(|| tag_end(tail)).flatten() else {
+            rest = tail;
+            continue;
+        };
+        for (who, value) in attrs(&tail[name.len()..end]).get("data").into_iter().flat_map(|d| d.split('|')).filter_map(|x| x.split_once(": ")) {
+            if let Some(first) = second(value.trim()) {
+                out.push((format!("<{name}>"), format!("\"{}: {}\" has two numbers, but <{name}> draws one for each name: only {first} is drawn, and both are written beside it. Give each number its own name, like \"{} before: … | {} after: …\", or use two <{name}>", who.trim(), value.trim(), who.trim(), who.trim())));
+            }
+        }
+        rest = &tail[end..];
+    }
+    out
+}
+
 pub fn expand(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: bool) -> String {
     let film = src.find("<film").and_then(|i| tag_end(&src[i + 1..]).map(|e| attrs(&src[i + 5..i + 1 + e])));
     let side = |k: &str, or: f64| film.as_ref().and_then(|a| a.get(k)).and_then(|v| v.trim_end_matches("px").parse().ok()).unwrap_or(or);
@@ -899,6 +929,16 @@ fn grow(src: &str, bad: &mut Vec<(String, String)>, n: &mut usize, wide: bool, s
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn two_numbers_for_one_name_are_seen() {
+        for (value, first) in [("620, 410", Some("620")), ("$1,250, 900", Some("$1,250")), ("12; 14", Some("12"))] {
+            assert_eq!(super::second(value), first, "{value}");
+        }
+        for value in ["5,900", "1,250.50", "12 km", "90 litres, cold", "9:30", "3, about", "é, 4", ""] {
+            assert_eq!(super::second(value), None, "{value}");
+        }
+    }
+
     #[test]
     fn values_are_read() {
         assert_eq!(super::amount("$1,250.50 a year"), Some(1250.5));
