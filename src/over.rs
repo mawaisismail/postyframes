@@ -35,7 +35,7 @@ fn far(a: &[u8], b: &[u8]) -> f64 {
     ratio(c(a), c(b))
 }
 
-fn bounds(s: &Shape2, m: &Affine) -> Rect {
+pub fn bounds(s: &Shape2, m: &Affine) -> Rect {
     let r = match s {
         Shape2::Path(p) | Shape2::Even(p) | Shape2::Image(_, _, p, _) | Shape2::Clip(_, _, _, p, _) => p.bounding_box(),
         Shape2::Shadow(r, _, b, _) => r.abs().inflate(*b as f64 * 1.5, *b as f64 * 1.5),
@@ -97,7 +97,7 @@ fn near<'a>(ops: &'a [Op], sizes: &[Rect], own: &std::ops::Range<usize>, r: Rect
     Near { ops: out, unsure }
 }
 
-fn holds(op: &Op, p: Point) -> bool {
+pub fn holds(op: &Op, p: Point) -> bool {
     let Op::Draw(s, paint, m, a) = op else { return false };
     let clear = match paint {
         Paint::Solid(c) => c.components[3] * a,
@@ -166,9 +166,9 @@ fn risky(ops: &[(usize, Cow<Op>)], sizes: &[Rect], own: &std::ops::Range<usize>,
     false
 }
 
-type Owner = Option<(usize, usize, Option<usize>)>;
+pub type Owner = Option<(usize, usize, Option<usize>)>;
 
-fn owners(film: &Film, s: &Shot) -> Vec<Owner> {
+pub fn owners(film: &Film, s: &Shot) -> Vec<Owner> {
     let mut out: Vec<Owner> = vec![None; s.ops.len()];
     for f in &s.facts {
         if let Some(own) = out.get_mut(f.ops.0..f.ops.2.min(s.ops.len())) {
@@ -195,7 +195,7 @@ fn called(film: &Film, (k, n, piece): (usize, usize, Option<usize>)) -> String {
     })
 }
 
-fn sized(op: &Op, k: f64) -> Op {
+pub fn sized(op: &Op, k: f64) -> Op {
     let m = Affine::scale(k);
     match op {
         _ if k == 1.0 => op.clone(),

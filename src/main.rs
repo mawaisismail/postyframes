@@ -38,6 +38,7 @@ mod early;
 mod draw;
 mod even;
 mod expect;
+mod face;
 mod figures;
 mod film;
 mod fit;
@@ -80,6 +81,7 @@ mod render;
 mod retell;
 mod room;
 mod using;
+mod veil;
 mod tidy;
 mod same;
 mod reuse;
@@ -1074,7 +1076,7 @@ fn look(a: &Args) -> Result<bool, String> {
             print!("\n{}", seen.text);
         }
         let story = see::sheet(&film, &seen, a.big && !many, many)?;
-        let marks = if a.at.is_empty() { see::marked(&film, &list, if film.w > film.h { 2 } else { 4 }, |p| !many || p.error || matches!(p.code, "busy" | "crowded" | "off-centre" | "overlap" | "covered" | "contrast" | "words-over-3d" | "cut-3d" | "cut-start" | "cut-close")) } else { vec![] };
+        let marks = if a.at.is_empty() { see::marked(&film, &list, if film.w > film.h { 2 } else { 4 }, |p| !many || p.error || matches!(p.code, "busy" | "crowded" | "off-centre" | "overlap" | "covered" | "face-covered" | "contrast" | "words-over-3d" | "cut-3d" | "cut-start" | "cut-close")) } else { vec![] };
         let far = if film.w > film.h { 744 } else { 368 };
         let boxes = marks.iter().map(|m| see::draw_marks(&film, &list, m, far)).collect::<Result<Vec<_>, _>>()?;
         let more = boxes.first().map_or(0, |b| b.height() + 8);
@@ -1767,6 +1769,7 @@ fn run() -> Result<bool, String> {
             Err(_) => vec![],
         };
         print!("{}", watch::tell(&seen, &words));
+        print!("{}", face::faces(src, 0.0, length).map_or_else(|m| format!("No faces beside the changes: {m}\n"), |f| face::told(&f)));
         match heard {
             Ok(s) => {
                 print!("{}", trim::loud(src, &s.words).map_or(String::new(), |l| trim::alone(&words, &l)));
