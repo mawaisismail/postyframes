@@ -453,7 +453,7 @@ impl Needs {
         }).filter(|s: &(f64, f64, HashSet<u64>)| !s.2.is_empty()).collect();
         let of = |(a, b): (usize, usize)| {
             let times: Vec<f64> = (a..b).map(|f| film.turned(f as f64 / film.fps as f64)).collect();
-            spans.iter().filter(|s| times.iter().any(|t| s.0 <= t + open + 1e-6 && t - open - 1e-6 <= s.1)).flat_map(|s| s.2.iter().copied()).collect()
+            spans.iter().filter(|s| times.iter().any(|t| s.0 <= t + open + 1e-6 && *t < s.1 - 1e-6)).flat_map(|s| s.2.iter().copied()).collect()
         };
         let needs = Needs(std::sync::Mutex::new(pieces.iter().enumerate().map(|(i, p)| if drawn(i) { of(*p) } else { HashSet::new() }).collect()));
         let known: HashSet<u64> = spans.iter().flat_map(|s| s.2.iter().copied()).collect();
@@ -1059,8 +1059,8 @@ mod tests {
         let _alone = room::ALONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("pf-needs-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let scene = |x: usize| format!("<scene duration=\"1s\"><world camera=\"0 2 {}\" look=\"0 0 0\"><mesh shape=\"box\" size=\"1 1 1\" pos=\"0 0.5 0\"></mesh></world></scene>", 6 + x);
-        let html = format!("<film width=\"64\" height=\"64\" fps=\"10\">{}</film>", [0, 1, 0, 2, 3].map(scene).concat());
+        let scene = |(x, word): (usize, &str)| format!("<scene duration=\"1s\"><h1>{word}</h1><world camera=\"0 2 {}\" look=\"0 0 0\"><mesh shape=\"box\" size=\"1 1 1\" pos=\"0 0.5 0\"></mesh></world></scene>", 6 + x);
+        let html = format!("<film width=\"64\" height=\"64\" fps=\"10\">{}</film>", [(0, "a"), (1, "b"), (0, "c"), (2, "d"), (3, "e")].map(scene).concat());
         let mut film = crate::film::read(&html, &dir.join("film.html")).unwrap().0;
         film.back = 0.0;
         let keys: Vec<u64> = worlds(&film).map(|w| w.key()).collect();
@@ -1070,6 +1070,7 @@ mod tests {
         HELD.lock().unwrap().clear();
         let set = Set { blur: false, draft: true, small: false, light: false, part: None, only: None, plain: false };
         render(&film, &dir.join("film.mp4"), &dir.join("cache"), &set).unwrap();
+        room::shrink(144 * MB, 64 * MB);
         assert_eq!(*HELD.lock().unwrap(), [4, 3, 2, 1, 0]);
         let _ = fs::remove_dir_all(&dir);
     }
