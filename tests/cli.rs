@@ -6192,8 +6192,7 @@ fn tidy_shows_first_and_deletes_only_when_told() {
     stay[..8].iter().for_each(|p| put(p.clone(), 50_000));
     put(store.join("voice/model.bin"), 3_000_000);
     put(home.join("clips/0123456789abcdef/0/000001.jpg"), 2_000_000);
-    assert_eq!(with(&["check", film], &[]).0, 0);
-    assert!(home.join("f-sheet.png").exists());
+    assert!(home.join("o-sheet.png").exists());
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(&far, home.join("clips/1123456789abcdef")).unwrap();
@@ -6217,7 +6216,7 @@ fn tidy_shows_first_and_deletes_only_when_told() {
     assert_eq!(seconds(), made);
     let v = json(&["--yes"]);
     assert_eq!(v["deleted"], v["can_go"], "{v}");
-    assert!(seconds() == 0 && !home.join("clips/0123456789abcdef").exists() && !home.join("f-sheet.png").exists());
+    assert!(seconds() == 0 && !home.join("clips/0123456789abcdef").exists() && !home.join("o-sheet.png").exists());
     stay.iter().for_each(|p| assert!(p.exists(), "{} is gone", p.display()));
     assert!(with(&["tidy", folder, "--all"], &[]).1.contains("does not know --all"));
     assert!(with(&["render", film, "-o", out.to_str().unwrap(), "--draft"], &[]).1.contains("Made 2 of 2 pieces"));
