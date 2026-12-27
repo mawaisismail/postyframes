@@ -347,7 +347,7 @@ fn with(line: &str, key: &str, value: &str) -> String {
 const TRIES: usize = 32;
 const ENOUGH: f64 = 0.15;
 
-pub fn mend(src: String, path: &Path) -> String {
+pub fn mend(src: String, path: &Path, close: bool) -> String {
     let sum = |t: &[(f64, f64, f64)]| t.iter().map(|f| f.2).sum::<f64>();
     let get = |line: &str, key: &str| crate::things::value(line, key).map(str::to_string);
     let (mut best, Some(mut left)) = (src.clone(), if src.contains("<shot") { trouble(&src, path, f64::MAX) } else { None }) else { return src };
@@ -368,8 +368,7 @@ pub fn mend(src: String, path: &Path) -> String {
                     tries.push((rank, *i, l));
                 }
             };
-            let close = k == 0 && crate::stage::opened();
-            let wide = if close { line.clone() } else { with(line, "on", &all.join(" ")) };
+            let wide = if k == 0 && close { line.clone() } else { with(line, "on", &all.join(" ")) };
             put(wide.clone());
             let num = |key: &str| get(line, key).and_then(|v| v.parse::<f64>().ok());
             if let Some(h) = num("height") {
