@@ -47,12 +47,13 @@ impl Moved {
     }
 }
 
-fn path(film: &Film, (scene, node, key): (usize, usize, i64)) -> String {
+fn path(film: &Film, known: &mut Known, (scene, node, key): Key) -> String {
     let nodes = &film.scenes[scene].nodes;
     let mut out: Vec<&str> = nodes[node].parents.iter().map(|p| nodes[*p].label.as_str()).collect();
     out.push(&nodes[node].label);
     if let Kind::Drawing(d) = &nodes[node].kind {
-        let piece = if key < 0 { d.pieces.get((-key - 1) as usize) } else { d.pieces.iter().find(|p| p.groups.last() == Some(&(key as usize))) };
+        let it = known.entry((scene, node)).or_insert_with(|| names(d));
+        let piece = if key < 0 { Some((-key - 1) as usize) } else { it.firsts.get(&(key as usize)).copied() }.and_then(|i| d.pieces.get(i));
         out.extend(piece.iter().flat_map(|p| p.groups.iter()).map(|g| d.groups[*g].name.as_str()));
     }
     format!(" {} ", out.join(" "))
@@ -64,14 +65,20 @@ pub type Key = (usize, usize, i64);
 struct Names {
     words: HashMap<i64, usize>,
     named: HashMap<usize, usize>,
+    firsts: HashMap<usize, usize>,
 }
 
 type Known = HashMap<(usize, usize), Names>;
 
 fn names(d: &crate::vector::Drawing) -> Names {
     let mut out = Names::default();
-    for (i, p) in d.pieces.iter().enumerate().filter(|p| p.1.word.is_some()) {
-        out.words.entry(p.groups.last().map_or(-(i as i64) - 1, |g| *g as i64)).or_insert(i);
+    for (i, p) in d.walk().enumerate() {
+        if let Some(g) = p.groups.last() {
+            out.firsts.entry(*g).or_insert(i);
+        }
+        if p.word.is_some() {
+            out.words.entry(p.groups.last().map_or(-(i as i64) - 1, |g| *g as i64)).or_insert(i);
+        }
     }
     for (k, n) in d.named.iter().enumerate().filter(|n| n.1.1.len() == 1) {
         out.named.entry(n.1.start).or_insert(k);
@@ -647,7 +654,7 @@ fn told(film: &Film, step: f64, words: bool, look: Option<&[crate::alive::Look]>
         if !hands && runs.last().is_none_or(|r| r.1 < seen.len() - 1) && last.t < end - step * 2.5 {
             lines.push(Line { from: last.t, rest: last.t, to: last.t, who: who.clone(), what: "is gone at once, with no movement".into(), fade: false, enter: false, sig: String::new() });
         }
-        let path = path(film, *spot);
+        let path = path(film, &mut known, *spot);
         MOVED.with_borrow_mut(|m| m.extend(lines[had..].iter().map(|l| Moved { from: l.from, to: l.to, path: path.clone(), who: l.who.clone(), what: l.what.clone() })));
     }
     for (i, s) in film.scenes.iter().enumerate().filter(|(i, _)| *i > 0) {
@@ -783,4 +790,65 @@ fn told(film: &Film, step: f64, words: bool, look: Option<&[crate::alive::Look]>
         return (String::new(), events);
     }
     (out + &crate::ramp::tell(film) + &crate::bounce::tell(film) + &stage(film, &props, &said, step) + &crate::lens::tell(film) + &crate::travel::tell(film) + &crate::physics::tell(film), events)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn searched(film: &Film, (scene, node, key): Key) -> String {
+        let nodes = &film.scenes[scene].nodes;
+        let mut out: Vec<&str> = nodes[node].parents.iter().map(|p| nodes[*p].label.as_str()).collect();
+        out.push(&nodes[node].label);
+        if let Kind::Drawing(d) = &nodes[node].kind {
+            let piece = if key < 0 { d.pieces.get((-key - 1) as usize) } else { d.walk().find(|p| p.groups.last() == Some(&(key as usize))) };
+            out.extend(piece.iter().flat_map(|p| p.groups.iter()).map(|g| d.groups[*g].name.as_str()));
+        }
+        format!(" {} ", out.join(" "))
+    }
+
+    #[test]
+    fn ten_times_the_shapes_are_ten_times_the_pieces_to_walk() {
+        let walked = |n: usize| {
+            let shapes: String = (0..n).map(|i| format!("<g id=\"g{i}\"><circle cx=\"{}\" cy=\"{}\" r=\"5\"/></g>", i * 37 % 1000, i * 61 % 1000)).collect();
+            let film = format!("<film width=\"1000\" height=\"1000\" fps=\"10\"><scene duration=\"1s\"><svg viewBox=\"0 0 1000 1000\" style=\"position: absolute; inset: 0px\">{shapes}</svg></scene></film>");
+            let film = crate::film::read(&film, std::path::Path::new("film.html")).unwrap_or_else(|m| panic!("{m}")).0;
+            let node = film.scenes[0].nodes.iter().position(|n| matches!(n.kind, Kind::Drawing(_))).unwrap();
+            let mut known = Known::new();
+            crate::vector::WALKED.set(0);
+            for g in 0..n {
+                let told = path(&film, &mut known, (0, node, g as i64));
+                assert!(told.contains(&format!("#g{g} ")), "{told}");
+            }
+            crate::vector::WALKED.get()
+        };
+        let (few, many) = (walked(300), walked(3000));
+        assert!(few >= 300, "only {few} pieces walked for 300 shapes");
+        assert!(many <= few * 12, "{few} pieces walked for 300 shapes, {many} for 3000");
+    }
+
+    #[test]
+    fn every_film_of_the_repository_keeps_the_paths_of_its_shapes() {
+        let mut look: Vec<std::path::PathBuf> = ["examples", "templates", "docs", "tests"].iter().map(|d| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(d)).collect();
+        let mut shapes = 0;
+        while let Some(at) = look.pop() {
+            if at.is_dir() {
+                look.extend(std::fs::read_dir(&at).unwrap().flatten().map(|f| f.path()));
+                continue;
+            }
+            let Some(text) = at.extension().filter(|e| *e == "html").and_then(|_| std::fs::read_to_string(&at).ok()).filter(|t| t.contains("<film")) else { continue };
+            let Ok((film, _)) = crate::film::read(&text, &at) else { continue };
+            let mut known = Known::new();
+            for (i, s) in film.scenes.iter().enumerate() {
+                for (j, n) in s.nodes.iter().enumerate() {
+                    let Kind::Drawing(d) = &n.kind else { continue };
+                    for key in -(d.pieces.len() as i64)..d.groups.len() as i64 {
+                        assert_eq!(path(&film, &mut known, (i, j, key)), searched(&film, (i, j, key)), "{}", at.display());
+                        shapes += 1;
+                    }
+                }
+            }
+        }
+        assert!(shapes > 100, "only {shapes} shapes");
+    }
 }
