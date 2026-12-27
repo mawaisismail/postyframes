@@ -859,11 +859,18 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
         return Ok(Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), times: times(), looks: vec![] });
     }
     crate::beat::now(format!("putting {title} together"));
+    let rest = || std::thread::sleep(std::time::Duration::from_millis(if std::env::var_os("PF_LEDGER").is_some() { 400 } else { 0 }));
+    room::phase("after");
+    room::point("1-drawn");
     CANVAS.take();
     drop(hands);
-    room::phase("after");
+    rest();
+    room::point("2-workers-gone");
     room::shrink(0, 8 * MB);
     crate::reuse::shrink(0);
+    room::point("3-store-empty");
+    if std::env::var_os("PF_LEDGER").is_some() { room::relieve(); }
+    room::point("4-given-back");
     let caught = caught.into_inner().unwrap_or_default();
     let looks = spots.iter().map(|&(i, k)| ((i * fps + k) as f64 / fps as f64, caught.get(&source(i, k)).map_or_else(|| Look::Kept(plan[i].1.clone(), k), |x| Look::Drawn(x.clone())))).collect();
     let done = Done { pieces: pieces.len(), made: made.into_inner(), frames: total, drawn: drawn.into_inner(), chip: solid.then_some(chip), times: times(), looks };

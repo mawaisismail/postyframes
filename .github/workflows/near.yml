@@ -71,7 +71,8 @@ jobs:
           cargo build --release --locked --bin postyframes
           p=$PWD/target/release/postyframes
           python3 tools/worlds16.py /tmp/b 1080x1920
-          one() { echo "=== $1 $2"; (cd "$1" && PF_SITES=/tmp/sites.txt PF_LEDGER=1 PF_CORES=$2 $p render film.html -o /tmp/x.mp4 2>&1 | grep -E 'LEDGER|warning|rror' | cut -c1-400); python3 tools/sites.py /tmp/sites.txt $p; rm -rf "$1/.postyframes" /tmp/sites.txt; }
-          for c in 2 4; do one /tmp/b/different $c; done
-          for k in same shots; do one /tmp/b/$k 4; done
-          for k in nursery planet-reveal product-demo-3d film-title; do mkdir -p /tmp/r/$k; if [ $k = nursery ]; then cp examples/nursery.html /tmp/r/$k/film.html; else cp -r templates/$k/. /tmp/r/$k/; fi; one /tmp/r/$k 4; done
+          one() { (cd "$1" && env $3 PF_LEDGER=1 PF_CORES=$2 $p render film.html -o /tmp/x.mp4 2>&1 | grep -E 'LEDGER (draw|point)|warning|rror' | cut -c1-400); rm -rf "$1/.postyframes"; }
+          for k in planet-reveal film-title; do cp -r templates/$k /tmp/b/$k; done
+          for k in different planet-reveal; do for c in 1 2 4; do echo "=== $k cores $c"; one /tmp/b/$k $c A=1; done; done
+          echo "=== different cores 4 one arena"; one /tmp/b/different 4 MALLOC_ARENA_MAX=1
+          for k in different planet-reveal film-title; do echo "=== sites $k"; one /tmp/b/$k 4 PF_SITES=/tmp/s; for f in /tmp/s /tmp/s.*; do echo "--- $f"; python3 tools/sites.py $f $p | head -22; done; rm -f /tmp/s /tmp/s.*; done

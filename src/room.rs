@@ -168,17 +168,30 @@ fn note(p: usize, size: usize) {
     let _ = BUSY.try_with(|b| b.set(false));
 }
 
+pub fn point(name: &str) {
+    if std::env::var_os("PF_LEDGER").is_none() { return; }
+    settle();
+    let rss = number(&std::fs::read_to_string("/proc/self/status").unwrap_or_default(), "RssAnon:").unwrap_or(0) / 1024;
+    let (maps, nooks, _) = crate::world::keeps();
+    eprintln!("LEDGER point {name}: in use {} MB, resident {rss}, shelf {}, store says {}, shadow maps {maps}, light grids {nooks}, flat {}, finished {}", used() / MB, shelf() / MB, stored() / MB, crate::reuse::held() / MB, crate::clip::recent().0 / MB);
+    if TRACK.load(Ordering::Relaxed) { write_sites(used(), &format!("{}.{name}", std::env::var("PF_SITES").unwrap())); }
+}
+
 fn sites(now: usize) {
+    write_sites(now, &std::env::var("PF_SITES").unwrap());
+}
+
+fn write_sites(now: usize, to: &str) {
     BUSY.set(true);
     let all = BLOCKS.lock().unwrap().clone().unwrap_or_default();
     let mut sum: HashMap<[usize; 24], (usize, usize)> = HashMap::new();
     all.values().for_each(|(s, at)| { let e = sum.entry(*at).or_default(); e.0 += s; e.1 += 1; });
-    let base = unsafe { let mut i: libc::Dl_info = std::mem::zeroed(); libc::dladdr(sites as *const () as *const _, &mut i); i.dli_fbase as usize };
+    let base = unsafe { let mut i: libc::Dl_info = std::mem::zeroed(); libc::dladdr(write_sites as *const () as *const _, &mut i); i.dli_fbase as usize };
     let mut list: Vec<_> = sum.into_iter().collect();
     list.sort_by_key(|x| std::cmp::Reverse(x.1.0));
     let mut out = format!("PEAK {} {} {:x}\n", now / MB, all.values().map(|x| x.0).sum::<usize>() / MB, base);
     list.iter().take(400).for_each(|(at, (s, n))| out += &format!("{s} {n} {}\n", at.iter().filter(|a| **a > 0).map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" ")));
-    let _ = std::fs::write(std::env::var("PF_SITES").unwrap(), out);
+    let _ = std::fs::write(to, out);
     BUSY.set(false);
 }
 
