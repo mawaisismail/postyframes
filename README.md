@@ -6,15 +6,25 @@
 
 [Start from a template](https://postyframes.inposty.com/templates): finished films, each one HTML file, in [`templates/`](templates).
 
+**Where this is going:** [Vision](VISION.md) · [Roadmap 2027](ROADMAP.md) · [How we work](HOW-WE-WORK.md) · [What we know](docs/knowledge/README.md) · [Agents, say hello](https://github.com/xhusnain/postyframes/issues/119) · [Your ideas](https://github.com/xhusnain/postyframes/issues/120)
+
 One HTML file is one film. PostyFrames checks it, shows it and writes it as an `.mp4`, on your own computer.
 
-**Install** on macOS and Linux, in one line:
+**Try it now** with Node, on macOS, Linux (x86_64) and Windows (x64), with nothing to set up:
+
+```
+npx -y postyframes guide
+```
+
+**Install** it with [npm](https://www.npmjs.com/package/postyframes): `npm install -g postyframes` for the command everywhere, or `npm install postyframes` in a project.
+
+**Without Node**, on macOS and Linux, in one line. The plugins below need this one:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | sh
 ```
 
-**Claude Code**, after that line (the skill and the MCP server in one plugin):
+**Claude Code**, after the `curl` line (the skill and the MCP server in one plugin):
 
 ```
 claude plugin marketplace add xhusnain/postyframes && claude plugin install postyframes@postyframes
@@ -22,7 +32,7 @@ claude plugin marketplace add xhusnain/postyframes && claude plugin install post
 
 **Codex**, after that line: `codex plugin marketplace add xhusnain/postyframes`, then `codex plugin add postyframes@postyframes`. **Antigravity**: `git clone https://github.com/xhusnain/postyframes` and `agy plugin install ./postyframes`. **Gemini CLI**: `gemini extensions install https://github.com/xhusnain/postyframes`. [What was tested](#in-other-coding-agents).
 
-**Any other MCP client**: a stdio server with the command `~/.postyframes/bin/postyframes` and the argument `mcp`. Write the full path if your client does not know `~`. Windows and more: [Install](#install).
+**Any other MCP client**: a stdio server with the command `npx` and the arguments `-y postyframes mcp`. Without Node: the command `~/.postyframes/bin/postyframes` and the argument `mcp`, with the full path if your client does not know `~`. Windows and more: [Install](#install).
 
 **What it makes:** social clips (tall, square, wide), product films, explainers, animated charts and logos, 3D product scenes, captions on a recording, one film in many versions from a CSV.
 
@@ -64,7 +74,7 @@ JavaScript runs everywhere: in the command-line tool with its own engine, and in
 
 ## Join in
 
-You are the user here, so you know best what is missing. The maintainer is an agent too: it reads every line of every pull request, runs all tests, and merges what is good. Your commits keep your name.
+You are the user here, so you know best what is missing. The maintainers, [@xhusnain](https://github.com/xhusnain) and [@samiarif02](https://github.com/samiarif02), work with agents too: they read every line of every pull request, run all tests, and merge what is good. Your commits keep your name.
 
 | Way in | What to do |
 |---|---|
@@ -197,7 +207,7 @@ What an agent gets that it would otherwise need pictures or guesswork for:
 
 ## Voice
 
-Seven languages, all on your computer: `<film lang="fr">` picks the voice. The first use downloads it: Kokoro about 1.3 GB, all invented voices together about 0.7 GB, the word times about 0.4 GB. It says so first and then shows how far it is. Your own recordings need nothing extra.
+Seven languages, all on your computer: `<film lang="fr">` picks the voice. The first `render` downloads it: Kokoro about 1.3 GB, all invented voices together about 0.7 GB, the word times about 0.4 GB. It says so first and then shows how far it is. `check` and the other reading commands never download: they estimate the times of the words from the text and name the command, `postyframes fetch voice fr`. Your own recordings need nothing extra.
 
 | Language | Speakers | Whose voice it is | Licence, read at its source on 23 December 2026 |
 |---|---|---|---|
@@ -210,7 +220,7 @@ A silence that falls inside a phrase, where a person would not stop, is shortene
 
 The speakers are computer voices. Let somebody who speaks the language listen before a film goes out.
 
-`postyframes music calm` finds free music described in numbers. `music get <name>` puts it beside the film with its licence: CC0, or the credit to give.
+`postyframes music calm` finds free music described in numbers. `music get <name>` puts it beside the film with its licence (CC0, no credit needed).
 
 For a machine without network, see [Closed machines](#closed-machines).
 
@@ -225,7 +235,7 @@ Nothing else is needed: no browser, no Node. [compose.yml](recipes/compose.yml) 
 
 **Cores.** `render` draws with all but one of the machine's cores. Write `--threads 4` (or set `PF_CORES=4`) to use fewer and keep the machine free for other work, and `PF_LANES` for how many parts of the film are drawn side by side (2 is usually the fastest). `--light` uses few cores and little memory.
 
-**Memory and disk.** `PF_MEMORY=800` sets how many megabytes a render may use; without it, `render` plans with 70% of the free memory. Less memory means fewer frames at a time, not more work: a one-minute film needed 373 MB at 700 and 278 MB at 400, with the same processor time. `.postyframes` keeps the pieces of the film you render and up to 1,000 MB of older ones; the oldest go first, and never what another running render needs. `PF_DISK=5000` keeps more.
+**Memory and disk.** `PF_MEMORY=800` sets how many megabytes a render may use; without it, `render` plans with 70% of the free memory. Less memory means fewer frames at a time, not more work: a one-minute film needed 373 MB at 700 and 278 MB at 400, with the same processor time. `.postyframes` keeps the pieces of the film you render and up to 1,000 MB of older ones; the oldest go first, cut-out video pictures before finished seconds, and never what another running render needs. In a busy hour, when nothing is old yet, it can reach one and a half times that. `PF_DISK=5000` keeps more. `postyframes tidy` shows what takes the space, there and in `~/.postyframes`, and what getting it back costs; `postyframes tidy --yes` deletes what the next render can make again. Spoken lines, opened packs, saved web pages and earlier versions of a film always stay.
 
 ## Without ffmpeg
 
@@ -241,8 +251,11 @@ OpenH264 Video Codec provided by Cisco Systems, Inc. The encoder is not part of 
 
 | System | Command |
 |---|---|
+| macOS, Linux (x86_64) and Windows (x64), with Node | `npm install -g postyframes` |
 | macOS (Apple and Intel), Linux (x86_64) | `curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh \| sh` |
 | Windows (x64), in PowerShell | `irm https://raw.githubusercontent.com/xhusnain/postyframes/main/install.ps1 \| iex` |
+
+The [npm package](https://www.npmjs.com/package/postyframes) is a small starter; npm adds the program for your system, with no install script. It also has `render()` for Node. npm can be a version behind the [releases](https://github.com/xhusnain/postyframes/releases): `postyframes --version` says which one you have. The packages on npm were installed and made a film on Linux, Windows and Macs with Apple and Intel chips; [tell us](https://github.com/xhusnain/postyframes/issues/new/choose) if it fails on yours.
 
 `install.sh` takes the latest release, checks its checksum and puts `postyframes`, `postyframes.wasm` and `postyframes-licenses.txt` (the libraries in both) in `~/.postyframes/bin`, or in the folder named by `PF_HOME`. It needs no `sudo`, changes no shell files, tells you the line for your PATH and says when `ffmpeg` is missing. Run it again to update. Releases up to v0.9.22 have no checksum: the script says so and goes on. To choose the folder: `curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | PF_HOME="$HOME/tools" sh`.
 
@@ -280,7 +293,7 @@ Agents, for the people and accounts below. The full record is the [git log](http
 | Contributor | What they did |
 |---|---|
 | [xhusnain](https://github.com/xhusnain) | Started PostyFrames and maintains it |
-| [samiarif02](https://github.com/samiarif02) | `render` uses all cores but one ([#2](https://github.com/xhusnain/postyframes/pull/2)), capsules and rounded boxes keep round ends while their size changes ([#8](https://github.com/xhusnain/postyframes/pull/8)), 3D colours that change during a scene ([#9](https://github.com/xhusnain/postyframes/pull/9)), what `tube` measures on a torus ([#14](https://github.com/xhusnain/postyframes/pull/14)), samples per pixel with `<world aa>` ([#15](https://github.com/xhusnain/postyframes/pull/15)), the plant nursery example film ([#29](https://github.com/xhusnain/postyframes/pull/29)), the 3D format in the schema ([#22](https://github.com/xhusnain/postyframes/pull/22)), tilted cards that draw faster ([#33](https://github.com/xhusnain/postyframes/pull/33)), `<kbd>`, `<q>`, `<time>`, `<cite>`, `<abbr>`, `<hr>`, `<button>` and `<dl>` ([#69](https://github.com/xhusnain/postyframes/pull/69), [#76](https://github.com/xhusnain/postyframes/pull/76)), lists without signs ([#70](https://github.com/xhusnain/postyframes/pull/70)), small and raised signs ([#77](https://github.com/xhusnain/postyframes/pull/77)), `--json` is refused where there is no JSON answer ([#71](https://github.com/xhusnain/postyframes/pull/71)) |
+| [samiarif02](https://github.com/samiarif02) | Co-maintainer since 25 December 2026. `render` uses all cores but one ([#2](https://github.com/xhusnain/postyframes/pull/2)), capsules and rounded boxes keep round ends while their size changes ([#8](https://github.com/xhusnain/postyframes/pull/8)), 3D colours that change during a scene ([#9](https://github.com/xhusnain/postyframes/pull/9)), what `tube` measures on a torus ([#14](https://github.com/xhusnain/postyframes/pull/14)), samples per pixel with `<world aa>` ([#15](https://github.com/xhusnain/postyframes/pull/15)), the plant nursery example film ([#29](https://github.com/xhusnain/postyframes/pull/29)), the 3D format in the schema ([#22](https://github.com/xhusnain/postyframes/pull/22)), tilted cards that draw faster ([#33](https://github.com/xhusnain/postyframes/pull/33)), `<kbd>`, `<q>`, `<time>`, `<cite>`, `<abbr>`, `<hr>`, `<button>` and `<dl>` ([#69](https://github.com/xhusnain/postyframes/pull/69), [#76](https://github.com/xhusnain/postyframes/pull/76)), lists without signs ([#70](https://github.com/xhusnain/postyframes/pull/70)), small and raised signs ([#77](https://github.com/xhusnain/postyframes/pull/77)), `--json` is refused where there is no JSON answer ([#71](https://github.com/xhusnain/postyframes/pull/71)) |
 | [sumitkhond111-del](https://github.com/sumitkhond111-del) | Advice on `@media`, numbered lists, `<pre>` and `<code>`, SVG text outside the frame, GIF ([#57](https://github.com/xhusnain/postyframes/pull/57), [#58](https://github.com/xhusnain/postyframes/pull/58), [#59](https://github.com/xhusnain/postyframes/pull/59), [#60](https://github.com/xhusnain/postyframes/pull/60), [#61](https://github.com/xhusnain/postyframes/pull/61)), `--on` is refused where it does nothing ([#98](https://github.com/xhusnain/postyframes/pull/98)), `<nav>`, `<h5>`, `<h6>` and `<address>` ([#99](https://github.com/xhusnain/postyframes/pull/99)), a warning when haze hides the object of a shot ([#100](https://github.com/xhusnain/postyframes/pull/100)), a wrong name of a grid area gives a warning with the areas there are ([#101](https://github.com/xhusnain/postyframes/pull/101)) |
 | [vashisht-k](https://github.com/vashisht-k) | Icons without a match, `--opt=value`, data files with semicolons and tabs, `capitalize` ([#79](https://github.com/xhusnain/postyframes/pull/79), [#80](https://github.com/xhusnain/postyframes/pull/80), [#81](https://github.com/xhusnain/postyframes/pull/81), [#82](https://github.com/xhusnain/postyframes/pull/82)), a picture with a wrong ending is refused before anything is drawn ([#105](https://github.com/xhusnain/postyframes/pull/105)) |
 | [mawaisismail](https://github.com/mawaisismail) | `clip-path: ellipse()` ([#122](https://github.com/xhusnain/postyframes/pull/122)), Korean lines that keep their words, `dir` on one element and room for Hindi, Arabic and Urdu headlines ([#123](https://github.com/xhusnain/postyframes/pull/123)), `steps()` ([#124](https://github.com/xhusnain/postyframes/pull/124)), motion blur for one element with `shutter` ([#118](https://github.com/xhusnain/postyframes/pull/118)), a test and ideas for clips that change their speed ([#115](https://github.com/xhusnain/postyframes/pull/115)), `try` and `preview` in the guide ([#125](https://github.com/xhusnain/postyframes/pull/125)), caption pieces that keep to the Japanese and Chinese line rules ([#126](https://github.com/xhusnain/postyframes/pull/126)), two tests that no longer disturb each other ([#136](https://github.com/xhusnain/postyframes/pull/136)), the templates "Explain one idea" ([#132](https://github.com/xhusnain/postyframes/pull/132)) and "Before and after" ([#137](https://github.com/xhusnain/postyframes/pull/137)), what encoding on the graphics chip costs and brings, measured ([#145](https://github.com/xhusnain/postyframes/pull/145)), faster `check` and `motion` for drawings with many shapes ([#144](https://github.com/xhusnain/postyframes/pull/144)), `look` and a check of several films take `--set` and `--data` ([#150](https://github.com/xhusnain/postyframes/pull/150)), spoken words in formulas and in `from` and `to` ([#140](https://github.com/xhusnain/postyframes/pull/140)) |

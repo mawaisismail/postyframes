@@ -6,7 +6,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
-    net::{SocketAddr, TcpStream},
+    net::{SocketAddr, TcpListener, TcpStream},
     ops::Range,
     path::Path,
     sync::{Mutex, mpsc},
@@ -21,6 +21,7 @@ const RATE: usize = 40;
 const FORGET: Duration = Duration::from_secs(120);
 const FRESH: f64 = 6.0;
 const QUIET: f64 = 60.0;
+const PATIENCE: Duration = Duration::from_secs(4);
 
 struct Page {
     id: String,
@@ -83,9 +84,13 @@ pub fn mark(film: &Path) -> String {
 }
 
 fn ask(port: u16, film: &str) -> Option<Value> {
-    let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(300)).ok()?;
-    s.set_read_timeout(Some(Duration::from_millis(900))).ok()?;
-    s.set_write_timeout(Some(Duration::from_millis(300))).ok()?;
+    let at = SocketAddr::from(([127, 0, 0, 1], port));
+    if TcpListener::bind(at).is_ok() {
+        return None;
+    }
+    let mut s = TcpStream::connect_timeout(&at, PATIENCE).ok()?;
+    s.set_read_timeout(Some(PATIENCE)).ok()?;
+    s.set_write_timeout(Some(PATIENCE)).ok()?;
     s.write_all(format!("GET /here?film={film} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{ASKS}: 1\r\nConnection: close\r\n\r\n").as_bytes()).ok()?;
     let mut out = vec![];
     s.take(1 << 16).read_to_end(&mut out).ok()?;
@@ -109,7 +114,7 @@ fn find(film: &Path) -> Option<Found> {
         std::thread::spawn(move || ask(port, &film).map(|v| tell.send((port, v))));
     }
     drop(tell);
-    let end = Instant::now() + Duration::from_secs(1);
+    let end = Instant::now() + PATIENCE;
     let mut all: Vec<Found> = vec![];
     while let Ok((port, v)) = hear.recv_timeout(end.saturating_duration_since(Instant::now())) {
         let side = |i: usize| v["size"][i].as_u64().and_then(|n| u32::try_from(n).ok());
@@ -272,6 +277,26 @@ mod tests {
         say(&p, 2, 2.0, start + Duration::from_millis(20)).unwrap();
         let now = p.told(start + Duration::from_millis(40));
         assert!(now[0]["touched"].as_f64() > now[1]["touched"].as_f64(), "{now}");
+    }
+
+    #[test]
+    fn a_preview_that_answers_late_is_found() {
+        let film = std::env::temp_dir().join(format!("pf-late-{}.html", std::process::id()));
+        std::fs::write(&film, "<film></film>").unwrap();
+        let (door, port) = PORTS.into_iter().find_map(|p| TcpListener::bind(("127.0.0.1", p)).ok().map(|l| (l, p))).unwrap();
+        let asked = format!("film={} ", mark(&film));
+        std::thread::spawn(move || {
+            for mut s in door.incoming().flatten() {
+                let mut got = [0; 1024];
+                let n = s.read(&mut got).unwrap_or(0);
+                if String::from_utf8_lossy(&got[..n]).contains(&asked) {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\n\r\n{\"size\": null, \"pages\": []}");
+                }
+            }
+        });
+        assert_eq!(find(&film).map(|f| f.port), Some(port));
+        let _ = std::fs::remove_file(film);
     }
 
     #[test]

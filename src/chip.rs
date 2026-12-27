@@ -135,6 +135,12 @@ pub(super) struct Skins {
     shared: shared::Skins,
 }
 
+pub(super) static STARTS: AtomicUsize = AtomicUsize::new(0);
+
+pub fn starts() -> usize {
+    STARTS.load(Ordering::SeqCst)
+}
+
 static SHARED: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
 
 fn by_shared() -> bool {
@@ -144,7 +150,7 @@ fn by_shared() -> bool {
 static BENDS: AtomicBool = AtomicBool::new(false);
 
 fn wants_shared() -> bool {
-    BENDS.load(Ordering::SeqCst) || std::env::var("PF_DRAW").is_ok_and(|v| v.starts_with("shared") || v == "race" || v == "race-fails" || v == "chip-hangs" || v.starts_with("chip-breaks"))
+    BENDS.load(Ordering::SeqCst) || std::env::var("PF_DRAW").is_ok_and(|v| v.starts_with("shared") || v == "race" || v == "race-fails" || v.starts_with("chip-hangs") || v.starts_with("chip-breaks"))
 }
 
 pub fn suit(bends: bool) {
@@ -160,7 +166,9 @@ fn ready() -> bool {
     }
     crate::guard::write("chip");
     let _doing = crate::beat::aside("getting the graphics chip ready, only this once");
-    if !wants_shared() && metal::ready() {
+    let metal = cfg!(all(target_os = "macos", target_arch = "aarch64")) && !wants_shared();
+    STARTS.fetch_add(metal as usize, Ordering::SeqCst);
+    if metal && metal::ready() {
         SHARED[0].store(false, Ordering::SeqCst);
         return true;
     }
