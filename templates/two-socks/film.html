@@ -1,0 +1,139 @@
+<film width="1080" height="1920" fps="30" feel="playful" for="reels">
+  <script>
+  const story = {
+    first:      "{{first | Two socks / go in.}}",
+    second:     "{{second | One / comes out.}}",
+    question:   "{{question | And the / other one?}}",
+    answer:     "{{answer | It's doing / just fine.}}",
+    share:      "{{share | Send this to / your other sock.}}",
+    card_one:   "{{card_one | Wish you}}",
+    card_two:   "{{card_two | were here.}}",
+    signed:     "{{signed | Yours, Left}}",
+
+    wall:       "{{wall | #ffd35c}}",
+    words:      "{{words | #2a1f4f}}",
+    sock:       "{{sock | #f0443e}}",
+    stripes:    "{{stripes | #fffaf0}}"
+  };
+  </script>
+  <style>
+    film { background: {{wall | #ffd35c}}; color: {{words | #2a1f4f}}; font-family: "Bricolage Grotesque" }
+    p { margin: 0px; font-weight: 800; letter-spacing: -0.035em; line-height: 0.96 }
+    .say { position: absolute; left: 72px; top: 290px; width: 820px; height: 280px }
+  </style>
+  <audio src="pickled-pink.mp3" volume="0.3" fade-out="1.2s"/>
+  <script>
+  const at = [0, 2.4, 5.4, 7.8, 10.8], END = 14.4, Y = 4400, ink = story.words, red = story.sock, white = story.stripes, gold = "#ffc22e", teal = "#1fa6a0";
+  const cl = p => clamp(p, 0, 1), ease = p => { p = cl(p); return p * p * (3 - 2 * p); }, f = n => n.toFixed(1), out = p => 1 - Math.pow(1 - cl(p), 3);
+  const boing = (q, a) => q <= 0 ? 0 : a * Math.exp(-4 * q) * Math.sin(17 * q);
+  const put = (x, y, turn, s, kx = 1, ky = kx) => `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(turn)}) scale(${kx.toFixed(3)} ${ky.toFixed(3)})">${s}</g>`;
+  const box = (x, y, w, h, c, r = 0) => `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${r}" fill="${c}"/>`;
+  const dot = (x, y, r, c) => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${c}"/>`;
+  const line = (d, c, w) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const shape = (d, c) => `<path d="${d}" fill="${c}"/>`;
+
+  function sock(look, face = {}) {
+    const [main, mark, kind] = look;
+    let s = shape("M-84 -200H84V30Q86 66 124 78L176 96Q232 118 230 172Q226 226 164 226H4Q-84 224 -84 132Z", main);
+    if (kind === "stripes") s += box(-84, -112, 168, 34, mark) + box(-84, 40, 169, 34, mark);
+    if (kind === "dots") s += [[-46, -120], [48, -104], [-50, 62], [44, 76], [-10, 130], [70, 168]].map(([x, y]) => dot(x, y, 17, mark)).join("");
+    if (kind === "zig") s += line("M-72 60L-36 26L0 60L36 26L72 60", mark, 18) + line("M-72 -106L-36 -140L0 -106L36 -140L72 -106", mark, 18);
+    s += shape("M150 88L176 96Q232 118 230 172Q226 226 164 226H138Q172 160 150 88Z", mark) + shape("M-84 128Q-20 150 -14 226H4Q-84 224 -84 128Z", mark) + box(-96, -226, 192, 62, mark, 20);
+    if (face.none) return s;
+    const [lx, ly] = face.look || [0, 0], shut = face.shut;
+    if (face.cool) s += put(0, -36 + (face.cool < 1 ? -420 * (1 - face.cool) : 0), 0, box(-92, -30, 84, 58, ink, 22) + box(8, -30, 84, 58, ink, 22) + line("M-14 -14H14M-92 -14L-104 -20M92 -14L104 -20", ink, 14) + line("M-72 -14L-54 8M28 -14L46 8", "#8d86c9", 9));
+    else s += [-38, 38].map(x => shut ? line(`M${x - 20} -34H${x + 20}`, ink, 11) : dot(x, -34, 31, white) + dot(x + 13 * lx, -34 + 13 * ly, 15, ink)).join("");
+    s += face.wow ? `<ellipse cx="0" cy="22" rx="15" ry="20" fill="${ink}"/>` : face.sad ? line("M-20 26Q0 8 20 26", ink, 10) : line("M-24 14Q0 40 24 14", ink, 10);
+    return s;
+  }
+  const twin = [red, white, "stripes"], cardSize = Math.min(100, 1080 / Math.max(story.card_one.length, story.card_two.length, 9)), sign = Math.min(92, 1000 / Math.max(story.signed.length, 9)), others = [["#6a5be2", gold, "dots"], [teal, "#ffe9b0", "zig"], ["#ff8fb8", "#8b2f6b", "stripes"]];
+
+  function laundry(t) {
+    const spin = t < at[1] ? 1 : Math.exp(-5 * (t - at[1])), a = t < at[1] ? 4.6 * t : 4.6 * at[1] + 0.92 * (1 - Math.exp(-5 * (t - at[1]))), shake = 5 * spin * Math.sin(47 * t);
+    let s = box(0, 1700, 1080, 260, "#e8a53a") + box(0, 1700, 1080, 16, "#c98320");
+    for (let i = 0; i < 6; i++) s += box(i * 190 - 20, 0, 8, 1700, "rgba(120, 70, 0, 0.08)");
+    let m = box(70, 640, 940, 1090, "#fdf8ee", 60) + box(70, 640, 940, 176, "#e6ddf4", 60) + box(70, 740, 940, 76, "#e6ddf4") + box(120, 690, 210, 78, white, 18) + put(780, 728, a * 24, dot(0, 0, 50, ink) + line("M0 -14V-36", gold, 12)) + dot(900, 728, 17, t < at[1] ? "#38c172" : red) + dot(660, 728, 17, "#b9aee0") + box(150, 1722, 100, 34, ink, 8) + box(830, 1722, 100, 34, ink, 8);
+    m += dot(540, 1262, 414, "#cfc4ea") + dot(540, 1262, 372, ink) + dot(540, 1262, 346, "#3a2f73");
+    for (let i = 0; i < 9; i++) { const b = a + i * 0.698; m += dot(540 + 300 * Math.cos(b), 1262 + 300 * Math.sin(b), 13, "#2a1f4f"); }
+    if (t < at[1] + 0.3) {
+      const w = 1262 + 90 + 14 * Math.sin(6 * t);
+      m += shape(`M${f(540 - 334)} ${f(w)}Q${f(440)} ${f(w - 50 * Math.sin(5 * t))} 540 ${f(w)}T${f(540 + 334)} ${f(w)}A346 346 0 0 1 206 ${f(w)}Z`, "#5a8fe6");
+      const gone = ease((t - 1.95) / 0.4), b = a + 2.6;
+      m += put(mix(540 + 150 * Math.cos(b), 540, gone), mix(1262 + 140 * Math.sin(b), 1590, gone), b * 57.3 + 90, sock(twin, { wow: 1, look: [Math.cos(9 * t), 0.6] }), 0.72 * (1 - 0.85 * gone));
+      const up = cl((t - at[1]) / 0.3);
+      if (!up) m += put(540 + 150 * Math.cos(a - 0.6), 1262 + 140 * Math.sin(a - 0.6), a * 57.3 - 40, sock(twin, { wow: 1, look: [-Math.cos(9 * t), 0.6] }), 0.72);
+      for (let i = 0; i < 12; i++) { const c = a * 1.2 + i * 2.4, r = 90 + (i * 53) % 220; m += dot(540 + r * Math.cos(c), 1262 + r * Math.sin(c), 10 + (i * 7) % 19, "#cfe2ff"); }
+    } else m += box(502, 1560, 76, 18, "#1c1440", 9);
+    m += line("M306 1130Q340 1020 440 968", "#8f86d6", 24);
+    s += put(shake, Math.abs(shake) * 0.6, 0, m);
+    const q = t - at[1];
+    if (q >= 0) {
+      const p = cl(q / 0.42), hop = Math.sin(Math.PI * p), l = q - 0.42, sq = boing(l, 0.16), see = q < 0.9 ? [0, 0] : q < 1.35 ? [-1, 0.1] : q < 1.8 ? [1, 0.1] : [0, 0.9];
+      s += `<ellipse cx="500" cy="1706" rx="${f(210 * p)}" ry="24" fill="#b9761a"/>` + put(mix(540, 470, p), mix(1262, 1480, p) - 320 * hop, 360 * p + (q > 0.9 && q < 1.8 ? 5 * see[0] * ease((q - 0.9) / 0.15) : 0), sock(twin, { look: see, sad: q > 1.7, shut: q > 0.62 && q < 0.74 }), (0.5 + 0.5 * p) * (1 + sq), (0.5 + 0.5 * p) * (1 - sq));
+    }
+    return s;
+  }
+
+  const LAST = Y + 330, pipeX = y => y >= Y ? 860 : 540 + 320 * Math.sin(2.5 * Math.PI * (y - 1600) / (Y - 1600));
+  function pipe(cam) {
+    let s = "";
+    const a = Math.max(1960, cam - 100), b = Math.min(Y, cam + 2020);
+    if (b > a) {
+      s += box(0, 1960, 1080, Y - 1960, "#3d2c6e");
+      for (let i = 0; i < 34; i++) { const y = 2060 + i * 68, x = (i * 397) % 1080; if (y > cam - 60 && y < cam + 1980 && Math.abs(x - pipeX(y)) > 210) s += put(x, y, i * 40, i % 5 === 2 ? line("M-34 0H34", "#cbbdf0", 16) + dot(-38, -9, 12, "#cbbdf0") + dot(-38, 9, 12, "#cbbdf0") + dot(38, -9, 12, "#cbbdf0") + dot(38, 9, 12, "#cbbdf0") : `<ellipse cx="0" cy="0" rx="${26 + (i * 13) % 30}" ry="${18 + (i * 7) % 16}" fill="#54408c"/>`); }
+    }
+    let d = "";
+    for (let y = Math.max(1740, Math.floor(cam / 60) * 60 - 120); y <= Math.min(Y + 30, cam + 2040); y += 30) d += `${d ? "L" : "M"}${f(pipeX(y))} ${y}`;
+    if (d) s += `<path d="${d}" fill="none" stroke="#b9a9ef" stroke-width="318"/><path d="${d}" fill="none" stroke="#6f5cc0" stroke-width="274"/>`;
+    return s;
+  }
+  function slide(t, cam) {
+    const q = ease((t - at[2]) / (at[3] - at[2]));
+    if (q >= 1 ) return "";
+    let s = "";
+    for (let i = 0; i < 14; i++) { const y = 1600 + ((i * 431 + 700 * t) % (LAST - 1600)); if (y > 1960 && y > cam - 50 && y < cam + 1970) s += dot(pipeX(y) + ((i * 71) % 180) - 90, y, 9 + (i * 5) % 13, "#a99ae8"); }
+    const y = mix(1600, LAST, q), slope = Math.atan((pipeX(y + 10) - pipeX(y - 10)) / 20) * 57.3;
+    return s + put(pipeX(y), y, -slope + 7 * Math.sin(16 * t), sock(twin, { look: [0, 0.9], wow: t < 6.1 }), 0.78, 0.86);
+  }
+
+  function beach(t) {
+    const beat = Math.abs(Math.sin(Math.PI * (t - at[3]) / 0.6)), q = t - at[3], card = t - at[4];
+    let s = box(0, Y - 4, 1080, 780, "#ffb37a") + dot(700, Y + 740, 170, "#fff0b8");
+    for (let r = 0; r < 4; r++) {
+      let d = `M-80 ${f(Y + 770 + r * 74)}`;
+      for (let i = 0; i < 9; i++) d += `q36 ${i % 2 ? 26 : -26} 72 0t72 0`;
+      s += put(26 * Math.sin(1.7 * t + r * 1.4), 6 * Math.sin(2.1 * t + r), 0, shape(`${d}V${Y + 1100}H-80Z`, ["#27b3b8", "#1fa1ab", "#178f9d", "#fff4d8"][r]));
+    }
+    s += box(-20, Y + 1030, 1120, 900, "#ffe1a0") + [[110, 1130], [930, 1190], [620, 1840], [80, 1700], [980, 1640], [400, 1130]].map(([x, y]) => dot(x, Y + y, 9, "#e9bf6d")).join("");
+    s += `<path d="M860 ${Y - 4}V${LAST}" fill="none" stroke="#b9a9ef" stroke-width="318"/><path d="M860 ${Y - 4}V${LAST}" fill="none" stroke="#6f5cc0" stroke-width="274"/>` + box(676, LAST - 30, 368, 62, "#9a88e0", 22);
+    const ball = (t * 0.8333) % 2, bp = ball < 1 ? ball : 2 - ball, bh = Math.sin(Math.PI * (ball % 1));
+    const kick = Math.max(0, 1 - 6 * (ball % 1)) , up = [ball < 1 ? kick : 0, ball >= 1 ? kick : 0];
+    s += `<ellipse cx="200" cy="${Y + 1316}" rx="140" ry="18" fill="#e9bf6d"/>` + put(190, Y + 1190 - 34 * up[0], -6 + 8 * Math.sin(5.2 * t), sock(others[0], { look: [0.9, -0.5 * bh] }), 0.6) + `<ellipse cx="880" cy="${Y + 1316}" rx="140" ry="18" fill="#e9bf6d"/>` + put(880, Y + 1190 - 34 * up[1], 6 + 8 * Math.sin(5.2 * t + 2), sock(others[1], { look: [-0.9, -0.5 * bh] }), -0.6, 0.6);
+    s += put(mix(300, 770, bp), Y + 1130 - 330 * bh, t * 200, dot(0, 0, 62, white) + shape("M0 0L0 -62A62 62 0 0 1 54 -31ZM0 0L54 31A62 62 0 0 1 0 62ZM0 0L-54 31A62 62 0 0 1 -54 -31Z", red));
+    s += put(540, Y + 1690, -4, box(-430, -96, 860, 196, teal, 26) + box(-430, -50, 860, 30, white) + box(-430, 26, 860, 30, white));
+    const p = cl(q / 0.5), l = q - 0.5, sq = boing(l, 0.2) + (l > 0.7 ? 0.035 * (beat - 0.5) : 0), rise = out(card / 0.4), x = mix(860, 500, p), y = mix(LAST, Y + 1440, p * p) - 130 * Math.sin(Math.PI * p);
+    if (q >= 0) s += put(x, y - 300 * rise, 360 * p + (l > 0 ? 4 * Math.sin(Math.PI * t / 0.6) : 0), sock(twin, { look: [0, 0], shut: l > 0.2 && l < 0.34, cool: l > 0.6 ? Math.max(0.01, ease((l - 0.6) / 0.25)) : 0 }), 1.12 * (1 + sq), 1.12 * (1 - sq));
+    if (card > 0) {
+      const w = t => cl((card - t) / 0.35), stamp = card - 1.5;
+      let c = box(-446, -286, 892, 590, "#e7b9a0", 20) + box(-446, -298, 892, 590, white, 20) + line("M92 -230V226", "#d9ccec", 8) + line("M136 60H396M136 126H396M136 192H330", "#d9ccec", 9);
+      c += `<text x="-398" y="-128" font-size="${f(cardSize)}" font-weight="800" letter-spacing="-4" fill="${ink}">${story.card_one}</text><text x="-398" y="-20" font-size="${f(cardSize)}" font-weight="800" letter-spacing="-4" fill="${ink}">${story.card_two}</text>`;
+      c += `<g opacity="${w(1.0).toFixed(2)}"><text x="-398" y="190" font-size="${f(sign)}" font-weight="800" letter-spacing="-3" fill="${red}">${story.signed}</text>` + line(`M-394 222Q-200 ${f(222 + 26 * w(1.0))} ${f(-394 + 440 * w(1.0))} 214`, red, 10) + `</g>`;
+      if (stamp > 0) c += put(290, -140, 6, box(-92, -112, 184, 224, gold, 10) + put(-22, 4, 0, sock(others[2], {}), 0.4), 1 + 1.2 * Math.pow(1 - cl(stamp / 0.16), 2));
+      s += put(540, Y + 1500 + 900 * (1 - rise), -4 + 14 * (1 - rise) + boing(stamp, 1.6) + 0.8 * Math.sin(2 * t), c);
+    }
+    return s;
+  }
+  function world(t) {
+    const cam = Y * ease((t - at[2]) / (at[3] - at[2]));
+    let s = cam > 0 ? pipe(cam) : "";
+    if (cam > Y - 1920) s += beach(t);
+    if (cam > 0) s += slide(t, cam);
+    if (cam < 1960) s += laundry(t);
+    return `<g transform="translate(0 ${f(-cam)})">${s}</g>`;
+  }
+  const words = [story.first, story.second, story.question, story.answer, story.share].map(w => w.split(" / ").join("<br/>"));
+  const say = words.map((w, i) => `<p class="say" fit="2" ${i ? `split="words" stagger="0.07s" at="${[0, 2.65, 4.05, 8.2, 10.95][i]}s"` : ""} ${i < 4 ? `until="${[2.4, 3.95, 5.45, 10.8][i]}s"` : ""} style="${i === 3 ? "width: 560px; " : ""}${i ? "animation: rise 0.3s both" : ""}">${w}</p>`).join("");
+  const heard = [[0, "pouring water into a bucket", 0.3], [1.9, "water plop", 0.5], [2.45, "small brass bell, close", 0.3], [2.82, "heavy fabric lands on wood, close", 0.4], [5.7, "soft whoosh", 1.5], [6.7, "soft whoosh", 1.3], [8.3, "heavy fabric lands on wood, close", 0.42], [9.15, "plastic cup on wood, close", 0.5], [10.8, "soft whoosh", 1.4], [12.32, "wood block hits wood, close", 0.42]].map(([s, m, v]) => `<sound make="${m}" at="${s}s" volume="${v}"/>`).join("");
+  emit(`<scene id="all" duration="${END}s"><svg viewBox="0 0 1080 1920" style="position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px"><draw js="world"/></svg>${say}${heard}</scene>`);
+  </script>
+</film>
