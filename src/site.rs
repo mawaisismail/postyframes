@@ -680,7 +680,7 @@ pub fn read(file: &str, text: &str, out: &Path, shelf: &Path, links: &Links) -> 
     }
     let shown_text: String = all.root_element().text().collect::<String>() + &every(&all, "meta[content]").iter().filter_map(|m| m.value().attr("content")).collect::<String>();
     let lacks = crate::film::Ruler::new(&home).lacks(&shown_text);
-    let clean = |s: &str| s.replace(|c| lacks.contains(&c), " ");
+    let clean = |s: &str| s.replace(|c| lacks.contains(&c) && !matches!(c, '\u{3000}'..='\u{303f}' | '\u{ff00}'..='\u{ff65}'), " ");
     if !lacks.is_empty() {
         for n in all.tree.values_mut() {
             if let scraper::Node::Text(t) = n {
