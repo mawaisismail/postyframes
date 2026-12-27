@@ -35,8 +35,7 @@ jobs:
         run: |
           $env:WSL_UTF8 = 1
           wsl --version; wsl --install -d Ubuntu-24.04 --no-launch; "exit $LASTEXITCODE"
-          wsl --set-default-version 2
-          ubuntu2404.exe install --root; "exit $LASTEXITCODE"; wsl -l -v; exit 0
+          wsl -d Ubuntu-24.04 -u root -- uname -a; "exit $LASTEXITCODE"; wsl -l -v; exit 0
       - name: the Linux sends a film to the Windows helper
         shell: powershell
         run: |
@@ -54,11 +53,11 @@ jobs:
           '@
           $script = ($script -replace "`r","").Replace('REPO', $env:GITHUB_WORKSPACE)
           [IO.File]::WriteAllText("$HOME\t.sh", $script)
-          $t = wsl -u root wslpath ("$HOME\t.sh" -replace '\\','/')
-          wsl -u root bash $t blocked
+          $t = wsl -d Ubuntu-24.04 -u root -- wslpath ("$HOME\t.sh" -replace '\\','/')
+          wsl -d Ubuntu-24.04 -u root -- bash $t blocked
           New-NetFirewallRule -DisplayName 'PostyFrames' -Direction Inbound -Protocol TCP -LocalPort 7500 -Profile Private -Action Allow | Out-Null
           Get-NetConnectionProfile | Format-Table InterfaceAlias,NetworkCategory
-          wsl -u root bash $t "private rule"
+          wsl -d Ubuntu-24.04 -u root -- bash $t "private rule"
           Set-NetFirewallRule -DisplayName 'PostyFrames' -Profile Any
-          wsl -u root bash $t "rule for all"
+          wsl -d Ubuntu-24.04 -u root -- bash $t "rule for all"
           exit 0
