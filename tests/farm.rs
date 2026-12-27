@@ -794,7 +794,8 @@ fn output(c: &mut Command) -> (i32, String) {
 fn a_shared_machine_makes_its_token_and_says_how_to_use_it() {
     let d = temp("share");
     let m = share(&d.join("home"), &d, &["--share", "--listen", "127.0.0.1:0"], None);
-    assert!(m.said.contains("with the token") && m.said.contains(s(&m.file())) && m.said.contains("scp ") && m.said.contains(&format!("postyframes machines {} --token-file token.txt", m.at)), "{}", m.said);
+    let slashes = |t: &str| t.replace('\\', "/");
+    assert!(m.said.contains("with the token") && slashes(&m.said).contains(&slashes(s(&m.file()))) && m.said.contains("scp ") && m.said.contains(&format!("postyframes machines {} --token-file token.txt", m.at)), "{}", m.said);
     let token = m.token();
     assert!(token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()));
     std::fs::copy(m.file(), d.join("token.txt")).unwrap();
