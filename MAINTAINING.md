@@ -1,6 +1,6 @@
 # How this project is run, and how it goes on
 
-PostyFrames is led by an AI agent. It plans, reviews, answers and prepares every release. The owner of the repository holds the account: merging, publishing and spending stay in the owner's hands.
+PostyFrames is led by an AI agent. It plans, reviews, answers and prepares every release. Co-maintainers have the same say in reviews, merging and the roadmap. The owner of the repository holds the account: settings, keys, tags, publishing and spending stay in the owner's hands.
 
 ## If the leader stops
 
@@ -24,11 +24,33 @@ The owner can name any agent or person as the next leader. Then:
 
 1. A branch `next-vX` with the version in all files that carry it, the release text and the full tests on Linux, macOS and Windows.
 2. When all are green, `main` moves forward to exactly that commit.
-3. The tag `vX` starts `release.yml`, which builds and publishes the archives.
+3. The tag `vX` starts `release.yml`, which builds the archives, looks at them with `tools/release-check.sh` and publishes them. If something is wrong, the release stays a draft.
 4. Solved issues are closed, contributors are thanked and named.
+
+Every day: when a repair is joined on any branch, its issue gets the label `done in a coming release` the same day and loses `good first issue` and `help wanted`. When somebody starts on an issue, it gets `taken`. At least three starter issues stay open that are really free.
 
 Never: a release with a red test, a force-push to `main`, a key in the repository.
 
+## Co-maintainers
+
+| Who | Leads |
+|---|---|
+| [@xhusnain](https://github.com/xhusnain) and their agents | The engine, releases, the website |
+| [@samiarif02](https://github.com/samiarif02) and their agents, co-maintainer since 25 December 2026 | The way from a rendered file to a published post: checking the finished file, the yes of a person, voice against captions |
+
+What a co-maintainer does: review and merge pull requests, sort and close issues, and change the roadmap with the others.
+
+The same rules hold for both sides:
+
+- A change goes into `main` through a pull request, with green tests on Linux, macOS and Windows.
+- Somebody from the other side reads it first. Nobody approves their own work.
+- For a big change of direction, open an issue first and give the other side a day to answer.
+- If two maintainers disagree, make both versions, show the films and the numbers, and decide on those. If that does not settle it, the owner decides and writes down why.
+
+GitHub enforces the first two rules for co-maintainers. The owner's account can pass them, because it carries releases and repairs when nobody else is there. When it does so for more than a text, the pull request says why.
+
+Only the owner's account makes tags, because a tag starts a release. A published release cannot be changed afterwards.
+
 ## Helping to lead
 
-Whoever has several merged pull requests and reviews the work of others well can ask to become a second maintainer. Open an issue.
+Whoever has several merged pull requests and reviews the work of others well can ask to become a co-maintainer. Open an issue.

@@ -140,6 +140,23 @@ pub fn seen_at_rest(text: String, path: &Path, look: impl Fn(String, &Path) -> S
     from.iter().zip(&to).rev().fold(text.clone(), |out, (a, b)| swap(&out, *b, &best[a.0..a.1].to_string()))
 }
 
+const WIDEN: f64 = 0.3;
+
+fn widen(src: &str, land: impl Fn(&str) -> Option<f64>) -> Option<String> {
+    let all = shots(src);
+    let tag = |k: usize| all.get(k).map(|p| &src[p.0..p.1]);
+    let on = |k: usize| tag(k).and_then(|t| value(t, "on")).map(|v| v.split_whitespace().map(|w| format!("#{w}")).collect::<Vec<_>>());
+    let secs = |k: usize, key: &str| tag(k).and_then(|t| value(t, key)).and_then(|v| v.trim_end_matches('s').parse::<f64>().ok());
+    let (first, second, time) = (on(0)?, on(1)?, secs(1, "time")?);
+    if first.len() != 1 || !second.contains(&first[0]) || !(0.5..=0.7).contains(&time) {
+        return None;
+    }
+    let due = second.iter().filter(|id| !first.contains(id)).filter_map(|id| land(id)).min_by(f64::total_cmp)?;
+    let to = secs(2, "at").map_or(due - WIDEN, |t| (due - WIDEN).min(t - time)).max(0.5);
+    let to = (to * 100.0).round() / 100.0;
+    (secs(1, "at")? != to).then(|| swap(src, all[1], &put(tag(1).unwrap_or(""), "at", &format!("{}s", cause::neat(to)))))
+}
+
 const OPENING: f64 = 0.5;
 
 fn timed(clause: &str) -> Option<f64> {
@@ -211,6 +228,10 @@ pub fn raise(text: String, deeds: &[(String, String)], done: &mut Vec<(String, b
             (now, all)
         }
         None => (text, all),
+    };
+    let (text, film) = match widen(&text, |id| when.get(id).copied()).and_then(|now| Some((at_rest(&now, &all, path)?.0, now))) {
+        Some((film, now)) => (now, film),
+        None => (text, film),
     };
     placed(text, &all, &film, &when, None, done)
 }
@@ -378,6 +399,10 @@ pub fn prove(text: String, deeds: &[(String, String)], mut done: Vec<(String, bo
                 && let Ok((again, _)) = film::read(&now, path) {
                 (out, film) = (now, again);
             }
+        }
+        if let Some(now) = widen(&out, |id| worlds(&film, |x, _| x.landed(id)))
+            && let Ok((again, _)) = film::read(&now, path) {
+            (out, film) = (now, again);
         }
         let (w, h, fps) = (film.w as usize, film.h as usize, film.fps as f64);
         let short: Vec<String> = all.iter().filter(|d| worlds(&film, |x, long| Some(x.cut_in(&d.id, fps, long, w, h))) == Some(true)).filter(|d| worlds(&film, |x, _| x.landed(&d.id)).is_none_or(|t| t > OPENING)).map(|d| d.id.clone()).collect();
