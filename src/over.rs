@@ -16,6 +16,7 @@ pub struct Sample {
     pub blind: bool,
     pub front: f64,
     pub hidden: f64,
+    pub line: f64,
     pub by: Vec<(Word, String, f64)>,
 }
 
@@ -278,7 +279,7 @@ fn look(film: &Film, canvas: &mut BTreeMap<(u16, u16), Canvas>, last: &mut BTree
         let near = near(&s.ops, &sizes, &own, r);
         let whose: Vec<Owner> = near.ops.iter().map(|(i, _)| if own.contains(i) { None } else { owners[*i] }).collect();
         let thing = |k: usize| whose[k].filter(|o| !(near.ops[k].0 < own.start && ground(film, *o, &near.ops[k].1, full)) && o.1 != 0 && !(o.0 == word.0 && (ups.contains(&o.1) || word.2.is_none() && o.1 == word.1)) && !plate(film, word, *o) && !matches!(film.scenes[o.0].nodes[o.1].kind, Kind::Text(_)) && !matches!(*near.ops[k].1, Op::Draw(Shape2::Glyphs(_), ..)) && !(matches!(&film.scenes[o.0].nodes[o.1].kind, Kind::Drawing(d) if o.2.is_some_and(|p| d.pieces[p].word.is_some()))));
-        let clean = Sample { t, word, lost: 0.0, blind: near.unsure, front: 0.0, hidden: 0.0, by: vec![] };
+        let clean = Sample { t, word, lost: 0.0, blind: near.unsure, front: 0.0, hidden: 0.0, line: 0.0, by: vec![] };
         if near.unsure || !(0..near.ops.len()).any(|k| thing(k).is_some()) {
             out.push(clean);
             continue;
@@ -335,7 +336,7 @@ fn look(film: &Film, canvas: &mut BTreeMap<(u16, u16), Canvas>, last: &mut BTree
             let first = (0..near.ops.len()).find(|k| mine(*k)).unwrap_or(0);
             let every = gone.len().div_ceil(160);
             let mut votes: BTreeMap<(usize, usize, Option<usize>), (f64, f64)> = BTreeMap::new();
-            let (mut n, mut ours) = (0.0, 0.0);
+            let (mut n, mut ours, mut lines) = (0.0, 0.0, 0.0);
             for p in gone.iter().step_by(every) {
                 n += 1.0;
                 let top = (first..ops.len()).rev().find(|k| whose[*k].is_some() && holds(&ops[*k], *p)).map(|k| (k, true)).or_else(|| (0..first).rev().find(|k| whose[*k].is_some() && holds(&ops[*k], *p)).map(|k| (k, false)));
@@ -344,12 +345,14 @@ fn look(film: &Film, canvas: &mut BTreeMap<(u16, u16), Canvas>, last: &mut BTree
                     e.0 += 1.0;
                     e.1 += f64::from(front);
                     ours += 1.0;
+                    lines += f64::from(matches!(&ops[k], Op::Draw(Shape2::Line(..) | Shape2::Pen(..), ..)));
                 }
             }
             let part = ours / n;
             sample.lost = lost / all * part;
             sample.hidden = lost / all;
             sample.front = votes.values().map(|v| v.1).sum::<f64>() / f64::max(ours, 1.0);
+            sample.line = lines / f64::max(ours, 1.0);
             sample.by = votes.iter().map(|(o, v)| (*o, called(film, *o), v.0 / n)).collect();
             sample.by.sort_by(|a, b| b.2.total_cmp(&a.2));
         }
@@ -386,10 +389,20 @@ struct Event {
     times: usize,
     joined: bool,
     lands: Option<bool>,
+    under: bool,
 }
 
 const LEAST: f64 = 0.02;
 const RESTS: f64 = 0.2;
+
+fn guessed(film: &Film, w: Word) -> f64 {
+    if said(film, w).contains(|c: char| c.is_ascii_digit() || c == '{') { 0.2 } else { 0.35 }
+}
+
+fn drawn(film: &Film, r: &[&Sample]) -> bool {
+    let line = r.iter().map(|s| s.line).sum::<f64>() / r.len() as f64;
+    line < 0.5 && makers(r).first().is_some_and(|b| matches!(film.scenes[b.0.0].nodes[b.0.1].kind, Kind::Drawing(_)))
+}
 
 fn lands(film: &Film, r: &[&Sample]) -> Option<bool> {
     let w = r[0].word;
@@ -445,6 +458,7 @@ fn events(film: &Film, list: &[&Sample], pace: f64) -> Vec<Event> {
         let little = most < 0.045 && (most < 0.03 || long < 0.4 || whole);
         let joined = name_and_joined(film, &r);
         let settles = joined && b.t > gone - 0.1 && long >= 0.5 && b.lost > most * 0.8 && !swallowed;
+        let under = front && b.t > gone - 0.1 && long >= 0.5 && read < need && b.lost >= guessed(film, b.word) && b.lost > most * 0.8 && drawn(film, &r);
         let lands = lands(film, &r).filter(|_| front);
         let rests = b.lost;
         if lands.is_some() && (rests < RESTS || long < 0.1) {
@@ -453,10 +467,10 @@ fn events(film: &Film, list: &[&Sample], pace: f64) -> Vec<Event> {
         let struck = struck && lands.is_none();
         let leaves = leaves && lands.is_none();
         let swallowed = swallowed && lands.is_none();
-        if gone - born < 0.3 || r.len() < 2 || little || !settles && (enters || bared || leaves || struck) || swallowed || arrives(film, list, &r, pace, need) {
+        if gone - born < 0.3 || r.len() < 2 || little || !settles && !under && (enters || bared || leaves || struck) || swallowed || arrives(film, list, &r, pace, need) {
             return None;
         }
-        Some(Event { word: list[0].word, from: a.t, to: b.t + pace, most, long, front, by: makers(&r), life: (born, gone + pace), times: 1, joined, lands })
+        Some(Event { word: list[0].word, from: a.t, to: b.t + pace, most, long, front, by: makers(&r), life: (born, gone + pace), times: 1, joined, lands, under })
     }).collect()
 }
 
@@ -513,6 +527,12 @@ pub fn spared(need: f64, life: (f64, f64), from: f64, long: f64) -> bool {
     life.1 - life.0 - long > need && (from - life.0 >= need || long < need)
 }
 
+fn twin(film: &Film, all: &[Sample], e: &Event, pace: f64) -> bool {
+    let words = said(film, e.word);
+    let clear = all.iter().filter(|s| s.word != e.word && s.t >= e.from && s.t < e.to && s.lost < 0.2 && said(film, s.word) == words).count();
+    clear as f64 * pace >= needs(film, e.word)
+}
+
 pub fn find(film: &Film, all: &[Sample]) -> Vec<Cover> {
     let pace = stride(film) as f64 / film.fps as f64;
     let mut seen: BTreeMap<Word, usize> = BTreeMap::new();
@@ -526,6 +546,7 @@ pub fn find(film: &Film, all: &[Sample]) -> Vec<Cover> {
     }
     let mut groups: Vec<Vec<Event>> = vec![];
     let mut every: Vec<Event> = by.values().flat_map(|l| events(film, l, pace)).collect();
+    every.retain(|e| !e.under || !twin(film, all, e, pace));
     every.sort_by(|a, b| a.from.total_cmp(&b.from));
     for e in every {
         let Some(top) = e.by.first() else { continue };
@@ -571,6 +592,6 @@ pub fn find(film: &Film, all: &[Sample]) -> Vec<Cover> {
         let clear = (life - e.long).max(0.0);
         let tail = if e.lands == Some(false) && things.len() == 1 { "It comes to rest there with its middle. Is it a pointer? Write tip on it, and its point lands beside the words" } else if e.lands.is_some() { "Let its path end beside the words, or make it smaller" } else if stays { "Move the words or the drawing to a free place" } else { "Let it pass before the words come or after they go, or lead it around them" };
         let text = format!("{}{} {} up to {:.0}% of {} letters{}: {thing}, {how} {}{}. Clear for {clear:.1} of {life:.1} s, reading needs {need:.1}. {tail}", words.join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }, if words.len() > 1 { "lose" } else { "loses" }, e.most * 100.0, if words.len() > 1 { "their" } else { "its" }, if e.times > 1 { format!(", {} times", e.times) } else { String::new() }, if words.len() > 1 { "them" } else { "it" }, if e.front { "" } else { " in nearly their colour" });
-        Cover { place: film.scenes[e.word.0].id.clone(), time: (from, to), word: e.word, thing: e.by[0].0, words: g.iter().map(|x| x.word).collect(), joined: g.iter().any(|x| x.joined), text, error: e.most > 0.3 && e.long > 0.3 && g.iter().any(|x| x.most > 0.3 && x.long > 0.3 && !read(film, x)) }
+        Cover { place: film.scenes[e.word.0].id.clone(), time: (from, to), word: e.word, thing: e.by[0].0, words: g.iter().map(|x| x.word).collect(), joined: g.iter().any(|x| x.joined), text, error: e.most > 0.3 && e.long > 0.3 && g.iter().any(|x| !x.under && x.most > 0.3 && x.long > 0.3 && !read(film, x)) }
     }).collect()
 }
