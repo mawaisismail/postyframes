@@ -16314,7 +16314,7 @@ fn small_answers_leave_nothing_to_guess() {
     std::fs::write(d.join("me.json"), r#"{"words": [["Hello", 0.1, 0.4], ["you", 0.5, 0.8], ["there", 0.9, 1.3], ["my", 1.4, 1.7], ["friend", 1.8, 2.4]], "length": 3}"#).unwrap();
     tones(&d, &[("me.wav", "sine=f=500:d=3:r=48000")]);
     film("<voice src=\"me.wav\" words=\"me.json\">Hello you there my friend</voice><captions look=\"box\"/><h1 style=\"position: absolute; left: 90px; bottom: 210px; font-size: 90px\">The words here below the box</h1>");
-    let (_, text) = run(&["doubts", p]);
+    let (_, text) = run(&["doubts", p, "-o", d.join("doubts.png").to_str().unwrap()]);
     assert!(text.contains("captions lies over \"The words here below the box\"") && !text.contains("pf-"), "{text}");
     for look in ["box", "karaoke", "plain", "word"] {
         film(&format!("<voice src=\"me.wav\" words=\"me.json\">Hello you there my friend</voice><captions look=\"{look}\"/>"));
@@ -16327,7 +16327,7 @@ fn small_answers_leave_nothing_to_guess() {
     for (who, text) in [("voices", &voices), ("fetch --help", &fetch), ("guide sound", &guide)] {
         assert!(text.contains("2400 MB") && text.contains("1100 MB") && text.contains("1300 MB"), "{who}: {text}");
     }
-    assert!(run(&["parts"]).1.contains("only together with `position: absolute`"));
+    assert!(run(&["parts"]).1.contains("only together with position: absolute"));
     assert!(run(&["guide"]).1.contains("<h1 count-from=\"0\" count-duration=\"2s\">57 °C</h1>"));
     let _ = std::fs::remove_dir_all(d);
 }
