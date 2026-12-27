@@ -1058,7 +1058,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pf-needs-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let scene = |x: usize| format!("<scene duration=\"1s\"><world camera=\"0 2 {}\" look=\"0 0 0\"><mesh shape=\"box\" size=\"1 1 1\" pos=\"0 0.5 0\"></mesh></world></scene>", 6 + x);
-        let html = format!("<film width=\"64\" height=\"64\" fps=\"4\">{}</film>", [0, 1, 0, 2, 3].map(scene).concat());
+        let html = format!("<film width=\"64\" height=\"64\" fps=\"10\">{}</film>", [0, 1, 0, 2, 3].map(scene).concat());
         let mut film = crate::film::read(&html, &dir.join("film.html")).unwrap().0;
         film.back = 0.0;
         let keys: Vec<u64> = worlds(&film).map(|w| w.key()).collect();
