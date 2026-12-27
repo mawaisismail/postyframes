@@ -3408,7 +3408,7 @@ impl Loader<'_> {
         if let (Some(n), false) = (natural, self.ghost) {
             self.sizes.insert(e.id(), n);
         }
-        if style.still {
+        if style.still || lay.position == taffy::Position::Static {
             let i = &lay.inset;
             if let Some((side, _)) = [("top", i.top), ("left", i.left), ("bottom", i.bottom), ("right", i.right)].into_iter().find(|s| !s.1.is_auto()).filter(|_| !self.strange) {
                 self.idle(&label, format!("{side} does nothing without a position. Write position: absolute to place it in the frame, or position: relative to move it from where it stands"));
