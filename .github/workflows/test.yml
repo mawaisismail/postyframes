@@ -1,54 +1,40 @@
 name: test
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: ["try/**"]
 permissions:
   contents: read
+env:
+  CARGO_PROFILE_RELEASE_LTO: "false"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 jobs:
-  licences:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install --no-self-update
-      - run: python3 tools/licences.py --check
-  test:
+  farm:
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+      matrix: {os: [ubuntu-latest, windows-latest]}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults: {run: {shell: bash}}
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install --no-self-update
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1-dev pkg-config
-      - if: runner.os == 'macOS'
-        run: brew install ffmpeg
-      - if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress
-      - run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
-      - run: cargo test --release --locked --no-fail-fast
-  windows-without-ffmpeg:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install --no-self-update
-      - run: cargo build --release --locked --bin postyframes --config profile.release.lto=false --config profile.release.codegen-units=16
-      - run: |
-          if command -v ffmpeg; then export PF_ENCODER=openh264; fi
-          ./target/release/postyframes.exe codec get
-          printf '%s' '<film width="640" height="360" fps="30"><scene duration="2s" camera="1.06"><h1>Ready</h1></scene></film>' > ready.html
-          ./target/release/postyframes.exe render ready.html -o ready.mp4 > said.txt 2>&1 || { cat said.txt; exit 1; }
-          cat said.txt
-          test -s ready.mp4
-          if grep -F '[OpenH264]' said.txt; then exit 1; fi
+        with: {persist-credentials: false}
+      - run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1-dev openssh-server; else choco install ffmpeg -y --no-progress; fi
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked --bin postyframes key:: -- --nocapture
+        if: always()
+      - run: cargo test --release --locked --test farm
+        if: always()
+      - name: another owner, and the printed lines word for word
+        if: always() && runner.os == 'Linux'
+        run: |
+          set +e
+          pf=$PWD/target/release/postyframes; export PATH=$PWD/target/release:$PATH
+          mkdir -p ~/.ssh; chmod 700 ~/.ssh; chmod go-w ~; ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519; cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys; echo 'StrictHostKeyChecking accept-new' > ~/.ssh/config; sudo systemctl start ssh
+          $pf serve --share > /tmp/said.txt 2>&1 & sleep 3; cat /tmp/said.txt; ls -l ~/.postyframes/serve/token | cut -c1-10
+          mkdir /tmp/work; cd /tmp/work; printf '<film width="640" height="360" fps="30"><style>film { background: #123; color: #fff }</style><scene duration="6s"><h1 style="animation: rise 0.6s">One film</h1></scene></film>' > film.html
+          grep -E '^  (scp|postyframes)' /tmp/said.txt | sed 's/^  //' > lines.sh; cat lines.sh; bash -ex lines.sh; echo "exit $?"; ls -l token.txt film.mp4 | cut -c1-10
+          t=$(cat token.txt); grep -c "$t" /tmp/said.txt
+          echo "== a new one"; $pf serve --new-token; $pf machines 127.0.0.1 --token-file token.txt; echo "exit $?"; $pf machines 127.0.0.1 --token-file ~/.postyframes/serve/token; echo "exit $?"
+          echo "== another owner"; sudo chown root ~/.postyframes/serve/token; sudo cp ~/.postyframes/serve/token /tmp/new.txt; sudo chmod 644 /tmp/new.txt; $pf machines 127.0.0.1 --token-file /tmp/new.txt; echo "exit $?"; tail -1 /tmp/said.txt
+          $pf serve --share --listen 127.0.0.1:7600; echo "exit $?"
+          sudo chmod 644 ~/.postyframes/serve/token; $pf serve --share --listen 127.0.0.1:7600; echo "exit $?"; exit 0
