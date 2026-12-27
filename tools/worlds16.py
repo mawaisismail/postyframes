@@ -16,7 +16,9 @@ KINDS = {
     "four": lambda i: world(1 + i % 4, THINGS[i % 4], 10 + 3 * i),
     "different": lambda i: world(i, THINGS[i], 10),
 }
+KINDS["long"] = KINDS["different"]
 for kind, make in KINDS.items():
-    scenes = "\n".join(f'<scene id="s{i}" duration="1s" style="padding: 0px">{make(i)}</scene>' for i in range(16))
+    long = 8 if kind == "long" else 1
+    scenes = "\n".join(f'<scene id="s{i}" duration="{long}s" style="padding: 0px">{make(i)}</scene>' for i in range(16))
     (to / kind).mkdir(parents=True, exist_ok=True)
     (to / kind / "film.html").write_text(f'<film width="{wide}" height="{high}" fps="12">\n{scenes}\n</film>\n')

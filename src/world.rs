@@ -1361,14 +1361,20 @@ pub fn ledger(film: &crate::film::Film) {
     let all: Vec<&Lend> = crate::render::worlds(film).collect();
     let tags: Vec<u64> = all.iter().map(|l| l.tag).collect();
     eprintln!("LEDGER {} worlds, {} different by tag", tags.len(), tags.iter().collect::<std::collections::HashSet<_>>().len());
+    let spots: usize = film.scenes.iter().flat_map(|s| &s.nodes).filter_map(|n| if let crate::film::Kind::Clip(c) = &n.kind { c.spots.as_ref() } else { None }).map(|s| s.at.iter().map(|a| a.len() * 16 + 24).sum::<usize>() + s.eye.len() * 28).sum();
+    eprintln!("LEDGER places of the things in every frame: {} MB", k(spots));
     let mut meshes: std::collections::HashMap<u64, usize> = Default::default();
     let (mut mesh_all, mut rests) = (0, 0);
     for l in all {
+        let held = l.get();
         let a = sum();
-        let r = Rest::of(l.get().as_ref().as_ref().unwrap());
+        let r = Rest::of(held.as_ref().as_ref().unwrap());
         let b = sum();
+        let sets: usize = r.shots.iter().flat_map(|s| &s.0).flatten().map(|p| p.len() * 12 + 24).sum();
+        eprintln!("LEDGER rest of {:x}: {} MB, camera points {}, words {}, html {}", l.tag, k(b.saturating_sub(a)), k(sets), k(r.said.iter().map(|s| s.boxes.len() * 16 + 40).sum()), k(l.script.html.len()));
         rests += b.saturating_sub(a);
         drop(r);
+        drop(held);
         if !told.insert(l.tag) {
             continue;
         }
