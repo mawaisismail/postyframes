@@ -598,6 +598,9 @@ pub fn bare(e: ElementRef) -> String {
     if let (Some(side), Some(up)) = (v.attr(crate::sides::MARK), e.parent().and_then(ElementRef::wrap)) {
         return if side == "words" { bare(up) } else { format!("{}::{side}", bare(up)) };
     }
+    if v.id().is_none() && v.classes().any(|c| c == "pf-cap") {
+        return "captions".into();
+    }
     v.id().map(|i| format!("#{i}")).or_else(|| v.classes().next().map(|c| format!(".{c}"))).unwrap_or_else(|| v.name().to_string())
 }
 
