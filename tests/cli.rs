@@ -3124,6 +3124,13 @@ fn a_body_joins_its_cuts_into_one_shape() {
         let (code, text) = check(&format!(r#"<mesh shape="body" {own}/>"#));
         assert!(code != 0 && text.contains(want), "{own} should say {want}\n{text}");
     }
+    let many = |n: usize| (0..n).map(|i| format!("{} 1 {}", i as f64 / 20.0, 1 + i % 2)).collect::<Vec<_>>().join(", ");
+    let (code, text) = check(&format!(r#"<mesh shape="body" detail="256" cuts="{}"/>"#, many(64)));
+    assert!(code == 0 && !text.contains("cuts has"), "{text}");
+    for n in [65, 4000] {
+        let (code, text) = check(&format!(r#"<mesh shape="body" detail="256" cuts="{}"/>"#, many(n)));
+        assert!(code != 0 && text.contains(&format!("cuts has {n}, and a body takes up to 64")), "{text}");
+    }
     let (code, text) = check(r#"<mesh shape="body" cuts="0 1 1, 1 1 1" size="1 2 1"/>"#);
     assert!(code == 0 && text.contains("a body takes only the first number"), "{text}");
     let (code, text) = check(r#"<mesh shape="box" cuts="0 1 1, 1 1 1"/>"#);
