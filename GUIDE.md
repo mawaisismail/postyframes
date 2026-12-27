@@ -221,7 +221,7 @@ Fix every error. Think about a warning. The check also reads the words inside an
 
 **Tables.** `<table>` with `<tr>`, `<td>` and `<th>` (bold), in `<thead>`, `<tbody>` and `<tfoot>` if you like. Columns fit their content; `th { width: 40% }` sets one. `colspan`, `rowspan`, `border-collapse: collapse`, `border-spacing`, `tr:nth-child(even)`, `vertical-align: top` in a cell work. `<tr at="1s">` lets a row arrive on its own. Not supported: `<caption>`, `<col>`, `table-layout: fixed`, another `display` for a row.
 
-**How small words may be.** 56 px for a label is a matter of looks. The limit for reading is 3.5% of the shorter side of the film, 38 px on 1920 by 1080, the same for HTML and drawings: `check`, `look` and `read` warn below it and ask for 4%, 44 px. `check` asks for 4.7%, 51 px, when a line of several words does not stay for the whole film.
+**How small words may be.** A label looks good at 56 px. The limit for reading, also in drawings, is 3.5% of the shorter side, 38 px on 1920 by 1080: `check`, `look` and `read` warn below it and ask for 4%, 44 px. For a line of several words that does not stay the whole film, `check` asks for 4.7%, 51 px.
 
 ## Movement
 
@@ -681,7 +681,7 @@ function wave(t, frame) {
 - Films with JavaScript play in the browser player too: `embed --live` runs the scripts once and ships the finished film, and the web library can also run them itself with the page's JavaScript.
 - `<script>` runs once, before the film is read. What it passes to `emit(...)` takes the place of the script, so it can write any element, part or `<thing>`. Everything it defines stays for later scripts.
 - `<draw js="wave"/>` inside an `<svg>` calls `wave(t, frame)` for every frame of its scene (t in seconds from the scene start) and draws the svg shapes it returns. `for="3s"` sets another length. It takes `id`, `class`, `style`, `opacity` and `transform`.
-- A drawing of hundreds of shapes: give what rests and what moves a `<draw>` each. Frames with the same answer are kept once, so `check` and `render` start sooner. `templates/recipe-in-four-steps` does this: it draws 3 to 6 ingredients from their names, cooks them in four steps and needs only your words.
+- A drawing of hundreds of shapes: give what rests and what moves a `<draw>` each. Frames with the same answer are kept once, so `check` and `render` start sooner, as in `templates/recipe-in-four-steps`.
 - Built in: `random(i)` (the same number for the same i), `ramp(t, 1, 3)`, `mix(a, b, p)`, `clamp(x, low, high)`. `Math.random` is seeded and `Date` stands still, so a film renders the same every time. No network and no browser, and a script must finish within 10 s.
 - Libraries (GSAP, d3, anime.js, React and more, saved beside the film) and scripts that change elements like in a browser, `document` and `<canvas>`: the next part.
 
@@ -843,7 +843,7 @@ A number that can change belongs in a file beside the film, not in the film. `<s
 
 `as` writes the number: `$0` as it is in the file, `0,000 users`, `$0.00`, `0.000,00 €`. `0.000` gives 1.840 in a film with `lang="de"`. `times="100"` with `as="0%"` turns 0.42 into 42%, `round="0"` leaves whole numbers. A chart takes a whole file: `<source name="orders" from="sales.csv" at="*" as="{month}: {orders}"/>` and `<bars data="{{orders}}"/>`. `from="{{csv}}"` takes the file name from a value written in the film (`<source name="csv" value="house_a.csv"/>`), so `--set csv=house_b.csv` picks another file. A wrong path or an empty field is an error that lists the names there are; nothing is guessed. Two braces: `{price}` with one is shown as it stands, and `check` calls it an error.
 
-Numbers in charts and counts may be written the way of the film's language: `63,5`, `1.234,5`, `1 840`, `1'840`. `1.840` alone can mean two things: with `lang="de"` on `<film>` it is 1840, otherwise 1.84, and `check` says so where it changes a chart. `check --languages` says when a version reads it differently: `1840` and `1.84` are the same in all.
+Numbers in charts and counts may be written the way of the film's language: `63,5`, `1.234,5`, `1 840`, `1'840`. `1.840` is 1840 with `lang="de"` on `<film>`, otherwise 1.84; `check` says so where it changes a chart, and `check --languages` when a version reads it differently. `1840` and `1.84` are the same in all.
 
 `render` writes `film.said.json` beside the film: what the video says and from where. Keep it. Months later:
 
