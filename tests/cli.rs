@@ -12567,6 +12567,44 @@ fn only_one_of_several_boxes_in_a_draft_has_the_strip_of_tape() {
 }
 
 #[test]
+fn a_drawing_that_rests_on_words_nobody_could_read_is_told_as_a_warning() {
+    let d = temp("rests");
+    let f = d.join("f.html");
+    let check = |more: &str| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080" fps="30"><style>film {{ background: #123d31; color: #f6eedd }} h1 {{ position: absolute; left: 80px; top: 160px; margin: 0px; font-size: 260px; line-height: 1; white-space: nowrap }} svg {{ position: absolute; left: 140px; top: 160px; width: 800px }}</style><scene duration="4s"><h1 id="price">49 €</h1>{more}</scene></film>"##)).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    let told = |more: &str| check(more).lines().find(|l| l.contains(" covered ")).map(str::to_string);
+    let drawing = |inside: &str| format!(r##"<svg viewBox="0 0 400 400">{inside}</svg>"##);
+    let line = told(&drawing(r##"<rect id="mug" x="100" y="50" width="200" height="300" fill="#6fae94"/>"##)).expect("half of the price is gone all the time");
+    assert!(line.starts_with("warning") && line.contains("49 €") && line.contains("#mug, in front of it") && line.contains("Clear for 0.0 of 4.0 s"), "{line}");
+    let lost: f64 = line.split("up to ").nth(1).and_then(|l| l.split('%').next()).and_then(|n| n.parse().ok()).unwrap();
+    assert!((25.0..70.0).contains(&lost), "{line}");
+    let soon = told(&drawing(r##"<rect id="mug" x="{500-400*ramp(t, 0.2, 0.5)}" y="50" width="200" height="300" fill="#6fae94"/>"##)).expect("it comes before anybody has read the price");
+    assert!(soon.contains("#mug"), "{soon}");
+    for (why, more) in [
+        ("a line through a price is a mark", drawing(r##"<path d="M0 65H330" stroke="#e03030" stroke-width="8" fill="none"/>"##)),
+        ("a thick line through a price is a mark too", drawing(r##"<path d="M-20 75L330 45" stroke="#e03030" stroke-width="40"/>"##)),
+        ("glass lets the words through", drawing(r##"<rect x="100" y="50" width="200" height="300" fill="#6fae94" fill-opacity="0.25"/>"##)),
+        ("a head before the edge of a word leaves it readable", drawing(r##"<circle cx="20" cy="150" r="45" fill="#6fae94"/>"##)),
+        ("it lies behind the words", drawing(r##"<rect x="100" y="50" width="200" height="300" fill="#1c5a48"/>"##).replace("<svg", "<svg style=\"z-index: -1\"")),
+        ("the words were read before it came", drawing(r##"<rect x="{500-400*ramp(t, 2, 2.4)}" y="50" width="200" height="300" fill="#6fae94"/>"##)),
+        ("the same words stand on top of it", drawing(r##"<rect x="100" y="50" width="200" height="300" fill="#6fae94"/>"##) + r##"<h1 style="color: #111">49 €</h1>"##),
+        ("it is beside the words", drawing(r##"<rect x="100" y="200" width="200" height="180" fill="#6fae94"/>"##)),
+    ] {
+        let said = check(&more);
+        assert!(said.contains("frames checked") && !said.contains(" covered "), "{why}: {said}");
+    }
+    let title = |up: u32| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080" fps="30"><style>film {{ background: #123d31; color: #f6eedd }} h1 {{ position: absolute; left: 80px; top: 160px; margin: 0px; font-size: 200px; line-height: 1; white-space: nowrap }} svg {{ position: absolute; left: 0px; top: 0px; width: 1080px }}</style><scene duration="4s"><h1>SUMMIT</h1><svg viewBox="0 0 1080 1080"><path id="hill" transform="translate(0 -{up})" d="M0 420L300 250L520 330L800 200L1080 400V1200H0Z" fill="#0b2a21"/></svg></scene></film>"##)).unwrap();
+        run(&["check", f.to_str().unwrap()]).1.lines().find(|l| l.contains(" covered ")).map(str::to_string)
+    };
+    assert_eq!(title(0), None, "a title behind a hill can still be read");
+    assert!(title(60).is_some_and(|l| l.contains("SUMMIT")), "a title that is mostly gone is told");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn words_swallowed_whole_after_they_were_read_are_a_handover() {
     let d = temp("swallowed");
     let f = d.join("f.html");
