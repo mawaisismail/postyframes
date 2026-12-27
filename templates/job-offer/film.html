@@ -1,0 +1,74 @@
+<film width="1080" height="1920" fps="30" feel="playful">
+  <script>
+  const look = {
+    title:    "{{title | Wanted: a bike mechanic.}}",
+    reason1:  "{{reason1 | Four days a week.}}",
+    picture1: "{{picture1 | days 4}}",
+    reason2:  "{{reason2 | Home by four.}}",
+    picture2: "{{picture2 | clock 8 16}}",
+    reason3:  "{{reason3 | €24 an hour from day one.}}",
+    picture3: "{{picture3 | plates €24}}",
+    yours:    "{{yours | This place is yours.}}",
+    tag:      "{{tag | You}}",
+    close:    "{{close | Write to Ada. Two lines are enough.}}",
+    contact:  "{{contact | ada@quaycycles.example}}",
+    name:     "{{name | Quay Cycles, Bergen}}",
+
+    wear:     "{{wear | overalls}}",
+    tools:    "{{tools | spanner pump screwdriver wheel hammer}}",
+    day_letters: "{{day_letters | M T W T F S S}}",
+
+    board:    "{{board | #8ed8c3}}",
+    words:    "{{words | #1b1f45}}",
+    ink:      "{{ink | #1b1f45}}",
+    paint:    "{{paint | #fdfcf4}}",
+    cloth:    "{{cloth | #2f5be0}}",
+    red:      "{{red | #ef4b3a}}",
+    yellow:   "{{yellow | #ffc83a}}",
+    wood:     "{{wood | #c98a4b}}"
+  };
+  </script>
+  <script src="board.js"></script>
+  <script>
+  const said = [look.title, look.reason1, look.reason2, look.reason3, look.yours, look.close], least = [2.3, 2.5, 2.4, 2.4, 2.2, 3.2], at = [0];
+  said.forEach((w, i) => at.push(at[i] + Math.max(least[i], 1.1 + 0.27 * w.split(" ").length)));
+  const whole = at[6], stops = [[0, 0], [1080, 0], [1080, 1920], [0, 1920], [0, 0], [0, 0]], GO = 0.5, kit = look.tools.trim().split(/\s+/), tool = i => kit[i % kit.length];
+  function eye(t) {
+    let i = 0;
+    while (i < 5 && t >= at[i + 1]) i++;
+    if (!i) return stops[0];
+    const p = ease((t - at[i]) / GO), a = stops[i - 1], b = stops[i];
+    return [mix(a[0], b[0], p), mix(a[1], b[1], p)];
+  }
+  const LAND = 0.62;
+  function wall(t) {
+    const [x, y] = eye(t), sees = (a, b) => Math.abs(a - x) < 1080 && Math.abs(b - y) < 1920;
+    let dots = "";
+    for (let r = Math.floor(y / 72) * 72 + 36; r < y + 1960; r += 72) dots += `M${Math.floor(x / 72) * 72 + 36} ${r}h1152`;
+    let s = `<path d="${dots}" stroke="${hole}" stroke-width="13" stroke-linecap="round" stroke-dasharray="0.1 71.9" fill="none"/>`;
+    if (sees(0, 0)) {
+      const q = t - at[4] - LAND, sign = t - at[5] - 0.3, last = t - at[5] - 1.7, back = 1 - 0.17 * ease((t - at[5]) / 0.45);
+      let hangs = "";
+      const sway = a => 1.6 * Math.sin(t * 2.2 + a) + swing(t - 0.12, a % 2 ? 9 : -9) + swing(t - 0.75, a % 2 ? -8 : 8) + swing(last - 0.12 * a, a % 2 ? 11 : -11) + swing(q, a % 2 ? -7 : 7) + swing(sign, a % 2 ? 5 : -5);
+      [[118, 770], [962, 770], [118, 1320], [962, 1320]].forEach(([a, b], i) => { hangs += i === 3 ? hung(tool(i), a, b, 0.9, t + 0.14, 1, sway(i)) : i === 0 ? hung(tool(i), a, b, 0.9, t - 0.53, -1, sway(i)) : hung(tool(i), a, b, 0.9, undefined, 1, sway(i)); });
+      hangs += put(540, 690, 0, painted(suit), t < at[1] ? 1 + 0.045 * Math.exp(-3 * t) * Math.sin(11 * t) + 0.014 * Math.max(0, Math.sin(4.2 * (t - 1))) : 1);
+      if (q > -0.3) {
+        const fly = Math.pow(cl(-q / 0.3), 2);
+        const label = rect(-104, 262, 208, 126, look.paint, 16) + word(0, 262 + 63 + Math.min(92, 330 / look.tag.length) * 0.35, Math.min(92, 330 / look.tag.length), ink, look.tag);
+        hangs += put(540 + 900 * fly, 690 - 240 * fly, 26 * fly + swing(q, 8) + (q > 0 ? 1.1 * Math.sin(2 * q) * cl(q) : 0) + swing(sign, 3) + swing(last, 6), line("M-150 44Q-110 -8 0 -12Q110 -8 150 44", look.wood, 26) + suit() + label + hook());
+      } else hangs += put(540, 690, 0, hook());
+      s += `<g transform="translate(540 650) scale(${back.toFixed(4)}) translate(-540 -650)">${hangs}</g>`;
+    }
+    if (sees(1080, 0)) s += picture(look.picture1, t - at[1], 1080, 0);
+    if (sees(1080, 1920)) s += picture(look.picture2, t - at[2], 1080, 1920);
+    if (sees(0, 1920)) s += picture(look.picture3, t - at[3], 0, 1920);
+    s += bench(1790) + bench(3710);
+    return `<g transform="translate(${f(-x)} ${f(-y)})">${s}</g>`;
+  }
+  emit(`<style>film { background: ${look.board}; color: ${look.words}; font-family: "Bricolage Grotesque" } p, h1 { margin: 0px; font-weight: 800; letter-spacing: -0.035em; line-height: 0.96 } .say { position: absolute; left: 72px; top: 264px; width: 936px; height: 300px } .name { position: absolute; left: 76px; top: 176px; font-size: 52px; letter-spacing: -0.02em } .sign { position: absolute; left: 50px; top: 1556px; width: 980px; padding: 26px 40px 30px 40px; box-sizing: border-box; background: ${look.ink}; color: ${look.paint}; border-radius: 34px; text-align: center }</style>`);
+  const lines = said.map((w, i) => `<h1 class="say" fit="${w.length > 34 ? 3 : 2}" ${i ? `split="words" stagger="0.07s" at="${(at[i] + [0, 0.34, 0.34, 0.34, 0.5, 0.12][i]).toFixed(2)}s"` : ""} ${i < 5 ? `until="${(at[i + 1] + 0.05).toFixed(2)}s"` : ""} ${i ? `style="animation: rise 0.35s both"` : ""}>${w}</h1>`).join("");
+  const goes = at.slice(1, 5).map(s => [s + 0.05, "soft whoosh", 0.85]);
+  const heard = [[0.12, "steel chain hits wood, close", 0.34], [0.75, "steel hammer on wood, close", 0.36], ...goes, ...noise(look.picture1, at[1]), ...noise(look.picture2, at[2]), ...noise(look.picture3, at[3]), [at[4] + LAND, "heavy fabric lands on wood, close", 0.4], [at[5] + 0.3, "heavy wooden board hits wood, close", 0.4], [at[5] + 1.7, "steel chain hits wood, close", 0.24]].map(([s, make, v]) => `<sound ${make === "tick" ? "name" : "make"}="${make}" at="${s.toFixed(2)}s" volume="${v}"/>`).join("");
+  emit(`<audio src="still-pickin.mp3" loop volume="0.26" fade-out="1.4s"/><scene id="board" duration="${whole.toFixed(2)}s"><svg viewBox="0 0 1080 1920" style="position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px"><draw js="wall"/></svg><p class="name" until="${(at[1] - 0.05).toFixed(2)}s">${look.name}</p>${lines}<div class="sign" at="${(at[5] + 0.1).toFixed(2)}s" style="animation: slam 0.3s both"><p fit="1" style="width: 900px; height: 112px">${look.contact}</p><p style="margin-top: 8px; font-size: 58px; letter-spacing: -0.02em; color: ${look.yellow}">${look.name}</p></div>${heard}</scene>`);
+  </script>
+</film>
