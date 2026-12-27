@@ -145,6 +145,43 @@ fn big(l: &Layout) -> bool {
     l.size() >= BIG && l.align() <= 4096
 }
 
+static TRACK: AtomicBool = AtomicBool::new(false);
+type Blocks = HashMap<usize, (usize, [usize; 24])>;
+static BLOCKS: Mutex<Option<Blocks>> = Mutex::new(None);
+thread_local!(static BUSY: Cell<bool> = const { Cell::new(false) });
+
+unsafe extern "C" {
+    fn backtrace(to: *mut *mut libc::c_void, n: libc::c_int) -> libc::c_int;
+}
+
+fn note(p: usize, size: usize) {
+    if !TRACK.load(Ordering::Relaxed) || BUSY.try_with(|b| b.replace(true)).unwrap_or(true) {
+        return;
+    }
+    let mut at = [0usize; 24];
+    if size > 0 {
+        unsafe { backtrace(at.as_mut_ptr().cast(), 24) };
+    }
+    if let Some(all) = BLOCKS.lock().unwrap().as_mut() {
+        if size > 0 { all.insert(p, (size, at)); } else { all.remove(&p); }
+    }
+    let _ = BUSY.try_with(|b| b.set(false));
+}
+
+fn sites(now: usize) {
+    BUSY.set(true);
+    let all = BLOCKS.lock().unwrap().clone().unwrap_or_default();
+    let mut sum: HashMap<[usize; 24], (usize, usize)> = HashMap::new();
+    all.values().for_each(|(s, at)| { let e = sum.entry(*at).or_default(); e.0 += s; e.1 += 1; });
+    let base = unsafe { let mut i: libc::Dl_info = std::mem::zeroed(); libc::dladdr(sites as *const () as *const _, &mut i); i.dli_fbase as usize };
+    let mut list: Vec<_> = sum.into_iter().collect();
+    list.sort_by_key(|x| std::cmp::Reverse(x.1.0));
+    let mut out = format!("PEAK {} {} {:x}\n", now / MB, all.values().map(|x| x.0).sum::<usize>() / MB, base);
+    list.iter().take(400).for_each(|(at, (s, n))| out += &format!("{s} {n} {}\n", at.iter().filter(|a| **a > 0).map(|a| format!("{a:x}")).collect::<Vec<_>>().join(" ")));
+    let _ = std::fs::write(std::env::var("PF_SITES").unwrap(), out);
+    BUSY.set(false);
+}
+
 unsafe impl GlobalAlloc for Counted {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         let p = match big(&l) {
@@ -153,6 +190,7 @@ unsafe impl GlobalAlloc for Counted {
         };
         if !p.is_null() {
             count(l.size() as isize);
+            if big(&l) { note(p as usize, l.size()); }
         }
         p
     }
@@ -170,11 +208,13 @@ unsafe impl GlobalAlloc for Counted {
         };
         if !p.is_null() {
             count(l.size() as isize);
+            if big(&l) { note(p as usize, l.size()); }
         }
         p
     }
 
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        if big(&l) { note(p as usize, 0); }
         match big(&l) {
             true => SHELF.put(p as usize, class(l.size())),
             false => unsafe { System.dealloc(p, l) },
@@ -490,6 +530,10 @@ pub fn watch() {
     if std::env::var_os("PF_LEDGER").is_none() {
         return;
     }
+    if std::env::var_os("PF_SITES").is_some() {
+        *BLOCKS.lock().unwrap() = Some(HashMap::new());
+        TRACK.store(true, Ordering::Relaxed);
+    }
     std::thread::spawn(|| {
         let mut best: Vec<(&'static str, usize)> = vec![];
         loop {
@@ -502,6 +546,7 @@ pub fn watch() {
                 let rss = number(&std::fs::read_to_string("/proc/self/status").unwrap_or_default(), "RssAnon:").unwrap_or(0) / 1024;
                 let (maps, nooks, n) = crate::world::keeps();
                 let held = STORE.lock().map_or(0, |s| s.held.len());
+                if TRACK.load(Ordering::Relaxed) && name == "draw" { sites(now); }
                 eprintln!("LEDGER {name}: in use {} MB, resident {rss}, shelf {}, store says {} in {held}, shadow maps kept {maps}, light grids kept {nooks} ({n}), flat pictures {}, finished world pictures {} in {}", now / MB, shelf() / MB, stored() / MB, crate::reuse::held() / MB, crate::clip::recent().0 / MB, crate::clip::recent().1);
             }
         }
