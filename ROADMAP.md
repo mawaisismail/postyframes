@@ -101,6 +101,16 @@ PostyFrames should run beside other work, also on a small computer. Ideas and me
 
 The rows without ✅ are goals that are not reached yet.
 
+## Next: only when everything above that is in work is finished
+
+Nobody starts these before the current releases are out, every open pull request is joined or closed with a reason, and the work of "Now" and the 🔨 rows above is done. Then they are taken in this order.
+
+- ⏳ A much larger catalog of templates and ready-made scenes (titles, lower thirds, transitions, charts, endings), each checked and with its film
+- ⏳ A video player for websites: a film plays and can be changed live in a page, without rendering an MP4 first
+- ⏳ Render in the cloud: many films or long ones at the same time on rented machines, with the same result as on your own computer
+- ⏳ Open the timeline of another tool and turn it into a film
+- ⏳ A simple visual editor for people: move and time things on a timeline, and the film file changes with it. Agents keep working on the file
+
 ## Always
 
 - Faster, with less memory and disk ([#121](https://github.com/xhusnain/postyframes/issues/121)). Each release is measured against the one before.
