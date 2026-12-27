@@ -1,10 +1,7 @@
 name: cutout
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Put the files into a draft release with this name, like cutout-v1. Empty: only build and try them"
-        default: ""
+  push:
+    branches: ["try/cutout-program"]
 permissions:
   contents: read
 jobs:
@@ -80,24 +77,3 @@ jobs:
         with:
           name: all
           path: pack
-  draft:
-    if: inputs.tag != '' && github.ref == 'refs/heads/main'
-    needs: sums
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: all
-          path: pack
-      - name: A new draft. The maintainer publishes it, which makes the tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: |
-          echo "$TAG" | grep -Eqx 'cutout-v[0-9]+'
-          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$TAG is there already" >&2; exit 1; fi
-          printf '%s\n' "The small program that runs the model for \`postyframes cutout\`. \`postyframes fetch cutout\` brings it. There is nothing to install by hand." "" "The model is not in it. The works of others in it: \`postyframes-cutout licences\`." > notes.md
-          gh release create "$TAG" pack/* -R "$GITHUB_REPOSITORY" --draft --latest=false --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
