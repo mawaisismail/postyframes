@@ -866,6 +866,10 @@ fn does(e: &Event, arrives: bool) -> String {
         ("leaves", true) => format!("{who} has left"),
         ("comes down", false) => format!("{who} starts to come down"),
         ("goes up", false) => format!("{who} starts to rise"),
+        ("is drawn", false) => format!("{who} starts to be drawn"),
+        ("is drawn", true) => format!("{who} is drawn"),
+        ("counts", false) => format!("{who} starts to count"),
+        ("counts", true) => format!("{who} stands at its number"),
         (_, false) => format!("{who} starts to move"),
         _ => format!("{who} comes to rest"),
     }

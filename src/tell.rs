@@ -1,4 +1,4 @@
-use crate::{draw::{self, Op, Shape2}, film::{Enter, Film, Kind}};
+use crate::{draw::{self, Op, Shape2}, film::{COUNT_RATE, Enter, Film, Glyphs, Kind}};
 use vello_cpu::kurbo::{PathEl, Point, Rect};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap};
@@ -354,7 +354,34 @@ fn travel(film: &Film) -> Vec<Event> {
 pub fn events(film: &Film) -> Vec<Event> {
     let mut out = told(film, 1.0 / film.fps as f64, false, None).1;
     out.extend(solid(film));
+    out.extend(strokes(film));
+    out.extend(counts(film));
     out.sort_by(|a, b| a.from.total_cmp(&b.from));
+    out
+}
+
+fn strokes(film: &Film) -> Vec<Event> {
+    use crate::marks::{LOOKS, Look};
+    let drawn = |l: Look| matches!(l, Look::Ring | Look::Box | Look::Underline | Look::Highlight | Look::Arrow | Look::Bracket);
+    film.scenes.iter().flat_map(|s| s.marks.iter().filter(|m| drawn(m.look)).map(move |m| {
+        let from = s.start + m.at;
+        Event { from, rest: from + m.time, to: from + m.time, who: format!("the {} on {}", LOOKS[m.look as usize], m.on), what: "is drawn".into(), weight: 0.05 }
+    })).collect()
+}
+
+fn counts(film: &Film) -> Vec<Event> {
+    let mut out = vec![];
+    for s in &film.scenes {
+        for n in &s.nodes {
+            let Kind::Text(x) = &n.kind else { continue };
+            let Some(c) = &x.count else { continue };
+            let same = |k: &[Glyphs]| k.iter().flat_map(|g| g.glyphs.iter().map(|g| g.id)).eq(x.glyphs.iter().flat_map(|g| g.glyphs.iter().map(|g| g.id)));
+            let last = c.steps.iter().rposition(|k| !same(k)).map_or(0, |k| k + 1);
+            let from = s.start + c.delay;
+            let rest = from + last as f64 / COUNT_RATE;
+            out.push(Event { from, rest, to: rest, who: n.label.clone(), what: "counts".into(), weight: 0.05 });
+        }
+    }
     out
 }
 

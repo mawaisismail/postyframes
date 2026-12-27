@@ -3910,6 +3910,31 @@ fn a_film_is_heard_without_rendering_it() {
 }
 
 #[test]
+fn a_sound_on_a_drawn_stroke_or_on_the_end_of_a_count_meets_it() {
+    let d = temp("strokecount");
+    let f = d.join("f.html");
+    let hear = |body: &str, sound: &str, at: &str| {
+        std::fs::write(&f, format!(r#"<film width="640" height="360" fps="30"><scene id="a" duration="4s"><p id="n" style="font-size: 60px">{body}</p><sound name="{sound}" at="{at}"/></scene></film>"#)).unwrap();
+        let (code, text) = run(&["hear", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        text
+    };
+    for look in ["underline", "highlight"] {
+        let text = hear(&format!(r#"Made by <mark look="{look}" at="2s">hand</mark> here"#), "tick", "2s");
+        assert!(text.contains(&format!("the {look} on 'hand' starts to be drawn")) && !text.contains("NOTHING ON SCREEN"), "{text}");
+    }
+    assert!(hear("Made by hand here", "tick", "2s").contains("NOTHING ON SCREEN"));
+    let count = |at: &str| {
+        std::fs::write(&f, format!(r#"<film width="640" height="360" fps="30"><scene id="a" duration="4s"><p id="n" style="font-size: 60px" count-from="0" count-delay="1s" count-duration="1.2s" count-ease="linear">500</p><sound name="ding" at="{at}"/></scene></film>"#)).unwrap();
+        run(&["hear", f.to_str().unwrap()]).1
+    };
+    let text = count("2.2s");
+    assert!(text.contains("stands at its number") && !text.contains("NOTHING ON SCREEN"), "{text}");
+    assert!(count("3.4s").contains("NOTHING ON SCREEN"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_film_of_hits_alone_is_raised_only_as_far_as_its_hits_allow() {
     let d = temp("hitskept");
     let f = d.join("f.html");

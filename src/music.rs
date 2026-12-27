@@ -202,6 +202,8 @@ const SUBJECTS: [(&str, &[&str], &[&str]); 18] = [
     ("community", &["charity", "volunteer", "community", "donate", "donation", "neighbour", "neighbor", "church", "foundation"], &["icicles-melting", "wisdom-in-the-sun", "la-citadelle", "energizing"]),
 ];
 
+const EVERYDAY: [&str; 44] = ["app", "code", "install", "email", "cloud", "care", "patient", "hair", "skin", "dress", "tea", "menu", "ticket", "fair", "tree", "bird", "plant", "farm", "wood", "sport", "race", "running", "training", "tour", "trip", "car", "moving", "talk", "speaker", "summit", "club", "band", "album", "reading", "stories", "history", "learn", "course", "language", "legal", "property", "business", "bank", "foundation"];
+
 const CALM: [&str; 6] = ["painting-room", "goldberg-aria", "connecting-rainbows", "la-citadelle", "wisdom-in-the-sun", "icicles-melting"];
 
 const AGAINST: [(&[&str], &[&str]); 4] = [
@@ -234,10 +236,12 @@ fn says(words: &std::collections::BTreeSet<String>, w: &str) -> bool {
 
 fn chosen<'a>(shelf: &'a [Tune], told: &Told, secs: f64, page: &str) -> Option<(&'a Tune, String)> {
     let (lines, about, rest) = (split(&told.lines), split(&told.about), split(&told.rest));
-    let mut marks: Vec<(usize, bool, &str, &[&str])> = SUBJECTS.iter().map(|(name, words, fit)| {
-        let own = words.iter().filter(|w| says(&lines, w) || says(&about, w)).count();
-        let small = words.iter().filter(|w| says(&rest, w) && !says(&lines, w) && !says(&about, w)).count();
-        (if own > 0 { own * 4 + small.min(3) } else if small > 2 { small } else { 0 }, own > 0, *name, *fit)
+    let mut marks: Vec<(usize, bool, &str, &[&str], Option<&str>)> = SUBJECTS.iter().map(|(name, words, fit)| {
+        let told: Vec<&&str> = words.iter().filter(|w| says(&lines, w) || says(&about, w)).collect();
+        let small = words.iter().filter(|w| says(&rest, w) && !told.contains(w)).count();
+        let lone = match told[..] { [one] if EVERYDAY.contains(one) => Some(*one), _ => None };
+        let own = if lone.is_some() { 0 } else { told.len() };
+        (if own > 0 { own * 4 + small.min(3) } else if lone.is_some() { small + 1 } else if small > 2 { small } else { 0 }, own > 0, *name, *fit, lone)
     }).collect();
     if marks.iter().any(|m| m.1) {
         marks.iter_mut().filter(|m| !m.1).for_each(|m| m.0 = m.0.min(3));
@@ -259,6 +263,7 @@ fn chosen<'a>(shelf: &'a [Tune], told: &Told, secs: f64, page: &str) -> Option<(
     let doubt = match marks.iter().find(|m| m.0 == most && most > 0) {
         _ if known => String::new(),
         Some(m) if sure => format!("no piece for {} is long enough and suits the season", m.2),
+        Some((_, _, name, _, Some(word))) => format!("only the everyday word \"{word}\" speaks of {name}"),
         Some(m) => format!("only small print of the page speaks of {}", m.2),
         None => "its words name no subject this list knows".to_string(),
     };
@@ -355,12 +360,16 @@ mod tests {
         for (name, words, fit) in &SUBJECTS {
             assert!(fit.iter().all(|f| all.iter().any(|t| t.name == *f && t.proven() && !ODD.contains(f))), "{name}");
             for secs in [5.0, 14.0, 60.0] {
-                for w in *words {
+                for w in words.iter().filter(|w| EVERYDAY.contains(w)) {
+                    let (t, weak) = chosen(&all, &told(w), secs, "https://www.example.com/").unwrap();
+                    assert!(CALM.contains(&t.name) && weak.starts_with("weak match: only the everyday word \""), "{w}: {} {weak}", t.name);
+                }
+                for w in words.iter().filter(|w| !EVERYDAY.contains(w)) {
                     let (t, weak) = chosen(&all, &told(w), secs, "https://www.example.com/").unwrap();
                     assert!(weak.is_empty() && SUBJECTS.iter().any(|s| s.1.contains(w) && s.2.contains(&t.name)), "{w}: {} {weak}", t.name);
                     assert_eq!(chosen(&all, &told(w), secs, "http://example.com").unwrap().0.name, t.name);
                 }
-                let others: std::collections::HashSet<&str> = (0..40).map(|n| chosen(&all, &told(words[0]), secs, &format!("https://shop{n}.com/")).unwrap().0.name).collect();
+                let others: std::collections::HashSet<&str> = (0..40).map(|n| chosen(&all, &told(words.iter().find(|w| !EVERYDAY.contains(w)).unwrap()), secs, &format!("https://shop{n}.com/")).unwrap().0.name).collect();
                 assert!(others.len() > if secs > 30.0 { 1 } else { 2 }, "{name} {secs}: {others:?}");
             }
         }
@@ -388,6 +397,11 @@ mod tests {
             assert!(!["city-sunshine", "limit-70"].contains(&t.name) && weak.is_empty(), "{} {weak}", t.name);
             let (t, weak) = chosen(&all, &told("Snow. x"), 12.0, &page).unwrap();
             assert!(weak.starts_with("weak match: its words name no subject") && CALM.contains(&t.name) && t.name != "wisdom-in-the-sun", "{} {weak}", t.name);
+            let paper = Told { lines: "Storm brings down a tree in the high street".into(), ..Default::default() };
+            let (t, weak) = chosen(&all, &paper, 12.0, &page).unwrap();
+            assert!(CALM.contains(&t.name) && weak.starts_with("weak match: only the everyday word \"tree\" speaks of nature, so it is a calm piece;"), "{} {weak}", t.name);
+            let (_, weak) = chosen(&all, &Told { lines: "Plant a tree with us".into(), ..Default::default() }, 12.0, &page).unwrap();
+            assert!(weak.is_empty(), "{weak}");
             let said = offer(&page, &told("x"), 12.0, Path::new("films/a.html"), true, "");
             assert!(said.contains("One to try: ") && said.contains(". Weak match: ") && said.lines().count() == 1, "{said}");
         }

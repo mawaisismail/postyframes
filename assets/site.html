@@ -445,7 +445,7 @@
     };
     const pick = p && !p.clear ? (tall(p) ? "full" : "band") : !p && l && l.w >= l.h * 1.4 ? "panel" : "name";
     const made = ends[pick]();
-    hear("ding", { panel: 0.2 }[pick] ?? 0.05, crowned ? 0.125 : 0.26, true);
+    hear("ding", { panel: 0.2 }[pick] ?? 0.05, crowned ? 0.15 : 0.26, true);
     if (b) hear("click", 1.95, 0.2);
     add("close", long, made[0], arrive("close"), made[1]);
   }
