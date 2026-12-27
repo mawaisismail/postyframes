@@ -365,11 +365,14 @@ struct Tool {
     title: &'static str,
     size: u64,
     without: &'static str,
+    also: &'static [&'static str],
 }
 
-const SPEAKER: Tool = Tool { name: "english", file: "voice.py", code: include_str!("../tools/voice.py"), title: "Kokoro, the English voices", size: 1300, without: "" };
-const TALKER: Tool = Tool { name: "voices", file: "speak.py", code: include_str!("../tools/speak.py"), title: "the invented voices of all languages", size: 700, without: "" };
-const LISTENER: Tool = Tool { name: "hearing", file: "hear.py", code: include_str!("../tools/hear.py"), title: "the speech model that finds the time of each word", size: 400, without: ". Without it: postyframes hear FILE -o sound.png tells loudness, peaks and silence of a file, only no words" };
+const ENGLISH_MODEL: &str = "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85";
+const PIP: (&str, &str) = ("PIP_NO_CACHE_DIR", "1");
+const SPEAKER: Tool = Tool { name: "english", file: "voice.py", code: include_str!("../tools/voice.py"), title: "Kokoro, the English voices", size: 1300, without: "", also: &[ENGLISH_MODEL] };
+const TALKER: Tool = Tool { name: "voices", file: "speak.py", code: include_str!("../tools/speak.py"), title: "the invented voices of all languages", size: 700, without: "", also: &[] };
+const LISTENER: Tool = Tool { name: "hearing", file: "hear.py", code: include_str!("../tools/hear.py"), title: "the speech model that finds the time of each word", size: 400, without: ". Without it: postyframes hear FILE -o sound.png tells loudness, peaks and silence of a file, only no words", also: &[] };
 
 fn python(home: &Path) -> PathBuf {
     if cfg!(windows) { home.join("env").join("Scripts").join("python.exe") } else { home.join("env").join("bin").join("python") }
@@ -422,7 +425,7 @@ fn begin(tool: &Tool, dir: &Path) -> Result<Worker, String> {
     if let Some(d) = short_place() {
         run.env("PF_SHORT", d);
     }
-    let mut child = run.arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| format!("this needs \"uv\" (astral.sh/uv). Or use {RECORDING}"))?;
+    let mut child = run.env(PIP.0, PIP.1).arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| format!("this needs \"uv\" (astral.sh/uv). Or use {RECORDING}"))?;
     let (input, output, mut noise) = (child.stdin.take().ok_or("no input")?, child.stdout.take().ok_or("no output")?, child.stderr.take().ok_or("no messages")?);
     let said = Arc::new(Mutex::new(String::new()));
     let keep = said.clone();
@@ -643,6 +646,7 @@ fn install(tool: &Tool) -> Result<(), String> {
         return Ok(());
     }
     cramped(tool)?;
+    needs.extend(tool.also.iter().map(|n| n.to_string()));
     told(tool, || {
         let env = home.join("env").to_string_lossy().to_string();
         uv(&["venv", "-q", "--clear", "--python", "3.12", "--python-preference", "only-managed", &env], &[])?;
@@ -653,7 +657,7 @@ fn install(tool: &Tool) -> Result<(), String> {
         }
         let script = home.join(tool.file);
         fs::write(&script, tool.code).map_err(|e| e.to_string())?;
-        let mut run = Command::new(&ready).arg(&script).envs(short_place().map(|d| ("PF_SHORT", d))).env("HF_HOME", store.join("models")).env_remove("HF_HUB_CACHE").env_remove("HF_HUB_OFFLINE").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let mut run = Command::new(&ready).arg(&script).env(PIP.0, PIP.1).envs(short_place().map(|d| ("PF_SHORT", d))).env("HF_HOME", store.join("models")).env_remove("HF_HUB_CACHE").env_remove("HF_HUB_OFFLINE").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
         writeln!(run.stdin.take().ok_or("no input")?, "{}", json!({"get": ENGLISH})).map_err(|e| e.to_string())?;
         let o = run.wait_with_output().map_err(|e| e.to_string())?;
         if !String::from_utf8_lossy(&o.stdout).contains("\"ok\"") {

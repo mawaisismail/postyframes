@@ -5906,6 +5906,38 @@ fn a_recording_nobody_has_heard_is_named_and_nothing_is_downloaded() {
 
 #[cfg(unix)]
 #[test]
+fn a_fetched_voice_brings_its_language_model_once_and_keeps_out_of_the_cache_of_pip() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = temp("pipcache");
+    let tools = d.join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    let log = d.join("log");
+    let python = format!("#!/bin/sh\necho \"start $(basename \"$1\") no-cache=$PIP_NO_CACHE_DIR\" >> '{}'\nread job\necho '{{\"ok\": true}}'\n", log.display());
+    std::fs::write(tools.join("python"), python).unwrap();
+    let uv = format!("#!/bin/sh\necho \"uv $*\" >> '{}'\nif [ \"$1\" = venv ]; then for a in \"$@\"; do env=\"$a\"; done; mkdir -p \"$env/bin\"; cp '{}' \"$env/bin/python\"; fi\n", log.display(), tools.join("python").display());
+    std::fs::write(tools.join("uv"), uv).unwrap();
+    for name in ["uv", "python"] {
+        std::fs::set_permissions(tools.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let f = d.join("f.html");
+    std::fs::write(&f, spoken_film("", "<voice>Radio</voice>", "Radio")).unwrap();
+    let go = |args: &[&str]| {
+        let _ = std::fs::remove_file(&log);
+        let path = format!("{}:{}", tools.display(), std::env::var("PATH").unwrap());
+        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(args).env("PATH", path).env("PF_STORE", d.join("store")).env_remove("PIP_NO_CACHE_DIR").output().unwrap();
+        (o.status.success(), std::fs::read_to_string(&log).unwrap_or_default() + &String::from_utf8_lossy(&o.stderr))
+    };
+    let (fine, said) = go(&["fetch", "voice", "en"]);
+    assert!(fine && said.contains("start voice.py no-cache=1"), "{said}");
+    let model: Vec<&str> = said.lines().filter(|l| l.contains("en-core-web-sm")).collect();
+    assert!(model.len() == 1 && model[0].contains("kokoro==") && model[0].contains("/en_core_web_sm-3.8.0/") && model[0].contains("#sha256="), "{said}");
+    let (_, said) = go(&["render", f.to_str().unwrap(), "-o", d.join("f.mp4").to_str().unwrap()]);
+    assert!(said.contains("start voice.py no-cache=1") && !said.contains("uv pip"), "{said}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
 fn the_english_voice_gets_its_language_model_only_while_it_is_fetched() {
     let d = temp("voicemodel");
     for (name, text) in [
