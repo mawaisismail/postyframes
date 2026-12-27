@@ -17876,7 +17876,7 @@ fn a_close_up_comes_closer_to_the_face_and_an_upright_film_keeps_it() {
     assert!((seen - 50.0).abs() < 12.0, "{seen}");
     let (code, text) = run(&["check", d.join("up.html").to_str().unwrap()]);
     assert!(code == 0 && text.contains(" 0 errors"), "{text}");
-    let upright = Command::new("ffmpeg").args(["-v", "error", "-y", "-i"]).arg(&clip).args(["-vf", "crop=608:1080:960:0,scale=1080:1920", "-pix_fmt", "yuv420p"]).arg(d.join("phone.mp4")).status().unwrap();
+    let upright = Command::new("ffmpeg").args(["-v", "error", "-y", "-stream_loop", "3", "-i"]).arg(&old).arg("-i").arg(&clip).args(["-map", "0:v", "-map", "1:a", "-vf", "crop=406:720:560:0,scale=1080:1920", "-pix_fmt", "yuv420p", "-t", "12"]).arg(d.join("phone.mp4")).status().unwrap();
     assert!(upright.success());
     std::fs::rename(d.join("phone.mp4"), &clip).unwrap();
     let (out, text, page) = film("phone", &[]);
