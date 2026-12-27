@@ -1,7 +1,8 @@
 use crate::memo;
 use std::{
+    io::{BufRead, BufReader, Read},
     path::Path,
-    process::Command,
+    process::{Command, Stdio},
     sync::{Arc, LazyLock},
 };
 use vello_cpu::Pixmap;
@@ -22,6 +23,7 @@ const CELLS: usize = 48;
 const WHOLE: f64 = 0.5;
 const PART: f64 = 0.65;
 const PACE: f64 = 4.0;
+const GROUP: usize = 32;
 
 struct Step {
     kind: u8,
@@ -295,18 +297,42 @@ pub fn pack(all: &Known) -> Vec<u8> {
     all.iter().flat_map(|(at, f)| [*at, f.len() as f64].into_iter().chain(f.iter().flat_map(|f| [f.x, f.y, f.w, f.h, f.sure]))).flat_map(f64::to_le_bytes).collect()
 }
 
-fn stream(mut d: &[u8], from: f64) -> Vec<(f64, usize, usize, &[u8])> {
-    let mut out = vec![];
-    while d.starts_with(b"P6") {
-        let mut words = d.splitn(4, |b| b.is_ascii_whitespace());
-        let mut next = || words.next().and_then(|w| std::str::from_utf8(w).ok()).map(str::to_string);
-        let (Some(_), Some(w), Some(h)) = (next(), next().and_then(|w| w.parse::<usize>().ok()), next().and_then(|h| h.parse::<usize>().ok())) else { break };
-        let Some(rest) = words.next().and_then(|r| r.strip_prefix(b"255\n")).filter(|r| r.len() >= w * h * 3) else { break };
-        let (px, after) = rest.split_at(w * h * 3);
-        out.push((from + out.len() as f64 / PACE, w, h, px));
-        d = after;
+struct Still {
+    at: f64,
+    w: usize,
+    h: usize,
+    px: Vec<u8>,
+}
+
+fn still(d: &mut impl BufRead, at: f64) -> Option<Still> {
+    let mut line = || {
+        let mut l = vec![];
+        d.by_ref().take(64).read_until(b'\n', &mut l).ok()?;
+        String::from_utf8(l).ok()
+    };
+    let (kind, size, deep) = (line()?, line()?, line()?);
+    let (w, h) = size.trim_end().split_once(' ')?;
+    let (w, h) = (w.parse::<usize>().ok()?, h.parse::<usize>().ok()?);
+    if kind != "P6\n" || deep != "255\n" {
+        return None;
     }
-    out
+    let mut px = vec![0; w.checked_mul(h)?.checked_mul(3)?];
+    d.read_exact(&mut px).ok()?;
+    Some(Still { at, w, h, px })
+}
+
+fn stream(mut d: impl BufRead, from: f64, mut each: impl FnMut(&[Still])) {
+    let mut next = 0;
+    loop {
+        let group: Vec<Still> = (next..next + GROUP).map_while(|i| still(&mut d, from + i as f64 / PACE)).collect();
+        next += group.len();
+        if !group.is_empty() {
+            each(&group);
+        }
+        if group.len() < GROUP {
+            return;
+        }
+    }
 }
 
 pub fn faces(file: &Path, from: f64, to: f64) -> Result<Vec<Face>, String> {
@@ -319,11 +345,22 @@ pub fn faces(file: &Path, from: f64, to: f64) -> Result<Vec<Face>, String> {
             return Ok(unpack(&d).into_iter().flat_map(|x| x.1).collect());
         }
         let shape = format!("fps={PACE}:round=up,scale='if(gt(iw*sar,ih),640,-2)':'if(gt(iw*sar,ih),trunc(640*ih/(iw*sar)/2)*2,640)':flags=area,setsar=1,format=rgb24");
-        let o = Command::new("ffmpeg").args(["-v", "error", "-nostdin", "-protocol_whitelist", "file", "-format_whitelist", crate::sound::MEDIA, "-ss", &from.max(0.0).to_string(), "-t", &(to - from).max(0.05).to_string(), "-i"]).arg(file).args(["-an", "-vf", &shape, "-f", "image2pipe", "-c:v", "ppm", "-"]).output().map_err(|_| "ffmpeg was not found")?;
-        if !o.status.success() {
-            return Err(format!("\"{}\" could not be looked at: {}", file.display(), String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("ffmpeg gave no reason")));
+        let mut run = Command::new("ffmpeg").args(["-v", "error", "-nostdin", "-protocol_whitelist", "file", "-format_whitelist", crate::sound::MEDIA, "-ss", &from.max(0.0).to_string(), "-t", &(to - from).max(0.05).to_string(), "-i"]).arg(file).args(["-an", "-vf", &shape, "-f", "image2pipe", "-c:v", "ppm", "-"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| "ffmpeg was not found")?;
+        let (Some(out), Some(mut err)) = (run.stdout.take(), run.stderr.take()) else { return Err("ffmpeg gave no pictures".into()) };
+        let said = std::thread::spawn(move || {
+            let mut said = vec![];
+            let _ = err.read_to_end(&mut said);
+            said
+        });
+        let mut all: Known = vec![];
+        stream(BufReader::new(out), from.max(0.0), |group| {
+            all.par_extend(group.par_iter().map(|p| (p.at, Photo { w: p.w, h: p.h, step: 3, px: &p.px }.faces().into_iter().map(|f| Face { at: p.at, ..f }).collect())));
+        });
+        let done = run.wait().is_ok_and(|s| s.success());
+        let said = said.join().unwrap_or_default();
+        if !done {
+            return Err(format!("\"{}\" could not be looked at: {}", file.display(), String::from_utf8_lossy(&said).lines().last().unwrap_or("ffmpeg gave no reason")));
         }
-        let all: Known = stream(&o.stdout, from.max(0.0)).into_par_iter().map(|(at, w, h, px)| (at, Photo { w, h, step: 3, px }.faces().into_iter().map(|f| Face { at, ..f }).collect())).collect();
         memo::shelve(key, || pack(&all));
         Ok(all.into_iter().flat_map(|x| x.1).collect())
     })
@@ -371,6 +408,42 @@ mod tests {
         let (sure, place) = net.run(vec![-1.0; SIDE * SIDE * 3]);
         assert_eq!((sure.len(), place.len()), (CELLS * CELLS, CELLS * CELLS * 16));
         assert!(sure.iter().all(|s| s.is_finite() && *s < 0.0));
+    }
+
+    struct Count<'a>(&'a [u8], &'a std::cell::Cell<usize>);
+
+    impl Read for Count<'_> {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.read(b)?;
+            self.1.set(self.1.get() + n);
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn a_long_clip_is_read_in_small_groups() {
+        let one = [b"P6\n4 2\n255\n".as_slice(), &[7; 24]].concat();
+        let all = [one.repeat(1000), one[..20].to_vec()].concat();
+        let read = std::cell::Cell::new(0);
+        let (mut seen, mut last) = (0, 0.0);
+        stream(BufReader::with_capacity(64, Count(&all, &read)), 1.0, |group| {
+            assert!(group.len() <= GROUP);
+            seen += group.len();
+            last = group[group.len() - 1].at;
+            assert!(group.iter().all(|p| (p.w, p.h) == (4, 2) && p.px == [7; 24]));
+            assert!(read.get() <= seen * one.len() + 64, "{} bytes read for {seen} pictures", read.get());
+        });
+        assert_eq!((seen, last), (1000, 1.0 + 999.0 / PACE));
+    }
+
+    #[test]
+    fn a_file_that_is_no_video_is_an_error() {
+        let d = std::env::temp_dir().join(format!("pf-face-none-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("a.mp4"), "no video").unwrap();
+        let said = faces(&d.join("a.mp4"), 0.0, 5.0).unwrap_err();
+        assert!(said.contains("could not be looked at: ") && !said.contains("no reason") || said == "ffmpeg was not found", "{said}");
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
