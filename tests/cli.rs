@@ -6042,11 +6042,11 @@ fn reading_a_film_downloads_nothing_and_says_what_is_missing() {
     let f = d.join("f.html");
     let p = f.to_str().unwrap();
     let see = |args: &[&str]| at_home(args, &d.join("store"), Some(&path));
-    for (head, fetch, size) in [("", "postyframes fetch voice en`", "2400 MB"), ("lang=\"fr\"", "postyframes fetch voice fr`", "1100 MB")] {
+    for (head, fetch, size, need) in [("", "postyframes fetch voice en`", "2400 MB", "by itself, once, about 1300 MB"), ("lang=\"fr\"", "postyframes fetch voice fr`", "1100 MB", "by itself, once, about 1100 MB")] {
         std::fs::write(&f, spoken_film(head, "<voice>Say the word Radio and wait.</voice><captions/>", "Radio")).unwrap();
         let (code, text) = see(&["check", p]);
         assert!(code == 0 && text.contains(" 0 errors") && text.matches("voice-away").count() == 1, "{text}");
-        assert!([fetch, size, "1 of 1 spoken lines was not heard", "estimated"].iter().all(|c| text.contains(c)) && !text.contains("never says"), "{text}");
+        assert!([fetch, size, need, "1 of 1 spoken lines was not heard", "estimated", "<voice src=\"me.wav\" words=\"me.json\">"].iter().all(|c| text.contains(c)) && !text.contains("never says"), "{text}");
         let png = d.join("a.png");
         std::fs::write(d.join("brief.md"), "Words: \"Radio\"\n").unwrap();
         for args in [vec!["facts", p], vec!["read", p], vec!["motion", p], vec!["hear", p], vec!["glance", p], vec!["state", p], vec!["look", p, "-o", png.to_str().unwrap()], vec!["still", p, "-o", png.to_str().unwrap()], vec!["brief", d.join("brief.md").to_str().unwrap(), p]] {
@@ -17126,5 +17126,46 @@ fn start_keeps_nastaliq_rows_clear_of_a_latin_row_above_them() {
     std::fs::write(&out, film).unwrap();
     let (code, checked) = run(&["check", out.to_str().unwrap()]);
     assert!(code == 0 && !checked.contains("on top of each other") && !checked.contains("no-sign"), "{checked}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn small_answers_leave_nothing_to_guess() {
+    let d = temp("small-answers");
+    let f = d.join("f.html");
+    let p = f.to_str().unwrap();
+    let film = |body: &str| std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\"><scene id=\"a\" duration=\"4s\">\n{body}\n</scene></film>")).unwrap();
+    film("<let a=\"ramp(t, 0, 1)\"/><h1>Hello</h1>");
+    let (code, text) = run(&["check", p]);
+    assert!(code == 1 && text.contains("(line 2): <let> names a value only inside an <svg> or a <world>") && !text.contains("is not a known element"), "{text}");
+    film("<svg viewBox=\"0 0 100 100\"><let a=\"20 + t\"/><circle cx=\"50\" cy=\"50\" r=\"{a}\"/></svg>");
+    assert!(!run(&["check", p]).1.contains("<let>"));
+    film("<h1>{{name}}</h1>");
+    let data = d.join("people.csv");
+    let rows = data.to_str().unwrap();
+    std::fs::write(&data, "name\nAnna\n").unwrap();
+    let (_, text) = run(&["check", p, "--data", rows]);
+    assert!(text.contains("1 row of") && !text.contains("--row 2") && !text.contains("all 1 rows") && text.contains("row 1 (Anna): "), "{text}");
+    std::fs::write(&data, "name\nAnna\nBen\n").unwrap();
+    let (_, text) = run(&["check", p, "--data", rows]);
+    assert!(text.contains("2 rows of") && text.contains("One row alone: `--row 2`") && text.contains("all 2 rows: "), "{text}");
+    std::fs::write(d.join("me.json"), r#"{"words": [["Hello", 0.1, 0.4], ["you", 0.5, 0.8], ["there", 0.9, 1.3], ["my", 1.4, 1.7], ["friend", 1.8, 2.4]], "length": 3}"#).unwrap();
+    tones(&d, &[("me.wav", "sine=f=500:d=3:r=48000")]);
+    film("<voice src=\"me.wav\" words=\"me.json\">Hello you there my friend</voice><captions look=\"box\"/><h1 style=\"position: absolute; left: 90px; bottom: 210px; font-size: 90px\">The words here below the box</h1>");
+    let (_, text) = run(&["doubts", p, "-o", d.join("doubts.png").to_str().unwrap()]);
+    assert!(text.contains("captions lies over \"The words here below the box\"") && !text.contains("pf-"), "{text}");
+    for look in ["box", "karaoke", "plain", "word"] {
+        film(&format!("<voice src=\"me.wav\" words=\"me.json\">Hello you there my friend</voice><captions look=\"{look}\"/>"));
+        let (_, text) = run(&["motion", p]);
+        assert!(text.contains("captions") && !text.contains("pf-"), "{look}: {text}");
+    }
+    let (_, voices) = at_home(&["voices"], &d.join("store"), None);
+    let (_, fetch) = run(&["fetch", "--help"]);
+    let guide = run(&["guide", "sound"]).1;
+    for (who, text) in [("voices", &voices), ("fetch --help", &fetch), ("guide sound", &guide)] {
+        assert!(text.contains("2400 MB") && text.contains("1100 MB") && text.contains("1300 MB"), "{who}: {text}");
+    }
+    assert!(run(&["parts"]).1.contains("only together with position: absolute"));
+    assert!(run(&["guide"]).1.contains("<h1 count-from=\"0\" count-duration=\"2s\">57 °C</h1>"));
     let _ = std::fs::remove_dir_all(d);
 }

@@ -28,6 +28,7 @@ pub const LIST: &str = "Parts: one line of code, already drawn and moving. Use t
   <ending name=\"Harbor\" line=\"Update today.\" font=\"film\"> your drawing </ending>  the last picture, filled: your own drawing (or icon=\"anchor\"), the name edge to edge, a line (without font it is a serif italic). style=\"font-size: 216px\" sets the name, and the drawing takes what is left. Side by side in a wide film
 
 All take at=\"1.2s\" (or words of the voice), and style. font-size in style makes the whole part bigger or smaller.
+top and left move it only together with position: absolute, as on any element.
 Colours come from variables on film or scene: --accent, --on (text on the accent), --card, --card-ink, --soft, --round.
 ";
 
