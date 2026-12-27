@@ -46,6 +46,8 @@ Pixels can give when, where, how long still and roughly what kind of change. The
 - **Missed:** faces upside down, bowed heads with a mask, heads seen far from the side, some small faces in groups.
 - **Our network is the same:** 581 of 589 boxes agree with Google's own runner (LiteRT) on those pictures, and both find 333 faces.
 - **Large faces need a second limit.** One thin line of words over the eyes hides less than 15% of a close-up. So 12% of the middle of a face is enough too.
+- **In real interviews** (six NASA clips of 16 s, looked at four times a second): 451 of 453 faces found, two false boxes of one look each. One was a hand, one a cloud with bubbles.
+- **Take the picture that stands at the time you name.** ffmpeg's `fps=4:round=down` gives the last picture of each quarter second, so just before a cut we saw the face from after it. `round=up` is right.
 - **How a cover is measured:** what lies above the clip is drawn alone, in the window of the face. So a see-through veil counts by what it really hides. Words count with the box of their letters.
 
 ## Not proven
