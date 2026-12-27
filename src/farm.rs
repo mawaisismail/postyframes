@@ -125,7 +125,7 @@ fn spread_out(a: &Args, tasks: &[Task], on: &str) -> Result<bool, String> {
     }
     render::HOLD.store(false, Ordering::Relaxed);
     drop(using);
-    homes.iter().for_each(|(cache, used)| render::tidy(cache, used, render::disk(), render::CALM));
+    homes.iter().for_each(|(cache, used)| crate::tidy::limit(cache, used, render::disk(), crate::tidy::CALM));
     if a.json {
         println!("{}", json!({"seconds": (begun.elapsed().as_secs_f64() * 10.0).round() / 10.0, "films": made, "machines": machines}));
     } else {

@@ -456,6 +456,7 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
     let mut blank: Option<f64> = None;
     let mut ears = crate::clear::ears(film);
     let mut bars: BTreeMap<usize, (usize, f64, f64, bool)> = BTreeMap::new();
+    let mut borne: BTreeMap<Id, Vec<(usize, f64, f64)>> = BTreeMap::new();
     let mut cut3d: BTreeMap<(Id, usize), (usize, f64, f64, f64, Rect)> = BTreeMap::new();
     let mut arriving: HashMap<Id, (Rect, usize, f64)> = HashMap::new();
     let mut settled: HashMap<Id, bool> = HashMap::new();
@@ -717,6 +718,11 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                     }
                     let share = crate::tell::share(*full, *seen, w, h);
                     if share > 0.2 && share < 0.9 && area(*full) < w * h * 1.5 {
+                        let now = m.t - film.scenes[f.scene].start;
+                        let list = borne.entry((f.scene, f.node)).or_insert_with(|| s.world.get().as_ref().as_ref().map_or(vec![], |x| x.upholds()));
+                        if list.iter().any(|x| x.0 == *i && now >= x.1 && now < x.2) {
+                            continue;
+                        }
                         let e = cut3d.entry(((f.scene, f.node), *i)).or_insert((0, m.t, m.t, 1.0, *full));
                         e.0 += 1;
                         e.2 = m.t;
@@ -1385,6 +1391,7 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                         crate::vector::Ink::Current => f.color,
                         _ => continue,
                     };
+                    let lent = p.fill == crate::vector::Ink::Current && (f.lent || p.groups.iter().any(|g| !d.groups[*g].style.hues.is_empty()));
                     let ring = w.1.inflate(3.0, 3.0);
                     let spots = (0..24).flat_map(|i| {
                         let x = ring.x0 + ring.width() * (i as f64 + 0.5) / 24.0;
@@ -1407,7 +1414,7 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                     let read = Read { id: *id, piece: Some(*piece), t, ratio, need, top: std::array::from_fn(|j| ink.components[j] as f64), back };
                     out.push((None, Some(read)));
                     if ratio < need - 0.05 {
-                        out.push((Some(Problem { error: ratio < 2.0, code: "contrast", text: format!("\"{said}\" in the drawing is hard to read on its background (contrast {ratio:.1}, needs {need})"), place: film.scenes[id.0].id.clone(), time: Some((t, t)) }), None));
+                        out.push((Some(Problem { error: ratio < 2.0 && !lent, code: "contrast", text: format!("\"{said}\" in the drawing is hard to read on its background (contrast {ratio:.1}, needs {need})"), place: film.scenes[id.0].id.clone(), time: Some((t, t)) }), None));
                     }
                 }
                 for id in ids {
@@ -1438,7 +1445,7 @@ fn contrast(film: &Film, shown: &BTreeMap<Id, (f64, f64, f64, f64, usize)>, inke
                     out.push((None, Some(Read { id: *id, piece: None, t, ratio, need, top: std::array::from_fn(|j| f.color.components[j] as f64), back })));
                     if ratio < need - 0.05 {
                         out.push((Some(Problem {
-                            error: ratio < 2.0,
+                            error: ratio < 2.0 && !f.lent,
                             code: "contrast",
                             text: format!("{} is hard to read on its background (contrast {ratio:.1}, needs {need})", n.label),
                             place: film.scenes[id.0].id.clone(),

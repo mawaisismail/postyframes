@@ -27,9 +27,14 @@ pub struct Thing {
     pub size: f64,
     pub tint: Option<[f64; 3]>,
     calm: bool,
+    open: f64,
 }
 
 impl Thing {
+    fn away(&self) -> &'static str {
+        if self.open < 0.02 { "hidden whole by a box with overflow: hidden" } else { "out of the picture" }
+    }
+
     fn share(&self) -> f64 {
         area(self.seen) / area(self.full).max(1.0)
     }
@@ -93,17 +98,20 @@ fn plain(c: [f32; 4]) -> [f64; 3] {
     [c[0] as f64, c[1] as f64, c[2] as f64]
 }
 
+const MOST: usize = 9;
+
 pub fn sorted(film: &Film, shot: &Shot, t: f64) -> Vec<Thing> {
     let frame = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
     let mut out = vec![];
-    for f in &shot.facts {
+    for (at, f) in shot.facts.iter().enumerate() {
+        let wall = |r: Rect| crate::spot::window(film, shot, at).map_or(r, |w| crate::spot::overlap(r, w));
         let n = &film.scenes[f.scene].nodes[f.node];
-        let base = Thing { key: (f.scene, f.node, 0, 0), name: n.label.clone(), said: String::new(), sort: Sort::Flat, named: n.label.contains('#'), full: f.rect, seen: cutout(f.rect, frame), ink: vec![], base: vec![], shown: f.opacity, size: 0.0, tint: None, calm: n.quiet };
+        let base = Thing { key: (f.scene, f.node, 0, 0), name: n.label.clone(), said: String::new(), sort: Sort::Flat, named: n.label.contains('#'), full: f.rect, seen: cutout(f.rect, frame), open: 1.0, ink: vec![], base: vec![], shown: f.opacity, size: 0.0, tint: None, calm: n.quiet };
         match &n.kind {
             Kind::Text(x) => {
                 let ink = f.ink.clone();
                 let Some(all) = ink.iter().copied().reduce(|a, b| a.union(b)) else { continue };
-                out.push(Thing { said: x.words.split_whitespace().collect::<Vec<_>>().join(" "), sort: Sort::Words, full: all, seen: cutout(all, frame), ink, base: rows(&f.base), size: x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale, tint: (!n.style.clip_text).then(|| plain(f.color.components)), ..base });
+                out.push(Thing { said: x.words.split_whitespace().collect::<Vec<_>>().join(" "), sort: Sort::Words, full: all, open: crate::spot::open(film, shot, at, all), seen: cutout(wall(all), frame), ink, base: rows(&f.base), size: x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max) * f.scale, tint: (!n.style.clip_text).then(|| plain(f.color.components)), ..base });
             }
             Kind::Drawing(d) => {
                 for (i, r, size, seen, _) in &f.words {
@@ -115,7 +123,7 @@ pub fn sorted(film: &Film, shot: &Shot, t: f64) -> Vec<Thing> {
                         crate::vector::Ink::Current => Some(plain(f.color.components)),
                         _ => None,
                     };
-                    out.push(Thing { key: (f.scene, f.node, *i, 1), name: format!("\"{}\"", live(scene.dur)), said: live(t - scene.start), sort: Sort::Words, full: *r, seen: cutout(*r, frame), ink: vec![*r], shown: *seen, size: *size, tint, ..base.clone() });
+                    out.push(Thing { key: (f.scene, f.node, *i, 1), name: format!("\"{}\"", live(scene.dur)), said: live(t - scene.start), sort: Sort::Words, full: *r, open: crate::spot::open(film, shot, at, *r), seen: cutout(wall(*r), frame), ink: vec![*r], shown: *seen, size: *size, tint, ..base.clone() });
                 }
                 let mut parts: BTreeMap<usize, (Rect, f64)> = BTreeMap::new();
                 for (i, r, seen, _) in &f.parts {
@@ -295,11 +303,12 @@ fn story(film: &Film, all: &[Tick], leaps: &[(f64, String)], most: usize) -> Vec
         if one.sort == Sort::Words {
             let top = v.iter().map(|x| x.1.shown).fold(0.0, f64::max);
             let wide = v.iter().map(|x| area(x.1.full)).fold(0.0, f64::max);
-            if top < 0.3 || one.said.chars().filter(|c| c.is_alphanumeric()).count() < 2 {
+            let most = v.iter().filter(|x| x.1.shown > 0.3).map(|x| x.1.open).fold(0.0, f64::max);
+            if top < 0.3 || most < 0.85 || one.said.chars().filter(|c| c.is_alphanumeric()).count() < 2 {
                 continue;
             }
             let calm = |i: usize| v.get(i + 1).is_none_or(|n| (n.1.full.center() - v[i].1.full.center()).hypot() < side * 0.002 && (n.1.shown - v[i].1.shown).abs() < 0.02);
-            let on = (0..v.len()).find(|i| v[*i].1.shown > top * 0.95 && area(v[*i].1.full) > wide * 0.9 && calm(*i)).unwrap_or(v.len() / 2);
+            let on = (0..v.len()).find(|i| v[*i].1.shown > top * 0.95 && v[*i].1.open > most * 0.95 && area(v[*i].1.full) > wide * 0.9 && calm(*i)).unwrap_or(v.len() / 2);
             words.push((all[v[on].0].t, all[v[v.len() - 1].0].t, format!("\"{}\"", short(&one.said, 34)), one.size));
             continue;
         }
@@ -685,20 +694,23 @@ pub fn facts(film: &Film, most: usize, own: &[f64], buttons: usize) -> Result<Se
         let mut show: Vec<&Thing> = things.iter().filter(|x| x.shown > 0.05 && !x.calm && (x.sort != Sort::Words || !x.said.is_empty()) && !(x.sort == Sort::Solid && solids && !x.named) && (x.sort == Sort::Words || x.named || x.part(film) > 0.01) && x.part(film) < 0.97).collect();
         let weight = |x: &Thing| match (x.sort, x.named) { (Sort::Words, _) => 3.0, (_, true) => 2.0, _ => 0.0 } + x.part(film).sqrt() + speed(x.key).map_or(0.0, |v| (v.hypot() / side).min(1.0) * 0.5);
         show.sort_by(|a, b| weight(b).total_cmp(&weight(a)));
-        let hidden = show.len().saturating_sub(9);
+        let hidden = show.len().saturating_sub(MOST);
         let (mut calm, mut note) = (vec![], String::new());
-        for x in show.into_iter().take(9) {
+        for x in show.into_iter().take(MOST) {
             let c = x.full;
             let was = before.iter().find(|p| p.key == x.key);
             let v = speed(x.key);
             let part = x.part(film);
             let cut: Vec<(f64, &str)> = [(-c.x0, "left"), (c.x1 - w, "right"), (-c.y0, "top"), (c.y1 - h, "bottom")].into_iter().filter(|p| p.0 > 1.0).collect();
-            let mut say = vec![if area(x.seen) < 1.0 { "out of the picture".to_string() } else { format!("x {:.0} y {:.0}, {:.0}×{:.0}, {}", c.x0, c.y0, c.width(), c.height(), if part < 0.01 { "under 1%".into() } else { format!("{:.0}%", part * 100.0) }) }];
+            let mut say = vec![if area(x.seen) < 1.0 { x.away().to_string() } else { format!("x {:.0} y {:.0}, {:.0}×{:.0}, {}", c.x0, c.y0, c.width(), c.height(), if part < 0.01 { "under 1%".into() } else { format!("{:.0}%", part * 100.0) }) }];
             if x.sort == Sort::Words {
                 say.push(format!("letters {:.0} px{}{}", x.size, on_lines(&x.base), if x.said.is_empty() || x.key.3 != 0 { String::new() } else { alone(film, x.key.0, x.key.1, x.size) }));
                 if x.size < side * 0.035 {
                     fix(&x.name, 0, m.t, side * 0.035 - x.size, format!("letters are {:.0} px, too small on a phone: font-size {:.0}px or more", x.size, (side * 0.04).ceil()));
                 }
+            }
+            if (0.02..0.85).contains(&x.open) {
+                say.push(format!("a box with overflow: hidden cuts it, {:.0}% shows", x.open * 100.0));
             }
             if x.shown < 0.97 {
                 say.push(format!("opacity {:.2}", x.shown));
@@ -796,7 +808,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64], buttons: usize) -> Result<Se
                 say.push("new".into());
             }
             if part < 0.0005 && was.is_none_or(|p| area(p.seen) < 1.0) {
-                calm.push(format!("{} (out of the picture)", x.name));
+                calm.push(format!("{} ({})", x.name, x.away()));
                 continue;
             }
             last.insert(x.key, now_said);
@@ -827,7 +839,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64], buttons: usize) -> Result<Se
     if more > 0 {
         end.push(format!("and {more} more jumps like these"));
     }
-    out += &if end.is_empty() { "\nNo number is outside the usual range.\n".to_string() } else { format!("\nOutside the usual range, with the value that changes it:\n{}\n", end.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n")) };
+    out += &if end.is_empty() { format!("\nNo number is outside the usual range in the {} moments and at most {MOST} things in each that were looked at.\n", list.len()) } else { format!("\nOutside the usual range, with the value that changes it:\n{}\n", end.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n")) };
     seen.text = out;
     Ok(seen)
 }

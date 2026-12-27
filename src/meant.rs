@@ -182,6 +182,9 @@ fn phrase(sentence: &str) -> Option<Vec<String>> {
     if ["on", "in", "at", "under", "inside", "outside", "from", "behind", "over", "when", "as", "above"].contains(all.first()?) {
         let cut = all.iter().position(|w| *w == "|")?;
         all.drain(..=cut);
+        if ["its", "their", "his", "her", "which", "while", "where", "with", "and"].contains(all.first()?) {
+            return None;
+        }
     }
     let first = *all.first()?;
     let counted = COUNTS.contains(&first);
