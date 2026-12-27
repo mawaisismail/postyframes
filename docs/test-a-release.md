@@ -124,6 +124,10 @@ tar -xzf source.tar.gz -C source --strip-components=1
 & $PF render long.html -o long.mp4
 ```
 
+## What has been tried
+
+On 27 December 2026, with v0.9.37: the Linux blocks ran word for word in a clean Ubuntu 24.04 container and the Windows blocks on a Windows machine, both on GitHub. All three films were written. Neither machine has a graphics chip: `chip` said so and the processor drew the 3D, in about two and a half minutes on 4 processor threads. **Nobody has run this page on a real NVIDIA, AMD or Intel chip.** That is what we ask you for.
+
 ## What to look at
 
 Open `flat.mp4`, `three.mp4` and `long.mp4` in `pf-test` and watch them, with sound.
