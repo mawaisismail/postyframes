@@ -407,8 +407,8 @@ mod tests {
     use super::*;
 
     fn drawn(n: usize) -> Film {
-        let shapes: String = (0..n).map(|i| format!("<g id=\"g{i}\"><circle cx=\"{}\" cy=\"{}\" r=\"5\"/></g>", i * 37 % 1000, i * 61 % 1000)).collect();
-        let film = format!("<film width=\"1000\" height=\"1000\" fps=\"10\"><scene duration=\"1s\"><svg viewBox=\"0 0 1000 1000\" style=\"position: absolute; inset: 0px\"><g id=\"all\">{shapes}</g></svg></scene></film>");
+        let shapes: String = (0..n).map(|i| format!("<g id=\"g{i}\" style=\"opacity: 0.9\"><circle cx=\"{}\" cy=\"{}\" r=\"5\"/></g>", i * 37 % 1000, i * 61 % 1000)).collect();
+        let film = format!("<film width=\"1000\" height=\"1000\" fps=\"10\"><scene duration=\"1s\"><svg viewBox=\"0 0 1000 1000\" style=\"position: absolute; inset: 0px\"><g id=\"all\" style=\"opacity: 0.9\">{shapes}</g></svg></scene></film>");
         crate::film::read(&film, std::path::Path::new("film.html")).unwrap_or_else(|m| panic!("{m}")).0
     }
 

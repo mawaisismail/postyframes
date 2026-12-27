@@ -810,7 +810,7 @@ mod tests {
     #[test]
     fn ten_times_the_shapes_are_ten_times_the_pieces_to_walk() {
         let walked = |n: usize| {
-            let shapes: String = (0..n).map(|i| format!("<g id=\"g{i}\"><circle cx=\"{}\" cy=\"{}\" r=\"5\"/></g>", i * 37 % 1000, i * 61 % 1000)).collect();
+            let shapes: String = (0..n).map(|i| format!("<g id=\"g{i}\" style=\"opacity: 0.9\"><circle cx=\"{}\" cy=\"{}\" r=\"5\"/></g>", i * 37 % 1000, i * 61 % 1000)).collect();
             let film = format!("<film width=\"1000\" height=\"1000\" fps=\"10\"><scene duration=\"1s\"><svg viewBox=\"0 0 1000 1000\" style=\"position: absolute; inset: 0px\">{shapes}</svg></scene></film>");
             let film = crate::film::read(&film, std::path::Path::new("film.html")).unwrap_or_else(|m| panic!("{m}")).0;
             let node = film.scenes[0].nodes.iter().position(|n| matches!(n.kind, Kind::Drawing(_))).unwrap();
