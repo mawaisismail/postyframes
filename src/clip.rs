@@ -103,6 +103,7 @@ pub struct Clip {
     pub start: f64,
     pub speed: Ramp,
     pub repeat: bool,
+    pub clear: bool,
     pub spots: Option<Arc<Spots>>,
     pub shot: Option<Arc<Shot>>,
     pub cuts: Vec<Cut>,
@@ -127,6 +128,7 @@ pub struct Shot {
     pub uneven: bool,
     pub light: Option<String>,
     pub loud: Option<f64>,
+    pub lacks: Option<String>,
     pub skip: f64,
     pub shown: (f64, f64),
     pub volume: Option<f64>,
@@ -226,7 +228,9 @@ pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
     let meta = fs::metadata(file).map_err(|_| format!("the video \"{}\" was not found", file.display()))?;
     let age = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis());
     let take = w.speed.place(w.length) + 0.1;
-    let tag = hash(format!("3|{}|{}|{age}|{}|{take:.3}|{:?}|{}", file.display(), meta.len(), w.skip, w.most, w.fps).as_bytes());
+    let kind = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let maybe = if ["webm", "mkv"].contains(&kind.as_str()) { format!("|clear{}", decoders().join("|")) } else { String::new() };
+    let tag = hash(format!("3|{}|{}|{age}|{}|{take:.3}|{:?}|{}{maybe}", file.display(), meta.len(), w.skip, w.most, w.fps).as_bytes());
     let dir = cache.join("clips").join(format!("{:016x}", hash(format!("{tag}|{}", crate::memo::seal()).as_bytes())));
     let about = dir.join("about.json");
     crate::using::opened(cache, &dir);
@@ -234,9 +238,8 @@ pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
         Some(r) => r,
         None => {
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let clear = file.extension().and_then(|e| e.to_str()).is_some_and(|e| ["gif", "apng", "png"].contains(&e.to_ascii_lowercase().as_str()));
-            let r = made(&dir, file, w, take, clear)?;
-            let text = serde_json::json!({"file": r.file, "skip": r.skip, "take": r.take, "fps": r.fps, "most": [r.most.0, r.most.1], "clear": r.clear, "part": r.part, "frames": r.frames, "size": [r.size.0, r.size.1], "seen": r.seen.json()}).to_string();
+            let r = made(&dir, file, w, take, ["gif", "apng", "png"].contains(&kind.as_str()))?;
+            let text = serde_json::json!({"file": r.file, "skip": r.skip, "take": r.take, "fps": r.fps, "most": [r.most.0, r.most.1], "clear": r.clear, "through": r.through, "part": r.part, "frames": r.frames, "size": [r.size.0, r.size.1], "seen": r.seen.json()}).to_string();
             let fresh = dir.join(format!("about.{}", std::process::id()));
             fs::write(&fresh, text).and_then(|_| fs::rename(&fresh, &about)).map_err(|e| e.to_string())?;
             r
@@ -249,7 +252,7 @@ pub fn open(cache: &Path, file: &Path, w: &Wish) -> Result<Clip, String> {
     let now = std::time::SystemTime::now();
     let _ = fs::File::open(&dir).and_then(|f| f.set_modified(now));
     let _ = fs::File::options().append(true).open(&about).and_then(|f| f.set_modified(now));
-    Ok(Clip { dir, tag, frames: made.frames, size: made.size, fps: w.fps as f64, start: w.start, speed: w.speed.clone(), repeat: w.repeat, spots: None, shot: Some(Arc::new(Shot { file: file.to_path_buf(), long: made.seen.long, turned: made.seen.turned, uneven: made.seen.uneven, light: made.seen.light.clone(), loud: made.seen.loud, skip: w.skip, ..Shot::default() })), cuts: vec![] })
+    Ok(Clip { dir, tag, frames: made.frames, size: made.size, fps: w.fps as f64, start: w.start, speed: w.speed.clone(), repeat: w.repeat, clear: made.through, spots: None, shot: Some(Arc::new(Shot { file: file.to_path_buf(), long: made.seen.long, turned: made.seen.turned, uneven: made.seen.uneven, light: made.seen.light.clone(), loud: made.seen.loud, lacks: made.seen.lacks.clone(), skip: w.skip, ..Shot::default() })), cuts: vec![] })
 }
 
 const PART: usize = 10;
@@ -262,6 +265,7 @@ struct Recipe {
     fps: u32,
     most: (u32, u32),
     clear: bool,
+    through: bool,
     part: usize,
     frames: usize,
     size: (u16, u16),
@@ -277,19 +281,21 @@ struct Known {
     matrix: String,
     wide: bool,
     loud: Option<f64>,
+    layer: Option<String>,
+    lacks: Option<String>,
 }
 
 impl Known {
     fn json(&self) -> serde_json::Value {
-        serde_json::json!({"long": self.long, "turned": self.turned, "uneven": self.uneven, "light": self.light, "matrix": self.matrix, "wide": self.wide, "loud": self.loud})
+        serde_json::json!({"long": self.long, "turned": self.turned, "uneven": self.uneven, "light": self.light, "matrix": self.matrix, "wide": self.wide, "loud": self.loud, "layer": self.layer, "lacks": self.lacks})
     }
 
     fn back(v: &serde_json::Value) -> Option<Known> {
-        Some(Known { long: v["long"].as_f64()?, turned: v["turned"].as_i64()?, uneven: v["uneven"].as_bool()?, light: v["light"].as_str().map(str::to_string), matrix: v["matrix"].as_str()?.into(), wide: v["wide"].as_bool()?, loud: v["loud"].as_f64() })
+        Some(Known { long: v["long"].as_f64()?, turned: v["turned"].as_i64()?, uneven: v["uneven"].as_bool()?, light: v["light"].as_str().map(str::to_string), matrix: v["matrix"].as_str()?.into(), wide: v["wide"].as_bool()?, loud: v["loud"].as_f64(), layer: v["layer"].as_str().map(str::to_string), lacks: v["lacks"].as_str().map(str::to_string) })
     }
 
     fn of(file: &Path, skip: f64, take: f64) -> Known {
-        let ask = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", &format!("{},gif,apng", crate::sound::MEDIA), "-show_entries", "format=duration:stream=codec_type,height,sample_aspect_ratio,r_frame_rate,avg_frame_rate,duration,color_space,color_transfer:stream_side_data=rotation:stream_tags=rotate", "-of", "json"]).arg(file).output();
+        let ask = Command::new("ffprobe").args(["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", &format!("{},gif,apng", crate::sound::MEDIA), "-show_entries", "format=duration:stream=codec_type,codec_name,height,sample_aspect_ratio,r_frame_rate,avg_frame_rate,duration,color_space,color_transfer:stream_side_data=rotation:stream_tags=rotate,alpha_mode", "-of", "json"]).arg(file).output();
         let v: serde_json::Value = ask.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default();
         let none = vec![];
         let all = v["streams"].as_array().unwrap_or(&none);
@@ -315,7 +321,14 @@ impl Known {
             let said = String::from_utf8_lossy(&o.stderr).to_string();
             said.split("max_volume:").nth(1)?.split_whitespace().next()?.parse().ok()
         });
-        Known { long: number(&s["duration"]).unwrap_or(long), turned: turned.round() as i64, uneven: rate("r_frame_rate").zip(rate("avg_frame_rate")).is_some_and(|(a, b)| (a / b - 1.0).abs() > 0.01), light: light.map(str::to_string), matrix: matrix.into(), wide, loud }
+        let layer = match s["codec_name"].as_str() {
+            _ if !["alpha_mode", "ALPHA_MODE"].iter().any(|k| s["tags"][*k].as_str() == Some("1")) => None,
+            Some("vp9") => Some("libvpx-vp9"),
+            Some("vp8") => Some("libvpx"),
+            _ => None,
+        };
+        let (layer, lacks) = layer.map(str::to_string).map_or((None, None), |d| if decoders().contains(&d) { (Some(d), None) } else { (None, Some(d)) });
+        Known { long: number(&s["duration"]).unwrap_or(long), turned: turned.round() as i64, uneven: rate("r_frame_rate").zip(rate("avg_frame_rate")).is_some_and(|(a, b)| (a / b - 1.0).abs() > 0.01), light: light.map(str::to_string), matrix: matrix.into(), wide, loud, layer, lacks }
     }
 }
 
@@ -364,6 +377,7 @@ fn recipe(dir: &Path) -> Option<Recipe> {
         fps: n(&v["fps"])? as u32,
         most: (n(&v["most"][0])? as u32, n(&v["most"][1])? as u32),
         clear: v["clear"].as_bool()?,
+        through: v["through"].as_bool()?,
         part: n(&v["part"])? as usize,
         frames: n(&v["frames"])? as usize,
         size: (n(&v["size"][0])? as u16, n(&v["size"][1])? as u16),
@@ -371,11 +385,30 @@ fn recipe(dir: &Path) -> Option<Recipe> {
     })
 }
 
-fn made(dir: &Path, file: &Path, w: &Wish, take: f64, clear: bool) -> Result<Recipe, String> {
+fn decoders() -> Vec<String> {
+    static KNOWN: Mutex<Option<(std::time::Instant, Vec<String>)>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, all)) = known.as_ref().filter(|k| k.0.elapsed().as_secs() < 10) {
+        return all.clone();
+    }
+    let said = Command::new("ffmpeg").args(["-v", "error", "-decoders"]).output().map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).to_string());
+    let all: Vec<String> = ["libvpx-vp9", "libvpx"].into_iter().filter(|d| said.split_whitespace().any(|w| w == *d)).map(str::to_string).collect();
+    *known = Some((std::time::Instant::now(), all.clone()));
+    all
+}
+
+fn see_through(dir: &Path, frames: usize) -> bool {
+    let steps = frames.clamp(1, 12);
+    (0..steps).map(|k| 1 + k * (frames.max(1) - 1) / (steps - 1).max(1)).any(|n| image::open(dir.join(format!("{n:06}.png"))).is_ok_and(|p| p.to_rgba8().pixels().any(|p| p.0[3] < 250)))
+}
+
+fn made(dir: &Path, file: &Path, w: &Wish, take: f64, moving: bool) -> Result<Recipe, String> {
     let bad = || format!("the video \"{}\" can't be read, or has nothing after {} s", file.display(), w.skip);
-    let long = !clear && take > PART as f64 * 3.0;
+    let seen = Known::of(file, w.skip, take);
+    let clear = moving || seen.layer.is_some();
+    let long = !moving && take > PART as f64 * 3.0;
     let part = if long { PART * w.fps as usize } else { usize::MAX >> 12 };
-    let mut r = Recipe { file: file.canonicalize().unwrap_or(file.to_path_buf()), skip: w.skip, take, fps: w.fps, most: w.most, clear, part, frames: 0, size: (1, 1), seen: Known::of(file, w.skip, take) };
+    let mut r = Recipe { file: file.canonicalize().unwrap_or(file.to_path_buf()), skip: w.skip, take, fps: w.fps, most: w.most, clear, through: false, part, frames: 0, size: (1, 1), seen };
     let mut count = cut(dir, &r, 0)?;
     if count == 0 {
         return Err(bad());
@@ -383,6 +416,7 @@ fn made(dir: &Path, file: &Path, w: &Wish, take: f64, clear: bool) -> Result<Rec
     let first = ["jpg", "png"].map(|k| dir.join("0").join(format!("000001.{k}"))).into_iter().find(|p| p.exists()).ok_or_else(bad)?;
     let size = image::image_dimensions(first).map_err(|e| e.to_string())?;
     r.size = (size.0 as u16, size.1 as u16);
+    r.through = clear && see_through(&dir.join("0"), count);
     if long && count == part {
         let end = crate::sound::seconds(file).map_or(take, |l| take.min(l - w.skip + 0.5));
         let mut k = (end / PART as f64) as usize;
@@ -420,6 +454,7 @@ fn cut(dir: &Path, r: &Recipe, k: usize) -> Result<usize, String> {
     let size = format!("w='min(iw,{})':h='min(ih,{})':force_original_aspect_ratio=increase:flags=lanczos", r.most.0, r.most.1);
     let dim = r.seen.light.as_ref().map(|l| (format!("{}.cube", l.to_lowercase()), l));
     let colour = match &dim {
+        _ if r.seen.layer.is_some() => format!("scale={size}:in_color_matrix={},format={look}", r.seen.matrix),
         _ if r.clear => format!("scale={size},format={look}"),
         Some((cube, _)) => format!("scale={size}:in_color_matrix=bt2020:out_range=pc,format=gbrp16le,lut3d=file={cube}:interp=tetrahedral,scale=out_color_matrix=bt601:out_range=pc,format={look}"),
         None => format!("scale={size}:in_color_matrix={}:out_color_matrix=bt601:out_range=pc,format={look}", r.seen.matrix),
@@ -429,7 +464,7 @@ fn cut(dir: &Path, r: &Recipe, k: usize) -> Result<usize, String> {
     }
     let shape = format!("fps={}:start_time=0,{late}{square}{colour}", r.fps);
     let fresh_whole = std::path::absolute(&fresh).map_err(|e| e.to_string())?;
-    let o = Command::new("ffmpeg").current_dir(&fresh_whole).args(["-v", "error", "-y", "-nostdin", "-protocol_whitelist", "file", "-format_whitelist", &allowed, "-ss", &(r.skip + from - ahead).to_string(), "-i"]).arg(&r.file).args(["-t", &(r.take - from).to_string(), "-frames:v", &r.part.min(i32::MAX as usize).to_string(), "-an", "-vf", &shape, "-q:v", "2"]).arg(format!("%06d.{kind}")).output().map_err(|_| "ffmpeg was not found")?;
+    let o = Command::new("ffmpeg").current_dir(&fresh_whole).args(["-v", "error", "-y", "-nostdin", "-protocol_whitelist", "file", "-format_whitelist", &allowed, "-ss", &(r.skip + from - ahead).to_string()]).args(r.seen.layer.iter().flat_map(|d| ["-c:v", d.as_str()])).arg("-i").arg(&r.file).args(["-t", &(r.take - from).to_string(), "-frames:v", &r.part.min(i32::MAX as usize).to_string(), "-an", "-vf", &shape, "-q:v", "2"]).arg(format!("%06d.{kind}")).output().map_err(|_| "ffmpeg was not found")?;
     if k == 0 && !o.status.success() {
         let _ = fs::remove_dir_all(&fresh);
         return Ok(0);
