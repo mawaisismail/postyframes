@@ -2087,7 +2087,9 @@ impl Loader<'_> {
         let pauses = own("pauses").and_then(longest_pause);
         let start = attr_seconds(e, "start").ok().flatten().unwrap_or(0.0);
         let made = inside(self.dir, src).map_err(|m| format!("the video {m}")).and_then(|file| {
-            let away = own("words").is_none() && self.unheard(src, &self.dir.join(".postyframes"));
+            let cache = self.dir.join(".postyframes");
+            let exact = pauses.is_none() && own("pauses").is_none() && [own("keep"), own("drop")].into_iter().flatten().all(crate::trim::timed);
+            let away = own("words").is_none() && if exact { sound::unheard(self.dir, &cache, src).is_some() } else { self.unheard(src, &cache) };
             let needs = !away && [own("keep"), own("drop")].into_iter().flatten().any(|v| !crate::trim::timed(v));
             let drop = own("drop").and_then(|d| if away { crate::trim::seconds(d) } else { Some(d.to_string()) });
             let words = match own("words") {

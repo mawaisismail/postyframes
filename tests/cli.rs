@@ -17651,6 +17651,8 @@ fn a_clip_is_cut_by_seconds_when_nobody_can_hear_its_words() {
     for (more, want) in [("drop=\"1s-2s | 3s-4s\"", ["3 pieces", "out 1.00–2.00 s"]), ("drop=\"1s-2s | um\"", ["2 pieces", "out 1.00–2.00 s"]), ("keep=\"0s-1s | 4s-5s\"", ["2 pieces", "out 1.00–4.00 s"])] {
         let text = see(more);
         assert!(want.iter().all(|w| text.contains(w)), "{more}: {text}");
+        let told = at_home(&["check", f.to_str().unwrap()], &d.join("store"), None).1;
+        assert_eq!(told.contains("voice-away"), more.contains("um"), "{more}: {told}");
     }
     std::fs::remove_dir_all(d).unwrap();
 }

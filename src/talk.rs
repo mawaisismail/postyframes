@@ -98,7 +98,7 @@ pub fn start(file: &Path, out: Option<&str>, size: Option<(u32, u32)>) -> Result
     }
     said += "Only the sound was judged, and changes of the whole picture. What someone does or shows without a word was not looked at: postyframes facts lists each cut, postyframes sheet shows it\n";
     match &known.missing {
-        Some(m) => said += &format!("No captions, because {m} Then write <captions/> under the <video>. Whether someone speaks was not judged either\n"),
+        Some(m) => said += &format!("No captions, because {m}. Then write <captions/> under the <video>. Whether someone speaks was not judged either\n"),
         None => {
             let hints = trim::hints(&known.words, Some(&loud));
             if !hints.is_empty() {

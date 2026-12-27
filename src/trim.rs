@@ -699,7 +699,7 @@ pub fn rests(words: &[Word], l: &Loud, turns: &[f64]) -> Rests {
         r.out.push(Rest { from, to, before: near(i.saturating_sub(3), i), after: near(i, (i + 3).min(words.len())) });
     }
     if r.out.is_empty() && r.left.is_empty() {
-        r.why = Some(format!("no pause is longer than {LONG} s"));
+        r.why = Some(format!("no quiet moment is longer than {LONG} s. Either nobody pauses that long, or music or noise goes on under the voice and fills the pauses"));
     }
     r
 }
