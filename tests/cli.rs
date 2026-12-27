@@ -4292,6 +4292,13 @@ fn the_help_lists_every_command_and_a_slip_gets_the_nearest_one() {
     assert!(code == 0 && one.starts_with("  render  film.html -o film.mp4") && one.contains("--on render1") && one.contains("--draft") && !one.contains("stale   films/") && one.len() < 2500 && help.contains(one.lines().next().unwrap()), "{one}");
 }
 
+#[cfg(unix)]
+#[test]
+fn the_table_for_a_release_is_honest_about_what_got_worse() {
+    let o = Command::new("python3").args(["-B", "tools/release_table_test.py"]).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
+    assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+}
+
 #[test]
 fn render_ends_with_the_sheet_to_look_at() {
     let d = temp("render-sheet");
