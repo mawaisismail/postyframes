@@ -337,6 +337,9 @@ pub fn main(file: &Path, from: f64, to: f64) -> Option<Face> {
             first.push(f);
         }
     }
+    if (first.len() as f64) < (to - from) * PACE as f64 / 4.0 {
+        return None;
+    }
     let middle = |of: &dyn Fn(&Face) -> f64| {
         let mut v: Vec<f64> = first.iter().map(of).collect();
         v.sort_by(f64::total_cmp);
