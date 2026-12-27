@@ -1,0 +1,48 @@
+name: busy
+on:
+  push:
+    branches: ["try/busy"]
+permissions:
+  contents: read
+jobs:
+  race:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustc --edition 2024 -O -o race .github/race.rs && ./race
+  suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [before, after]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1-dev pkg-config
+      - if: matrix.way == 'before'
+        run: cp .github/before.rs tests/common/mod.rs
+      - run: cargo test --release --locked --test cli --test copies --test farm --no-run
+      - name: the new test
+        continue-on-error: true
+        run: cargo test --release --locked --test copies
+      - name: farm
+        run: cargo test --release --locked --test farm two_builds
+      - name: the four tests beside others, again and again for 25 minutes
+        run: |
+          x=$(ls -t target/release/build/postyframes/*/out/cli-* target/release/deps/cli-* 2>/dev/null | grep -v '\.d$' | head -1)
+          echo "$x"; end=$((SECONDS + 1500)); n=0; bad=0; busy=0
+          while [ $SECONDS -lt $end ]; do
+            n=$((n + 1))
+            "$x" --test-threads=12 notes_of_a_person a_live_page_brings another_build_of plugin start_ camera > one.txt 2>&1 || { bad=$((bad + 1)); grep -E 'panicked|busy|Busy|FAILED' -A1 one.txt | cut -c1-300 | head -12; }
+            if grep -qiE 'file busy' one.txt; then busy=$((busy + 1)); fi
+          done
+          tail -3 one.txt
+          echo "RESULT ${{ matrix.way }}: $n rounds, $bad with a failure, $busy with Text file busy"
