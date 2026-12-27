@@ -329,24 +329,41 @@ pub fn faces(file: &Path, from: f64, to: f64) -> Result<Vec<Face>, String> {
     })
 }
 
-pub fn main(file: &Path, from: f64, to: f64) -> Option<Face> {
-    let all = faces(file, from, to).ok()?;
-    let mut first: Vec<Face> = vec![];
-    for f in all {
-        if first.last().is_none_or(|l| l.at != f.at) {
-            first.push(f);
+fn middle(of: impl Iterator<Item = f64>) -> f64 {
+    let mut v: Vec<f64> = of.collect();
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2]
+}
+
+fn typical(all: Vec<Face>) -> Option<Face> {
+    let f = *all.first()?;
+    let of = |g: fn(&Face) -> f64| middle(all.iter().map(g));
+    Some(Face { x: of(|f| f.x), y: of(|f| f.y), w: of(|f| f.w), h: of(|f| f.h), ..f })
+}
+
+pub fn group(file: &Path, from: f64, to: f64) -> Option<(Face, Face, usize)> {
+    let mut looks: Vec<Vec<Face>> = vec![];
+    for f in faces(file, from, to).ok()? {
+        match looks.last_mut().filter(|l| l[0].at == f.at) {
+            Some(l) => l.extend((f.h >= l[0].h * 0.5).then_some(f)),
+            None => looks.push(vec![f]),
         }
     }
-    if (first.len() as f64) < (to - from) * PACE as f64 / 4.0 {
+    if looks.is_empty() || (looks.len() as f64) < (to - from) * PACE / 4.0 {
         return None;
     }
-    let middle = |of: &dyn Fn(&Face) -> f64| {
-        let mut v: Vec<f64> = first.iter().map(of).collect();
-        v.sort_by(f64::total_cmp);
-        v[v.len() / 2]
+    let many = middle(looks.iter().map(|l| l.len() as f64)) as usize;
+    looks.retain(|l| l.len() == many);
+    let whole = |l: &Vec<Face>| {
+        let edge = |g: fn(&Face) -> f64, pick: fn(f64, f64) -> f64| l.iter().map(g).reduce(pick).unwrap_or(0.0);
+        let (x, y) = (edge(|f| f.x, f64::min), edge(|f| f.y, f64::min));
+        Face { x, y, w: edge(|f| f.x + f.w, f64::max) - x, h: edge(|f| f.y + f.h, f64::max) - y, ..l[0] }
     };
-    let f = *first.first()?;
-    Some(Face { x: middle(&|f| f.x), y: middle(&|f| f.y), w: middle(&|f| f.w), h: middle(&|f| f.h), ..f })
+    Some((typical(looks.iter().map(whole).collect())?, typical(looks.iter().map(|l| l[0]).collect())?, many))
+}
+
+pub fn main(file: &Path, from: f64, to: f64) -> Option<Face> {
+    group(file, from, to).map(|g| g.0)
 }
 
 pub fn told(all: &[Face]) -> String {

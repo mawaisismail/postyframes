@@ -94,15 +94,17 @@ pub fn start(file: &Path, out: Option<&str>, size: Option<(u32, u32)>) -> Result
 
     let own = stage(w, h);
     let (fw, fh) = size.unwrap_or(own);
-    let seen = face::main(file, 0.0, long);
-    let across = seen.and_then(|f| {
+    let group = face::group(file, 0.0, long);
+    let seen = group.map(|g| g.0);
+    let cropped = group.is_some_and(|g| g.2 > 1 && g.0.w * w * (fh as f64 / h) > fw as f64 * 0.85);
+    let across = group.map(|g| if cropped { g.1 } else { g.0 }).and_then(|f| {
         let (stage, wide) = (fw as f64, w * (fh as f64 / h));
         (wide > stage * 1.02).then(|| (((stage / 2.0 - (f.x + f.w / 2.0) * wide) / (stage - wide)).clamp(0.0, 1.0) * 100.0).round())
     });
     let spot = across.map_or(String::new(), |x| format!("; object-position: {x}% 50%"));
     let inner = rests.out.iter().any(|r| r.from > 0.0 && r.to < long);
     let large = (fw as f64 / w).max(fh as f64 / h);
-    let near = seen.map_or(0.0, |f| {
+    let near = seen.filter(|_| !cropped).map_or(0.0, |f| {
         let room = if fh as f64 > fw as f64 * 1.2 { 0.37 } else { 0.45 };
         let fits = (room * fh as f64 / (f.h * h * large)).min(0.5 * fw as f64 / (f.w * w * large));
         (fits.min(2.0 / large).min(1.3) * 100.0).floor() / 100.0
@@ -151,6 +153,7 @@ pub fn start(file: &Path, out: Option<&str>, size: Option<(u32, u32)>) -> Result
     }
     said += &match (seen.is_some(), close.is_empty()) {
         (true, false) => format!("Close-ups:{close} comes closer to the face at a cut and goes back at a later one, at least 4 s apart. Without it the picture stays as it is\n"),
+        (true, true) if cropped => "No close-ups: several people, and not all of them fit into this shape\n".to_string(),
         (true, true) if inner && large * 1.12 > 2.0 => format!("No close-ups: the clip is already drawn {large:.1} times its own size, so closer it would look soft\n"),
         (true, true) if inner => "No close-ups: the face is already large, closer it would touch the edge or the captions\n".to_string(),
         (true, true) => String::new(),
@@ -158,7 +161,7 @@ pub fn start(file: &Path, out: Option<&str>, size: Option<(u32, u32)>) -> Result
     };
     let (clip, stage) = (w / h, fw as f64 / fh as f64);
     if size.is_some() && (clip / stage - 1.0).abs() > 0.02 {
-        said += &if let Some(x) = across { format!("The clip is cropped to fit {fw}×{fh}, around the face: object-position: {x}% 50%, one place for the whole clip. Look at it with postyframes sheet {}\n", out.display()) } else { format!("The clip is cropped around its middle to fit {fw}×{fh}. No face was found to go by: look at it with postyframes sheet {}\n", out.display()) };
+        said += &if let Some(x) = across { format!("The clip is cropped to fit {fw}×{fh}, around the face: object-position: {x}% 50%, one place for the whole clip. {}Look at it with postyframes sheet {}\n", if cropped { format!("{} FACES WERE FOUND AND ONLY ONE FITS: whoever stands beside it is not seen, also when they speak. Without --size all stay in the picture. ", group.map_or(0, |g| g.2)) } else { String::new() }, out.display()) } else { format!("The clip is cropped around its middle to fit {fw}×{fh}. No face was found to go by: look at it with postyframes sheet {}\n", out.display()) };
     } else if size.is_none() && clip > 0.8 {
         said += "For a phone: --size 1080x1920. The clip is then cropped around the face, or its middle if none is found, so look whether the speaker is still in the picture\n";
     }
