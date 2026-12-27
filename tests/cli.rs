@@ -15249,6 +15249,18 @@ fn the_recipe_template_cooks_other_peoples_recipes() {
         let (code, text) = ask(&["check"], &[wrong]);
         assert!(code == 1 && text.contains(said), "{said} missing in\n{text}");
     }
+    let names = [
+        ("oil", "Olive oil; Olivenöl; Rapeseed oil; Coconut oil; Kokosöl"), ("stock", "Chicken stock; Chicken broth; Hühnerbrühe; Apfelessig"), ("egg", "Eggs; Eier; 3 Eier (Größe M); Eggs, boiled"),
+        ("any", "Peach; Pfirsich; Pineapple; Ananas; Watermelon; Wassermelone; Coconut"), ("fish", "Tuna in oil; Thunfisch in Öl"), ("butter", "Peanut butter; Butter, unsalted"), ("milk", "Coconut milk; Kokosmilch; Buttermilk"),
+        ("strawberry", "Strawberries; Erdbeeren"), ("banana", "Bananas; Bananen"), ("olive", "Olives; Schwarze Oliven"), ("meat", "Chicken; Hähnchenbrust"), ("bean", "Peas; Kichererbsen; Butter beans"), ("nut", "Pumpkin seeds; Walnüsse"), ("tomato", "Tomato sauce; Kirschtomaten"),
+    ];
+    let every: Vec<(&str, &str)> = names.iter().flat_map(|(kind, all)| all.split("; ").map(move |n| (n, *kind))).collect();
+    let list = d.join("known.html");
+    let rows = every.iter().map(|n| format!("{:?}", n.0)).collect::<Vec<_>>().join(", ");
+    std::fs::write(&list, format!(r##"<film width="1080" height="1080"><script>const look = {{}};</script><script src="food.js"></script><script>emit(`<scene duration="2s">` + [{rows}].map((n, i) => `<p style="position: absolute; left: 20px; top: ${{i * 22}}px; font-size: 14px">${{n}} is ${{known(n)}}.</p>`).join("") + `</scene>`)</script></film>"##)).unwrap();
+    let text = run(&["facts", list.to_str().unwrap(), "--at", "1"]).1;
+    let wrong: Vec<String> = every.iter().map(|(n, k)| format!("{n} is {k}.")).filter(|s| !text.contains(&format!("\"{s}\""))).collect();
+    assert!(wrong.is_empty(), "{wrong:?} not in\n{text}");
 }
 
 #[test]
