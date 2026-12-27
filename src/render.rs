@@ -673,6 +673,7 @@ fn again(film: &Film, out: &Path, cache: &Path, set: &Set, left: usize) -> Resul
     }
     room::shrink(plan_room.store, plan_room.shelf);
     crate::reuse::shrink(plan_room.reuse);
+    crate::even::IDLE.store(if solid { 1 } else { usize::MAX }, Ordering::Relaxed);
     crate::clip::RECALL.store((cores * 3 + 2).min(24), Ordering::Relaxed);
     crate::clip::EACH.store(cores + 2, Ordering::Relaxed);
     let wanted = fit(px, solid, set.light, all, 0, usize::MAX / 2).cores;

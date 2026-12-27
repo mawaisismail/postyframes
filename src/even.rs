@@ -1,4 +1,4 @@
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError, atomic::{AtomicUsize, Ordering}};
 
 const LEAST: usize = 12;
 pub const BLOCK: usize = 64;
@@ -30,6 +30,17 @@ pub struct Slopes {
 }
 
 static ROOMS: Mutex<Vec<Slopes>> = Mutex::new(vec![]);
+pub static IDLE: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+fn back(room: Slopes) {
+    let gone = {
+        let mut all = ROOMS.lock().unwrap_or_else(PoisonError::into_inner);
+        all.push(room);
+        let most = IDLE.load(Ordering::Relaxed).min(all.len());
+        all.split_off(most)
+    };
+    drop(gone);
+}
 
 fn part(i: usize, n: usize) -> i8 {
     ((2 * i as i32 + 1) * 128 / n as i32 - 128).clamp(-127, 127) as i8
@@ -352,7 +363,7 @@ pub fn slopes<T>(px: &[u8], w: usize, then: impl FnOnce(&Slopes) -> T) -> T {
     let mut room = ROOMS.lock().unwrap_or_else(PoisonError::into_inner).pop().unwrap_or_default();
     room.find(px, w);
     let out = then(&room);
-    ROOMS.lock().unwrap_or_else(PoisonError::into_inner).push(room);
+    back(room);
     out
 }
 
@@ -372,7 +383,7 @@ pub fn even(px: &mut [u8], w: usize) {
     let mut room = ROOMS.lock().unwrap_or_else(PoisonError::into_inner).pop().unwrap_or_default();
     room.find(px, w);
     dither(px, w, &room);
-    ROOMS.lock().unwrap_or_else(PoisonError::into_inner).push(room);
+    back(room);
 }
 
 #[cfg(test)]
@@ -381,6 +392,16 @@ mod tests {
 
     fn wide(f: impl Fn(usize, usize) -> [u8; 4], w: usize, h: usize) -> Vec<u8> {
         (0..w * h).flat_map(|i| f(i % w, i / w)).collect()
+    }
+
+    #[test]
+    fn no_more_idle_rooms_stay_than_asked() {
+        let px = vec![40u8; 64 * 48 * 4];
+        IDLE.store(1, Ordering::Relaxed);
+        slopes(&px, 64, |_| slopes(&px, 64, |_| slopes(&px, 64, |_| ())));
+        let left = ROOMS.lock().unwrap().len();
+        IDLE.store(usize::MAX, Ordering::Relaxed);
+        assert!(left <= 1, "{left} stay");
     }
 
     #[test]
