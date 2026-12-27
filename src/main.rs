@@ -920,7 +920,7 @@ fn check_one(file: &str, json: bool, size: Option<(u32, u32)>, number: bool, qui
     if let Some((p, _)) = sheet.filter(|_| !json) {
         let home = Path::new(file).parent().unwrap_or(Path::new("")).join(".postyframes");
         let to = home.join(format!("{}-sheet.png", Path::new(file).file_stem().map_or("film".into(), |s| s.to_string_lossy())));
-        if std::fs::create_dir_all(&home).is_ok() && image::DynamicImage::ImageRgba8(p).to_rgb8().save(&to).is_ok() {
+        if std::fs::create_dir_all(&home).is_ok() && tidy::overview(image::DynamicImage::ImageRgba8(p).to_rgb8(), &to).is_ok() {
             println!("Sheet: {}  ({} s, left to right, then down)", to.display(), times.iter().map(|t| format!("{t:.1}")).collect::<Vec<_>>().join(" "));
         }
     }
@@ -1012,7 +1012,7 @@ fn overview(film: &Film, out: &str, home: &Path, looks: Vec<(f64, render::Look)>
     let whole = tiles(film, layout, &render::stills(film, looks, layout.1)?, &times);
     std::fs::create_dir_all(home).map_err(|e| format!("can't make {}: {e}", home.display()))?;
     film::free(&sheet)?;
-    image::DynamicImage::ImageRgba8(whole).to_rgb8().save(&sheet).map_err(|e| format!("can't write {}: {e}", sheet.display()))?;
+    tidy::overview(image::DynamicImage::ImageRgba8(whole).to_rgb8(), &sheet).map_err(|e| format!("can't write {}: {e}", sheet.display()))?;
     Ok(sheet)
 }
 
