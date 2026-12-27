@@ -47,6 +47,7 @@ const wear = {
 };
 const suit = wear[look.wear] || wear.overalls;
 const painted = make => { cut = { c: look.paint, w: 34 }; let s = make(); cut = { c: low, w: 6 }; s += make(); cut = null; return s; };
+const bench = y => rect(-40, y, 2240, 170, tone(look.wood, ink, 0.22)) + rect(-40, y, 2240, 44, look.wood) + line(`M60 ${y + 92}H500M640 ${y + 92}H1020M1140 ${y + 92}H1580M1720 ${y + 92}H2100`, tone(look.wood, ink, 0.36), 9);
 const hook = c => line("M0 -46V-6Q0 14 18 10", c || look.words, 14);
 
 function hung(name, x, y, k, q, side, turn) {
@@ -57,15 +58,15 @@ function hung(name, x, y, k, q, side, turn) {
 }
 
 function days(t, x, y, n) {
-  const names = look.day_letters.split(" "), W = 216, H = 384, at = i => [x + 175 + (i < 4 ? i : i - 3.5) * 243, y + 660 + (i < 4 ? 0 : 1) * 470];
+  const names = look.day_letters.split(" "), W = 216, H = 510, at = i => [x + 175 + (i < 4 ? i : i - 3.5) * 243, y + 640 + (i < 4 ? 0 : 1) * 560];
   let s = "", loose = "";
   const side = n === 4 ? -1 : 1;
   for (let i = 0; i < 7; i++) {
     const [cx, cy] = at(i), free = i >= n, q = t - 0.95, r = 74 + 5 * Math.sin(t * 3 + i);
-    const card = rect(-W / 2, 0, W, H, look.paint, 26) + word(0, 268, 190, ink, names[i]) + ball(0, 38, 13, low);
+    const card = rect(-W / 2, 0, W, H, look.paint, 26) + word(0, 340, 214, ink, names[i]) + ball(0, 38, 13, low);
     if (free) {
       const spin = t * 26 + i * 20, open = i === n ? cl((q - 0.25) / 0.3) : 1;
-      s += rect(cx - W / 2, cy, W, H, look.yellow, 26) + put(cx, cy + 192, spin, line(Array.from({ length: 8 }, (_, k) => { const a = k * Math.PI / 4; return `M${f(66 * Math.cos(a))} ${f(66 * Math.sin(a))}L${f(88 * Math.cos(a))} ${f(88 * Math.sin(a))}`; }).join(""), look.red, 14) + ball(0, 0, 48, look.red), 0.55 + 0.45 * open);
+      s += rect(cx - W / 2, cy, W, H, look.yellow, 26) + put(cx, cy + 255, spin, line(Array.from({ length: 8 }, (_, k) => { const a = k * Math.PI / 4; return `M${f(66 * Math.cos(a))} ${f(66 * Math.sin(a))}L${f(88 * Math.cos(a))} ${f(88 * Math.sin(a))}`; }).join(""), look.red, 14) + ball(0, 0, 48, look.red), 0.55 + 0.45 * open);
     }
     if (!free) s += put(cx, cy + 6, swing(t - 0.12 - i * 0.07, 5), card);
     if (i === n) loose = q < 0 ? put(cx, cy, 0, card) : q < 0.42 ? put(cx + side * (W / 2 - 26), cy + 26, -side * 34 * ease(q / 0.32), `<g transform="translate(${-side * (W / 2 - 26)} -26)">${card}</g>`) : put(cx + side * (30 + 90 * (q - 0.42)), cy + 40 + 2600 * (q - 0.42) * (q - 0.42), -side * (34 + 150 * (q - 0.42)), card);
@@ -74,7 +75,7 @@ function days(t, x, y, n) {
 }
 
 function clock(t, x, y, from, to) {
-  const cx = x + 540, cy = y + 1120, R = 424, p = ease((t - 0.45) / 1.15), h = mix(from, to, p), a = v => (v / 12) * 2 * Math.PI - Math.PI / 2, sweep = h - from, ring = t > 1.6 ? 5 * Math.exp(-5 * (t - 1.6)) * Math.sin(70 * t) : 0;
+  const cx = x + 540, cy = y + 1192, R = 456, p = ease((t - 0.45) / 1.15), h = mix(from, to, p), a = v => (v / 12) * 2 * Math.PI - Math.PI / 2, sweep = h - from, ring = t > 1.6 ? 5 * Math.exp(-5 * (t - 1.6)) * Math.sin(70 * t) : 0;
   const P = (r, v) => `${f(r * Math.cos(a(v)))} ${f(r * Math.sin(a(v)))}`;
   let s = ball(0, 0, R + 34, ink) + ball(0, 0, R, look.paint);
   if (sweep > 0.05) s += shape(`M0 0L${P(R - 24, from)}A${R - 24} ${R - 24} 0 ${sweep > 6 ? 1 : 0} 1 ${P(R - 24, h)}Z`, look.yellow);
@@ -86,7 +87,7 @@ function clock(t, x, y, from, to) {
 }
 
 function plates(t, x, y, what) {
-  const all = what.split(""), wide = c => /[.,:\/ ]/.test(c) ? 0.42 : 1, sum = all.reduce((n, c) => n + wide(c), 0), W = Math.min(330, (1000 - 18 * (all.length - 1)) / sum), H = Math.min(700, W * 2.3), place = all.reduce((p, c) => [...p, p[p.length - 1] + W * wide(c) + 18], [x + 540 - (sum * W + 18 * (all.length - 1)) / 2]), top = y + 1110 - H / 2;
+  const all = what.split(""), wide = c => /[.,:\/ ]/.test(c) ? 0.42 : 1, sum = all.reduce((n, c) => n + wide(c), 0), W = Math.min(330, (1000 - 18 * (all.length - 1)) / sum), H = Math.min(960, W * 2.9), place = all.reduce((p, c) => [...p, p[p.length - 1] + W * wide(c) + 18], [x + 540 - (sum * W + 18 * (all.length - 1)) / 2]), top = y + 1190 - H / 2;
   let s = "", digit = 0;
   all.forEach((c, i) => {
     const num = /\d/.test(c), stop = 0.75 + 0.28 * digit, q = t - stop, own = W * wide(c), px = place[i] + own / 2;
@@ -104,7 +105,7 @@ function picture(what, t, x, y) {
   if (kind === "days") return days(t, x, y, +rest[0]);
   if (kind === "clock") return clock(t, x, y, +rest[0], +rest[1]);
   if (kind === "plates") return plates(t, x, y, rest.join(" "));
-  if (kind === "tool") return hung(rest[0], x + 540, y + 760, 1.9, t - 0.5, 1);
+  if (kind === "tool") return hung(rest[0], x + 540, y + 720, 2.2, t - 0.5, 1);
   throw new Error(`"${what}" is no picture: write "days 4", "clock 8 16", "plates €24" or "tool hammer"`);
 }
 const noise = (what, s) => {
