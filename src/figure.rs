@@ -190,7 +190,8 @@ impl Build {
         let way = cross(side, UP);
         let named = |i: usize, w: &str| bones[i].name.to_lowercase().contains(w);
         let leg_bones: Vec<usize> = pairs.iter().flatten().flat_map(|r| under(r.0)).collect();
-        let head = order.iter().copied().find(|i| named(*i, "head") && !leg_bones.contains(i) && under(*i).iter().any(|k| !bones[*k].skin.is_empty()));
+        let skull = |w: &str, i: usize| named(i, w) && !leg_bones.contains(&i) && under(i).iter().any(|k| !bones[*k].skin.is_empty());
+        let head = order.iter().copied().find(|i| skull("head", *i)).or_else(|| order.iter().copied().rfind(|i| skull("neck", *i)));
         let feet: f64 = pairs.iter().flatten().map(|r| {
             let own: Vec<V> = under(r.0).iter().flat_map(|k| bones[*k].skin.iter().copied()).filter(|p| p[1] < floor + 0.05 * tall).collect();
             let chain = path(&bones, r.0, r.1);

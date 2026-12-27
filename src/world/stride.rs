@@ -500,7 +500,7 @@ mod tests {
     fn a_figure_with_bones_steps_under_its_path_and_its_feet_stay() {
         let flat = |_: f64| 0.0;
         let up = |x: f64| if x < 0.3 { 0.0 } else if x < 0.8 { 0.17 } else if x < 1.3 { 0.34 } else { 0.51 };
-        for (name, glb, feet) in [("person", made::glb(&made::person(false), false), vec![5, 11]), ("sideways", made::glb(&made::person(false), true), vec![5, 11]), ("toy", made::glb(&made::person(true), false), vec![3, 5]), ("dog", made::glb(&made::dog(), false), vec![4, 7, 10, 13])] {
+        for (name, glb, feet) in [("person", made::glb(&made::person(false), false), vec![11, 14]), ("sideways", made::glb(&made::person(false), true), vec![11, 14]), ("toy", made::glb(&made::person(true), false), vec![5, 6]), ("dog", made::glb(&made::dog(), false), vec![4, 7, 10, 13])] {
             for (way, inside, floor) in [("flat", walker("path=\"-2 0 0, 2 0 0\" does=\"walk\""), &flat as &dyn Fn(f64) -> f64), ("stairs", format!("{STAIRS}{}", walker("path=\"-2 0 0, 2 0 0\" ground does=\"walk\"")), &up)] {
                 if way == "stairs" && name != "person" {
                     continue;
@@ -526,15 +526,18 @@ mod tests {
         let way = "path=\"-2 0 0, 2 0 0\" ";
         let w = |who: &str, more: &str| world(who, &glb, &walker(&format!("{way}{more}"))).unwrap();
         let (alone, both, clip) = (w("alone", "does=\"walk\""), w("both", "does=\"walk\" play=\"Nod\""), w("clip", "play=\"Nod\""));
-        let top = |p: Vec<[f64; 3]>| crate::bodies::mul([2, 3, 6, 7].iter().fold([0.0; 3], |a, k| crate::bodies::add(a, p[*k])), 0.25);
         let nod = |w: &World, t: f64| crate::bodies::sub(corners(w, 2, t)[7], corners(w, 2, t)[2]);
         let apart = |a: [f64; 3], b: [f64; 3]| far(crate::bodies::sub(a, b));
         let mut bent = 0.0f64;
         for k in 0..280 {
             let t = k as f64 / 60.0;
-            for (w, thigh) in [(&alone, 3), (&alone, 9), (&both, 3), (&both, 9)] {
-                let (hip, knee, foot) = (top(corners(w, thigh, t)), top(corners(w, thigh + 1, t)), top(corners(w, thigh + 2, t)));
-                let (a, b) = (crate::bodies::sub(knee, hip), crate::bodies::sub(foot, knee));
+            for (w, thigh) in [(&alone, 9), (&alone, 12), (&both, 9), (&both, 12)] {
+                let bone = |piece: usize| {
+                    let p = corners(w, piece, t);
+                    let end = |k: [usize; 4]| k.iter().fold([0.0; 3], |a, k| crate::bodies::add(a, p[*k]));
+                    crate::bodies::sub(end([0, 1, 4, 5]), end([2, 3, 6, 7]))
+                };
+                let (a, b) = (bone(thigh), bone(thigh + 1));
                 let angle = (a[0] * b[1] - a[1] * b[0]).atan2(a[0] * b[0] + a[1] * b[1]).to_degrees();
                 assert!((-100.0..2.0).contains(&angle), "a knee bends by {angle} at {t}");
                 bent = bent.min(angle);
@@ -544,7 +547,7 @@ mod tests {
         }
         assert!(bent < -25.0, "{bent}");
         assert!(apart(nod(&both, 0.5), nod(&both, 0.0)) > 0.05);
-        for foot in [5, 11] {
+        for foot in [11, 14] {
             let (most, _, stood) = slides(&both, foot, &|_| 0.0);
             assert!(stood > 100 && most < 0.009, "{most} {stood}");
         }
@@ -595,7 +598,7 @@ mod tests {
         let w = world("hold", &glb, &format!("{}{}", cup(0.42, ""), walker(doing).replace("4s", "5s"))).unwrap();
         let told: String = w.figures().map(|f| f.told().to_string()).collect();
         assert!(told.contains("holds #cup from 3.4 s") && w.figures().all(|f| f.wrong().is_empty()), "{told} {:?}", w.figures().flat_map(|f| f.wrong().to_vec()).collect::<Vec<_>>());
-        let hand = if told.contains("left hand") { 8 } else { 14 };
+        let hand = if told.contains("left hand") { 5 } else { 8 };
         assert!(apart(thing(&w, 0.0), thing(&w, 3.39)) < 1e-3);
         let first = apart(mean(corners(&w, hand, 3.4)), thing(&w, 3.4));
         assert!(first < 0.12, "{first}");

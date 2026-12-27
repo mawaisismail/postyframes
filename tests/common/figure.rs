@@ -9,15 +9,6 @@ pub fn person(whole: bool) -> Vec<Piece> {
     for (side, x) in [("left", 1.0), ("right", -1.0)] {
         let wide = |a: f32, b: f32| if x > 0.0 { (a, b) } else { (-b, -a) };
         let at = out.len();
-        let (a, b) = wide(0.04, 0.16);
-        if whole {
-            out.push((format!("leg-{side}"), Some(0), [0.1 * x, 0.88, 0.0], [a, 0.0, -0.07], [b, 0.88, 0.18]));
-        } else {
-            out.push((format!("thigh-{side}"), Some(0), [0.1 * x, 0.88, 0.0], [a, 0.48, -0.06], [b, 0.88, 0.06]));
-            out.push((format!("shin-{side}"), Some(at), [0.1 * x, 0.48, 0.01], [a, 0.08, -0.05], [b, 0.48, 0.05]));
-            out.push((format!("foot-{side}"), Some(at + 1), [0.1 * x, 0.08, 0.0], [a, 0.0, -0.07], [b, 0.08, 0.18]));
-        }
-        let at = out.len();
         let (a, b) = wide(0.2, 0.47);
         if whole {
             let (a, b) = (if x > 0.0 { a } else { a - 0.3 }, if x > 0.0 { b + 0.3 } else { b });
@@ -28,6 +19,18 @@ pub fn person(whole: bool) -> Vec<Piece> {
             out.push((format!("arm-{side}"), Some(1), [0.2 * x, 1.4, 0.0], [a, 1.36, -0.04], [b, 1.44, 0.04]));
             out.push((format!("forearm-{side}"), Some(at), [0.47 * x, 1.4, 0.0], [c, 1.36, -0.04], [d, 1.44, 0.04]));
             out.push((format!("hand-{side}"), Some(at + 1), [0.72 * x, 1.4, 0.0], [e, 1.37, -0.05], [f, 1.43, 0.05]));
+        }
+    }
+    for (side, x) in [("left", 1.0), ("right", -1.0)] {
+        let wide = |a: f32, b: f32| if x > 0.0 { (a, b) } else { (-b, -a) };
+        let at = out.len();
+        let (a, b) = wide(0.04, 0.16);
+        if whole {
+            out.push((format!("leg-{side}"), Some(0), [0.1 * x, 0.88, 0.0], [a, 0.0, -0.07], [b, 0.88, 0.18]));
+        } else {
+            out.push((format!("thigh-{side}"), Some(0), [0.1 * x, 0.88, 0.0], [a, 0.48, -0.06], [b, 0.88, 0.06]));
+            out.push((format!("shin-{side}"), Some(at), [0.1 * x, 0.48, 0.01], [a, 0.08, -0.05], [b, 0.48, 0.05]));
+            out.push((format!("foot-{side}"), Some(at + 1), [0.1 * x, 0.08, 0.0], [a, 0.0, -0.07], [b, 0.08, 0.18]));
         }
     }
     out
