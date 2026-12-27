@@ -17853,7 +17853,12 @@ fn a_close_up_comes_closer_to_the_face_and_an_upright_film_keeps_it() {
     };
     let (_, text, page) = film("wide", &[]);
     assert!(page.contains("punch=\"1.3 face\"") && text.contains("Close-ups:"), "{text}");
-    let late = |all: &[Vec<f64>]| all.iter().rfind(|f| f[0] > 5.5).map(|f| (f[2] + f[3]) / 2.0).unwrap_or_else(|| panic!("{all:?}"));
+    let late = |all: &[Vec<f64>]| {
+        let mut at: Vec<f64> = all.iter().filter(|f| f[0] > 5.5).map(|f| (f[2] + f[3]) / 2.0).collect();
+        at.sort_by(f64::total_cmp);
+        assert!(at.len() > 1, "{all:?}");
+        at[at.len() / 2]
+    };
     let plain = late(&faces(&page.replace(" punch=\"1.3 face\"", "").replace("<captions/>", ""), "plain"));
     let near = late(&faces(&page.replace("<captions/>", ""), "near"));
     let middle = late(&faces(&page.replace("1.3 face", "1.3").replace("<captions/>", ""), "middle"));
