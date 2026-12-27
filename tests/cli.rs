@@ -17142,5 +17142,11 @@ fn brief_reads_a_drop_of_water_as_the_drop_and_leaves_the_order_for_the_video_al
     let (_, said) = run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]);
     assert!(said.contains("ok     falls or drops") && !said.contains("#plant does not do this"), "{said}");
     assert!(!said.to_lowercase().contains("not checked  \"make a 10 second"), "{said}");
+    std::fs::write(&b, "# Film 1: T\nVertical, 4 seconds.\nWords in order: \"Dewly can.\" \"Dewly\"\nMovement: Make the title glow in the video. Create a glowing title for the film's opening. Make a film strip glow. Make a video for our shop, the sign lights up. Make a video where the door creaks open. The coin makes a spin of 360 degrees. A slow push of the camera. It ends with a turn of the page. We watch the fall of the leaves. Then a drop of 30% in the price.\n").unwrap();
+    let (_, said) = run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]);
+    let low = said.to_lowercase();
+    let gone: Vec<&str> = ["glow in the video", "glowing title", "strip glow", "sign lights up", "door creaks", "spin of 360", "push of the camera", "turn of the page", "fall of the leaves", "drop of 30"].into_iter().filter(|w| !low.contains(w)).collect();
+    assert!(gone.is_empty(), "gone without a word: {gone:?}\n{said}");
+    assert!(low.contains("falls or drops: \"then a drop of 30%") && low.contains("falls or drops: \"we watch the fall of the leaves") && low.contains("spins: \"the coin makes a spin"), "{said}");
     let _ = std::fs::remove_dir_all(d);
 }
