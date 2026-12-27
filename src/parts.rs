@@ -129,7 +129,7 @@ impl<'a> Part<'a> {
         if all.len() == 1 && self.get("value").is_some() {
             all.push(self.get("of").filter(|_| name == "ring").unwrap_or("100"));
         }
-        if let Some(m) = figures::turned(&all, self.side, false).or_else(|| figures::unclear(&all, figures::told(&all, self.side))) {
+        if let Some(m) = figures::unclear(&all, figures::told(&all, self.side)) {
             let whence = m.split(' ').next().and_then(crate::truth::whence).map_or(String::new(), |w| format!(". It stands in {w}"));
             figures::UNCLEAR.with_borrow_mut(|u| u.push((format!("<{name}>"), m + &whence)));
         }

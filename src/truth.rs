@@ -26,7 +26,6 @@ pub struct Asked {
 thread_local! {
     pub static USED: RefCell<Vec<Fact>> = const { RefCell::new(Vec::new()) };
     static CELLS: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
-    static MADE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static SIDE: Cell<Option<Side>> = const { Cell::new(None) };
     pub static SAID: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
     pub static OLD: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
@@ -325,7 +324,6 @@ fn written(raw: &str, form: &str, times: f64, round: Option<usize>) -> Result<St
         if body != "0.000" || large && SIDE.get() == Some(Side::Comma) {
             let swap = |s: &str| s.chars().map(|c| match c { '.' => ',', ',' => '.', c => c }).collect::<String>();
             let shown = written(raw, &swap(body), times, round)?;
-            MADE.with_borrow_mut(|m| m.push(swap(shown.trim_start_matches('-'))));
             return Ok(format!("{}{}{}{}", if shown.starts_with('-') { "-" } else { "" }, &form[..a], swap(shown.trim_start_matches('-')), &form[a + body.len()..]));
         }
         if large {
@@ -347,10 +345,6 @@ fn written(raw: &str, form: &str, times: f64, round: Option<usize>) -> Result<St
         out.push(c);
     }
     Ok(format!("{}{}{out}{rest}{}", if minus { "-" } else { "" }, &form[..a], &form[a + body.len()..]))
-}
-
-pub fn made(text: &str) -> bool {
-    MADE.with_borrow(|m| m.iter().any(|x| x == text))
 }
 
 pub fn whence(text: &str) -> Option<String> {
@@ -513,7 +507,6 @@ pub fn begin(src: &str, path: &Path, given: &[(String, String)]) -> Result<Strin
     USED.with_borrow_mut(Vec::clear);
     SAID.with_borrow_mut(Vec::clear);
     CELLS.with_borrow_mut(Vec::clear);
-    MADE.with_borrow_mut(Vec::clear);
     if !src.contains("<source") {
         return Ok(src.to_string());
     }

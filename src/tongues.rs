@@ -341,10 +341,9 @@ pub fn check_all(file: &str, words_file: &str, only: Option<&str>, size: Option<
             mute.push(lang.clone());
         }
         let bad: Vec<Problem> = bad.into_iter().filter(|p| !(p.code == "voice" && p.text.starts_with(crate::lang::MUTE))).collect();
-        let figured: Vec<String> = bad.iter().filter(|p| p.code == "number").map(|p| format!("{} {}", p.place, p.text)).collect();
         let all = job.problems(&film, bad);
         let mut wrong: Vec<Problem> = if *lang == first { all } else { stale::fresh(&start, all) }.into_iter().filter(|p| p.code != "no-sign" && (p.error || LAYOUT.contains(&p.code))).collect();
-        let (mut lines, mut notes) = (vec![], figured);
+        let (mut lines, mut notes) = (vec![], vec![]);
         SEEN.with_borrow(|s| {
             for (font, letters) in s {
                 if font.is_empty() {
