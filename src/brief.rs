@@ -663,8 +663,10 @@ fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, Strin
         [format!("{name}es"), format!("{name}s"), name.to_string()].iter().filter_map(|n| seen.match_indices(n.as_str()).find(|(i, _)| !seen[..*i].ends_with(char::is_alphabetic) && !seen[i + n.len()..].starts_with(char::is_alphabetic)).map(|x| x.0)).min()
     };
     let all = crate::things::all();
-    let found = all.iter().filter_map(|t| at_word(t.0).map(|i| (i, t.0))).min().or_else(|| all.iter().filter_map(|t| t.1.split_whitespace().filter(|w| w.len() > 3).filter_map(|w| at_word(w)).min().map(|i| (i, t.0))).min());
-    let meant = crate::meant::main(&part, &line("seen")).flatten();
+    let naming = crate::meant::naming(&line("seen"));
+    let related = |k: &str| at_word(k).filter(|_| [String::new(), "s".into(), "es".into()].iter().any(|e| naming.contains(&format!("{k}{e}"))));
+    let found = all.iter().filter_map(|t| at_word(t.0).map(|i| (i, t.0))).min().or_else(|| all.iter().filter_map(|t| t.1.split_whitespace().filter(|w| w.len() > 3).filter_map(|w| related(w)).min().map(|i| (i, t.0))).min());
+    let (meant, boxless) = crate::meant::main(&part, &line("seen")).flatten().speaker(&line("seen"));
     let named = found.filter(|f| at_word(f.1).is_some()).map(|f| f.1);
     let gone = meant.not_drawn(found.map(|f| f.1));
     let blank = gone && named.is_none();
@@ -726,7 +728,7 @@ fn draft(text: &str, pick: Option<usize>, beside: bool) -> Result<(String, Strin
         (film, said, plot)
     } else {
         let shown = film.contains(&format!("<thing name=\"{}\"", meant.id));
-        (film, said + &stays + &meant.swapped(named.filter(|_| gone && !shown)), plot)
+        (film, said + &stays + &meant.swapped(named.filter(|_| gone && !shown)) + &boxless, plot)
     })
 }
 

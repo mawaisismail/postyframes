@@ -51,6 +51,10 @@ const DEEDS: [(Deed, &[&str]); 6] = [
     (Deed::Turn, &["spins", "spin", "turns", "turn", "rotates"]),
 ];
 
+pub fn deed(word: &str) -> bool {
+    DEEDS.iter().any(|d| d.1.contains(&word))
+}
+
 pub fn num(v: f64) -> String {
     let s = format!("{v:.2}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
@@ -124,9 +128,10 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
     let all = crate::things::all();
     let low = text.to_lowercase();
     let exact = low.split(|c: char| !c.is_alphanumeric() && c != '-').any(|w| all.iter().any(|t| [Some(w), w.strip_suffix("es"), w.strip_suffix('s')].contains(&Some(t.0))));
+    let naming = crate::meant::naming(text);
     let find = |word: &str| {
         let bare: Vec<&str> = [Some(word), word.strip_suffix("es"), word.strip_suffix('s')].into_iter().flatten().collect();
-        all.iter().find(|t| bare.contains(&t.0)).or_else(|| all.iter().filter(|_| !exact).find(|t| t.1.split_whitespace().any(|k| k.len() > 3 && bare.contains(&k)))).map(|t| t.0.to_string())
+        all.iter().find(|t| bare.contains(&t.0)).or_else(|| all.iter().filter(|_| !exact && naming.contains(word)).find(|t| t.1.split_whitespace().any(|k| k.len() > 3 && bare.contains(&k)))).map(|t| t.0.to_string())
     };
     let mut beats = told(text, &find);
     let mut cast: Vec<String> = vec![];

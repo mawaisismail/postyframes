@@ -16290,3 +16290,35 @@ fn glass_that_moves_or_turns_under_focus_is_drawn_alike_by_the_chip_and_the_proc
     assert!(far < 0.005, "{far}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn a_word_that_only_describes_or_names_where_it_stands_picks_no_drawing() {
+    let d = temp("described");
+    let draft = |seen: &str| {
+        let (b, f) = (d.join("b.md"), d.join("f.html"));
+        std::fs::write(&b, format!("# Nook\n\n- **Shape:** Square (1080x1080).\n- **Length:** 9 seconds.\n- **On-screen words, in order:** \"Made for you\" / \"Nook\"\n- **Mood:** calm.\n- **Colours:** #101828, #ff6a3d, #fdf6ec\n- **What is seen and moves:** {seen}\n")).unwrap();
+        let _ = std::fs::remove_file(&f);
+        let (code, said) = run(&["start", b.to_str().unwrap(), "-o", f.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        (said, std::fs::read_to_string(&f).unwrap())
+    };
+    let drawn = |film: &str, name: &str| film.contains(&format!("<thing name=\"{name}\""));
+    let (said, film) = draft("A round speaker stands on a table.");
+    assert!(said.contains("STAND-IN: the library has no speaker") && film.contains("data-stand-in=\"speaker\""), "{said}\n{film}");
+    assert!(!drawn(&film, "clock") && !drawn(&film, "megaphone") && !drawn(&film, "lamp"), "{film}");
+    let (said, film) = draft("A mug stands on a desk. A round speaker slides in.");
+    assert!(drawn(&film, "mug") && !drawn(&film, "lamp") && !drawn(&film, "clock") && !drawn(&film, "megaphone") && said.contains("speaker"), "{said}\n{film}");
+    for (seen, main, never) in [
+        ("A round zebra crossing and a mug appear.", "mug", "clock"),
+        ("A mug slides onto the counter beside the wall.", "mug", "clock"),
+        ("A light blue mug rises.", "mug", "lamp"),
+    ] {
+        let (said, film) = draft(seen);
+        assert!(drawn(&film, main) && !drawn(&film, never), "{seen}\n{said}\n{film}");
+    }
+    for (seen, main) in [("A light turns on.", "lamp"), ("A table lamp glows.", "lamp"), ("A speaker announces the sale.", "megaphone")] {
+        let (said, film) = draft(seen);
+        assert!(drawn(&film, main), "{seen}\n{said}\n{film}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
