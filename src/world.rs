@@ -3140,6 +3140,10 @@ impl Lend {
         self.held.clone().unwrap_or_else(|| crate::room::keep(self.tag, || (std::sync::Arc::new(self.again()), self.size)))
     }
 
+    pub fn key(&self) -> u64 {
+        self.tag
+    }
+
     pub fn settled(&self, tag: u64, said: Vec<keep::Said>) -> Option<std::sync::Arc<Lend>> {
         let own = if self.held.is_none() { crate::room::take::<Option<World>>(self.tag) } else { None };
         let mut world = own.and_then(std::sync::Arc::into_inner).flatten().or_else(|| self.again())?;
