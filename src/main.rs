@@ -2119,6 +2119,7 @@ fn run() -> Result<bool, String> {
                 println!("camera  zoom {z:.2}  centre {:.0},{:.0}{}", c.x, c.y, if on.is_empty() { String::new() } else { format!("  on {on}") });
             }
             let marks = judge::facts(&film, t);
+            let faces = veil::seen(&film, &now);
             let told: Vec<&film::story::Told> = scene.story.iter().filter(|l| (l.from..=l.to).contains(&(t - scene.start))).collect();
             for l in told.iter().filter(|_| !a.json) {
                 println!("story  {}  ({:.2}–{:.2} s)  {}", l.line, scene.start + l.from, scene.start + l.to, l.did);
@@ -2174,6 +2175,9 @@ fn run() -> Result<bool, String> {
                 let camera = now.lens.map(|(z, c)| json!({"zoom": (z * 100.0).round() / 100.0, "x": c.x.round(), "y": c.y.round(), "on": on}));
                 let at = film.scenes.iter().position(|s| std::ptr::eq(s, scene)).unwrap_or(0);
                 let mut all = json!({"time": t, "camera": camera, "story": told.iter().map(|l| json!({"line": l.line, "from": scene.start + l.from, "to": scene.start + l.to, "does": l.did})).collect::<Vec<_>>(), "elements": items, "marks": marks});
+                if !faces.is_empty() {
+                    all["faces"] = faces.iter().map(|(who, r)| json!({"in": who, "x": r.x0.round(), "y": r.y0.round(), "width": r.width().round(), "height": r.height().round()})).collect();
+                }
                 if !film.causes.is_empty() {
                     all["causes"] = cause::json(&film, at);
                 }
@@ -2184,6 +2188,7 @@ fn run() -> Result<bool, String> {
                 println!("{all}");
             } else {
                 marks.iter().for_each(|m| println!("{m}"));
+                faces.iter().for_each(|(who, r)| println!("{}", veil::line(who, *r)));
                 let at = film.scenes.iter().position(|s| std::ptr::eq(s, scene)).unwrap_or(0);
                 let shown: Vec<&str> = now.facts.iter().flat_map(|f| { let n = &film.scenes[f.scene].nodes[f.node]; let inner: Vec<&str> = if let Kind::Drawing(d) = &n.kind { d.groups.iter().map(|g| g.name.as_str()).collect() } else { vec![] }; inner.into_iter().chain([n.label.as_str()]) }).collect();
                 carry::now(&film, at, t - scene.start).iter().for_each(|l| println!("{l}"));

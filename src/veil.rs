@@ -25,6 +25,7 @@ const CORE: f64 = 0.6;
 const MIDDLE: f64 = 0.12;
 const THICK: u8 = 153;
 const SEEN: f64 = 0.6;
+const FAINT: f32 = 0.3;
 const GRID: usize = 64;
 
 struct Look {
@@ -65,13 +66,26 @@ fn odd(op: &Op) -> bool {
     }
 }
 
+fn tells(mode: Mix, paint: &Paint) -> bool {
+    let Paint::Solid(c) = paint else { return false };
+    let [r, g, b, _] = c.components;
+    let (low, high) = (r.min(g).min(b), r.max(g).max(b));
+    match mode {
+        Mix::Normal => true,
+        Mix::Screen | Mix::Lighten | Mix::ColorDodge | Mix::Difference | Mix::Exclusion => high > 0.4,
+        Mix::Multiply | Mix::Darken | Mix::ColorBurn => low < 0.6,
+        Mix::HardLight => high > 0.8 || low < 0.2,
+        _ => false,
+    }
+}
+
 fn wraps(op: &Op) -> bool {
     !matches!(op, Op::Draw(..) | Op::Frost(..) | Op::Pop)
 }
 
 fn looks(film: &Film, s: &Shot) -> Vec<Look> {
     let full = Rect::new(0.0, 0.0, film.w as f64, film.h as f64);
-    let mut open: Vec<(bool, Option<Rect>)> = vec![];
+    let mut open: Vec<(bool, Option<Rect>, f32)> = vec![];
     let mut out = vec![];
     let owners = owners(film, s);
     for (op, o) in s.ops.iter().enumerate() {
@@ -79,7 +93,7 @@ fn looks(film: &Film, s: &Shot) -> Vec<Look> {
             Op::Pop => {
                 open.pop();
             }
-            Op::Draw(shape, _, m, a) if *a > 0.5 => {
+            Op::Draw(shape, _, m, a) if *a * open.iter().map(|o| o.2).product::<f32>() >= FAINT => {
                 let (source, at, path, inner) = match shape {
                     Shape2::Image(_, tag, p, k) => (*tag, 0, p, k),
                     Shape2::Clip(_, tag, i, p, k) => (*tag, *i, p, k),
@@ -94,7 +108,7 @@ fn looks(film: &Film, s: &Shot) -> Vec<Look> {
                     out.push(Look { id, op, source, at, place: *m * *inner, seen });
                 }
             }
-            o if wraps(o) => open.push((odd(o), if let Op::Clip(p, m) = o { Some(m.transform_rect_bbox(p.bounding_box())) } else { None })),
+            o if wraps(o) => open.push((odd(o), if let Op::Clip(p, m) = o { Some(m.transform_rect_bbox(p.bounding_box())) } else { None }, if let Op::Layer(a) = o { *a } else { 1.0 })),
             _ => {}
         }
     }
@@ -108,18 +122,22 @@ fn above(film: &Film, s: &Shot, l: &Look) -> Option<Vec<(usize, usize)>> {
         [(r.x0, r.y0), (r.x1, r.y0), (r.x0, r.y1), (r.x1, r.y1), (r.center().x, r.center().y)].map(Point::from)
     };
     let owners = owners(film, s);
-    let mut dead = 0usize;
+    let mut open: Vec<(bool, Option<Mix>)> = vec![];
     let mut out = vec![];
     for (i, op) in s.ops.iter().enumerate() {
-        if dead > 0 {
-            dead = if wraps(op) { dead + 1 } else if matches!(op, Op::Pop) { dead - 1 } else { dead };
-            continue;
-        }
-        if odd(op) {
-            dead = 1;
-            continue;
+        match op {
+            Op::Pop => {
+                open.pop();
+            }
+            Op::Mix(mode) => open.push((false, Some(*mode))),
+            o if wraps(o) => open.push((odd(o), None)),
+            _ => {}
         }
         let (Op::Draw(shape, paint, m, a), Some(o)) = (op, owners[i]) else { continue };
+        let mut modes = open.iter().filter_map(|o| o.1).peekable();
+        if open.iter().any(|o| o.0) || modes.peek().is_some() && !(matches!(shape, Shape2::Glyphs(_)) && modes.all(|mode| tells(mode, paint))) {
+            continue;
+        }
         if i <= l.op || *a < 0.3 || o.0 != l.id.0 || o.1 == l.id.1 || nodes[l.id.1].parents.contains(&o.1) || bounds(shape, m).intersect(l.seen).area() <= 0.0 {
             continue;
         }
@@ -253,6 +271,10 @@ fn found(all: &[(&Shot, &Look)]) -> Got {
         let jobs = list.into_iter().filter_map(|(at, (s, op))| Some((at, source(s, op)?.get))).collect();
         crate::face::kept(tag, jobs).into_iter().map(move |(at, f)| ((tag, at), f))
     }).collect()
+}
+
+pub fn line(who: &str, r: Rect) -> String {
+    format!("face in {who}  x {:.0} y {:.0}, {:.0}×{:.0}", r.x0, r.y0, r.width(), r.height())
 }
 
 pub fn seen(film: &Film, s: &Shot) -> Vec<(String, Rect)> {
