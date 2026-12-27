@@ -73,6 +73,8 @@ class Walk:
             code, said = None, (error.stdout or b"").decode("utf-8", "replace") + f"\nstopped after {self.limit} s"
         except OSError as error:
             code, said = 127, str(error)
+        if shell and code == 0 and not os.path.isfile(self.program[0]):
+            code = 1
         step = {"step": name, "seconds": round(time.monotonic() - begin, 2), "exit": code, "mb": round((size(self.root) - before) / 1e6, 1), "words": words(said)}
         if code != 0:
             step["said"] = said.replace(self.root, "~").strip()[-900:]
