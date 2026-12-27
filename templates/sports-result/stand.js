@@ -100,12 +100,12 @@ function net(g, x0, y0, x1, y1, px, py, power) {
   }
 }
 function goal(g, t, ox) {
-  const u = (slow(t) - slow(1.45)) / (slow(HIT) - slow(1.45)), p = cl(u), after = t - HIT, save = kind === "save", ground = 44;
-  const bx = mix(8, 31.5, p), by = mix(51, 21.5, Math.pow(p, 0.8)) - 5 * bump(p), br = mix(5, 2.3, p), shake = after > 0 ? Math.exp(-4 * after) * Math.cos(16 * after) : 0;
+  const u = (slow(t) - slow(1.45)) / (slow(HIT) - slow(1.45)), p = cl(u), after = t - HIT, save = kind === "save", ground = 44, lift = 4;
+  const bx = mix(31, 31.5, p) + 2 * bump(p), by = mix(51, 21.5, Math.pow(p, 0.8)) - lift * bump(p), br = mix(5, 2.3, p), shake = after > 0 ? Math.exp(-4 * after) * Math.cos(16 * after) : 0;
   box(g, 0, ground, COLS, ROWS, WOOD);
   net(g, Math.round(ox + 3), 15, Math.round(ox + 37), ground, ox + 31.5, 21.5, save ? 0 : after > 0 ? 0.75 + 0.3 * shake : 0);
   box(g, ox + 1, 13, 2, ground - 13, WHITE); box(g, ox + 37, 13, 2, ground - 13, WHITE); box(g, ox + 1, 13, 38, 2, WHITE);
-  const j = ease((p - 0.22) / (save ? 0.78 : 0.7)), team = 1 - shooter, low = team ? AWAYLOW : HOMELOW, shirt = team ? AWAYKIT : HOMEKIT, fall = after > 0 ? Math.min(9, 60 * after * after) : 0;
+  const j = ease((p - (save ? 0.22 : 0.34)) / (save ? 0.78 : 0.66)), team = 1 - shooter, low = team ? AWAYLOW : HOMELOW, shirt = team ? AWAYKIT : HOMEKIT, fall = after > 0 ? Math.min(9, 60 * after * after) : 0;
   const hx = ox + mix(19, save ? 21.5 : 18.5, j), hy = mix(33, 32, j) - 3 * bump(j) + fall, lean = mix(0, save ? 1.02 : 0.98, j), ax = Math.sin(lean), ay = -Math.cos(lean), at = (l, s) => [hx + ax * l - ay * s, hy + ay * l + ax * s], limb = (a, b, r, c, r2) => cap(g, ...a, ...b, r, c, r2);
   const arms = ease((p - 0.15) / 0.55), reach = save ? 15.6 : 12.2;
   limb(at(0, 1.6), at(mix(-5, -5.5, j), mix(3.6, 1.8, j)), 1.8, WHITE); limb(at(-5, mix(3.6, 1.8, j)), at(-10.5, mix(3.4, 4.2, j)), 1.4, low);
@@ -114,7 +114,7 @@ function goal(g, t, ox) {
   for (const s of [-1, 1]) { const el = at(mix(4, 11, arms), s * mix(5.5, 2.2, arms)), hand = at(mix(3, reach, arms), s * mix(8.5, 1.1, arms)); limb(at(7.5, s * 2.4), el, 1.6, shirt); limb(el, hand, 1.3, low); limb(hand, hand, 1.9, WHITE); }
   const head = at(12, 0); cap(g, ...head, ...head, 2.8, HAIR); limb(at(11.4, 0.4), at(11.2, 0.4), 2.1, SKIN);
   if (u > 0) {
-    if (p < 1) for (let i = 1; i < 6; i++) { const q = cl(p - i * 0.05), tx = mix(8, 31.5, q), ty = mix(51, 21.5, Math.pow(q, 0.8)) - 5 * bump(q); cap(g, ox + tx, ty, ox + tx, ty, mix(5, 2.3, q) * (0.75 - i * 0.12), NET); }
+    if (p < 1) for (let i = 1; i < 6; i++) { const q = cl(p - i * 0.05), tx = mix(31, 31.5, q) + 2 * bump(q), ty = mix(51, 21.5, Math.pow(q, 0.8)) - lift * bump(q); cap(g, ox + tx, ty, ox + tx, ty, mix(5, 2.3, q) * (0.75 - i * 0.12), NET); }
     const drop = save ? fall : after > 0 ? Math.min(20, 34 * after * after) : 0;
     cap(g, ox + bx, by + drop, ox + bx, by + drop, br, BALL);
   }

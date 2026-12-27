@@ -58,7 +58,7 @@ function realBall(x, y, r, turn, blur) {
     const lim = v => { if (v[2] >= 0) return v; const n = Math.hypot(v[0], v[1]) || 1; return [v[0] / n, v[1] / n, 0]; };
     const order = ends.map(v => [Math.atan2(v[1] - m[1], v[0] - m[0]), lim(v)]).sort((a, b) => a[0] - b[0]);
     if (m[2] > 0.02 || ends.some(v => v[2] > 0)) s += shape("M" + order.map(o => P(o[1])).join("L") + "Z", dark);
-    near.forEach((o, k) => { const v = c.map((q, j) => (q + o[j]) / 2), n = Math.hypot(...v), mid = spin(v.map(q => q / n)); if (mid[2] > 0 && ends[k][2] > 0) s += line(`M${P(ends[k])}L${P(mid)}`, dark, r * 0.05); });
+    near.forEach((o, k) => { const v = c.map((q, j) => (q + o[j]) / 2), n = Math.hypot(...v), mid = spin(v.map(q => q / n)); if (mid[2] > 0.2 && ends[k][2] > 0.2) s += line(`M${P(ends[k])}L${P(mid)}`, dark, r * 0.05); });
   });
   return s;
 }
