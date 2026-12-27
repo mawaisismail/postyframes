@@ -16388,3 +16388,36 @@ fn an_unclear_column_of_a_file_is_named() {
     assert_eq!(see("", "{orders:0}"), "");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn a_language_version_that_reads_a_kept_number_differently_says_so() {
+    let d = temp("numbers-version");
+    let (f, w) = (d.join("f.html"), d.join("words.csv"));
+    let see = |lang: &str, body: &str, rows: &str, version: &str| {
+        std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\"{lang}><scene duration=\"3s\"><h1>{{{{t}}}}</h1>{body}</scene></film>")).unwrap();
+        std::fs::write(&w, format!("key,en,de\nt,Orders,Bestellungen\n{rows}")).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap(), "--languages", w.to_str().unwrap(), "--language", version]);
+        assert!(said.contains(&format!("{version}  fits")), "{said}");
+        said.lines().filter(|l| l.contains(" is read as ")).map(str::trim).collect::<Vec<_>>().join("\n")
+    };
+    let (en, de) = (" lang=\"en\"", " lang=\"de\"");
+    let bars = "<bars data=\"Aug: 1.720 | Sep: 1.840 | Okt: 98\"/>";
+    let said = see(en, bars, "", "de");
+    assert!(said.lines().count() == 1 && said.contains("<bars> 1.720 is read as 1720 in the version \"de\", but as 1.72 in the film, lang=\"en\"") && said.contains("For 1720 write 1720, for 1.72 write 1.72"), "{said}");
+    assert!(see(de, bars, "", "en").contains("1.720 is read as 1.72 in the version \"en\", but as 1720 in the film, lang=\"de\""));
+    assert!(see("", bars, "", "de").contains("the film, which names no language"));
+    assert!(see(en, "<h1 id=\"n\" count-from=\"0\">1.234 km</h1>", "", "de").contains("for 1.234 write 1.2340"));
+    for (lang, version) in [(en, "en"), (de, "de")] {
+        assert_eq!(see(lang, bars, "", version), "", "{lang} {version}");
+    }
+    for quiet in ["<bars data=\"Aug: 1.720 | Sep: 1.840 | Okt: 1.310\"/>", "<bars data=\"Aug: 1.720 | Sep: 2.5 | Okt: 98\"/>", "<bars data=\"Aug: 1.72 | Sep: 1.84 | Okt: 98\"/>", "<bars data=\"Aug: 1720 | Sep: 5,900 | Okt: 98\"/>"] {
+        assert_eq!(see(en, quiet, "", "de"), "", "{quiet}");
+    }
+    assert_eq!(see(en, "<bars data=\"{{d}}\"/>", "d,Aug: 1720 | Okt: 98,Aug: 1.720 | Okt: 98\n", "de"), "");
+    std::fs::write(d.join("sales.csv"), "month,orders\nAug,1.720\nOkt,98\n").unwrap();
+    std::fs::write(d.join("whole.csv"), "month,orders\nAug,1720\nOkt,98\n").unwrap();
+    let from = |file: &str, form: &str| format!("<source name=\"n\" from=\"{file}\" at=\"*\" as=\"{{month}}: {form}\"/><bars data=\"{{{{n}}}}\"/>");
+    assert!(see(en, &from("sales.csv", "{orders}"), "", "de").contains("\"orders\" in sales.csv"));
+    assert_eq!(see(en, "<source name=\"p\" from=\"whole.csv\" at=\"Aug.orders\" as=\"0.000\"/><bars data=\"Aug: {{p}} | Okt: 98\"/>", "", "de"), "");
+    std::fs::remove_dir_all(d).unwrap();
+}

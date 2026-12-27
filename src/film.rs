@@ -3031,6 +3031,9 @@ impl Loader<'_> {
             let t = d.text.clone();
             let way = e.value().attr("data-number").and_then(figures::Side::named);
             let told = way.or_else(|| figures::speaks(e.ancestors().filter_map(ElementRef::wrap).find(|x| x.value().name() == "film")?.value().attr("lang")?));
+            if way.is_none() && let Some(m) = figures::turned(&[t.as_str()], told, true) {
+                self.problems.push(Problem { error: false, code: "number", text: m, place: named(e), time: None });
+            }
             let parsed = figures::read(&t, told).filter(|f| !t[f.to..].contains(|c: char| c.is_ascii_digit())).and_then(|f| {
                 let first = from.trim().parse().ok().filter(|_| way.is_some()).or_else(|| {
                     let (sign, rest) = from.trim().strip_prefix('-').map_or((1.0, from.trim()), |r| (-1.0, r));
@@ -4445,6 +4448,7 @@ pub fn source(path: &Path, shape: Option<(u32, u32)>) -> Result<String, String> 
 pub fn shaped(src: &str, path: &Path, shape: Option<(u32, u32)>) -> Result<String, String> {
     let given = VALUES.read().map_err(|_| "values")?.clone();
     let src = crate::truth::begin(&src.replace("\r\n", "\n"), path, &given)?;
+    figures::home(&src, &given);
     Ok(reshape(&filled(&crate::lang::mark(&src), 0)?, shape))
 }
 

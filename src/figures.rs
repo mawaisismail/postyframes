@@ -26,6 +26,19 @@ pub struct Figure {
 
 thread_local! {
     pub static UNCLEAR: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
+    static HOME: RefCell<Option<Home>> = const { RefCell::new(None) };
+}
+
+struct Home {
+    side: Option<Side>,
+    own: Option<String>,
+    version: String,
+    given: Vec<String>,
+}
+
+pub fn home(src: &str, given: &[(String, String)]) {
+    let own = tongue(src);
+    HOME.set(crate::lang::NOW.with_borrow(Clone::clone).map(|version| Home { side: own.as_deref().and_then(speaks), own, version, given: given.iter().map(|g| g.1.clone()).collect() }));
 }
 
 pub fn speaks(lang: &str) -> Option<Side> {
@@ -41,10 +54,14 @@ pub fn speaks(lang: &str) -> Option<Side> {
     }
 }
 
-pub fn of_film(src: &str) -> Option<Side> {
+fn tongue(src: &str) -> Option<String> {
     let i = src.find("<film")?;
     let end = crate::parts::tag_end(&src[i + 1..])?;
-    crate::parts::attrs(&src[i + 5..i + 1 + end]).get("lang").and_then(|l| speaks(l))
+    crate::parts::attrs(&src[i + 5..i + 1 + end]).get("lang").map(|l| l.to_string())
+}
+
+pub fn of_film(src: &str) -> Option<Side> {
+    tongue(src).and_then(|l| speaks(&l))
 }
 
 impl Side {
@@ -168,13 +185,44 @@ pub fn unclear(all: &[&str], told: Option<Side>) -> Option<String> {
     if forms.iter().all(|(_, f, v)| *f == Form::Open(side) || *v == 0.0) {
         return None;
     }
-    let whole = text.replace(side.sign(), "");
+    let (whole, short, plain) = both(text, side)?;
     let (a, b) = text.split_once(side.sign())?;
-    let short = format!("{a}{}{}", side.sign(), if b.trim_end_matches('0').is_empty() { "0" } else { b.trim_end_matches('0') });
     Some(if side == Side::Point {
-        format!("{text} is read as {short}, but it can also mean {whole}. For {whole} write {whole} or {a},{b}, or lang=\"de\" on <film> when the film writes numbers the German way. For {short} write {short}")
+        format!("{text} is read as {short}, but it can also mean {whole}. For {whole} write {whole} or {a},{b}, or lang=\"de\" on <film> when the film writes numbers the German way. For {short} write {plain}")
     } else {
-        format!("{text} is read as {whole}, but the other numbers or the language of the film use the comma for decimals. For {whole} write {whole} or {a}.{b}. For {short} write {short}")
+        format!("{text} is read as {whole}, but the other numbers or the language of the film use the comma for decimals. For {whole} write {whole} or {a}.{b}. For {short} write {plain}")
+    })
+}
+
+fn both(text: &str, side: Side) -> Option<(String, String, String)> {
+    let (a, b) = text.split_once(side.sign())?;
+    let b = b.trim_end_matches('0');
+    let short = format!("{a}{}{}", side.sign(), if b.is_empty() { "0" } else { b });
+    let plain = if b.len() == 3 { format!("{short}0") } else { short.clone() };
+    Some((text.replace(side.sign(), ""), short, plain))
+}
+
+pub fn turned(all: &[&str], side: Option<Side>, alone: bool) -> Option<String> {
+    HOME.with_borrow(|h| {
+        let h = h.as_ref()?;
+        let values = |film: Option<Side>| {
+            let told = told(all, film);
+            all.iter().map(|s| amount(s, told).unwrap_or(0.0)).collect::<Vec<_>>()
+        };
+        let (here, own) = (values(side), values(h.side));
+        let (i, text) = all.iter().enumerate().filter(|(i, _)| here[*i] != own[*i]).find_map(|(i, s)| {
+            let (from, to, ..) = sense(s)?;
+            let text = &s[from..to];
+            (!h.given.iter().any(|g| g.contains(text)) && !crate::truth::made(text)).then_some((i, text))
+        })?;
+        let scale = here[i] / own[i];
+        if !alone && here.iter().zip(&own).all(|(a, b)| (a - b * scale).abs() <= 1e-9 * a.abs()) {
+            return None;
+        }
+        let (whole, short, plain) = both(text, Side::Point)?;
+        let (now, then) = if here[i] > own[i] { (&whole, &short) } else { (&short, &whole) };
+        let film = h.own.as_ref().map_or("the film, which names no language".into(), |l| format!("the film, lang=\"{l}\""));
+        Some(format!("{text} is read as {now} in the version \"{}\", but as {then} in {film}. For {whole} write {whole}, for {short} write {plain}, or give the text a row of its own in the words file", h.version))
     })
 }
 
