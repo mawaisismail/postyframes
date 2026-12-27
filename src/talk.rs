@@ -100,7 +100,13 @@ pub fn start(file: &Path, out: Option<&str>, size: Option<(u32, u32)>) -> Result
     });
     let spot = across.map_or(String::new(), |x| format!("; object-position: {x}% 50%"));
     let inner = rests.out.iter().any(|r| r.from > 0.0 && r.to < long);
-    let close = if seen.is_some() && inner { " punch=\"1.3 face\"" } else { "" };
+    let large = (fw as f64 / w).max(fh as f64 / h);
+    let near = seen.map_or(0.0, |f| {
+        let room = if fh as f64 > fw as f64 * 1.2 { 0.37 } else { 0.45 };
+        let fits = (room * fh as f64 / (f.h * h * large)).min(0.5 * fw as f64 / (f.w * w * large));
+        (fits.min(2.0 / large).min(1.3) * 100.0).floor() / 100.0
+    });
+    let close = if near >= 1.12 && inner { format!(" punch=\"{near} face\"") } else { String::new() };
     let fps = clip::rate(file).map_or(30, |r| r.round().clamp(24.0, 60.0) as u32);
     let attr = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
     let words = known.list.as_ref().map_or(String::new(), |l| format!(" words=\"{}\"", attr(l)));
@@ -142,10 +148,12 @@ pub fn start(file: &Path, out: Option<&str>, size: Option<(u32, u32)>) -> Result
             }
         }
     }
-    said += match (seen.is_some(), close.is_empty()) {
-        (true, false) => "Close-ups: punch=\"1.3 face\" comes closer to the face at a cut and goes back at a later one, at least 4 s apart. Without it the picture stays as it is\n",
-        (true, true) => "",
-        _ => "No close-ups: no face was found, which is no proof that there is none. punch=\"1.3 40% 30%\" comes closer to a place in the picture at the cuts\n",
+    said += &match (seen.is_some(), close.is_empty()) {
+        (true, false) => format!("Close-ups:{close} comes closer to the face at a cut and goes back at a later one, at least 4 s apart. Without it the picture stays as it is\n"),
+        (true, true) if inner && large * 1.12 > 2.0 => format!("No close-ups: the clip is already drawn {large:.1} times its own size, so closer it would look soft\n"),
+        (true, true) if inner => "No close-ups: the face is already large, closer it would touch the edge or the captions\n".to_string(),
+        (true, true) => String::new(),
+        _ => "No close-ups: no face was found, which is no proof that there is none. punch=\"1.3 40% 30%\" comes closer to a place in the picture at the cuts\n".to_string(),
     };
     let (clip, stage) = (w / h, fw as f64 / fh as f64);
     if size.is_some() && (clip / stage - 1.0).abs() > 0.02 {

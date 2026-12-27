@@ -1157,7 +1157,7 @@ impl Walk<'_> {
                 let middle = aim.map_or(own.center(), |(x, y)| {
                     let at = seat * vello_cpu::kurbo::Point::new(x * w, y * h);
                     let hold = |at: f64, goal: f64, a: f64, b: f64| ((grown * at - goal) / (grown - 1.0)).clamp(a, b);
-                    vello_cpu::kurbo::Point::new(hold(at.x, own.center().x, own.x0, own.x1), hold(at.y, own.y0 + own.height() * 0.42, own.y0, own.y1))
+                    vello_cpu::kurbo::Point::new(hold(at.x, own.center().x, own.x0, own.x1), hold(at.y, own.y0 + own.height() * if own.height() > own.width() * 1.2 { 0.34 } else { 0.42 }, own.y0, own.y1))
                 }).to_vec2();
                 let place = Affine::translate(middle) * Affine::scale(grown) * Affine::translate(-middle) * seat;
                 let shown = place.transform_rect_bbox(Rect::new(0.0, 0.0, w, h)).intersect(own);

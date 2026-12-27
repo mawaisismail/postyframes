@@ -17831,7 +17831,7 @@ fn a_close_up_comes_closer_to_the_face_and_an_upright_film_keeps_it() {
     let clip = d.join("talk.mp4");
     let old = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/words-behind/clip.mp4");
     let tone = "0.4*sin(2*PI*400*t)*(between(t,0.2,5)+between(t,6.5,11.8))+0.0006*(random(0)-0.5)";
-    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-stream_loop", "3", "-i"]).arg(&old).args(["-f", "lavfi", "-i", &format!("aevalsrc='{tone}':s=48000:d=12"), "-map", "0:v", "-map", "1:a", "-vf", "crop=960:540:320:0", "-pix_fmt", "yuv420p", "-t", "12"]).arg(&clip).status().unwrap();
+    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-stream_loop", "3", "-i"]).arg(&old).args(["-f", "lavfi", "-i", &format!("aevalsrc='{tone}':s=48000:d=12"), "-map", "0:v", "-map", "1:a", "-vf", "crop=1120:630:0:0,scale=1920:1080", "-pix_fmt", "yuv420p", "-t", "12"]).arg(&clip).status().unwrap();
     assert!(made.success());
     std::fs::write(d.join("talk.json"), "{\"words\": [[\"Open\", 0.2, 5], [\"Done.\", 6.5, 11.8]], \"length\": 12}").unwrap();
     let film = |name: &str, more: &[&str]| {
@@ -17860,11 +17860,18 @@ fn a_close_up_comes_closer_to_the_face_and_an_upright_film_keeps_it() {
     assert!((near - 50.0).abs() < (plain - 50.0).abs() - 3.0 && (middle - 50.0).abs() > (plain - 50.0).abs(), "plain {plain}, near {near}, middle {middle}");
     let (_, text, page) = film("up", &["--size", "1080x1920"]);
     assert!(text.contains("around the face") && page.contains("object-position: "), "{text}");
-    let seen = late(&faces(&page.replace(" punch=\"1.3 face\"", "").replace("<captions/>", ""), "upright"));
+    assert!(text.contains("No close-ups: the face is already large") && !page.contains("punch="), "{text}");
+    let seen = late(&faces(&page.replace("<captions/>", ""), "upright"));
     assert!((seen - 50.0).abs() < 12.0, "{seen}");
     let (code, text) = run(&["check", d.join("up.html").to_str().unwrap()]);
     assert!(code == 0 && text.contains(" 0 errors"), "{text}");
-    std::fs::write(d.join("bad.html"), page.replace("1.3 face", "1.3 nose")).unwrap();
+    let upright = Command::new("ffmpeg").args(["-v", "error", "-y", "-i"]).arg(&clip).args(["-vf", "crop=608:1080:960:0,scale=1080:1920", "-pix_fmt", "yuv420p"]).arg(d.join("phone.mp4")).status().unwrap();
+    assert!(upright.success());
+    std::fs::rename(d.join("phone.mp4"), &clip).unwrap();
+    let (out, text, _) = film("phone", &[]);
+    let (code, seen) = run(&["check", out.to_str().unwrap()]);
+    assert!(code == 0 && !seen.contains("face-covered"), "{text}{seen}");
+    std::fs::write(d.join("bad.html"), page.replace("<video ", "<video punch=\"1.3 nose\" ")).unwrap();
     let (code, text) = run(&["check", d.join("bad.html").to_str().unwrap()]);
     assert!(code == 1 && text.contains("punch=\"1.3 face\""), "{text}");
     std::fs::remove_dir_all(d).unwrap();
