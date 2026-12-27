@@ -9,7 +9,8 @@ pub fn is(file: &str) -> bool {
 fn stage(w: f64, h: f64) -> (u32, u32) {
     let k = (1920.0 / w.max(h)).min(1080.0 / w.min(h));
     let even = |v: f64| ((v * k / 2.0).round() as u32 * 2).max(2);
-    (even(w), even(h))
+    let own = (even(w), even(h));
+    [(1080, 1920), (1920, 1080), (1080, 1080)].into_iter().find(|s| s.0.abs_diff(own.0) <= 10 && s.1.abs_diff(own.1) <= 10).unwrap_or(own)
 }
 
 fn listed(rests: &[trim::Rest]) -> String {
