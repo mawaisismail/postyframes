@@ -326,7 +326,7 @@ fn an_agent_can_use_it_over_mcp() {
     let out = String::from_utf8(p.wait_with_output().unwrap().stdout).unwrap();
     let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 39);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 40);
     assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("off-screen") && lines[2]["result"]["isError"] == false);
     assert!(lines[3]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR"));
     assert!(lines[4]["result"]["content"][1]["data"].as_str().unwrap().starts_with("iVBOR") && lines[4]["result"]["content"][0]["text"].as_str().unwrap().contains("2 films"));
@@ -587,6 +587,220 @@ fn a_see_through_film_stays_see_through() {
     }
     let (code, text) = run(&["render", f.to_str().unwrap(), "-o", d.join("a.mp4").to_str().unwrap()]);
     assert!(code != 0 && text.contains(".webm"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_clip_with_a_clear_background_stands_over_the_words() {
+    let d = temp("clear-clip");
+    let (person, f) = (d.join("person.html"), d.join("f.html"));
+    std::fs::write(&person, r##"<film width="640" height="360" fps="10"><style>film { background: transparent }</style><scene duration="1s"><div style="position: absolute; left: 260px; top: 60px; width: 120px; height: 300px; background: #20c040"></div></scene></film>"##).unwrap();
+    let (code, text) = run(&["render", person.to_str().unwrap(), "-o", d.join("person.webm").to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let film = |clip: &str| format!(r##"<film width="640" height="360" fps="10"><style>film {{ background: #102040 }} h1 {{ position: absolute; left: 60px; top: 120px; font-size: 100px; color: #ffffff }} video {{ position: absolute; left: 0px; top: 0px; width: 640px; height: 360px }}</style><scene duration="1s"><h1>BEHIND</h1><video src="{clip}"/></scene></film>"##);
+    std::fs::write(&f, film("person.webm")).unwrap();
+    let o = d.join("a.png");
+    let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "-o", o.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let p = image::open(&o).unwrap().to_rgb8();
+    let near = |x: u32, y: u32, c: [u8; 3]| p.get_pixel(x, y).0.iter().zip(c).all(|(a, b)| a.abs_diff(b) < 12);
+    assert!(near(320, 200, [0x20, 0xc0, 0x40]) && near(20, 20, [0x10, 0x20, 0x40]), "{:?} {:?}", p.get_pixel(320, 200), p.get_pixel(20, 20));
+    let white = (60..250).flat_map(|x| (110..250).map(move |y| (x, y))).filter(|(x, y)| near(*x, *y, [255, 255, 255])).count();
+    assert!(white > 1500, "the clear part of the clip hides the word: {white}");
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(!text.contains("is never visible"), "{text}");
+    let packed = d.join("f.pack");
+    let (code, text) = run(&["pack", f.to_str().unwrap(), "-o", packed.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    zip::ZipArchive::new(std::fs::File::open(&packed).unwrap()).unwrap().extract(d.join("out")).unwrap();
+    let again = d.join("b.png");
+    let (code, text) = run(&["still", d.join("out/postyframes-film.html").to_str().unwrap(), "--at", "0.5", "-o", again.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    assert!(image::open(&again).unwrap().to_rgb8() == p, "the pack lost the clear background");
+    let made = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0xc02020:s=640x360:r=10:d=1", "-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p"]).arg(d.join("full.webm")).status().unwrap();
+    assert!(made.success());
+    std::fs::write(&f, film("full.webm")).unwrap();
+    let (_, text) = run(&["check", f.to_str().unwrap()]);
+    assert!(text.contains("is never visible, because"), "{text}");
+    let ff = |args: &[&str], to: &str| assert!(Command::new("ffmpeg").args(["-v", "error", "-y"]).args(args).arg(d.join(to)).status().unwrap().success(), "{to}");
+    ff(&["-f", "lavfi", "-i", "color=c=0xc02020:s=640x360:r=10:d=1"], "full.gif");
+    ff(&["-c:v", "libvpx-vp9", "-i", d.join("person.webm").to_str().unwrap(), "-vf", "split[a][b];[a]palettegen[p];[b][p]paletteuse"], "clear.gif");
+    ff(&["-c:v", "libvpx-vp9", "-i", d.join("person.webm").to_str().unwrap(), "-c:v", "libvpx", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", "-b:v", "1M"], "eight.webm");
+    for (clip, covers) in [("full.gif", true), ("clear.gif", false), ("eight.webm", false)] {
+        std::fs::write(&f, film(clip)).unwrap();
+        let (_, text) = run(&["check", f.to_str().unwrap()]);
+        assert_eq!(text.contains("is never visible, because"), covers, "{clip}: {text}");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let all = std::env::var_os("PATH").unwrap();
+        let real = std::env::split_paths(&all).map(|p| p.join("ffmpeg")).find(|p| p.is_file()).unwrap();
+        let less = d.join("less");
+        std::fs::create_dir_all(&less).unwrap();
+        std::fs::write(less.join("ffmpeg"), format!("#!/bin/sh\nlast=\nfor a in \"$@\"; do\n[ \"$a\" = -decoders ] && {{ '{0}' \"$@\" | grep -v libvpx; exit 0; }}\n[ \"$a\" = -i ] && break\n[ \"$last\" = -c:v ] && case \"$a\" in libvpx*) echo \"Unknown decoder $a\" >&2; exit 1;; esac\nlast=$a\ndone\nexec '{0}' \"$@\"\n", real.display())).unwrap();
+        std::fs::set_permissions(less.join("ffmpeg"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::join_paths(std::iter::once(less).chain(std::env::split_paths(&all))).unwrap();
+        std::fs::write(&f, film("person.webm")).unwrap();
+        let c = d.join("c.png");
+        let look = |args: &[&str], small: bool| {
+            let mut p = Command::new(env!("CARGO_BIN_EXE_postyframes"));
+            if small {
+                p.env("PATH", &path);
+            }
+            let o = p.args(args).output().unwrap();
+            assert!(o.status.success() || args[0] == "check", "{}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8_lossy(&o.stdout).to_string()
+        };
+        let still = ["still", f.to_str().unwrap(), "--at", "0.5", "-o", c.to_str().unwrap()];
+        look(&still, true);
+        let full = image::open(&c).unwrap().to_rgb8();
+        assert!(full.get_pixel(320, 200).0[1] > 150 && full.get_pixel(20, 20).0.iter().all(|v| *v < 12), "{:?}", full.get_pixel(20, 20));
+        let text = look(&["check", f.to_str().unwrap()], true);
+        assert!(text.contains("clear-lost") && text.contains("it lacks libvpx-vp9") && text.contains("is never visible, because"), "{text}");
+        let text = look(&["render", f.to_str().unwrap(), "-o", d.join("c.mp4").to_str().unwrap()], true);
+        assert!(text.contains("warning clear-lost") && d.join("c.mp4").exists(), "{text}");
+        look(&still, false);
+        assert!(image::open(&c).unwrap().to_rgb8() == p, "the full ffmpeg has to make the clip again");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+const STAND_IN: &str = r##"
+use std::io::{Read, Write};
+fn main() {
+    let a: Vec<String> = std::env::args().collect();
+    let kind = std::env::var("STAND_IN").unwrap_or_default();
+    let mut out = std::io::stdout();
+    if kind == "mute" { println!("hello"); return; }
+    if kind == "tells" {
+        let model = std::path::Path::new(&a[1]);
+        std::fs::write(model.with_file_name("told.txt"), format!("{} {} {}", model.file_name().unwrap().to_string_lossy(), a[2], a[3])).unwrap();
+    }
+    println!("postyframes-cutout {}", if kind == "old" { 0 } else { 1 });
+    println!("ready");
+    let (w, h): (usize, usize) = (a[2].parse().unwrap(), a[3].parse().unwrap());
+    let mut p = vec![0u8; w * h * 3];
+    while std::io::stdin().read_exact(&mut p).is_ok() {
+        if kind == "dies" { eprintln!("no more memory"); std::process::exit(3); }
+        let m: Vec<u8> = p.chunks_exact(3).map(|c| if c[0] > 128 && c[1] < 100 { 255 } else { 0 }).collect();
+        out.write_all(&m).unwrap();
+        out.flush().unwrap();
+    }
+}
+"##;
+
+fn stand_in(d: &std::path::Path) -> PathBuf {
+    let home = d.join("own");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(d.join("stand_in.rs"), STAND_IN).unwrap();
+    let o = Command::new("rustc").args(["--edition", "2021", "-o"]).arg(home.join(format!("postyframes-cutout{}", std::env::consts::EXE_SUFFIX))).arg(d.join("stand_in.rs")).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    home
+}
+
+fn cutting(home: &std::path::Path, kind: &str, clip: &std::path::Path, out: &std::path::Path) -> (i32, String) {
+    let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).arg("cutout").arg(clip).arg("-o").arg(out).env("PF_CUTOUT", home).env("STAND_IN", kind).output().unwrap();
+    (o.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+}
+
+fn footage(to: &std::path::Path, ground: &str, person: &str) {
+    let o = Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", &format!("color=c={ground}:s=480x270:r=24000/1001:d=2"), "-f", "lavfi", "-i", "color=c=0xd02020:s=120x200:r=24000/1001:d=2", "-f", "lavfi", "-i", "sine=d=2", "-filter_complex", person, "-map", "[v]", "-map", "2:a", "-pix_fmt", "yuv420p"]).arg(to).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
+#[test]
+fn a_person_cut_out_of_a_clip_lies_exactly_on_it() {
+    let d = temp("cutout");
+    let home = stand_in(&d);
+    let (clip, person) = (d.join("clip.mp4"), d.join("person.webm"));
+    footage(&clip, "0x204080", "[0][1]overlay=x='100+150*t':y=70:shortest=1[v]");
+    let (code, text) = cutting(&home, "", &clip, &person);
+    assert_eq!(code, 0, "{text}");
+    let facts = |f: &std::path::Path| {
+        let o = Command::new("ffprobe").args(["-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate,nb_read_frames", "-of", "csv=p=0"]).arg(f).output().unwrap();
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
+    };
+    assert_eq!(facts(&clip), facts(&person));
+    assert!(facts(&person).starts_with("480,270,24000/1001,"), "{}", facts(&person));
+    assert!(text.contains("480 x 270 px") && text.contains("No jumps") && !text.contains("separate shapes") && text.contains("PF_CUTOUT is set") && text.contains("do not allow commercial use"), "{text}");
+    let share: f64 = text.split("usually ").nth(1).unwrap().split('%').next().unwrap().parse().unwrap();
+    assert!((share - 100.0 * 120.0 * 200.0 / (480.0 * 270.0)).abs() < 1.6, "{text}");
+    let left: f64 = text.lines().find(|l| l.starts_with("place")).unwrap().split("left ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    assert!((left - 100.0).abs() < 6.0, "{text}");
+    let f = d.join("f.html");
+    let layer = "style=\"position: absolute; left: 0px; top: 0px; width: 480px; height: 270px\"";
+    std::fs::write(&f, format!(r##"<film width="480" height="270" fps="24"><scene duration="1.9s"><video src="clip.mp4" {layer}/><h1 style="position: absolute; left: 20px; top: 110px; font-size: 110px; color: #ffffff">BEHIND</h1><video src="person.webm" {layer}/></scene></film>"##)).unwrap();
+    for (at, near) in [("0.5", 175), ("1.5", 325)] {
+        let o = d.join("a.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", at, "-o", o.to_str().unwrap()]);
+        assert_eq!(code, 0, "{text}");
+        let p = image::open(&o).unwrap().to_rgb8();
+        let edge: Vec<u32> = (0..480).filter(|k| { let c = p.get_pixel(*k, 80).0; c[0] > 120 && c[1] < 90 }).collect();
+        let x = edge[0];
+        assert!(x.abs_diff(near) < 9 && edge.last().unwrap().abs_diff(x + 119) < 4, "clip and person are not at the same picture: {edge:?}");
+        let red = |x: u32| p.get_pixel(x, 170).0[0] > 180 && p.get_pixel(x, 170).0[1] < 70;
+        assert!((x + 8..x + 112).all(red), "the word shows through the person at {at} s");
+        let white = p.enumerate_pixels().filter(|(px, _, c)| (*px + 6 < x || *px > x + 126) && c.0.iter().all(|v| *v > 240)).count();
+        assert!(white > 2000, "{white}");
+    }
+    footage(&clip, "0x204080", "[0][1]overlay=x=60:y=70:shortest=1,drawbox=x=300:y=20:w=120:h=240:c=0xd02020:t=fill:enable='between(t,0.9,1.4)'[v]");
+    let (code, text) = cutting(&home, "", &clip, &person);
+    let at = text.lines().find(|l| l.starts_with("jumps")).unwrap_or_default().to_string();
+    assert!(code == 0 && at.contains("0.9") && at.contains("1.4") && text.contains("2 separate shapes"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn square_and_tall_clips_are_cut_out_in_their_own_shape() {
+    let d = temp("cutout-shapes");
+    let home = stand_in(&d);
+    let (clip, person) = (d.join("clip.mp4"), d.join("person.webm"));
+    for (w, x, model) in [(270, 60, "longpipe-xl-wide.onnx 1280 768"), (152, 90, "longpipe-xl-tall.onnx 768 1280")] {
+        footage(&clip, "0x204080", &format!("[0][1]overlay=x=100:y=70:shortest=1,crop={w}:270:{x}:0[v]"));
+        let (code, text) = cutting(&home, "tells", &clip, &person);
+        assert!(code == 0 && text.contains(&format!("{w} x 270 px")), "{text}");
+        assert_eq!(std::fs::read_to_string(home.join("told.txt")).unwrap(), model);
+        let o = Command::new("ffmpeg").args(["-v", "error", "-c:v", "libvpx-vp9", "-i"]).arg(&person).args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"]).output().unwrap().stdout;
+        assert_eq!(o.len(), w * 270 * 4);
+        let there: Vec<usize> = (0..w).filter(|k| o[(170 * w + k) * 4 + 3] > 127).collect();
+        assert!(there[0].abs_diff(100 - x) < 3 && there.len().abs_diff(120) < 5, "{there:?}");
+        let down = (0..270).filter(|k| o[(k * w + 160 - x) * 4 + 3] > 127).count();
+        assert!(down.abs_diff(200) < 5, "{down}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn cutting_out_says_what_is_wrong_and_leaves_nothing_behind() {
+    let d = temp("cutout-wrong");
+    let home = stand_in(&d);
+    let (clip, person) = (d.join("clip.mp4"), d.join("person.webm"));
+    footage(&clip, "0x204080", "[0][1]overlay=x=100:y=70:shortest=1[v]");
+    for (kind, want) in [("old", "way 0, this program in way 1. Run `postyframes fetch cutout`"), ("mute", "did not say its version"), ("dies", "stopped: no more memory")] {
+        let (code, text) = cutting(&home, kind, &clip, &person);
+        assert!(code != 0 && text.contains(want), "{kind}: {text}");
+    }
+    let (code, text) = cutting(&home, "", &clip, &d.join("person.mp4"));
+    assert!(code != 0 && text.contains("has to end in .webm"), "{text}");
+    let (code, text) = cutting(&d.join("nothing"), "", &clip, &person);
+    assert!(code != 0 && text.contains("could not be started"), "{text}");
+    footage(&clip, "0x204080", "[0][1]overlay=x=900:y=70:shortest=1[v]");
+    let (code, text) = cutting(&home, "", &clip, &person);
+    assert!(code != 0 && text.contains("no person was found"), "{text}");
+    let bare = |args: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(args).env_remove("PF_CUTOUT").env("PF_STORE", d.join("store")).env("HTTPS_PROXY", "http://127.0.0.1:9").output().unwrap();
+        (o.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+    };
+    let (code, text) = bare(&["cutout", clip.to_str().unwrap(), "-o", person.to_str().unwrap()]);
+    assert!(code != 0 && (text.contains("not available yet") || text.contains("`postyframes fetch cutout`")) && !text.contains("Downloading"), "{text}");
+    assert!(!d.join("store").exists());
+    let (code, text) = bare(&["fetch", "cutout"]);
+    assert!(code != 0 && (text.contains("not available yet") || text.contains("do not allow commercial use")), "{text}");
+    let left: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|f| f.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".webm")).collect();
+    assert!(left.is_empty(), "{left:?}");
+    let got = mcp(&d, &[serde_json::json!({"name": "cutout", "arguments": {}}), serde_json::json!({"name": "cutout", "arguments": {"clip": "none.mp4", "out": "p.webm"}})]);
+    assert!(said(&got[0]).contains("fetch: true") && said(&got[1]).contains("none.mp4\" was not found"), "{got:?}");
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -9374,7 +9588,7 @@ fn an_attribute_that_does_nothing_is_named_with_the_right_one() {
     let said = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     assert!(o.status.success() && film.exists() && said.contains("warning no-effect [line 2] transition= on <scene> does nothing"), "{said}");
     for (body, told) in [
-        ("<h1 matte=\"person\">Hello there</h1>", "matte= on <h1> does nothing: PostyFrames cannot cut a person"),
+        ("<h1 matte=\"person\">Hello there</h1>", "matte= on <h1> does nothing: a film does not cut anything out itself. For a person in a clip: `postyframes cutout clip.mp4 -o person.webm`"),
         ("<h1 banana=\"1\">Hello there</h1>", "banana= on <h1> does nothing"),
         ("<h1 volume=\"1\">Hello there</h1>", "volume= on <h1> does nothing without sound="),
         ("<h1 in=\"pop\" at=\"0.5s\">Hello there</h1>", "in= on <h1> does nothing. Write style=\"animation: pop 0.5s both\""),

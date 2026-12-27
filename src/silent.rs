@@ -89,8 +89,8 @@ const MEANT: [(&str, &str); 26] = [
 ];
 
 const WISHES: [(&str, &str); 13] = [
-    ("matte", "PostyFrames cannot cut a person or a thing out of a picture. Use a picture or a clip that is already cut out"),
-    ("cutout", "PostyFrames cannot cut a person or a thing out of a picture. Use a picture or a clip that is already cut out"),
+    ("matte", "a film does not cut anything out itself. For a person in a clip: `postyframes cutout clip.mp4 -o person.webm`, then use that clip. For a picture: use one that is already cut out"),
+    ("cutout", "a film does not cut anything out itself. For a person in a clip: `postyframes cutout clip.mp4 -o person.webm`, then use that clip. For a picture: use one that is already cut out"),
     ("chroma-key", "PostyFrames has no green screen. Use a clip that is already cut out"),
     ("chromakey", "PostyFrames has no green screen. Use a clip that is already cut out"),
     ("lut", "PostyFrames has no colour tables. Grade the clip before you use it"),

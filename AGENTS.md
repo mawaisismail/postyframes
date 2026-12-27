@@ -72,6 +72,8 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/wave.rs` | reads WAV files of any rate without ffmpeg |
 | `src/aim.rs` | what a good sound for one moment of a film is like |
 | `src/voice.rs` | built-in voices, their licences, `fetch`, the kept Python workers |
+| `src/cutout.rs` | `cutout`: a person cut out of a clip. Fetches the small program and the model, steadies the mask, cleans the edge, answers in numbers |
+| `cutout/` | the small program that runs the model, with its own `Cargo.lock`. Built by `cutout.yml`, which only the maintainer starts. After a change of its lock file: `python3 tools/licences.py cutout` |
 | `src/spoken.rs` | numbers, prices, dates and times as spoken words in six languages; finds missing or doubled phrases |
 | `assets/voices/` | the invented speakers, one small file each |
 | `src/ramp.rs` | the speed of a clip over time: which second of the file is shown when, and its sound at that speed |

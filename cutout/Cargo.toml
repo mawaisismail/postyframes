@@ -1,0 +1,19 @@
+[package]
+name = "postyframes-cutout"
+version = "1.0.0"
+edition = "2024"
+description = "Runs the model that cuts a person out of a clip, for postyframes cutout. By Inposty."
+license = "Apache-2.0"
+repository = "https://github.com/xhusnain/postyframes"
+publish = false
+
+[workspace]
+
+[dependencies]
+rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
+rten-tensor = "0.28"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

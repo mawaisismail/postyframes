@@ -1,0 +1,10 @@
+clip.mp4 and person.webm: from the open movie "Charge" (2022)
+(c) Blender Foundation | studio.blender.org/charge
+Licence: Creative Commons Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
+As said in the credits of the film. Source: https://video.blender.org/w/1AKMruUNPJQQQ4bvtHYVZQ
+
+Changed: seconds 112.95 to 115.95, cut to 16:9, made smaller, without sound.
+person.webm is the man in it, cut out with `postyframes cutout clip.mp4 -o person.webm`.
+He is an animated figure, not a filmed person.
+
+If you pass the film on, the credit has to stay with it.
