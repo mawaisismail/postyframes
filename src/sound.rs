@@ -45,6 +45,16 @@ pub struct Written {
     pub gain: f64,
 }
 
+impl Cue {
+    pub fn absent(&self) -> bool {
+        matches!(&self.source, Source::File(p, _) if p.as_os_str().is_empty())
+    }
+}
+
+fn present(cues: &[Cue]) -> Vec<Cue> {
+    cues.iter().filter(|c| !c.absent()).cloned().collect()
+}
+
 impl Default for Written {
     fn default() -> Written {
         Written { before: String::new(), text: String::new(), gain: 1.0 }
@@ -226,6 +236,14 @@ pub fn speak(cache: &Path, lines: &[voice::Line]) -> Result<Vec<Speech>, String>
     known(|| speak_now(cache, lines), |x| json!(x.iter().map(said).collect::<Vec<_>>()), |v| v.as_array()?.iter().map(told).collect())
 }
 
+pub fn lacking(cache: &Path, lines: &[voice::Line]) -> Option<String> {
+    if DRY.get().is_some() || TOLD.with_borrow(Option::is_some) { None } else { voice::lacking(cache, lines) }
+}
+
+pub fn unheard(dir: &Path, cache: &Path, src: &str) -> Option<String> {
+    if TOLD.with_borrow(Option::is_some) || heard_at(cache, &inside(dir, src).ok()?).ok()?.exists() { None } else { voice::deaf() }
+}
+
 pub fn heard(dir: &Path, cache: &Path, src: &str) -> Result<Speech, String> {
     known(|| heard_now(dir, cache, src), said, told)
 }
@@ -236,7 +254,7 @@ pub fn words(dir: &Path, file: &str) -> Result<Speech, String> {
 
 pub fn bands(cues: &[Cue], seconds: f64, cache: &Path) -> Result<Vec<[f32; 4]>, String> {
     known(
-        || bands_now(cues, seconds, cache),
+        || bands_now(&present(cues), seconds, cache),
         |x| json!(x),
         |v| v.as_array()?.iter().map(|b| Some(std::array::from_fn(|i| b[i].as_f64().unwrap_or(0.0) as f32))).collect(),
     )
@@ -327,6 +345,9 @@ fn later(path: &Path) -> Option<f64> {
 
 pub fn hear(sound: &Path, json: &Path, tools: &Path, model: Option<&str>) -> Result<Speech, String> {
     if !json.exists() {
+        if let Some(m) = voice::deaf() {
+            return Err(format!("the words in {} could not be heard: {m}", sound.display()));
+        }
         let what = format!("Listening to {}", sound.display());
         eprintln!("{what}");
         crate::beat::now(what);
@@ -347,12 +368,14 @@ pub fn hear(sound: &Path, json: &Path, tools: &Path, model: Option<&str>) -> Res
     read(json, sound.to_path_buf())
 }
 
+fn heard_at(cache: &Path, file: &Path) -> Result<PathBuf, String> {
+    Ok(cache.join("voice").join(format!("heard-{:016x}.json", hash(&fs::read(file).map_err(|e| e.to_string())?))))
+}
+
 fn heard_now(dir: &Path, cache: &Path, src: &str) -> Result<Speech, String> {
     let file = inside(dir, src).map_err(|m| format!("the recording {m}"))?;
     measure(&file)?;
-    let tag = hash(&fs::read(&file).map_err(|e| e.to_string())?);
-    let home = cache.join("voice");
-    hear(&file, &home.join(format!("heard-{tag:016x}.json")), &home, None)
+    hear(&file, &heard_at(cache, &file)?, &cache.join("voice"), None)
 }
 
 fn words_now(dir: &Path, file: &str) -> Result<Speech, String> {
@@ -540,6 +563,38 @@ struct Data {
     flat: f64,
     whole: Vec<[f32; 2]>,
     long: Option<Long>,
+    paced: Option<Box<Paced>>,
+}
+
+struct Paced {
+    of: Data,
+    turn: Option<usize>,
+    run: crate::ramp::Paced,
+    from: usize,
+    held: Vec<[f32; 2]>,
+}
+
+impl Paced {
+    fn at(&mut self, k: usize) -> Option<[f32; 2]> {
+        if k < self.from {
+            self.rest();
+        }
+        while k >= self.from + self.held.len() {
+            self.from += self.held.len();
+            let (of, turn) = (&mut self.of, self.turn);
+            self.held = self.run.next(&mut |k| of.at(turn.map_or(k, |t| k % t)).unwrap_or([0.0; 2]));
+            if self.held.is_empty() {
+                return None;
+            }
+        }
+        self.held.get(k - self.from).copied()
+    }
+
+    fn rest(&mut self) {
+        self.of.rest();
+        self.run.rest();
+        (self.from, self.held) = (0, vec![]);
+    }
 }
 
 const SHORT: usize = 20 * 48000;
@@ -547,7 +602,7 @@ const TURN: usize = 2400 * 20;
 
 impl Data {
     fn made(whole: Vec<[f32; 2]>) -> Data {
-        Data { len: whole.len(), flat: 0.0, whole, long: None }
+        Data { len: whole.len(), flat: 0.0, whole, long: None, paced: None }
     }
 
     fn file(path: &Path, skip: f64, target: f64) -> Result<Data, String> {
@@ -573,17 +628,37 @@ impl Data {
         let gain = gain(parts, target).unwrap_or(1.0);
         whole.iter_mut().flatten().for_each(|s| *s *= gain);
         let long = (len > SHORT).then(|| Long { path: path.to_path_buf(), skip, gain, open: None, from: 0, held: vec![] });
-        Ok(Data { len, flat: flat.share(), whole, long })
+        Ok(Data { len, flat: flat.share(), whole, long, paced: None })
     }
 
-    fn paced(mut self, c: &Cue, long: usize) -> Data {
+    fn paced(self, c: &Cue, long: usize) -> Data {
         let Some(ramp) = &c.pace else { return self };
         let turn = c.repeat.then(|| c.round.map_or(self.len, |r| (r * RATE).round() as usize).max(1));
-        let whole = crate::ramp::heard(ramp, long, |k| self.at(turn.map_or(k, |t| k % t)).unwrap_or([0.0; 2]));
-        Data { flat: self.flat, ..Data::made(whole) }
+        let flat = self.flat;
+        let mut paced = Paced { of: self, turn, run: crate::ramp::Paced::new(ramp, long), from: 0, held: vec![] };
+        if long <= SHORT {
+            return Data { flat, ..Data::made((0..long).map_while(|k| paced.at(k)).collect()) };
+        }
+        Data { len: long, flat, whole: vec![], long: None, paced: Some(Box::new(paced)) }
+    }
+
+    fn rest(&mut self) {
+        if let Some(l) = &mut self.long {
+            (l.open, l.from, l.held) = (None, 0, vec![]);
+        }
+        if let Some(p) = &mut self.paced {
+            p.rest();
+        }
+    }
+
+    fn weight(&self) -> usize {
+        self.whole.len() + self.paced.as_ref().map_or(0, |p| p.of.whole.len())
     }
 
     fn at(&mut self, k: usize) -> Option<[f32; 2]> {
+        if let Some(p) = &mut self.paced {
+            return p.at(k);
+        }
         let Some(l) = &mut self.long else { return self.whole.get(k).copied() };
         while k < self.len && !(l.from..l.from + l.held.len()).contains(&k) {
             if l.open.is_none() || k < l.from {
@@ -1023,9 +1098,7 @@ impl<'a> Deck<'a> {
             }
         }
         w.feed(&held);
-        if let Some(l) = &mut data.long {
-            (l.open, l.from, l.held) = (None, 0, vec![]);
-        }
+        data.rest();
         let step = (RATE / 100.0) as usize;
         w.done().into_iter().enumerate().filter(|(k, _)| !during || self.talk.get(first.max(0) as usize / step + k).is_some_and(|t| *t > 0.5)).map(|x| x.1).collect()
     }
@@ -1121,10 +1194,8 @@ impl<'a> Deck<'a> {
             out.push([s[0] * g as f32, s[1] * g as f32]);
         }
         if b == long {
-            if let Some(l) = &mut data.long {
-                (l.open, l.from, l.held) = (None, 0, vec![]);
-            }
-            if self.open.iter().flatten().map(|d| d.whole.len()).sum::<usize>() > self.most {
+            data.rest();
+            if data.weight() > 0 && self.open.iter().flatten().map(Data::weight).sum::<usize>() > self.most {
                 self.open[n] = None;
             }
         }
@@ -1188,6 +1259,7 @@ impl Seam {
 }
 
 pub fn seam(cues: &[Cue], seconds: f64) -> Option<Seam> {
+    let cues = &present(cues)[..];
     let key = hash(format!("seam|{}|{seconds}|{cues:?}", crate::memo::seal()).as_bytes());
     let found = crate::memo::numbers(key, || {
         let n = (seconds * RATE).round() as usize;
@@ -1282,16 +1354,16 @@ fn fed(run: &mut Command, feed: Option<&Feed>) -> Result<std::process::Output, S
 pub const TOP: f64 = -1.0;
 
 pub fn written(file: &Path) -> Result<(f64, f64), String> {
-    loudness(&[], file, None)
+    crate::gauge::gauged(file)
 }
 
-fn loudness(format: &[&str], file: &Path, feed: Option<&Feed>) -> Result<(f64, f64), String> {
-    let o = fed(Command::new("ffmpeg").arg("-hide_banner").args(format).arg("-i").arg(file).args(["-af", "loudnorm=print_format=json", "-f", "null", "-"]), feed)?;
-    let text = String::from_utf8_lossy(&o.stderr).to_string();
-    let part = text.rfind('{').zip(text.rfind('}')).map(|(a, b)| &text[a..=b]).ok_or("the loudness could not be measured")?;
-    let v: serde_json::Value = serde_json::from_str(part).map_err(|e| e.to_string())?;
-    let read = |k: &str| v[k].as_str().and_then(|s| s.parse().ok()).unwrap_or(f64::NEG_INFINITY);
-    Ok((read("input_i"), read("input_tp")))
+fn mixed(raw: &Path, pour: Option<&Feed>) -> Result<(f64, f64), String> {
+    let mut meter = crate::gauge::Gauge::new(false);
+    match pour {
+        Some(pour) => pour(&mut meter)?,
+        None => std::io::copy(&mut fs::File::open(raw).map_err(|e| e.to_string())?, &mut meter).map(|_| ()).map_err(|e| e.to_string())?,
+    }
+    Ok(meter.done())
 }
 
 pub const CEILING: f64 = 0.80;
@@ -1308,23 +1380,40 @@ pub fn raise(gain: f64, full: f64, loud: f64) -> Option<f64> {
 
 pub fn place(cues: &[Cue], loud: bool, seconds: f64, circle: bool, cache: &Path) -> PathBuf {
     let key = match (spares(cues, loud), circle) {
-        (true, false) => "5",
-        (false, false) => "4",
-        (true, true) => "5 circle",
-        (false, true) => "4 circle",
+        (true, false) => "7",
+        (false, false) => "6",
+        (true, true) => "7 circle",
+        (false, true) => "6 circle",
     };
     cache.join(format!("sound-{:016x}.m4a", hash(format!("{key}|{}|{seconds}|{cues:?}", crate::memo::seal()).as_bytes())))
 }
 
 const HELD_ON_DISK: f64 = 600.0;
 
+fn ready(out: &Path) -> bool {
+    fs::File::options().append(true).open(out).and_then(|f| f.set_modified(std::time::SystemTime::now())).is_ok() || out.exists()
+}
+
 pub fn track(cues: &[Cue], loud: bool, seconds: f64, circle: bool, cache: &Path) -> Result<PathBuf, String> {
+    let brought = place(cues, loud, seconds, circle, cache);
+    crate::using::opened(cache, &brought);
+    if ready(&brought) {
+        return Ok(brought);
+    }
+    let here = present(cues);
+    if here.len() < cues.len() && voice::fetches() {
+        return Err("a voice of this film has no sound, so the film would be silent there".into());
+    }
+    let cues = &here[..];
     let out = place(cues, loud, seconds, circle, cache);
-    if out.exists() {
+    crate::using::opened(cache, &out);
+    if ready(&out) {
         return Ok(out);
     }
+    crate::beat::now("mixing the sound");
+    let deck = std::sync::Mutex::new(Deck::new(cues, seconds, 0));
     let feed = |to: &mut dyn Write| -> Result<(), String> {
-        mix(cues, seconds, |data| {
+        deck.lock().map_err(|_| "the sound could not be mixed")?.mixed(&mut |data| {
             let raw: Vec<u8> = data.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
             to.write_all(&raw).map_err(|e| format!("the mixed sound could not be written: {e}"))
         })?;
@@ -1361,12 +1450,15 @@ fn level_and_write(raw: &Path, pour: Option<&Feed>, part: &Path, seconds: f64, s
         Some(d) if d > 0.0 => format!(",afade=t=in:d={d},afade=t=out:st={:.4}:d={d}", (seconds - d).max(0.0)),
         Some(_) => String::new(),
     };
-    let (first, high) = loudness(&["-f", "f32le", "-ac", "2", "-ar", "48000"], raw, pour)?;
+    let (first, high) = mixed(raw, pour)?;
     let mut gain = match first {
         l if l.is_finite() => (-14.0 - l).clamp(-30.0, 24.0),
         _ => 0.0,
     };
-    let write = |gain: f64, limit: f64| -> Result<(f64, f64), String> {
+    let mut tries = 0;
+    let mut write = |gain: f64, limit: f64| -> Result<(f64, f64), String> {
+        tries += 1;
+        crate::beat::now(format!("writing the sound at the right loudness, try {tries}"));
         let af = format!("{room}volume={gain:.2}dB,aresample=192000,alimiter=limit={limit:.4}:attack=2:release=60:level=disabled,aresample=48000{whole}{ends}");
         let made = fed(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "f32le", "-ac", "2", "-ar", "48000", "-i"]).arg(raw).args(["-af", &af, "-c:a", "aac", "-b:a", "192k"]).arg(part), pour)?;
         if !made.status.success() {
@@ -1511,6 +1603,46 @@ mod tests {
             let want = if (72000..2_880_000).contains(&i) { whole[(i - 72000) % n].map(|v| v * g * 0.5) } else { [0.0; 2] };
             assert!((0..2).all(|c| (out[i][c] - want[c]).abs() < 1e-5), "{i} {:?} {want:?}", out[i]);
         }
+    }
+
+    #[test]
+    fn a_long_sound_with_a_changed_speed_is_not_held_whole() {
+        let tone: Vec<[i16; 2]> = (0..48000).map(|i| [((i as f64 * 0.05).sin() * 9000.0) as i16; 2]).collect();
+        let file = wav("paced", &tone);
+        let cue = Cue { source: Source::File(file.clone(), 1), start: 0.5, end: 60.0, skip: 0.0, volume: 1.0, fade: (0.0, 0.0), speech: true, repeat: true, round: None, cuts: vec![], pace: Some(crate::ramp::Ramp::read("1 0s, 2 1s").unwrap()), under: None, from: Written::default() };
+        let cues = [cue];
+        let ((first, again), most) = crate::room::peak(|| {
+            let mut deck = Deck::new(&cues, 61.0, 0);
+            let mut turn = || {
+                let (mut count, mut sum) = (0, 0u64);
+                deck.play(&|_, _, _| true, &mut |_, _, all| {
+                    for s in all.iter().flat_map(|p| &p.data) {
+                        count += 1;
+                        sum = sum.rotate_left(5) ^ s[0].to_bits() as u64 ^ (s[1].to_bits() as u64) << 32;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+                (count, sum)
+            };
+            (turn(), turn())
+        });
+        let _ = fs::remove_file(&file);
+        assert!(first.0 == 59 * 48000 + 24000 && first == again, "{first:?} {again:?}");
+        assert!(most < 10_000_000, "{most} bytes for a sound of {} bytes", first.0 * 8);
+    }
+
+    #[test]
+    fn a_voice_that_is_not_here_leaves_the_seam_of_a_loop_known() {
+        let tone: Vec<[i16; 2]> = (0..4 * 48000).map(|i| [((i as f64 * 0.05).sin() * 9000.0) as i16; 2]).collect();
+        let file = wav("away", &tone);
+        let song = Cue { source: Source::File(file.clone(), 1), end: 4.0, ..super::made(crate::matter::read("wood tap").unwrap().0, 0.0, 0.5) };
+        let away = Cue { source: Source::File(PathBuf::new(), 0), start: 1.0, end: 2.0, speech: true, ..song.clone() };
+        let alone = super::seam(&[song.clone()], 4.0);
+        let both = super::seam(&[song, away], 4.0);
+        std::fs::remove_file(&file).ok();
+        assert!(alone.is_some());
+        assert_eq!(format!("{both:?}"), format!("{alone:?}"));
     }
 
     #[test]

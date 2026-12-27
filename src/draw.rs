@@ -1,6 +1,6 @@
 use crate::{
     formula::Now,
-    reuse::{Glide, Mark, Sheet, base, changed, settled, depth, level, loose, meets, scaled, shade, steady},
+    reuse::{Glide, Mark, Sheet, base, changed, close, settled, depth, level, loose, meets, scaled, shade, steady},
     film::{Aim, COUNT_RATE, Enter, Film, Frame, Frames, Glyphs, Kind, Move, Node, Scene},
     style::{Cut, Fill, Len, Style, Tf},
     vector::{Ink, fit, trim},
@@ -66,6 +66,7 @@ pub struct Fact {
     pub solid: bool,
     pub scale: f64,
     pub color: Tint,
+    pub lent: bool,
     pub flat: Option<(usize, Vec<Rect>)>,
     pub shown: Rect,
     pub drawn: Vec<Rect>,
@@ -369,6 +370,12 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
     let mut cut = s.cut.clone();
     let mut own = true;
     let mut lead = s.own.map(|x| x.map(|x| matrix(&[x], size)));
+    let hue = |mv: &Move, base: Tint| {
+        let p = phase(&mv.anim, t)?;
+        around(&mv.frames, p, |f| f.color, base).map(|(x, y, k)| x.lerp_rect(y, eased(&mv.anim, t, p, k).clamp(0.0, 1.0) as f32))
+    };
+    out.color = s.hues.iter().fold(s.color, |c, (_, mv)| hue(mv, c).unwrap_or(c));
+    let base = out.color;
     for mv in moves {
         let a = &mv.anim;
         let Some(p) = phase(a, t) else { continue };
@@ -391,8 +398,8 @@ pub fn pose(s: &Style, moves: &[Move], t: f64, area: Rect) -> Pose {
                 *l = Some(between(&[x], &[y], eased(k), size));
             }
         }
-        if let Some((x, y, k)) = around(&mv.frames, p, |f| f.color, s.color) {
-            out.color = x.lerp_rect(y, eased(k).clamp(0.0, 1.0) as f32);
+        if let Some(c) = hue(mv, base) {
+            out.color = c;
         }
         if let Some((x, y, k)) = around(&mv.frames, p, |f| f.ground, ground(s).unwrap_or(AlphaColor::TRANSPARENT)) {
             out.ground = Some(x.lerp_rect(y, eased(k).clamp(0.0, 1.0) as f32));
@@ -892,7 +899,7 @@ impl Walk<'_> {
         };
         let whole = self.cuts == 0 && tilt.is_none() && now.cut.is_none() && s.mask.is_empty() && !now.held && o * seen > 0.98;
         let solid = s.fills.iter().any(|f| matches!(f, Fill::Solid(c) if c.components[3] > 0.9) || matches!(f, Fill::Linear(_, s) if s.iter().all(|x| x.1.components[3] > 0.9)) || matches!(f, Fill::Sheet(x) if x.solid()));
-        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(own), |h| h.intersect(m.transform_rect_bbox(own))), ink: vec![], opacity: o * seen, look: 0, order, color: now.color, flat: None, shown: Rect::ZERO, drawn: vec![], props: vec![], words: vec![], letters: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, ops: (from, from, from), base: vec![], solid: solid && !s.clip_text || matches!(&n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.spots.is_none()), scale });
+        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(own), |h| h.intersect(m.transform_rect_bbox(own))), ink: vec![], opacity: o * seen, look: 0, order, color: now.color, lent: !s.hues.is_empty(), flat: None, shown: Rect::ZERO, drawn: vec![], props: vec![], words: vec![], letters: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, ops: (from, from, from), base: vec![], solid: solid && !s.clip_text || matches!(&n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.spots.is_none()), scale });
         if let Kind::Text(x) = &n.kind {
             self.shot.facts[order].letters = vec![sides(m, x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max))];
         }
@@ -1172,6 +1179,7 @@ impl Walk<'_> {
                     }
                 }
                 let (mut ink, mut base): (Vec<Rect>, Vec<f64>) = (vec![], vec![]);
+                let mut inks: Vec<(usize, Tint, f64)> = vec![];
                 for (key, zone) in parts {
                     let root = &x.spans[0];
                     let span = &x.spans[key.0];
@@ -1186,7 +1194,9 @@ impl Walk<'_> {
                         let mut neutral = root.style.clone();
                         (neutral.opacity, neutral.tf, neutral.own, neutral.blur, neutral.cut) = (1.0, vec![], [None; 3], 0.0, None);
                         steps.push((pose(&neutral, &root.moves, t, zone), root.style.size));
-                        tint[0] = steps[0].0.color;
+                        if s.hues.is_empty() || !root.style.tints.is_empty() {
+                            tint[0] = steps[0].0.color;
+                        }
                     }
                     if key.0 > 0 {
                         steps.push((pose(crate::formula::step(&span.looks, self.t).unwrap_or(&span.style), &span.moves, self.t, zone), span.style.size));
@@ -1304,6 +1314,8 @@ impl Walk<'_> {
                             let r = held.map_or(r, |h| r.intersect(h));
                             if r.width() > 1.0 && r.height() > 1.0 {
                                 ink.push(r);
+                                let plain = key.0 > 0 && !hollow && !span.style.clip_text;
+                                inks.push((if plain { key.0 } else { 0 }, tint[1], r.area()));
                                 base.push((m2 * Point::new(g.glyphs[0].x as f64, g.glyphs[0].y as f64)).y);
                             }
                         }
@@ -1321,6 +1333,11 @@ impl Walk<'_> {
                         let bar = Rect::new(left, g.rect.y0 - size * 0.12, left + size * 0.075, g.rect.y1 - size * 0.02);
                         self.shot.ops.push(Op::Draw(Shape2::Path(RoundedRect::from_rect(bar, size * 0.035).to_path(0.1)), Paint::Solid(now.color), m, a));
                     }
+                }
+                if inks.iter().all(|k| k.0 > 0) && let Some(k) = inks.iter().max_by(|a, b| a.2.total_cmp(&b.2)) {
+                    let f = &mut self.shot.facts[order];
+                    f.lent |= k.1 != f.color;
+                    f.color = k.1;
                 }
                 self.shot.facts[order].ink = ink;
                 self.shot.facts[order].base = base;
@@ -1390,38 +1407,109 @@ pub fn shot(film: &Film, t: f64) -> Shot {
     shot_at(film, t, t)
 }
 
-fn letters(film: &Film, s: &Shot) -> Vec<usize> {
-    let mut out: Vec<usize> = vec![];
-    for f in &s.facts {
-        match &film.scenes[f.scene].nodes[f.node].kind {
-            Kind::Text(_) => out.extend(f.ops.1..f.ops.2),
-            Kind::Drawing(d) => s.pieces.iter().filter(|p| p.0 >= f.ops.0 && p.1 <= f.ops.2 && d.pieces.get(p.2).is_some_and(|x| x.word.is_some())).for_each(|p| out.extend(p.0..p.1)),
-            _ => {}
-        }
+const WHOLE: f64 = 0.95;
+
+fn whole(op: &Op, cuts: &[(&BezPath, Affine)], (w, h): (f64, f64)) -> bool {
+    let (path, at) = match op {
+        Op::Draw(Shape2::Path(p) | Shape2::Image(_, _, p, _) | Shape2::Clip(_, _, _, p, _), _, t, _) => (p, *t),
+        _ => return false,
+    };
+    let all: Vec<(&BezPath, Affine)> = cuts.iter().copied().chain([(path, at)]).collect();
+    let full = Rect::new(0.0, 0.0, w, h);
+    if all.iter().any(|(p, m)| m.transform_rect_bbox(p.bounding_box()).intersect(full).area() < WHOLE * full.area()) {
+        return false;
     }
-    out.extend(s.ops.iter().enumerate().filter(|(_, o)| matches!(o, Op::Draw(Shape2::Glyphs(_), ..))).map(|o| o.0));
-    out.sort_unstable();
-    out.dedup();
-    out.retain(|i| matches!(s.ops.get(*i), Some(Op::Draw(..))));
-    out
+    let all: Vec<(&BezPath, Affine)> = all.iter().map(|(p, m)| (*p, m.inverse())).collect();
+    let n = 100;
+    let hit = (0..n * n).filter(|i| {
+        let spot = Point::new(((i % n) as f64 + 0.5) / n as f64 * w, ((i / n) as f64 + 0.5) / n as f64 * h);
+        all.iter().all(|(p, m)| p.contains(*m * spot))
+    });
+    hit.count() as f64 >= WHOLE * (n * n) as f64
+}
+
+fn groups(ops: &[Op], (from, to): (usize, usize), inside: u64, each: &mut impl FnMut(usize, usize, u64) -> bool) {
+    let mut i = from;
+    while i < to {
+        let end = close(ops, i).min(to);
+        let own = fingerprint(&ops[i..end]);
+        if each(i, end, inside.rotate_left(7) ^ own) && end > i + 1 {
+            groups(ops, (i + 1, end - 1), inside.rotate_left(7) ^ fingerprint(&ops[i..i + 1]), each);
+        }
+        i = end;
+    }
+}
+
+fn staying(ops: &[Op], other: &[Op], size: (f64, f64)) -> Vec<bool> {
+    let mut there = std::collections::HashSet::new();
+    groups(other, (0, other.len()), 0, &mut |_, _, key| {
+        there.insert(key);
+        true
+    });
+    let mut stay = vec![false; ops.len()];
+    let mut open: Vec<(usize, usize)> = vec![];
+    groups(ops, (0, ops.len()), 0, &mut |i, end, key| {
+        open.retain(|o| i < o.1);
+        let flat = open.iter().all(|o| !matches!(ops[o.0], Op::Tilt(_)));
+        let cuts: Vec<(&BezPath, Affine)> = open.iter().filter_map(|o| if let Op::Clip(p, m) | Op::Blend(_, _, p, m) = &ops[o.0] { Some((p, *m)) } else { None }).collect();
+        let same = there.contains(&key);
+        if same || flat && whole(&ops[i], &cuts, size) {
+            stay[i..end].fill(true);
+            open.iter().for_each(|o| (stay[o.0], stay[o.1 - 1]) = (true, true));
+        }
+        open.push((i, end));
+        !same
+    });
+    stay
+}
+
+fn waiting(s: &mut Shot, stay: &[bool], k: f64) {
+    let cuts: Vec<usize> = s.over.iter().flat_map(|o| [o.0, o.1]).collect();
+    let (mut ops, mut at, mut open, mut deep) = (Vec::with_capacity(s.ops.len() + 8), vec![], false, 0);
+    for (i, op) in std::mem::take(&mut s.ops).into_iter().enumerate() {
+        if open && deep == 0 && (stay[i] || cuts.contains(&i)) {
+            ops.push(Op::Pop);
+            open = false;
+        }
+        at.push(ops.len());
+        if !stay[i] {
+            if !open {
+                ops.push(Op::Layer(k as f32));
+                open = true;
+            }
+            deep += match op {
+                Op::Pop => -1,
+                Op::Draw(..) | Op::Frost(..) => 0,
+                _ => 1,
+            };
+        }
+        ops.push(op);
+    }
+    if open {
+        ops.push(Op::Pop);
+    }
+    at.push(ops.len());
+    let to = |i: usize| at[i.min(at.len() - 1)];
+    for f in &mut s.facts {
+        if !stay.iter().take(f.ops.2).skip(f.ops.0).any(|v| *v) {
+            f.opacity *= k;
+        }
+        f.ops = (to(f.ops.0), to(f.ops.1), to(f.ops.2));
+    }
+    s.pieces.iter_mut().for_each(|p| (p.0, p.1) = (to(p.0), to(p.1)));
+    s.over.iter_mut().for_each(|p| *p = (to(p.0), to(p.1)));
+    s.ops = ops;
 }
 
 fn returning(film: &Film, t: f64, frame: f64) -> Shot {
     let q = ((t - film.end()) / (film.last() - film.end()).max(1e-9)).clamp(0.0, 1.0);
-    let p = q * q * (3.0 - 2.0 * q);
+    let soft = |v: f64| { let v = v.clamp(0.0, 1.0); v * v * (3.0 - 2.0 * v) };
+    let p = soft(q);
     let (mut old, mut new) = (plain_at(film, t, frame), plain_at(film, 0.0, 0.0));
-    let (gone, come) = (letters(film, &old), letters(film, &new));
-    let prints = |s: &Shot, at: &[usize]| -> Vec<u64> { at.iter().map(|i| fingerprint(&s.ops[*i..*i + 1])).collect() };
-    let (a, b) = (prints(&old, &gone), prints(&new, &come));
-    let dim = |s: &mut Shot, at: &[usize], own: &[u64], other: &[u64], k: f64| {
-        for (i, _) in at.iter().zip(own).filter(|x| !other.contains(x.1)) {
-            if let Op::Draw(_, _, _, alpha) = &mut s.ops[*i] {
-                *alpha *= k as f32;
-            }
-        }
-    };
-    dim(&mut old, &gone, &a, &b, (1.0 - 2.0 * q).max(0.0));
-    dim(&mut new, &come, &b, &a, (2.0 * q - 1.0).max(0.0));
+    let size = (film.w as f64, film.h as f64);
+    let (a, b) = (staying(&old.ops, &new.ops, size), staying(&new.ops, &old.ops, size));
+    waiting(&mut old, &a, soft(1.0 - 2.0 * q));
+    waiting(&mut new, &b, soft(2.0 * q - 1.0));
     if film.clear {
         old.ops.insert(0, Op::Layer((1.0 - p) as f32));
         old.ops.push(Op::Pop);
@@ -1630,7 +1718,8 @@ fn plain_at(film: &Film, t: f64, frame: f64) -> Shot {
     if let Some((c, k)) = veil.filter(|v| v.1 > 0.0) {
         out.ops.push(Op::Draw(Shape2::Path(full.to_path(0.1)), Paint::Solid(c), Affine::IDENTITY, k));
     }
-    loose(&mut out.ops, full);
+    let at = loose(&mut out.ops, full);
+    out.moved(&at);
     out.bury();
     out
 }
@@ -1647,6 +1736,14 @@ impl Shot {
             return std::borrow::Cow::Borrowed(&self.ops);
         }
         std::borrow::Cow::Owned(self.ops.iter().enumerate().filter(|(i, _)| !self.over.iter().any(|o| (o.0..o.1).contains(i))).map(|o| o.1.clone()).collect())
+    }
+
+    fn moved(&mut self, at: &[usize]) {
+        let Some(last) = at.last() else { return };
+        let to = |i: usize| at.get(i).copied().unwrap_or(*last);
+        self.facts.iter_mut().for_each(|f| f.ops = (to(f.ops.0), to(f.ops.1), to(f.ops.2)));
+        self.pieces.iter_mut().for_each(|p| (p.0, p.1) = (to(p.0), to(p.1)));
+        self.over.iter_mut().for_each(|p| *p = (to(p.0), to(p.1)));
     }
 
     fn bury(&mut self) {
@@ -2565,6 +2662,94 @@ mod quick {
         Canvas::new(film).average(film, t, n, open)
     }
 
+    fn strengths(ops: &[Op]) -> Vec<(&Op, f32)> {
+        let mut open = vec![1.0];
+        let mut out = vec![];
+        for o in ops {
+            let now = *open.last().unwrap();
+            match o {
+                Op::Draw(_, _, _, a) => out.push((o, now * a)),
+                Op::Frost(..) => {}
+                Op::Pop => drop(open.pop()),
+                Op::Layer(a) => open.push(now * a),
+                _ => open.push(now),
+            }
+        }
+        assert_eq!(open.len(), 1, "a layer stays open");
+        out
+    }
+
+    fn tinted(ops: &[Op], c: [u8; 3]) -> f32 {
+        let want = AlphaColor::<Srgb>::from_rgba8(c[0], c[1], c[2], 255).to_rgba8();
+        strengths(ops).iter().filter(|(o, _)| matches!(o, Op::Draw(_, Paint::Solid(x), ..) if x.to_rgba8() == want)).fold(0.0, |m, x| m.max(x.1))
+    }
+
+    fn turn(open: &str, close: &str) -> Film {
+        let dir = std::env::temp_dir().join(format!("pf-turn-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        if !dir.join("p.png").exists() {
+            image::RgbImage::from_fn(320, 200, |x, y| image::Rgb([(x * 7 % 256) as u8, (y * 5 % 256) as u8, 90])).save(dir.join("p.png")).unwrap();
+        }
+        let text = format!(r##"<film width="320" height="200" fps="20" loop="0.4s"><scene duration="1.5s" style="background: #102040; color: #00ff80; padding: 0px">{open}</scene><scene duration="1.5s" style="background: #f4efe6; color: #aa0011; padding: 0px">{close}</scene></film>"##);
+        let (film, wrong) = crate::film::read(&text, &dir.join("f.html")).unwrap();
+        assert!(wrong.iter().all(|p| !p.error), "{:?}", wrong.iter().map(|p| &p.text).collect::<Vec<_>>());
+        film
+    }
+
+    fn at(film: &Film, q: f64) -> Shot {
+        shot_at(film, film.end() + (film.last() - film.end()) * q, film.end() + (film.last() - film.end()) * q)
+    }
+
+    const WORDS: &str = r##"<h1 style="position: absolute; left: 120px; top: 60px; font-size: 40px">Word</h1>"##;
+
+    #[test]
+    fn nothing_of_the_opening_is_seen_before_the_close_is_gone() {
+        let open = format!(r##"{WORDS}<div style="position: absolute; left: 20px; top: 20px; width: 60px; height: 60px; background: #ff6600"></div>"##);
+        let close = r##"<div style="position: absolute; left: 100px; top: 40px; width: 180px; height: 120px; overflow: hidden; opacity: 0.9; border-radius: 12px; background: #1144ff"><h1 style="font-size: 40px">End</h1></div>"##;
+        let film = turn(&open, close);
+        let ways: Vec<[f32; 5]> = (1..40).map(|j| at(&film, j as f64 / 40.0)).map(|s| [[17, 68, 255], [170, 0, 17], [255, 102, 0], [0, 255, 128], [16, 32, 64]].map(|c| tinted(&s.ops, c))).collect();
+        assert!(ways.iter().all(|w| w[0].max(w[1]) < 1e-6 || w[2].max(w[3]) < 1e-6), "{ways:?}");
+        assert!(ways.windows(2).all(|w| w[1][0] <= w[0][0] && w[1][1] <= w[0][1] && w[1][2] >= w[0][2] && w[1][3] >= w[0][3] && w[1][4] > w[0][4]), "{ways:?}");
+        assert!(ways[0][0] > 0.8 && ways[0][1] > 0.8 && ways[38][2] > 0.9 && ways[38][3] > 0.9, "{ways:?}");
+        let middle = at(&film, 0.5);
+        let map = Canvas::new(&film).draw(&middle.ops, true).to_vec();
+        assert!(map.chunks(4).all(|p| p == &map[..4]), "something stands in the middle of the return");
+        for (s, own) in [(at(&film, 0.2), 1), (at(&film, 0.8), 0)] {
+            assert!(s.facts.iter().all(|f| f.scene == own && f.ops.0 <= f.ops.1 && f.ops.1 <= f.ops.2 && f.ops.2 <= s.ops.len()));
+            let words = s.facts.iter().find(|f| matches!(film.scenes[f.scene].nodes[f.node].kind, Kind::Text(_))).unwrap();
+            assert!(s.ops[words.ops.0..words.ops.2].iter().any(|o| matches!(o, Op::Draw(Shape2::Glyphs(_), ..))));
+        }
+    }
+
+    #[test]
+    fn a_picture_or_world_that_fills_the_frame_goes_back_like_the_ground() {
+        let photo = |high: f64| format!(r##"<img src="p.png" style="position: absolute; left: 0px; top: 0px; width: 320px; height: {high}px; object-fit: cover">{WORDS}"##);
+        let world = |high: f64| format!(r##"<world background="#224422" style="position: absolute; left: 0px; top: 0px; width: 320px; height: {high}px"><mesh shape="box" color="#dd3333"/></world>{WORDS}"##);
+        let picture = |s: &Shot| strengths(&s.ops).iter().filter(|(o, _)| matches!(o, Op::Draw(Shape2::Image(..) | Shape2::Clip(..), ..))).fold(0f32, |m, x| m.max(x.1));
+        for (say, thing, fills) in [("photo", photo(200.0), true), ("photo just over the line", photo(192.0), true), ("photo just under the line", photo(186.0), false), ("world", world(200.0), true), ("world just under the line", world(186.0), false)] {
+            let film = turn("", &thing);
+            let way: Vec<f32> = [0.1, 0.25, 0.5, 0.75].map(|q| picture(&at(&film, q))).to_vec();
+            assert!(if fills { way.iter().all(|a| *a == 1.0) } else { way[0] > way[1] && way[1] > 0.01 && way[2].max(way[3]) < 1e-6 }, "{say} at the close: {way:?}");
+            assert!(tinted(&at(&film, 0.5).ops, [170, 0, 17]) < 1e-6, "{say}: the words still stand in the middle");
+            let film = turn(&thing, "");
+            let way: Vec<f32> = [0.25, 0.5, 0.75, 0.9].map(|q| picture(&at(&film, q))).to_vec();
+            assert!(if fills { way[0] > 0.1 && (way[1] - 0.5).abs() < 1e-6 } else { way[0].max(way[1]) < 1e-6 && way[2] > 0.01 } && way[3] > way[2], "{say} at the opening: {way:?}");
+            assert!(tinted(&at(&film, 0.5).ops, [0, 255, 128]) < 1e-6, "{say}: the words come too early");
+        }
+    }
+
+    #[test]
+    fn what_stands_in_both_pictures_does_not_blink_in_the_return() {
+        let logo = r##"<div style="position: absolute; left: 20px; top: 20px; width: 60px; height: 60px; background: #ffcc00"></div>"##;
+        let film = turn(&format!("{logo}{WORDS}"), logo);
+        let mut canvas = Canvas::new(&film);
+        for j in 0..=40 {
+            let map = canvas.draw(&at(&film, j as f64 / 40.0).ops, true);
+            let spot = &map[(50 * 320 + 50) * 4..][..3];
+            assert!(spot.iter().zip([255u8, 204, 0]).all(|(a, b)| a.abs_diff(b) <= 1), "{j}: {spot:?}");
+        }
+    }
+
     #[test]
     fn a_film_in_a_circle_ends_on_its_first_picture() {
         for more in ["grain=\"8\"", "feel=\"calm\""] {
@@ -2617,13 +2802,32 @@ mod quick {
     #[test]
     fn the_words_of_the_close_leave_before_those_of_the_opening_come() {
         let film = circle("grain=\"1\"", "loop=\"0.6s\"");
-        let strong = |ops: &[Op]| ops.iter().filter_map(|o| if let Op::Draw(Shape2::Glyphs(g), _, _, a) = o { Some((g.glyphs.len(), *a)) } else { None }).fold((0f32, 0f32), |s, (n, a)| if n == 6 { (s.0.max(a), s.1) } else { (s.0, s.1.max(a)) });
+        let strong = |ops: &[Op]| strengths(ops).into_iter().filter_map(|(o, a)| if let Op::Draw(Shape2::Glyphs(g), ..) = o { Some((g.glyphs.len(), a)) } else { None }).fold((0f32, 0f32), |s, (n, a)| if n == 6 { (s.0.max(a), s.1) } else { (s.0, s.1.max(a)) });
         let seen: Vec<(f32, f32)> = {
             let total = (film.dur * 20.0).round() as usize;
             (total - 12..total).map(|f| strong(&shot(&film, f as f64 / 20.0).ops)).collect()
         };
         assert!(seen.iter().all(|s| s.0 < 0.001 || s.1 < 0.001), "{seen:?}");
         assert!(seen[0].0 > 0.8 && seen[11] == (0.0, 1.0), "{seen:?}");
+    }
+
+    #[test]
+    fn every_thing_knows_its_own_steps_after_a_clip_as_large_as_the_frame() {
+        let film = |high: u32| {
+            let clip = |k: u32| format!(r##"<svg viewBox="0 0 100 100" style="position: absolute; left: 0px; top: 0px; width: 400px; height: 400px"><defs><clipPath id="c{k}"><path d="M0 0 H100 V{high} H0 Z"/></clipPath></defs><g clip-path="url(#c{k})"><g clip-path="url(#c{k})"><circle cx="50" cy="75" r="12" fill="#ee5230"/><circle cx="20" cy="75" r="6" fill="#ee5230"/></g></g></svg>"##);
+            let text = format!(r##"<film width="400" height="400"><scene duration="2s" style="padding: 0px">{}{}<h1 style="position: absolute; left: 20px; top: 20px; font-size: 40px">Read this</h1><svg viewBox="0 0 10 10" style="position: absolute; left: 40px; top: 90px; width: 90px; height: 90px"><circle cx="5" cy="5" r="4" fill="#5b4bff"/><circle cx="5" cy="5" r="2" fill="#ffffff"/></svg></scene></film>"##, clip(1), clip(2));
+            let (film, wrong) = crate::film::read(&text, std::path::Path::new("f.html")).unwrap();
+            assert!(wrong.iter().all(|p| !p.error), "{:?}", wrong.iter().map(|p| &p.text).collect::<Vec<_>>());
+            film
+        };
+        let own = |s: &Shot| {
+            let drawn = |a: usize, b: usize| s.ops[a..b].iter().filter(|o| matches!(o, Op::Draw(..))).map(|o| fingerprint(std::slice::from_ref(o))).collect::<Vec<_>>();
+            let facts: Vec<_> = s.facts.iter().map(|f| (f.node, drawn(f.ops.0, f.ops.1), drawn(f.ops.1, f.ops.2))).collect();
+            (facts, s.pieces.iter().map(|p| (drawn(p.0, p.1), p.2)).collect::<Vec<_>>())
+        };
+        let (wide, short) = (shot(&film(100), 1.0), shot(&film(99), 1.0));
+        assert!(wide.ops.len() < short.ops.len(), "no clip was left out, so this proves nothing: {} and {}", wide.ops.len(), short.ops.len());
+        assert!(own(&wide) == own(&short) && own(&wide).1.iter().any(|p| !p.0.is_empty()));
     }
 
     #[test]
