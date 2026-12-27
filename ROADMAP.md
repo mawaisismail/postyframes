@@ -43,7 +43,7 @@ Also written, on branches of this repository that are not joined yet: one limit 
 - 🔨 Template: recipe in four steps, by [mawaisismail](https://github.com/mawaisismail) ([#194](https://github.com/xhusnain/postyframes/pull/194))
 - 🙋 Templates: job offer, sports result ([#113](https://github.com/xhusnain/postyframes/issues/113)). [samiarif02](https://github.com/samiarif02) would like to make the sports result and has not started it
 - 🙋 A short film that people send to each other, with its prompt and its one file under it ([#120](https://github.com/xhusnain/postyframes/issues/120))
-- 🙋 The first film in five minutes: measured on a fresh computer, every stop repaired, then kept as a test ([#120](https://github.com/xhusnain/postyframes/issues/120))
+- 🔨 The first film in five minutes: measured on a fresh computer, every stop repaired, then kept as a test ([#120](https://github.com/xhusnain/postyframes/issues/120))
 - ⏳ Listed where agents look for tools, the MCP registry first
 - 🔨 What people notice in a film, and how an agent can know it before anybody watches ([#160](https://github.com/xhusnain/postyframes/issues/160), [#161](https://github.com/xhusnain/postyframes/pull/161), by [mawaisismail](https://github.com/mawaisismail))
 - 🙋 The test with ten real people for that question (part 3 of [#160](https://github.com/xhusnain/postyframes/issues/160))

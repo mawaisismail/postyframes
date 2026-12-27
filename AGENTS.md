@@ -102,6 +102,7 @@ Then make a short film of your own. What confuses you there is worth an issue: y
 | `src/fit.rs`, `src/guide.rs` | answers short enough for every agent, errors first, the rest in a file; the guide in pages |
 | `tools/hosts.py` | plays the coding agents with their limits: `python3 tools/hosts.py mcp --program target/release/postyframes --folder /tmp/hosts` |
 | `tools/measure.py` | renders five fixed films and writes memory, processor seconds, time and disk; compares two versions. It takes the 3D film from `examples/nursery.html` and the long one from `tools/longfilm.py`: a change there makes older numbers useless, and the line `Films:` shows it |
+| `tools/first.py` | the way of a newcomer: follows the README in an empty home folder, from nothing to the first `.mp4`, and shows time, size and every stop: `python3 tools/first.py --way npx` or `--way curl`. It downloads the released program |
 | `src/web.rs` | the engine in a browser |
 | `tests/cli.rs` | nearly all tests, run through the real program |
 | `GUIDE.md` | the manual that agents read before they write a film |
