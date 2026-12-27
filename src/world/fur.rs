@@ -121,7 +121,7 @@ impl Fur {
         }
         let first = mesh.mats.len();
         mesh.mats.extend((0..=tones.len() * SHADES.len()).map(|_| skin.clone()));
-        Ok(Some(Fur { long, tones, lie: norm(lie), top, side, bare, thick, seed: (seed * 7919.0) as i32 as u32, first, gap: 0.0, wide: 0.0, tell: 1.0, small: None, thin: false, made: OnceLock::new() }))
+        Ok(Some(Fur { long, tones, lie: norm(lie), top, side, bare, thick, seed: (seed * 7919.0) as i64 as u32, first, gap: 0.0, wide: 0.0, tell: 1.0, small: None, thin: false, made: OnceLock::new() }))
     }
 
     fn spec(&self, skin: &Mesh) -> u64 {
@@ -339,21 +339,21 @@ impl World {
             let many = fur.count(skin);
             fur.thin = many > MOST;
             fur.set(fur.wide * (many / MOST).max(1.0));
-            fur.small = near.filter(|n| fur.wide * n.1 < LEAST * 0.6 || fur.wide > fur.long * 0.5).map(|n| (fur.long * n.1, n.2));
             want.push(fur.count(skin));
-        }
-        for (k, near) in who.iter().zip(&near) {
-            let th = &mut self.things[*k];
-            if let Some(fur) = &mut th.fur {
-                fur.tell = near.map_or(1.0, |n| (fur.wide * n.0 / FULL).clamp(FAINT, 1.0));
-                fur.colours(&mut th.mesh.mats);
-            }
         }
         let over = want.iter().sum::<f32>() / ALL;
         for k in who.iter().filter(|_| over > 1.0) {
             if let Some(fur) = &mut self.things[*k].fur {
                 fur.set(fur.wide * over);
                 fur.thin = true;
+            }
+        }
+        for (k, near) in who.iter().zip(&near) {
+            let th = &mut self.things[*k];
+            if let Some(fur) = &mut th.fur {
+                fur.small = near.filter(|n| fur.wide * n.1 < LEAST * 0.6 || fur.wide > fur.long * 0.5).map(|n| (fur.long * n.1, n.2));
+                fur.tell = near.map_or(1.0, |n| (fur.wide * n.0 / FULL).clamp(FAINT, 1.0));
+                fur.colours(&mut th.mesh.mats);
             }
         }
     }
@@ -497,6 +497,25 @@ mod tests {
     }
 
     #[test]
+    fn a_crowd_with_too_many_hairs_is_coloured_by_the_width_it_is_drawn_with() {
+        let many: String = (0..6).map(|i| BALL.replace("0 0.5 0", &format!("{} 0.5 0", i as f32 * 1.2 - 3.0)).replace("fur=\"0.05\"", &format!("fur=\"0.01{i}\" thick=\"3\""))).collect();
+        let w = world(&many).unwrap();
+        let sized = w.sized(&[0, 1, 2, 3, 4, 5], &w.reel.unwrap());
+        let all: f32 = w.things.iter().map(|t| t.fur.as_ref().unwrap().count(&t.mesh)).sum();
+        assert!(all < ALL * 1.01, "{all}");
+        for (t, n) in w.things.iter().zip(sized) {
+            let f = t.fur.as_ref().unwrap();
+            assert!(f.thin && (f.tell - (f.wide * n.unwrap().0 / FULL).clamp(FAINT, 1.0)).abs() < 1e-4, "{} {}", f.tell, f.wide);
+        }
+    }
+
+    #[test]
+    fn large_seeds_spread_the_hairs_in_different_ways() {
+        let seeds = [300_000, 900_000, -900_000].map(|k| world(&BALL.replace("fur=", &format!("seed=\"{k}\" fur="))).unwrap().things[0].fur.as_ref().unwrap().seed);
+        assert!(seeds[0] != seeds[1] && seeds[1] != seeds[2] && seeds[0] != seeds[2], "{seeds:?}");
+    }
+
+    #[test]
     fn hairs_of_a_small_animal_are_two_pixels_wide_and_it_is_said() {
         for (scale, small) in [("1", false), ("0.1", true)] {
             let w = world(&BALL.replace("fur=", &format!("scale=\"{scale}\" fur="))).unwrap();
@@ -547,7 +566,6 @@ mod tests {
             (all.iter().sum::<f32>() / all.len() as f32, dark)
         };
         let [skin, hair] = [film(""), film(r#"fur="0.06""#)].map(|f| ring(&f, 118.0, 128.0));
-        println!("{skin:?} {hair:?}");
         assert!(hair.0 > skin.0 * 0.75 && hair.1 < 0.03, "{skin:?} {hair:?}");
     }
 
