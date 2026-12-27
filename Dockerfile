@@ -1,6 +1,7 @@
 FROM rust:1.100.1-bookworm AS build
 WORKDIR /src
 COPY . .
+RUN rustup toolchain install --no-self-update
 RUN cargo build --release --locked
 
 FROM debian:bookworm-slim

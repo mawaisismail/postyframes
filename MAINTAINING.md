@@ -33,7 +33,7 @@ Never: a release with a red test, a force-push to `main`, a key in the repositor
 
 ## A new Rust
 
-`rust-toolchain.toml` names one version for the release, the tests and every contributor. `tools/linux.sh`, `linux.yml` and the `Dockerfile` name the same one, and the test `every_build_takes_the_same_rust` compares them. To raise it:
+`rust-toolchain.toml` names one version for the release, the tests and every contributor. `tools/linux.sh`, `linux.yml` and the `Dockerfile` name the same one, and the test `every_build_takes_the_same_rust` compares them. Every workflow job that runs `cargo`, `tools/linux.sh` and the `Dockerfile` first run `rustup toolchain install --no-self-update`, which reads the version and the targets from that file, so nothing is left to install by itself. To raise it:
 
 1. Wait until the Docker image `rust:<version>-bookworm` is there.
 2. A pull request of its own, with nothing else in it, that changes the four places.

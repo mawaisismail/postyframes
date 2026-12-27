@@ -16587,14 +16587,34 @@ fn every_build_takes_the_same_rust() {
     let file = read("rust-toolchain.toml");
     let version = file.lines().find_map(|l| l.strip_prefix("channel = \"")?.strip_suffix('"')).unwrap();
     assert!(version.split('.').count() == 3 && version.split('.').all(|n| n.parse::<u32>().is_ok()), "{version} is not one exact version");
+    let install = "rustup toolchain install --no-self-update";
+    let same = |text: &str| text.split("rust:").skip(1).all(|t| t.starts_with(&format!("{version}-bookworm")));
     for p in ["Dockerfile", "tools/linux.sh", ".github/workflows/linux.yml"] {
         let text = read(p);
-        let named: Vec<&str> = text.split("rust:").skip(1).map(|t| t.split("-bookworm").next().unwrap()).collect();
-        assert_eq!(named, [version], "{p} and rust-toolchain.toml name different versions of Rust");
+        assert!(text.contains(&format!("rust:{version}-bookworm")) && same(&text), "{p} and rust-toolchain.toml name different versions of Rust");
+        assert!(text.contains(install), "{p} leaves Rust to install by itself");
     }
     for p in std::fs::read_dir(root.join(".github/workflows")).unwrap().map(|p| p.unwrap().path()) {
-        let text = std::fs::read_to_string(&p).unwrap();
-        assert!(!["rustup update", "rustup default", "rustup toolchain", "cargo +"].iter().any(|w| text.contains(w)), "{} chooses a Rust of its own", p.display());
+        let text = std::fs::read_to_string(&p).unwrap().replace('\r', "");
+        let name = p.display();
+        assert!(same(&text), "{name} and rust-toolchain.toml name different versions of Rust");
+        assert!(!["rustup update", "rustup default", "cargo +"].iter().any(|w| text.contains(w)), "{name} chooses a Rust of its own");
+        let plain = |rest: &str| rest.strip_prefix("install --no-self-update").is_some_and(|r| r.trim_start_matches(' ').chars().next().is_none_or(|c| c == '\n' || c == '&'));
+        assert!(text.split("rustup toolchain ").skip(1).all(plain), "{name} chooses a Rust of its own");
+        let mut jobs: Vec<String> = vec![];
+        for line in text.split_once("\njobs:\n").map_or("", |t| t.1).lines() {
+            if line.starts_with("  ") && !line.starts_with("   ") {
+                jobs.push(String::new());
+            }
+            if let Some(job) = jobs.last_mut() {
+                job.push_str(line);
+                job.push('\n');
+            }
+        }
+        for job in jobs {
+            let first = ["cargo build", "cargo test", "cargo check", "cargo run", "tools/licences.py"].iter().filter_map(|c| job.find(c)).min();
+            assert!(first.is_none_or(|i| job.find(install).is_some_and(|k| k < i)), "{name} runs cargo in a job before {install}:\n{job}");
+        }
     }
 }
 

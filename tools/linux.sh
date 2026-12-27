@@ -8,7 +8,7 @@ newest=35
 cd "$(dirname "$0")/.."
 mkdir -p target
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src rust:1.100.1-bookworm \
-  cargo build --release --locked --bin postyframes --target "$target"
+  sh -c 'rustup toolchain install --no-self-update && cargo build --release --locked --bin postyframes --target "$0"' "$target"
 
 needs=$(objdump -T "$program" | grep -o 'GLIBC_2\.[0-9]*' | sort -uV | tail -n 1)
 if [ -z "$needs" ] || [ "${needs#GLIBC_2.}" -gt "$newest" ]; then
