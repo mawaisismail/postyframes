@@ -17312,3 +17312,23 @@ fn the_tool_that_measures_the_first_film_walks_every_step() {
     let o = Command::new("python3").args(["-B", "tools/first_test.py"]).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
     assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
 }
+
+#[test]
+fn camera_can_go_to_and_follow_a_shape_inside_svg() {
+    let d = temp("cam-svg");
+    let f = d.join("a.html");
+    std::fs::write(&f, "<film width=\"1920\" height=\"1080\" fps=\"30\"><scene id=\"s\" duration=\"3s\"><svg id=\"plot\" viewBox=\"0 0 1920 1080\" style=\"position:absolute; inset:0px\"><rect id=\"jan\" x=\"300\" y=\"300\" width=\"300\" height=\"600\" fill=\"#d9542b\"/></svg><camera to=\"#jan\" at=\"1s\"/></scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "2"]);
+    assert_eq!(code, 0, "{facts}");
+    assert!(facts.contains("camera") && facts.contains("#jan"), "{facts}");
+    std::fs::write(&f, "<film width=\"1920\" height=\"1080\" fps=\"30\"><scene id=\"s\" duration=\"3s\"><svg id=\"plot\" viewBox=\"0 0 1920 1080\" style=\"position:absolute; inset:0px\"><rect id=\"bar\" x=\"{200 + 400 * t}\" y=\"300\" width=\"200\" height=\"400\" fill=\"#d9542b\"/></svg><camera follow=\"#bar\" at=\"0.5s\"/></scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert_eq!(code, 0, "{text}");
+    std::fs::write(&f, "<film width=\"1920\" height=\"1080\" fps=\"30\"><scene id=\"s\" duration=\"3s\"><svg id=\"plot\" viewBox=\"0 0 1920 1080\" style=\"position:absolute; inset:0px\"><rect id=\"jan\" x=\"300\" y=\"300\" width=\"300\" height=\"600\" fill=\"#d9542b\"/></svg><camera to=\"#nope\" at=\"1s\"/></scene></film>").unwrap();
+    let (code, text) = run(&["check", f.to_str().unwrap()]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("\"#nope\" is not in this scene") && text.contains("#jan"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}

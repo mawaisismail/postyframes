@@ -288,6 +288,7 @@ impl Flight {
 pub enum Aim {
     Spot(f64, f64),
     Node(usize),
+    Part(usize, usize, usize),
 }
 
 #[derive(Clone, Debug)]
@@ -1215,17 +1216,24 @@ impl Loader<'_> {
                     (aim, zoom) = (Some(Aim::Spot(self.w / 2.0, self.h / 2.0)), Some(zoom.unwrap_or(1.0)));
                 } else if spot.len() == 2 && v.split_whitespace().count() == 2 && follow.is_none() {
                     (aim, zoom) = (Some(Aim::Spot(self.w * spot[0] / 100.0, self.h * spot[1] / 100.0)), Some(zoom.unwrap_or(1.5)));
-                } else if let Some(i) = self.named.iter().find(|n| n.0 == v).map(|n| n.1) {
-                    let r = self.nodes[i].rect;
+                } else if let Some((r, found_aim)) = self.named.iter().find(|n| n.0 == v).map(|n| {
+                    let r = self.nodes[n.1].rect;
+                    (r, if follow.is_some() { Aim::Node(n.1) } else { Aim::Spot(r.center().x, r.center().y) })
+                }).or_else(|| self.nodes.iter().enumerate().find_map(|(i, n)| {
+                    let Kind::Drawing(d) = &n.kind else { return None };
+                    let &(_, a, b) = d.parts.iter().find(|p| p.0 == v)?;
+                    let r = crate::draw::part_rect(&self.nodes, i, a, b, at);
+                    Some((r, if follow.is_some() { Aim::Part(i, a, b) } else { Aim::Spot(r.center().x, r.center().y) }))
+                })) {
                     let most = (self.w / r.width().max(1.0)).min(self.h / r.height().max(1.0));
                     match zoom {
                         Some(z) if z > most * 1.02 => bad(self, format!("{v} is {:.0}×{:.0} px, so at zoom {z} it does not fit in the frame. Use zoom up to {:.1}, or leave zoom out", r.width(), r.height(), (most * 10.0).floor() / 10.0)),
                         None => zoom = Some((most * 0.8).clamp(1.0, 4.0)),
                         _ => {}
                     }
-                    aim = Some(if follow.is_some() { Aim::Node(i) } else { Aim::Spot(r.center().x, r.center().y) });
+                    aim = Some(found_aim);
                 } else {
-                    let known: Vec<&str> = self.named.iter().filter(|n| n.1 > 0 && n.0.starts_with('#')).map(|n| n.0.as_str()).take(8).collect();
+                    let known: Vec<&str> = self.named.iter().filter(|n| n.1 > 0 && n.0.starts_with('#')).map(|n| n.0.as_str()).chain(self.nodes.iter().filter_map(|n| if let Kind::Drawing(d) = &n.kind { Some(d.parts.iter().filter(|p| p.0.starts_with('#')).map(|p| p.0.as_str())) } else { None }).flatten()).take(8).collect();
                     bad(self, format!("\"{v}\" is not in this scene. Use all, a place like \"50% 30%\", or the #id or .class of an element{}", if known.is_empty() { String::new() } else { format!(": {}", known.join(", ")) }));
                     continue;
                 }

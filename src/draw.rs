@@ -169,6 +169,27 @@ fn spot(s: &Scene, i: usize, t: f64) -> Point {
     n.parents.iter().chain([&i]).fold(Affine::IDENTITY, |m, p| m * carried(&s.nodes[*p], t) * pose(&s.nodes[*p].look(t), &s.nodes[*p].moves, t, area(&s.nodes[*p], t)).at) * area(n, t).center()
 }
 
+pub fn part_rect(nodes: &[Node], node_i: usize, a: usize, b: usize, t: f64) -> Rect {
+    let n = &nodes[node_i];
+    let m = n.parents.iter().chain([&node_i]).fold(Affine::IDENTITY, |m, p| {
+        let pn = &nodes[*p];
+        m * carried(pn, t) * pose(&pn.look(t), &pn.moves, t, area(pn, t)).at
+    });
+    let Kind::Drawing(d) = &n.kind else { return m.transform_rect_bbox(area(n, t)) };
+    let base = m * d.place(area(n, t), &n.look(t));
+    let slots = d.slots(t - n.since);
+    let now_at = Now { t, u: 0.0, slots: &slots };
+    d.pieces[a..b].iter().map(|x| {
+        let path = x.live.as_ref().and_then(|l| l.path(t, &slots, &now_at).ok()).map_or(std::borrow::Cow::Borrowed(&x.path), std::borrow::Cow::Owned);
+        let place = x.groups.iter().fold(base, |acc, &g| {
+            let g = &d.groups[g];
+            let at = g.live.as_ref().and_then(|l| l.at(&now_at).get("transform").and_then(|v| crate::vector::transform(v).ok())).unwrap_or(g.place);
+            acc * at * pose(g.look(t), &g.moves, t, g.area).at
+        });
+        place.transform_rect_bbox(path.bounding_box())
+    }).reduce(|r1, r2| r1.union(r2)).unwrap_or_else(|| m.transform_rect_bbox(area(n, t)))
+}
+
 pub fn lens(s: &Scene, t: f64, (w, h): (f64, f64)) -> Option<(f64, Point)> {
     if s.looks.is_empty() && s.drift == 1.0 {
         return None;
@@ -186,6 +207,7 @@ pub fn lens(s: &Scene, t: f64, (w, h): (f64, f64)) -> Option<(f64, Point)> {
             let to = match a {
                 Aim::Spot(x, y) => Point::new(x, y),
                 Aim::Node(i) => spot(s, i, t),
+                Aim::Part(i, a, b) => part_rect(&s.nodes, i, a, b, t).center(),
             };
             f += (to - f) * p;
         }
