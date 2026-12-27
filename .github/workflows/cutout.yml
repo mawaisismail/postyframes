@@ -38,7 +38,7 @@ jobs:
         run: |
           python3 tools/licences.py cutout --check
           mkdir -p cutout/target
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src/cutout rust:1-bookworm cargo build --release --locked --target ${{ matrix.target }}
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src/cutout rust:1.100.1-bookworm cargo build --release --locked --target ${{ matrix.target }}
       - if: runner.os != 'Linux'
         run: rustup target add ${{ matrix.target }} && cd cutout && cargo build --release --locked --target ${{ matrix.target }}
       - name: It starts, says its version and names the works of others
