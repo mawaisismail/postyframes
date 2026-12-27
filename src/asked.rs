@@ -68,6 +68,7 @@ pub struct Asked {
     pub long: Option<f64>,
     pub words: Vec<String>,
     facts: Vec<String>,
+    lines: Vec<String>,
     said: String,
     guessed: Vec<String>,
     unused: Vec<String>,
@@ -601,15 +602,56 @@ fn spoken(prose: &str) -> Option<String> {
     met.into_iter().filter(|m| m.1 > 1).max_by_key(|m| m.1).map(|m| m.0)
 }
 
+fn wished(s: &str) -> bool {
+    let words = tokens(s);
+    let about = words.iter().any(|w| NOUNS.contains(&w.as_str())) && words.iter().any(|w| ["need", "want", "make", "create", "for", "like", "please"].contains(&w.as_str()));
+    let no = words.first().is_some_and(|w| matches!(w.as_str(), "no" | "not" | "don't" | "don’t" | "never" | "avoid" | "without"));
+    about || no || words.len() < 2 || s.contains(['"', '“']) || s.split(',').any(|p| only_facts(p.trim().trim_end_matches('.'))) || words.iter().any(|w| ["feel", "feeling", "mood", "vibe", "style"].contains(&w.as_str()))
+}
+
+const GIVES: &[&str] = &["sale", "discount", "discounts", "kostenlos", "kostenlose", "kostenloser", "kostenlosen", "gratis", "rabatt", "angebot", "gratuit", "gratuite", "gratuits", "gratuites", "offert", "offerte", "offerts", "offertes", "remise", "descuento", "oferta"];
+const CALLS: &[&str] = &["come", "visit", "book", "order", "join", "try", "call", "buy", "save", "komm", "kommt", "kommen", "besuche", "besucht", "besuchen", "bestelle", "bestellt", "bestellen", "buche", "bucht", "buchen", "probiere", "probiert", "probieren", "venez", "visitez", "réservez", "commandez", "essayez", "profitez", "ven", "visita", "visítanos", "reserva", "prueba"];
+const DAYS: &[&str] = &["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "tonight", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonnabend", "sonntag", "heute", "morgen", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "aujourd'hui", "demain", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo", "hoy", "mañana"];
+const OURS: &[&str] = &["we", "our", "wir", "unser", "unsere", "unseren", "nous", "notre", "nos", "nuestro", "nuestra", "nuestros", "nuestras"];
+const SHOWN: &[&str] = &["see", "look", "watch", "follow", "camera", "scene", "shot", "sehen", "schauen", "blicken", "folgen", "kamera", "szene", "voyons", "suivons", "regardons", "caméra", "scène", "vemos", "cámara", "escena", "film", "video", "clip", "spot", "animation"];
+
+fn sentences(prose: &str) -> Vec<&str> {
+    let (mut out, mut from) = (vec![], 0);
+    for (i, c) in prose.char_indices() {
+        let end = i + c.len_utf8();
+        if matches!(c, '.' | '!' | '?') && prose[end..].chars().next().is_none_or(char::is_whitespace) {
+            out.push(prose[from..end].trim());
+            from = end;
+        }
+    }
+    out.push(prose[from..].trim());
+    out.retain(|s| s.chars().any(char::is_alphabetic));
+    out
+}
+
+fn weight(s: &str) -> usize {
+    let low = s.to_lowercase().replace('’', "'");
+    let all: Vec<&str> = low.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).filter(|w| !w.is_empty()).collect();
+    let has = |k: &[&str]| all.iter().any(|w| k.contains(w));
+    if wished(s) || has(SHOWN) || all.iter().any(|w| noun(w)) {
+        return 0;
+    }
+    let free = all.windows(2).any(|w| w[0] == "free" && w[1] != "fall") && !all.windows(2).any(|w| w[1] == "free" && ["breaks", "flies", "swings", "hangs", "comes", "runs", "rolls", "moves", "sets", "falls", "break", "fly", "swing"].contains(&w[0]));
+    let price = low.contains(['€', '$', '£', '%']) && low.contains(|c: char| c.is_ascii_digit()) || all.windows(2).any(|w| w[0].starts_with(|c: char| c.is_ascii_digit()) && ["euro", "euros", "dollars", "pounds", "percent", "prozent"].contains(&w[1]));
+    let first = |k: &[&str]| all.first().is_some_and(|w| k.contains(w));
+    let sure = 4 * usize::from(free || has(GIVES)) + 3 * usize::from(price) + 3 * usize::from(has(DAYS)) + 2 * usize::from(first(CALLS)) + usize::from(first(OURS));
+    if sure == 0 { 0 } else { sure + usize::from(low.contains(|c: char| c.is_ascii_digit())) }
+}
+
+fn untold(prose: &[String]) -> Vec<String> {
+    let mut all: Vec<(usize, &str)> = prose.iter().flat_map(|p| sentences(p)).map(|s| (weight(s), s)).filter(|x| x.0 > 0).collect();
+    all.sort_by_key(|x| std::cmp::Reverse(x.0));
+    all.into_iter().take(3).map(|x| cut(x.1, 110)).collect()
+}
+
 fn moving(prose: &str) -> String {
     let all: Vec<&str> = prose.split_inclusive(['.', '!', '?']).map(str::trim).filter(|s| s.chars().any(char::is_alphabetic)).collect();
-    let told = |s: &str| {
-        let words = tokens(s);
-        let about = words.iter().any(|w| NOUNS.contains(&w.as_str())) && words.iter().any(|w| ["need", "want", "make", "create", "for", "like", "please"].contains(&w.as_str()));
-        let no = words.first().is_some_and(|w| matches!(w.as_str(), "no" | "not" | "don't" | "don’t" | "never" | "avoid" | "without"));
-        about || no || words.len() < 2 || s.contains(['"', '“']) || s.split(',').any(|p| only_facts(p.trim().trim_end_matches('.'))) || words.iter().any(|w| ["feel", "feeling", "mood", "vibe", "style"].contains(&w.as_str()))
-    };
-    let kept: Vec<&str> = all.iter().filter(|s| !told(s)).copied().collect();
+    let kept: Vec<&str> = all.iter().filter(|s| !wished(s)).copied().collect();
     if kept.is_empty() { prose.to_string() } else { kept.join(" ") }
 }
 
@@ -677,6 +719,7 @@ fn ask(common: &str, part: &Part, whole: &str) -> Asked {
     let fits = long.clone().filter(|l| (3.0..=120.0).contains(&l.0));
     let free = n.seen.is_empty();
     let loose = said_facts(&n.prose);
+    let lines = if free && n.words.is_empty() { untold(&n.prose) } else { vec![] };
     let seen = if free { std::mem::take(&mut n.prose) } else { std::mem::take(&mut n.seen) }.join(". ").replace("..", ".");
     let mut hues = if n.colours.is_empty() { all.colours.clone() } else { n.colours.clone() };
     if hues.is_empty() && hexes(&text).is_empty() {
@@ -777,7 +820,7 @@ fn ask(common: &str, part: &Part, whole: &str) -> Asked {
         from(&fits), n.words.len(), if n.words.len() == 1 { "" } else { "s" }, if count == 1 { "" } else { "s" },
         if seen.is_empty() { String::new() } else { format!(". Moves: \"{}\"", cut(&moving(&seen), 110)) }
     );
-    Asked { text: canonical, size: size.map(|s| s.0), long: fits.map(|l| l.0), words: n.words, facts: loose, said, guessed, unused: rest }
+    Asked { text: canonical, size: size.map(|s| s.0), long: fits.map(|l| l.0), words: n.words, facts: loose, lines, said, guessed, unused: rest }
 }
 
 fn pick(w: &Whole, n: Option<usize>) -> Result<usize, String> {
@@ -825,11 +868,14 @@ pub fn holds(text: &str, n: usize) -> bool {
     w.parts.iter().any(|p| p.number == Some(n)) || (1..=w.parts.len()).contains(&n)
 }
 
-pub fn unsaid(text: &str, n: Option<usize>, film: &str) -> Result<Vec<String>, String> {
+pub fn unsaid(text: &str, n: Option<usize>, film: &str) -> Result<(Vec<String>, Vec<String>), String> {
     let seen = format!(" {} ", on_screen(film));
     let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
     let there = |f: &str| seen.match_indices(&f.to_lowercase()).any(|(i, m)| edge(seen[..i].chars().next_back()) && edge(seen[i + m.len()..].chars().next()));
-    Ok(one(text, n)?.facts.into_iter().filter(|f| !there(f)).collect())
+    let a = one(text, n)?;
+    let lines: Vec<String> = a.lines.into_iter().filter(|l| !there(l)).collect();
+    let facts = a.facts.into_iter().filter(|f| !there(f) && !lines.iter().any(|l| l.contains(f.as_str()))).collect();
+    Ok((facts, lines))
 }
 
 fn on_screen(film: &str) -> String {

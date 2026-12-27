@@ -10318,6 +10318,41 @@ fn a_silent_draft_names_one_piece_that_fits_and_none_when_music_is_not_wanted() 
 }
 
 #[test]
+fn start_names_the_offer_of_a_brief_without_words_for_the_screen() {
+    let d = temp("offer");
+    let start = |brief: &str| {
+        let _ = std::fs::remove_file(d.join("film.html"));
+        std::fs::write(d.join("brief.md"), brief).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(["start", "brief.md", "-o", "film.html"]).current_dir(&d).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let told = |brief: &str| start(brief).lines().find(|l| l.contains("The brief says this and the film does not:")).map(str::to_string);
+    let said = start("Make a 15 second video for my coffee shop Harbor in Lisbon. We roast our own beans and open at 7. Come by for a free espresso this Saturday.");
+    assert!(said.contains("the film does not: \"Come by for a free espresso this Saturday.\"; \"We roast our own beans and open at 7.\". Write what it should say into the brief as `Words:"), "{said}");
+    assert!(!said.contains("coffee shop Harbor in Lisbon.\"") && !said.contains("Numbers and addresses"), "{said}");
+    for (brief, first, then) in [
+        ("Mach ein Video von 15 Sekunden für mein Café Hafen in Kiel. Wir rösten unsere Bohnen selbst. Am Samstag gibt es einen kostenlosen Espresso.", "Am Samstag gibt es einen kostenlosen Espresso.", "Wir rösten unsere Bohnen selbst."),
+        ("Fais une vidéo de 15 secondes pour mon café Le Port à Nantes. Nous torréfions nos grains. Venez samedi pour un espresso offert.", "Venez samedi pour un espresso offert.", "Nous torréfions nos grains."),
+    ] {
+        let line = told(brief).unwrap_or_else(|| panic!("{brief}"));
+        assert!(line.contains(&format!("does not: \"{first}\"; \"{then}\". Write")), "{line}");
+    }
+    let many = told("A 20 second film for the Tidemug. We make it by hand. Our lid never drips. Order it today for 49 euros. It ships on Monday. Try it for free this week.").unwrap();
+    assert!(many.matches("\"; \"").count() == 2 && many.contains("Order it today for 49 euros.") && many.contains("Try it for free this week.") && !many.contains("by hand"), "{many}");
+    for quiet in [
+        "Make a 15 second video for my coffee shop Harbor. We roast our own beans. Words: \"We roast our own beans.\" \"Free espresso on Saturday\"",
+        "A 10 second film in 3D: a red ball rolls down the stairs, breaks free from the rail and lands in a basket.",
+        "A 10 second film. We see a lamp on a table. Our camera follows the light. The gift box opens in Paris.",
+        "Ein Film von 10 Sekunden. Wir sehen eine Lampe auf dem Tisch. Die Kamera folgt dem Licht.",
+        "Un film de 10 secondes. Nous voyons une lampe sur la table. Une balle tombe dans le panier.",
+    ] {
+        assert_eq!(told(quiet), None, "{quiet}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn start_reads_a_saved_web_page_or_says_why_not() {
     let d = temp("page");
     let f = d.join("site.html");

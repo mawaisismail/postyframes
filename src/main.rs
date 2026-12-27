@@ -1654,11 +1654,14 @@ fn run() -> Result<bool, String> {
             } else {
                 String::new()
             };
-            let open = asked::unsaid(&text, pick, &film)?;
+            let (open, lines) = asked::unsaid(&text, pick, &film)?;
             film::room_for(Path::new(&out))?;
             std::fs::write(&out, film).map_err(|e| format!("can't write {out}: {e}"))?;
             past::start(Path::new(&out), Path::new(file));
             print!("Wrote {out}. {said}{more}{lively}{offer}");
+            if !lines.is_empty() {
+                println!("  The brief says this and the film does not: {}. Write what it should say into the brief as `Words: \"First line\" \"Second line\"`, remove the film and run start again, or add it to the film.", lines.iter().map(|l| format!("\"{l}\"")).collect::<Vec<_>>().join("; "));
+            }
             if !open.is_empty() {
                 let more = open.len().saturating_sub(12);
                 println!("  Numbers and addresses of the brief that are not on screen: {}{}. start places only words in quotation marks or after `Words:`, so add what the film should say.", open.iter().take(12).map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(", "), if more > 0 { format!(" and {more} more") } else { String::new() });
