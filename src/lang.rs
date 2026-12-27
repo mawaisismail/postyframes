@@ -23,6 +23,23 @@ pub fn base(lang: &str) -> String {
     lang.split(['-', '_']).next().unwrap_or("").to_lowercase()
 }
 
+pub fn part(lang: &str, shown: usize, of: usize) -> String {
+    let rest = of.saturating_sub(shown);
+    let word = match base(lang).as_str() {
+        "en" => "of",
+        "de" => "von",
+        "fr" => "sur",
+        "es" | "pt" => "de",
+        "it" => "di",
+        "nl" => "van",
+        "ar" => "من",
+        "ur" => return format!("{of} میں سے {shown}"),
+        "ja" => return format!("ほか{rest}件"),
+        _ => return format!("+ {rest}"),
+    };
+    format!("{shown} {word} {of}")
+}
+
 pub const MUTE: &str = "there is no built-in voice for";
 
 pub fn mute(lang: &str) -> String {

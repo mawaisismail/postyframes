@@ -16940,3 +16940,82 @@ fn a_camera_elsewhere_does_not_make_small_words_in_a_drawing_large() {
     assert!(text.contains("\"Jan\" in the drawing is only 30 px tall"), "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn start_brings_back_a_line_at_the_close_and_says_where_each_fact_is_from() {
+    let d = temp("close-again");
+    let (f, out) = (d.join("page.html"), d.join("film.html"));
+    let start = |head: &str, body: &str| {
+        let _ = std::fs::remove_file(&out);
+        std::fs::write(&f, format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\">{head}</head><body>{body}</body></html>")).unwrap();
+        let (code, said) = run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap()]);
+        assert_eq!(code, 0, "{said}");
+        let (code, checked) = run(&["check", out.to_str().unwrap()]);
+        if checked.contains("no font on this computer has") {
+            println!("SKIPPED: check of this page, because this computer has no font for its script");
+        } else {
+            assert!(code == 0 && !checked.contains("full-ending"), "{checked}");
+        }
+        let film = std::fs::read_to_string(&out).unwrap();
+        let page = film.split("\n  };").next().unwrap().to_string();
+        println!("{said}\nPAGE{}\n}}END", page.split("const page = ").nth(1).unwrap());
+        (said, page)
+    };
+    let mut faults: Vec<u32> = vec![];
+    let home = "<link rel=\"canonical\" href=\"https://www.lumo-museum.example/\">";
+    let (said, page) = start(&format!("<title>Old glass and new light</title>{home}"), "<main><h1>Old glass and new light</h1><h2>Welcome to the Lumo Museum</h2><p>Every tile in the house is still in place.</p></main>");
+    if !(page.contains("name: \"Lumo Museum\"") && said.contains("name \"Lumo Museum\" (a heading)")) { faults.push(line!()) }
+    if !(page.contains("again: {\"line\":") && said.contains("the close shows again: ")) { faults.push(line!()) }
+    let (said, page) = start(&format!("<title>Old glass and new light</title>{home}"), "<main><h1>Old glass and new light</h1><p>Every tile in the house is still in place.</p></main>");
+    if !(page.contains("name: \"lumo-museum\"") && said.contains("(the address)") && page.contains("address_only: true")) { faults.push(line!()) }
+    let (_, seen) = run(&["read", out.to_str().unwrap()]);
+    let tail = seen.rsplit("lumo-").next().unwrap_or("").split('"').next().unwrap_or("").replace(char::is_whitespace, "");
+    if tail != "museum.example" { println!("{seen}"); faults.push(line!()) }
+    let away = "<html lang=\"en\"><title>Lumo</title><link rel=\"alternate\" hreflang=\"de\" href=\"https://www.lumo.example/de/\">";
+    let twelve = ["Codebook", "Wires", "Settings", "Oil", "Glass", "Wicks", "Hooks", "Shades", "Chains", "Bulbs", "Stands", "Switches"];
+    let list = format!("<main><h1>Light that was made for every house in the old town by hand</h1><h2>The Twelve Parts</h2>{}</main>", twelve.iter().enumerate().map(|(i, t)| format!("<h3>{}. {t}</h3><p>It keeps the light of the house in one place.</p>", i + 1)).collect::<String>());
+    let (said, page) = start(away, &list);
+    if !(page.contains("host: \"lumo.example\"") && said.contains("address lumo.example from its links to other languages")) { faults.push(line!()) }
+    if !(!page.contains("\"Glass\"") && page.matches("\"part\":\"4 of 12\"").count() == 2) { faults.push(line!()) }
+    let (said, page) = start("<title>Lumo</title>", "<main><h1>Light for every house</h1><h2>14,000 tiles painted by hand</h2><h2>Under 5 minutes to light</h2></main>");
+    let again = page.split("again: ").nth(1).unwrap().lines().next().unwrap().to_string();
+    if !(again.contains("\"14,000\"") && again.contains("tiles painted") && page.split("reasons: ").nth(1).unwrap().split("again: ").next().unwrap().contains("\"figure\":\"14,000\"")) { faults.push(line!()) }
+    let (said, page) = start("<title>Lumo</title>", "<main><h1>Light for every house</h1><h2>14,000 tiles painted by hand</h2><h2>Each room has its own light</h2><p>We look after 12,000 tiles painted by hand.</p></main>");
+    if !(!page.contains("14,000") && !page.contains("12,000") && said.contains("the page gives another number for the same thing")) { faults.push(line!()) }
+    let (said, page) = start("<title>Lumo</title>", "<main><h1>Light for every house</h1><h2>14,000 tiles painted by hand</h2><h2>Each room has its own light</h2><p>In 2019 we had 12,000 tiles painted by hand.</p></main>");
+    if !(page.contains("\"14,000\"") && !page.contains("12,000")) { faults.push(line!()) }
+    let (said, page) = start("<title>Lumo</title>", "<main><h1>Light for every house</h1><h2>Under 5 minutes to light</h2></main>");
+    if !(!page.split("again: ").nth(1).unwrap().lines().next().unwrap().contains("figure")) { faults.push(line!()) }
+    let (said, page) = start("<html lang=\"ja\"><title>灯町照明商店オンラインショップ｜日本の灯りを元気にする！</title><link rel=\"alternate\" hreflang=\"en\" href=\"https://lumo.example/en/\">", "<main><h1>灯町照明商店オンラインショップ</h1><h2>すべての灯りを手でつくります</h2></main>");
+    let line = |page: &str, key: &str| page.lines().find(|l| l.trim_start().starts_with(key)).unwrap().replace('\u{200b}', "");
+    if !(page.lines().any(|l| l.contains("name: ") && l.contains('\u{200b}')) && line(&page, "again:").contains("日本の灯りを元気にする！")) { faults.push(line!()) }
+    let (said, page) = start("<html lang=\"de\"><title>Altes Licht neu erleben</title><link rel=\"canonical\" href=\"https://www.lampen-museum.example/\"><meta name=\"theme-color\" content=\"#7a1f3d\">", "<header><a href=\"/\"><img src=\"none.svg\" alt=\"Lampen Museum\"></a></header><main><h1>Altes Licht neu erleben</h1><h2>Sonderausstellung Glas und Draht</h2><h2>Jede Lampe im Haus brennt noch</h2></main>");
+    if !(page.contains("name: \"Lampen Museum\"") && page.contains("#7a1f3d") && !line(&page, "again:").contains("Sonderausstellung")) { faults.push(line!()) }
+    let (said, page) = start("<title>Lumo</title>", &list.replace("<h1>Light that was made for every house in the old town by hand</h1>", ""));
+    println!("{said}");
+    if !(!line(&page, "again:").contains("Twelve") && line(&page, "again:").contains("4 of 12") | line(&page, "again:").contains("+ 8")) { faults.push(line!()) }
+    let ground = |page: &str| page.split("colours: ").nth(1).unwrap().split(']').next().unwrap().to_string();
+    let one = ground(&start("<title>Lumo Bakery</title>", "<main><h1>Bread from our own oven</h1></main>").1);
+    let same = ground(&start("<title>Lumo Bakery</title>", "<main><h1>Bread from our own oven</h1></main>").1);
+    let code = ground(&start("<title>Lumo Code</title>", "<main><h1>An app for your terminal</h1></main>").1);
+    if !(one == same && one != code) { faults.push(line!()) }
+    assert!(faults.is_empty(), "wrong at the lines {faults:?}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn start_keeps_nastaliq_rows_clear_of_a_latin_row_above_them() {
+    let d = temp("nastaliq");
+    let (f, out) = (d.join("page.html"), d.join("film.html"));
+    std::fs::create_dir_all(d.join("fonts")).unwrap();
+    std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/films/fonts/NotoNastaliqUrdu.ttf"), d.join("fonts/NotoNastaliqUrdu.ttf")).unwrap();
+    std::fs::write(&f, "<!DOCTYPE html><html lang=\"ur\"><head><meta charset=\"utf-8\"><title>Lumopedia</title><meta property=\"og:site_name\" content=\"Lumopedia\"></head><body><main><h1>Lumopedia، الجھنیں، گنگناتی کتابیں</h1><h2>ہر گھر کے لیے چراغ</h2><h2>آگ سے محفوظ کتابیں</h2></main></body></html>").unwrap();
+    let (code, said) = run(&["start", f.to_str().unwrap(), "-o", out.to_str().unwrap(), "--no-music"]);
+    assert_eq!(code, 0, "{said}");
+    let film = std::fs::read_to_string(&out).unwrap().replace("font: \"Bricolage Grotesque\",", "font: \"Bricolage Grotesque\\\", \\\"Noto Nastaliq Urdu\",");
+    assert!(film.contains("Noto Nastaliq Urdu"), "{film}");
+    std::fs::write(&out, film).unwrap();
+    let (code, checked) = run(&["check", out.to_str().unwrap()]);
+    assert!(code == 0 && !checked.contains("on top of each other") && !checked.contains("no-sign"), "{checked}");
+    let _ = std::fs::remove_dir_all(d);
+}
