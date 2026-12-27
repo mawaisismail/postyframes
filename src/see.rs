@@ -641,14 +641,14 @@ fn footage(film: &Film, all: &[Tick]) -> String {
     if out.is_empty() { out } else { format!("Footage:\n{out}") }
 }
 
-pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
+pub fn facts(film: &Film, most: usize, own: &[f64], buttons: usize) -> Result<Seen, String> {
     let all = ticks(film);
     let leaps = jumps(film, &all);
     let list = if own.is_empty() { story(film, &all, &leaps, most) } else { own.iter().map(|t| Moment { t: *t, why: "asked for".into() }).collect() };
     let (w, h) = (film.w as f64, film.h as f64);
     let (side, step) = (w.min(h), 1.0 / film.fps as f64);
     let mut canvas = Canvas::new(film);
-    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h) + &crate::seam::line(film).map_or(String::new(), |l| l + "\n") + &footage(film, &all) + &beats(film, &all) + &captions(film) + &crate::zones::facts(film);
+    let mut out = format!("{} moments of {:.1} s, {}×{}. x y and size in px; % is the share of the frame; contrast is typical / at its weakest tenth; since: against the moment before.\n", list.len(), film.dur, film.w, film.h) + &crate::seam::line(film).map_or(String::new(), |l| l + "\n") + &footage(film, &all) + &beats(film, &all) + &captions(film) + &crate::zones::facts(film, buttons);
     let mut seen = Seen { times: vec![], text: String::new(), notes: vec![], whys: vec![], shots: vec![] };
     let mut fixes: BTreeMap<(String, u8), (f64, f64, f64, usize, String)> = BTreeMap::new();
     let mut fix = |who: &str, kind: u8, t: f64, bad: f64, text: String| {
@@ -660,10 +660,13 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     };
     let mut before: Vec<Thing> = vec![];
     let mut last: BTreeMap<Key, Vec<String>> = BTreeMap::new();
+    let mut left_out = false;
     for m in &list {
         let now = shot(film, m.t);
+        let mixing = film.scenes.get(scene(film, m.t)).is_some_and(|s| m.t < s.start + s.over);
+        let mut fix = |who: &str, kind: u8, t: f64, bad: f64, text: String| if mixing { left_out = true } else { fix(who, kind, t, bad, text) };
         let things = sorted(film, &now, m.t);
-        let bare = render::over_grey(canvas.draw(&now.plain(), false).to_vec());
+        let bare = render::over_grey(canvas.draw(&now.unlettered(film), false).to_vec());
         let full = picture(film, &mut canvas, m.t)?;
         let size = (film.w as usize, film.h as usize);
         let (t0, t1) = ((m.t - step).max(0.0), (m.t + step).min(film.end() - 0.001));
@@ -719,7 +722,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
             if area(x.seen) >= 1.0 && !cut.is_empty() {
                 let which = cut.iter().map(|p| format!("{} by {:.0} px", p.1, p.0)).collect::<Vec<_>>().join(", ");
                 say.push(format!("cut {which}, {:.0}% shows", x.share() * 100.0));
-                if x.named && note.is_empty() {
+                if x.named && note.is_empty() && !mixing {
                     note = format!("{} cut {}, {:.0}% shows", x.name, cut.iter().map(|p| p.1).collect::<Vec<_>>().join(" "), x.share() * 100.0);
                 }
                 let fits = (w / c.width()).min(h / c.height()) * 0.94;
@@ -740,7 +743,7 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
                 if low < need && x.shown > 0.9 {
                     let to = repaint(x.tint.unwrap_or_default(), &under, need).map_or("no single colour works on all of it: move the words or calm what is behind them".into(), |(c, r)| format!("color {} gives {r:.1}, or move the words", hex(c)));
                     fix(&x.name, 3, m.t, need - low, format!("contrast falls to {low:.1} on a part of the letters (needs {need}): {to}"));
-                    if note.is_empty() {
+                    if note.is_empty() && !mixing {
                         note = format!("words {low:.1} contrast at the weakest");
                     }
                 }
@@ -840,7 +843,13 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
     if more > 0 {
         end.push(format!("and {more} more jumps like these"));
     }
-    out += &if end.is_empty() { format!("\nNo number is outside the usual range in the {} moments and at most {MOST} things in each that were looked at.\n", list.len()) } else { format!("\nOutside the usual range, with the value that changes it:\n{}\n", end.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n")) };
+    let aside = if left_out { "Moments in the middle of a scene change are shown, not judged." } else { "" };
+    let calm = format!("number is outside the usual range in the {} moments and at most {MOST} things in each that were looked at.", list.len());
+    out += &match (end.is_empty(), left_out) {
+        (true, false) => format!("\nNo {calm}\n"),
+        (true, true) => format!("\n{aside} No other {calm}\n"),
+        (false, _) => format!("\nOutside the usual range, with the value that changes it:\n{}\n{}", end.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n"), if left_out { format!("{aside}\n") } else { String::new() }),
+    };
     seen.text = out;
     Ok(seen)
 }

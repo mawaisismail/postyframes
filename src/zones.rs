@@ -235,7 +235,7 @@ pub fn problems(film: &Film, wish: Vec<&'static str>) -> Vec<Problem> {
     out
 }
 
-pub fn facts(film: &Film) -> String {
+pub fn facts(film: &Film, most: usize) -> String {
     if !tall(film.w as f64, film.h as f64) {
         return String::new();
     }
@@ -247,7 +247,10 @@ pub fn facts(film: &Film) -> String {
         return format!("Free of the buttons of {}: every word and logo\n", names.join(", "));
     }
     let mut out = format!("Under the buttons of {}. Free in all of them: {}. Numbers for ads, none are published for normal posts:\n", names.join(", "), boxes.join(", or "));
-    all.iter().for_each(|l| out += &format!("  {:.1}–{:.1} s  {}\n", l.1, l.2, l.3));
+    all.iter().take(most).for_each(|l| out += &format!("  {:.1}–{:.1} s  {}\n", l.1, l.2, l.3));
+    if all.len() > most {
+        return out + &format!("  and {} more, with the sources of the numbers: postyframes facts\n", all.len() - most);
+    }
     for z in apps.iter().filter_map(|a| zone(a)) {
         out += &format!("  {}: {}, {}\n", z.name, z.date, z.link);
     }

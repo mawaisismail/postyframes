@@ -601,19 +601,30 @@ pub fn bare(e: ElementRef) -> String {
     v.id().map(|i| format!("#{i}")).or_else(|| v.classes().next().map(|c| format!(".{c}"))).unwrap_or_else(|| v.name().to_string())
 }
 
+fn lines<K: Copy + Eq + std::hash::Hash>(shapes: &[Option<K>], tags: &[(Option<K>, usize)]) -> Vec<Option<usize>> {
+    let mut there: HashMap<K, Vec<usize>> = HashMap::new();
+    tags.iter().for_each(|(k, line)| if let Some(k) = k { there.entry(*k).or_default().push(*line) });
+    let mut many: HashMap<K, usize> = HashMap::new();
+    let place: Vec<Option<(K, usize)>> = shapes.iter().map(|k| k.map(|k| {
+        let n = many.entry(k).or_default();
+        *n += 1;
+        (k, *n - 1)
+    })).collect();
+    place.into_iter().map(|p| p.and_then(|(k, n)| there.get(&k).filter(|l| l.len() == many[&k]).map(|l| l[n]))).collect()
+}
+
 fn names(root: ElementRef, raw: &str) -> HashMap<ego_tree::NodeId, String> {
     let all: Vec<ElementRef> = root.descendants().filter_map(ElementRef::wrap).filter(|e| !SILENT.contains(&e.value().name())).collect();
     let mut many: HashMap<&str, usize> = HashMap::new();
-    let mut alike: HashMap<(&str, &str), Vec<ego_tree::NodeId>> = HashMap::new();
-    for e in &all {
-        e.value().classes().for_each(|c| *many.entry(c).or_default() += 1);
-        if e.value().id().is_none() {
-            alike.entry((e.value().name(), e.value().attr("class").unwrap_or(""))).or_default().push(e.id());
-        }
-    }
+    let mut alike: HashMap<(&str, &str), usize> = HashMap::new();
+    let kinds: Vec<Option<(&str, &str)>> = all.iter().map(|e| e.value().id().is_none().then(|| (e.value().name(), e.value().attr("class").unwrap_or("")))).collect();
+    all.iter().for_each(|e| e.value().classes().for_each(|c| *many.entry(c).or_default() += 1));
+    kinds.iter().flatten().for_each(|k| *alike.entry(*k).or_default() += 1);
     let tree = crate::tree::read(raw);
+    let breaks = crate::tags::Lines::of(raw);
+    let tags: Vec<(Option<(&str, &str)>, usize)> = tree.tags.iter().map(|t| (t.get("id").is_none().then(|| (t.name.as_str(), t.get("class").unwrap_or(""))), breaks.at(t.open.start))).collect();
     let mut out = HashMap::new();
-    for e in &all {
+    for ((e, kind), line) in all.iter().zip(&kinds).zip(lines(&kinds, &tags)) {
         let v = e.value();
         if v.id().is_some() || v.attr(crate::sides::MARK).is_some() || v.name() == "scene" || v.classes().any(|c| c.starts_with("pf-")) {
             continue;
@@ -622,15 +633,12 @@ fn names(root: ElementRef, raw: &str) -> HashMap<ego_tree::NodeId, String> {
             out.insert(e.id(), format!(".{c}"));
             continue;
         }
-        let kind = (v.name(), v.attr("class").unwrap_or(""));
-        let kin = &alike[&kind];
         let says = e.children().any(|c| c.value().as_text().is_some_and(|t| !t.trim().is_empty()));
-        if says || kin.len() < 2 && v.classes().next().is_none() {
+        if says || kind.is_some_and(|k| alike[&k] < 2) && v.classes().next().is_none() {
             continue;
         }
-        let there: Vec<usize> = tree.tags.iter().filter(|t| t.name == kind.0 && t.get("id").is_none() && t.get("class").unwrap_or("") == kind.1).map(|t| t.open.start).collect();
-        if let Some(k) = kin.iter().position(|i| *i == e.id()).filter(|_| there.len() == kin.len()) {
-            out.insert(e.id(), format!("{} (line {})", bare(*e), raw[..there[k]].matches('\n').count() + 1));
+        if let Some(line) = line {
+            out.insert(e.id(), format!("{} (line {line})", bare(*e)));
         }
     }
     out
@@ -1267,6 +1275,14 @@ impl Loader<'_> {
     fn idle(&mut self, place: &str, text: String) {
         if !self.ghost && !self.problems.iter().any(|p| p.text == text && p.place == place) {
             self.problems.push(Problem { error: false, code: "no-effect", text, place: place.to_string(), time: None });
+        }
+    }
+
+    fn lost(&mut self, place: &str, src: &str, c: &Clip) {
+        let Some(d) = c.shot.as_ref().and_then(|s| s.lacks.as_ref()) else { return };
+        let text = format!("the video \"{src}\" has a clear background, and this ffmpeg can't read that: it lacks {d}. The clip is drawn with a full background and covers what is behind it. Install a full build of ffmpeg");
+        if !self.problems.iter().any(|p| p.text == text && p.place == place) {
+            self.problems.push(Problem { error: false, code: "clear-lost", text, place: place.to_string(), time: None });
         }
     }
 
@@ -1940,7 +1956,7 @@ impl Loader<'_> {
                 let listens = world.listens();
                 self.told(self.count, place, told);
                 crate::clear::wait(tag, crate::world::lend(world, tag, &html, self.dir, self.scene.1, texts), listens);
-                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: Ramp::plain(1.0), repeat: false, spots: None, shot: None, cuts: vec![] })
+                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: Ramp::plain(1.0), repeat: false, clear: false, spots: None, shot: None, cuts: vec![] })
             }
             Err(m) => {
                 self.fail("world", place, m);
@@ -2097,7 +2113,10 @@ impl Loader<'_> {
         for p in &x.plan.pieces {
             let wish = Wish { skip: p.from, start: 0.0, length: p.long, speed: Ramp::plain(1.0), repeat: false, most: (self.w as u32, self.h as u32), fps: self.fps };
             match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
-                Ok(c) => all.push(c),
+                Ok(c) => {
+                    self.lost(place, &x.src, &c);
+                    all.push(c);
+                }
                 Err(m) => {
                     self.fail("video", place, m);
                     return None;
@@ -2192,6 +2211,7 @@ impl Loader<'_> {
         let wish = Wish { skip, start, length, speed, repeat, most: (self.w as u32, self.h as u32), fps: self.fps * fine };
         match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
             Ok(mut c) => {
+                self.lost(place, src, &c);
                 let late = at > 0.05 && !repeat && e.value().attr("start").is_none() && self.scene.1 > at;
                 let begin = (at * 100.0).round() / 100.0;
                 let cured = late && c.runs_out(gone).is_some_and(|end| end + at >= gone - 0.15);
@@ -4346,15 +4366,33 @@ fn taken(out: &Path) -> Result<(), String> {
 }
 
 pub static VALUES: std::sync::RwLock<Vec<(String, String)>> = std::sync::RwLock::new(vec![]);
+static WANTED: std::sync::Mutex<Option<std::collections::BTreeSet<String>>> = std::sync::Mutex::new(None);
+
+fn a_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 40 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && !name.starts_with(|c: char| c.is_ascii_digit())
+}
+
+fn wanted(src: &str) {
+    if let Ok(mut all) = WANTED.lock() {
+        all.get_or_insert_default().extend(src.split("{{").skip(1).filter_map(|p| p.split_once("}}")).map(|p| p.0.split('|').next().unwrap_or("").trim().to_string()).filter(|n| a_name(n)));
+    }
+}
+
+pub fn unused(set: &[(String, String)]) -> (Vec<String>, Vec<String>) {
+    let Some(all) = WANTED.lock().ok().and_then(|w| w.clone()) else { return Default::default() };
+    let gone: std::collections::BTreeSet<&String> = set.iter().map(|s| &s.0).filter(|n| !all.iter().any(|k| k.eq_ignore_ascii_case(n))).collect();
+    (gone.into_iter().cloned().collect(), all.iter().cloned().collect())
+}
 
 fn filled(src: &str, deep: u8) -> Result<String, String> {
+    wanted(src);
     let given = VALUES.read().map_err(|_| "values")?.clone();
     let (mut out, mut rest) = (String::with_capacity(src.len()), src);
     while let Some(i) = rest.find("{{") {
         let Some(j) = rest[i..].find("}}").map(|j| i + j) else { break };
         let inner = &rest[i + 2..j];
         let (name, default) = inner.split_once('|').map_or((inner.trim(), None), |(n, d)| (n.trim(), Some(d.trim())));
-        if name.is_empty() || name.len() > 40 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') || name.starts_with(|c: char| c.is_ascii_digit()) {
+        if !a_name(name) {
             out += &rest[..i + 2];
             rest = &rest[i + 2..];
             continue;
@@ -5279,4 +5317,103 @@ fn build(src: &str, raw: &str, path: &Path, wide: bool, mut bad: Vec<(String, St
         film.notes.extend(boxed(l.boxes));
     }
     Ok((film, l.problems))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    thread_local!(static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
+    #[derive(Clone, Copy, Eq)]
+    struct Counted(usize);
+
+    impl PartialEq for Counted {
+        fn eq(&self, other: &Self) -> bool {
+            ASKED.set(ASKED.get() + 1);
+            self.0 == other.0
+        }
+    }
+
+    impl std::hash::Hash for Counted {
+        fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+            self.0.hash(h);
+        }
+    }
+
+    fn searched(root: ElementRef, raw: &str) -> HashMap<ego_tree::NodeId, String> {
+        let all: Vec<ElementRef> = root.descendants().filter_map(ElementRef::wrap).filter(|e| !SILENT.contains(&e.value().name())).collect();
+        let mut many: HashMap<&str, usize> = HashMap::new();
+        let mut alike: HashMap<(&str, &str), Vec<ego_tree::NodeId>> = HashMap::new();
+        for e in &all {
+            e.value().classes().for_each(|c| *many.entry(c).or_default() += 1);
+            if e.value().id().is_none() {
+                alike.entry((e.value().name(), e.value().attr("class").unwrap_or(""))).or_default().push(e.id());
+            }
+        }
+        let tree = crate::tree::read(raw);
+        let mut out = HashMap::new();
+        for e in &all {
+            let v = e.value();
+            if v.id().is_some() || v.attr(crate::sides::MARK).is_some() || v.name() == "scene" || v.classes().any(|c| c.starts_with("pf-")) {
+                continue;
+            }
+            if let Some(c) = v.classes().find(|c| many[c] == 1) {
+                out.insert(e.id(), format!(".{c}"));
+                continue;
+            }
+            let kind = (v.name(), v.attr("class").unwrap_or(""));
+            let kin = &alike[&kind];
+            let says = e.children().any(|c| c.value().as_text().is_some_and(|t| !t.trim().is_empty()));
+            if says || kin.len() < 2 && v.classes().next().is_none() {
+                continue;
+            }
+            let there: Vec<usize> = tree.tags.iter().filter(|t| t.name == kind.0 && t.get("id").is_none() && t.get("class").unwrap_or("") == kind.1).map(|t| t.open.start).collect();
+            if let Some(k) = kin.iter().position(|i| *i == e.id()).filter(|_| there.len() == kin.len()) {
+                out.insert(e.id(), format!("{} (line {})", bare(*e), raw[..there[k]].matches('\n').count() + 1));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn ten_times_the_shapes_are_ten_times_the_work_to_name() {
+        let work = |n: usize| {
+            let shapes: Vec<Option<Counted>> = (0..n).map(|i| Some(Counted(i % 3))).collect();
+            let tags: Vec<(Option<Counted>, usize)> = (0..n).map(|i| (Some(Counted(i % 3)), i + 1)).collect();
+            ASKED.set(0);
+            assert!(lines(&shapes, &tags).iter().enumerate().all(|(i, l)| *l == Some(i + 1)));
+            ASKED.get()
+        };
+        let (few, many) = (work(300), work(3000));
+        assert!(many <= few * 12, "{few} comparisons for 300 shapes, {many} for 3000");
+    }
+
+    #[test]
+    fn every_film_of_the_repository_keeps_the_names_of_its_shapes() {
+        let mut films = vec![];
+        let mut left = ["examples", "templates", "docs", "tests"].map(|d| Path::new(env!("CARGO_MANIFEST_DIR")).join(d)).to_vec();
+        while let Some(p) = left.pop() {
+            if p.is_dir() {
+                left.extend(std::fs::read_dir(p).unwrap().flatten().map(|f| f.path()));
+            } else if p.extension().is_some_and(|e| e == "html") {
+                films.push(p);
+            }
+        }
+        let own = "<film><scene><svg><g class=\"a\"><circle/><circle/>\n<circle id=\"x\"/></g><g class=\"a\"><circle/></g><rect class=\"b c\"/><rect class=\"b c\"/>\n<rect class=\"d\"/><rect class=\"pf-e\"/><path/></svg><p>One</p><p>Two</p>\n<div></div><div></div></scene></film>".to_string();
+        let texts = films.iter().filter_map(|f| Some((source(f, None).ok()?, f.parent()?.to_path_buf()))).chain([(own, PathBuf::from("."))]);
+        let (mut seen, mut lined) = (0, 0);
+        for (text, dir) in texts.filter(|t| t.0.contains("<film")) {
+            let made = crate::script::expand(&text, &dir, &mut vec![]);
+            for src in [text.as_str(), &made] {
+                let dom = Html::parse_document(&close_tags(src));
+                let Some(root) = dom.select(&Selector::parse("film").unwrap()).next() else { continue };
+                let new = names(root, &text);
+                assert!(new == searched(root, &text), "{}", text.chars().take(300).collect::<String>());
+                seen += 1;
+                lined += new.values().filter(|n| n.contains("(line ")).count();
+            }
+        }
+        assert!(seen > 40 && lined > 100, "{seen} films, {lined} names with a line");
+    }
 }
