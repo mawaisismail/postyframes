@@ -777,6 +777,7 @@ web_atoms 0.3.0
 zune-core 0.5.4
 zune-jpeg 0.5.15
 The Rust standard library
+BlazeFace (Apache-2.0), in the program, not in postyframes.wasm
 ==============================================================================
 
                               Apache License
@@ -6762,6 +6763,24 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+BlazeFace (Apache-2.0), in the program, not in postyframes.wasm
+==============================================================================
+
+BlazeFace, full range: the weights of the face finder in assets/face.bin
+
+By Google, from MediaPipe. Licensed under the Apache License, Version 2.0, as said in
+its model card, "MediaPipe BlazeFace (Full Range)", of 19 January 2021:
+https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Full%20Range).pdf
+File: https://storage.googleapis.com/mediapipe-assets/face_detection_full_range.tflite
+
+Changed for PostyFrames by tools/face.py: the weights are stored with 8 instead of 16
+bits, in a format of our own. The network is the same.
+
+In the words of the model card it was "trained and evaluated on consented images of
+people using a mobile AR application". Recognizing people and surveillance are outside
+of what it is made for. PostyFrames uses it only to say where a face is.
 
 ==============================================================================
 Lucide icons

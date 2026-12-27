@@ -36,7 +36,17 @@ Pixels can give when, where, how long still and roughly what kind of change. The
 - Captions and safe areas: see [text-layout-languages.md](text-layout-languages.md).
 - A `<video>` with sound was once silent unless given a volume, without a warning. Check the rendered file has sound.
 
+## Where a face is
+
+`src/face.rs` finds faces in clips and photos, `src/veil.rs` says what covers them. It knows only where, never who.
+
+- **Model:** BlazeFace "full range" by Google, Apache 2.0 ([model card](https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Full%20Range).pdf)). Google writes that it was trained on "consented images of people"; the pictures are not public, so nobody outside can check it.
+- **Left out:** YuNet is MIT, but was trained on WIDER FACE, whose terms are CC BY-NC-ND. We used it only to compare.
+- **8 bits are enough:** on 279 NASA pictures YuNet marked 351 larger faces. BlazeFace found 333 of them with 16-bit and 333 with 8-bit weights. YuNet is no truth: some of its marks were a knee or a reflection.
+- **Missed:** faces upside down, bowed heads with a mask, heads seen far from the side, some small faces in groups.
+- **How a cover is measured:** what lies above the clip is drawn alone, in the window of the face. So a see-through veil counts by what it really hides. Words count with the box of their letters.
+
 ## Not proven
 
 - Everything under recordings and talking clips is from reading, not from our own measurements.
-- Face detection to keep words off a speaker was studied but not built; model licences and training data would need a legal look.
+- Whether a warning about a covered face helps viewers. It rests on our own judgement, not on a comparison.
