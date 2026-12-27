@@ -12589,7 +12589,7 @@ fn a_drawing_that_rests_on_words_nobody_could_read_is_told_as_a_warning() {
         ("a head before the edge of a word leaves it readable", drawing(r##"<circle cx="20" cy="150" r="45" fill="#6fae94"/>"##)),
         ("it lies behind the words", drawing(r##"<rect x="100" y="50" width="200" height="300" fill="#1c5a48"/>"##).replace("<svg", "<svg style=\"z-index: -1\"")),
         ("the words were read before it came", drawing(r##"<rect x="{500-400*ramp(t, 2, 2.4)}" y="50" width="200" height="300" fill="#6fae94"/>"##)),
-        ("the same words stand on top of it", drawing(r##"<rect x="-100" y="-100" width="700" height="700" fill="#6fae94"/>"##) + r##"<h1 style="color: #111">49 €</h1>"##),
+        ("the same words stand on top of it", drawing(r##"<rect x="100" y="50" width="200" height="300" fill="#6fae94"/>"##) + r##"<h1 style="color: #111">49 €</h1>"##),
         ("it is beside the words", drawing(r##"<rect x="100" y="200" width="200" height="180" fill="#6fae94"/>"##)),
     ] {
         let said = check(&more);
