@@ -1,0 +1,23 @@
+name: voices-measure
+on:
+  push:
+    branches: ["try/voices-measure"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg && pipx install uv
+      - run: lscpu | head -20 && uv run --with faster-whisper==1.2.1 --with soundfile --with numpy python trial/measure.py
+      - run: du -sh ~/.cache/huggingface/hub/* ; du -sh ~/.cache/uv
+        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: spoken
+          path: out/*.wav
