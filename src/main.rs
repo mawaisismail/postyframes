@@ -1656,10 +1656,15 @@ fn run() -> Result<bool, String> {
             } else {
                 String::new()
             };
+            let open = asked::unsaid(&text, pick, &film)?;
             film::room_for(Path::new(&out))?;
             std::fs::write(&out, film).map_err(|e| format!("can't write {out}: {e}"))?;
             past::start(Path::new(&out), Path::new(file));
             print!("Wrote {out}. {said}{more}{lively}{offer}");
+            if !open.is_empty() {
+                let more = open.len().saturating_sub(12);
+                println!("  Numbers and addresses of the brief that are not on screen: {}{}. start places only words in quotation marks or after `Words:`, so add what the film should say.", open.iter().take(12).map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(", "), if more > 0 { format!(" and {more} more") } else { String::new() });
+            }
             if wishes > 0 {
                 println!("  {wishes} wish{} of the brief written into it as <note>: check repeats a note when an edit touches what it is about", if wishes == 1 { "" } else { "es" });
             }
