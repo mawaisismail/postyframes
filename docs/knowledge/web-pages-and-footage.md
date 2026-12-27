@@ -48,7 +48,7 @@ Pixels can give when, where, how long still and roughly what kind of change. The
 - **Large faces need a second limit.** One thin line of words over the eyes hides less than 15% of a close-up. So 12% of the middle of a face is enough too.
 - **In real interviews** (six NASA clips of 16 s, looked at four times a second): 451 of 453 faces found, two false boxes of one look each. One was a hand, one a cloud with bubbles.
 - **Take the picture that stands at the time you name.** ffmpeg's `fps=4:round=down` gives the last picture of each quarter second, so just before a cut we saw the face from after it. `round=up` is right.
-- **Blended words count by their colour.** `screen` with white, `multiply` with dark and `difference` with a light colour show on a face; black in `screen` and white in `multiply` do not. Blended panels and lights stay silent: they are mostly light, not a cover.
+- **Blended words count by their colour.** `screen` with white, `multiply` with dark and `difference` with a light colour show on a face; black in `screen` and white in `multiply` do not. Blended panels and lights stay silent: they are mostly light, not a cover. On 212 portrait films with the words beside the faces this brought no wrong warning, in `screen` or `multiply`, nor with the photo at `opacity: 0.5` or `0.35`.
 - **How a cover is measured:** what lies above the clip is drawn alone, in the window of the face. So a see-through veil counts by what it really hides. Words count with the box of their letters.
 
 ## Not proven
