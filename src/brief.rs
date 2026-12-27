@@ -121,6 +121,7 @@ pub fn section(brief: &str, pick: Option<usize>) -> Result<String, String> {
     crate::asked::one(brief, pick).map(|a| a.text)
 }
 
+const MOST: usize = 8;
 const HIDES: &str = "a box with overflow: hidden hides it";
 
 #[derive(Default)]
@@ -470,7 +471,10 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         if !sizes.is_empty() {
             out += &format!("  of the movements above, how, where or how many: {}\n", sizes.join(", "));
         }
-        pieces.iter().for_each(|a| out += &format!("  \"{}\"\n", a.replace('"', "'")));
+        pieces.iter().take(MOST).for_each(|a| out += &format!("  \"{}\"\n", short(&a.replace('"', "'"))));
+        if let Some(n) = pieces.len().checked_sub(MOST).filter(|n| *n > 0) {
+            out += &format!("  and {n} more sentence{} not compared\n", if n == 1 { " was" } else { "s were" });
+        }
     }
     let more = [(missing, "of the brief not found"), (unnamed, "not counted, because nothing in the film has that name"), (open, "of the camera to look at yourself"), (unknown, "not checked, because this program does not understand the words: look yourself")].iter().filter(|m| m.0 > 0).map(|(n, w)| format!(", {n} movement{} {w}", if *n == 1 { "" } else { "s" })).collect::<String>();
     let clear = fine && missing == 0 && !hidden;

@@ -4379,6 +4379,15 @@ fn brief_lists_what_it_did_not_compare_and_never_calls_it_missing() {
         let text = told(whole, "");
         assert!(text.contains(&format!("not checked  \"{whole}\"")) && !text.contains(clear) && !text.contains("names none"), "{text}");
     }
+    let prose = |n: usize| (1..=n).map(|i| format!("Sentence {i} tells the reader of this brief a good deal about the shop, the street it stands in, the people who come by and the weather of that day.")).collect::<Vec<_>>().join("\n");
+    let rest = "Movement: the ball drops beside the clock.";
+    let long = told(&format!("{}\n{rest}", prose(60)), "");
+    let rows: Vec<&str> = long.lines().filter(|l| l.starts_with("  \"Sentence ")).collect();
+    assert!(rows.len() == 8 && rows.iter().all(|r| r.ends_with("…\"") && r.chars().count() < 116), "{long}");
+    assert!(long.contains("  and 52 more sentences were not compared\n") && long.contains("no thing in the film is called: clock.") && !long.contains(clear), "{long}");
+    assert!(long.len() < 1800, "{} bytes\n{long}", long.len());
+    let (eight, nine) = (told(&format!("{}\n{rest}", prose(8)), ""), told(&format!("{}\n{rest}", prose(9)), ""));
+    assert!(!eight.contains(" more sentence") && nine.contains("  and 1 more sentence was not compared\n"), "{eight}\n{nine}");
     let _ = std::fs::remove_dir_all(d);
 }
 
