@@ -577,7 +577,7 @@ pub fn stranger(film: &Film, part: &str) -> Option<String> {
     (!shown(film)(&own) && (there == 0 || there * 2 < all)).then_some(own)
 }
 
-pub const NEXT: &str = "Every word of the brief is placed large and timed in its order, and the close is there. What is missing is the picture: draw it in <svg id=\"stage\"> (the space under the words), edge to edge, there at 0 s and moving the whole time, and put the same drawing inside <ending> so the close is the largest picture of the film. Move, retime or restyle the words where the brief needs it: labels go beside their thing, numbers that stay keep no `until`.";
+pub const NEXT: &str = "The words that start read as text for the screen are placed large and timed in their order, and the last of them is the close. What the brief only tells is not on screen. What is missing is the picture: draw it in <svg id=\"stage\"> (the space under the words), edge to edge, there at 0 s and moving the whole time, and put the same drawing inside <ending> so the close is the largest picture of the film. Move, retime or restyle the words where the brief needs it: labels go beside their thing, numbers that stay keep no `until`.";
 
 pub const NEXT_3D: &str = "This is a draft of the whole film: the objects, their movements, the light and the camera follow the brief. Look at it (postyframes sheet), then make it yours: check each beat against the brief, give plain things a surface, put more of the brief's world around the main object, and keep the main object large, whole and moving from the first frame. Camera moves: approach, orbit, rise, lower, fly-over, follow, reveal, handover. The chapter about <world>, read it before you edit: postyframes guide 3d";
 
@@ -598,7 +598,7 @@ pub fn seconds_in(line: &str) -> Option<f64> {
     for (i, w) in low.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter(|w| !w.is_empty()).map(|w| (w.as_ptr() as usize - low.as_ptr() as usize, w)) {
         let Some(v) = w.trim_matches('.').parse::<f64>().ok().filter(fits) else { continue };
         let unit: String = low[i + w.len()..].trim_start_matches([' ', '-']).chars().take_while(|c| c.is_alphabetic()).collect();
-        all.push((["s", "sec", "secs", "second", "seconds"].contains(&unit.as_str()), v));
+        all.push((crate::asked::SECONDS.contains(&unit.as_str()), v));
     }
     all.iter().find(|x| x.0).or(all.first()).map(|x| x.1)
 }

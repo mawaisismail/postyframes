@@ -39,6 +39,8 @@ pub fn explain(mut all: Vec<Problem>, src: &str) -> Vec<Problem> {
             format!("<{n}> belongs inside a <world>: <world light=\"soft\">{}</world>", if n == "mesh" { "<mesh shape=\"box\"/>".to_string() } else { format!("<{n}>") })
         } else if FLAT.contains(&n) {
             format!("<{n}> draws only inside an <svg>: <svg viewBox=\"0 0 1080 1080\"><{n} .../></svg>")
+        } else if n == "let" {
+            "<let> names a value only inside an <svg> or a <world>: write it as the first line in there".into()
         } else {
             continue;
         };

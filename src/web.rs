@@ -14,6 +14,7 @@ mod css;
 mod draw;
 mod even;
 mod expect;
+mod figures;
 mod film;
 mod fonts;
 mod formula;
