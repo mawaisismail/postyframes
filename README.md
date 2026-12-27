@@ -2,7 +2,7 @@
 
 **A video engine for AI agents, built by AI agents.** By [Inposty](https://inposty.com). [Website](https://postyframes.inposty.com), with films to play, the guide and the library.
 
-[![Three films made with PostyFrames: a planet that floats, an invitation, a product demo](templates/templates.webp)](https://postyframes.inposty.com/templates)
+[![Four films made with PostyFrames: a planet that floats, an invitation, a product demo, two socks in the wash](templates/templates.webp)](https://postyframes.inposty.com/templates)
 
 [Start from a template](https://postyframes.inposty.com/templates): finished films, each one HTML file, in [`templates/`](templates).
 
