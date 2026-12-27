@@ -1,0 +1,16 @@
+name: guide
+on:
+  push:
+    branches: [try/**]
+permissions:
+  contents: read
+jobs:
+  guide:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --no-self-update
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libfontconfig1-dev pkg-config
+      - run: cargo test --release --locked --no-fail-fast --test cli -- every_ready_3d_object_explains_its_colours_and_joints the_guide_comes_in_chapters_and_loses_nothing a_scene_opens_from_a_place_with_or_without_quotes the_recipes_for_details_in_the_guide_are_ready_to_copy the_five_looks_in_the_guide_are_ready_to_copy small_words_have_one_limit_everywhere
