@@ -17,6 +17,31 @@ fn listed(rests: &[trim::Rest]) -> String {
     all.chunks(5).map(|c| c.join(" | ")).collect::<Vec<_>>().join(" |\n      ")
 }
 
+const RATE: usize = 8000;
+
+fn wave(file: &Path) -> Vec<f32> {
+    let made = std::process::Command::new("ffmpeg").args(["-v", "error", "-nostdin", "-protocol_whitelist", "file", "-format_whitelist", sound::MEDIA, "-i"]).arg(file).args(["-map", "0:a:0", "-af", &format!("highpass=f=90,lowpass=f=1500,aresample={RATE}:async=1:first_pts=0"), "-ac", "1", "-f", "f32le", "-"]).output();
+    made.map_or(vec![], |o| o.stdout.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect())
+}
+
+fn tuned(wave: &[f32], from: f64, to: f64) -> bool {
+    let at = |t: f64| ((t * RATE as f64) as usize).min(wave.len());
+    let alike = |part: &[f32], lag: usize| {
+        let (a, b) = (&part[lag..], &part[..part.len() - lag]);
+        let power = |x: &[f32]| x.iter().map(|v| (v * v) as f64).sum::<f64>();
+        a.iter().zip(b).map(|(x, y)| (x * y) as f64).sum::<f64>() / (power(a) * power(b)).sqrt().max(1e-12)
+    };
+    let (mut sung, mut all) = (0, 0);
+    for part in wave[at(from)..at(to)].as_chunks::<1200>().0 {
+        let first = (8..400).find(|lag| alike(part, *lag) < 0.3).unwrap_or(400);
+        let best = (first..400).map(|lag| alike(part, lag)).fold(0.0, f64::max);
+        let mains = alike(part, RATE / 50).max(alike(part, RATE * 3 / 60));
+        all += 1;
+        sung += usize::from(best > 0.6 && mains < 0.9 * best);
+    }
+    all > 0 && sung * 2 > all
+}
+
 struct Known {
     words: Vec<trim::Word>,
     list: Option<String>,
@@ -61,7 +86,10 @@ pub fn start(file: &Path, out: Option<&str>, size: Option<(u32, u32)>) -> Result
     }
     let loud = trim::loud(file, &known.words)?;
     let turns: Vec<f64> = watch::watch(file).map(|w| w.seen.into_iter().filter(|s| s.kind == watch::Kind::Big).map(|s| s.from).collect()).unwrap_or_default();
-    let rests = trim::rests(&known.words, &loud, &turns);
+    let rests = {
+        let wave = wave(file);
+        trim::rests(&known.words, &loud, &turns, |a, b| tuned(&wave, a, b))
+    };
 
     let own = stage(w, h);
     let (fw, fh) = size.unwrap_or(own);

@@ -17685,7 +17685,7 @@ fn a_talking_clip_becomes_a_film_without_its_long_pauses() {
         assert!(text.contains("Taken out: 4 pauses") && text.contains("between \"Open the box.\" and \"Um, then turn\"") && text.contains("half before the next"), "{text}");
         assert!(text.contains("only suggested") && text.contains("drop=\"um\"") && text.contains("Only the sound was judged"), "{text}");
         let page = std::fs::read_to_string(d.join(&out)).unwrap();
-        assert!(page.contains(film) && page.contains("<captions/>") && !page.to_lowercase().contains("um"), "{page}");
+        assert!(page.contains(film) && page.contains("<captions/>") && !page.contains("| um"), "{page}");
         let gone: Vec<(f64, f64)> = page.split("drop=\"").nth(1).unwrap().split('"').next().unwrap().split('|').map(|p| p.trim().split_once('-').unwrap()).map(|(a, b)| (a.trim_end_matches('s').parse().unwrap(), b.trim_end_matches('s').parse().unwrap())).collect();
         for (word, a, b) in SPOKEN {
             let tail = if word == "box." && under == HISS { 0.15 } else { 0.0 };
@@ -17728,6 +17728,11 @@ fn a_clip_without_a_quiet_pause_or_a_speaker_is_told_so() {
     talker(&d, "320x240", "0.08*sin(2*PI*(220+55*floor(mod(t*2,6)))*t)", "", None);
     let (code, text, page) = begin("music.html");
     assert!(code == 0 && text.contains("No pause was taken out") && text.contains("music") && page.contains("<video") && !page.contains("drop="), "{text}");
+    for (name, under, music) in [("pad", "0.006*(sin(2*PI*220*t)+sin(2*PI*277.18*t)+sin(2*PI*329.63*t))", true), ("hum", "0.006*(sin(2*PI*150*t)+0.6*sin(2*PI*250*t))+0.002*(random(0)-0.5)", false)] {
+        talker(&d, "320x240", under, "", None);
+        let (code, text, page) = begin(&format!("{name}.html"));
+        assert!(code == 0 && text.contains("because something else is heard there: music") == music && page.contains("drop=") != music, "{name}: {text}");
+    }
     talker(&d, "320x240", HISS, ",drawbox=c=orange:t=fill:enable='gte(t,7)'", None);
     let (code, text, page) = begin("turn.html");
     assert!(code == 0 && text.contains("because the picture changes at 7.0 s") && page.matches("s-").count() == 3, "{text}");

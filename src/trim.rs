@@ -629,7 +629,7 @@ pub struct Rests {
     pub why: Option<String>,
 }
 
-pub fn rests(words: &[Word], l: &Loud, turns: &[f64]) -> Rests {
+pub fn rests(words: &[Word], l: &Loud, turns: &[f64], tuned: impl Fn(f64, f64) -> bool) -> Rests {
     let words = &snug(words, l)[..];
     let mut r = Rests::default();
     let deep = l.speech - l.floor;
@@ -683,7 +683,7 @@ pub fn rests(words: &[Word], l: &Loud, turns: &[f64]) -> Rests {
             Some(format!("\"{}\" is said softly there", w.0))
         } else if let Some(t) = turn {
             Some(format!("the picture changes at {t:.1} s"))
-        } else if loud && spread > 9.0 {
+        } else if (loud && spread > 9.0) || (ground > heard - 10.0 && tuned(from, to)) {
             Some("something else is heard there: music, or a sound".to_string())
         } else if !opens && !closes && a.max(b) > heard && (a - b).abs() > 4.0 {
             Some(format!("the sound under the voice is {:.0} dB {} after it: the cut would be heard", (a - b).abs(), if b > a { "louder" } else { "softer" }))
