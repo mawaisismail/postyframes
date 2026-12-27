@@ -310,12 +310,12 @@ pub fn take<T: Send + Sync + 'static>(key: u64) -> Option<Arc<T>> {
     Arc::into_inner(slot)?.into_inner()?.downcast::<T>().ok()
 }
 
-pub fn leave(key: u64) {
+pub fn leave(key: u64) -> bool {
     let gone = {
         let mut s = STORE.lock().unwrap_or_else(|e| e.into_inner());
         s.held.iter().position(|h| h.0 == key).map(|i| s.held.remove(i))
     };
-    drop(gone);
+    gone.is_some()
 }
 
 #[cfg(test)]

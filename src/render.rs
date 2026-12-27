@@ -468,7 +468,9 @@ impl Needs {
         if let Ok(all) = self.0.lock() {
             all.iter().for_each(|n| keys.retain(|k| !n.contains(k)));
         }
-        keys.into_iter().for_each(room::leave);
+        if keys.into_iter().filter(|k| room::leave(*k)).count() > 0 {
+            room::relieve();
+        }
     }
 
     fn done(&self, i: usize) {
