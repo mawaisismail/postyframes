@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 const MOST: f32 = 60_000.0;
 const ALL: f32 = 200_000.0;
-pub(super) const LEAST: f32 = 1.3;
-const SHADES: [f32; 4] = [0.62, 0.78, 0.94, 1.1];
+const LEAST: f32 = 1.3;
+const SHADES: [f32; 4] = [0.72, 0.84, 0.95, 1.06];
 const SHAPES: [&str; 11] = ["sphere", "box", "cylinder", "capsule", "cone", "torus", "wedge", "pyramid", "body", "lathe", "pipe"];
 
 pub(super) struct Coat {
@@ -22,6 +22,7 @@ pub(super) struct Fur {
     seed: u32,
     first: usize,
     gap: f32,
+    wide: f32,
     pub small: Option<(f32, f64)>,
     pub thin: bool,
     made: OnceLock<Arc<Coat>>,
@@ -104,9 +105,9 @@ impl Fur {
         }
         let first = mesh.mats.len();
         let mean = mul(tones.iter().fold([0.0; 3], |a, b| add(a, *b)), 1.0 / tones.len() as f32);
-        mesh.mats.push(Mat { color: mul(mean, 0.6), ..skin.clone() });
+        mesh.mats.push(Mat { color: mul(mean, 0.66), ..skin.clone() });
         mesh.mats.extend(tones.iter().flat_map(|t| SHADES.map(|k| Mat { color: mul(*t, k).map(|v| v.min(1.0)), ..skin.clone() })));
-        Ok(Some(Fur { long, tones: tones.len(), lie: norm(lie), bare, thick, seed: (seed * 7919.0) as i32 as u32, first, gap: 0.0, small: None, thin: false, made: OnceLock::new() }))
+        Ok(Some(Fur { long, tones: tones.len(), lie: norm(lie), bare, thick, seed: (seed * 7919.0) as i32 as u32, first, gap: 0.0, wide: 0.0, small: None, thin: false, made: OnceLock::new() }))
     }
 
     pub fn coat(&self, skin: &Mesh) -> &Coat {
@@ -117,7 +118,7 @@ impl Fur {
             skin.pos.iter().chain(&skin.nor).for_each(|p| bits(p, &mut h));
             skin.tri.hash(&mut h);
             self.bare.iter().for_each(|b| bits(b, &mut h));
-            bits(&[self.long, self.gap, self.lie[0], self.lie[1], self.lie[2]], &mut h);
+            bits(&[self.long, self.gap, self.wide, self.lie[0], self.lie[1], self.lie[2]], &mut h);
             (self.tones, self.seed, self.first).hash(&mut h);
             let key = h.finish();
             let find = |all: &Vec<(u64, Weak<Coat>)>| all.iter().find(|c| c.0 == key).and_then(|c| c.1.upgrade());
@@ -144,9 +145,14 @@ impl Fur {
         skin.tri.iter().map(|t| area(skin, t)).sum::<f32>() / (self.gap * self.gap).max(1e-12)
     }
 
+    fn set(&mut self, wide: f32) {
+        self.wide = wide;
+        self.gap = (wide * self.long * 0.27 / self.thick).sqrt();
+    }
+
     fn usual(&self, skin: &Mesh) -> f32 {
         let all = skin.tri.iter().map(|t| area(skin, t)).sum::<f32>();
-        (self.long * 0.27).min(all.sqrt() * 0.012) / self.thick.sqrt()
+        (self.long * 0.14).min(all.sqrt() * 0.01)
     }
 
     fn grow(&self, from: &Mesh) -> Coat {
@@ -197,7 +203,7 @@ impl Fur {
                 let long = self.long * (0.82 + 0.26 * r0) * if self.bare.is_empty() { 1.0 } else { 0.35 + 0.65 * smooth(0.0, self.long * 1.5, free) };
                 let flat = |v: V3| sub(v, mul(n, dot(v, n)));
                 let comb = flat(self.lie);
-                let sure = smooth(0.1, 0.45, dot(comb, comb).sqrt());
+                let sure = smooth(0.15, 0.75, dot(comb, comb).sqrt());
                 let comb = norm(add(mul(norm(comb), sure), mul(norm(flat(other)), 1.0 - sure)));
                 let across = cross(n, comb);
                 let q = root.map(|v| v * patch);
@@ -208,8 +214,8 @@ impl Fur {
                 let mid = add(root, mul(low, long * 0.45));
                 let tip = add(mid, mul(high, long * 0.6));
                 let side = norm(add(cross(n, way), mul(n, r3 * 0.35)));
-                let half = self.gap * (0.62 + 0.12 * r4);
-                let tone = noise([q[0] * 0.5 + 30.0, q[1] * 0.5, q[2] * 0.5 + self.seed as f32 % 97.0]) * 0.8 + 0.5 + dice.side() * 0.3;
+                let half = self.wide * (0.5 + 0.12 * r4);
+                let tone = noise([q[0] * 0.5 + 30.0, q[1] * 0.5, q[2] * 0.5 + self.seed as f32 % 97.0]) * 0.8 + 0.5 + dice.side() * 0.14;
                 let tone = (tone.clamp(0.0, 0.999) * self.tones as f32) as usize;
                 let light = 1 + (dice.next() * 1.999) as usize;
                 let from = m.pos.len() as u32;
@@ -278,17 +284,18 @@ impl World {
             fur.made = OnceLock::new();
             let usual = fur.usual(skin);
             let least = near.map_or(0.0, |n| LEAST / n.0);
-            fur.gap = usual.max(least);
+            fur.set(usual.max(least));
             let many = fur.count(skin);
             fur.thin = many > MOST;
-            fur.gap *= (many / MOST).max(1.0).sqrt();
-            fur.small = near.filter(|n| fur.gap * n.1 < LEAST * 0.6 || fur.gap > fur.long * 0.8).map(|n| (fur.long * n.1, n.2));
+            fur.set(fur.wide * (many / MOST).max(1.0));
+            fur.small = near.filter(|n| fur.wide * n.1 < LEAST * 0.6 || fur.wide > fur.long * 0.5).map(|n| (fur.long * n.1, n.2));
             want.push(fur.count(skin));
         }
         let over = want.iter().sum::<f32>() / ALL;
         for k in who.iter().filter(|_| over > 1.0) {
             if let Some(fur) = &mut self.things[*k].fur {
-                (fur.gap, fur.thin) = (fur.gap * over.sqrt(), true);
+                fur.set(fur.wide * over);
+                fur.thin = true;
             }
         }
     }
