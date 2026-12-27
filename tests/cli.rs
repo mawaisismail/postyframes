@@ -16644,7 +16644,6 @@ fn a_side_without_a_position_is_named() {
         assert!(!text.contains("without a position"), "{body}: {text}");
     }
     let _ = std::fs::remove_dir_all(d);
-    let _ = std::fs::remove_dir_all(d);
 }
 
 #[test]
