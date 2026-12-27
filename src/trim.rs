@@ -333,6 +333,16 @@ pub fn snug(words: &[Word], l: &Loud) -> Vec<Word> {
     let mut out = words.to_vec();
     for i in 0..out.len() {
         let (a, b) = (out[i].1, out[i].2);
+        let within: Vec<(f64, f64)> = l.calm(a, b).into_iter().filter(|r| r.1 - r.0 >= 0.3 && r.0 > a + 0.01 && r.1 < b - 0.01).collect();
+        if let (Some(first), Some(last)) = (within.first(), within.last()) {
+            let follows = i > 0 && a - words[i - 1].2 < 0.02;
+            if follows && b - last.1 >= 0.05 || b - last.1 >= first.0 - a {
+                out[i].1 = last.1;
+            } else {
+                out[i].2 = first.0;
+            }
+        }
+        let (a, b) = (out[i].1, out[i].2);
         let (m, before) = ((a + b) / 2.0, if i == 0 { 0.0 } else { out[i - 1].2 });
         let after = words.get(i + 1).map_or(l.long, |w| w.2);
         for (x, y) in l.calm(before.min(a), after.max(b)).into_iter().filter(|r| r.1 - r.0 >= 0.15) {
