@@ -352,6 +352,7 @@ pub struct Gait {
     pub beat: Option<f64>,
     pub lift: Option<f64>,
     pub weight: f64,
+    pub roll: f64,
 }
 
 pub fn walk(l: &Line, it: usize, site: &Site, jumps: &[(f64, Option<f64>)], gravity: f64, ground: Ground) -> Result<Walk, String> {
@@ -359,7 +360,7 @@ pub fn walk(l: &Line, it: usize, site: &Site, jumps: &[(f64, Option<f64>)], grav
     let id = l.args.get(1).filter(|a| a.starts_with('#')).ok_or_else(|| format!("\"{}\": say under what it walks, on=#body", l.text))?;
     let on = site.thing(id, l)?;
     let given = |k: &str| l.get(k).map(|_| l.num(k, 0.0)).transpose();
-    let gait = Gait { phase: if l.num("side", 1.0)? < 0.0 { 0.5 } else { 0.0 }, beat: given("beat")?, lift: given("lift")?, weight: l.num("weight", 0.0)? };
+    let gait = Gait { phase: if l.num("side", 1.0)? < 0.0 { 0.5 } else { 0.0 }, beat: given("beat")?, lift: given("lift")?, weight: l.num("weight", 0.0)?, roll: 0.2 };
     stride(&l.text, id, on, gait, it, site, jumps, gravity, ground)
 }
 
@@ -469,7 +470,7 @@ pub fn stride(text: &str, id: &str, on: usize, gait: Gait, it: usize, site: &Sit
                 (at, q, 0.0)
             } else {
                 let side = cross([0.0, 1.0, 0.0], unit(way));
-                let (s1, c1) = exact::sin_cos(0.2 * much * exact::sin(u * std::f64::consts::TAU));
+                let (s1, c1) = exact::sin_cos(gait.roll * much * exact::sin(u * std::f64::consts::TAU));
                 (at, spun([side[0] * s1, side[1] * s1, side[2] * s1, c1], q), much)
             }
         };

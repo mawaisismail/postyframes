@@ -197,7 +197,7 @@ impl World {
                 (_, true, left, hind) => if left == hind { 0.0 } else { 0.5 },
                 (_, _, left, hind) => (if left { 0.0 } else { 0.5 }) + if hind { 0.0 } else { 0.25 },
             };
-            let w = stride("walk", &name, 0, Gait { phase, beat: Some(beat), lift: None, weight: 0.0 }, 1, &site, &[], EARTH, &ground)?;
+            let w = stride("walk", &name, 0, Gait { phase, beat: Some(beat), lift: None, weight: 0.0, roll: 0.0 }, 1, &site, &[], EARTH, &ground)?;
             let far: Vec<f64> = w.steps.windows(2).map(|s| len(sub(s[1].2, s[0].2))).collect();
             longest = far.iter().copied().fold(longest, f64::max);
             taken += far.iter().filter(|x| **x > 0.05 * leg).count();
@@ -595,7 +595,7 @@ mod tests {
             crate::bodies::mul(crate::bodies::add(lo, hi), 0.5)
         };
         let glb = made::glb(&made::person(false), false);
-        let doing = "path=\"-2 0 0, 0 0 0 3s, 0 0 0 4s, 0 0 1\" does=\"walk, hold #cup 3.4s\"";
+        let doing = "path=\"-2 0 0, 0 0 0 3s, 0 0 0 3.9s, 0 0 1\" does=\"walk, hold #cup 3.4s\"";
         let w = world("hold", &glb, &format!("{}{}", cup(0.42, ""), walker(doing).replace("4s", "5s"))).unwrap();
         let told: String = w.figures().map(|f| f.told().to_string()).collect();
         assert!(told.contains("holds #cup from 3.4 s") && w.figures().all(|f| f.wrong().is_empty()), "{told} {:?}", w.figures().flat_map(|f| f.wrong().to_vec()).collect::<Vec<_>>());
