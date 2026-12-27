@@ -63,35 +63,17 @@ jobs:
         run: cargo check --release --locked --tests
       - if: inputs.browser == 'yes'
         run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
-      - name: Run the tests that are asked for
-        id: tests
-        if: env.WARM != 'yes' && inputs.tests != ''
+      - name: Measure
+        timeout-minutes: 100
         shell: bash
         run: |
-          read -ra names <<< "$TESTS"
-          python3 -B tools/near_test.py
-          python3 -B tools/near.py "${names[@]}"
-      - if: inputs.film != ''
-        run: |
           cargo build --release --locked --bin postyframes
-          mkdir -p seen
-          target/release/postyframes check "$FILM" | tee seen/check.txt
-          target/release/postyframes sheet "$FILM" -o seen/sheet.png
-      - if: inputs.film != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: seen
-          path: seen
-          retention-days: 5
-      - name: Leave out what belongs to one branch
-        id: tidy
-        if: "!cancelled() && ((env.WARM == 'yes' && success() && steps.libraries.outputs.cache-hit != 'true') || (steps.tests.outputs.built == 'yes' && steps.libraries.outputs.cache-matched-key == ''))"
-        run: cargo clean --release --locked -p postyframes && du -sh target
-      - name: Keep the built libraries
-        if: "!cancelled() && steps.tidy.outcome == 'success'"
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: ${{ steps.libraries.outputs.cache-primary-key }}
+          p=$PWD/target/release/postyframes
+          python3 tools/worlds16.py /tmp/w 540x960
+          python3 tools/worlds16.py /tmp/b 1080x1920
+          one() { echo "=== $1"; (cd "$1" && PF_LEDGER=$2 PF_CORES=$3 /usr/bin/time -v $p render film.html -o /tmp/x.mp4 2>&1 | grep -E 'LEDGER|Maximum resident|Elapsed|drew|warning|rror' | awk '/picture in scene/ { if (seen[$0]++) next } { print }'); rm -rf "$1/.postyframes"; }
+          for k in same shots four different; do one /tmp/w/$k worlds 4; done
+          one /tmp/b/different 1 4
+          for k in nursery planet-reveal product-demo-3d film-title travel-product; do mkdir -p /tmp/r/$k; if [ $k = nursery ]; then cp examples/nursery.html /tmp/r/$k/film.html; else cp -r templates/$k/. /tmp/r/$k/; fi; one /tmp/r/$k worlds 4; done
+          cd tools
+          python3 measure_worlds.py 540x960 same,shots,four,different $p --runs 3 --cores 2

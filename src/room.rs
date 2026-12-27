@@ -471,6 +471,43 @@ impl Drop for Pass<'_> {
     }
 }
 
+pub fn sum() -> usize {
+    settle();
+    used()
+}
+
+pub static PHASE: Mutex<&'static str> = Mutex::new("load");
+
+pub fn phase(name: &'static str) {
+    *PHASE.lock().unwrap() = name;
+}
+
+pub fn shelf() -> usize {
+    SHELF.hold(|_, sum| *sum)
+}
+
+pub fn watch() {
+    if std::env::var_os("PF_LEDGER").is_none() {
+        return;
+    }
+    std::thread::spawn(|| {
+        let mut best: Vec<(&'static str, usize)> = vec![];
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(4));
+            let now = used();
+            let name = *PHASE.lock().unwrap();
+            let k = best.iter().position(|b| b.0 == name).unwrap_or_else(|| { best.push((name, 0)); best.len() - 1 });
+            if now > best[k].1 + MB {
+                best[k].1 = now;
+                let rss = number(&std::fs::read_to_string("/proc/self/status").unwrap_or_default(), "RssAnon:").unwrap_or(0) / 1024;
+                let (maps, nooks, n) = crate::world::keeps();
+                let held = STORE.lock().map_or(0, |s| s.held.len());
+                eprintln!("LEDGER {name}: in use {} MB, resident {rss}, shelf {}, store says {} in {held}, shadow maps kept {maps}, light grids kept {nooks} ({n}), flat pictures {}", now / MB, shelf() / MB, stored() / MB, crate::reuse::held() / MB);
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

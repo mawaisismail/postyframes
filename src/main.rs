@@ -2311,6 +2311,7 @@ fn main() -> ExitCode {
     {
         std::process::exit(code);
     }
+    room::watch();
     memo::seal();
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());
     let _ = rayon::ThreadPoolBuilder::new().num_threads(room::cores(all)).build_global();
