@@ -6099,6 +6099,177 @@ fn pieces(d: &std::path::Path) -> Vec<String> {
     all
 }
 
+fn short_film(more: &str) -> String {
+    format!("<film width=\"320\" height=\"568\" fps=\"30\"><style>film {{ background: #123; color: #fff }}</style><scene duration=\"3s\"><h1 style=\"animation: rise 1.8s\">Part</h1><svg viewBox=\"0 0 100 100\"><circle cx=\"{{20 + 20*t}}\" cy=\"50\" r=\"9\" fill=\"#fd6\"/></svg>{more}</scene></film>")
+}
+
+const DING: &str = "<sound name=\"ding\" start=\"0.5s\"/>";
+
+#[cfg(unix)]
+fn harming(d: &std::path::Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::var_os("PATH").unwrap();
+    let real = std::env::split_paths(&path).map(|p| p.join("ffmpeg")).find(|p| p.is_file()).unwrap();
+    let bin = d.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let text = r#"#!/bin/sh
+real="REAL"
+way=""
+case "$*" in
+*setsar=1,*)
+    case "$HARM" in
+    always*) way=draw ;;
+    once*) mkdir "MARK" 2>/dev/null && way=draw ;;
+    esac ;;
+*concat*) way="$HARM" ;;
+esac
+last=""
+for a; do last="$a"; done
+case "$way" in
+draw)
+    for a; do
+        shift
+        case "$a" in setsar=1,*) a="${HARM#*:},$a" ;; esac
+        set -- "$@" "$a"
+    done ;;
+swap)
+    for a; do
+        case "$a" in *list-*) sed -n '1!G;h;$p' "$a" >"MARK.txt" && cat "MARK.txt" >"$a" ;; esac
+    done ;;
+esac
+case "$way" in
+cut|mute)
+    [ "$way" = cut ] && more="-t 1.4" || more="-an"
+    n=$#
+    i=0
+    for a; do
+        i=$((i + 1))
+        shift
+        [ $i = $n ] && set -- "$@" $more
+        set -- "$@" "$a"
+    done ;;
+esac
+exec "$real" "$@"
+"#;
+    let text = text.replace("REAL", &real.display().to_string()).replace("MARK", &d.join("mark").display().to_string());
+    std::fs::write(bin.join("ffmpeg"), text).unwrap();
+    std::fs::set_permissions(bin.join("ffmpeg"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path))).unwrap().into_string().unwrap()
+}
+
+fn pictures(p: &std::path::Path) -> Vec<u8> {
+    Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(p).args(["-f", "md5", "-"]).output().unwrap().stdout
+}
+
+#[test]
+fn render_says_that_the_finished_video_is_the_film() {
+    let d = temp("proof");
+    let dark = "<film width=\"320\" height=\"320\" fps=\"30\"><style>film { background: #000 }</style><scene duration=\"2s\"></scene></film>";
+    for (name, film, said) in [("a", short_film(DING), "Tested: the 90 pictures are the ones the film drew, and its sound is there\n"), ("b", short_film(""), "Tested: the 90 pictures are the ones the film drew\n"), ("c", dark.into(), "Tested: the 60 pictures are the ones the film drew\n")] {
+        let f = d.join(format!("{name}.html"));
+        std::fs::write(&f, film).unwrap();
+        for _ in 0..2 {
+            let (code, text) = with(&["render", f.to_str().unwrap(), "-o", d.join(format!("{name}.mp4")).to_str().unwrap()], &[]);
+            assert!(code == 0 && text.contains(said), "{name}: {text}");
+        }
+    }
+    let f = d.join("a.html");
+    let (code, text) = with(&["render", f.to_str().unwrap(), "-o", d.join("s.mp4").to_str().unwrap(), "--small"], &[]);
+    assert!(code == 0 && text.contains("Tested: size, length and number of pictures. Not tested: how the pictures look"), "{text}");
+    let (code, text) = with(&["render", f.to_str().unwrap(), "-o", d.join("a.webm").to_str().unwrap(), "--draft"], &[]);
+    assert!(code == 0 && text.contains("Tested: the 90 pictures are the ones the film drew") && text.contains("Of the sound only its length was tested"), "{text}");
+    let (code, text) = with(&["render", f.to_str().unwrap(), "-o", d.join("a.mov").to_str().unwrap()], &[]);
+    assert!(code == 0 && text.contains("Tested: the 90 pictures are the ones the film drew, and its sound is there"), "{text}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_that_leaves_the_encoder_wrong_is_drawn_again_and_told() {
+    let d = temp("harm");
+    let path = harming(&d);
+    let f = d.join("f.html");
+    std::fs::write(&f, short_film(DING)).unwrap();
+    let clean = d.join("clean.mp4");
+    assert_eq!(with(&["render", f.to_str().unwrap(), "-o", clean.to_str().unwrap()], &[]).0, 0);
+    for (n, harm) in ["negate", "hue=h=90", "drawbox=t=fill:enable='eq(n,20)'"].iter().enumerate() {
+        let empty = || {
+            let _ = std::fs::remove_dir_all(d.join(".postyframes"));
+            let _ = std::fs::remove_dir(d.join("mark"));
+        };
+        let out = d.join(format!("{n}.mp4"));
+        let args = ["render", f.to_str().unwrap(), "-o", out.to_str().unwrap()];
+        empty();
+        let (code, text) = with(&args, &[("PATH", &path), ("HARM", &format!("once:{harm}"))]);
+        assert!(code == 0 && text.contains("Tested: the 90 pictures") && text.contains(" s came out of the encoder wrong and was drawn again"), "{harm}: {text}");
+        assert_eq!(pictures(&out), pictures(&clean), "{harm}");
+        empty();
+        std::fs::remove_file(&out).unwrap();
+        let (code, text) = with(&args, &[("PATH", &path), ("HARM", &format!("always:{harm}"))]);
+        assert!(code == 1 && text.contains("FAULT at ") && text.contains("came out of the encoder twice") && !out.exists(), "{harm}: {text}");
+        assert!(pieces(&d).is_empty(), "{harm}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_video_put_together_wrongly_names_the_second_and_stays_there() {
+    let d = temp("wrongly");
+    let path = harming(&d);
+    let f = d.join("f.html");
+    std::fs::write(&f, short_film(DING)).unwrap();
+    for (harm, said) in [("cut", "FAULT at 1."), ("mute", "it has no sound, and the film has some"), ("swap", "FAULT at 0.0 s")] {
+        let out = d.join(format!("{harm}.mp4"));
+        let args = ["render", f.to_str().unwrap(), "-o", out.to_str().unwrap()];
+        let (code, text) = with(&args, &[("PATH", &path), ("HARM", harm)]);
+        assert!(code == 1 && text.contains("FAULT") && text.contains(said) && out.exists(), "{harm}: {text}");
+        let (code, text) = with(&args, &[]);
+        assert!(code == 0 && text.contains("Made 0 of 3 pieces") && text.contains("Tested: the 90 pictures"), "{harm}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_kept_second_damaged_on_the_disk_is_found_and_drawn_again() {
+    let d = temp("disk");
+    let f = d.join("f.html");
+    std::fs::write(&f, short_film(DING)).unwrap();
+    let out = d.join("o.mp4");
+    let args = ["render", f.to_str().unwrap(), "-o", out.to_str().unwrap()];
+    assert_eq!(with(&args, &[]).0, 0);
+    let clean = pictures(&out);
+    let kept = d.join(".postyframes").join(&pieces(&d)[1]);
+    let whole = std::fs::read(&kept).unwrap();
+    let mut spoiled = whole.clone();
+    let at = whole.windows(4).position(|w| w == b"mdat").unwrap() + 1200;
+    spoiled[at..at + 40].iter_mut().for_each(|b| *b ^= 0x55);
+    for bytes in [spoiled, whole[..whole.len() / 2].to_vec(), b"not a video".to_vec()] {
+        std::fs::write(&kept, bytes).unwrap();
+        let (code, text) = with(&args, &[]);
+        assert!(code == 0 && text.contains("Made 1 of 3 pieces") && text.contains(" s was damaged on the disk and was drawn again"), "{text}");
+        assert_eq!(pictures(&out), clean);
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn kept_seconds_without_notes_stay_and_are_named() {
+    let d = temp("foreign");
+    let f = d.join("f.html");
+    std::fs::write(&f, short_film("")).unwrap();
+    let args = ["render", f.to_str().unwrap(), "-o", d.join("o.mp4").to_str().unwrap()].map(str::to_string);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    assert_eq!(with(&args, &[]).0, 0);
+    let names = pieces(&d);
+    names.iter().take(2).for_each(|n| std::fs::remove_file(d.join(".postyframes").join(format!("{n}.sums"))).unwrap());
+    for _ in 0..2 {
+        let (code, text) = with(&args, &[]);
+        assert!(code == 0 && text.contains("Made 0 of 3 pieces") && text.contains("Not compared with the film: 2 seconds drawn by another machine"), "{text}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
 #[test]
 fn a_stopped_render_goes_on_from_the_finished_seconds() {
     let d = temp("stopped");

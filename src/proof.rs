@@ -339,3 +339,56 @@ fn judge(list: &List, film: &Film) -> Result<(), Fault> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_note_is_the_same_for_every_form_of_one_picture() {
+        let (w, h) = (64, 48);
+        let px: Vec<u8> = (0..w * h).flat_map(|i| if i % w < 32 { [200, 40, 90, 255] } else { [10, 180, 60, 255] }).collect();
+        let (given, kept) = (note(&px, Form::Rgba, w, h), note(&crate::render::yuv(&px, w, h), Form::Yuv420, w, h));
+        assert_eq!(kept.planes.len(), 3);
+        let far = apart(&given, &kept);
+        assert!(far.iter().all(|f| *f < 0.6), "{far:?}");
+        let ten: Vec<u8> = [400u16, 512, 512, 1023].iter().flat_map(|v| std::iter::repeat_n(v.to_le_bytes(), w * h).flatten()).collect();
+        let n = note(&ten, Form::Yuva444Ten, w, h);
+        assert!([100.0, 128.0, 128.0, 255.0].iter().zip(&n.planes).all(|(a, p)| p.iter().all(|v| (v - a).abs() < 0.01)));
+    }
+
+    #[test]
+    fn one_wrong_field_is_enough_and_colour_counts() {
+        let (w, h) = (320, 320);
+        let grey = vec![128u8; w * h * 3 / 2];
+        let whole = note(&grey, Form::Yuv420, w, h);
+        let mut light = grey.clone();
+        (0..16).for_each(|y| light[(100 + y) * w + 60..(100 + y) * w + 76].fill(200));
+        let mut tone = grey.clone();
+        tone[w * h..w * h + 400].fill(150);
+        assert_eq!(apart(&whole, &note(&grey, Form::Yuv420, w, h)), [0.0; 3]);
+        assert!(apart(&whole, &note(&light, Form::Yuv420, w, h))[0] > FAR[0]);
+        let far = apart(&whole, &note(&tone, Form::Yuv420, w, h));
+        assert!(far[0] == 0.0 && far[1] > FAR[1], "{far:?}");
+    }
+
+    fn packed(sums: &[&str], step: f64) -> List {
+        List { size: Some((320, 568)), streams: 1, packets: sums.iter().enumerate().map(|(n, s)| Packet { stream: 0, shown: n as f64 * step, lasts: step, sum: s.to_string() }).collect() }
+    }
+
+    #[test]
+    fn a_finished_file_is_judged_by_its_film() {
+        let want = ["a", "b", "c", "d", "e", "f"];
+        let film = |packets: bool| Film { form: Form::Yuv420, size: (320, 568), fps: 2, frames: 6, packets: packets.then(|| want.map(str::to_string).to_vec()), sound: None, same_sound: true };
+        let at = |sums: &[&str], step: f64, packets: bool| judge(&packed(sums, step), &film(packets)).err().map(|f| f.at);
+        assert_eq!(at(&want, 0.5, true), None);
+        assert_eq!(at(&["a", "b", "e", "f", "c", "d"], 0.5, true), Some(Some(1.0)));
+        assert_eq!(at(&["a", "b", "c", "d", "e"], 0.5, true), Some(Some(2.5)));
+        assert_eq!(at(&["a", "b", "c", "d", "e", "f", "g"], 0.5, true), Some(Some(3.0)));
+        assert_eq!(at(&want, 0.4, true), Some(Some(1.5)));
+        assert_eq!(at(&["1", "2", "3", "4", "5", "6"], 0.5, false), None);
+        let mut small = packed(&want, 0.5);
+        small.size = Some((160, 284));
+        assert!(judge(&small, &film(true)).is_err());
+    }
+}
