@@ -3124,6 +3124,13 @@ fn a_body_joins_its_cuts_into_one_shape() {
         let (code, text) = check(&format!(r#"<mesh shape="body" {own}/>"#));
         assert!(code != 0 && text.contains(want), "{own} should say {want}\n{text}");
     }
+    let many = |n: usize| (0..n).map(|i| format!("{} 1 {}", i as f64 / 20.0, 1 + i % 2)).collect::<Vec<_>>().join(", ");
+    let (code, text) = check(&format!(r#"<mesh shape="body" detail="256" cuts="{}"/>"#, many(64)));
+    assert!(code == 0 && !text.contains("cuts has"), "{text}");
+    for n in [65, 4000] {
+        let (code, text) = check(&format!(r#"<mesh shape="body" detail="256" cuts="{}"/>"#, many(n)));
+        assert!(code != 0 && text.contains(&format!("cuts has {n}, and a body takes up to 64")), "{text}");
+    }
     let (code, text) = check(r#"<mesh shape="body" cuts="0 1 1, 1 1 1" size="1 2 1"/>"#);
     assert!(code == 0 && text.contains("a body takes only the first number"), "{text}");
     let (code, text) = check(r#"<mesh shape="box" cuts="0 1 1, 1 1 1"/>"#);
@@ -6035,11 +6042,11 @@ fn reading_a_film_downloads_nothing_and_says_what_is_missing() {
     let f = d.join("f.html");
     let p = f.to_str().unwrap();
     let see = |args: &[&str]| at_home(args, &d.join("store"), Some(&path));
-    for (head, fetch, size) in [("", "postyframes fetch voice en`", "2400 MB"), ("lang=\"fr\"", "postyframes fetch voice fr`", "1100 MB")] {
+    for (head, fetch, size, need) in [("", "postyframes fetch voice en`", "2400 MB", "by itself, once, about 1300 MB"), ("lang=\"fr\"", "postyframes fetch voice fr`", "1100 MB", "by itself, once, about 1100 MB")] {
         std::fs::write(&f, spoken_film(head, "<voice>Say the word Radio and wait.</voice><captions/>", "Radio")).unwrap();
         let (code, text) = see(&["check", p]);
         assert!(code == 0 && text.contains(" 0 errors") && text.matches("voice-away").count() == 1, "{text}");
-        assert!([fetch, size, "1 of 1 spoken lines was not heard", "estimated"].iter().all(|c| text.contains(c)) && !text.contains("never says"), "{text}");
+        assert!([fetch, size, need, "1 of 1 spoken lines was not heard", "estimated", "<voice src=\"me.wav\" words=\"me.json\">"].iter().all(|c| text.contains(c)) && !text.contains("never says"), "{text}");
         let png = d.join("a.png");
         std::fs::write(d.join("brief.md"), "Words: \"Radio\"\n").unwrap();
         for args in [vec!["facts", p], vec!["read", p], vec!["motion", p], vec!["hear", p], vec!["glance", p], vec!["state", p], vec!["look", p, "-o", png.to_str().unwrap()], vec!["still", p, "-o", png.to_str().unwrap()], vec!["brief", d.join("brief.md").to_str().unwrap(), p]] {
@@ -13050,6 +13057,44 @@ fn only_one_of_several_boxes_in_a_draft_has_the_strip_of_tape() {
 }
 
 #[test]
+fn a_drawing_that_rests_on_words_nobody_could_read_is_told_as_a_warning() {
+    let d = temp("rests");
+    let f = d.join("f.html");
+    let check = |more: &str| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080" fps="30"><style>film {{ background: #123d31; color: #f6eedd }} h1 {{ position: absolute; left: 80px; top: 160px; margin: 0px; font-size: 260px; line-height: 1; white-space: nowrap }} svg {{ position: absolute; left: 140px; top: 160px; width: 800px }}</style><scene duration="4s"><h1 id="price">49 €</h1>{more}</scene></film>"##)).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    let told = |more: &str| check(more).lines().find(|l| l.contains(" covered ")).map(str::to_string);
+    let drawing = |inside: &str| format!(r##"<svg viewBox="0 0 400 400">{inside}</svg>"##);
+    let line = told(&drawing(r##"<rect id="mug" x="100" y="50" width="200" height="300" fill="#6fae94"/>"##)).expect("half of the price is gone all the time");
+    assert!(line.starts_with("warning") && line.contains("49 €") && line.contains("#mug, in front of it") && line.contains("Clear for 0.0 of 4.0 s"), "{line}");
+    let lost: f64 = line.split("up to ").nth(1).and_then(|l| l.split('%').next()).and_then(|n| n.parse().ok()).unwrap();
+    assert!((25.0..70.0).contains(&lost), "{line}");
+    let soon = told(&drawing(r##"<rect id="mug" x="{500-400*ramp(t, 0.2, 0.5)}" y="50" width="200" height="300" fill="#6fae94"/>"##)).expect("it comes before anybody has read the price");
+    assert!(soon.contains("#mug"), "{soon}");
+    for (why, more) in [
+        ("a line through a price is a mark", drawing(r##"<path d="M0 65H330" stroke="#e03030" stroke-width="8" fill="none"/>"##)),
+        ("a thick line through a price is a mark too", drawing(r##"<path d="M-20 75L330 45" stroke="#e03030" stroke-width="40"/>"##)),
+        ("glass lets the words through", drawing(r##"<rect x="100" y="50" width="200" height="300" fill="#6fae94" fill-opacity="0.25"/>"##)),
+        ("a head before the edge of a word leaves it readable", drawing(r##"<circle cx="20" cy="150" r="45" fill="#6fae94"/>"##)),
+        ("it lies behind the words", drawing(r##"<rect x="100" y="50" width="200" height="300" fill="#1c5a48"/>"##).replace("<svg", "<svg style=\"z-index: -1\"")),
+        ("the words were read before it came", drawing(r##"<rect x="{500-400*ramp(t, 2, 2.4)}" y="50" width="200" height="300" fill="#6fae94"/>"##)),
+        ("the same words stand on top of it", drawing(r##"<rect x="100" y="50" width="200" height="300" fill="#6fae94"/>"##) + r##"<h1 style="color: #111">49 €</h1>"##),
+        ("it is beside the words", drawing(r##"<rect x="100" y="200" width="200" height="180" fill="#6fae94"/>"##)),
+    ] {
+        let said = check(&more);
+        assert!(said.contains("frames checked") && !said.contains(" covered "), "{why}: {said}");
+    }
+    let title = |up: u32| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080" fps="30"><style>film {{ background: #123d31; color: #f6eedd }} h1 {{ position: absolute; left: 80px; top: 160px; margin: 0px; font-size: 200px; line-height: 1; white-space: nowrap }} svg {{ position: absolute; left: 0px; top: 0px; width: 1080px }}</style><scene duration="4s"><h1>SUMMIT</h1><svg viewBox="0 0 1080 1080"><path id="hill" transform="translate(0 -{up})" d="M0 420L300 250L520 330L800 200L1080 400V1200H0Z" fill="#0b2a21"/></svg></scene></film>"##)).unwrap();
+        run(&["check", f.to_str().unwrap()]).1.lines().find(|l| l.contains(" covered ")).map(str::to_string)
+    };
+    assert_eq!(title(0), None, "a title behind a hill can still be read");
+    assert!(title(60).is_some_and(|l| l.contains("SUMMIT")), "a title that is mostly gone is told");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn words_swallowed_whole_after_they_were_read_are_a_handover() {
     let d = temp("swallowed");
     let f = d.join("f.html");
@@ -15436,6 +15481,38 @@ fn start_reads_further_only_when_a_film_has_few_scenes() {
 }
 
 #[test]
+fn start_names_the_numbers_it_did_not_place_and_reads_a_length_in_other_languages() {
+    let d = temp("unsaid");
+    let start = |brief: &str| {
+        let _ = std::fs::remove_file(d.join("film.html"));
+        std::fs::write(d.join("brief.md"), brief).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(["start", "brief.md", "-o", "film.html"]).current_dir(&d).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let said = start("A 20 second advert in 9:16 for the Tidemug, a travel mug. It opens with the question \"Cold tea again?\". It holds 57 °C for 6 hours. It ends with the price, 49 euros, and the address tidemug.example.\n");
+    assert!(said.contains("not on screen: \"57 °C\", \"6 hours\", \"49 euros\", \"tidemug.example\". start places only") && !said.contains("Every word of the brief is placed"), "{said}");
+    let said = start("A 20 second advert in 9:16 at 30 fps, 1080x1920. At 3 s the lid turns, from 5 to 8 seconds it steams. Colours: #123d31, #f6eedd. The picture is mug.png. \"Warm for 6 hours\" \"49 € at tidemug.example\". It stays warm for 6 hours and costs 49 €, see tidemug.example.\n");
+    assert!(!said.contains("not on screen:"), "{said}");
+    for (brief, long) in [
+        ("Ein Werbefilm, 30 Sekunden, 9:16. \"Hallo\"", 30),
+        ("Ein Erklärfilm von 30 Sekunden auf Deutsch, 16:9. \"Hallo\"", 30),
+        ("Ein Werbefilm. Länge: 30 s. 9:16. \"Hallo\"", 30),
+        ("Dauer: 1 Minute. \"Hallo\"", 60),
+        ("Un film de 30 secondes, 9:16. \"Encore froid ?\"", 30),
+        ("Un vídeo de 25 segundos, 9:16. \"Hola\"", 25),
+        ("A film of 12 seconds, 9:16. \"Hello\"", 12),
+    ] {
+        let said = start(brief);
+        assert!(said.contains(&format!(", {long} s (\"")) && !said.contains("no length is named"), "{brief}: {said}");
+    }
+    let said = start("A film for a mug, 9:16. After 5 seconds the lid closes. \"Hello\"");
+    assert!(said.contains("Assumed: 10 s, because \"5 seconds\" is not clearly the length of the film"), "{said}");
+    let said = start("A film for a mug, 9:16. \"Hello\"");
+    assert!(said.contains("10 s, no length is named"), "{said}");
+}
+
+#[test]
 fn start_leaves_out_lines_that_do_not_stand_alone() {
     let d = temp("stands-alone");
     let (f, out) = (d.join("page.html"), d.join("film.html"));
@@ -17130,5 +17207,207 @@ fn the_first_thing_falls_into_its_own_close_shot_however_many_come_after_it() {
             assert!(part(shots[1], "on").unwrap().split(' ').count() >= things, "{things}: the camera widens for the others: {film}");
         }
     }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn small_answers_leave_nothing_to_guess() {
+    let d = temp("small-answers");
+    let f = d.join("f.html");
+    let p = f.to_str().unwrap();
+    let film = |body: &str| std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\"><scene id=\"a\" duration=\"4s\">\n{body}\n</scene></film>")).unwrap();
+    film("<let a=\"ramp(t, 0, 1)\"/><h1>Hello</h1>");
+    let (code, text) = run(&["check", p]);
+    assert!(code == 1 && text.contains("(line 2): <let> names a value only inside an <svg> or a <world>") && !text.contains("is not a known element"), "{text}");
+    film("<svg viewBox=\"0 0 100 100\"><let a=\"20 + t\"/><circle cx=\"50\" cy=\"50\" r=\"{a}\"/></svg>");
+    assert!(!run(&["check", p]).1.contains("<let>"));
+    film("<h1>{{name}}</h1>");
+    let data = d.join("people.csv");
+    let rows = data.to_str().unwrap();
+    std::fs::write(&data, "name\nAnna\n").unwrap();
+    let (_, text) = run(&["check", p, "--data", rows]);
+    assert!(text.contains("1 row of") && !text.contains("--row 2") && !text.contains("all 1 rows") && text.contains("row 1 (Anna): "), "{text}");
+    std::fs::write(&data, "name\nAnna\nBen\n").unwrap();
+    let (_, text) = run(&["check", p, "--data", rows]);
+    assert!(text.contains("2 rows of") && text.contains("One row alone: `--row 2`") && text.contains("all 2 rows: "), "{text}");
+    std::fs::write(d.join("me.json"), r#"{"words": [["Hello", 0.1, 0.4], ["you", 0.5, 0.8], ["there", 0.9, 1.3], ["my", 1.4, 1.7], ["friend", 1.8, 2.4]], "length": 3}"#).unwrap();
+    tones(&d, &[("me.wav", "sine=f=500:d=3:r=48000")]);
+    film("<voice src=\"me.wav\" words=\"me.json\">Hello you there my friend</voice><captions look=\"box\"/><h1 style=\"position: absolute; left: 90px; bottom: 210px; font-size: 90px\">The words here below the box</h1>");
+    let (_, text) = run(&["doubts", p, "-o", d.join("doubts.png").to_str().unwrap()]);
+    assert!(text.contains("captions lies over \"The words here below the box\"") && !text.contains("pf-"), "{text}");
+    for look in ["box", "karaoke", "plain", "word"] {
+        film(&format!("<voice src=\"me.wav\" words=\"me.json\">Hello you there my friend</voice><captions look=\"{look}\"/>"));
+        let (_, text) = run(&["motion", p]);
+        assert!(text.contains("captions") && !text.contains("pf-"), "{look}: {text}");
+    }
+    let (_, voices) = at_home(&["voices"], &d.join("store"), None);
+    let (_, fetch) = run(&["fetch", "--help"]);
+    let guide = run(&["guide", "sound"]).1;
+    for (who, text) in [("voices", &voices), ("fetch --help", &fetch), ("guide sound", &guide)] {
+        assert!(text.contains("2400 MB") && text.contains("1100 MB") && text.contains("1300 MB"), "{who}: {text}");
+    }
+    assert!(run(&["parts"]).1.contains("only together with position: absolute"));
+    assert!(run(&["guide"]).1.contains("<h1 count-from=\"0\" count-duration=\"2s\">57 °C</h1>"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_side_without_a_position_is_named() {
+    let d = temp("side-idle");
+    let f = d.join("f.html");
+    let see = |css: &str, body: &str| {
+        std::fs::write(&f, format!("<film width=\"540\" height=\"540\"><style>{css}</style><scene id=\"a\" duration=\"3s\">{body}</scene></film>")).unwrap();
+        run(&["check", f.to_str().unwrap()]).1
+    };
+    for (css, body, side) in [
+        ("", "<ending name=\"Harbor\" style=\"top: 100px\"/>", "top"),
+        ("", "<h1 style=\"left: 0\">Hello</h1>", "left"),
+        ("p { bottom: 40px }", "<p>Hello</p>", "bottom"),
+        ("p { position: static; right: 40px }", "<p>Hello</p>", "right"),
+    ] {
+        let text = see(css, body);
+        assert!(text.contains(&format!("{side} does nothing without a position")) && text.contains("warning no-effect"), "{side} missing in\n{text}");
+    }
+    for (css, body) in [
+        ("", "<ending name=\"Harbor\" style=\"position: absolute; top: 100px\"/>"),
+        ("", "<h1 style=\"position: relative; left: 20px\">Hello</h1>"),
+        ("h1 { position: absolute } .up { top: 40px }", "<h1 class=\"up\">Hello</h1>"),
+        ("", "<h1 style=\"top: auto\">Hello</h1><ending name=\"Harbor\"/>"),
+        ("", "<bars data=\"a: 3, b: 5\"/><steps items=\"One, Two\"/><phone><p>Hi</p></phone>"),
+    ] {
+        let text = see(css, body);
+        assert!(!text.contains("without a position"), "{body}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_chart_reads_numbers_as_its_film_writes_them() {
+    let d = temp("numbers-chart");
+    let f = d.join("f.html");
+    let see = |lang: &str, part: &str| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080" fps="30"{lang}><scene id="s" duration="3s">{part}</scene></film>"##)).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap()]);
+        let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "2.9"]);
+        assert_eq!(code, 0, "{facts}");
+        let size = |l: &str| l.split("  text ").nth(1).and_then(|x| x.split("px").next()?.parse::<f64>().ok());
+        let main = facts.lines().filter_map(|l| Some((l.split('"').nth(1)?.to_string(), size(l)?))).reduce(|a, b| if b.1 > a.1 { b } else { a }).unwrap().0;
+        (main, said.lines().filter(|l| l.starts_with("warning number")).collect::<Vec<_>>().join("\n"))
+    };
+    let german = r#"<bars data="Aug: 1.720 | Sep: 1.840 | Okt: 980"/>"#;
+    assert_eq!(see(r#" lang="de""#, german), ("1.840".into(), String::new()));
+    let (main, said) = see("", german);
+    assert!(main == "980" && said.contains("1.720 is read as 1.72") && said.contains("1720 or 1,720") && said.lines().count() == 1, "{main} {said}");
+    assert_eq!(see(r#" lang="en""#, german), ("980".into(), String::new()));
+    for (data, want) in [
+        ("Aug: 63,5 | Sep: 7,25 | Okt: 98", "98"),
+        ("Aug: 63,5 | Sep: 1.840 | Okt: 980", "1.840"),
+        ("Aug: 2.5 | Sep: 1.840 | Okt: 980", "980"),
+        ("Aug: 1 720 | Sep: 1 840 | Okt: 980", "1 840"),
+        ("Aug: 1'720 | Sep: 1'840 | Okt: 980", "1'840"),
+        ("Aug: 1.720 | Sep: 1.840 | Okt: 1.310", "1.840"),
+        ("Germany: 5,900 | Spain: 3,100 | Malta: 980", "5,900"),
+    ] {
+        assert_eq!(see("", &format!(r#"<bars data="{data}"/>"#)), (want.into(), String::new()), "{data}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_count_goes_through_numbers_of_the_same_kind() {
+    let d = temp("numbers-count");
+    let f = d.join("f.html");
+    let see = |lang: &str, body: &str| {
+        std::fs::write(&f, format!(r##"<film width="600" height="200"{lang}><scene duration="4s">{body}</scene></film>"##)).unwrap();
+        let png = d.join("s.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{body}: {text}");
+        std::fs::read(png).unwrap()
+    };
+    for (lang, end, half) in [
+        ("", "64,6 °C", "32,3 °C"),
+        ("", "2.468,6 kg", "1.234,3 kg"),
+        ("", "2 468 kg", "1 234 kg"),
+        ("", "2'468.50", "1'234.25"),
+        ("", "$48,250", "$24,125"),
+        ("", "2.468", "1.234"),
+        (" lang=\"de\"", "1.840 Stück", "920 Stück"),
+    ] {
+        assert!(see(lang, &format!("<p count-from=\"0\" count-duration=\"1s\" count-ease=\"linear\">{end}</p>")) == see(lang, &format!("<p>{half}</p>")), "{end} is not {half} in the middle");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_number_from_a_file_is_written_the_german_way_or_said() {
+    let d = temp("numbers-file");
+    let f = d.join("f.html");
+    std::fs::write(d.join("data.json"), r#"{"power": 1840, "exact": 1840.5, "small": 1.84}"#).unwrap();
+    let see = |lang: &str, at: &str, form: &str| {
+        std::fs::write(&f, format!(r##"<film width="600" height="200"{lang}><source name="n" from="data.json" at="{at}" as="{form}"/><scene duration="2s"><p>{{{{n}}}}</p></scene></film>"##)).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap()]);
+        let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "1"]);
+        assert_eq!(code, 0, "{facts}");
+        (facts.lines().find_map(|l| l.split('"').nth(1).filter(|t| t.contains(|c: char| c.is_ascii_digit()))).unwrap_or("").to_string(), said.contains("warning number"))
+    };
+    assert_eq!(see("", "power", "0.000"), ("1840.000".into(), true));
+    assert_eq!(see(" lang=\"de\"", "power", "0.000 kW"), ("1.840 kW".into(), false));
+    assert_eq!(see("", "exact", "0.000,00 €"), ("1.840,50 €".into(), false));
+    assert_eq!(see("", "small", "0.000"), ("1.840".into(), false));
+    assert_eq!(see("", "power", "0,000"), ("1,840".into(), false));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn an_unclear_column_of_a_file_is_named() {
+    let d = temp("numbers-column");
+    let f = d.join("f.html");
+    std::fs::write(d.join("sales.csv"), "month,orders\nAug,1.720\nSep,1.840\nOkt,980\n").unwrap();
+    let see = |lang: &str, form: &str| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080"{lang}><source name="n" from="sales.csv" at="*" as="{{month}}: {form}"/><scene duration="3s"><bars data="{{{{n}}}}"/></scene></film>"##)).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap()]);
+        said.lines().filter(|l| l.starts_with("warning number")).collect::<Vec<_>>().join("\n")
+    };
+    for form in ["{orders}", "{orders:0}"] {
+        let said = see("", form);
+        assert!(said.lines().count() == 1 && said.contains("1.720 is read as 1.72") && said.contains("\"orders\" in sales.csv"), "{form}: {said}");
+        assert_eq!(see(" lang=\"en\"", form), "", "{form}");
+    }
+    assert_eq!(see(" lang=\"de\"", "{orders}"), "");
+    std::fs::write(d.join("sales.csv"), "month,orders\nAug,1.720\nSep,1.840\nOkt,1.310\n").unwrap();
+    assert_eq!(see("", "{orders:0}"), "");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_language_version_that_reads_a_kept_number_differently_says_so() {
+    let d = temp("numbers-version");
+    let (f, w) = (d.join("f.html"), d.join("words.csv"));
+    let see = |lang: &str, body: &str, rows: &str, version: &str| {
+        std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\"{lang}><scene duration=\"3s\"><h1>{{{{t}}}}</h1>{body}</scene></film>")).unwrap();
+        std::fs::write(&w, format!("key,en,de\nt,Orders,Bestellungen\n{rows}")).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap(), "--languages", w.to_str().unwrap(), "--language", version]);
+        assert!(said.contains(&format!("{version}  fits")), "{said}");
+        said.lines().filter(|l| l.contains(" is read as ")).map(str::trim).collect::<Vec<_>>().join("\n")
+    };
+    let (en, de) = (" lang=\"en\"", " lang=\"de\"");
+    let bars = "<bars data=\"Aug: 1.720 | Sep: 1.840 | Okt: 98\"/>";
+    let said = see(en, bars, "", "de");
+    assert!(said.lines().count() == 1 && said.contains("<bars> 1.720 is read as 1720 in the version \"de\", but as 1.72 in the film, lang=\"en\"") && said.contains("For 1720 write 1720, for 1.72 write 1.72"), "{said}");
+    assert!(see(de, bars, "", "en").contains("1.720 is read as 1.72 in the version \"en\", but as 1720 in the film, lang=\"de\""));
+    assert!(see("", bars, "", "de").contains("the film, which names no language"));
+    assert!(see(en, "<h1 id=\"n\" count-from=\"0\">1.234 km</h1>", "", "de").contains("for 1.234 write 1.2340"));
+    for (lang, version) in [(en, "en"), (de, "de")] {
+        assert_eq!(see(lang, bars, "", version), "", "{lang} {version}");
+    }
+    for quiet in ["<bars data=\"Aug: 1.720 | Sep: 1.840 | Okt: 1.310\"/>", "<bars data=\"Aug: 1.720 | Sep: 2.5 | Okt: 98\"/>", "<bars data=\"Aug: 1.72 | Sep: 1.84 | Okt: 98\"/>"] {
+        assert_eq!(see(en, quiet, "", "de"), "", "{quiet}");
+    }
+    assert_eq!(see(en, "<bars data=\"{{d}}\"/>", "d,Aug: 1720 | Okt: 98,Aug: 1.720 | Okt: 98\n", "de"), "");
+    std::fs::write(d.join("sales.csv"), "month,orders\nAug,1.720\nOkt,98\n").unwrap();
+    std::fs::write(d.join("whole.csv"), "month,orders\nAug,1720\nOkt,98\n").unwrap();
+    let from = |file: &str, form: &str| format!("<source name=\"n\" from=\"{file}\" at=\"*\" as=\"{{month}}: {form}\"/><bars data=\"{{{{n}}}}\"/>");
+    assert!(see(en, &from("sales.csv", "{orders}"), "", "de").contains("\"orders\" in sales.csv"));
+    assert_eq!(see(en, "<source name=\"p\" from=\"whole.csv\" at=\"Aug.orders\" as=\"0.000\"/><bars data=\"Aug: {{p}} | Okt: 98\"/>", "", "de"), "");
     std::fs::remove_dir_all(d).unwrap();
 }

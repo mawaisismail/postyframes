@@ -2280,6 +2280,7 @@ fn lathe(profile: &str, n: usize, k: f32) -> Result<Mesh, String> {
 }
 
 fn body(cuts: &str, round: f32, n: usize, k: f32) -> Result<Mesh, String> {
+    const MOST: usize = 64;
     const LIKE: &str = "like cuts=\"0 0.2 0.2, 0.3 0.9 0.6, 1.8 1 0.8 0.1, 2.6 0.7 0.3\"";
     if !(0.0..=1.0).contains(&round) {
         return Err(format!("round=\"{round}\" is how round the cuts of a body are, from 0 (a box with four corners) to 1 (an ellipse)"));
@@ -2287,6 +2288,9 @@ fn body(cuts: &str, round: f32, n: usize, k: f32) -> Result<Mesh, String> {
     let list: Vec<&str> = cuts.split(',').map(str::trim).filter(|c| !c.is_empty()).collect();
     if list.len() < 2 {
         return Err(format!("cuts has {}, and a body is what lies between two cuts or more: where along the length, wide, high, and if you like how far its middle is lifted, {LIKE}", if list.is_empty() { "none" } else { "only one" }));
+    }
+    if list.len() > MOST {
+        return Err(format!("cuts has {}, and a body takes up to {MOST}. The engine joins them smoothly, so give only the places where the form changes: most bodies need 4 to 12. For two forms use two bodies", list.len()));
     }
     let mut p: Vec<[f32; 4]> = vec![];
     for cut in list {

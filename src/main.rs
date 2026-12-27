@@ -38,6 +38,7 @@ mod early;
 mod draw;
 mod even;
 mod expect;
+mod figures;
 mod film;
 mod fit;
 mod formula;
@@ -263,7 +264,8 @@ Several machines
 Set up
   fetch   voice fr | music | fonts ja | object forklift
                                     download once what voices, music, a language or a 3D object need, for films made later without
-                                    network. fetch voice en: English; without a name, all. object with -o assets: into the film's folder.
+                                    network. fetch voice en: English, about 2400 MB (a film with the default voice: 1300 MB); fr, de,
+                                    es, it, pt or nl: about 1100 MB for all six together; without a name, all. object with -o assets: into the film's folder.
                                     PF_STORE sets the folder
   mcp                               let an AI agent use all of this over MCP
   codec [get|on|off|remove|license] render a silent .mp4 with no ffmpeg: get downloads Cisco's OpenH264 encoder once
@@ -1254,10 +1256,11 @@ fn check_rows(a: &Args) -> Result<bool, String> {
     same.sort_by_key(|s| (!s.0.starts_with("error"), s.1.len() == total));
     for (line, who) in &same {
         let more = who.len().saturating_sub(6);
-        println!("{}: {line}", if who.len() == total { format!("all {total} rows") } else { format!("{}{}", who[..who.len() - more].join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }) });
+        println!("{}: {line}", if total > 1 && who.len() == total { format!("all {total} rows") } else { format!("{}{}", who[..who.len() - more].join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }) });
     }
     let bad: std::collections::BTreeSet<&String> = same.iter().filter(|s| s.0.starts_with("error")).flat_map(|s| &s.1).collect();
-    println!("{total} rows of {data} checked: {} with errors, {} without any remark. One row alone: `--row 2`", bad.len(), good.len());
+    let (rows, alone) = if total == 1 { ("row", "") } else { ("rows", ". One row alone: `--row 2`") };
+    println!("{total} {rows} of {data} checked: {} with errors, {} without any remark{alone}", bad.len(), good.len());
     Ok(fine)
 }
 
@@ -1660,10 +1663,15 @@ fn run() -> Result<bool, String> {
             } else {
                 String::new()
             };
+            let open = asked::unsaid(&text, pick, &film)?;
             film::room_for(Path::new(&out))?;
             std::fs::write(&out, film).map_err(|e| format!("can't write {out}: {e}"))?;
             past::start(Path::new(&out), Path::new(file));
             print!("Wrote {out}. {said}{more}{lively}{offer}");
+            if !open.is_empty() {
+                let more = open.len().saturating_sub(12);
+                println!("  Numbers and addresses of the brief that are not on screen: {}{}. start places only words in quotation marks or after `Words:`, so add what the film should say.", open.iter().take(12).map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(", "), if more > 0 { format!(" and {more} more") } else { String::new() });
+            }
             if wishes > 0 {
                 println!("  {wishes} wish{} of the brief written into it as <note>: check repeats a note when an edit touches what it is about", if wishes == 1 { "" } else { "es" });
             }
