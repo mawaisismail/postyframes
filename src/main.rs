@@ -147,6 +147,7 @@ mod world;
 mod rules;
 mod kinds;
 mod exact;
+mod figure;
 
 #[global_allocator]
 static HEAP: room::Counted = room::Counted;

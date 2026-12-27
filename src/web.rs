@@ -105,6 +105,7 @@ mod world;
 mod rules;
 mod kinds;
 mod exact;
+mod figure;
 mod short;
 mod calc;
 mod sides;

@@ -377,7 +377,7 @@ fn quat(m: [V; 3]) -> [f64; 4] {
     crate::bodies::level(q.map(|v| (v * 1e7).round() / 1e7))
 }
 
-fn turn_of(now: &Seat, then: &Seat) -> [f64; 4] {
+pub(super) fn turn_of(now: &Seat, then: &Seat) -> [f64; 4] {
     let (a, b) = (now.0.map(unit), then.0.map(unit));
     let col = |k: usize| [0, 1, 2].map(|r| (0..3).map(|i| a[i][r] * b[i][k]).sum::<f64>());
     quat([col(0), col(1), col(2)])

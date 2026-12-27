@@ -1,3 +1,4 @@
+use crate::figure::{Bone, M};
 use crate::world::{Ink, Mat, Mesh, Tex, lin};
 use std::path::Path;
 use std::sync::Arc;
@@ -42,7 +43,16 @@ fn unit(a: V3) -> V3 {
     if l > 1e-9 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0, 1.0, 0.0] }
 }
 
+fn wide(m: &M4) -> M {
+    std::array::from_fn(|r| std::array::from_fn(|c| m[c][r] as f64))
+}
+
+fn slim(m: &M) -> M4 {
+    std::array::from_fn(|c| std::array::from_fn(|r| if r < 3 { m[r][c] as f32 } else if c == 3 { 1.0 } else { 0.0 }))
+}
+
 struct Node {
+    name: String,
     parent: Option<usize>,
     t: V3,
     r: [f32; 4],
@@ -156,7 +166,7 @@ impl Rig {
         local
     }
 
-    fn raw(&self, t: f64, clock: &dyn Fn(f64) -> f64) -> (Vec<V3>, Vec<V3>) {
+    fn raw(&self, t: f64, clock: &dyn Fn(f64) -> f64, bend: Option<&dyn Fn(&mut [M])>) -> (Vec<V3>, Vec<V3>) {
         let fade = 0.4;
         let now = self.play.iter().rposition(|p| p.1 <= t).unwrap_or(0);
         let local: Vec<(V3, [f32; 4], V3, Vec<f32>)> = match self.play.get(now) {
@@ -194,6 +204,11 @@ impl Rig {
                 Some(p) => mm(&world[p], &m),
                 None => m,
             };
+        }
+        if let Some(bend) = bend {
+            let mut all: Vec<M> = world.iter().map(wide).collect();
+            bend(&mut all);
+            world = all.iter().map(slim).collect();
         }
         let joints: Vec<Vec<M4>> = self.skins.iter().map(|s| s.joints.iter().zip(&s.inv).map(|(j, inv)| mm(&world[*j], inv)).collect()).collect();
         let (mut pos, mut nor) = (vec![], vec![]);
@@ -236,8 +251,41 @@ impl Rig {
         (pos, nor)
     }
 
-    pub fn pose(&self, t: f64, clock: &dyn Fn(f64) -> f64) -> (Vec<V3>, Vec<V3>) {
-        let (mut pos, nor) = self.raw(t, clock);
+    pub fn stop(&mut self) {
+        self.play.clear();
+    }
+
+    pub fn fit(&self) -> (V3, f32) {
+        self.fit
+    }
+
+    pub fn bones(&self) -> Vec<Bone> {
+        let mut world = vec![ONE; self.nodes.len()];
+        for &i in &self.order {
+            let n = &self.nodes[i];
+            let m = trs(n.t, n.r, n.s);
+            world[i] = n.parent.map_or(m, |p| mm(&world[p], &m));
+        }
+        let mut out: Vec<Bone> = self.nodes.iter().zip(&world).map(|(n, m)| Bone { name: n.name.clone(), parent: n.parent, at: wide(m), skin: vec![] }).collect();
+        for p in &self.prims {
+            let skin = p.skin.and_then(|s| self.skins.get(s));
+            for (v, at) in p.pos.iter().enumerate() {
+                let (who, at) = match (skin, p.joints.get(v), p.weights.get(v)) {
+                    (Some(s), Some(j), Some(w)) => {
+                        let k = (0..4).fold(0, |a, b| if w[b] > w[a] { b } else { a });
+                        let Some(i) = s.joints.get(j[k] as usize) else { continue };
+                        (*i, point(&mm(&world[*i], &s.inv[j[k] as usize]), *at))
+                    }
+                    _ => (p.node, point(&world[p.node], *at)),
+                };
+                out[who].skin.push(at.map(f64::from));
+            }
+        }
+        out
+    }
+
+    pub fn pose(&self, t: f64, clock: &dyn Fn(f64) -> f64, bend: Option<&dyn Fn(&mut [M])>) -> (Vec<V3>, Vec<V3>) {
+        let (mut pos, nor) = self.raw(t, clock, bend);
         let (mid, k) = self.fit;
         for p in &mut pos {
             *p = [(p[0] - mid[0]) * k, (p[1] - mid[1]) * k, (p[2] - mid[2]) * k];
@@ -272,7 +320,7 @@ fn texture(img: &gltf::image::Data, kept: &mut Raw, tint: [f32; 4], holes: bool)
     Some(Arc::new(Tex { w: img.width, h: img.height, px, a }))
 }
 
-pub fn load(dir: &Path, src: &str, play: Option<&str>, own: bool) -> Result<(Mesh, Option<Rig>, f32), String> {
+pub fn load(dir: &Path, src: &str, play: Option<&str>, own: bool, alive: bool) -> Result<(Mesh, Option<Rig>, f32), String> {
     let read = |e: gltf::Error| format!("the model \"{src}\" can't be read: {e}");
     let (doc, buffers, images) = if src.to_ascii_lowercase().ends_with(".gltf") && !cfg!(target_arch = "wasm32") {
         crate::film::took(src.to_string());
@@ -308,7 +356,7 @@ pub fn load(dir: &Path, src: &str, play: Option<&str>, own: bool) -> Result<(Mes
         .map(|n| {
             let (t, r, s) = n.transform().decomposed();
             let w = n.weights().or_else(|| n.mesh().and_then(|m| m.weights())).map(|w| w.to_vec()).unwrap_or_default();
-            Node { parent: None, t, r, s, w }
+            Node { name: n.name().unwrap_or("").to_string(), parent: None, t, r, s, w }
         })
         .collect();
     for n in doc.nodes() {
@@ -446,9 +494,9 @@ pub fn load(dir: &Path, src: &str, play: Option<&str>, own: bool) -> Result<(Mes
         Anim { chans, length }
     });
     let play: Vec<(Anim, f64)> = chosen.into_iter().filter_map(|(k, at)| grab(k).map(|a| (a, at))).collect();
-    let moving = !play.is_empty() || skinned;
+    let moving = !play.is_empty() || skinned || alive;
     let mut rig = Rig { nodes: std::mem::take(&mut nodes), order, prims, skins, play, fit: ([0.0; 3], 1.0) };
-    let (pos, nor) = rig.raw(0.0, &|t| t);
+    let (pos, nor) = rig.raw(0.0, &|t| t, None);
     let (lo, hi) = pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));
     let big = (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f32::max).max(1e-6);
     if !own {

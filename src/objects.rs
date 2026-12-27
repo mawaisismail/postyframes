@@ -546,7 +546,7 @@ pub fn thing(name: &str, attrs: &str) -> Option<String> {
         let named: Vec<String> = list.split(',').map(|p| p.trim()).map(|p| { let (w, at) = p.rsplit_once(' ').filter(|x| x.1.starts_with(|c: char| c.is_ascii_digit())).map_or((p, String::new()), |x| (x.0, format!(" {}", x.1))); o.clip(w).map_or(p.to_string(), |c| format!("{c}{at}")) }).collect();
         kept = kept.replacen(&format!("play=\"{list}\""), &format!("play=\"{}\"", named.join(", ")), 1);
     } else if let Some(c) = o.rest() {
-        kept += &format!(" play=\"{c}\"");
+        kept += &format!(" {}=\"{c}\"", if value(attrs, "does").is_some() { "data-rest" } else { "play" });
     }
     if ["falls", "lands", "push", "hang", "tips", "solid"].iter().any(|k| value(attrs, k).is_some() || crate::things::bare(attrs, k)) {
         for (k, v) in [("mass", o.mass), ("grip", o.grip), ("bounce", o.bounce)] {
@@ -641,7 +641,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pf-measure-{}-{:?}", std::process::id(), std::thread::current().id()));
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         fs::write(dir.join("x.glb"), &made.glb).map_err(|e| e.to_string())?;
-        let loaded = crate::model::load(&dir, "x.glb", None, false);
+        let loaded = crate::model::load(&dir, "x.glb", None, false, false);
         let _ = fs::remove_dir_all(&dir);
         let (m, ..) = loaded?;
         let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i]))));

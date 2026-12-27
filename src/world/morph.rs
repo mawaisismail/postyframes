@@ -789,7 +789,7 @@ fn twin(th: &Thing, mats: Vec<Mat>, shine: Option<f32>, surface: Option<Surface>
         flame: None,
         fade: th.fade.clone(),
         inside: th.inside.clone(),
-        rig: None,
+        figure: None, rig: None,
         speed: th.speed.clone(),
         pos: th.pos.clone(),
         turn: th.turn.clone(),

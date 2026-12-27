@@ -557,6 +557,7 @@ pub fn problems(film: &Film) -> Vec<crate::film::Problem> {
             let held = spots.world.get();
             let Some(w) = held.as_ref() else { continue };
             let mut say = |text: String, a: f64, b: f64| out.push(crate::film::Problem { error: false, code: "path", text, place: s.id.clone(), time: Some((s.start + a, s.start + b)) });
+            w.figures().flat_map(|f| f.wrong()).for_each(|(text, a, b)| say(text.clone(), *a, *b));
             for r in w.rides() {
                 if r.ground {
                     match r.lie.get() {
@@ -614,6 +615,7 @@ pub fn tell(film: &Film) -> String {
             let Kind::Clip(crate::clip::Clip { spots: Some(spots), .. }) = &n.kind else { continue };
             if let Some(w) = spots.world.get().as_ref() {
                 lines.extend(w.rides().iter().map(|r| r.told()));
+                lines.extend(w.figures().map(|f| f.told().to_string()).filter(|l| !l.is_empty()));
             }
         }
         if !lines.is_empty() {

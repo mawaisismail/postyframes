@@ -140,7 +140,10 @@ impl World {
             l[0] <= b[0] && h[0] >= a[0] && l[2] <= b[2] && h[2] >= a[2] && n[1].abs() > 0.05 * dot(n, n).sqrt() && n[1].abs() > 1e-9
         }).map(|w| (w.1, wild(w.0), w.0)).collect();
         let field = Arc::new(Field::new(tris, a, b, self.floor.filter(|_| self.groups.iter().any(|g| g.scenery))));
-        let step = if upright { 0.25 * tall } else { 0.1 * long };
+        let walks = who.iter().any(|k| self.things[*k].figure.is_some());
+        let step = if walks {
+            0.25 * tall.max(long)
+        } else if upright { 0.25 * tall } else { 0.1 * long };
         let near = if upright { 0.15 * tall } else { 0.11 * long };
         let spots: Vec<[f32; 2]> = if upright {
             vec![[0.0, 0.0]]

@@ -183,7 +183,7 @@ impl World {
         (who, outer)
     }
 
-    fn whose(&self, k: usize) -> String {
+    pub(super) fn whose(&self, k: usize) -> String {
         let name = self.called(k);
         self.props.iter().filter(|p| p.named && p.who.contains(&k) && name.strip_prefix(&p.name).is_some_and(|r| r.starts_with('-'))).map(|p| p.name.clone()).min_by_key(String::len).unwrap_or(name)
     }

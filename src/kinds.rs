@@ -269,7 +269,7 @@ pub struct Leg {
     pub foot: usize,
 }
 
-mod facts {
+pub mod facts {
     pub const DOWN: f64 = 0.6;
     pub const LEG: f64 = 0.9;
     pub const SHIFT: [(f64, f64); 2] = [(0.7, 0.0699), (1.6, 0.0385)];
@@ -346,10 +346,25 @@ fn mix(a: Q, b: Q, k: f64) -> Q {
 
 pub type Ground<'a> = &'a dyn Fn(&str, V) -> Option<f64>;
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Gait {
+    pub phase: f64,
+    pub beat: Option<f64>,
+    pub lift: Option<f64>,
+    pub weight: f64,
+}
+
 pub fn walk(l: &Line, it: usize, site: &Site, jumps: &[(f64, Option<f64>)], gravity: f64, ground: Ground) -> Result<Walk, String> {
     l.only(&["side", "beat", "lift", "weight", "jump"])?;
     let id = l.args.get(1).filter(|a| a.starts_with('#')).ok_or_else(|| format!("\"{}\": say under what it walks, on=#body", l.text))?;
     let on = site.thing(id, l)?;
+    let given = |k: &str| l.get(k).map(|_| l.num(k, 0.0)).transpose();
+    let gait = Gait { phase: if l.num("side", 1.0)? < 0.0 { 0.5 } else { 0.0 }, beat: given("beat")?, lift: given("lift")?, weight: l.num("weight", 0.0)? };
+    stride(&l.text, id, on, gait, it, site, jumps, gravity, ground)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn stride(text: &str, id: &str, on: usize, gait: Gait, it: usize, site: &Site, jumps: &[(f64, Option<f64>)], gravity: f64, ground: Ground) -> Result<Walk, String> {
     let still = || format!("{id} does not move, so a foot has nowhere to step. Move it with a formula, like pos=\"{{-3 + 1.2*t}} 1 0\"");
     let d = site.bodies[on].drive.as_ref().filter(|d| d.len() > 2).ok_or_else(still)?;
     let (low, high) = site.bounds(on);
@@ -378,16 +393,16 @@ pub fn walk(l: &Line, it: usize, site: &Site, jumps: &[(f64, Option<f64>)], grav
     let tall = (low[1] - sole[1]).max(0.1 * (high[1] - sole[1])).max(1e-3);
     let pace = fast.max(0.02);
     let usual = 2.0 * pace / (1.9 * tall * exact::pow(pace * pace / (EARTH * tall), 0.3));
-    let beat = l.num("beat", usual.clamp(0.8, 5.0))?;
+    let beat = gait.beat.unwrap_or(usual.clamp(0.8, 5.0));
     if !(0.2..=12.0).contains(&beat) {
-        return Err(format!("\"{}\": beat is steps a second, 0.2 to 12", l.text));
+        return Err(format!("\"{}\": beat is steps a second, 0.2 to 12", text));
     }
-    let lift = l.num("lift", 0.16 * tall * site.unit)? / site.unit;
-    let weight = l.num("weight", 0.0)?;
+    let lift = gait.lift.map_or(0.16 * tall, |v| v / site.unit);
+    let weight = gait.weight;
     if !(0.0..=5.0).contains(&weight) {
-        return Err(format!("\"{}\": weight is how far the body goes over the foot it stands on, 1 like a person, 0 not at all, 5 at most", l.text));
+        return Err(format!("\"{}\": weight is how far the body goes over the foot it stands on, 1 like a person, 0 not at all, 5 at most", text));
     }
-    let phase = if l.num("side", 1.0)? < 0.0 { 0.5 } else { 0.0 };
+    let phase = gait.phase;
     let round = 2.0 / beat;
     let down = facts::DOWN;
     let mut plants: Vec<(V, f64, Q)> = vec![];
@@ -467,7 +482,7 @@ pub fn walk(l: &Line, it: usize, site: &Site, jumps: &[(f64, Option<f64>)], grav
     let jumps: Vec<Jump> = jumps.iter().map(|(at, high)| {
         let high = high.map_or(0.3 * tall, |h| h / site.unit);
         if gravity <= 0.0 {
-            return Err(format!("\"{}\": a jump needs gravity, else it never comes down", l.text));
+            return Err(format!("\"{}\": a jump needs gravity, else it never comes down", text));
         }
         let speed = (2.0 * gravity * high).sqrt();
         Ok(Jump { at: *at, high, speed, air: 2.0 * speed / gravity, deep: (facts::SOFT * high).min(facts::DEEPEST * tall) })
@@ -498,7 +513,7 @@ pub fn walk(l: &Line, it: usize, site: &Site, jumps: &[(f64, Option<f64>)], grav
     let most = lead.iter().map(|v| v[0].abs()).fold(1e-9, f64::max);
     let speed = fast / (EARTH * tall).sqrt() * (EARTH * facts::LEG).sqrt();
     Ok(Walk {
-        on: id.clone(),
+        on: id.to_string(),
         drive,
         beat,
         steps,
