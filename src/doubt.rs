@@ -233,7 +233,7 @@ pub fn bodies(film: &Film, facts: &[draw::Fact]) -> Vec<(Body, Rect)> {
             continue;
         }
         let Kind::Drawing(d) = &n.kind else {
-            if matches!(n.kind, Kind::Box | Kind::Image(..)) && f.solid && !n.style.fills.is_empty() || matches!(n.kind, Kind::Image(..)) {
+            if matches!(n.kind, Kind::Box | Kind::Image(..)) && f.solid && !n.style.fills.is_empty() || matches!(n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.spots.is_none()) {
                 out.push(((f.scene, f.node, None), f.rect));
             }
             continue;
@@ -269,16 +269,26 @@ fn named(film: &Film, (k, n, i): Body) -> String {
     format!("the {}{} in {}", ink.map_or(String::new(), |c| c + " "), if own.len() > 1 { format!("drawing of {} shapes, the {}. shape on,", own.len(), first + 1) } else { "shape".into() }, node.label)
 }
 
-fn edges(s: &Story, out: &mut Vec<Doubt>) {
+struct Edge {
+    body: Body,
+    at: f64,
+    to: f64,
+    t: f64,
+    long: f64,
+    share: f64,
+    sides: Vec<&'static str>,
+    r: Rect,
+}
+
+fn edges(s: &Story) -> Vec<Edge> {
     let film = s.film;
     let (w, h, side) = (film.w as f64, film.h as f64, film.w.min(film.h) as f64);
     let frame = Rect::new(0.0, 0.0, w, h);
-    let (step, all) = (s.pause, &s.bodies);
     let mut by: std::collections::BTreeMap<Body, Vec<(usize, Rect)>> = Default::default();
-    for (k, list) in all.iter().enumerate() {
+    for (k, list) in s.bodies.iter().enumerate() {
         list.iter().for_each(|&(b, r)| by.entry(b).or_default().push((k, r)));
     }
-    let mut list: Vec<(f64, Doubt)> = vec![];
+    let mut list = vec![];
     for (body, spots) in by {
         let past = |r: &Rect| 1.0 - meet(*r, frame) / area(*r).max(1.0);
         let still = |i: usize| spots.get(i + 1).or(spots.get(i.wrapping_sub(1))).is_some_and(|b| (b.1.center() - spots[i].1.center()).hypot() < side * 0.02 && (b.1.width() - spots[i].1.width()).abs() < side * 0.03);
@@ -287,13 +297,56 @@ fn edges(s: &Story, out: &mut Vec<Doubt>) {
             let across = r.x0 < 0.0 && r.x1 > w || r.y0 < 0.0 && r.y1 > h;
             still(*i) && !across && area(*r) > side * side * 0.012 && (0.03..0.45).contains(&past(r))
         }).collect();
-        let long = cut.len() as f64 * step;
-        let Some(r) = cut.get(cut.len() / 2).map(|i| spots[*i].1).filter(|r| long >= 0.8 && area(*r) > w * h * 0.02) else { continue };
-        let (at, to) = (spots[cut[0]].0 as f64 * step, spots[cut[cut.len() - 1]].0 as f64 * step);
-        let side = [(-r.x0 / w, "left"), (r.x1 / w - 1.0, "right"), (-r.y0 / h, "top"), (r.y1 / h - 1.0, "bottom")].into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).map_or("", |s| s.1);
-        list.push((long * past(&r), Doubt { t: spots[cut[cut.len() / 2]].0 as f64 * step, who: named(film, body), ask: format!("{} rests with {:.0}% of it past the {side} edge ({at:.1}\u{2013}{to:.1} s): is it meant to be cut?", named(film, body), past(&r) * 100.0), r, more: vec![], kind: "cut", sign: format!("{side} {:.0}", past(&r) * 20.0), weight: 0.62 }));
+        let long = cut.len() as f64 * s.pause;
+        let Some(mid) = cut.get(cut.len() / 2).copied() else { continue };
+        let r = spots[mid].1;
+        if long < 0.8 || area(r) <= w * h * 0.02 {
+            continue;
+        }
+        let (wide, high) = (r.width().max(1.0), r.height().max(1.0));
+        let mut sides = vec![(-r.x0 / wide, "left"), ((r.x1 - w) / wide, "right"), (-r.y0 / high, "top"), ((r.y1 - h) / high, "bottom")];
+        sides.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let sides = sides.iter().enumerate().filter(|(i, x)| *i == 0 || x.0 > 0.03).map(|(_, x)| x.1).collect();
+        let time = |i: usize| spots[i].0 as f64 * s.pause;
+        list.push(Edge { body, at: time(cut[0]), to: time(cut[cut.len() - 1]), t: time(mid), long, share: past(&r), sides, r });
     }
-    out.extend(list.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1));
+    list
+}
+
+fn both(sides: &[&str]) -> String {
+    format!("{} edge{}", sides.join(" and "), if sides.len() == 1 { "" } else { "s" })
+}
+
+fn cuts(s: &Story, out: &mut Vec<Doubt>) -> Vec<Doubt> {
+    let film = s.film;
+    let ask = |e: &Edge| {
+        let who = named(film, e.body);
+        let picture = matches!(film.scenes[e.body.0].nodes[e.body.1].kind, Kind::Image(..) | Kind::Clip(_));
+        let words = if picture { " If there are words at that edge, they are cut" } else { "" };
+        let ask = format!("{who} rests with {:.0}% of it past the {} ({:.1}\u{2013}{:.1} s): is it meant to be cut?{words}", e.share * 100.0, both(&e.sides), e.at, e.to);
+        Doubt { t: e.t, who, ask, r: e.r, more: vec![], kind: "cut", sign: format!("{} {:.0}", e.sides.join(" "), e.share * 20.0), weight: 0.62 }
+    };
+    let (drawn, mut whole): (Vec<Edge>, Vec<Edge>) = edges(s).into_iter().partition(|e| e.body.2.is_some());
+    out.extend(drawn.iter().max_by(|a, b| (a.long * a.share).total_cmp(&(b.long * b.share))).map(ask));
+    whole.retain(|e| e.sides.iter().any(|x| ["left", "right"].contains(x)));
+    let have: Vec<(usize, usize)> = whole.iter().map(|e| (e.body.0, e.body.1)).collect();
+    whole.retain(|e| !film.scenes[e.body.0].nodes[e.body.1].parents.iter().any(|p| have.contains(&(e.body.0, *p))));
+    if whole.len() <= 3 {
+        return whole.iter().map(ask).collect();
+    }
+    whole.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let mut names: Vec<String> = vec![];
+    for e in &whole {
+        let one = format!("{} ({:.1}\u{2013}{:.1} s)", named(film, e.body), e.at, e.to);
+        if !names.contains(&one) {
+            names.push(one);
+        }
+    }
+    let more = names.len().saturating_sub(6);
+    names.truncate(6);
+    let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
+    let top = whole.iter().max_by(|a, b| (a.long * a.share).total_cmp(&(b.long * b.share))).unwrap();
+    vec![Doubt { t: top.t, who: "the edges".into(), ask: format!("{} things rest cut by an edge of the film: {}{rest}. Are they meant to be cut?", whole.len(), names.join(", ")), r: top.r, more: vec![], kind: "cut", sign: format!("{} {}", whole.len(), names.join(" ")), weight: 0.62 }]
 }
 
 const TURNS: &str = " turns becomes become transforms splits folds unfolds unfold twirl twirls bends curls breaks opens flips morphs melts gathers gather builds build cracks flattens wraps peels pours closes assembles shape ";
@@ -312,6 +365,9 @@ fn beats(s: &Story, text: &str, out: &mut Vec<Doubt>) {
 }
 
 fn key(d: &Doubt) -> String {
+    if d.kind == "cut" {
+        return format!("cut {} {:.0}", d.who, d.t * 2.0);
+    }
     format!("{} {}", d.kind, bare(&d.who))
 }
 
@@ -333,15 +389,17 @@ pub fn ask(film: &Film, file: &Path, list: &[Problem], open: bool) -> Vec<Doubt>
     morphs(&s, &mut out);
     prints(&s, &mut out);
     photos(&s, &mut out);
-    edges(&s, &mut out);
+    let mut cut = cuts(&s, &mut out);
     mood(&s, &brief, &mut out);
     if !open || log.answered.keys().filter(|k| k.starts_with("beat")).count() < 2 {
         beats(&s, &brief, &mut out);
     }
     if open {
-        out.retain(|d| log.answered.get(&key(d)) != Some(&sign(film, d)));
+        let new = |d: &Doubt| log.answered.get(&key(d)) != Some(&sign(film, d));
+        out.retain(new);
+        cut.retain(new);
     }
-    let mut best: Vec<Doubt> = vec![];
+    let mut best = cut;
     while best.len() < 3 && !out.is_empty() {
         let worth = |d: &Doubt| d.weight - best.iter().map(|b| if b.kind == d.kind { 0.3 } else { 0.0 } + if bare(&b.who) == bare(&d.who) { 0.5 } else { 0.0 }).sum::<f64>();
         let Some(i) = (0..out.len()).max_by(|a, b| worth(&out[*a]).total_cmp(&worth(&out[*b]))).filter(|i| worth(&out[*i]) >= 0.45) else { break };

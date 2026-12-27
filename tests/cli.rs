@@ -4966,6 +4966,38 @@ fn check_asks_only_what_a_look_can_answer() {
 }
 
 #[test]
+fn check_asks_about_every_picture_that_rests_cut_at_an_edge() {
+    let d = temp("edgecuts");
+    let f = d.join("film.html");
+    let name = f.to_str().unwrap();
+    image::RgbImage::from_fn(600, 400, |x, y| image::Rgb([(x / 3) as u8, (y / 2) as u8, 90])).save(d.join("a.png")).unwrap();
+    let ask = |inner: &str| {
+        std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\" fps=\"30\"><style>img {{ position: absolute; width: 600px; height: 400px }}</style>{inner}</film>")).unwrap();
+        let (_, text) = run(&["check", name]);
+        assert!(text.contains(" frames checked in "), "{text}");
+        text.lines().filter(|l| l.contains("meant to be cut?")).map(str::to_string).collect::<Vec<_>>()
+    };
+    let scene = |id: &str, inner: &str| format!("<scene id=\"{id}\" duration=\"2s\" style=\"background: #ffffff\">{inner}</scene>");
+    let one = |id: &str, x: i32, y: i32| format!("<img id=\"{id}\" src=\"a.png\" style=\"left: {x}px; top: {y}px\">");
+    let said = ask(&(scene("s1", &one("first", 600, 300)) + &scene("s2", &one("second", -90, 300))));
+    assert!(said.len() == 2, "{said:?}");
+    assert!(said[0].contains("#first rests with 20% of it past the right edge (0.0\u{2013}") && said[0].contains("If there are words at that edge, they are cut"), "{said:?}");
+    assert!(said[1].contains("#second rests with 15% of it past the left edge (2.0\u{2013}"), "{said:?}");
+    let said = ask(&scene("s", &one("corner", 580, 780)));
+    assert!(said.len() == 1 && said[0].contains("past the bottom and right edges"), "{said:?}");
+    assert!(ask(&scene("s", &one("low", 200, 800))).is_empty() && ask(&scene("s", &one("high", 200, -80))).is_empty());
+    assert!(ask(&scene("s", &one("whole", 200, 300))).is_empty());
+    let four: String = (0..4).map(|i| scene(&format!("s{i}"), &one(&format!("p{i}"), 600, 300))).collect();
+    let said = ask(&four);
+    assert!(said.len() == 1 && said[0].contains("4 things rest cut by an edge of the film: #p0 (0.0\u{2013}") && said[0].contains("#p3 (6.0\u{2013}"), "{said:?}");
+    let (code, text) = run(&["doubts", name, "-o", d.join("doubts.png").to_str().unwrap()]);
+    assert!(code == 0, "{text}");
+    let (_, text) = run(&["check", name]);
+    assert!(!text.contains("meant to be cut?"), "{text}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn start_writes_the_wishes_of_the_brief_as_notes() {
     let d = temp("wishes");
     std::fs::write(d.join("brief.md"), "# Brief\n\n## 1. Tealo (tea shop)\n- **Shape:** Square (1080x1080). **Length:** 8 seconds.\n- **On-screen words, in order:** \"Good tea\" / \"Tealo\"\n- **Colours:** Red (#CC4422), white (#FFFFFF)\n- **What is seen and moves:** A kettle pours. The name must never be cut in two lines.\n").unwrap();
