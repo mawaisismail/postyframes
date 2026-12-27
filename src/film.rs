@@ -1278,6 +1278,14 @@ impl Loader<'_> {
         }
     }
 
+    fn lost(&mut self, place: &str, src: &str, c: &Clip) {
+        let Some(d) = c.shot.as_ref().and_then(|s| s.lacks.as_ref()) else { return };
+        let text = format!("the video \"{src}\" has a clear background, and this ffmpeg can't read that: it lacks {d}. The clip is drawn with a full background and covers what is behind it. Install a full build of ffmpeg");
+        if !self.problems.iter().any(|p| p.text == text && p.place == place) {
+            self.problems.push(Problem { error: false, code: "clear-lost", text, place: place.to_string(), time: None });
+        }
+    }
+
     fn heed(&mut self, place: &str, text: String) {
         if !self.problems.iter().any(|p| p.text == text && p.place == place) {
             self.problems.push(Problem { error: false, code: "sound-words", text, place: place.to_string(), time: None });
@@ -1948,7 +1956,7 @@ impl Loader<'_> {
                 let listens = world.listens();
                 self.told(self.count, place, told);
                 crate::clear::wait(tag, crate::world::lend(world, tag, &html, self.dir, self.scene.1, texts), listens);
-                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: Ramp::plain(1.0), repeat: false, spots: None, shot: None, cuts: vec![] })
+                Some(Clip { dir, tag, frames, size: (w as u16, h as u16), fps, start: 0.0, speed: Ramp::plain(1.0), repeat: false, clear: false, spots: None, shot: None, cuts: vec![] })
             }
             Err(m) => {
                 self.fail("world", place, m);
@@ -2105,7 +2113,10 @@ impl Loader<'_> {
         for p in &x.plan.pieces {
             let wish = Wish { skip: p.from, start: 0.0, length: p.long, speed: Ramp::plain(1.0), repeat: false, most: (self.w as u32, self.h as u32), fps: self.fps };
             match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
-                Ok(c) => all.push(c),
+                Ok(c) => {
+                    self.lost(place, &x.src, &c);
+                    all.push(c);
+                }
                 Err(m) => {
                     self.fail("video", place, m);
                     return None;
@@ -2200,6 +2211,7 @@ impl Loader<'_> {
         let wish = Wish { skip, start, length, speed, repeat, most: (self.w as u32, self.h as u32), fps: self.fps * fine };
         match clip::open(&self.dir.join(".postyframes"), &file, &wish) {
             Ok(mut c) => {
+                self.lost(place, src, &c);
                 let late = at > 0.05 && !repeat && e.value().attr("start").is_none() && self.scene.1 > at;
                 let begin = (at * 100.0).round() / 100.0;
                 let cured = late && c.runs_out(gone).is_some_and(|end| end + at >= gone - 0.15);
@@ -4354,15 +4366,33 @@ fn taken(out: &Path) -> Result<(), String> {
 }
 
 pub static VALUES: std::sync::RwLock<Vec<(String, String)>> = std::sync::RwLock::new(vec![]);
+static WANTED: std::sync::Mutex<Option<std::collections::BTreeSet<String>>> = std::sync::Mutex::new(None);
+
+fn a_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 40 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && !name.starts_with(|c: char| c.is_ascii_digit())
+}
+
+fn wanted(src: &str) {
+    if let Ok(mut all) = WANTED.lock() {
+        all.get_or_insert_default().extend(src.split("{{").skip(1).filter_map(|p| p.split_once("}}")).map(|p| p.0.split('|').next().unwrap_or("").trim().to_string()).filter(|n| a_name(n)));
+    }
+}
+
+pub fn unused(set: &[(String, String)]) -> (Vec<String>, Vec<String>) {
+    let Some(all) = WANTED.lock().ok().and_then(|w| w.clone()) else { return Default::default() };
+    let gone: std::collections::BTreeSet<&String> = set.iter().map(|s| &s.0).filter(|n| !all.iter().any(|k| k.eq_ignore_ascii_case(n))).collect();
+    (gone.into_iter().cloned().collect(), all.iter().cloned().collect())
+}
 
 fn filled(src: &str, deep: u8) -> Result<String, String> {
+    wanted(src);
     let given = VALUES.read().map_err(|_| "values")?.clone();
     let (mut out, mut rest) = (String::with_capacity(src.len()), src);
     while let Some(i) = rest.find("{{") {
         let Some(j) = rest[i..].find("}}").map(|j| i + j) else { break };
         let inner = &rest[i + 2..j];
         let (name, default) = inner.split_once('|').map_or((inner.trim(), None), |(n, d)| (n.trim(), Some(d.trim())));
-        if name.is_empty() || name.len() > 40 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') || name.starts_with(|c: char| c.is_ascii_digit()) {
+        if !a_name(name) {
             out += &rest[..i + 2];
             rest = &rest[i + 2..];
             continue;

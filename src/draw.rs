@@ -899,7 +899,7 @@ impl Walk<'_> {
         };
         let whole = self.cuts == 0 && tilt.is_none() && now.cut.is_none() && s.mask.is_empty() && !now.held && o * seen > 0.98;
         let solid = s.fills.iter().any(|f| matches!(f, Fill::Solid(c) if c.components[3] > 0.9) || matches!(f, Fill::Linear(_, s) if s.iter().all(|x| x.1.components[3] > 0.9)) || matches!(f, Fill::Sheet(x) if x.solid()));
-        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(own), |h| h.intersect(m.transform_rect_bbox(own))), ink: vec![], opacity: o * seen, look: 0, order, color: now.color, lent: !s.hues.is_empty(), flat: None, shown: Rect::ZERO, drawn: vec![], props: vec![], words: vec![], letters: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, ops: (from, from, from), base: vec![], solid: solid && !s.clip_text || matches!(&n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.spots.is_none()), scale });
+        self.shot.facts.push(Fact { scene: self.index, node: i, rect: held.map_or(m.transform_rect_bbox(own), |h| h.intersect(m.transform_rect_bbox(own))), ink: vec![], opacity: o * seen, look: 0, order, color: now.color, lent: !s.hues.is_empty(), flat: None, shown: Rect::ZERO, drawn: vec![], props: vec![], words: vec![], letters: vec![], parts: vec![], turn: { let c = m.as_coeffs(); c[1].atan2(c[0]).to_degrees() }, buried: None, hidden: None, ops: (from, from, from), base: vec![], solid: solid && !s.clip_text || matches!(&n.kind, Kind::Image(..)) || matches!(&n.kind, Kind::Clip(c) if c.spots.is_none() && !c.clear), scale });
         if let Kind::Text(x) = &n.kind {
             self.shot.facts[order].letters = vec![sides(m, x.glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max))];
         }
@@ -1744,6 +1744,12 @@ impl Shot {
         self.facts.iter_mut().for_each(|f| f.ops = (to(f.ops.0), to(f.ops.1), to(f.ops.2)));
         self.pieces.iter_mut().for_each(|p| (p.0, p.1) = (to(p.0), to(p.1)));
         self.over.iter_mut().for_each(|p| *p = (to(p.0), to(p.1)));
+    }
+
+    pub fn unlettered(&self, film: &Film) -> Vec<Op> {
+        let word = |f: &Fact, p: &(usize, usize, usize)| p.0 >= f.ops.0 && p.1 <= f.ops.2 && matches!(&film.scenes[f.scene].nodes[f.node].kind, Kind::Drawing(d) if d.pieces.get(p.2).is_some_and(|x| x.word.is_some()));
+        let gone: std::collections::HashSet<usize> = self.facts.iter().flat_map(|f| self.pieces.iter().filter(move |p| word(f, p)).flat_map(|p| p.0..p.1)).filter(|i| matches!(self.ops.get(*i), Some(Op::Draw(Shape2::Path(_) | Shape2::Even(_), ..)))).chain(self.over.iter().flat_map(|o| o.0..o.1)).collect();
+        self.ops.iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|o| o.1.clone()).collect()
     }
 
     fn bury(&mut self) {

@@ -49,6 +49,32 @@ Not redoing unchanged shadows (about 3% of drawing time); keeping still triangle
 - A race run while other programs held the graphics chip was thrown away.
 - Judge by wall time of whole films; report processor time separately.
 
+## One command that measures: `tools/measure.py`
+
+`python3 tools/measure.py old/postyframes new/postyframes --json new.json`. Five films, one render of each that does not count, then five that do; the median counts. `--against earlier.json` tells how far a measurement is from an earlier one on the same computer.
+
+- **Memory, all together** is the highest sum of the program and everything it started, at one moment. macOS and Linux are looked at every 10 ms (in practice 17 to 25 ms on a busy Mac), so a shorter peak can be missed; Windows keeps the peak itself. The three systems count differently (`phys_footprint`, anonymous and shared pages, committed memory): **compare versions on one system, never systems with each other.**
+- **Memory, largest process** misses ffmpeg beside the program, but the system keeps it and nothing is missed.
+- Checked with a program of known size (one process with 100 MB, two more with 200 MB each): 515 to 529 MB on the three systems, the rest is Python itself.
+
+**The goal:** two measurements in a row on a quiet computer differ by less than 5 % in memory, disk and processor seconds, on every system. For time, one quiet system is enough; Linux and the Mac have it. On Windows time varies more: never judge by it alone. Single runs lie further apart than the medians: on the quiet Mac up to 8.3 % within one measurement for the memory of the long film, and once 11.9 % for the time of the 3D world. **Compare medians, never single runs.**
+
+Two measurements in a row, 25 numbers each (five films, five numbers), 26 December 2026:
+
+| Computer | Under 5 % apart | Over |
+|---|---|---|
+| GitHub's Linux, 4 processors, quiet, v0.9.35 | 25 of 25, at most 1.5 % | |
+| GitHub's Windows, 4 processors, quiet, v0.9.35 | 23 of 25 | time of the words (7.4 %) and of the clip (6.4 %) |
+| Apple M1 Max, quiet (load under 2 at the start), 140 W charger, v0.9.36, four measurements | 25 of 25 in each of the six pairs, at most 4.1 % (memory of the long film); processor seconds 0.6 %, time 1.0 % | |
+| Apple M1 Max with other work on it (load 17 to 26 on 10 processors), v0.9.36 | 20 of 25 | processor seconds up to 8.6 %, time up to 23 % |
+
+- Memory and disk stayed under 4 % everywhere, also on the busy Mac. Disk was the same to the last digit shown.
+- Processor seconds are not steady on a busy Mac. A likely reason, not checked: its fast and slow cores need a different time for the same work.
+- Single runs vary more than medians: memory of the words and of the long film by up to 14 % on the Mac, because it depends on how many frames wait for the encoder at one moment (a guess). Do not judge by one run.
+- The output says for each program whether the graphics chip or the processor drew the 3D film, and warns when that was not the same everywhere: such numbers cannot be compared. Each program remembers a stopped chip in a folder of its own, so one cannot slow the other.
+- `--against` refuses other films, cores or processors. Another ffmpeg or system version gives a warning.
+- "Charging" is not enough power. An 8 W charger let a laptop's battery fall under load. The command names the watts of the charger on macOS and warns when the battery falls while it measures.
+
 ## Not proven
 
-All figures are from one Apple computer. Linux, Windows and other graphics chips were not timed.
+Apart from the table of `measure.py`, all figures are from one Apple computer. Other graphics chips were not timed.
