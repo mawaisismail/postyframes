@@ -21,6 +21,8 @@ type Id = (usize, usize);
 const STEP: f64 = 0.5;
 const SMALL: f64 = 0.06;
 const LEAST: f64 = 0.15;
+const CORE: f64 = 0.6;
+const MIDDLE: f64 = 0.12;
 const THICK: u8 = 153;
 const SEEN: f64 = 0.6;
 const GRID: usize = 64;
@@ -185,6 +187,7 @@ fn covered(s: &Shot, front: &[(usize, usize)], face: Rect) -> Option<(f64, Vec<(
     let wide = c.wide();
     let words: Vec<usize> = near.iter().filter(|(i, n)| matches!(&s.ops[*i], Op::Draw(Shape2::Glyphs(_), ..)) && s.facts.iter().any(|f| f.node == *n && f.opacity > 0.5)).map(|n| n.0).collect();
     let (mut all, mut lost) = (0.0, 0.0);
+    let mut core = (0.0, 0.0);
     let mut votes: BTreeMap<usize, f64> = BTreeMap::new();
     for y in (0..view.height() as usize).step_by(2) {
         for x in (0..view.width() as usize).step_by(2) {
@@ -193,12 +196,15 @@ fn covered(s: &Shot, front: &[(usize, usize)], face: Rect) -> Option<(f64, Vec<(
                 continue;
             }
             all += 1.0;
+            let mid = f64::from(u * u + v * v <= CORE * CORE);
+            core.0 += mid;
             let p = Point::new(face.x0 + (x as f64 + 0.5) / k, face.y0 + (y as f64 + 0.5) / k);
             let word = words.iter().rev().find(|i| holds(&s.ops[**i], p));
             if word.is_none() && px[(y * wide + x) * 4 + 3] < THICK {
                 continue;
             }
             lost += 1.0;
+            core.1 += mid;
             let top = near.iter().rev().find(|(i, _)| holds(&s.ops[*i], p)).or(near.last());
             if let Some((_, n)) = top {
                 *votes.entry(*n).or_default() += 1.0;
@@ -207,7 +213,7 @@ fn covered(s: &Shot, front: &[(usize, usize)], face: Rect) -> Option<(f64, Vec<(
     }
     let mut votes: Vec<(usize, f64)> = votes.into_iter().collect();
     votes.sort_by(|a, b| b.1.total_cmp(&a.1));
-    (all > 0.0 && lost / all >= LEAST).then_some((lost / all, votes))
+    (core.0 > 0.0 && (lost / all >= LEAST || core.1 / core.0 >= MIDDLE)).then_some((lost / all, votes))
 }
 
 fn on_film(film: &Film, l: &Look, size: (f64, f64), f: &Face) -> Option<Rect> {
@@ -286,15 +292,16 @@ fn ink(f: &Fact) -> Rect {
     f.ink.iter().chain(&f.drawn).copied().reduce(|a, b| a.union(b)).unwrap_or(f.rect)
 }
 
-fn free(film: &Film, run: &[&Hit], who: usize) -> Option<(Rect, Rect)> {
+fn free(film: &Film, run: &[&Hit], who: usize) -> Option<Rect> {
     let (w, h) = (film.w as f64, film.h as f64);
     let nodes = &film.scenes[run[0].id.0].nodes;
     let kin = |n: usize| n == who || nodes[who].parents.contains(&n) || nodes[n].parents.contains(&who);
     let clip = run[0].id.1;
     let mut wall: Vec<Rect> = vec![];
+    let mut heads: Vec<Rect> = vec![];
     let mut own: Option<Rect> = None;
     for x in run {
-        wall.extend(x.faces.iter().map(|f| f.inflate(f.width() * 0.12, f.height() * 0.15)));
+        heads.extend(&x.faces);
         for f in x.facts.iter().filter(|f| f.scene == x.id.0 && f.opacity > 0.05) {
             if f.node == who {
                 let r = ink(f);
@@ -312,12 +319,16 @@ fn free(film: &Film, run: &[&Hit], who: usize) -> Option<(Rect, Rect)> {
     let own = own?;
     let room = crate::zones::talk(w, h, &film.posts).unwrap_or(Rect::new(w * 0.05, h * 0.05, w * 0.95, h * 0.95));
     let (a, b) = (own.width() + w * 0.01, own.height() + w * 0.01);
+    let around = |by: f64| -> Vec<Rect> { heads.iter().map(|f| Rect::new(f.x0 - f.width() * by, f.y0 - f.height() * (by + 0.3), f.x1 + f.width() * by, f.y1 + f.height() * by)).collect() };
     let mut best: Option<(f64, Rect)> = None;
-    for i in 0..=60 {
-        for j in 0..=60 {
+    for heads in [around(0.7), around(0.15)] {
+        if best.is_some() {
+            break;
+        }
+        for (i, j) in (0..=60).flat_map(|i| (0..=60).map(move |j| (i, j))) {
             let (x, y) = (room.x0 + (room.width() - a) * j as f64 / 60.0, room.y0 + (room.height() - b) * i as f64 / 60.0);
             let r = Rect::new(x, y, x + a, y + b);
-            if a > room.width() || b > room.height() || wall.iter().any(|o| o.x0 < r.x1 && o.x1 > r.x0 && o.y0 < r.y1 && o.y1 > r.y0) {
+            if a > room.width() || b > room.height() || wall.iter().chain(&heads).any(|o| o.x0 < r.x1 && o.x1 > r.x0 && o.y0 < r.y1 && o.y1 > r.y0) {
                 continue;
             }
             let far = (r.center() - own.center()).hypot();
@@ -326,7 +337,7 @@ fn free(film: &Film, run: &[&Hit], who: usize) -> Option<(Rect, Rect)> {
             }
         }
     }
-    best.map(|b| (own, b.1))
+    best.map(|b| b.1)
 }
 
 fn name(film: &Film, scene: usize, n: usize) -> (usize, String) {
@@ -361,7 +372,7 @@ pub fn problems(film: &Film, file: &Path) -> Vec<Problem> {
         let also = votes.get(1).filter(|v| v.1 > votes[0].1 * 0.3).map_or(String::new(), |v| format!(" and {}", v.0.1));
         let most = r.iter().map(|h| h.share).fold(0.0, f64::max);
         let (from, to) = (r[0].t - STEP / 2.0, r[r.len() - 1].t + STEP / 2.0);
-        let place = free(film, &r, who).map_or("Nothing of its size is free beside the face: make it smaller, or show it before or after".to_string(), |(_, b)| {
+        let place = free(film, &r, who).map_or("Nothing of its size is free beside the face: make it smaller, or show it before or after".to_string(), |b| {
             let part = ["upper", "middle", "lower"][((b.center().y / film.h as f64 * 3.0) as usize).min(2)];
             format!("Free in that time, large enough for it: x {:.0} to {:.0}, y {:.0} to {:.0}, in the {part} third", b.x0, b.x1, b.y0, b.y1)
         });
