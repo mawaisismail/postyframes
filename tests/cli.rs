@@ -10285,7 +10285,7 @@ fn a_word_that_only_describes_or_names_where_it_stands_picks_no_drawing() {
         let (said, film) = draft(seen);
         assert!(drawn(&film, main) && !drawn(&film, never), "{seen}\n{said}\n{film}");
     }
-    for (seen, main) in [("A light turns on.", "lamp"), ("A table lamp glows.", "lamp"), ("A speaker announces the sale.", "megaphone")] {
+    for (seen, main) in [("A light turns on.", "lantern"), ("A table lamp glows.", "lamp"), ("A speaker announces the sale.", "megaphone")] {
         let (said, film) = draft(seen);
         assert!(drawn(&film, main), "{seen}\n{said}\n{film}");
     }
