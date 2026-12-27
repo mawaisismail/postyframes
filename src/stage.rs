@@ -189,6 +189,7 @@ pub fn known(w: &str, all: &[String], i: usize, chess: bool) -> Option<&'static 
     }
     Some(match w {
         "camera" | "light" | "board" if !(w == "board" && chess) => return None,
+        crate::plot::REAL => "camera",
         "turbine" | "windmill" => "wind-turbine",
         "vacuum" => "robot-vacuum",
         "dock" => "robot-dock",
