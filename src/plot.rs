@@ -86,6 +86,54 @@ fn extent(name: &str) -> (f64, f64, f64, f64) {
     film::read(&film, Path::new("")).ok().and_then(|(f, _)| track::find(&f, "#it", 0).and_then(|w| track::screen(&f, w, 0.5))).map_or((0.0, 10.0, 100.0, 90.0), |r| (r.x0 / 10.0, r.y0 / 10.0, r.x1 / 10.0, r.y1 / 10.0))
 }
 
+pub const VIEW: &str = "viewpoint";
+
+pub fn viewed(seen: &str, head: &str) -> String {
+    let words = |t: &str| -> Vec<(usize, String)> {
+        let mut out: Vec<(usize, String)> = vec![];
+        let mut open = false;
+        for (i, c) in t.char_indices() {
+            if !c.is_alphanumeric() {
+                open = false;
+                if matches!(c, '.' | ';' | ',' | ':') {
+                    out.push((i, ".".into()));
+                }
+            } else if let (true, Some(w)) = (open, out.last_mut()) {
+                w.1.extend(c.to_lowercase());
+            } else {
+                out.push((i, c.to_lowercase().collect()));
+                open = true;
+            }
+        }
+        out
+    };
+    let all = words(seen);
+    let word = |i: usize| all.get(i).map_or("", |w| w.1.as_str());
+    let one = |w: &str, list: &[&str]| list.contains(&w);
+    if words(head).iter().any(|w| one(&w.1, &["camera", "cameras"])) || all.iter().any(|w| one(&w.1, &["shutter", "viewfinder", "dslr", "mirrorless", "polaroid"])) {
+        return seen.to_string();
+    }
+    let films = |i: usize| {
+        let next = (i + 1..all.len()).map(word).find(|w| !w.ends_with("ly")).unwrap_or("");
+        one(next, &["circles", "circling", "orbits", "flies", "flying", "moves", "moving", "move", "movement", "follows", "following", "travels", "pans", "zooms", "tracks", "glides", "dollies", "pushes", "push", "pulls", "pull", "sweeps", "looks", "holds", "stays", "comes", "goes", "angle", "path", "shot", "view"])
+    };
+    let thing = |i: usize| {
+        let before: Vec<&str> = (0..i).rev().take(4).map(word).take_while(|w| *w != ".").collect();
+        let first = before.iter().position(|w| one(w, &["a", "an", "one", "two", "three", "his", "her", "their", "my", "your", "our"]));
+        let apart = before.iter().position(|w| one(w, &["the", "to", "towards", "toward", "at", "of", "past", "with", "and", "as"]));
+        let counted = first.is_some_and(|f| apart.is_none_or(|a| f < a));
+        let kind = before.first().is_some_and(|w| one(w, &["photo", "digital", "instant", "vintage", "retro", "old", "antique", "analog", "analogue", "film", "toy", "pocket", "compact"]));
+        word(i) == "cameras" || kind || one(word(i + 1), &["lens", "strap", "body", "flash", "bag", "shop"]) || counted && !films(i)
+    };
+    let at: Vec<usize> = (0..all.len()).filter(|i| one(word(*i), &["camera", "cameras"])).collect();
+    let real = at.iter().any(|i| thing(*i));
+    let mut out = seen.to_string();
+    for i in at.into_iter().rev().filter(|i| !thing(*i) && (!real || films(*i))) {
+        out.replace_range(all[i].0..all[i].0 + "camera".len(), VIEW);
+    }
+    out
+}
+
 fn told(seen: &str, find: &dyn Fn(&str) -> Option<String>) -> Vec<Beat> {
     let mut out: Vec<Beat> = vec![];
     let mut last: Option<String> = None;
@@ -128,7 +176,7 @@ pub fn flat(seen: &str, (w, h): (f64, f64), long: f64, colors: &str, dark: &str,
         let bare: Vec<&str> = [Some(word), word.strip_suffix("es"), word.strip_suffix('s')].into_iter().flatten().collect();
         all.iter().find(|t| bare.contains(&t.0)).or_else(|| all.iter().filter(|_| !exact).find(|t| t.1.split_whitespace().any(|k| k.len() > 3 && bare.contains(&k)))).map(|t| t.0.to_string())
     };
-    let mut beats = told(text, &find);
+    let mut beats = told(text, &|w| if w == VIEW { Some(VIEW.into()) } else { find(w) });
     let mut cast: Vec<String> = vec![];
     for word in text.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '-') {
         if DEEDS.iter().any(|d| d.1.contains(&word)) {
