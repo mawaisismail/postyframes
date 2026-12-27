@@ -52,6 +52,13 @@ fn deed(part: &str) -> bool {
     })
 }
 
+fn commission(s: &str) -> bool {
+    let words: Vec<&str> = s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    ["make", "create", "please make", "please create", "i need", "we need", "i want", "we want"].iter().any(|h| words.join(" ").starts_with(&format!("{h} ")))
+        && words.iter().any(|w| ["video", "film", "advert", "ad", "animation", "clip", "reel"].contains(w))
+        && !words.iter().any(|w| ["where", "which", "that", "showing", "shows", "of", "with", "as", "and", "when"].contains(w))
+}
+
 fn moves(part: &str) -> String {
     let keys = ["move", "seen", "motion", "action"];
     let has = |l: &str| { let l = l.to_lowercase(); keys.iter().any(|k| l.contains(k)) };
@@ -298,6 +305,9 @@ pub fn brief(film: &Film, src: &str, text: &str, pick: Option<usize>) -> Result<
         let mut read = vec![];
         let mut order: Vec<_> = MOVES.iter().filter_map(|m| m.1.iter().filter_map(|v| starts(v)).min().map(|at| (at, m))).collect();
         order.sort_by_key(|o| o.0);
+        if order.is_empty() && commission(&s) {
+            continue;
+        }
         for (at, (name, _, marks)) in order {
             if at == 0 && s.starts_with("drops ") && MOVES.iter().flat_map(|m| m.1.iter()).filter_map(|v| starts(v)).any(|i| i > 0) {
                 continue;

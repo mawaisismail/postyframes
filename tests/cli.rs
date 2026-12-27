@@ -17132,3 +17132,15 @@ fn the_first_thing_falls_into_its_own_close_shot_however_many_come_after_it() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn brief_reads_a_drop_of_water_as_the_drop_and_leaves_the_order_for_the_video_alone() {
+    let d = temp("drop-of-water");
+    let (b, f) = (d.join("brief.md"), d.join("f.html"));
+    std::fs::write(&b, "Make a 10 second vertical video for Instagram for our plant watering app, Dewly.\nColours: dark green #12372a, cream #fbf6e9, and a fresh green #5fb878.\nIt should say: \"Dewly can.\" and end with \"Dewly\".\nA droopy plant stands up again when a drop of water falls on it.\n").unwrap();
+    std::fs::write(&f, "<film width=\"1080\" height=\"1920\" fps=\"30\"><scene duration=\"10s\"><h1>Dewly can.</h1><h2>Dewly</h2><div id=\"plant\" style=\"width: 200px; height: 200px; background: #5fb878\"></div><div id=\"drop\" motion=\"fall\" style=\"width: 40px; height: 40px; background: #fbf6e9\"></div></scene></film>").unwrap();
+    let (_, said) = run(&["brief", b.to_str().unwrap(), f.to_str().unwrap()]);
+    assert!(said.contains("ok     falls or drops") && !said.contains("#plant does not do this"), "{said}");
+    assert!(!said.to_lowercase().contains("not checked  \"make a 10 second"), "{said}");
+    let _ = std::fs::remove_dir_all(d);
+}

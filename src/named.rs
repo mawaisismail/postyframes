@@ -133,9 +133,12 @@ fn clause(before: &str, verb: &dyn Fn(&str) -> bool) -> Vec<String> {
     cuts.sort_unstable();
     for from in cuts.into_iter().rev() {
         let all: Vec<&str> = before[from..].split(|c: char| !(c.is_alphanumeric() || "@'’-".contains(c))).filter(|w| !w.is_empty()).collect();
-        let good = |w: &&str| w.starts_with('@') || (w.len() > 1 && !EMPTY.contains(w) && !PLACE.contains(w) && !w.ends_with("ly") && !w.ends_with("'s") && !w.ends_with("’s") && !verb(w));
-        let stop = all.iter().enumerate().position(|(i, w)| PLACE.contains(w) && all[..i].iter().any(good)).unwrap_or(all.len());
-        let found: Vec<String> = all[..stop].iter().rev().filter(|w| good(w)).map(|w| w.to_string()).collect();
+        let part = |i: usize| i > 0 && POINTS.contains(&all[i - 1]) && all.get(i + 1) == Some(&"of");
+        let good = |i: usize| { let w = all[i]; w.starts_with('@') || part(i) || (w.len() > 1 && !EMPTY.contains(&w) && !PLACE.contains(&w) && !w.ends_with("ly") && !w.ends_with("'s") && !w.ends_with("’s") && !verb(w)) };
+        let stop = (0..all.len()).position(|i| PLACE.contains(&all[i]) && (0..i).any(good) && !(i > 0 && part(i - 1))).unwrap_or(all.len());
+        let mut at: Vec<usize> = (0..stop).rev().filter(|i| good(*i)).collect();
+        at.sort_by_key(|i| !part(*i));
+        let found: Vec<String> = at.iter().map(|i| all[*i].to_string()).collect();
         let deed = from > 0 && found.len() == 1 && found[0].ends_with(['s', 'd', 'g']) && !all.iter().any(|w| POINTS.contains(w) || w.starts_with('@'));
         if !found.is_empty() && !deed {
             return found;
@@ -161,7 +164,8 @@ pub fn verb_at(s: &str, verb: &str) -> Option<usize> {
         let from = if verb.starts_with(' ') { *i + 1 } else { s[..*i].rfind(|c: char| !c.is_alphabetic()).map_or(0, |k| k + s[k..].chars().next().map_or(1, char::len_utf8)) };
         let word = s[from..].trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or("").trim_end_matches('s');
         let noun = (word.ends_with("er") && !verb.trim_end_matches('s').ends_with("er")) || matches!(word, "building" | "country" | "popular" | "popcorn" | "rolling");
-        (verb.starts_with(' ') || from == *i) && !noun
+        let part = POINTS.contains(&s[..from].split_whitespace().next_back().unwrap_or("")) && s[from..].split_whitespace().nth(1) == Some("of");
+        (verb.starts_with(' ') || from == *i) && !noun && !part
     }).collect();
     all.iter().find(|i| **i > 0).or(all.first()).copied()
 }
