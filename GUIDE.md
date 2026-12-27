@@ -925,11 +925,19 @@ Mark purely visual things with `decorative`, so `check` ignores them. Two films 
 
 A film is drawn in pieces of one second, numbered from 0. Any machine with the same release of `postyframes` and with `ffmpeg` can draw pieces: there is no browser to set up. The result is the same as from one machine, frame by frame and in the sound, when the machines have the same kind of processor and the same ffmpeg. Keep the parts of one film on one kind of processor, all Intel (or AMD) or all ARM: a mix is not tested. How many cores each has does not matter. A `<world>` drawn on one Mac alone uses its graphics chip and can differ by a shade: `PF_DRAW=processor` gives the same picture.
 
-**Does it pay?** Before a film is shared, its work is measured and printed in seconds of one processor core, with the heaviest piece. `pack` prints it too. Under about 5 s of work, render on one computer. Measured with several servers of 3 cores each on one busy computer, without a real network between them, so take the ratios and not the seconds: a flat film with 4 s of work took 29 s alone, 26 s on two machines and 22 s on three; a 3D film with 29 s of work took 277 s alone, 164 s on two and 115 s on three.
+**Does it pay?** Before a film is shared, its work is measured and printed in seconds of one processor core, with the heaviest piece. `pack` prints it too. Under about 5 s of work, render on one computer. A film that one computer draws in a few minutes does not pay either when every machine has to be set up first: 98 s of film took 4 min 19 s on two GitHub machines with `parts.yml` and 3 min 22 s on one. Measured with several servers of 3 cores each on one busy computer, without a real network between them, so take the ratios and not the seconds: a flat film with 4 s of work took 29 s alone, 26 s on two machines and 22 s on three; a 3D film with 29 s of work took 277 s alone, 164 s on two and 115 s on three.
 
-**The quick way.** On each helper machine: `postyframes serve --share`. It makes its own token, listens on the network and prints the two lines to run where the film is: one that checks the machine, one that renders with it, address and token filled in. Keep to a private network (see Safety below).
+**Machines that wait for work.** Set up each one, here for Ubuntu and Debian. On a Mac, `brew install ffmpeg` takes the place of the first line:
 
-**Machines that wait for work.** On each: `PF_TOKEN=<secret> postyframes serve --listen 0.0.0.0:7500`. Then, where the film is, with the same `PF_TOKEN`:
+```
+sudo apt-get update && sudo apt-get install -y curl ca-certificates ffmpeg libfontconfig1
+curl -fsSL https://raw.githubusercontent.com/xhusnain/postyframes/main/install.sh | sh
+~/.postyframes/bin/postyframes serve --share
+```
+
+The first two lines are for your own computer too. `serve --share` works as long as it runs. It makes a secret token in `~/.postyframes/serve/token`, a file that only you can read, and prints three lines for the computer with the film: one that copies this file to `token.txt`, one that checks the machine and one that renders with it. The token itself is never printed. For more machines, copy the same file to `.postyframes/serve/token` in your home folder there, before the first `serve --share`. `postyframes serve --new-token` makes another token, and the old one stops working at once. A token of your own (`--token-file`, `PF_TOKEN_FILE` or `PF_TOKEN`) always wins.
+
+Then, where the film is, after `export PF_TOKEN_FILE="$PWD/token.txt"` in the folder with your `token.txt`:
 
 ```
 postyframes machines render1,render2
@@ -939,7 +947,7 @@ postyframes render film.html --data people.csv -o "out/{name}.mp4" --on render1,
 
 `here` is this computer. Pieces are shared by measured work, not by length. A machine that dies or is slow loses its pieces to the others. If all of them are gone, the finished pieces stay and the same command goes on from there. With `--data` or `--languages`, pieces that several versions share are drawn once. It prints how many pieces are drawn, who has how many and about how many seconds are left; `--json` prints one summary at the end.
 
-Safety: `serve` alone listens only to its own computer. For anything else it wants a token of 24 or more characters (`openssl rand -hex 32`, in `PF_TOKEN` or a file with `--token-file`). Its connection is not encrypted: keep it in a private network (WireGuard, Tailscale, an SSH tunnel) or behind a proxy with TLS and use `--on https://render.example.com`. Never open it to the internet. A film is code: give the token only to those who may use the machine. Scripts in a film reach no network, and a job sees only the files of its own pack, and there are limits: `--max-mb`, `--max-length`, `--max-minutes`, `--jobs`, `--max-waiting`, `--max-disk`. Films leave the machine an hour after their last use.
+Safety: `serve` alone listens only to its own computer. With `--share`, or `--listen` and an address, other computers reach it, and only with the token. Its connection is not encrypted, the token and the film travel in the open: keep it in a private network (WireGuard, Tailscale, an SSH tunnel) or behind a proxy with TLS and use `--on https://render.example.com`. Never open it to the internet. A film is code: give the token only to those who may use the machine. Scripts in a film reach no network, and a job sees only the files of its own pack, and there are limits: `--max-mb`, `--max-length`, `--max-minutes`, `--jobs`, `--max-waiting`, `--max-disk`. Films leave the machine an hour after their last use.
 
 **Machines that share nothing** (CI, cloud tasks, a friend's laptop):
 

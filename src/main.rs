@@ -15,6 +15,7 @@ mod alive;
 mod asked;
 mod area;
 mod farm;
+mod key;
 mod net;
 mod pack;
 mod serve;
@@ -254,8 +255,10 @@ Finish
                                     render film.html -o film.mp4 --captions srt writes it beside the video
 
 Several machines
-  serve                             make this machine draw films for others: for this computer only, or with a secret token
-                                    in PF_TOKEN and --listen 0.0.0.0:7500 for a private network
+  serve                             make this machine draw films for others: for this computer only
+                                    --share: for your private network. It makes a token in a file that only you can read
+                                    and says how to copy it. --new-token makes another; the old one stops working at once
+                                    The traffic is not encrypted: never open it to the internet
   machines render1,render2          are they ready: version, cores, what they are doing
   pack    film.html -o film.pack    one file with the film and all it uses, to draw parts of it anywhere
   part    film.pack --part 1/4 -o 1.part    draw a share of a pack, equal in work and not in length. Or --pieces 3,7-9

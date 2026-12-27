@@ -288,8 +288,6 @@ fn a_machine_without_ffmpeg_is_not_ready_and_gets_no_pieces() {
 #[test]
 fn the_render_server_is_closed_by_default() {
     let d = temp("closed");
-    let o = pf().args(["serve", "--listen", "0.0.0.0:0", "--folder", s(&d.join("x"))]).output().unwrap();
-    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("needs a secret token"));
     let o = pf().env("PF_TOKEN", "short").args(["serve", "--folder", s(&d.join("x"))]).output().unwrap();
     assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("24 or more"));
     std::fs::create_dir_all(d.join("mine")).unwrap();
@@ -728,29 +726,240 @@ fn a_sign_from_another_font_is_drawn_from_the_font_in_the_pack() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+struct Shared {
+    _run: Server,
+    home: PathBuf,
+    said: String,
+    at: String,
+    heard: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+fn at_home(home: &Path) -> Command {
+    let mut c = pf();
+    c.env("HOME", home).env("USERPROFILE", home);
+    c
+}
+
+fn share(home: &Path, d: &Path, more: &[&str], own: Option<&str>) -> Shared {
+    std::fs::create_dir_all(home).unwrap();
+    let mut c = at_home(home);
+    if let Some(t) = own {
+        c.env("PF_TOKEN", t);
+    }
+    let folder = d.join(format!("films-{}", home.file_name().unwrap().to_string_lossy()));
+    let mut run = c.args(["serve", "--folder", s(&folder)]).args(more).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut out = BufReader::new(run.stdout.take().unwrap());
+    let mut err = BufReader::new(run.stderr.take().unwrap());
+    let mut said = String::new();
+    while !said.contains("--on ") && out.read_line(&mut said).unwrap() > 0 {}
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let to = heard.clone();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        while err.read_line(&mut line).unwrap_or(0) > 0 {
+            to.lock().unwrap().push_str(&std::mem::take(&mut line));
+        }
+    });
+    let to = heard.clone();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        while out.read_line(&mut line).unwrap_or(0) > 0 {
+            to.lock().unwrap().push_str(&std::mem::take(&mut line));
+        }
+    });
+    let at = said.split("--on ").nth(1).unwrap_or("").split_whitespace().next().unwrap_or("").trim_start_matches("here,").to_string();
+    Shared { _run: Server(run, at.clone()), home: home.to_path_buf(), said, at, heard }
+}
+
+impl Shared {
+    fn file(&self) -> PathBuf {
+        self.home.join(".postyframes/serve/token")
+    }
+
+    fn token(&self) -> String {
+        std::fs::read_to_string(self.file()).unwrap()
+    }
+}
+
+fn knock(at: &str, token: &str) -> String {
+    raw(at, &format!("GET / HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\n\r\n"))
+}
+
+fn output(c: &mut Command) -> (i32, String) {
+    let o = c.output().unwrap();
+    (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
+}
+
 #[test]
 fn a_shared_machine_makes_its_token_and_says_how_to_use_it() {
     let d = temp("share");
-    let mut run = pf().args(["serve", "--share", "--listen", "127.0.0.1:0", "--folder", s(&d.join("x"))]).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().unwrap();
-    let mut out = BufReader::new(run.stdout.take().unwrap());
-    let mut said = String::new();
-    while !said.contains("--on here,") {
-        let mut line = String::new();
-        if out.read_line(&mut line).unwrap() == 0 {
-            break;
-        }
-        said.push_str(&line);
-    }
-    let server = Server(run, String::new());
-    assert!(said.contains("with the token") && !said.contains("<name of this machine>"), "{said}");
-    let check = said.lines().find(|l| l.contains("postyframes machines")).unwrap_or_else(|| panic!("{said}"));
-    let token = check.split("PF_TOKEN=").nth(1).unwrap().split([' ', '"']).next().unwrap();
-    let at = check.rsplit(' ').next().unwrap();
-    assert!(token.len() >= 24 && at.starts_with("127.0.0.1:"), "{said}");
-    let (code, text) = { let o = pf().env("PF_TOKEN", token).args(["machines", at]).output().unwrap(); (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)) };
+    let m = share(&d.join("home"), &d, &["--share", "--listen", "127.0.0.1:0"], None);
+    assert!(m.said.contains("with the token") && m.said.contains(s(&m.file())) && m.said.contains("scp ") && m.said.contains(&format!("postyframes machines {} --token-file token.txt", m.at)), "{}", m.said);
+    let token = m.token();
+    assert!(token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()));
+    std::fs::copy(m.file(), d.join("token.txt")).unwrap();
+    let (code, text) = output(pf().current_dir(&d).args(["machines", &m.at, "--token-file", "token.txt"]));
     assert!(code == 0 && text.contains("ready"), "{text}");
-    let o = pf().env("PF_TOKEN", TOKEN).args(["machines", at]).output().unwrap();
-    assert!(!o.status.success(), "a wrong token must not be let in");
-    drop(server);
+    let f = film(&d);
+    let (code, text) = output(pf().current_dir(&d).args(["render", s(&f), "-o", "one.mp4", "--on", &m.at, "--token-file", "token.txt"]));
+    assert!(code == 0 && text.contains(&format!("{}  8 pieces in", m.at)), "{text}");
+    let (code, text) = output(pf().env("PF_TOKEN", TOKEN).args(["machines", &m.at]));
+    assert!(code == 1 && text.contains("token is missing or wrong"), "a wrong token must not be let in: {text}");
+    let (code, text) = output(pf().args(["machines", &m.at]));
+    assert!(code == 1 && text.contains("token is missing or wrong"), "{text}");
+    drop(m);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_server_opens_to_others_only_when_asked_and_then_with_a_token() {
+    let d = temp("asked");
+    let m = share(&d.join("alone"), &d, &["--listen", "127.0.0.1:0"], None);
+    assert!(m.said.contains("Only this computer can reach it") && !m.file().exists() && !m.said.contains("not encrypted"), "{}", m.said);
+    drop(m);
+    let m = share(&d.join("listen"), &d, &["--listen", "0.0.0.0:0"], None);
+    let port = m.said.split("0.0.0.0:").nth(1).unwrap().split(',').next().unwrap().to_string();
+    assert!(m.file().exists() && m.said.contains("with the token"), "{}", m.said);
+    assert!(knock(&format!("127.0.0.1:{port}"), "").starts_with("HTTP/1.1 401") && knock(&format!("127.0.0.1:{port}"), &m.token()).starts_with("HTTP/1.1 200"));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(m.heard.lock().unwrap().contains("not encrypted"));
+    drop(m);
+    let (_, help) = output(pf().arg("--help"));
+    let (_, guide) = output(pf().args(["guide", "machines"]));
+    assert!(help.contains("not encrypted") && guide.contains("not encrypted") && guide.contains("private network"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_token_of_your_own_always_wins() {
+    let d = temp("own");
+    let m = share(&d.join("home"), &d, &["--share", "--listen", "127.0.0.1:0"], Some(TOKEN));
+    assert!(!m.file().exists() && m.said.contains("your own") && !m.said.contains(TOKEN), "{}", m.said);
+    assert!(knock(&m.at, TOKEN).starts_with("HTTP/1.1 200"));
+    let (code, text) = output(at_home(&m.home).env("PF_TOKEN", TOKEN).args(["serve", "--new-token"]));
+    assert!(code == 0 && text.contains("Your own token wins"), "{text}");
+    assert!(knock(&m.at, TOKEN).starts_with("HTTP/1.1 200") && knock(&m.at, &m.token()).starts_with("HTTP/1.1 401"));
+    drop(m);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_new_token_stops_the_old_one_in_a_server_that_is_running() {
+    let d = temp("renew");
+    let m = share(&d.join("home"), &d, &["--share", "--listen", "127.0.0.1:0"], None);
+    let old = m.token();
+    assert!(knock(&m.at, &old).starts_with("HTTP/1.1 200"));
+    let (code, text) = output(at_home(&m.home).args(["serve", "--new-token"]));
+    let new = m.token();
+    assert!(code == 0 && old != new && new.len() == 64 && !text.contains(&new) && !text.contains(&old), "{text}");
+    assert!(knock(&m.at, &old).starts_with("HTTP/1.1 401") && knock(&m.at, &new).starts_with("HTTP/1.1 200"));
+    let named = share(&d.join("home"), &d.join("named"), &["--listen", "127.0.0.1:0", "--token-file", s(&m.file())], None);
+    assert!(knock(&named.at, &new).starts_with("HTTP/1.1 200"));
+    assert_eq!(output(at_home(&m.home).args(["serve", "--new-token"])).0, 0);
+    assert!(knock(&named.at, &new).starts_with("HTTP/1.1 401") && knock(&named.at, &m.token()).starts_with("HTTP/1.1 200"), "a file named by hand is the same file");
+    let held = m.token();
+    std::fs::remove_file(m.file()).unwrap();
+    assert!(knock(&m.at, &held).starts_with("HTTP/1.1 401") && knock(&m.at, "").starts_with("HTTP/1.1 401"), "without its token nobody is let in");
+    let (code, text) = output(at_home(&m.home).args(["serve", "--new-token", "--share"]));
+    assert!(code != 0 && text.contains("goes alone") && !m.file().exists(), "{text}");
+    assert_eq!(std::fs::read_dir(m.home.join(".postyframes/serve")).unwrap().count(), 0, "nothing is left beside the token");
+    drop((m, named));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_running_server_takes_the_same_token_again() {
+    let d = temp("again");
+    let m = share(&d.join("home"), &d, &["--share", "--listen", "127.0.0.1:0"], None);
+    let first = m.token();
+    let home = m.home.clone();
+    drop(m);
+    let m = share(&home, &d, &["--share", "--listen", "127.0.0.1:0"], None);
+    assert_eq!(m.token(), first);
+    drop(m);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_token_is_never_shown() {
+    let d = temp("shown");
+    let m = share(&d.join("home"), &d, &["--share", "--listen", "127.0.0.1:0"], None);
+    let token = m.token();
+    std::fs::copy(m.file(), d.join("token.txt")).unwrap();
+    let mut seen = m.said.clone();
+    for t in ["", "wrong", &token] {
+        seen += &knock(&m.at, t);
+    }
+    let f = film(&d);
+    seen += &output(pf().current_dir(&d).args(["machines", &m.at, "--json", "--token-file", "token.txt"])).1;
+    seen += &output(pf().current_dir(&d).args(["render", s(&f), "-o", "one.mp4", "--on", &format!("{},127.0.0.1:1", m.at), "--token-file", "token.txt"])).1;
+    let ask = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "machines", "arguments": {"machines": m.at}}});
+    let mut mcp = pf().env("PF_TOKEN_FILE", d.join("token.txt")).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    writeln!(mcp.stdin.take().unwrap(), "{ask}").unwrap();
+    let o = mcp.wait_with_output().unwrap();
+    let told = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+    assert!(told.contains("ready"), "{told}");
+    seen += &told;
+    #[cfg(unix)]
+    {
+        let lines = output(Command::new("ps").args(["-A", "-o", "args"])).1;
+        assert!(lines.contains("--share"), "{lines}");
+        seen += &lines;
+    }
+    std::fs::write(m.file(), format!("{token}{token}")).unwrap();
+    seen += &knock(&m.at, &token);
+    let (code, text) = output(at_home(&m.home).args(["serve", "--share", "--listen", "127.0.0.1:0", "--folder", s(&d.join("y"))]));
+    assert!(code != 0 && text.contains("no whole token") && text.contains("--new-token"), "{text}");
+    seen += &text;
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let heard = m.heard.lock().unwrap().clone();
+    assert!(heard.contains("Nobody is let in"), "{heard}");
+    seen += &heard;
+    assert!(!seen.contains(&token) && !seen.contains(&token[..16]), "the token was shown");
+    drop(m);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[cfg(unix)]
+#[test]
+fn only_its_owner_can_read_the_token_and_a_link_is_never_followed() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let d = temp("rights");
+    let home = d.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let wide = || {
+        let mut c = Command::new("sh");
+        c.env("HOME", &home).env_remove("PF_TOKEN").env_remove("PF_TOKEN_FILE").args(["-c", "umask 000; exec \"$0\" serve --new-token", env!("CARGO_BIN_EXE_postyframes")]);
+        output(&mut c)
+    };
+    let file = home.join(".postyframes/serve/token");
+    let rights = || std::fs::symlink_metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(wide().0, 0);
+    assert_eq!(rights(), 0o600, "even where new files are open to all");
+    std::fs::remove_file(&file).unwrap();
+    let m = share(&home, &d, &["--share", "--listen", "127.0.0.1:0"], None);
+    assert_eq!(rights(), 0o600);
+    let token = m.token();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+    assert!(knock(&m.at, &token).starts_with("HTTP/1.1 401"), "a file that others can read lets nobody in");
+    drop(m);
+
+    let start = || output(at_home(&home).args(["serve", "--share", "--listen", "127.0.0.1:0", "--folder", s(&d.join("z"))]));
+    let (code, text) = start();
+    assert!(code != 0 && text.contains("rights are 640") && text.contains("chmod 600"), "{text}");
+    let aim = d.join("aim");
+    std::fs::write(&aim, "a".repeat(64)).unwrap();
+    std::fs::set_permissions(&aim, std::fs::Permissions::from_mode(0o600)).unwrap();
+    for to in [aim.clone(), d.join("not-there")] {
+        std::fs::remove_file(&file).unwrap();
+        symlink(&to, &file).unwrap();
+        let (code, text) = start();
+        assert!(code != 0 && text.contains("it is a link"), "{text}");
+    }
+    assert!(!d.join("not-there").exists());
+    std::fs::remove_file(&file).unwrap();
+    symlink(&aim, &file).unwrap();
+    assert_eq!(wide().0, 0);
+    assert!(std::fs::symlink_metadata(&file).unwrap().is_file() && rights() == 0o600 && std::fs::read_to_string(&aim).unwrap() == "a".repeat(64), "a new token takes the place of the link and leaves its aim alone");
     let _ = std::fs::remove_dir_all(d);
 }

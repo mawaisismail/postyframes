@@ -1,4 +1,5 @@
 use crate::{
+    key::{self, Key},
     net::{self, Ask, answer},
     pack::{self, About},
 };
@@ -13,7 +14,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -73,7 +74,8 @@ struct Room {
 
 struct Server {
     root: PathBuf,
-    token: Option<String>,
+    key: Key,
+    deaf: AtomicBool,
     limits: Limits,
     room: Mutex<Room>,
     open: AtomicUsize,
@@ -389,10 +391,21 @@ impl Server {
         if a.head("origin").is_some() || a.head("sec-fetch-site").is_some() {
             return Err(no(403, "web pages can't use this machine"));
         }
-        match &self.token {
+        let token = match self.key.now() {
+            Ok(t) => t,
+            Err(m) => {
+                if !self.deaf.swap(true, Ordering::SeqCst) {
+                    eprintln!("Nobody is let in: {m}");
+                }
+                std::thread::sleep(Duration::from_millis(300));
+                return Err(no(401, "this machine can't read its own token, so it lets nobody in. It says why where it runs"));
+            }
+        };
+        self.deaf.store(false, Ordering::SeqCst);
+        match &token {
             Some(t) if !a.head("authorization").and_then(|h| h.strip_prefix("Bearer ")).is_some_and(|h| equal(h, t)) => {
                 std::thread::sleep(Duration::from_millis(300));
-                return Err(no(401, "the token is missing or wrong. Set PF_TOKEN to the token of this machine"));
+                return Err(no(401, "the token is missing or wrong. Name a file with the token of this machine: --token-file token.txt, or PF_TOKEN_FILE"));
             }
             None if !a.head("host").is_some_and(local) => return Err(no(403, "only from this computer")),
             _ => {}
@@ -470,15 +483,15 @@ fn folder(given: Option<PathBuf>, port: u16) -> Result<PathBuf, String> {
     root.canonicalize().map_err(say)
 }
 
-pub fn start(listen: SocketAddr, token: Option<String>, limits: Limits, at: Option<PathBuf>) -> Result<(SocketAddr, PathBuf), String> {
-    if !listen.ip().is_loopback() && token.is_none() {
-        return Err("a server that other machines can reach needs a secret token. Make one with `openssl rand -hex 32`, put it in PF_TOKEN (or a file named by PF_TOKEN_FILE) here and on the machine that sends films".into());
+pub fn start(listen: SocketAddr, key: Key, limits: Limits, at: Option<PathBuf>) -> Result<(SocketAddr, PathBuf), String> {
+    if !listen.ip().is_loopback() && key.none() {
+        return Err("a server that other machines can reach needs a secret token. `postyframes serve --share` makes one".into());
     }
     let door = TcpListener::bind(listen).map_err(|e| format!("can't listen on {listen}: {e}"))?;
     let real = door.local_addr().map_err(|e| e.to_string())?;
     let root = folder(at, real.port())?;
     let jobs = limits.jobs;
-    let s = Arc::new(Server { root: root.clone(), token, limits, room: Mutex::default(), open: AtomicUsize::new(0) });
+    let s = Arc::new(Server { root: root.clone(), key, deaf: AtomicBool::new(false), limits, room: Mutex::default(), open: AtomicUsize::new(0) });
     for _ in 0..jobs {
         let s = s.clone();
         std::thread::spawn(move || loop {
@@ -515,6 +528,25 @@ fn lan() -> Option<IpAddr> {
     Some(probe.local_addr().ok()?.ip()).filter(|ip| !ip.is_unspecified() && !ip.is_loopback())
 }
 
+fn copy(at: &Path, host: &str) -> String {
+    let user = ["USER", "USERNAME"].iter().find_map(|k| std::env::var(k).ok()).filter(|u| !u.is_empty()).map_or(String::new(), |u| format!("{u}@"));
+    if cfg!(windows) {
+        return format!("(copy it there from here) scp \"{}\" <name>@<that computer>:token.txt", at.display());
+    }
+    let from = format!("{user}{host}:{}", at.display());
+    if from.bytes().all(|b| b.is_ascii_alphanumeric() || b"@:/._-".contains(&b)) { format!("scp -p {from} token.txt") } else { format!("scp -p \"{from}\" token.txt") }
+}
+
+fn renew() -> Result<bool, String> {
+    let at = key::renew()?;
+    println!("A new token is in {}. Only you can read that file. The old token no longer works, also for a server that is running now.", at.display());
+    println!("Copy the file to your other computers again: `postyframes serve --share` says how.");
+    if ["PF_TOKEN", "PF_TOKEN_FILE"].iter().any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty())) {
+        println!("PF_TOKEN or PF_TOKEN_FILE is set here. Your own token wins over this file.");
+    }
+    Ok(true)
+}
+
 pub fn command(raw: &[String]) -> Result<bool, String> {
     let (mut listen, mut limits, mut at, mut file, mut share) = (None, Limits::default(), None, None, false);
     let mut it = raw.iter();
@@ -524,6 +556,8 @@ pub fn command(raw: &[String]) -> Result<bool, String> {
         match x.as_str() {
             "--listen" => listen = Some(value("an address, like --listen 0.0.0.0:7500")?),
             "--share" => share = true,
+            "--new-token" if raw.len() == 1 => return renew(),
+            "--new-token" => return Err("--new-token goes alone: postyframes serve --new-token. A server that is running takes the new one by itself".into()),
             "--token-file" => file = Some(value("a file that holds the token")?),
             "--folder" => at = Some(PathBuf::from(value("a folder for the films while they are drawn")?)),
             "--max-mb" => limits.mb = number(value("megabytes for one film")?)? as u64,
@@ -532,33 +566,34 @@ pub fn command(raw: &[String]) -> Result<bool, String> {
             "--max-length" => limits.length = number(value("seconds of film")?)?,
             "--jobs" => limits.jobs = (number(value("how many jobs at once")?)? as usize).clamp(1, 64),
             "--max-waiting" => limits.waiting = number(value("how many jobs may wait")?)? as usize,
-            _ => return Err(format!("serve does not know {x}. It knows --share, --listen 0.0.0.0:7500, --token-file, --folder, --jobs, --max-waiting, --max-mb, --max-disk, --max-minutes and --max-length")),
+            _ => return Err(format!("serve does not know {x}. It knows --share, --new-token, --listen 0.0.0.0:7500, --token-file, --folder, --jobs, --max-waiting, --max-mb, --max-disk, --max-minutes and --max-length")),
         }
     }
     let listen = listen.unwrap_or(format!("{}:{}", if share { "0.0.0.0" } else { "127.0.0.1" }, net::PORT));
     let listen = if listen.contains(':') { listen } else { format!("{listen}:{}", net::PORT) };
     let to: SocketAddr = listen.replace("localhost", "127.0.0.1").parse().map_err(|_| format!("\"{listen}\" is not an address to listen on. Use 127.0.0.1:7500 for this computer only, or 0.0.0.0:7500 for all networks"))?;
-    let token = match net::token(file.as_deref())? {
-        None if share => Some(net::secret()),
-        t => t,
-    };
-    let locked = token.is_some();
-    let key = token.clone().filter(|_| share);
+    let key = Key::new(file.as_deref(), share || !to.ip().is_loopback())?;
+    let locked = !key.none();
+    let made = if let Key::Made(at) = &key { Some(at.clone()) } else { None };
     let text = format!("Limits: {} MB for one film, {} s of film, {} minutes for one job, {} at once, {} waiting.", limits.mb, limits.length, limits.minutes, limits.jobs, limits.waiting);
-    let (real, root) = start(to, token, limits, at)?;
+    let (real, root) = start(to, key, limits, at)?;
     let mut lines = vec![];
     lines.push(format!("postyframes {} draws films for other machines on {real}{}", pack::VERSION, if locked { ", with the token" } else { ". Only this computer can reach it, no token is needed" }));
     lines.push(format!("{text} Films stay in {} for an hour after their last use.", root.display()));
-    let reach = if to.ip().is_unspecified() { format!("{}:{}", lan().map_or("<name of this machine>".into(), |ip| ip.to_string()), real.port()) } else { real.to_string() };
-    match key {
-        Some(k) => {
-            let set = if cfg!(windows) { format!("$env:PF_TOKEN=\"{k}\"; ") } else { format!("PF_TOKEN={k} ") };
-            lines.push("On the computer with the film, check this machine, then render with it and that computer together:".into());
-            lines.push(format!("  {set}postyframes machines {reach}"));
-            lines.push(format!("  {set}postyframes render film.html -o film.mp4 --on here,{reach}"));
-            lines.push("More machines: run `postyframes serve --share` on each and add them after a comma, with the token of each in --token-file or one token for all in PF_TOKEN.".into());
+    let host = if to.ip().is_unspecified() { lan().filter(|ip| net::near(*ip)).map_or("<address of this machine>".into(), |ip| ip.to_string()) } else { real.to_string().rsplit_once(':').map_or(String::new(), |x| x.0.to_string()) };
+    let reach = format!("{host}:{}", real.port());
+    if locked {
+        lines.push(match &made {
+            Some(at) => format!("The token is in {}. Only you can read that file, and the token is never printed. On the computer with the film:\n  {}", at.display(), copy(at, &host)),
+            None => "The token is your own. On the computer with the film, with the same token in token.txt:".into(),
+        });
+        lines.push(format!("  postyframes machines {reach} --token-file token.txt"));
+        lines.push(format!("  postyframes render film.html -o film.mp4 --on here,{reach} --token-file token.txt"));
+        if made.is_some() {
+            lines.push("More machines use the same token: copy the file to .postyframes/serve/token in your home folder there, then run `postyframes serve --share`.".into());
         }
-        None => lines.push(format!("Use it: postyframes render film.html -o film.mp4 --on {reach}")),
+    } else {
+        lines.push(format!("Use it: postyframes render film.html -o film.mp4 --on {reach}"));
     }
     if pack::ffmpeg() == "none" {
         let then = if cfg!(windows) { "Install it, then start this server again in a new window" } else { "Install it; this server finds it without a new start" };

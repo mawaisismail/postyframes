@@ -454,7 +454,7 @@ pub fn hosts(list: &str, token: &Option<String>, start: bool) -> Result<Vec<Host
             let key = net::secret();
             let limits = serve::Limits { mb: 20_000, disk: 40_000, minutes: 1e6, length: 1e9, jobs: 1, waiting: 64 };
             let at = std::env::temp_dir().join(format!("postyframes-here-{}", std::process::id()));
-            let (real, _) = serve::start(([127, 0, 0, 1], 0).into(), Some(key.clone()), limits, Some(at))?;
+            let (real, _) = serve::start(([127, 0, 0, 1], 0).into(), crate::key::Key::Own(key.clone()), limits, Some(at))?;
             let mut h = Host::new(&real.to_string(), Some(key))?;
             h.name = "here".into();
             h
