@@ -3,6 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const CELLS: usize = 48;
 const PACE: f64 = 0.25;
+const FOOT: f32 = 0.6;
+const SLAB: f32 = 8.0;
 
 pub struct Loose {
     pub from: f64,
@@ -23,6 +25,14 @@ pub struct Inside {
     pub way: V3,
 }
 
+pub struct Edge {
+    pub from: f64,
+    pub to: f64,
+    pub who: String,
+    pub on: String,
+    pub part: f32,
+}
+
 struct Unit {
     who: Vec<usize>,
     solid: bool,
@@ -37,6 +47,7 @@ struct Found {
     ties: Vec<usize>,
     under: Option<(f32, usize)>,
     inside: Vec<(usize, f32, V3)>,
+    foot: Option<(f32, usize)>,
 }
 
 type Side = Vec<BTreeMap<usize, Vec<f32>>>;
@@ -136,6 +147,10 @@ impl World {
         out
     }
 
+    pub fn has_floor(&self) -> bool {
+        self.units().iter().any(|u| u.solid || u.ready)
+    }
+
     pub fn holds(&self, names: &[&str]) -> bool {
         self.groups.iter().filter_map(|g| g.thing.as_deref()).any(|t| names.contains(&t))
     }
@@ -160,13 +175,24 @@ impl World {
         }).collect()
     }
 
-    pub fn resting(&self, long: f64) -> (Vec<Loose>, Vec<Inside>) {
-        let units = self.units();
+    pub fn resting(&self, long: f64) -> (Vec<Loose>, Vec<Inside>, Vec<Edge>) {
+        let mut units = self.units();
         let times: Vec<f64> = (0..(long / PACE).ceil() as usize).map(|k| k as f64 * PACE + 0.02).filter(|t| *t < long).collect();
-        if times.is_empty() || !units.iter().any(|u| u.solid || u.ready) {
-            return (vec![], vec![]);
+        if times.is_empty() {
+            return (vec![], vec![], vec![]);
         }
         let all: Vec<Vec<Option<Bounds>>> = times.iter().map(|t| self.bodies(&units, *t)).collect();
+        if !units.iter().any(|u| u.solid || u.ready) {
+            let flat = |b: &Bounds| (b.1[0] - b.0[0]).min(b.1[2] - b.0[2]) > (b.1[1] - b.0[1]) * SLAB;
+            let slab: Vec<bool> = (0..units.len()).map(|u| { let mut own = all.iter().filter_map(|a| a[u]).peekable(); own.peek().is_some() && own.all(|b| flat(&b)) }).collect();
+            let most = all.iter().flat_map(|a| a.iter().enumerate()).filter(|(u, _)| units[*u].told && !slab[*u]).filter_map(|(_, b)| b.as_ref().map(size)).fold(0.0, f32::max);
+            for (u, unit) in units.iter_mut().enumerate() {
+                unit.solid = slab[u] && all.iter().filter_map(|a| a[u]).all(|b| (b.1[0] - b.0[0]).min(b.1[2] - b.0[2]) > most * 1.5);
+            }
+        }
+        if !units.iter().any(|u| u.solid || u.ready) {
+            return (vec![], vec![], vec![]);
+        }
         let still = |u: usize, i: usize| {
             let Some(a) = all[i][u] else { return false };
             [i.wrapping_sub(1), i + 1].iter().filter_map(|k| all.get(*k)).all(|o| o[u].is_some_and(|b| {
@@ -176,6 +202,7 @@ impl World {
         };
         let mut loose: BTreeMap<usize, Vec<(usize, Option<(f32, usize)>, f32)>> = BTreeMap::new();
         let mut inside: BTreeMap<(usize, usize), Vec<(usize, f32, V3)>> = BTreeMap::new();
+        let mut edges: BTreeMap<(usize, usize), Vec<(usize, f32)>> = BTreeMap::new();
         let mut memo: BTreeMap<usize, (Vec<(usize, Bounds)>, Found)> = BTreeMap::new();
         for (i, t) in times.iter().enumerate() {
             let body = &all[i];
@@ -202,10 +229,25 @@ impl World {
                     let eps = size(&a) * 0.012 + 0.004;
                     let area = ([0, 1, 2].map(|c| a.0[c] - eps), [0, 1, 2].map(|c| a.1[c] + eps));
                     let mine: Vec<Side> = (0..3).map(|axis| grid(own, &area, axis)).collect();
+                    let low = |m: &BTreeMap<usize, Vec<f32>>| m.values().flatten().fold(f32::MAX, |a, z| a.min(*z));
+                    let foot: Vec<usize> = (0..CELLS * CELLS).filter(|c| low(&mine[1][*c]) < a.0[1] + eps).collect();
+                    let mut borne = vec![false; foot.len()];
+                    let mut most = (0, usize::MAX);
                     for (v, _) in round.iter().filter(|r| r.0 != *u) {
                         let Some(wall) = walls.get(v) else { continue };
                         let theirs: Vec<Side> = (0..3).map(|axis| grid(wall, &area, axis)).collect();
                         let mut held = false;
+                        let mut bears = 0;
+                        for (c, b) in foot.iter().zip(&mut borne) {
+                            let (lo, hi) = mine[1][*c].values().flatten().fold((f32::MAX, f32::MIN), |(a, b), z| (a.min(*z), b.max(*z)));
+                            if theirs[1][*c].values().flatten().any(|z| *z > lo - eps * 2.0 && *z < hi + eps) {
+                                *b = true;
+                                bears += 1;
+                            }
+                        }
+                        if bears > most.0 {
+                            most = (bears, *v);
+                        }
                         for axis in 0..3 {
                             for (m, o) in mine[axis].iter().zip(&theirs[axis]).filter(|(m, o)| !m.is_empty() && !o.is_empty()) {
                                 let (lo, hi) = m.values().flatten().fold((f32::MAX, f32::MIN), |(a, b), z| (a.min(*z), b.max(*z)));
@@ -251,6 +293,9 @@ impl World {
                             now.inside.push((*v, both / full, by));
                         }
                     }
+                    if most.0 > 0 && foot.len() > 12 {
+                        now.foot = Some((borne.iter().filter(|b| **b).count() as f32 / foot.len() as f32, most.1));
+                    }
                 }
                 memo.insert(*u, (round, now));
             }
@@ -268,6 +313,11 @@ impl World {
                     ties.entry(*v).or_default().insert(*u);
                 }
                 f.inside.iter().filter(|(v, ..)| shown(*u) && shown(*v)).for_each(|(v, part, by)| inside.entry((*u, *v)).or_default().push((i, *part, *by)));
+            }
+            for u in free.iter().filter(|u| still(**u, i) && shown(**u)) {
+                if let Some((part, v)) = memo.get(u).and_then(|m| m.1.foot).filter(|f| f.0 < FOOT) {
+                    edges.entry((*u, v)).or_default().push((i, part));
+                }
             }
             let mut firm: BTreeSet<usize> = own.iter().copied().filter(|u| units[*u].solid || !units[*u].told || !still(*u, i)).collect();
             let mut next: Vec<usize> = firm.iter().copied().collect();
@@ -301,8 +351,14 @@ impl World {
                 b.push(Inside { from: times[x] - 0.02, to: end(y), a: units[u].name.clone(), b: units[v].name.clone(), part: f.1, way: f.2 });
             }
         }
+        let mut c: Vec<Edge> = edges.into_iter().filter_map(|((u, v), found)| {
+            let (x, y) = runs(&found.iter().map(|f| f.0).collect::<Vec<_>>()).into_iter().filter(|r| r.1 - r.0 >= 2).max_by_key(|r| r.1 - r.0)?;
+            let part = found.iter().find(|f| f.0 == (x + y) / 2)?.1;
+            Some(Edge { from: times[x] - 0.02, to: end(y), who: units[u].name.clone(), on: units[v].name.clone(), part })
+        }).collect();
+        c.sort_by(|x, y| x.from.total_cmp(&y.from));
         a.sort_by(|x, y| x.from.total_cmp(&y.from));
         b.sort_by(|x, y| y.part.total_cmp(&x.part));
-        (a, b)
+        (a, b, c)
     }
 }

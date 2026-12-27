@@ -1,8 +1,9 @@
 use std::{
     collections::HashSet,
     fs::{self, File, TryLockError},
-    io::ErrorKind,
+    io::{ErrorKind, Write},
     path::{Path, PathBuf},
+    sync::Mutex,
     time::{Duration, Instant, SystemTime},
 };
 
@@ -83,6 +84,40 @@ impl Drop for Using {
     }
 }
 
+const ALL: &str = "*";
+const OPENED: char = '~';
+
+static AWAKE: Mutex<Vec<(PathBuf, Using, HashSet<String>)>> = Mutex::new(Vec::new());
+static OWN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+pub fn awake(cache: &Path) {
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
+    let mut all = AWAKE.lock().unwrap_or_else(|e| e.into_inner());
+    if !all.iter().any(|a| a.0 == cache) {
+        let own = mark(cache, [ALL.to_string()]);
+        OWN.lock().unwrap_or_else(|e| e.into_inner()).push(own.list.clone());
+        all.push((cache.to_path_buf(), own, HashSet::new()));
+    }
+}
+
+pub fn opened(cache: &Path, what: &Path) {
+    awake(cache);
+    let Some(name) = what.file_name().map(|n| n.to_string_lossy().to_string()) else { return };
+    let mut all = AWAKE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, mark, names)) = all.iter_mut().find(|a| a.0 == cache)
+        && mark.held.is_some()
+        && names.insert(name.clone())
+    {
+        let _ = File::options().append(true).open(&mark.list).and_then(|mut f| f.write_all(format!("{OPENED}{name}\n").as_bytes()));
+    }
+}
+
+pub fn rest() {
+    AWAKE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 enum Mark {
     Gone,
     Lives,
@@ -106,11 +141,24 @@ pub struct Held {
     pub unsure: bool,
     names: HashSet<String>,
     who: HashSet<String>,
+    since: Option<SystemTime>,
 }
 
 impl Held {
     pub fn has(&self, name: &str) -> bool {
         self.names.contains(name)
+    }
+
+    pub fn opened(&self, name: &str) -> bool {
+        self.names.contains(&format!("{OPENED}{name}"))
+    }
+
+    pub fn works(&self, touched: SystemTime) -> bool {
+        self.since.is_some_and(|s| touched + Duration::from_secs(2) >= s)
+    }
+
+    pub fn any(&self) -> bool {
+        !self.who.is_empty()
     }
 
     pub fn makes(&self, name: &str) -> bool {
@@ -120,6 +168,7 @@ impl Held {
 
 pub fn held(cache: &Path) -> Held {
     let (mut out, own) = (Held::default(), machine());
+    let ours: Vec<PathBuf> = OWN.lock().unwrap_or_else(|e| e.into_inner()).clone();
     for lock in fs::read_dir(cache).into_iter().flatten().flatten().map(|f| f.path()) {
         let name = lock.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
         let Some((who, _)) = name.strip_prefix("using-").and_then(|n| n.strip_suffix(".lock")).and_then(|n| n.split_once('-')) else { continue };
@@ -139,7 +188,12 @@ pub fn held(cache: &Path) -> Held {
         }
         out.unsure |= matches!(state, Mark::Unsure) || text.is_none();
         out.who.insert(who.to_string());
-        out.names.extend(text.unwrap_or_default().lines().skip(1).map(str::to_string));
+        let mine = ours.iter().any(|o| o.file_name() == list.file_name());
+        out.names.extend(text.unwrap_or_default().lines().skip(1).filter(|n| !mine || !n.starts_with(OPENED)).map(str::to_string));
+        if out.names.remove(ALL) {
+            let begun = fs::metadata(&lock).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+            out.since = Some(out.since.map_or(begun, |s| s.min(begun)));
+        }
     }
     out
 }
@@ -199,7 +253,7 @@ mod tests {
         let old = d.join("0123456789abcdef.mp4");
         fs::write(&old, "old").unwrap();
         fs::File::options().append(true).open(&old).unwrap().set_modified(SystemTime::now() - Duration::from_secs(9000)).unwrap();
-        let tidy = || crate::render::tidy(&d, &HashSet::new(), 0, Duration::from_secs(600));
+        let tidy = || crate::tidy::limit(&d, &HashSet::new(), 0, Duration::from_secs(600));
         let shut = open(&d.join("using.lock")).unwrap();
         shut.lock().unwrap();
         let begun = Instant::now();

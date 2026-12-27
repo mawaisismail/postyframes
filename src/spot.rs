@@ -464,6 +464,61 @@ pub fn word(film: &Film, k: usize, phrase: &str) -> Vec<Want> {
     out
 }
 
+pub fn window(film: &Film, shot: &Shot, i: usize) -> Option<Rect> {
+    let f = &shot.facts[i];
+    let nodes = &film.scenes[f.scene].nodes;
+    let boxes = nodes[f.node].parents.iter().chain([&f.node]).filter(|p| **p > 0 && nodes[**p].style.clip);
+    boxes.filter_map(|p| shot.facts.iter().find(|g| (g.scene, g.node) == (f.scene, *p)).map(|g| g.rect)).reduce(|a, b| overlap(a, b))
+}
+
+pub fn overlap(a: Rect, b: Rect) -> Rect {
+    let r = Rect::new(a.x0.max(b.x0), a.y0.max(b.y0), a.x1.min(b.x1), a.y1.min(b.y1));
+    if r.x1 > r.x0 && r.y1 > r.y0 { r } else { Rect::from_origin_size(a.origin(), (0.0, 0.0)) }
+}
+
+pub fn open(film: &Film, shot: &Shot, i: usize, r: Rect) -> f64 {
+    window(film, shot, i).map_or(1.0, |w| overlap(r, w).area() / r.area().max(1e-6))
+}
+
+pub fn shares(film: &Film, shot: &Shot, i: usize, x: &Text) -> Option<Vec<(usize, usize, f64)>> {
+    let wall = window(film, shot, i)?;
+    let f = &shot.facts[i];
+    let n = &film.scenes[f.scene].nodes[f.node];
+    let some = f.ink.iter().map(|r| overlap(*r, wall).area() / r.area().max(1e-6)).fold(0.0, f64::max);
+    Some(split(&x.words).into_iter().map(|(a, b)| {
+        let want = if changes(n) {
+            Want::Said(f.node, vec![(mark(&x.words), a, b)])
+        } else {
+            let (a, b) = ends(x, (a as usize, b as usize));
+            Want::Words(f.node, a, b)
+        };
+        (a as usize, b as usize, find(film, f.scene, shot, (i, 0), &[want]).map_or(some, |s| s.share))
+    }).collect())
+}
+
+pub fn kept(text: &str, words: impl Iterator<Item = (usize, usize, bool)>) -> String {
+    let (mut out, mut last, mut shows) = (String::new(), 0, false);
+    for (a, b, on) in words {
+        shows = on;
+        if on {
+            out += &text[last..b];
+        } else {
+            out.push(' ');
+        }
+        last = b.max(a);
+    }
+    if shows {
+        out += &text[last..];
+    }
+    out.trim().to_string()
+}
+
+pub fn stands(film: &Film, shot: &Shot, i: usize) -> bool {
+    let r = shot.facts[i].rect;
+    let r = window(film, shot, i).map_or(r, |w| overlap(r, w));
+    overlap(r, Rect::new(0.0, 0.0, film.w as f64, film.h as f64)).area() > r.area() * 0.5
+}
+
 fn home(d: &crate::vector::Drawing, piece: usize) -> Rect {
     d.letters.iter().filter(|l| l.0 == piece).map(|l| l.2).reduce(|a, b| a.union(b)).unwrap_or(d.pieces[piece].path.bounding_box())
 }
