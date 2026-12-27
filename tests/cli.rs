@@ -4482,6 +4482,43 @@ fn the_help_lists_every_command_and_a_slip_gets_the_nearest_one() {
 }
 
 #[test]
+fn one_sentence_becomes_a_video_that_plays_in_an_empty_home_folder() {
+    let d = temp("first-film");
+    let home = d.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(d.join("brief.md"), "Make a 6 second video for my coffee shop Harbor in Lisbon. We roast our own beans and open at 7.\n").unwrap();
+    let began = std::time::Instant::now();
+    let step = |args: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_postyframes")).args(args).current_dir(&d).env("HOME", &home).env("USERPROFILE", &home).output().unwrap();
+        let said = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.success(), "{args:?} stopped after {:?}: {said}", began.elapsed());
+        said
+    };
+    step(&["start", "brief.md", "-o", "film.html"]);
+    assert!(step(&["check", "film.html"]).contains("0 errors"));
+    step(&["render", "film.html", "-o", "film.mp4"]);
+    assert!(began.elapsed().as_secs() < 300, "from the sentence to the video took {:?}", began.elapsed());
+
+    let probe = Command::new("ffprobe").args(["-v", "error", "-count_frames", "-show_entries", "stream=codec_name,nb_read_frames:format=duration", "-of", "default=nw=1"]).arg(d.join("film.mp4")).output().unwrap();
+    let told = String::from_utf8_lossy(&probe.stdout).to_string() + &String::from_utf8_lossy(&probe.stderr);
+    let value = |k: &str| told.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or_else(|| panic!("{told}"));
+    assert!(told.contains("codec_name=h264"), "{told}");
+    assert!((value("duration=") - 6.0).abs() < 0.2 && value("nb_read_frames=") >= 140.0, "{told}");
+
+    let shot = |at: &str| {
+        let o = Command::new("ffmpeg").args(["-v", "error", "-ss", at, "-i"]).arg(d.join("film.mp4")).args(["-frames:v", "1", "-vf", "scale=64:64", "-f", "rawvideo", "-pix_fmt", "gray", "-"]).output().unwrap();
+        assert_eq!(o.stdout.len(), 64 * 64, "{}", String::from_utf8_lossy(&o.stderr));
+        o.stdout
+    };
+    let (early, late) = (shot("1"), shot("5.5"));
+    for (name, p) in [("early", &early), ("late", &late)] {
+        assert!(p.iter().max().unwrap() - p.iter().min().unwrap() > 40, "the {name} picture is empty");
+    }
+    assert!(early.iter().zip(&late).filter(|(a, b)| a.abs_diff(**b) > 12).count() > 40, "nothing changes in the film");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn render_ends_with_the_sheet_to_look_at() {
     let d = temp("render-sheet");
     let f = d.join("a b.html");
