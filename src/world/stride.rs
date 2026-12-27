@@ -336,6 +336,17 @@ impl World {
         let undo = |k: usize| back(&place[k]);
         let start = put(&undo(first), grip);
         let rest = b.carries(arm, f.looks.iter().any(|l| l.who.as_deref() == Some(id.as_str())));
+        let shoulder = b.shoulder(arm);
+        let rest = if from > 0.0 {
+            let off = sub(rest, shoulder);
+            let high = off[1].max(start[1] - shoulder[1] - dip(first)[1]);
+            let far = 0.98 * b.span(arm).1;
+            let (flat, free) = (len([off[0], 0.0, off[2]]), (far * far - high * high).max(0.0).sqrt());
+            let u = (free / flat.max(1e-9)).min(1.0);
+            add(shoulder, [off[0] * u, high, off[2] * u])
+        } else {
+            rest
+        };
         let reach = b.span(arm).1 * unit;
         let short = far(arm) - reach;
         let got = from <= 0.0 || short <= 0.0;
@@ -606,6 +617,7 @@ mod tests {
         for k in 0..95 {
             let t = 3.4 + k as f64 / 60.0;
             let now = apart(mean(corners(&w, hand, t)), thing(&w, t));
+            assert!(thing(&w, t)[1] > 1.05 - 1e-3, "the cup goes down into its table at {t}");
             assert!((now - first).abs() < 0.004, "{now} and {first} at {t}");
             let (upper, fore) = (corners(&w, hand - 2, t), corners(&w, hand - 1, t));
             let (a, b) = (mean(upper), mean(fore));
