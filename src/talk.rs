@@ -96,7 +96,7 @@ pub fn start(file: &Path, out: Option<&str>, size: Option<(u32, u32)>) -> Result
     let fps = clip::rate(file).map_or(30, |r| r.round().clamp(24.0, 60.0) as u32);
     let attr = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
     let words = known.list.as_ref().map_or(String::new(), |l| format!(" words=\"{}\"", attr(l)));
-    let drop = if rests.out.is_empty() && known.words.is_empty() { String::new() } else { format!("\n    drop=\"{}\"", listed(&rests.out)) };
+    let drop = if rests.out.is_empty() { String::new() } else { format!("\n    drop=\"{}\"", listed(&rests.out)) };
     let captions = if known.words.is_empty() { "" } else { "\n  <captions/>" };
     let text = format!("<film width=\"{fw}\" height=\"{fh}\" fps=\"{fps}\">\n<scene id=\"talk\" duration=\"video\">\n  <video id=\"clip\" src=\"{}\"{words} volume=\"1\"{drop}\n    style=\"position: absolute; left: 0px; top: 0px; width: {fw}px; height: {fh}px; object-fit: cover\"/>{captions}\n</scene>\n</film>\n", attr(&name));
     film::room_for(&out)?;
