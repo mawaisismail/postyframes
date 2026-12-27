@@ -2,7 +2,7 @@
 
 **In short:** we recommend **Longpipe `xl`** (MIT, 29 MB): about 0.1 s for a picture on two processor threads, and it runs in pure Rust. It is clean on a person who talks to the camera and makes visible mistakes on a person who walks through a busy street. BiRefNet keeps more hair but needs about 8 s and 6 to 7 GB. The maintainer [chose it](https://github.com/xhusnain/postyframes/pull/168) on 25 December 2026 (UTC) as a first version for people who talk to the camera, and a small program of its own as the way to run it. The command `postyframes cutout` is written; it works for users only when the maintainer has published that small program, and says so until then.
 
-Step 1 of [issue 111](https://github.com/xhusnain/postyframes/issues/111): which free model, before any code. State: 26 December 2026. The marks (measured, read, guess) are those of [README.md](README.md). Nothing here is legal advice.
+Step 1 of [issue 111](https://github.com/xhusnain/postyframes/issues/111): which free model, before any code. State: 27 December 2026. The marks (measured, read, guess) are those of [README.md](README.md). Nothing here is legal advice.
 
 ## Usable by their licence
 
@@ -158,7 +158,7 @@ postyframes cutout clip.mp4 -o person.webm
 - **Two programs.** The main program (`src/cutout.rs`) reads the clip with ffmpeg and hands over pictures of 1280 x 768 or 768 x 1280. The small one (`cutout/`, its own `Cargo.lock`) answers with one byte for each pixel. It has no network code, and opens no file but the model it is given.
 - **They agree on a number.** The first line of the small program is `postyframes-cutout 1`. If the number is another one, the command stops and names `postyframes fetch cutout`. The number changes only when the way of talking changes.
 - **A release of its own.** `cutout.yml` starts by hand only and builds for the four systems. With a tag such as `cutout-v1` it makes a draft, never the latest release. The maintainer publishes it and puts the four sizes and checksums into `PROGRAMS` in `src/cutout.rs`. While they are missing, the command says that the part is not available yet, and downloads nothing.
-- **Size.** The small program is **3.2 MB** on the Apple chip, not the 1.6 MB of the trial above: it knows every operation of rten, so that another model needs no new program.
+- **Size.** The small program is **3.2 MB** on the Apple chip, 4.3 MB on Linux and 4.6 MB on Windows, not the 1.6 MB of the trial above: it knows every operation of rten, so that another model needs no new program.
 - **What the main program grows by: 0.18 MB** (37,530,256 to 37,707,408 bytes; packed 0.06 MB). Measured on 26 December 2026 with two whole release builds on the Apple chip, the same code with and without this feature, both with their table of names. The limit is 1 MB. We had expected under 0.1 MB.
 - **Another model.** Name, address, revision, checksums, size and licence stand in one place, `MODEL` in `src/cutout.rs`.
 - **Steady.** Movement is found by comparing blocks on small grey copies, in our own code. The older and the newer mask are moved onto the current one, and the middle value is taken. Then the old background is taken out of the colour of half-clear edges.
@@ -214,9 +214,33 @@ People from four of our cut-outs were laid over three other backgrounds, so the 
 - A second look with real square cuts from the same clips, against the mask of the uncut picture, said the opposite: borders came closer to it (1.3 to 2.6, squeezed 2.3 to 4.4). So we looked at the place with the largest difference in three clips. In all three the squeezed one was right, and the uncut picture had the mistake: background under a sleeve, a hole in a shoulder.
 - **Through the whole command:** a square clip of 1080 x 1080 (0.22 s a picture, no jumps) and a **tall one of 1080 x 1920**, cut from the 3200 x 1800 original of the long hair reel: 96 pictures, 0.24 s each, 0.67 GB. Clean hair and hands in the four pictures we looked at. One jump was reported, at the second picture, and it is real: the first picture has a hole at the lower right edge.
 
+## Linux and Windows (measured, 27 December 2026)
+
+The clip of `examples/words-behind/` (3 s, 1280 x 720, 72 pictures) and a tall piece from its middle (404 x 720), through the whole command on GitHub's machines. The small program was built there; the model came from its fixed revision with its checksums. One run each.
+
+| | Linux | Windows |
+|---|---|---|
+| Time for the wide clip / the tall one | 22.6 / 20.2 s | 27.3 / 24.5 s |
+| Mean difference from the cut-out made on the Apple chip | 0.37 of 255 | 0.37 of 255 |
+| Points that differ by more than 32 | 0.20 % | 0.20 % |
+
+- The outline from Linux and from Windows is the same, bit for bit, in both clips.
+- **The difference from the Apple chip can be seen in places.** At 1.88 s, the picture that differs most, a piece of the dark jacket under the arm is there on the Mac and missing on the other two. In the wide clip that piece comes and goes.
+- **Why: the model does not get the same colours.** The decoded clip is the same on all machines, bit for bit. ffmpeg's conversion to RGB is not: it came out differently on the Mac (ffmpeg 9.1), on Linux x64 (8.0.1) and on Linux Arm (6.1.1). With `flags=accurate_rnd+full_chroma_int+bitexact` both Linux machines got the same colours and then gave the same outline, bit for bit. The Mac's ffmpeg gives other colours even with these flags.
+- **Nothing was changed for that.** The same colours make the answer the same, not better: the command still reported a jump in that clip, at 1.79 s instead of 1.67 s. So such small differences decide whether a dark piece is kept. Our own conversion from the decoded picture could make all systems agree; that is a guess, not tried.
+- **The tall clip is not usable in its first third of a second:** shoulder, jacket and knee have holes. The clip is dark and the frame cuts through the man. The command names this stretch as a jump. The six moments after it that we looked at are clean.
+
+**4K:** the same clip enlarged to 3840 x 2160, 72 pictures, one run each on 4 cores. It is no real 4K recording, so it shows time and memory, not finer hair.
+
+| | Linux x64 | Linux Arm |
+|---|---|---|
+| Time | 46.0 s | 36.7 s |
+| Largest single process | 2.3 GB | 2.2 GB |
+| The same clip at 1280 x 720 | 23.5 s, 0.4 GB | 17.5 s, 0.4 GB |
+
 ## Not tested
 
-- Other computers, a graphics chip, 4K, dark skin, hats, phone clips.
+- An Intel Mac, a graphics chip, a real 4K recording, dark skin, hats, phone clips.
 - A true mask to compare with, and people or blind judges looking at the results.
 - MODNet, PP-MattingV2, MediaPipe, SAM 2.1 and EdgeTAM were read about, not run.
 - **Guess:** cutting the clip down to the person before the model sees it would help the walking shot, because the person would be larger and there would be less street.
