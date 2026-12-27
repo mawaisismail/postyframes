@@ -631,7 +631,7 @@ pub fn punch(s: &str) -> Option<(f64, Aim)> {
     words[0].parse().ok().filter(|v| (1.0..=2.0).contains(v)).map(|v| (v, aim))
 }
 
-pub const LONG: f64 = 0.6;
+pub const LONG: f64 = 0.7;
 pub const REST: f64 = 0.2;
 
 pub struct Rest {
@@ -689,11 +689,11 @@ pub fn rests(words: &[Word], l: &Loud, turns: &[f64], tuned: impl Fn(f64, f64) -
         let (opens, closes) = (x < 0.05, y > l.long - 0.05);
         let from = if opens { 0.0 } else { (x + REST).max(end as f64 * HOP + 0.1) + if closes { REST } else { 0.0 } };
         let to = if closes { l.long } else { (y - REST).min(begin as f64 * HOP - 0.05) };
-        if to - from < 0.15 {
+        if to - from < 0.28 {
             continue;
         }
         let soft = words.iter().find(|w| (from..to).contains(&((w.1 + w.2) / 2.0)));
-        let turn = turns.iter().find(|t| (from..to).contains(*t));
+        let turn = turns.iter().find(|t| (x - 0.5..y + 0.5).contains(*t));
         let (a, b) = (mean(from - 0.1, from), mean(to, to + 0.1));
         let mut inner = l.level[step(from)..step(to)].to_vec();
         inner.sort_by(f64::total_cmp);
@@ -721,6 +721,15 @@ pub fn rests(words: &[Word], l: &Loud, turns: &[f64], tuned: impl Fn(f64, f64) -
         let i = words.iter().position(|w| (w.1 + w.2) / 2.0 > to).unwrap_or(words.len());
         r.out.push(Rest { from, to, before: near(i.saturating_sub(3), i), after: near(i, (i + 3).min(words.len())) });
     }
+    let mut joined: Vec<Rest> = vec![];
+    for next in std::mem::take(&mut r.out) {
+        let click = |a: f64, b: f64| b - a < 0.6 && l.level[step(a)..step(b)].iter().all(|v| *v < l.speech - 12.0) && !words.iter().any(|w| (a..b).contains(&((w.1 + w.2) / 2.0)));
+        match joined.last_mut().filter(|p| click(p.to, next.from)) {
+            Some(p) => (p.to, p.after) = (next.to, next.after),
+            None => joined.push(next),
+        }
+    }
+    r.out = joined;
     if music * 2 >= all && music > 0 {
         r = Rests { why: Some("music, or another sound, goes on under the voice, and it would jump at every cut".into()), ..Rests::default() };
     } else if r.out.is_empty() && r.left.is_empty() {

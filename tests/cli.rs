@@ -17736,6 +17736,12 @@ fn a_clip_without_a_quiet_pause_or_a_speaker_is_told_so() {
     talker(&d, "320x240", HISS, ",drawbox=c=orange:t=fill:enable='gte(t,7)'", None);
     let (code, text, page) = begin("turn.html");
     assert!(code == 0 && text.contains("because the picture changes at 7.0 s") && page.matches("s-").count() == 3, "{text}");
+    talker(&d, "320x240", HISS, ",drawbox=c=orange:t=fill:enable='between(t,5.6,8.05)'", None);
+    let (code, text, page) = begin("card.html");
+    assert!(code == 0 && text.contains("Left in: the pause 5.") && text.contains("because the picture changes at 5.") && page.matches("s-").count() == 3, "{text}");
+    talker(&d, "320x240", &format!("{HISS}+0.01*sin(2*PI*900*t)*between(t,6.8,6.85)"), "", None);
+    let (code, text, page) = begin("click.html");
+    assert!(code == 0 && page.matches("s-").count() == 4, "{text}");
     talker(&d, "320x240", HISS, "", Some("{\"words\": [], \"length\": 10}"));
     let (code, text, page) = begin("nobody.html");
     assert!(code != 0 && text.contains("nobody is heard speaking") && page.is_empty(), "{text}");
