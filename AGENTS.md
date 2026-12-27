@@ -29,7 +29,7 @@ gh workflow run near.yml --ref YOUR_BRANCH -f browser=yes    # also builds the v
 gh run list --workflow near.yml --limit 3
 ```
 
-`tests` takes parts of test names. `film` checks a film of your branch and gives you its pictures: `gh run download RUN_ID`. With neither, only the types are checked, which finds most mistakes. In a fork, turn on Actions once in its Actions tab and add `-R YOUR_ACCOUNT/postyframes`. Your branch needs the file `.github/workflows/near.yml` from `main`.
+`tests` takes parts of test names. Only the test programs that hold them are built, the answer names them, and a name that no test has is red at once. `film` checks a film of your branch and gives you its pictures: `gh run download RUN_ID`. With neither, only the types are checked, which finds most mistakes. In a fork, turn on Actions once in its Actions tab and add `-R YOUR_ACCOUNT/postyframes`. Your branch needs the file `.github/workflows/near.yml` from `main`. In a fork, run it once on `main` with `-f warm=yes`: it keeps the built libraries for all your branches.
 
 ## Measure memory and speed
 
