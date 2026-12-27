@@ -1,0 +1,23 @@
+{
+  "title": "Job offer",
+  "for": "A workshop wall where every tool hangs on its painted outline and one outline is empty. Three good reasons are shown by what happens to them, then the work clothes land in the empty place.",
+  "shape": "tall 1080x1920",
+  "seconds": "15.3 with these words; long lines take longer to read, about 50 letters each make 23 s. The music lasts 20 s and starts again after that",
+  "engine": "0.9.37",
+  "change": {
+    "title": "who is wanted: \"Wanted: a bike mechanic.\" (best to 28 letters, to 60). It stands from the first frame",
+    "reason1, reason2, reason3": "one short line each (best to 26 letters, to 55)",
+    "picture1, picture2, picture3": "what each reason looks like, in any order: \"days 4\" (1 to 6 working days, the next card falls and the sun is behind it), \"clock 8 16\" (from and to, in hours of 24), \"plates €24\" (a number that rolls to its value, best to 4 signs, to 7), \"tool scissors\" (one tool lands on its hook)",
+    "yours, tag": "the line when the clothes land (to 50 letters) and the word on them (to 10 letters)",
+    "close, contact, name": "how to apply (to 60 letters), the address or number (best to 24 letters, to 40), the place of work (to 36 letters)",
+    "wear": "overalls, apron or coat",
+    "tools": "four names, two on each side: spanner, screwdriver, hammer, pump, wheel, brush, scissors, ladle. More can be drawn in board.js",
+    "day_letters": "seven signs with a space between them, the first working day first: \"M T W T F S S\"",
+    "board, words, ink, paint, cloth, red, yellow, wood": "colours as #rrggbb. words stand on board. ink stands on paint and yellow and is the ground of the sign: keep it dark, also when words are light"
+  },
+  "credits": [
+    "Drawing: made in code for this template",
+    "Music: Still Pickin by Kevin MacLeod, CC0",
+    "Every name is invented"
+  ]
+}
