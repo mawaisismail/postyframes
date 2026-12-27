@@ -53,10 +53,17 @@ fn deed(part: &str) -> bool {
 }
 
 fn commission(s: &str) -> bool {
-    let words: Vec<&str> = s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
-    ["make", "create", "please make", "please create", "i need", "we need", "i want", "we want"].iter().any(|h| words.join(" ").starts_with(&format!("{h} ")))
-        && words.iter().any(|w| ["video", "film", "advert", "ad", "animation", "clip", "reel"].contains(w))
-        && !words.iter().any(|w| ["where", "which", "that", "showing", "shows", "of", "with", "as", "and", "when"].contains(w))
+    let mut parts = s.split(',');
+    let order: Vec<&str> = parts.next().unwrap_or("").split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).collect();
+    let said = order.join(" ");
+    let Some(rest) = ["make", "create", "please make", "please create", "i need", "we need", "i want", "we want"].iter().find_map(|h| said.strip_prefix(h)?.strip_prefix(' ')) else { return false };
+    let rest: Vec<&str> = rest.split(' ').collect();
+    let Some(at) = rest.iter().position(|w| ["video", "film", "advert", "ad", "animation", "clip", "reel"].contains(w)) else { return false };
+    ["a", "an", "one"].contains(&rest[0])
+        && !rest[..at].iter().any(|w| ["in", "on", "for", "the"].contains(w))
+        && rest.get(at + 1).is_none_or(|w| ["for", "about"].contains(w))
+        && !rest[at + 1..].iter().any(|w| ["where", "which", "that", "showing", "shows", "of", "with", "as", "and", "when"].contains(w))
+        && parts.all(|p| p.split_whitespace().count() <= 2)
 }
 
 fn moves(part: &str) -> String {

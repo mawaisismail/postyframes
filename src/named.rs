@@ -127,13 +127,17 @@ pub fn tags(src: &str) -> Vec<Tag> {
     out
 }
 
+fn drop_of(before: Option<&str>, word: Option<&str>, of: Option<&str>, what: Option<&str>) -> bool {
+    before.is_some_and(|w| POINTS.contains(&w)) && matches!(word, Some("drop" | "drops")) && of == Some("of") && !what.is_some_and(|w| w.contains(|c: char| c.is_ascii_digit()))
+}
+
 fn clause(before: &str, verb: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut cuts: Vec<usize> = SPLIT.iter().flat_map(|s| before.match_indices(s).map(|(i, _)| i + s.len()).collect::<Vec<_>>()).collect();
     cuts.push(0);
     cuts.sort_unstable();
     for from in cuts.into_iter().rev() {
         let all: Vec<&str> = before[from..].split(|c: char| !(c.is_alphanumeric() || "@'’-".contains(c))).filter(|w| !w.is_empty()).collect();
-        let part = |i: usize| i > 0 && POINTS.contains(&all[i - 1]) && all.get(i + 1) == Some(&"of");
+        let part = |i: usize| drop_of(i.checked_sub(1).map(|k| all[k]), Some(all[i]), all.get(i + 1).copied(), all.get(i + 2).copied());
         let good = |i: usize| { let w = all[i]; w.starts_with('@') || part(i) || (w.len() > 1 && !EMPTY.contains(&w) && !PLACE.contains(&w) && !w.ends_with("ly") && !w.ends_with("'s") && !w.ends_with("’s") && !verb(w)) };
         let stop = (0..all.len()).position(|i| PLACE.contains(&all[i]) && (0..i).any(good) && !(i > 0 && part(i - 1))).unwrap_or(all.len());
         let mut at: Vec<usize> = (0..stop).rev().filter(|i| good(*i)).collect();
@@ -164,8 +168,9 @@ pub fn verb_at(s: &str, verb: &str) -> Option<usize> {
         let from = if verb.starts_with(' ') { *i + 1 } else { s[..*i].rfind(|c: char| !c.is_alphabetic()).map_or(0, |k| k + s[k..].chars().next().map_or(1, char::len_utf8)) };
         let word = s[from..].trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or("").trim_end_matches('s');
         let noun = (word.ends_with("er") && !verb.trim_end_matches('s').ends_with("er")) || matches!(word, "building" | "country" | "popular" | "popcorn" | "rolling");
-        let part = POINTS.contains(&s[..from].split_whitespace().next_back().unwrap_or("")) && s[from..].split_whitespace().nth(1) == Some("of");
-        (verb.starts_with(' ') || from == *i) && !noun && !part
+        let mut after = s[from..].split_whitespace();
+        let water = drop_of(s[..from].split_whitespace().next_back(), after.next(), after.next(), after.next());
+        (verb.starts_with(' ') || from == *i) && !noun && !water
     }).collect();
     all.iter().find(|i| **i > 0).or(all.first()).copied()
 }
