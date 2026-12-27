@@ -19,7 +19,7 @@ function fan(i, team, mood, eyes, t, up, card) {
   else if (style === 5) h += shape("M6.2 7.4Q5.8 0.2 13.5 0.2Q21.2 0.2 20.8 7.4Z", ink) + rect(5.6, 4.9, 15.8, 3.1, main, 1.4) + ball(13.5, 0.2, 2, main);
   else h += shape(`M6.4 9.4Q5.2 0.9 13.5 0.9Q21.8 0.9 20.6 9.4Q${f(19.4 + dx)} 5.6 ${f(15 + dx)} 5.2Q${f(9 + dx)} 5.4 6.4 9.4Z`, hair);
   const ex = 13.5 + dx, ey = 9.7 + dy, blink = Math.sin(t * 1.4 + 6.28 * r(9)) > 0.985;
-  const both = make => make(ex - 2.75, -1) + make(ex + 2.75, 1), look_x = eyes[0] * 0.75, look_y = eyes[1] * 0.75, b = ey - (wild ? 3.1 : 2.7), droop = sad ? 0.5 : 0;
+  const both = make => make(ex - 2.75, -1) + make(ex + 2.75, 1), look_x = eyes[0] * 0.75, look_y = eyes[1] * 0.75, b = ey - (wild ? 3.1 : 2.7), droop = sad ? -0.55 : 0;
   if (wild && r(10) < 0.45) h += line(both(x => `M${f(x - 1.2)} ${f(ey + 0.3)}Q${f(x)} ${f(ey - 1.3)} ${f(x + 1.2)} ${f(ey + 0.3)}`), "#2a1420", 0.75);
   else if (blink) h += line(both(x => `M${f(x - 1.1)} ${f(ey)}h2.2`), "#2a1420", 0.6);
   else h += line(both(x => `M${f(x)} ${f(ey)}h0.01`), "#ffffff", 3.1) + line(both(x => `M${f(x + look_x)} ${f(ey + look_y)}h0.01`), "#2a1420", 1.75);

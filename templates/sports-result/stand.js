@@ -17,8 +17,10 @@ const star = look.best_by === "away" ? 1 : 0, win = last[0] === last[1] ? -1 : l
 const skins = ["#f3c9a5", "#d99a6c", "#a8673f", "#6f4229"], hairs = ["#2a1b16", "#6b3f22", "#c98b3f", "#1a1a22", "#a8432a", "#d8d2c8"];
 
 const C = 27, COLS = 40, ROWS = 53, SEAM = 26.5, W = COLS * C, H = ROWS * C;
-const NONE = 0, HOME = 1, AWAY = 2, HOMEINK = 3, AWAYINK = 4, DARK = 5, WHITE = 6, BALL = 7, SKIN = 8, HAIR = 9, HOMELOW = 10, AWAYLOW = 11, NET = 12, WOOD = 13;
-const paints = [null, kit[0].ground, kit[1].ground, kit[0].ink, kit[1].ink, look.night, look.paper, look.ball, "#e2a274", "#3a221a", tone(kit[0].ground, kit[0].ink, 0.2), tone(kit[1].ground, kit[1].ink, 0.2), tone(look.night, look.paper, 0.42), tone(look.night, look.ground, 0.72)];
+const NONE = 0, HOME = 1, AWAY = 2, HOMEINK = 3, AWAYINK = 4, DARK = 5, WHITE = 6, BALL = 7, SKIN = 8, HAIR = 9, HOMELOW = 10, AWAYLOW = 11, NET = 12, WOOD = 13, HOMEKIT = 14, AWAYKIT = 15;
+const seen_on = c => { let k = 0; while (k < 0.9 && contrast(tone(c, look.paper, k), look.night) < 2.6) k += 0.05; return tone(c, look.paper, k > 0.3 ? 0.88 : k); };
+const behind = (c => kit.some(k => contrast(k.ground, c) < 1.5) ? tone(look.night, look.paper, 0.45) : c)(tone(look.night, "#000000", 0.25));
+const paints = [null, kit[0].ground, kit[1].ground, kit[0].ink, kit[1].ink, look.night, look.paper, look.ball, "#e2a274", "#3a221a", tone(seen_on(kit[0].ground), look.paper, 0.25), tone(seen_on(kit[1].ground), alike ? look.away_color : look.paper, 0.25), tone(look.night, look.paper, 0.42), tone(look.night, look.ground, 0.72), seen_on(kit[0].ground), seen_on(kit[1].ground)];
 const shades = paints.map(c => c && [c, tone(c, "#ffffff", 0.1), tone(c, "#000000", 0.09)]);
 
 const grid = fill => new Uint8Array(COLS * ROWS).fill(fill);
@@ -75,7 +77,7 @@ const pose = {
 };
 const blend = (a, b, p) => a.map((v, i) => v + (b[i] - v) * p);
 function player(g, x, y, p, k, team, flip) {
-  const at = i => [x + p[i * 2] * k * (flip ? -1 : 1), y + p[i * 2 + 1] * k], limb = (a, b, r, c, r2) => cap(g, ...at(a), ...at(b), r * k, c, (r2 || r) * k), shirt = team ? AWAY : HOME, low = team ? AWAYLOW : HOMELOW;
+  const at = i => [x + p[i * 2] * k * (flip ? -1 : 1), y + p[i * 2 + 1] * k], limb = (a, b, r, c, r2) => cap(g, ...at(a), ...at(b), r * k, c, (r2 || r) * k), shirt = team ? AWAYKIT : HOMEKIT, low = team ? AWAYLOW : HOMELOW;
   limb(1, 9, 1.5, low); limb(9, 10, 1.2, SKIN);
   limb(0, 3, 2.1, SKIN, 1.6); limb(3, 4, 1.5, low, 1.2); limb(4, 4, 1.7, WHITE);
   limb(0, 5, 2.4, WHITE, 1.8); limb(5, 6, 1.6, shirt, 1.3); limb(6, 6, 1.8, WHITE);
@@ -103,7 +105,7 @@ function goal(g, t, ox) {
   box(g, 0, ground, COLS, ROWS, WOOD);
   net(g, Math.round(ox + 3), 15, Math.round(ox + 37), ground, ox + 31.5, 21.5, save ? 0 : after > 0 ? 0.75 + 0.3 * shake : 0);
   box(g, ox + 1, 13, 2, ground - 13, WHITE); box(g, ox + 37, 13, 2, ground - 13, WHITE); box(g, ox + 1, 13, 38, 2, WHITE);
-  const j = ease((p - 0.22) / (save ? 0.78 : 0.7)), team = 1 - shooter, low = team ? AWAYLOW : HOMELOW, shirt = team ? AWAY : HOME, fall = after > 0 ? Math.min(9, 60 * after * after) : 0;
+  const j = ease((p - 0.22) / (save ? 0.78 : 0.7)), team = 1 - shooter, low = team ? AWAYLOW : HOMELOW, shirt = team ? AWAYKIT : HOMEKIT, fall = after > 0 ? Math.min(9, 60 * after * after) : 0;
   const hx = ox + mix(19, save ? 21.5 : 18.5, j), hy = mix(33, 32, j) - 3 * bump(j) + fall, lean = mix(0, save ? 1.02 : 0.98, j), ax = Math.sin(lean), ay = -Math.cos(lean), at = (l, s) => [hx + ax * l - ay * s, hy + ay * l + ax * s], limb = (a, b, r, c, r2) => cap(g, ...a, ...b, r, c, r2);
   const arms = ease((p - 0.15) / 0.55), reach = save ? 15.6 : 12.2;
   limb(at(0, 1.6), at(mix(-5, -5.5, j), mix(3.6, 1.8, j)), 1.8, WHITE); limb(at(-5, mix(3.6, 1.8, j)), at(-10.5, mix(3.4, 4.2, j)), 1.4, low);
@@ -143,7 +145,7 @@ function basket(g, t) {
   if (t < leave) { bx = x + (p[16] + p[20]) / 2 * 0.98 + 0.5; by = ground + hop + (p[17] + p[21]) / 2 * 0.98 - 3.4; if (t < 0.35) { bx = x + 9; by = ground - 3.5 - 14 * Math.abs(Math.cos(t / 0.35 * Math.PI)); } }
   else { const q = cl((slow(t) - leave) / (slow(HIT) - leave)), sx = x + 9, sy = 47 - 5 - 41; bx = mix(sx, rx, q); by = mix(sy + oy, ry, q) - 0 + (q < 1 ? -34 * bump(q) * (0.5 + 0.5 * (1 - rise)) - 10 * bump(q) * rise : 0); if (after > 0) by = ry + 22 * after + 30 * after * after; }
   cap(g, bx, by, bx, by, 4, BALL);
-  if (rise > 0) box(g, rx - 9.5, ry, 19, 2, star ? AWAY : HOME);
+  if (rise > 0) box(g, rx - 9.5, ry, 19, 2, star ? AWAYKIT : HOMEKIT);
 }
 const source = kind === "basket" ? [20, 24] : [31.5, 21.5];
 function moment(t) {

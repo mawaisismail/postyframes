@@ -1,0 +1,9 @@
+stadium-roar-cut.mp3 and stadium-waits-cut.mp3: recordings of a football crowd, from the USC Cinema and Sunset Editorial collection, "SSE Library: CROWDS"
+CC0 1.0, public domain dedication: creativecommons.org/publicdomain/zero/1.0
+Collection and licence as stated on archive.org/details/SSE_Library_CROWDS, read on 27 December 2026
+stadium-roar-cut.mp3 is from the file "SPORT/CRWDSprt_Football cheers; huge excited crowd responds_CS_USC.flac"
+sha256 bf5d633d52963e46ed871f29c7866ac137499dc634dc4303cdb9181f1dc3b7f5
+from 4.4 s, 13 s long, its first 1.9 s made quieter, the whole made louder
+stadium-waits-cut.mp3 is from the file "SPORT/CRWDSprt_Football crowd_CS_USC.flac"
+sha256 4e93f9a0753b15812feb50253d0b1da9edf01b8f78d9199d1633d71bfbc49bed
+from 43.5 s, 15 s long, made louder

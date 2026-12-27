@@ -1,0 +1,25 @@
+{
+  "title": "Sports result",
+  "for": "A stand full of fans holds up cards. The cards count the score, then play the best moment as a moving picture: the kick, the keeper's dive, the net. The stand goes wild, and the cards turn to the result.",
+  "shape": "tall 1080x1920",
+  "seconds": "14.5 with these words; longer lines and higher scores add up to 3 s. The music lasts 20 s and starts again after that",
+  "engine": "0.9.38",
+  "fits": "kick: football, futsal, beach soccer. throw: handball, water polo. save: any of them, also for 0:0. basket: basketball, netball. Not for sets (tennis, volleyball), tries or times",
+  "change": {
+    "home, away": "the two teams, home above (best to 18 letters, to 35)",
+    "score, before": "the result and the score just before the best moment, home first: \"3:2\" and \"2:2\". Up to 3 digits each. The same score in both for a save. The best moment does not have to be the last goal",
+    "best": "what the cards play: kick, throw, save or basket",
+    "best_by": "home or away: whose moment it is. For a save, the team of the keeper. This half of the stand goes wild",
+    "scorer, minute": "who did it (best to 16 letters, to 28) and when: \"90+2'\", \"59:58\", \"Last second\" (to 12 letters)",
+    "title, story, after": "the opening line (to 22 letters), how it stood before the moment and how it ended (to 44 letters each). \" / \" breaks a line",
+    "place, date": "where and when (to 24 letters each)",
+    "home_color, away_color": "team colours as #rrggbb. When the two are too alike, the away team wears its change strip: light, with its colour on it",
+    "paper, night, ball, ground": "paper is the light of the cards and words, night the dark of the board, ball the ball and the scorer's name (keep it light: it stands on night), ground the grass or the floor: \"#c98a4b\" for wood"
+  },
+  "credits": [
+    "Drawing: made in code for this template",
+    "Music: Driving Concern by Kevin MacLeod, CC0",
+    "Crowd: recordings from the USC Cinema and Sunset Editorial collection, CC0",
+    "Every team and person is invented"
+  ]
+}

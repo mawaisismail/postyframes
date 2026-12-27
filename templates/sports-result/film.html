@@ -40,6 +40,7 @@
     if (t < UP) g = grid(NONE);
     else if (t < PLAY) {
       g = board(...told(t));
+      if (steps.length < 2) for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) { const wave = (t - COUNT - 0.4) * 34 - (y < SEAM ? x : COLS - x); if (wave > 0 && wave < 4 && g[y * COLS + x] < HOMEINK) g[y * COLS + x] = BALL; }
       const far = (t - UP) * 46;
       if (far < 40) for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (Math.hypot(x - 19.5, y - 26) > far) g[y * COLS + x] = NONE;
     } else if (t < WILD) {
@@ -78,7 +79,7 @@
     const z = zoom(t), near = z > 2.1, now = t * TICK, shake = z > 1 && t > GOAL ? 14 * Math.exp(-5 * (t - GOAL)) * Math.sin(60 * t) : 0, ox = 540 - 540 * z + shake, oy = H / 2 - H / 2 * z;
     const [bx, by] = t < UP + 0.6 ? flying(t) : [1500, 200], happy = [energy(t, 0), energy(t, 1)];
     const x0 = Math.floor(-ox / z / C) - 1, x1 = Math.ceil((1080 - ox) / z / C) + (near ? 0 : 1), y0 = Math.floor(-oy / z / C) - 1, y1 = Math.ceil((H - oy) / z / C);
-    let s = `<rect width="1080" height="${H + 30}" fill="${tone(look.night, "#000000", 0.25)}"/>`, close = "";
+    let s = `<rect width="1080" height="${H + 30}" fill="${behind}"/>`, close = "";
     const cards = {}, heads = {}, tops = {}, coats = {}, hands = {};
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const id = (y + 5) * 61 + x + 9, a = lot.a[id], b = lot.b[id], at = Math.max(0, Math.min(ROWS - 1, y)) * COLS + Math.max(0, Math.min(COLS - 1, x)), local = now - 0.9 * a, k = Math.floor(local), p = local - k, side = y < SEAM - 0.5 ? 0 : 1;
@@ -121,7 +122,7 @@
     }).join("");
   }
   function front(t) {
-    let s = "";
+    let s = cloths(t);
     if (t < 1) { const [x, y, r] = flying(t); for (let i = 1; i < 4; i++) { const [a, b] = flying(t - i * 0.035); s += `<circle cx="${f(a)}" cy="${f(b)}" r="${r - i * 14}" fill="${look.ball}" opacity="${0.28 - i * 0.07}"/>`; } s += realBall(x, y, r, 1 + t * 11); }
     if (t > WILD - 0.1 && t < BACK + 1.2) for (let i = 0; i < 34; i++) {
       const q = t - WILD - 0.25 * random(i + 90), x = 1080 * random(i + 30) + 160 * (random(i + 40) - 0.5) * q, y = 1500 - (2050 + 900 * random(i + 50)) * q + 1500 * q * q, w = 74 + 50 * random(i + 60), turn = 200 * (random(i + 70) - 0.5) * q + 40 * i, flat = Math.cos(q * (6 + 5 * random(i + 80)) + i);
@@ -134,12 +135,15 @@
     if (q > 0) { const stop = 1 - Math.exp(-2.1 * q), x = mix(1240, 910, stop), r = 74, y = edge + 118 - r - 90 * Math.abs(Math.cos(q * 5.2)) * Math.exp(-2.6 * q); s += `<ellipse cx="${f(x)}" cy="${edge + 122}" rx="70" ry="14" fill="${tone(grass, "#000000", 0.35)}"/>` + realBall(x, y, r, (x - 910) / r); }
     return s;
   }
-  emit(`<style>film { background: ${look.night}; color: ${look.paper}; font-family: "Bricolage Grotesque" } h1, p { margin: 0px; font-weight: 800; line-height: 1; letter-spacing: -0.03em } .board { position: absolute; left: 50px; top: 1462px; width: 980px; height: 190px; display: flex; align-items: center; justify-content: center; text-align: center } .board h1 { width: 980px; max-height: 190px } .cloth { position: absolute; left: 0px; width: 1080px; height: 140px; display: flex; align-items: center; justify-content: center; text-align: center } .cloth p { width: 960px; max-height: 132px } .where { position: absolute; left: 90px; top: 1752px; width: 640px; height: 130px; color: ${inkOn(look.ground)} }</style>`);
+  emit(`<style>film { background: ${look.night}; color: ${look.paper}; font-family: "Bricolage Grotesque" } h1, p { margin: 0px; font-weight: 800; line-height: 1; letter-spacing: -0.03em } .board { position: absolute; left: 50px; top: 1462px; width: 980px; height: 190px; display: flex; align-items: center; justify-content: center; text-align: center } .board h1 { width: 980px; max-height: 190px } .cloth { position: absolute; left: 0px; width: 1080px; height: 140px; display: flex; align-items: center; justify-content: center; text-align: center } .cloth p { width: 960px; max-height: 132px } .where { position: absolute; left: 110px; top: 1738px; width: 640px; height: 112px; color: ${inkOn(look.ground)} }</style>`);
   const s2 = n => n.toFixed(2) + "s";
   const lined = w => w.replace(/ \/ /g, "<br/>");
   const says = (w, from, to, move, color) => `<div class="board" ${from ? `at="${s2(from)}"` : ""} ${to ? `until="${s2(to)}"` : ""} ${from ? `style="animation: ${move} 0.3s both"` : ""}><h1 fit="${w.length > 22 || / \/ /.test(w) ? 2 : 1}" style="color: ${color}">${lined(w)}</h1></div>`;
   const cloth = (w, i, from, to) => `<div class="cloth" at="${s2(from + 0.12)}" ${to ? `until="${s2(to)}"` : ""} style="top: ${i ? 718 : 574}px; color: ${kit[i].ground}; animation: ${i ? "from-right" : "from-left"} 0.3s both"><p fit="1">${w}</p></div>`;
   const layer = n => `<svg viewBox="0 0 1080 1920" style="position: absolute; left: 0px; top: 0px; width: 1080px; height: 1920px"><draw js="${n}"/></svg>`;
-  emit(`<scene id="stand" duration="${s2(END)}">${layer("stand")}${layer("cloths")}${hung.map(([a, b]) => [a, b > END ? 0 : b]).map(([a, b]) => cloth(look.home, 0, a, b) + cloth(look.away, 1, a + 0.08, b)).join("")}${layer("front")}${says(look.title, 0, COUNT - 0.1, "", look.paper)}${says(look.story, COUNT - 0.05, PLAY, "rise", look.paper)}${says(look.minute, PLAY + 0.05, GOAL, "rise", look.ball)}${says(look.scorer, GOAL + 0.03, TURN - 0.05, "slam", look.ball)}${says(look.after, TURN, 0, "slam", look.paper)}<p class="where" fit="2" at="${s2(TURN + 0.35)}" style="animation: rise 0.4s both">${look.place}<br/>${look.date}</p></scene>`);
+  const struck = PLAY + (kind === "basket" ? 0.95 : STRIKE);
+  const heard = [[0.04, "whoosh, fast", 1.1], [UP, "paper rustle, 1 s", 1.2], ...(steps.length < 13 ? steps.map(s => [s[0], "cardboard hits wood, close", 1.1]) : [0, 1, 2, 3, 4, 5, 6, 7].map(i => [COUNT + 0.35 + 0.2 * i, "cardboard hits wood, close", 0.9])), [PLAY, "paper rustle, 0.5 s", 1], [struck, kind === "kick" || kind === "save" ? "heavy leather ball hits leather, close" : "soft whoosh", 0.9], [struck, "wooden box on wood table, close", 0.8], [GOAL, kind === "save" ? "heavy leather ball hits leather, close" : "heavy fabric hits fabric, close", 1.1], [BACK + 0.1, "paper rustle, 0.8 s", 0.9], [TURN, "heavy wooden board hits wood, close", 0.95, " over-music"]].map(([at, make, v, more]) => `<sound make="${make}" at="${s2(at)}" volume="${v}"${more || ""}/>`).join("");
+  const tracks = `<audio src="driving-concern-cut.mp3" loop volume="0.42" fade-out="1.6s"/><audio src="stadium-waits-cut.mp3" start="0s" volume="0.35"/><audio src="stadium-roar-cut.mp3" start="${s2(GOAL - 1.9)}" volume="0.8" fade-out="1.4s"/>`;
+  emit(`<scene id="stand" duration="${s2(END)}">${layer("stand")}${layer("front")}${hung.map(([a, b]) => [a, b > END ? 0 : b]).map(([a, b]) => cloth(look.home, 0, a, b) + cloth(look.away, 1, a + 0.08, b)).join("")}${says(look.title, 0, COUNT - 0.1, "", look.paper)}${says(look.story, COUNT - 0.05, PLAY, "rise", look.paper)}${says(look.minute, PLAY + 0.05, GOAL + 0.08, "rise", look.ball)}${says(look.scorer, GOAL + 0.03, TURN - 0.05, "slam", look.ball)}${says(look.after, TURN, 0, "slam", look.paper)}<p class="where" fit="2" at="${s2(TURN + 0.35)}" style="animation: rise 0.4s both">${look.place}<br/>${look.date}</p>${tracks}${heard}</scene>`);
   </script>
 </film>
