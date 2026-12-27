@@ -10398,11 +10398,12 @@ fn a_joint_far_outside_its_range_is_named_and_a_bounce_is_not() {
         ("<thing name=\"plant\" grow=\"{far}\"/>", "grow of a <thing> goes to 3.95 for 2.7 s"),
         ("<thing id=\"l\" name=\"laptop\" open=\"{-1}\"/>", "open of #l goes to -1 for 3.0 s"),
         ("<group turn=\"0 9 0\"><thing id=\"c\" name=\"watering-can\" tilt=\"30\"/></group>", "tilt of #c goes to 30"),
+        ("<thing id=\"k\" name=\"candle\" lit=\"5\"/>", "lit of #k goes to 5 for 3.0 s"),
     ] {
         let said = told(thing);
         assert!(said.len() == 1 && said[0].contains(words), "{thing}: {said:?}");
     }
-    for thing in ["<thing name=\"plant\" droop=\"1.2\"/>", "<thing name=\"plant\" droop=\"{1 + 0.6*exp(-4*t)*cos(t*12)}\"/>", "<thing name=\"telescope\" tilt=\"30\"/>", "<thing name=\"scissors\" open=\"40\"/>", "<thing name=\"car\" wheel=\"{t*300}\" light=\"1\"/>", "<thing name=\"plant\"/>"] {
+    for thing in ["<thing name=\"plant\" droop=\"1.2\"/>", "<thing name=\"plant\" droop=\"{1 + 0.6*exp(-4*t)*cos(t*12)}\"/>", "<thing name=\"telescope\" tilt=\"30\"/>", "<thing name=\"scissors\" open=\"40\"/>", "<thing name=\"car\" wheel=\"{t*300}\" light=\"1\"/>", "<thing name=\"desk-lamp\" power=\"{5*ramp(t, 0.5, 1)}\" beam=\"2\"/>", "<thing name=\"street-lamp\" light=\"1.6\"/>", "<thing name=\"car\" light=\"3\"/>", "<thing name=\"plant\"/>"] {
         assert!(told(thing).is_empty(), "{thing}: {:?}", told(thing));
     }
     std::fs::remove_dir_all(d).unwrap();
