@@ -246,6 +246,7 @@ pub struct Node {
     pub parents: Vec<usize>,
     pub kind: Kind,
     pub quiet: bool,
+    pub face: bool,
     pub head: bool,
     pub join: Option<String>,
     pub depth: Option<f64>,
@@ -2122,12 +2123,12 @@ impl Loader<'_> {
     fn trimmed(&mut self, e: ElementRef, place: &str, x: &Trim) -> Option<Clip> {
         let file = inside(self.dir, &x.src).ok()?;
         took(x.src.clone());
-        let punch = match e.value().attr("punch").map(str::parse::<f64>) {
-            None => 1.0,
-            Some(Ok(v)) if (1.0..=2.0).contains(&v) => v,
-            Some(_) => {
-                self.fail("attribute", place, "punch is how much larger the picture is after a cut, from 1 to 2, like punch=\"1.08\"");
-                1.0
+        let (punch, aim) = match e.value().attr("punch").map(crate::trim::punch) {
+            None => (1.0, crate::trim::Aim::Middle),
+            Some(Some(p)) => p,
+            Some(None) => {
+                self.fail("attribute", place, "punch is how much larger the picture is after a cut, from 1 to 2, like punch=\"1.08\". What it comes closer to may follow: punch=\"1.3 face\", or a place in the picture, punch=\"1.3 40% 30%\"");
+                (1.0, crate::trim::Aim::Middle)
             }
         };
         let mut all: Vec<Clip> = vec![];
@@ -2152,7 +2153,16 @@ impl Loader<'_> {
             if i > 0 && p.at - turned >= PUNCH - 1e-6 {
                 (turned, large) = (p.at, !large);
             }
-            let cut = clip::Cut { first, frames: c.frames.min(long).max(1), dir: c.dir.clone(), tag: c.tag, grown: if large { punch } else { 1.0 } };
+            let (grown, aim) = match aim {
+                _ if !large => (1.0, None),
+                crate::trim::Aim::Middle => (punch, None),
+                crate::trim::Aim::At(x, y) => (punch, Some((x, y))),
+                crate::trim::Aim::Face => match crate::face::main(&file, p.from, p.from + p.long) {
+                    Some(f) => (punch.min(0.45 / f.h.max(0.01)).max(1.0), Some((f.x + f.w / 2.0, f.y + f.h * 0.4))),
+                    None => (punch, None),
+                },
+            };
+            let cut = clip::Cut { first, frames: c.frames.min(long).max(1), dir: c.dir.clone(), tag: c.tag, grown, aim };
             first += long;
             cut
         }).collect();
@@ -3254,7 +3264,7 @@ impl Loader<'_> {
         parents.push(me);
         let kid = self.nodes.len();
         let label = format!("{} \"{}\"", crate::tree::bare(&self.nodes[me].label), short(&text));
-        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, shutter: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false, called: false });
+        self.nodes.push(Node { key: format!("{key} > text[{kid}]"), label, style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, face: false, head: false, join: None, depth: None, shutter: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false, called: false });
         self.texts.insert(kid, Draft { runs: vec![(0..text.len(), 0, 0)], text, spans: vec![Span { style, moves: vec![], looks: vec![] }], stagger: vec![], split: false, count: None, fit: 0 });
         let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;
         self.ids.push(leaf);
@@ -3461,6 +3471,14 @@ impl Loader<'_> {
             lay.inset = taffy::Rect { left: taffy::prelude::zero(), right: taffy::prelude::zero(), top: taffy::prelude::zero(), bottom: taffy::prelude::zero() };
             (lay.size, lay.min_size, lay.max_size, lay.margin) = (fill.size, fill.min_size, fill.max_size, fill.margin);
         }
+        let face = match e.value().attr("over") {
+            None => false,
+            Some("face") => true,
+            Some(v) => {
+                self.fail("attribute", &label, format!("over=\"{v}\": only over=\"face\" is known. It says that this may cover a face in a clip or photo"));
+                false
+            }
+        };
         let quiet = e.value().attr("decorative").is_some() || up.is_some_and(|u| self.nodes[u].quiet);
         let depth = match e.value().attr("depth").map(str::parse::<f64>) {
             None => (label == ".pf-caps").then_some(0.0),
@@ -3530,7 +3548,7 @@ impl Loader<'_> {
                 lay.size = first;
             }
         }
-        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, head: matches!(tag, "h1" | "h2"), join: e.value().attr("join").map(str::to_string), depth, shutter, flight: None, dom: (!self.strange).then_some((e.id(), 0)), track: None, hand: vec![], since: 0.0, acts, page: e.value().attr("data-pf-id").and_then(|v| v.parse().ok()).unwrap_or(0), board: e.value().attr("data-board").is_some(), called: e.value().attr("data-called").is_some() });
+        self.nodes.push(Node { key: key.clone(), label: label.clone(), style: style.clone(), moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind, quiet, face, head: matches!(tag, "h1" | "h2"), join: e.value().attr("join").map(str::to_string), depth, shutter, flight: None, dom: (!self.strange).then_some((e.id(), 0)), track: None, hand: vec![], since: 0.0, acts, page: e.value().attr("data-pf-id").and_then(|v| v.parse().ok()).unwrap_or(0), board: e.value().attr("data-board").is_some(), called: e.value().attr("data-called").is_some() });
         if tag != "scene" {
             self.wish(e, me, None, &label);
         }
@@ -3559,7 +3577,7 @@ impl Loader<'_> {
             let d = self.draft(e, &inner, moves.clone(), &label, at);
             self.wrapped.iter_mut().filter(|w| w.3 == usize::MAX).for_each(|w| w.3 = kid);
             let label = format!("{label} \"{}\"", short(&d.text));
-            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, head: false, join: None, depth: None, shutter: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false, called: false });
+            self.nodes.push(Node { key: format!("{key} > text"), label, style: inner, moves: vec![], rect: Rect::ZERO, kids: vec![], parents, kind: Kind::Box, quiet, face: false, head: false, join: None, depth: None, shutter: None, flight: None, dom: None, track: None, hand: vec![], since: 0.0, acts: None, page: 0, board: false, called: false });
             self.nodes[kid].dom = (!self.strange).then_some((e.id(), 1));
             self.texts.insert(kid, d);
             let leaf = self.tree.new_leaf_with_context(base_layout(), kid).ok()?;

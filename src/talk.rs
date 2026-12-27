@@ -1,4 +1,4 @@
-use crate::{clip, film, hear, past, sound, trim, watch};
+use crate::{clip, face, film, hear, past, sound, trim, watch};
 use std::path::{Path, PathBuf};
 
 pub fn is(file: &str) -> bool {
@@ -93,12 +93,20 @@ pub fn start(file: &Path, out: Option<&str>, size: Option<(u32, u32)>) -> Result
 
     let own = stage(w, h);
     let (fw, fh) = size.unwrap_or(own);
+    let seen = face::main(file, 0.0, long);
+    let across = seen.and_then(|f| {
+        let (stage, wide) = (fw as f64, w * (fh as f64 / h));
+        (wide > stage * 1.02).then(|| (((stage / 2.0 - (f.x + f.w / 2.0) * wide) / (stage - wide)).clamp(0.0, 1.0) * 100.0).round())
+    });
+    let spot = across.map_or(String::new(), |x| format!("; object-position: {x}% 50%"));
+    let inner = rests.out.iter().any(|r| r.from > 0.0 && r.to < long);
+    let close = if seen.is_some() && inner { " punch=\"1.3 face\"" } else { "" };
     let fps = clip::rate(file).map_or(30, |r| r.round().clamp(24.0, 60.0) as u32);
     let attr = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
     let words = known.list.as_ref().map_or(String::new(), |l| format!(" words=\"{}\"", attr(l)));
     let drop = if rests.out.is_empty() { String::new() } else { format!("\n    drop=\"{}\"", listed(&rests.out)) };
     let captions = if known.words.is_empty() { "" } else { "\n  <captions/>" };
-    let text = format!("<film width=\"{fw}\" height=\"{fh}\" fps=\"{fps}\">\n<scene id=\"talk\" duration=\"video\">\n  <video id=\"clip\" src=\"{}\"{words} volume=\"1\"{drop}\n    style=\"position: absolute; left: 0px; top: 0px; width: {fw}px; height: {fh}px; object-fit: cover\"/>{captions}\n</scene>\n</film>\n", attr(&name));
+    let text = format!("<film width=\"{fw}\" height=\"{fh}\" fps=\"{fps}\">\n<scene id=\"talk\" duration=\"video\">\n  <video id=\"clip\" src=\"{}\"{words} volume=\"1\"{close}{drop}\n    style=\"position: absolute; left: 0px; top: 0px; width: {fw}px; height: {fh}px; object-fit: cover{spot}\"/>{captions}\n</scene>\n</film>\n", attr(&name));
     film::room_for(&out)?;
     std::fs::write(&out, text).map_err(|e| format!("can't write {}: {e}", out.display()))?;
     past::start(&out, file);
@@ -134,11 +142,16 @@ pub fn start(file: &Path, out: Option<&str>, size: Option<(u32, u32)>) -> Result
             }
         }
     }
+    said += match (seen.is_some(), close.is_empty()) {
+        (true, false) => "Close-ups: punch=\"1.3 face\" comes closer to the face at a cut and goes back at a later one, at least 4 s apart. Without it the picture stays as it is\n",
+        (true, true) => "",
+        _ => "No close-ups: no face was found, which is no proof that there is none. punch=\"1.3 40% 30%\" comes closer to a place in the picture at the cuts\n",
+    };
     let (clip, stage) = (w / h, fw as f64 / fh as f64);
     if size.is_some() && (clip / stage - 1.0).abs() > 0.02 {
-        said += &format!("The clip is cropped around its middle to fit {fw}×{fh}. Nobody checked where the speaker is: look at it with postyframes sheet {}\n", out.display());
+        said += &if let Some(x) = across { format!("The clip is cropped to fit {fw}×{fh}, around the face: object-position: {x}% 50%, one place for the whole clip. Look at it with postyframes sheet {}\n", out.display()) } else { format!("The clip is cropped around its middle to fit {fw}×{fh}. No face was found to go by: look at it with postyframes sheet {}\n", out.display()) };
     } else if size.is_none() && clip > 0.8 {
-        said += "For a phone: --size 1080x1920. The clip is then cropped around its middle, so look whether the speaker is still in the picture\n";
+        said += "For a phone: --size 1080x1920. The clip is then cropped around the face, or its middle if none is found, so look whether the speaker is still in the picture\n";
     }
     let o = out.display();
     said += &format!("Next: postyframes check {o}, look at it with postyframes sheet {o}, then postyframes render {o} -o film.mp4\n");

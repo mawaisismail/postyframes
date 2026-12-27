@@ -612,6 +612,25 @@ pub fn hints(words: &[Word], l: Option<&Loud>) -> String {
     out
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Aim {
+    Middle,
+    Face,
+    At(f64, f64),
+}
+
+pub fn punch(s: &str) -> Option<(f64, Aim)> {
+    let words: Vec<&str> = s.split_whitespace().collect();
+    let part = |w: &str| w.strip_suffix('%')?.parse::<f64>().ok().filter(|v| (0.0..=100.0).contains(v)).map(|v| v / 100.0);
+    let aim = match words[..] {
+        [_] => Aim::Middle,
+        [_, "face"] => Aim::Face,
+        [_, x, y] => Aim::At(part(x)?, part(y)?),
+        _ => return None,
+    };
+    words[0].parse().ok().filter(|v| (1.0..=2.0).contains(v)).map(|v| (v, aim))
+}
+
 pub const LONG: f64 = 0.6;
 pub const REST: f64 = 0.2;
 

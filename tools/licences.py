@@ -124,6 +124,8 @@ def make():
 
     add(read(KEPT / "rust.txt"), "The Rust standard library")
     add(read(ROOT / "LICENSE"), "The Rust standard library")
+    add(read(KEPT / "blazeface.txt"), "BlazeFace (Apache-2.0), in the program, not in postyframes.wasm")
+    add(read(ROOT / "LICENSE"), "BlazeFace (Apache-2.0), in the program, not in postyframes.wasm")
     add(read(ROOT / "assets/icons/LICENSE-lucide.txt"), "Lucide icons")
     for font in sorted((ROOT / "assets/fonts").glob("*-OFL.txt")):
         add(read(font), f"The font {font.name.removesuffix('-OFL.txt')}")

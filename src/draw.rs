@@ -1152,8 +1152,14 @@ impl Walk<'_> {
                     _ => return,
                 };
                 let grown = if let Kind::Clip(c) = &n.kind { c.pick(self.t).3 } else { 1.0 };
-                let middle = own.center().to_vec2();
-                let place = Affine::translate(middle) * Affine::scale(grown) * Affine::translate(-middle) * crate::style::seat(own, (w, h), s);
+                let seat = crate::style::seat(own, (w, h), s);
+                let aim = if let Kind::Clip(c) = &n.kind { c.aim(self.t).filter(|_| grown > 1.0) } else { None };
+                let middle = aim.map_or(own.center(), |(x, y)| {
+                    let at = seat * vello_cpu::kurbo::Point::new(x * w, y * h);
+                    let hold = |at: f64, goal: f64, a: f64, b: f64| ((grown * at - goal) / (grown - 1.0)).clamp(a, b);
+                    vello_cpu::kurbo::Point::new(hold(at.x, own.center().x, own.x0, own.x1), hold(at.y, own.y0 + own.height() * 0.42, own.y0, own.y1))
+                }).to_vec2();
+                let place = Affine::translate(middle) * Affine::scale(grown) * Affine::translate(-middle) * seat;
                 let shown = place.transform_rect_bbox(Rect::new(0.0, 0.0, w, h)).intersect(own);
                 let path = if s.cover { outline.clone() } else { shown.to_path(0.1) };
                 if let Kind::Clip(c) = &n.kind {

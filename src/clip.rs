@@ -116,6 +116,7 @@ pub struct Cut {
     pub dir: PathBuf,
     pub tag: u64,
     pub grown: f64,
+    pub aim: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Default)]
@@ -576,6 +577,11 @@ impl Clip {
             Some(c) => (&c.dir, c.tag, (i - c.first).min(c.frames - 1), c.grown),
             None => (&self.dir, self.tag, i, 1.0),
         }
+    }
+
+    pub fn aim(&self, t: f64) -> Option<(f64, f64)> {
+        let i = self.index(t);
+        self.cuts.iter().rfind(|c| c.first <= i)?.aim
     }
 
     pub fn runs_out(&self, dur: f64) -> Option<f64> {

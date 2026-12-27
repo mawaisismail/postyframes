@@ -547,7 +547,7 @@ fn trimmed(n: &crate::film::Node, c: &crate::clip::Clip, x: &crate::clip::Shot, 
         out += "    A small change of picture at a cut reads as a jump of the same shot: punch=\"1.08\" makes the picture larger or smaller again at a cut, at most every 4 s\n";
     }
     if c.cuts.iter().any(|c| c.grown > 1.0) || n.style.cover && (c.size.0 as f64 * n.rect.height() / (c.size.1 as f64 * n.rect.width().max(1.0)) - 1.0).abs() > 0.03 {
-        out += "    The picture is cut to its place or made larger around its middle. Where the face is, no one checks: look at it with postyframes sheet\n";
+        out += "    The picture is cut to its place or made larger around its middle. The line \"face\" below says where one was found; whether it is cut well, look at it with postyframes sheet\n";
     }
     out
 }
@@ -692,6 +692,9 @@ pub fn facts(film: &Film, most: usize, own: &[f64], buttons: usize) -> Result<Se
                 let (at, over) = if c.repeat { (far % round, false) } else { (far.min(round), far >= round) };
                 out += &format!("  {} shows {:.2} s of \"{}\" at speed {:.2}{}\n", s.nodes[f.node].label, x.skip + at, x.name, c.speed.at(here), if over { ", its last picture: the clip has run out" } else { "" });
             }
+        }
+        for (who, r) in crate::veil::seen(film, &now) {
+            out += &format!("  face in {who}  x {:.0} y {:.0}, {:.0}×{:.0}\n", r.x0, r.y0, r.width(), r.height());
         }
         let solids = things.iter().any(|x| x.sort == Sort::Solid && x.named);
         let mut show: Vec<&Thing> = things.iter().filter(|x| x.shown > 0.05 && !x.calm && (x.sort != Sort::Words || !x.said.is_empty()) && !(x.sort == Sort::Solid && solids && !x.named) && (x.sort == Sort::Words || x.named || x.part(film) > 0.01) && x.part(film) < 0.97).collect();

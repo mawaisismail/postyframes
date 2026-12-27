@@ -14,6 +14,18 @@ mod css;
 mod draw;
 mod even;
 mod expect;
+mod face {
+    #[derive(Clone, Copy)]
+    pub struct Face {
+        pub x: f64,
+        pub y: f64,
+        pub w: f64,
+        pub h: f64,
+    }
+    pub fn main(_: &std::path::Path, _: f64, _: f64) -> Option<Face> {
+        None
+    }
+}
 mod figures;
 mod film;
 mod fonts;
