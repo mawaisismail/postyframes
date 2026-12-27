@@ -2973,6 +2973,7 @@ pub fn read(e: scraper::ElementRef, dir: &Path, long: f64, (w, h, fps): (usize, 
     });
     made.settle_rides();
     made.strides(long)?;
+    made.takes(long)?;
     made.plan(same);
     let kinds = crate::kinds::all(e)?;
     crate::memo::beside(dir, || fall::settle(&mut made, e.value().attr("gravity"), long, &kinds))?;

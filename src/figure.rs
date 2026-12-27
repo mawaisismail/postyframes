@@ -373,6 +373,7 @@ pub struct Steps {
 }
 
 pub const LOWER: f64 = 0.99;
+const TIGHT: f64 = 35.0;
 
 impl Leg {
     pub fn single(&self) -> bool {
@@ -409,10 +410,18 @@ fn mix(a: (f64, f64), b: (f64, f64), u: f64) -> (f64, f64) {
     (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Reach {
+    pub arm: usize,
+    pub to: V,
+    pub much: f64,
+}
+
 pub type Gaze = [(Option<V>, f64)];
 
 pub struct Stance<'a> {
     pub look: &'a Gaze,
+    pub hands: &'a [Reach],
     pub tilt: bool,
     pub feet: &'a [M],
     pub gone: &'a [f64],
@@ -437,10 +446,65 @@ impl Build {
                 }
             }
         }
+        s.hands.iter().for_each(|h| self.grasp(now, h));
         if let Some(h) = self.head.filter(|_| !s.look.is_empty()) {
             self.gaze(now, h, s.look);
         }
         slip
+    }
+
+    pub fn span(&self, arm: usize) -> (f64, f64) {
+        let a = &self.arms[arm];
+        if a.joints.len() == 1 {
+            return (0.5 * a.long, 1.12 * a.long);
+        }
+        let (at, elbow) = (self.origin(a.joints[0]), self.origin(a.joints[1]));
+        let (up, fore) = (len(sub(elbow, at)), len(sub(a.end, elbow)));
+        ((up * up + fore * fore - 2.0 * up * fore * exact::sin_cos(TIGHT.to_radians()).1).sqrt(), 0.995 * (up + fore))
+    }
+
+    pub fn shoulder(&self, arm: usize) -> V {
+        self.origin(self.arms[arm].joints[0])
+    }
+
+    pub fn carries(&self, arm: usize) -> V {
+        let a = &self.arms[arm];
+        let inward = if a.left { self.side } else { mul(self.side, -1.0) };
+        let (ahead, down, across) = if a.joints.len() == 1 { (0.88, 0.45, 0.1) } else { (0.56, 0.42, 0.12) };
+        add(self.shoulder(arm), mul(add(add(mul(self.ahead, ahead), mul(UP, -down)), mul(inward, across)), a.long))
+    }
+
+    fn grasp(&self, now: &mut [M], h: &Reach) {
+        let arm = &self.arms[h.arm];
+        let last = arm.joints[arm.joints.len() - 1];
+        let hand = put(&joined(&now[last], &back(&self.bones[last].at)), arm.end);
+        let at = origin(&now[arm.joints[0]]);
+        let goal = add(hand, mul(sub(h.to, hand), h.much));
+        let (near, far) = self.span(h.arm);
+        let own = self.under(arm.joints[0]);
+        let Some(low) = arm.joints.get(1).copied() else {
+            let far = far.max(len(sub(hand, at)));
+            swung(now, &own, &onto(at, sub(hand, at), sub(goal, at)));
+            let held = len(sub(goal, at)).clamp(near.min(len(sub(hand, at))), far);
+            swung(now, &own, &shift(mul(unit(sub(goal, at)), held - len(sub(hand, at)))));
+            return;
+        };
+        let elbow = origin(&now[low]);
+        let (up, fore) = (len(sub(elbow, at)), len(sub(hand, elbow)));
+        let away = len(sub(goal, at)).clamp(near.min(len(sub(hand, at))), far.max(len(sub(hand, at))));
+        let line = unit(sub(goal, at));
+        let out = if arm.left { mul(self.side, -1.0) } else { self.side };
+        let off = |v: V| sub(v, mul(line, dot(v, line)));
+        let was = off(sub(elbow, at));
+        let wish = unit(off(add(add(mul(UP, -1.0), mul(self.ahead, -0.5)), mul(out, 0.35))));
+        let was = if len(was) > 1e-6 * arm.long { unit(was) } else { wish };
+        let pole = unit(off(add(mul(was, 1.0 - h.much), mul(wish, h.much))));
+        let along = (up * up - fore * fore + away * away) / (2.0 * away);
+        let bent = add(at, add(mul(line, along), mul(pole, (up * up - along * along).max(0.0).sqrt())));
+        swung(now, &own, &onto(at, sub(elbow, at), sub(bent, at)));
+        let hand = put(&joined(&now[low], &back(&self.bones[low].at)), arm.end);
+        let elbow = origin(&now[low]);
+        swung(now, &self.under(low), &onto(elbow, sub(hand, elbow), sub(add(at, mul(line, away)), elbow)));
     }
 
     pub fn limits(&self) -> (f64, f64, f64) {
@@ -621,6 +685,7 @@ pub fn swing(pace: f64) -> (f64, f64) {
 pub enum Deed {
     Walk,
     Look(Option<String>, f64),
+    Hold(String, f64),
 }
 
 pub fn eased(x: f64) -> f64 {
@@ -628,7 +693,7 @@ pub fn eased(x: f64) -> f64 {
 }
 
 pub fn deeds(text: &str) -> Result<Vec<Deed>, String> {
-    let how = "does is what the figure does by itself: walk lets its feet step under its path, look #cup 2s turns its head to that thing from 2 s on, look none 4s ends it, like does=\"walk, look #cup 2s\"";
+    let how = "does is what the figure does by itself: walk lets its feet step under its path, look #cup 2s turns its head to that thing from 2 s on, look none 4s ends it, hold #cup 3s takes it in the nearer hand at 3 s, like does=\"walk, look #cup 2s, hold #cup 3s\"";
     let when = |t: &str| t.strip_suffix('s').unwrap_or(t).parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| format!("does=\"{text}\": \"{t}\" is not a time like 2s. {how}"));
     let mut out = vec![];
     for part in text.split(',').map(str::trim) {
@@ -637,6 +702,9 @@ pub fn deeds(text: &str) -> Result<Vec<Deed>, String> {
             ["walk"] => out.push(Deed::Walk),
             ["look", who, ref rest @ ..] if rest.len() < 2 && (who == "none" || who.len() > 1 && who.starts_with('#')) => {
                 out.push(Deed::Look((who != "none").then(|| who.to_string()), rest.first().map_or(Ok(0.0), |t| when(t))?));
+            }
+            ["hold", who, ref rest @ ..] if rest.len() < 2 && who.len() > 1 && who.starts_with('#') => {
+                out.push(Deed::Hold(who.to_string(), rest.first().map_or(Ok(0.0), |t| when(t))?));
             }
             [] => return Err(format!("does=\"{text}\" has nothing in it. {how}")),
             _ => return Err(format!("does=\"{text}\": \"{part}\" is not known. {how}")),

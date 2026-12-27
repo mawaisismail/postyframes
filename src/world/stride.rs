@@ -1,7 +1,7 @@
 use super::World;
 use super::fall::{Seat, turn_of};
 use crate::bodies::{Body, Part, Q, RATE, V, add, dot, len, mul, rot, sub};
-use crate::figure::{self, Build, Deed, M, Stance, Steps, Tread, back, deeds, joined, put, shift};
+use crate::figure::{self, Build, Deed, M, Reach, Stance, Steps, Tread, back, deeds, joined, put, shift};
 use crate::kinds::{Gait, Site, facts, stride};
 use crate::model::Rig;
 use crate::rules::EARTH;
@@ -12,8 +12,17 @@ struct Look {
     points: Vec<V>,
 }
 
+struct Holds {
+    who: String,
+    from: f64,
+    arm: usize,
+    got: bool,
+    points: Vec<V>,
+}
+
 pub struct Figure {
     build: Build,
+    holds: Vec<Holds>,
     looks: Vec<Look>,
     still: bool,
     walks: bool,
@@ -42,13 +51,17 @@ pub fn figure(c: scraper::ElementRef, rig: Option<&mut Rig>) -> Result<Option<Fi
     let walks = deeds.contains(&Deed::Walk);
     let arms = walks && g("play").is_none();
     let looks: Vec<Look> = deeds.iter().filter_map(|d| if let Deed::Look(who, from) = d { Some(Look { who: who.clone(), from: *from, points: vec![] }) } else { None }).collect();
+    let holds: Vec<Holds> = deeds.iter().filter_map(|d| if let Deed::Hold(who, from) = d { Some(Holds { who: who.clone(), from: *from, arm: 0, got: false, points: vec![] }) } else { None }).collect();
+    if !holds.is_empty() && build.arms.len() < holds.len() {
+        return Err(if build.legs.len() > 2 { format!("does=\"{text}\": hold needs an arm, and this figure stands on four legs") } else if build.arms.is_empty() { format!("does=\"{text}\": hold needs an arm, and no pair of arms was found in its bones") } else { format!("does=\"{text}\": a figure holds one thing in each hand, so two at most") });
+    }
     let still = arms || build.head.is_none() && !looks.is_empty() && g("play").is_none();
     let settle = if walks || still { rig.fit().0[1] as f64 - build.floor } else { 0.0 };
     if still {
         rig.stop();
     }
-    let unsure = build.front.is_none() && (!looks.is_empty() || g("path").is_some() && g("turn").is_some_and(|t| t.trim().is_empty()));
-    Ok(Some(Figure { build, looks, still, walks, arms, unsure, settle, steps: None, told: String::new(), wrong: vec![] }))
+    let unsure = build.front.is_none() && (!looks.is_empty() || !holds.is_empty() || g("path").is_some() && g("turn").is_some_and(|t| t.trim().is_empty()));
+    Ok(Some(Figure { build, holds, looks, still, walks, arms, unsure, settle, steps: None, told: String::new(), wrong: vec![] }))
 }
 
 impl Figure {
@@ -67,10 +80,18 @@ impl Figure {
             let (a, b) = (l.points[i], l.points[(i + 1).min(l.points.len() - 1)]);
             Some((Some(add(a, mul(sub(b, a), x - i as f64))), u))
         }).collect();
+        let hands: Vec<Reach> = self.holds.iter().filter_map(|h| {
+            let end = if h.got { 0.0 } else { figure::eased((t - h.from - RESTS) / REACHES) };
+            let much = if h.from > 0.0 { figure::eased((t - h.from) / REACHES + 1.0) } else { 1.0 } - end;
+            let x = (t * RATE).clamp(0.0, h.points.len().checked_sub(1)? as f64);
+            let i = x.floor() as usize;
+            let (a, b) = (h.points[i], h.points[(i + 1).min(h.points.len() - 1)]);
+            (much > 0.0).then(|| Reach { arm: h.arm, to: add(a, mul(sub(b, a), x - i as f64)), much })
+        }).collect();
         let Some(s) = &self.steps else {
-            if !look.is_empty() {
+            if !look.is_empty() || !hands.is_empty() {
                 let feet = vec![shift([0.0; 3]); if self.still { self.build.legs.len() } else { 0 }];
-                self.build.pose(now, &Stance { look: &look, tilt: self.still, feet: &feet, gone: &vec![0.0; feet.len()], dip: 0.0, swing: 0.0, bend: 0.0, arms: false });
+                self.build.pose(now, &Stance { look: &look, hands: &hands, tilt: self.still, feet: &feet, gone: &vec![0.0; feet.len()], dip: 0.0, swing: 0.0, bend: 0.0, arms: false });
             }
             let up = shift([0.0, self.settle, 0.0]);
             now.iter_mut().for_each(|m| *m = joined(&up, m));
@@ -82,13 +103,16 @@ impl Figure {
         let mix = |a: f64, b: f64| a + (b - a) * u;
         let feet: Vec<M> = s.feet.iter().map(|f| std::array::from_fn(|r| std::array::from_fn(|c| mix(f[i].foot[r][c], f[j].foot[r][c])))).collect();
         let gone: Vec<f64> = s.feet.iter().map(|f| mix(f[i].gone, f[j].gone)).collect();
-        self.build.pose(now, &Stance { look: &look, tilt: true, feet: &feet, gone: &gone, dip: mix(s.dip[i], s.dip[j]), swing: s.swing, bend: 0.12 + s.bend * mix(s.busy[i], s.busy[j]).min(1.0), arms: self.arms });
+        self.build.pose(now, &Stance { look: &look, hands: &hands, tilt: true, feet: &feet, gone: &gone, dip: mix(s.dip[i], s.dip[j]), swing: s.swing, bend: 0.12 + s.bend * mix(s.busy[i], s.busy[j]).min(1.0), arms: self.arms });
         let up = shift([0.0, self.settle, 0.0]);
         now.iter_mut().for_each(|m| *m = joined(&up, m));
     }
 }
 
 const TURNS: f64 = 0.5;
+const REACHES: f64 = 0.7;
+const RESTS: f64 = 0.4;
+const LIFTS: f64 = 1.0;
 
 fn whole(s: &Seat, fit: ([f32; 3], f32), settle: f64) -> M {
     let k = fit.1 as f64;
@@ -200,7 +224,7 @@ impl World {
             let mut now = b.stands();
             let feet: Vec<M> = steps.feet.iter().map(|f| f[k].foot).collect();
             let gone: Vec<f64> = steps.feet.iter().map(|f| f[k].gone).collect();
-            let off = b.pose(&mut now, &Stance { look: &[], tilt: true, feet: &feet, gone: &gone, dip: steps.dip[k], swing: 0.0, bend: 0.0, arms: false });
+            let off = b.pose(&mut now, &Stance { look: &[], hands: &[], tilt: true, feet: &feet, gone: &gone, dip: steps.dip[k], swing: 0.0, bend: 0.0, arms: false });
             let worst = off.iter().zip(&down).filter(|x| x.1[k]).map(|x| x.0 * unit).fold(0.0, f64::max);
             if worst > slip.0 {
                 slip = (worst, k);
@@ -216,7 +240,7 @@ impl World {
             f.wrong.push((format!("{name} goes {} a second at {} s, faster than legs {} long can walk ({} a second){}. {longer}, or make the figure larger", neat(fast), neat(at), neat(leg), neat(able), if slides { ", so its feet slide" } else { "" }), at, at + 0.2));
         } else if slides {
             let t = slip.1 as f64 / RATE;
-            f.wrong.push((format!("a foot of {name} slides by {} at {} s: its leg is too short for that step. Make the steps of the ground lower, or the way slower", neat(slip.0), neat(t)), t, t));
+            f.wrong.push((format!("a foot of {name} slides by {} at {} s: its leg is too short for that step. Make the steps of the ground lower, or the way slower, or end it before a foot is past the edge", neat(slip.0), neat(t)), t, t));
         }
         let (lo, hi) = fixed.iter().fold((f64::MAX, f64::MIN), |a, y| (a.0.min(*y), a.1.max(*y)));
         if field.is_none() && hi - lo > 0.1 * leg {
@@ -229,6 +253,120 @@ impl World {
         Ok(())
     }
 
+    fn extent(&self, who: &[usize], t: f64) -> (V, V) {
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for k in who {
+            let s = self.seat(*k, t);
+            let (a, b) = self.things[*k].mesh.pos.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(a, b), p| ([0, 1, 2].map(|i| a[i].min(p[i] as f64)), [0, 1, 2].map(|i| b[i].max(p[i] as f64))));
+            for c in 0..8 {
+                let p = [0, 1, 2].map(|i| if c >> i & 1 == 0 { a[i] } else { b[i] });
+                let p = add(s.1, add(mul(s.0[0], p[0]), add(mul(s.0[1], p[1]), mul(s.0[2], p[2]))));
+                (0..3).for_each(|i| (lo[i], hi[i]) = (lo[i].min(p[i]), hi[i].max(p[i])));
+            }
+        }
+        (lo, hi)
+    }
+
+    pub(super) fn takes(&mut self, long: f64) -> Result<(), String> {
+        for who in 0..self.things.len() {
+            for n in 0..self.things[who].figure.as_ref().map_or(0, |f| f.holds.len()) {
+                let name = self.whose(who);
+                let (arm, got, points, told, wrong, path) = self.held(who, n, long)?;
+                if let Some((things, path)) = path {
+                    let path = std::sync::Arc::new(path);
+                    let part = |i: usize| super::Num::Path(path.clone(), i);
+                    let one = || super::Num::Still(1.0);
+                    let new = self.groups.len();
+                    self.groups.push(super::Group { loud: None, id: None, pos: (0..3).map(part).collect(), turn: (3..6).map(part).collect(), scale: vec![one(), one(), one()], fade: one(), show: None, float: false, scenery: false, far: false, thing: None, ask: None, joints: vec![] });
+                    things.into_iter().for_each(|i| self.things[i].inside.push(new));
+                }
+                let Some(f) = &mut self.things[who].figure else { continue };
+                (f.holds[n].arm, f.holds[n].got, f.holds[n].points) = (arm, got, points);
+                f.told = std::iter::once(std::mem::take(&mut f.told)).filter(|t| !t.is_empty()).chain(got.then(|| format!("  {name}  {told}"))).collect::<Vec<_>>().join("\n");
+                f.wrong.extend(wrong);
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn held(&self, who: usize, n: usize, long: f64) -> Result<(usize, bool, Vec<V>, String, Option<(String, f64, f64)>, Option<(Vec<usize>, crate::physics::Path)>), String> {
+        let name = self.whose(who);
+        let (Some(f), Some(rig)) = (&self.things[who].figure, &self.things[who].rig) else { return Err(format!("{name} has no bones to move")) };
+        let (id, from) = (f.holds[n].who.clone(), f.holds[n].from);
+        let say = |m: String| format!("{name} does=\"hold {id}\", but {m}");
+        let known = || self.props.iter().filter(|p| p.named && !p.who.contains(&who)).map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+        let things = self.props.iter().find(|p| p.named && p.name == id).ok_or_else(|| say(format!("{id} is not in this world. It has {}", known())))?.who.clone();
+        if things.contains(&who) {
+            return Err(say(format!("that is the figure itself. Name another thing: {}", known())));
+        }
+        let twice = self.things.iter().enumerate().any(|(k, t)| t.figure.as_ref().is_some_and(|f| f.holds.iter().enumerate().any(|(m, h)| (k, m) != (who, n) && h.who == id)));
+        if twice {
+            return Err(say(format!("another hold takes {id} too. A thing is in one hand")));
+        }
+        let asks = |a: &Option<crate::physics::Ask>| a.as_ref().is_some_and(crate::physics::Ask::moves);
+        if things.iter().any(|k| asks(&self.things[*k].ask) || self.things[*k].inside.iter().any(|g| asks(&self.groups[*g].ask))) {
+            return Err(say(format!("{id} is moved by weight as well (falls, lands, push, hang or moves). Take that away from {id}: the hand moves it")));
+        }
+        let count = (long * RATE).ceil() as usize + 2;
+        let first = ((from * RATE).round() as usize).min(count - 1);
+        let (lo, hi) = self.extent(&things, from);
+        let size = sub(hi, lo);
+        let same = (first..count).step_by(12).all(|k| { let (a, b) = self.extent(&things, k as f64 / RATE); len(sub(a, lo)) + len(sub(b, hi)) < 0.02 * len(size) });
+        if !same {
+            return Err(say(format!("{id} still moves by itself after {} s. Let its own movement end before the hand takes it", neat(from))));
+        }
+        let b = &f.build;
+        let seats: Vec<Seat> = (0..count).map(|k| self.seat(who, k as f64 / RATE)).collect();
+        let place: Vec<M> = seats.iter().map(|s| whole(s, rig.fit(), f.settle)).collect();
+        let unit = len([place[first][0][1], place[first][1][1], place[first][2][1]]);
+        let dip = |k: usize| f.steps.as_ref().map_or([0.0; 3], |s| [0.0, -s.dip[k.min(s.dip.len() - 1)], 0.0]);
+        let centre = mul(add(lo, hi), 0.5);
+        let taken: Vec<usize> = f.holds[..n].iter().map(|h| h.arm).collect();
+        let beside = |arm: usize| {
+            let shoulder = put(&place[first], add(b.shoulder(arm), dip(first)));
+            let to = if from > 0.0 { sub(shoulder, centre) } else { mul(sub(put(&place[first], b.ahead), put(&place[first], [0.0; 3])), -1.0) };
+            let flat = crate::bodies::unit([to[0], 0.0, to[2]]);
+            let off = (0.5 * size[0].min(size[2])) + 0.07 * b.arms[arm].long * unit;
+            (shoulder, add(centre, mul(flat, off)))
+        };
+        let far = |arm: usize| { let (s, g) = beside(arm); len(sub(g, s)) };
+        let arm = (0..b.arms.len()).filter(|a| !taken.contains(a)).min_by(|x, y| far(*x).total_cmp(&far(*y))).ok_or_else(|| say("both hands are full".into()))?;
+        let (_, grip) = beside(arm);
+        let undo = |k: usize| back(&place[k]);
+        let start = put(&undo(first), grip);
+        let rest = b.carries(arm);
+        let reach = b.span(arm).1 * unit;
+        let short = far(arm) - reach;
+        let got = from <= 0.0 || short <= 0.0;
+        let points: Vec<V> = (0..count).map(|k| {
+            if from > 0.0 && (k <= first || !got) {
+                return put(&undo(k), grip);
+            }
+            let to = add(rest, dip(k));
+            if from <= 0.0 {
+                return to;
+            }
+            let u = (k - first) as f64 / RATE / LIFTS;
+            let (up, level) = (figure::eased(1.5 * u), figure::eased((u - 0.25) / 0.75));
+            let gone = sub(to, start);
+            [start[0] + gone[0] * level, start[1] + gone[1] * up, start[2] + gone[2] * level]
+        }).collect();
+        if !got {
+            let wrong = format!("{name} can't reach {id} at {} s: its hand ends {} short of it, as its arm is {} long. So {id} stays where it is. Let the way of {name} end {} nearer to {id}, or put {id} nearer to it", neat(from), neat(short), neat(b.arms[arm].long * unit), neat(short + 0.05 * reach));
+            return Ok((arm, false, points, String::new(), Some((wrong, from, from + 0.1)), None));
+        }
+        let steps = (0..count).map(|k| {
+            if k < first {
+                return ([0.0; 3], [0.0, 0.0, 0.0, 1.0]);
+            }
+            let q = turn_of(&seats[k], &seats[first]);
+            (sub(put(&place[k], points[k]), rot(q, grip)), q)
+        }).collect();
+        let told = format!("holds {id} from {} s in its {} hand", neat(from), if b.arms[arm].left { "left" } else { "right" });
+        Ok((arm, true, points, told, None, Some((things, crate::physics::Path { here: 0.0, com: [0.0; 3], steps, give: vec![] }))))
+    }
+
     fn sight(&self, who: &[usize], t: f64) -> V {
         let face = who.iter().find_map(|k| {
             let th = &self.things[*k];
@@ -237,16 +375,7 @@ impl World {
             Some(put(&whole(&self.seat(*k, t), rig.fit(), f.settle), sub(f.build.eye, [0.0, dip, 0.0])))
         });
         face.unwrap_or_else(|| {
-            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-            for k in who {
-                let s = self.seat(*k, t);
-                let (a, b) = self.things[*k].mesh.pos.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(a, b), p| ([0, 1, 2].map(|i| a[i].min(p[i] as f64)), [0, 1, 2].map(|i| b[i].max(p[i] as f64))));
-                for c in 0..8 {
-                    let p = [0, 1, 2].map(|i| if c >> i & 1 == 0 { a[i] } else { b[i] });
-                    let p = add(s.1, add(mul(s.0[0], p[0]), add(mul(s.0[1], p[1]), mul(s.0[2], p[2]))));
-                    (0..3).for_each(|i| (lo[i], hi[i]) = (lo[i].min(p[i]), hi[i].max(p[i])));
-                }
-            }
+            let (lo, hi) = self.extent(who, t);
             mul(add(lo, hi), 0.5)
         })
     }
@@ -449,6 +578,47 @@ mod tests {
         let err = |does: &str| world("lost", &glb, &walker(&format!("pos=\"0 0 0\" does=\"{does}\"")).replace(" time=\"4s\" turn", "")).err().unwrap_or_default();
         assert!(err("look #cup").contains("#cup is not in this world") && err("look #it").contains("the figure itself"));
         assert!(err("look #it 3s, look none 2s").contains("a later time") && err("look #it soon").contains("not a time"));
+    }
+
+    #[test]
+    fn a_held_thing_stays_in_the_hand() {
+        let cup = |x: f64, more: &str| format!("<mesh id=\"cup\" shape=\"cylinder\" size=\"0.08 0.1 0.08\" pos=\"{x} 1.05 0.2\" {more}></mesh>");
+        let mean = |p: Vec<[f64; 3]>| crate::bodies::mul(p.iter().fold([0.0; 3], |a, p| crate::bodies::add(a, *p)), 1.0 / p.len() as f64);
+        let apart = |a: [f64; 3], b: [f64; 3]| far(crate::bodies::sub(a, b));
+        let thing = |w: &World, t: f64| {
+            let k = w.things.iter().position(|t| t.head.contains("cup")).unwrap();
+            let (lo, hi) = w.extent(&[k], t);
+            crate::bodies::mul(crate::bodies::add(lo, hi), 0.5)
+        };
+        let glb = made::glb(&made::person(false), false);
+        let doing = "path=\"-2 0 0, 0 0 0 3s, 0 0 0 1s, 0 0 1\" does=\"walk, hold #cup 3.4s\"";
+        let w = world("hold", &glb, &format!("{}{}", cup(0.42, ""), walker(doing).replace("4s", "5s"))).unwrap();
+        let told: String = w.figures().map(|f| f.told().to_string()).collect();
+        assert!(told.contains("holds #cup from 3.4 s") && w.figures().all(|f| f.wrong().is_empty()), "{told} {:?}", w.figures().flat_map(|f| f.wrong().to_vec()).collect::<Vec<_>>());
+        let hand = if told.contains("left hand") { 8 } else { 14 };
+        assert!(apart(thing(&w, 0.0), thing(&w, 3.39)) < 1e-3);
+        let first = apart(mean(corners(&w, hand, 3.4)), thing(&w, 3.4));
+        assert!(first < 0.12, "{first}");
+        for k in 0..95 {
+            let t = 3.4 + k as f64 / 60.0;
+            let now = apart(mean(corners(&w, hand, t)), thing(&w, t));
+            assert!((now - first).abs() < 0.004, "{now} and {first} at {t}");
+            let (upper, fore) = (corners(&w, hand - 2, t), corners(&w, hand - 1, t));
+            let (a, b) = (mean(upper), mean(fore));
+            assert!(apart(a, b) > 0.1 && apart(a, b) < 0.27, "the elbow is out of its limits at {t}: {}", apart(a, b));
+        }
+        let steps: Vec<f64> = (0..280).map(|k| apart(mean(corners(&w, hand, k as f64 / 60.0)), mean(corners(&w, hand, (k + 1) as f64 / 60.0)))).collect();
+        assert!(steps.iter().all(|s| *s < 0.08), "the hand jumps: {:?}", steps.iter().copied().fold(0.0, f64::max));
+        assert!(apart(thing(&w, 3.4), thing(&w, 4.5)) > 0.1);
+        let w = world("short", &glb, &format!("{}{}", cup(1.4, ""), walker(doing).replace("4s", "5s"))).unwrap();
+        assert!(w.figures().any(|f| f.wrong().iter().any(|x| x.0.contains("can't reach #cup") && x.0.contains("short of it"))));
+        assert!(apart(thing(&w, 0.0), thing(&w, 4.8)) < 1e-3, "the cup floats");
+        let w = world("toy-hold", &made::glb(&made::person(true), false), &format!("{}{}", cup(0.42, ""), walker("pos=\"0 0 0\" does=\"hold #cup\"").replace(" time=\"4s\" turn", ""))).unwrap();
+        assert!(w.figures().any(|f| f.told().contains("holds #cup")) && apart(thing(&w, 0.0), thing(&w, 4.0)) < 1e-3 && thing(&w, 0.0)[1] > 0.9);
+        let err = |glb: &[u8], more: &str, does: &str| world("no-hold", glb, &format!("{}{}", cup(0.4, more), walker(&format!("pos=\"0 0 0\" does=\"{does}\"")).replace(" time=\"4s\" turn", ""))).err().unwrap_or_default();
+        assert!(err(&glb, "falls", "hold #cup 1s").contains("moved by weight"));
+        assert!(err(&glb, "", "hold #pot 1s").contains("#pot is not in this world"));
+        assert!(err(&made::glb(&made::dog(), false), "", "hold #cup 1s").contains("four legs"));
     }
 
     #[test]
