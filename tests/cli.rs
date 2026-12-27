@@ -16430,4 +16430,136 @@ fn a_side_without_a_position_is_named() {
         assert!(!text.contains("without a position"), "{body}: {text}");
     }
     let _ = std::fs::remove_dir_all(d);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_chart_reads_numbers_as_its_film_writes_them() {
+    let d = temp("numbers-chart");
+    let f = d.join("f.html");
+    let see = |lang: &str, part: &str| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080" fps="30"{lang}><scene id="s" duration="3s">{part}</scene></film>"##)).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap()]);
+        let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "2.9"]);
+        assert_eq!(code, 0, "{facts}");
+        let size = |l: &str| l.split("  text ").nth(1).and_then(|x| x.split("px").next()?.parse::<f64>().ok());
+        let main = facts.lines().filter_map(|l| Some((l.split('"').nth(1)?.to_string(), size(l)?))).reduce(|a, b| if b.1 > a.1 { b } else { a }).unwrap().0;
+        (main, said.lines().filter(|l| l.starts_with("warning number")).collect::<Vec<_>>().join("\n"))
+    };
+    let german = r#"<bars data="Aug: 1.720 | Sep: 1.840 | Okt: 980"/>"#;
+    assert_eq!(see(r#" lang="de""#, german), ("1.840".into(), String::new()));
+    let (main, said) = see("", german);
+    assert!(main == "980" && said.contains("1.720 is read as 1.72") && said.contains("1720 or 1,720") && said.lines().count() == 1, "{main} {said}");
+    assert_eq!(see(r#" lang="en""#, german), ("980".into(), String::new()));
+    for (data, want) in [
+        ("Aug: 63,5 | Sep: 7,25 | Okt: 98", "98"),
+        ("Aug: 63,5 | Sep: 1.840 | Okt: 980", "1.840"),
+        ("Aug: 2.5 | Sep: 1.840 | Okt: 980", "980"),
+        ("Aug: 1 720 | Sep: 1 840 | Okt: 980", "1 840"),
+        ("Aug: 1'720 | Sep: 1'840 | Okt: 980", "1'840"),
+        ("Aug: 1.720 | Sep: 1.840 | Okt: 1.310", "1.840"),
+        ("Germany: 5,900 | Spain: 3,100 | Malta: 980", "5,900"),
+    ] {
+        assert_eq!(see("", &format!(r#"<bars data="{data}"/>"#)), (want.into(), String::new()), "{data}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_count_goes_through_numbers_of_the_same_kind() {
+    let d = temp("numbers-count");
+    let f = d.join("f.html");
+    let see = |lang: &str, body: &str| {
+        std::fs::write(&f, format!(r##"<film width="600" height="200"{lang}><scene duration="4s">{body}</scene></film>"##)).unwrap();
+        let png = d.join("s.png");
+        let (code, text) = run(&["still", f.to_str().unwrap(), "--at", "0.5", "-o", png.to_str().unwrap()]);
+        assert_eq!(code, 0, "{body}: {text}");
+        std::fs::read(png).unwrap()
+    };
+    for (lang, end, half) in [
+        ("", "64,6 °C", "32,3 °C"),
+        ("", "2.468,6 kg", "1.234,3 kg"),
+        ("", "2 468 kg", "1 234 kg"),
+        ("", "2'468.50", "1'234.25"),
+        ("", "$48,250", "$24,125"),
+        ("", "2.468", "1.234"),
+        (" lang=\"de\"", "1.840 Stück", "920 Stück"),
+    ] {
+        assert!(see(lang, &format!("<p count-from=\"0\" count-duration=\"1s\" count-ease=\"linear\">{end}</p>")) == see(lang, &format!("<p>{half}</p>")), "{end} is not {half} in the middle");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_number_from_a_file_is_written_the_german_way_or_said() {
+    let d = temp("numbers-file");
+    let f = d.join("f.html");
+    std::fs::write(d.join("data.json"), r#"{"power": 1840, "exact": 1840.5, "small": 1.84}"#).unwrap();
+    let see = |lang: &str, at: &str, form: &str| {
+        std::fs::write(&f, format!(r##"<film width="600" height="200"{lang}><source name="n" from="data.json" at="{at}" as="{form}"/><scene duration="2s"><p>{{{{n}}}}</p></scene></film>"##)).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap()]);
+        let (code, facts) = run(&["facts", f.to_str().unwrap(), "--at", "1"]);
+        assert_eq!(code, 0, "{facts}");
+        (facts.lines().find_map(|l| l.split('"').nth(1).filter(|t| t.contains(|c: char| c.is_ascii_digit()))).unwrap_or("").to_string(), said.contains("warning number"))
+    };
+    assert_eq!(see("", "power", "0.000"), ("1840.000".into(), true));
+    assert_eq!(see(" lang=\"de\"", "power", "0.000 kW"), ("1.840 kW".into(), false));
+    assert_eq!(see("", "exact", "0.000,00 €"), ("1.840,50 €".into(), false));
+    assert_eq!(see("", "small", "0.000"), ("1.840".into(), false));
+    assert_eq!(see("", "power", "0,000"), ("1,840".into(), false));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn an_unclear_column_of_a_file_is_named() {
+    let d = temp("numbers-column");
+    let f = d.join("f.html");
+    std::fs::write(d.join("sales.csv"), "month,orders\nAug,1.720\nSep,1.840\nOkt,980\n").unwrap();
+    let see = |lang: &str, form: &str| {
+        std::fs::write(&f, format!(r##"<film width="1080" height="1080"{lang}><source name="n" from="sales.csv" at="*" as="{{month}}: {form}"/><scene duration="3s"><bars data="{{{{n}}}}"/></scene></film>"##)).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap()]);
+        said.lines().filter(|l| l.starts_with("warning number")).collect::<Vec<_>>().join("\n")
+    };
+    for form in ["{orders}", "{orders:0}"] {
+        let said = see("", form);
+        assert!(said.lines().count() == 1 && said.contains("1.720 is read as 1.72") && said.contains("\"orders\" in sales.csv"), "{form}: {said}");
+        assert_eq!(see(" lang=\"en\"", form), "", "{form}");
+    }
+    assert_eq!(see(" lang=\"de\"", "{orders}"), "");
+    std::fs::write(d.join("sales.csv"), "month,orders\nAug,1.720\nSep,1.840\nOkt,1.310\n").unwrap();
+    assert_eq!(see("", "{orders:0}"), "");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_language_version_that_reads_a_kept_number_differently_says_so() {
+    let d = temp("numbers-version");
+    let (f, w) = (d.join("f.html"), d.join("words.csv"));
+    let see = |lang: &str, body: &str, rows: &str, version: &str| {
+        std::fs::write(&f, format!("<film width=\"1080\" height=\"1080\"{lang}><scene duration=\"3s\"><h1>{{{{t}}}}</h1>{body}</scene></film>")).unwrap();
+        std::fs::write(&w, format!("key,en,de\nt,Orders,Bestellungen\n{rows}")).unwrap();
+        let (_, said) = run(&["check", f.to_str().unwrap(), "--languages", w.to_str().unwrap(), "--language", version]);
+        assert!(said.contains(&format!("{version}  fits")), "{said}");
+        said.lines().filter(|l| l.contains(" is read as ")).map(str::trim).collect::<Vec<_>>().join("\n")
+    };
+    let (en, de) = (" lang=\"en\"", " lang=\"de\"");
+    let bars = "<bars data=\"Aug: 1.720 | Sep: 1.840 | Okt: 98\"/>";
+    let said = see(en, bars, "", "de");
+    assert!(said.lines().count() == 1 && said.contains("<bars> 1.720 is read as 1720 in the version \"de\", but as 1.72 in the film, lang=\"en\"") && said.contains("For 1720 write 1720, for 1.72 write 1.72"), "{said}");
+    assert!(see(de, bars, "", "en").contains("1.720 is read as 1.72 in the version \"en\", but as 1720 in the film, lang=\"de\""));
+    assert!(see("", bars, "", "de").contains("the film, which names no language"));
+    assert!(see(en, "<h1 id=\"n\" count-from=\"0\">1.234 km</h1>", "", "de").contains("for 1.234 write 1.2340"));
+    for (lang, version) in [(en, "en"), (de, "de")] {
+        assert_eq!(see(lang, bars, "", version), "", "{lang} {version}");
+    }
+    for quiet in ["<bars data=\"Aug: 1.720 | Sep: 1.840 | Okt: 1.310\"/>", "<bars data=\"Aug: 1.720 | Sep: 2.5 | Okt: 98\"/>", "<bars data=\"Aug: 1.72 | Sep: 1.84 | Okt: 98\"/>"] {
+        assert_eq!(see(en, quiet, "", "de"), "", "{quiet}");
+    }
+    assert_eq!(see(en, "<bars data=\"{{d}}\"/>", "d,Aug: 1720 | Okt: 98,Aug: 1.720 | Okt: 98\n", "de"), "");
+    std::fs::write(d.join("sales.csv"), "month,orders\nAug,1.720\nOkt,98\n").unwrap();
+    std::fs::write(d.join("whole.csv"), "month,orders\nAug,1720\nOkt,98\n").unwrap();
+    let from = |file: &str, form: &str| format!("<source name=\"n\" from=\"{file}\" at=\"*\" as=\"{{month}}: {form}\"/><bars data=\"{{{{n}}}}\"/>");
+    assert!(see(en, &from("sales.csv", "{orders}"), "", "de").contains("\"orders\" in sales.csv"));
+    assert_eq!(see(en, "<source name=\"p\" from=\"whole.csv\" at=\"Aug.orders\" as=\"0.000\"/><bars data=\"Aug: {{p}} | Okt: 98\"/>", "", "de"), "");
+    std::fs::remove_dir_all(d).unwrap();
 }

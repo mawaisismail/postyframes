@@ -38,6 +38,7 @@ mod early;
 mod draw;
 mod even;
 mod expect;
+mod figures;
 mod film;
 mod fit;
 mod formula;
