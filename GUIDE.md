@@ -59,7 +59,7 @@ Notice: one price is far larger than the rest, the ground is plain, the bowl is 
 
 ## The way to work
 
-1. If you were given a brief as a file, save it as `brief.md` and let the engine write the first version of each film: `postyframes start brief.md` writes `film1.html`, `film2.html` and so on, one for each film of the brief (`--film 2 -o name.html` for one). It has the right size, length and colours and the words that the brief puts in quotation marks or after `Words:`, large, in order and timed, with the close at the end. Prices, numbers and addresses that the brief only tells are named in the answer, not placed. What is missing is the picture. The first lines of its answer say what it read, what it assumed and what it did not use: read them before the film. A brief may be written the way people write; this form leaves nothing to guess, and each such heading is one film:
+1. If you were given a brief as a file, save it as `brief.md` and let the engine write the first version of each film: `postyframes start brief.md` writes `film1.html`, `film2.html` and so on, one for each film of the brief (`--film 2 -o name.html` for one). It has the right size, length and colours and the brief's words in quotes or after `Words:`, large, in order and timed, with the close at the end. What is missing is the picture. The first lines of its answer say what it read, what it assumed and what it did not use: read them before the film. A brief may be written the way people write; this form leaves nothing to guess, and each such heading is one film:
    ```
    # Film 1: Harbor
    Square, 10 seconds. Colours: navy #102040, orange #ff6a3d
