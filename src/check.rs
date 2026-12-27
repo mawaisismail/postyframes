@@ -262,6 +262,11 @@ fn in_rows(s: &crate::film::Scene, me: usize, seen: impl Fn(usize) -> bool) -> b
 
 const SMEAR: f64 = 0.35;
 
+pub fn legible(side: f64, brief: bool) -> (f64, f64) {
+    let (least, good) = if brief { (0.043, 0.047) } else { (0.035, 0.04) };
+    (side * least, (side * good).ceil())
+}
+
 fn gone(n: &crate::film::Node, end: f64) -> String {
     let comes = n.moves.iter().map(|m| &m.anim).filter(|a| !["leave", "pf-out"].contains(&a.name.as_str())).map(|a| a.delay).reduce(f64::min);
     let leaves = n.moves.iter().map(|m| &m.anim).filter(|a| a.name == "leave").min_by(|a, b| a.delay.total_cmp(&b.delay));
@@ -952,8 +957,16 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
         } else if *near >= 0.5 && real {
             out.push(Problem { error: false, code: "edge", text: format!("\"{one}\" in the drawing is {tight:.0} px too close to the edge of the film. Move it further in"), place: place.clone(), time: Some((*from, *to)) });
         }
-        if to - from >= 0.3 && *size < w.min(h) * 0.055 && one.chars().any(char::is_alphanumeric) {
-            let text = format!("\"{one}\" in the drawing is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", (w.min(h) * 0.06).ceil());
+        let short = |s: &str| s.split_whitespace().count() <= 4;
+        let row = short(&one) && lettered.iter().filter(|((o, p), x)| o == id && x.from < *to && x.to > *from && (x.size - size).abs() < size * 0.02 && short(&said(*o, *p))).count() >= 3;
+        let brief = one.split_whitespace().count() > 1 && one.chars().any(char::is_lowercase) && to - from < film.end() * 0.9 && !row;
+        let (least, good) = legible(w.min(h), brief);
+        if to - from >= 0.3 && *size < least && one.chars().any(char::is_alphanumeric) {
+            let own = match &node(*id).kind {
+                Kind::Drawing(d) => d.pieces[*piece].word.as_ref().map(|x| (x.1 * good / size.max(0.1)).ceil()),
+                _ => None,
+            };
+            let text = format!("\"{one}\" in the drawing is only {size:.0} px tall on a {w:.0} px wide film. Use at least {good:.0} px{}", own.filter(|o| (o - good).abs() > 1.5).map_or(String::new(), |o| format!(", so font-size {o:.0} in this drawing")));
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
         }
     }
@@ -1061,12 +1074,13 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
             let text = format!("{} has {} but is readable for only {:.1} s. It needs about {need:.1} s", name(*id), if crate::lang::foreign("", &x.words) { crate::lang::size(&x.words) } else { format!("{words} words") }, to - from);
             out.push(Problem { error: false, code: "too-fast", text, place: place.clone(), time: Some((*from, *to)) });
         }
-        let least = if words > 1 && x.words.chars().any(char::is_lowercase) && to - from < film.end() * 0.9 && !caption && !in_rows(scene, id.1, |k| shown.get(&(id.0, k)).is_some_and(|s| s.0 < *to && s.1 > *from)) { 0.043 } else { 0.033 };
-        if size.is_finite() && *size < w.min(h) * least {
-            let text = format!("{} is only {size:.0} px tall on a {w:.0} px wide film. Use at least {:.0} px", name(*id), (w.min(h) * (least + 0.004)).ceil());
+        let brief = words > 1 && x.words.chars().any(char::is_lowercase) && to - from < film.end() * 0.9 && !caption && !in_rows(scene, id.1, |k| shown.get(&(id.0, k)).is_some_and(|s| s.0 < *to && s.1 > *from));
+        let (least, good) = legible(w.min(h), brief);
+        if size.is_finite() && *size < least {
+            let text = format!("{} is only {size:.0} px tall on a {w:.0} px wide film. Use at least {good:.0} px", name(*id));
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
-        } else if let Some((size, said, tag)) = raised.get(id).filter(|r| r.0 < w.min(h) * least * 0.65) {
-            let text = format!("the {} \"{said}\" in {} is only {size:.0} px tall on a {w:.0} px wide film. Give {} at least {:.0} px", match *tag { Some("sub") => "lowered", Some(_) => "raised", None => "small" }, name(*id), tag.map_or("these words".into(), |t| format!("its <{t}>")), (w.min(h) * (least + 0.004) * 0.65).ceil());
+        } else if let Some((size, said, tag)) = raised.get(id).filter(|r| r.0 < least * 0.65) {
+            let text = format!("the {} \"{said}\" in {} is only {size:.0} px tall on a {w:.0} px wide film. Give {} at least {:.0} px", match *tag { Some("sub") => "lowered", Some(_) => "raised", None => "small" }, name(*id), tag.map_or("these words".into(), |t| format!("its <{t}>")), (good * 0.65).ceil());
             out.push(Problem { error: false, code: "too-small", text, place, time: Some((*from, *to)) });
         }
     }
@@ -1219,15 +1233,6 @@ pub fn whole(film: &Film, keep: bool) -> Whole {
                 out.push(Problem { error: d >= 3.0, code: "dead-time", text: format!("nothing moves for {d:.1} s. Give the scene camera=\"1.06\" for a slow drift, let the drawing keep doing something, or shorten the scene"), place: s, time: Some((t, t + d)) });
             }
             from = i;
-        }
-    }
-    for s in &film.scenes {
-        for n in &s.nodes {
-            let Kind::Drawing(d) = &n.kind else { continue };
-            let k = (n.rect.width() / d.view.width()).min(n.rect.height() / d.view.height());
-            if let Some((t, size)) = d.labels.iter().map(|l| (&l.0, l.1 * k)).filter(|l| l.1 < w.min(h) * 0.03).min_by(|a, b| a.1.total_cmp(&b.1)).filter(|_| !n.quiet) {
-                out.push(Problem { error: false, code: "too-small", text: format!("the text \"{t}\" in {} is only {size:.0} px tall. Use at least {:.0} px, so font-size {:.0} in this drawing", n.label, (w.min(h) * 0.037).ceil(), (w.min(h) * 0.037 / k).ceil()), place: s.id.clone(), time: Some((s.start, s.start + s.dur)) });
-            }
         }
     }
     for (i, s) in film.scenes.iter().enumerate() {

@@ -150,7 +150,7 @@ pub fn open(data: &[u8], base: &Style, line: Line) -> Result<Artwork, String> {
     let page = Rect::new(0.0, 0.0, w, h);
     let mut base = base.child();
     base.pen = Default::default();
-    let mut r = Reader { sheet, ids, view, base, line, out: Drawing { view: page, pieces: vec![], groups: vec![], shades: vec![], stagger: 0.0, labels: vec![], lets: vec![], ids: vec![], named: vec![], parts: vec![], letters: vec![], photo: true, lives: vec![] }, fonts: vec![], notes: vec![], count: 0 };
+    let mut r = Reader { sheet, ids, view, base, line, out: Drawing { view: page, pieces: vec![], groups: vec![], shades: vec![], stagger: 0.0, lets: vec![], ids: vec![], named: vec![], parts: vec![], letters: vec![], photo: true, lives: vec![] }, fonts: vec![], notes: vec![], count: 0 };
     r.walk(root, vector::fit(view, page), &Look::first(), &[], 0, true)?;
     if r.out.pieces.is_empty() {
         return Err("shows nothing: it has no filled or stroked shapes".into());

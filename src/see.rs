@@ -705,8 +705,9 @@ pub fn facts(film: &Film, most: usize, own: &[f64]) -> Result<Seen, String> {
             let mut say = vec![if area(x.seen) < 1.0 { x.away().to_string() } else { format!("x {:.0} y {:.0}, {:.0}×{:.0}, {}", c.x0, c.y0, c.width(), c.height(), if part < 0.01 { "under 1%".into() } else { format!("{:.0}%", part * 100.0) }) }];
             if x.sort == Sort::Words {
                 say.push(format!("letters {:.0} px{}{}", x.size, on_lines(&x.base), if x.said.is_empty() || x.key.3 != 0 { String::new() } else { alone(film, x.key.0, x.key.1, x.size) }));
-                if x.size < side * 0.035 {
-                    fix(&x.name, 0, m.t, side * 0.035 - x.size, format!("letters are {:.0} px, too small on a phone: font-size {:.0}px or more", x.size, (side * 0.04).ceil()));
+                let (least, good) = crate::check::legible(side, false);
+                if x.size < least {
+                    fix(&x.name, 0, m.t, least - x.size, format!("letters are {:.0} px, too small on a phone: font-size {good:.0}px or more", x.size));
                 }
             }
             if (0.02..0.85).contains(&x.open) {

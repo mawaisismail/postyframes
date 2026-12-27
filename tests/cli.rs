@@ -1751,7 +1751,7 @@ fn words_are_checked_for_reading_time() {
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("ok       \"Hello there\" from 0.0 s") && text.contains("60 px"), "{text}");
     assert!(text.contains("warning  \"Five words are too many\"") && text.contains("needs 1.6 s to be read"), "{text}");
-    assert!(text.contains("8 px is too small on a phone, use 14 px or more") && !text.contains("Every line can be read"), "{text}");
+    assert!(text.contains("8 px is too small on a phone, use 16 px or more") && !text.contains("Every line can be read"), "{text}");
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -13996,6 +13996,56 @@ fn text_transform_capitalize_works() {
     let (_, err) = run(&["check", bad.to_str().unwrap()]);
     assert!(err.contains("text-transform: small-caps is not supported") && !err.contains("text-transform: text-transform:"), "{err}");
     let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn small_words_have_one_limit_everywhere() {
+    let d = temp("one-size");
+    let f = d.join("f.html");
+    let write = |body: &str| std::fs::write(&f, format!("<film width=\"1920\" height=\"1080\" fps=\"10\"><style>film {{ background: #ffffff; color: #111111 }}</style><scene duration=\"3s\" style=\"padding: 0px\">{body}</scene></film>")).unwrap();
+    let told = |what: &str| run(&[what, f.to_str().unwrap()]).1;
+    let html = |size: u32| format!("<p style=\"position: absolute; left: 300px; top: 500px; font-size: {size}px\">Jan</p>");
+    let drawn = |size: u32| format!("<svg viewBox=\"0 0 1920 1080\" style=\"position: absolute; inset: 0px\"><text x=\"300\" y=\"500\" font-size=\"{size}\" fill=\"#111111\">Jan</text></svg>");
+    for body in [&html as &dyn Fn(u32) -> String, &drawn] {
+        write(&body(36));
+        let (check, look, read) = (told("check"), told("look"), told("read"));
+        let small: Vec<&str> = check.lines().filter(|l| l.contains(" too-small ")).collect();
+        assert!(small.len() == 1 && small[0].contains("warning") && small[0].contains("36 px") && small[0].contains("at least 44 px"), "{check}");
+        assert!(look.contains("letters are 36 px") && look.contains("font-size 44px or more"), "{look}");
+        assert!(read.contains("36 px is too small on a phone, use 44 px or more"), "{read}");
+        write(&body(39));
+        let (check, look, read) = (told("check"), told("look"), told("read"));
+        assert!(!check.contains("too-small") && !look.contains("too small on a phone") && !read.contains("too small on a phone"), "{check}{look}{read}");
+    }
+    let guide = include_str!("../GUIDE.md");
+    assert!(guide.contains("38 px on 1920 by 1080") && guide.contains("4%, 44 px") && guide.contains("4.7%, 51 px"));
+    write("<svg viewBox=\"0 0 960 540\" style=\"position: absolute; left: 0px; top: 0px; width: 1920px; height: 1080px\"><text x=\"100\" y=\"250\" font-size=\"15\" fill=\"#111111\">Jan</text></svg>");
+    let check = told("check");
+    assert!(check.matches(" too-small ").count() == 1 && check.contains("30 px tall") && check.contains("at least 44 px, so font-size 22 in this drawing"), "{check}");
+}
+
+#[test]
+fn a_line_in_a_drawing_that_is_there_for_a_short_time_is_measured_like_one_in_html() {
+    let d = temp("one-size-brief");
+    let f = d.join("f.html");
+    let small = |body: &str| {
+        std::fs::write(&f, format!("<film width=\"1920\" height=\"1080\" fps=\"10\"><style>film {{ background: #ffffff; color: #111111 }}</style><scene duration=\"3s\" style=\"padding: 0px\">{body}</scene><scene duration=\"3s\"><h1>End</h1></scene></film>")).unwrap();
+        run(&["check", f.to_str().unwrap()]).1.lines().filter(|l| l.contains(" too-small ")).map(str::to_string).collect::<Vec<_>>()
+    };
+    let svg = |rows: &[&str]| format!("<svg viewBox=\"0 0 1920 1080\" style=\"position: absolute; inset: 0px\">{}</svg>", rows.iter().enumerate().map(|(i, r)| format!("<text x=\"300\" y=\"{}\" font-size=\"42\" fill=\"#111111\">{r}</text>", 300 + i * 150)).collect::<String>());
+    let html = small("<p style=\"position: absolute; left: 300px; top: 500px; font-size: 42px\">Never run out again</p>");
+    let drawn = small(&svg(&["Never run out again"]));
+    assert!(html.len() == 1 && drawn.len() == 1 && html[0].contains("at least 51 px") && drawn[0].contains("at least 51 px"), "{html:?} {drawn:?}");
+    assert!(small(&svg(&["Oat milk", "Coffee beans", "Paper cups"])).is_empty());
+}
+
+#[test]
+fn read_measures_words_in_a_drawing_by_their_letters_not_by_their_ink() {
+    let d = temp("read-ink");
+    let f = d.join("f.html");
+    std::fs::write(&f, "<film width=\"1080\" height=\"1080\" fps=\"10\"><scene duration=\"3s\" style=\"padding: 0px\"><svg viewBox=\"0 0 1080 1080\" style=\"position: absolute; inset: 0px\"><text x=\"100\" y=\"300\" font-size=\"50\">Jan</text><text x=\"100\" y=\"600\" font-size=\"50\">Apr</text></svg></scene></film>").unwrap();
+    let text = run(&["read", f.to_str().unwrap()]).1;
+    assert!(text.lines().filter(|l| l.starts_with("ok") && l.contains(", 50 px")).count() == 2, "{text}");
 }
 
 #[test]

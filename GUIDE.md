@@ -220,6 +220,8 @@ Fix every error. Think about a warning. The check also reads the words inside an
 
 **Tables.** `<table>` with `<tr>`, `<td>` and `<th>` (bold), in `<thead>`, `<tbody>` and `<tfoot>` if you like. Columns fit their content; `th { width: 40% }` sets one. `colspan`, `rowspan`, `border-collapse: collapse`, `border-spacing`, `tr:nth-child(even)`, `vertical-align: top` in a cell work. `<tr at="1s">` lets a row arrive on its own. Not supported: `<caption>`, `<col>`, `table-layout: fixed`, another `display` for a row.
 
+**How small words may be.** 56 px for a label is a matter of looks. The limit for reading is 3.5% of the shorter side of the film, 38 px on 1920 by 1080, the same for HTML and drawings: `check`, `look` and `read` warn below it and ask for 4%, 44 px. `check` asks for 4.7%, 51 px, when a line of several words does not stay for the whole film.
+
 ## Movement
 
 `animation: name duration [easing] [delay]`. Animated: `opacity`, `transform`, `color` (words and icons inside follow it, unless they have a colour of their own), `background-color`, `filter: blur()`, `clip-path`, `draw`.
@@ -890,7 +892,7 @@ Before you write, answer in one line each: what is the one object of this film, 
 - The line of words: 1 to 3 short lines at the top or in the middle, 120 to 190 px on a 1080 px wide film, tight (`letter-spacing: -0.04em`, `line-height: 1`). Colour the one word that matters.
 - The drawing: 700 to 1,000 px wide, half of the frame or more, in the middle of what is left. If half the height is empty, draw it larger.
 - One giant thing in a film: a number or price of 400 px, alone on a full ground, with a drawing under it that grows with it.
-- Labels are 56 px or more, nothing is under 48 px. Few of them.
+- Labels look good at 56 px, never under 44 px. Few of them.
 - Leave half a line between two texts, and 60 px between a text and a drawing. Texts never cross each other or a drawing. Never squeeze a line in at the bottom.
 - In a wide film the words stand on one side and the drawing on the other, each near half of the width. Show one line at a time there too, at 110 px or more: never a list of small lines that grows beside one fixed drawing.
 - The numbered steps of a "how it works" are main lines, not captions: 88 px or more, right next to what they explain.

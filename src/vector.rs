@@ -163,7 +163,6 @@ pub struct Drawing {
     pub groups: Vec<Group>,
     pub shades: Vec<Shade>,
     pub stagger: f64,
-    pub labels: Vec<(String, f64)>,
     pub lets: Vec<Expr>,
     pub ids: Vec<(String, usize)>,
     pub named: Vec<(String, std::ops::Range<usize>)>,

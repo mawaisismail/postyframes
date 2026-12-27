@@ -2244,7 +2244,7 @@ impl Loader<'_> {
             self.fail("attribute", place, m);
             None
         });
-        let mut out = Drawing { view, pieces: vec![], groups: vec![], shades: vec![], stagger: stagger.unwrap_or(0.0), labels: vec![], lets: vec![], ids: vec![], named: vec![], parts: vec![], letters: vec![], photo: false, lives: vec![] };
+        let mut out = Drawing { view, pieces: vec![], groups: vec![], shades: vec![], stagger: stagger.unwrap_or(0.0), lets: vec![], ids: vec![], named: vec![], parts: vec![], letters: vec![], photo: false, lives: vec![] };
         self.names.clear();
         let mut root = style.clone();
         root.pen = style.pen;
@@ -2624,7 +2624,6 @@ impl Loader<'_> {
         }
         let (base, zoom, anchor, (x, y), drop) = Self::letters(style, &calm);
         let mut words = vector::Words { parts: vec![], signs: Default::default(), anchor, place: Affine::translate((x, y)) * Affine::scale(1.0 / zoom) * Affine::translate((0.0, drop)) };
-        let mut sample = String::new();
         let one = self.line("0", &base).1;
         let gap = self.line("0 0", &base).1 - 2.0 * one;
         for (text, sum) in formula::sentence(&text, &self.names)? {
@@ -2633,16 +2632,13 @@ impl Loader<'_> {
                 let (before, after) = (text.starts_with(' ') as u8 as f64 * gap, (text.ends_with(' ') && text != " ") as u8 as f64 * gap);
                 words.parts.push(vector::Word::Still(Affine::translate((before, 0.0)) * path, before + wide + after));
             }
-            sample += &text;
             if let Some((e, dec)) = sum {
                 words.parts.push(vector::Word::Sum(e, dec));
-                sample.push('0');
             }
         }
         for c in "0123456789-.,".chars() {
             words.signs.insert(c, self.line(&c.to_string(), &base));
         }
-        out.labels.push((sample, 100.0 / zoom));
         Ok(vector::Alive::Text { still: Default::default(), words: Some(words), at })
     }
 
@@ -2747,7 +2743,6 @@ impl Loader<'_> {
         let whole = e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
         let mut from = 0;
         for (text, x, y) in lines {
-            out.labels.push((text.clone(), 100.0 / zoom));
             let (made, wide) = self.line(&text, &base);
             let place = Affine::translate((x, y)) * Affine::scale(1.0 / zoom) * Affine::translate((-wide * anchor, drop));
             path.extend(made.iter().map(|el| place * el));
@@ -2799,7 +2794,6 @@ impl Loader<'_> {
         let made = self.fonts.bake(&text, &d, base, Rect::new(0.0, 0.0, 1e5, 1e3), 1.0);
         self.missed(None);
         let Some(all) = made.iter().map(|g| g.rect).reduce(|a, b| a.union(b)) else { return Ok((BezPath::new(), None)) };
-        out.labels.push((text.clone(), 100.0 / zoom));
         let wide = all.width() / zoom;
         let start = from + x - wide * anchor;
         let spot = |want: f64| -> Option<(Point, f64)> {

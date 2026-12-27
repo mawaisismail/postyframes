@@ -585,7 +585,7 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
                 Kind::Drawing(d) => {
                     for w in f.words.iter().filter(|w| w.3 > 0.3 && w.1.intersect(frame).area() > w.1.area() * 0.5 && spot::open(film, &shot, i, w.1) > 0.5) {
                         if let Some(said) = &d.pieces[w.0].word {
-                            now.push(((f.scene, f.node, w.0), said.0.clone(), w.1.height() * 0.8, w.1.area()));
+                            now.push(((f.scene, f.node, w.0), said.0.clone(), w.2, w.1.area()));
                         }
                     }
                 }
@@ -630,8 +630,9 @@ fn read(film: &Film) -> (String, bool, [Option<(String, f64, f64)>; 2]) {
         if *held + 0.05 < need {
             notes.push(format!("needs {need:.1} s to be read"));
         }
-        if *size < short * 0.028 {
-            notes.push(format!("{:.0} px is too small on a phone, use {:.0} px or more", size, short * 0.035));
+        let (least, good) = check::legible(short, false);
+        if *size < least {
+            notes.push(format!("{size:.0} px is too small on a phone, use {good:.0} px or more"));
         }
         if *held >= 0.5 && !plain.contains(key) {
             notes.push("its letters are pressed so thin that nobody can read them".to_string());
