@@ -172,7 +172,17 @@ pub struct Drawing {
     pub lives: Vec<((f64, f64), std::ops::Range<usize>)>,
 }
 
+#[cfg(test)]
+thread_local!(pub static WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
 impl Drawing {
+    pub fn walk(&self) -> impl Iterator<Item = &Piece> {
+        self.pieces.iter().inspect(|_| {
+            #[cfg(test)]
+            WALKED.set(WALKED.get() + 1);
+        })
+    }
+
     pub fn sort(&mut self) {
         self.lives.clear();
         for p in &mut self.pieces {

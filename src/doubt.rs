@@ -224,6 +224,14 @@ fn mood(s: &Story, text: &str, out: &mut Vec<Doubt>) {
 
 pub type Body = (usize, usize, Option<usize>);
 
+fn sizes(d: &crate::vector::Drawing) -> Vec<usize> {
+    let mut out = vec![0; d.groups.len()];
+    for p in d.walk() {
+        p.groups.iter().enumerate().filter(|(i, g)| !p.groups[..*i].contains(g)).for_each(|(_, g)| out[*g] += 1);
+    }
+    out
+}
+
 pub fn bodies(film: &Film, facts: &[draw::Fact]) -> Vec<(Body, Rect)> {
     let whole = film.w as f64 * film.h as f64;
     let mut out: Vec<(Body, Rect)> = vec![];
@@ -238,14 +246,14 @@ pub fn bodies(film: &Film, facts: &[draw::Fact]) -> Vec<(Body, Rect)> {
             }
             continue;
         };
-        let count = |g: usize| d.pieces.iter().filter(|p| p.groups.contains(&g)).count();
+        let many = sizes(d);
         let mut all: std::collections::BTreeMap<usize, Rect> = Default::default();
         for p in f.parts.iter().filter(|p| p.2 > 0.6) {
             let x = &d.pieces[p.0];
             if x.word.is_some() || x.groups.iter().any(|g| d.groups[*g].clip.is_some()) || area(p.1) > whole * 0.5 {
                 continue;
             }
-            let id = x.groups.iter().copied().find(|g| count(*g) * 10 < d.pieces.len() * 6).map_or(p.0, |g| d.pieces.len() + g);
+            let id = x.groups.iter().copied().find(|g| many[*g] * 10 < d.pieces.len() * 6).map_or(p.0, |g| d.pieces.len() + g);
             all.entry(id).and_modify(|r| *r = r.union(p.1)).or_insert(p.1);
         }
         out.extend(all.into_iter().map(|(i, r)| ((f.scene, f.node, Some(i)), r)));
@@ -450,4 +458,42 @@ pub fn show(film: &Film, file: &Path, all: &[Doubt], out: &str) -> Result<(), St
     log.answered.extend(all.iter().map(|d| (key(d), sign(film, d))));
     log.close(file);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn drawn(n: usize) -> Film {
+        let shapes: String = (0..n).map(|i| format!("<g id=\"g{i}\" style=\"opacity: 0.9\"><circle cx=\"{}\" cy=\"{}\" r=\"5\"/></g>", i * 37 % 1000, i * 61 % 1000)).collect();
+        let film = format!("<film width=\"1000\" height=\"1000\" fps=\"10\"><scene duration=\"1s\"><svg viewBox=\"0 0 1000 1000\" style=\"position: absolute; inset: 0px\"><g id=\"all\" style=\"opacity: 0.9\">{shapes}</g></svg></scene></film>");
+        crate::film::read(&film, std::path::Path::new("film.html")).unwrap_or_else(|m| panic!("{m}")).0
+    }
+
+    #[test]
+    fn ten_times_the_shapes_are_ten_times_the_pieces_to_walk() {
+        let walked = |n: usize| {
+            let film = drawn(n);
+            let mut facts = draw::shot(&film, 0.5).facts;
+            for f in &mut facts {
+                if matches!(film.scenes[f.scene].nodes[f.node].kind, Kind::Drawing(_)) {
+                    f.parts = (0..n).map(|i| (i, Rect::new(0.0, 0.0, 9.0, 9.0), 1.0, 0.0)).collect();
+                }
+            }
+            crate::vector::WALKED.set(0);
+            assert_eq!(bodies(&film, &facts).iter().filter(|b| b.0.2.is_some()).count(), n);
+            crate::vector::WALKED.get()
+        };
+        let (few, many) = (walked(300), walked(3000));
+        assert!(many <= few * 12, "{few} pieces walked for 300 shapes, {many} for 3000");
+    }
+
+    #[test]
+    fn a_group_is_as_large_as_the_pieces_that_name_it() {
+        let film = drawn(40);
+        let Some(Kind::Drawing(d)) = film.scenes[0].nodes.iter().map(|n| &n.kind).find(|k| matches!(k, Kind::Drawing(_))) else { panic!("no drawing") };
+        let searched: Vec<usize> = (0..d.groups.len()).map(|g| d.pieces.iter().filter(|p| p.groups.contains(&g)).count()).collect();
+        assert_eq!(sizes(d), searched);
+        assert!(searched.contains(&40) && searched.contains(&1), "{searched:?}");
+    }
 }
